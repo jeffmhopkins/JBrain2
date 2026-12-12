@@ -192,6 +192,19 @@ class AgentRunLog:
             )
         return cast(CursorResult[Any], result).rowcount or 0
 
+    async def open_runs(self, ctx: SessionContext, *, kind: str) -> list[tuple[str, str]]:
+        """(run id, session id) of every `running` run of `kind`: the Coder sweep's view of
+        the turns that think they are live (C3)."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                await session.execute(
+                    select(Run.id, Run.session_id).where(
+                        Run.kind == kind, Run.status == "running", Run.session_id.is_not(None)
+                    )
+                )
+            ).all()
+        return [(str(r[0]), str(r[1])) for r in rows]
+
     def bound(self, ctx: SessionContext, run_id: str) -> "BoundRecorder":
         """A `RunRecorder` (loop.py) pinned to one run and context."""
         return BoundRecorder(self, ctx, run_id)

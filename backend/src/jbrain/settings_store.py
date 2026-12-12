@@ -527,6 +527,9 @@ CODER_LIMITS: dict[str, tuple[int, int, int]] = {
     "coder_disk_total_gb": (100, 20, 500),
     "coder_idle_stop_h": (12, 1, 168),
     "coder_max_lifetime_h": (72, 1, 720),
+    # A turn's budget (C3): completions, and minutes not held for an update or a reattach.
+    "coder_turn_max_completions": (200, 10, 2000),
+    "coder_turn_max_minutes": (60, 5, 360),
 }
 
 
@@ -538,6 +541,8 @@ class CoderSettings:
     disk_total_gb: int = 100
     idle_stop_h: int = 12
     max_lifetime_h: int = 72
+    turn_max_completions: int = 200
+    turn_max_minutes: int = 60
 
     def as_keys(self) -> dict[str, int]:
         return {f"coder_{name}": value for name, value in vars(self).items()}

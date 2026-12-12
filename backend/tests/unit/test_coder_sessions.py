@@ -225,6 +225,35 @@ class FakeRepo:
         self.events.append(("network", sid))
         return self.rows[sid]
 
+    # --- the runner's (C3) ---
+
+    async def by_session(self, ctx: SessionContext, session_id: str) -> cs.SandboxRow | None:
+        live = [
+            r for r in self.rows.values() if r.session_id == session_id and r.state != "deleted"
+        ]
+        return live[-1] if live else None
+
+    async def open_turn(
+        self, ctx: SessionContext, sid: str, *, start_seq: int, until: datetime
+    ) -> int:
+        row = self.rows.get(sid)
+        if row is None or row.state != "running":
+            return 0
+        self.rows[sid] = replace(row, turn_start_seq=start_seq, turn_open_until=until)
+        self.events.append(("open_turn", sid))
+        return 1
+
+    async def set_turn_open_until(self, ctx: SessionContext, sid: str, until: datetime) -> None:
+        self.rows[sid] = replace(self.rows[sid], turn_open_until=until)
+        self.events.append(("extend", sid))
+
+    async def close_turn(self, ctx: SessionContext, sid: str, grace_until: datetime) -> None:
+        self.rows[sid] = replace(self.rows[sid], turn_start_seq=None, turn_open_until=grace_until)
+        self.events.append(("close_turn", sid))
+
+    async def set_acp_session(self, ctx: SessionContext, sid: str, acp_id: str | None) -> None:
+        self.rows[sid] = replace(self.rows[sid], acp_session_id=acp_id)
+
     async def sweep_rows(self) -> list[cs.SweepRow]:
         if self.sweep:
             return list(self.sweep)

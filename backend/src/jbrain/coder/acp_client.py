@@ -1,0 +1,307 @@
+"""The api's ACP client, over a Coder session's `/relay` (CODER_SESSIONS_PLAN §3 step 7): a
+security path, held to 100% coverage.
+
+The far end is OpenCode inside the sandbox, so it is hostile. The client advertises no
+file-system and no terminal capability (`CLIENT_CAPABILITIES`), so every tool runs inside
+the sandbox, and it answers only two agent-to-client methods: `session/update` (a
+notification, handed to the runner) and `session/request_permission` (answered `allow`, and
+logged, since the config already allows everything and one arriving means a config gap).
+Every other request is refused with JSON-RPC's method-not-found; any other notification is
+dropped. Each frame is checked before it is parsed: the WebSocket's `max_size` refuses one
+over 8 MiB, a frame must carry the relay's 9-byte header, a line over 1 MiB is parsed off the
+event loop, and only a JSON-RPC 2.0 object is acted on.
+
+The relay numbers every line; the client keeps the last sequence it read (`last_seq`) and
+counts frames and bytes while `counting`, so the runner can hold a turn (or a `session/load`
+replay) to its caps: past either, `cap_hit` is set and no further update is dispatched.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import struct
+from collections.abc import Awaitable, Callable
+from typing import Any, Final, Protocol
+
+log = logging.getLogger(__name__)
+
+LINE_CAP: Final = 8 * 1024 * 1024
+FRAME_CAP: Final = LINE_CAP + 16
+OFF_LOOP: Final = 1024 * 1024
+MAX_QUEUE: Final = 16
+KIND_AGENT, KIND_RELAY = 0, 1
+FROM_NOW: Final = -1
+TURN_MAX_FRAMES: Final = 20_000
+TURN_MAX_BYTES: Final = 48 * 1024 * 1024
+CLIENT_CAPABILITIES: Final = {
+    "fs": {"readTextFile": False, "writeTextFile": False},
+    "terminal": False,
+}
+PROTOCOL_VERSION: Final = 1
+METHOD_NOT_FOUND: Final = -32601
+_HEAD: Final = struct.Struct("!QB")
+
+# (params of a session/update, its relay sequence) -> None
+OnUpdate = Callable[[dict[str, Any], int], Awaitable[None]]
+# A relay event: {"relay": "hello" | "gap" | "started" | "exit" | "oversize", ...}
+OnRelay = Callable[[dict[str, Any]], None]
+
+
+class AcpError(Exception):
+    """A request the agent answered with an error, or could not answer."""
+
+
+class AgentGone(AcpError):
+    """The socket closed, or the relay said the agent exited."""
+
+
+class Socket(Protocol):
+    async def send(self, message: str | bytes) -> None: ...
+    async def recv(self) -> str | bytes: ...
+    async def close(self) -> None: ...
+
+
+def parse_frame(data: bytes) -> tuple[int, int, bytes] | None:
+    """(seq, kind, line) of a relay frame, or None when it is not one."""
+    if len(data) < _HEAD.size:
+        return None
+    seq, kind = _HEAD.unpack_from(data)
+    if kind not in (KIND_AGENT, KIND_RELAY):
+        return None
+    return seq, kind, data[_HEAD.size :]
+
+
+async def decode(line: bytes | str) -> dict[str, Any] | None:
+    """A JSON object, or None; a long line is parsed in a worker thread."""
+    try:
+        if len(line) > OFF_LOOP:
+            value = await asyncio.to_thread(json.loads, line)
+        else:
+            value = json.loads(line)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def permission_reply(params: object) -> dict[str, Any]:
+    """`allow_always`, else `allow_once`, else cancelled: the sandbox is the boundary."""
+    options = params.get("options") if isinstance(params, dict) else None
+    for kind in ("allow_always", "allow_once"):
+        for option in options if isinstance(options, list) else []:
+            if (
+                isinstance(option, dict)
+                and option.get("kind") == kind
+                and isinstance(option.get("optionId"), str)
+            ):
+                return {"outcome": {"outcome": "selected", "optionId": option["optionId"]}}
+    return {"outcome": {"outcome": "cancelled"}}
+
+
+class AcpConnection:
+    def __init__(
+        self,
+        socket: Socket,
+        *,
+        on_update: OnUpdate,
+        on_relay: OnRelay | None = None,
+        max_frames: int = TURN_MAX_FRAMES,
+        max_bytes: int = TURN_MAX_BYTES,
+    ) -> None:
+        self._socket = socket
+        self._on_update = on_update
+        self._on_relay = on_relay
+        self._pending: dict[object, asyncio.Future[dict[str, Any]]] = {}
+        self._next_id = 0
+        self._reader: asyncio.Task[None] | None = None
+        self.hello: dict[str, Any] = {}
+        self.last_seq = 0
+        self.max_frames = max_frames
+        self.max_bytes = max_bytes
+        self.counting = False
+        self.frames = 0
+        self.bytes = 0
+        self.cap_hit = asyncio.Event()
+        self.closed = asyncio.Event()
+        self.permission_requests = 0
+        self.refused_methods = 0
+
+    async def start(self, after: int = FROM_NOW) -> dict[str, Any]:
+        """Send where to resume from, read the relay's hello, start reading."""
+        await self._socket.send(json.dumps({"after": after}))
+        hello = await decode(await self._socket.recv())
+        if hello is None or hello.get("relay") != "hello":
+            raise AgentGone("the relay did not say hello")
+        self.hello = hello
+        self._reader = asyncio.create_task(self._read())
+        return hello
+
+    def count(self, on: bool = True) -> None:
+        """Start (or stop) counting toward the caps, from zero."""
+        self.counting = on
+        self.frames = 0
+        self.bytes = 0
+        self.cap_hit.clear()
+
+    async def _read(self) -> None:
+        try:
+            while True:
+                message = await self._socket.recv()
+                if isinstance(message, str):
+                    event = await decode(message)
+                    if event is not None and self._on_relay is not None:
+                        self._on_relay(event)
+                    continue
+                frame = parse_frame(message)
+                if frame is None:
+                    log.warning("coder.acp_bad_frame size=%d", len(message))
+                    continue
+                seq, kind, line = frame
+                self.last_seq = max(self.last_seq, seq)
+                if self.counting:
+                    self.frames += 1
+                    self.bytes += len(line)
+                    if self.frames > self.max_frames or self.bytes > self.max_bytes:
+                        self.cap_hit.set()
+                if self.cap_hit.is_set():
+                    continue
+                if kind == KIND_RELAY:
+                    await self._relay_event(line)
+                    continue
+                msg = await decode(line)
+                if msg is None or msg.get("jsonrpc") != "2.0":
+                    log.info("coder.acp_not_jsonrpc seq=%d", seq)
+                    continue
+                await self._dispatch(msg, seq)
+        except Exception as exc:  # noqa: BLE001 — any read failure ends the connection
+            log.info("coder.acp_closed reason=%r", exc)
+        finally:
+            self.closed.set()
+            self._fail_pending(AgentGone("the relay connection closed"))
+
+    async def _relay_event(self, line: bytes) -> None:
+        event = await decode(line)
+        if event is None:
+            return
+        if self._on_relay is not None:
+            self._on_relay(event)
+        if event.get("relay") == "exit":
+            self._fail_pending(AgentGone("the agent exited"))
+
+    def _fail_pending(self, exc: AcpError) -> None:
+        for fut in self._pending.values():
+            if not fut.done():
+                fut.set_exception(exc)
+        self._pending.clear()
+
+    async def _dispatch(self, msg: dict[str, Any], seq: int) -> None:
+        method = msg.get("method")
+        if method is None:
+            fut = self._pending.pop(msg.get("id"), None) if _hashable(msg.get("id")) else None
+            if fut is not None and not fut.done():
+                fut.set_result(msg)
+            return
+        if not isinstance(method, str):
+            return
+        if "id" in msg:
+            if method == "session/request_permission":
+                self.permission_requests += 1
+                log.warning("coder.acp_permission_asked (answered allow)")
+                await self.send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": msg["id"],
+                        "result": permission_reply(msg.get("params")),
+                    }
+                )
+            else:
+                self.refused_methods += 1
+                log.warning("coder.acp_method_refused method=%s", method[:80])
+                await self.send(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": msg["id"],
+                        "error": {"code": METHOD_NOT_FOUND, "message": "method not found"},
+                    }
+                )
+            return
+        params = msg.get("params")
+        if method == "session/update" and isinstance(params, dict):
+            await self._on_update(params, seq)
+        else:
+            log.info("coder.acp_notification_dropped method=%s", method[:80])
+
+    async def send(self, msg: dict[str, Any]) -> None:
+        await self._socket.send(json.dumps(msg, separators=(",", ":")))
+
+    async def request(
+        self,
+        method: str,
+        params: dict[str, Any],
+        *,
+        request_id: object = None,
+        wait_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Send a request and wait for its answer's `result` (AcpError on an error)."""
+        if request_id is None:
+            self._next_id += 1
+            request_id = self._next_id
+        fut = self.expect(request_id)
+        await self.send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+        return await self.wait(request_id, fut, wait_s=wait_s)
+
+    def expect(self, request_id: object) -> asyncio.Future[dict[str, Any]]:
+        """A future for the answer to `request_id` (one sent before a reconnect, too)."""
+        fut: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        if self.closed.is_set():
+            fut.set_exception(AgentGone("the relay connection closed"))
+        else:
+            self._pending[request_id] = fut
+        return fut
+
+    async def wait(
+        self,
+        request_id: object,
+        fut: asyncio.Future[dict[str, Any]],
+        *,
+        wait_s: float | None = None,
+    ) -> dict[str, Any]:
+        try:
+            answer = await asyncio.wait_for(fut, wait_s)
+        finally:
+            self._pending.pop(request_id, None)
+        error = answer.get("error")
+        if error is not None:
+            raise AcpError(json.dumps(error)[:500])
+        result = answer.get("result")
+        return result if isinstance(result, dict) else {}
+
+    async def notify(self, method: str, params: dict[str, Any]) -> None:
+        await self.send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    async def initialize(self) -> dict[str, Any]:
+        return await self.request(
+            "initialize",
+            {
+                "protocolVersion": PROTOCOL_VERSION,
+                "clientCapabilities": CLIENT_CAPABILITIES,
+                "clientInfo": {"name": "jbrain-coder", "version": "1"},
+            },
+            wait_s=60.0,
+        )
+
+    async def close(self) -> None:
+        if self._reader is not None:
+            self._reader.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._reader
+        with contextlib.suppress(Exception):
+            await self._socket.close()
+        self.closed.set()
+        self._fail_pending(AgentGone("closed"))
+
+
+def _hashable(value: object) -> bool:
+    return isinstance(value, (int, str))

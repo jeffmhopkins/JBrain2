@@ -394,6 +394,31 @@ class ToolViewEvent(BaseModel):
     view: ViewPayload
 
 
+class ToolCallPatchEvent(BaseModel):
+    """A running tool call's label changed in place (a Coder session's ACP
+    `tool_call_update` with a new title, kind or input; CODER_SESSIONS_PLAN §7). `name`
+    and `arguments` replace the row's when set; None leaves that part as it was."""
+
+    type: Literal["tool_call_patch"] = "tool_call_patch"
+    id: str
+    name: str | None = None
+    arguments: dict[str, Any] | None = None
+
+
+class PlanEntry(BaseModel):
+    content: str
+    status: Literal["pending", "in_progress", "completed"] = "pending"
+    priority: Literal["high", "medium", "low"] = "medium"
+
+
+class PlanEvent(BaseModel):
+    """The agent's current plan, whole (a Coder session's ACP `plan` update; each one
+    replaces the last). Rendered as the plan card; untrusted sandbox text."""
+
+    type: Literal["plan"] = "plan"
+    entries: list[PlanEntry]
+
+
 class ToolProgressEvent(BaseModel):
     """A progress tick a still-running tool emitted mid-execution. Image generation
     streams ComfyUI's sampling progress + a sharpening preview (`step`/`total` are the
@@ -627,6 +652,8 @@ ChatEvent = Annotated[
     | ToolCallEvent
     | ToolResultEvent
     | ToolViewEvent
+    | ToolCallPatchEvent
+    | PlanEvent
     | ToolProgressEvent
     | JobEnqueuedEvent
     | UsageEvent

@@ -73,6 +73,10 @@ class _LiveTurn:
         # that attaches mid-turn — a reload, or a PWA watching a turn the desk panel started —
         # shows his message from this rather than an answer to nothing.
         self.question = ""
+        # What drives the turn: "agent" (the /chat loop) or "coder" (a Coder session's
+        # runner, C3). Coder turns have their own budget and never count toward jerv's
+        # concurrent-turn cap (`counts_toward_agent_cap`).
+        self.kind = "agent"
 
     @property
     def frame_index(self) -> int:
@@ -138,3 +142,9 @@ class _LiveTurn:
                 yield cast(bytes, item)
         finally:
             self._subs.discard(q)
+
+
+def counts_toward_agent_cap(live: object) -> bool:
+    """Whether a live turn takes one of jerv's `_MAX_CONCURRENT_TURNS` slots: a running
+    turn of the agent loop, never a Coder session's (CODER_SESSIONS_PLAN §3 step 7)."""
+    return not getattr(live, "done", True) and getattr(live, "kind", "agent") != "coder"

@@ -1,0 +1,839 @@
+"""The Coder runner (CODER_SESSIONS_PLAN §3 step 7, §5 C3), against a scripted OpenCode behind a
+fake relay: one turn from connect to close, the ACP session kept, resumed, loaded or replaced,
+the owner's Stop, the caps and budgets, holds, and a turn surviving an api restart (detached
+at shutdown, reattached at boot from its recorded relay sequence)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import functools
+import json
+import struct
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from jbrain.coder import acp_client
+from jbrain.coder import runner as rn
+from jbrain.coder.acp_translate import Translator
+from jbrain.coder.runner import CoderRunner, CoderTurn, TurnRefused
+from jbrain.settings_store import CoderSettings
+from tests.unit.test_coder_sessions import OWNER, FakeRepo, Keys, _row, make_deps
+
+SID = "abcdefghijk"
+CHAT = "11111111-1111-1111-1111-111111111111"
+GW = "10.230.0.40"
+CLOSE = object()
+
+
+def update(session_update: str, **fields: Any) -> dict[str, Any]:
+    return {"sessionUpdate": session_update, **fields}
+
+
+def chunk(text: str) -> dict[str, Any]:
+    return update("agent_message_chunk", content={"type": "text", "text": text})
+
+
+class Agent:
+    """OpenCode in the sandbox, as the relay sees it: every line it writes is numbered and
+    kept, so a reconnect replays from any sequence."""
+
+    def __init__(
+        self,
+        *,
+        resume: bool = False,
+        load: bool = False,
+        generation: int = 1,
+        on_prompt: Any = None,
+    ) -> None:
+        self.resume = resume
+        self.load = load
+        self.generation = generation
+        self.lines: list[tuple[int, bytes]] = []
+        self.seq = 0
+        self.socket: RelaySocket | None = None
+        self.received: list[dict[str, Any]] = []
+        self.connects: list[tuple[str, str]] = []
+        self.on_prompt = on_prompt or self.answer
+        self.prompt: dict[str, Any] | None = None
+        self.session_id = "ses_new"
+        self.load_replay: list[dict[str, Any]] = [chunk("old history")]
+        self.load_hangs = False
+        self.load_fails = False
+        self.new_result: dict[str, Any] | None = None
+
+    # --- writing ---
+
+    def emit(self, msg: dict[str, Any], kind: int = acp_client.KIND_AGENT) -> None:
+        self.seq += 1
+        line = json.dumps(msg).encode()
+        self.lines.append((self.seq, line))
+        if self.socket is not None:
+            self.socket.inbox.put_nowait(struct.pack("!QB", self.seq, kind) + line)
+
+    def reply(self, msg_id: Any, result: Any = None, error: Any = None) -> None:
+        body: dict[str, Any] = {"jsonrpc": "2.0", "id": msg_id}
+        body["error" if error is not None else "result"] = error if error is not None else result
+        self.emit(body)
+
+    def notify(self, upd: dict[str, Any], session: str | None = None) -> None:
+        self.emit(
+            {
+                "jsonrpc": "2.0",
+                "method": "session/update",
+                "params": {"sessionId": session or self.session_id, "update": upd},
+            }
+        )
+
+    # --- OpenCode's behaviour ---
+
+    def handle(self, msg: dict[str, Any]) -> None:
+        self.received.append(msg)
+        method = msg.get("method")
+        if method == "initialize":
+            caps: dict[str, Any] = {"loadSession": self.load}
+            if self.resume:
+                caps["sessionCapabilities"] = {"resume": {}}
+            self.reply(msg["id"], {"protocolVersion": 1, "agentCapabilities": caps})
+        elif method == "session/new":
+            self.session_id = "ses_new"
+            self.reply(msg["id"], self.new_result or {"sessionId": self.session_id})
+        elif method == "session/resume":
+            self.session_id = msg["params"]["sessionId"]
+            self.reply(msg["id"], {})
+        elif method == "session/load":
+            self.session_id = msg["params"]["sessionId"]
+            for upd in self.load_replay:
+                self.notify(upd)
+            if self.load_fails:
+                self.reply(msg["id"], error={"code": 1, "message": "no such session"})
+            elif not self.load_hangs:
+                self.reply(msg["id"], {})
+        elif method == "session/prompt":
+            self.prompt = msg
+            self.on_prompt(self, msg)
+        elif method == "session/cancel" and self.prompt is not None:
+            self.reply(self.prompt["id"], {"stopReason": "cancelled"})
+
+    @staticmethod
+    def answer(agent: Agent, msg: dict[str, Any]) -> None:
+        agent.notify(chunk("Done."))
+        agent.notify(update("tool_call", toolCallId="c1", title="Read a.py", kind="read"))
+        agent.notify(update("tool_call_update", toolCallId="c1", status="completed"))
+        agent.reply(msg["id"], {"stopReason": "end_turn"})
+
+    @staticmethod
+    def hang(agent: Agent, _msg: dict[str, Any]) -> None:
+        agent.notify(chunk("Working"))
+        agent.notify(update("tool_call", toolCallId="c1", title="npm test", kind="execute"))
+
+    def methods(self) -> list[str]:
+        return [str(m.get("method")) for m in self.received]
+
+    async def connect(self, url: str, secret: str) -> RelaySocket:
+        self.connects.append((url, secret))
+        return RelaySocket(self)
+
+
+class RelaySocket:
+    def __init__(self, agent: Agent) -> None:
+        self.agent = agent
+        self.inbox: asyncio.Queue[Any] = asyncio.Queue()
+        self.started = False
+
+    async def send(self, message: str | bytes) -> None:
+        data = json.loads(message)
+        if not self.started:
+            self.started = True
+            after = data["after"]
+            hello = {
+                "relay": "hello",
+                "first": 1,
+                "next": self.agent.seq + 1,
+                "agent": self.agent.generation,
+            }
+            self.inbox.put_nowait(json.dumps(hello))
+            if after >= 0:
+                for seq, line in self.agent.lines:
+                    if seq > after:
+                        self.inbox.put_nowait(struct.pack("!QB", seq, 0) + line)
+            self.agent.socket = self
+            return
+        self.agent.handle(data)
+
+    async def recv(self) -> str | bytes:
+        item = await self.inbox.get()
+        if item is CLOSE:
+            raise ConnectionError("relay closed")
+        return item
+
+    async def close(self) -> None:
+        if self.agent.socket is self:
+            self.agent.socket = None
+        self.inbox.put_nowait(CLOSE)
+
+
+class RunLog:
+    def __init__(self) -> None:
+        self.runs: dict[str, dict[str, Any]] = {}
+        self.fail_start = False
+
+    async def start(self, ctx: Any, *, session_id: str, prompt_version: str, kind: str) -> str:
+        if self.fail_start:
+            raise RuntimeError("db down")
+        run_id = f"run-{len(self.runs) + 1}"
+        self.runs[run_id] = {"session": session_id, "kind": kind, "status": "running"}
+        return run_id
+
+    async def finish(self, ctx: Any, run_id: str, **kw: Any) -> None:
+        self.runs[run_id].update(kw)
+
+    async def open_runs(self, ctx: Any, *, kind: str) -> list[tuple[str, str]]:
+        return [
+            (rid, r["session"])
+            for rid, r in self.runs.items()
+            if r["kind"] == kind and r["status"] == "running"
+        ]
+
+
+class Transcript:
+    def __init__(self, turns: list[Any] | None = None) -> None:
+        self.users: list[str] = []
+        self.answers: list[dict[str, Any]] = []
+        self.turns = turns or []
+        self.fail_load = False
+
+    async def record_user(self, ctx: Any, *, session_id: str, run_id: str, user_text: str) -> str:
+        self.users.append(user_text)
+        return "t1"
+
+    async def record_answer(self, ctx: Any, **kw: Any) -> None:
+        self.answers.append(kw)
+
+    async def load(self, ctx: Any, session_id: str) -> list[Any]:
+        if self.fail_load:
+            raise RuntimeError("db down")
+        return self.turns
+
+
+def _running(**kw: Any) -> Any:
+    return replace(_row("running", sid=SID), gateway_ip=GW, **kw)
+
+
+def _runner(
+    agent: Agent,
+    repo: FakeRepo | None = None,
+    *,
+    runlog: RunLog | None = None,
+    transcript: Transcript | None = None,
+    limits: CoderSettings | None = None,
+    live_turns: dict[str, Any] | None = None,
+) -> CoderRunner:
+    deps = make_deps(repo=repo or FakeRepo([_running()]), limits=limits)
+    return CoderRunner(
+        deps,
+        runlog=runlog or RunLog(),
+        transcript=transcript or Transcript(),
+        live_turns={} if live_turns is None else live_turns,
+        connect=agent.connect,
+        tick_s=0.01,
+        cancel_wait_s=0.5,
+        load_timeout_s=0.1,
+    )
+
+
+async def _booted(runner: CoderRunner) -> CoderRunner:
+    await runner.boot()
+    return runner
+
+
+def _events(live: rn.CoderTurn) -> list[dict[str, Any]]:
+    return rn.frames_of(live)
+
+
+def _types(live: rn.CoderTurn) -> list[str]:
+    return [e["type"] for e in _events(live)]
+
+
+async def _finish(live: rn.CoderTurn) -> None:
+    assert live.task is not None
+    with contextlib.suppress(asyncio.CancelledError):
+        await asyncio.wait_for(live.task, 5)
+
+
+async def _until(predicate: Any, wait_s: float = 5.0) -> None:
+    deadline = asyncio.get_running_loop().time() + wait_s
+    while not predicate():
+        if asyncio.get_running_loop().time() > deadline:
+            raise AssertionError("condition never held")
+        await asyncio.sleep(0.005)
+
+
+# --- one turn ----------------------------------------------------------------------------
+
+
+async def test_a_turn_runs_from_connect_to_close() -> None:
+    agent = Agent()
+    repo = FakeRepo([_running()])
+    runlog, transcript = RunLog(), Transcript()
+    live_turns: dict[str, Any] = {}
+    runner = await _booted(
+        _runner(agent, repo, runlog=runlog, transcript=transcript, live_turns=live_turns)
+    )
+    run_id, live = await runner.start_turn(OWNER, CHAT, "fix the bug", max_live=2)
+    assert live_turns[run_id] is live and live.kind == "coder" and live.question == "fix the bug"
+    await _finish(live)
+
+    assert _types(live) == ["text_delta", "tool_call", "tool_result", "done"]
+    assert _events(live)[-1]["stop_reason"] == "end_turn"
+    assert runlog.runs[run_id]["status"] == "done" and runlog.runs[run_id]["kind"] == "coder"
+    assert (
+        transcript.users == ["fix the bug"] and transcript.answers[0]["assistant_text"] == "Done."
+    )
+    # The relay through the session's gateway, with its relay secret.
+    assert agent.connects == [(f"ws://{GW}:8090/relay", Keys().secret(SID, 0))]
+    assert agent.methods() == ["initialize", "session/new", "session/prompt"]
+    # The prompt's id names the sequence the turn started after, recorded before it was sent.
+    prompt = agent.prompt
+    assert prompt is not None and prompt["params"]["sessionId"] == "ses_new"
+    assert prompt["params"]["prompt"] == [{"type": "text", "text": "fix the bug"}]
+    assert prompt["id"] == "prompt-2"
+    events = [e for e, _ in repo.events]
+    assert events.index("open_turn") < events.index("close_turn")
+    row = repo.rows[SID]
+    assert row.acp_session_id == "ses_new" and row.turn_start_seq is None
+    assert repo.touched == [SID]
+    await _until(lambda: run_id not in live_turns)
+    assert runner.turns == {}
+
+
+async def test_a_second_turn_keeps_the_agent_s_session() -> None:
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "one", max_live=2)
+    await _finish(live)
+    _, live = await runner.start_turn(OWNER, CHAT, "two", max_live=2)
+    await _finish(live)
+    assert agent.methods().count("initialize") == 1
+    assert agent.methods().count("session/prompt") == 2
+
+
+async def test_a_restarted_agent_resumes_the_session_when_advertised() -> None:
+    agent = Agent(resume=True)
+    runner = await _booted(_runner(agent, FakeRepo([_running(acp_session_id="ses_old")])))
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/resume", "session/prompt"]
+    resume = agent.received[1]["params"]
+    assert resume == {"sessionId": "ses_old", "cwd": "/home/coder/work", "mcpServers": []}
+    assert "Resumed" not in json.dumps(_events(live))
+
+
+async def test_a_load_s_replay_is_consumed_outside_the_turn() -> None:
+    agent = Agent(load=True)
+    runner = await _booted(_runner(agent, FakeRepo([_running(acp_session_id="ses_old")])))
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/load", "session/prompt"]
+    texts = [e.get("text") for e in _events(live)]
+    assert "old history" not in texts and "Done." in texts
+
+
+@pytest.mark.parametrize("how", ["hangs", "fails", "capped"])
+async def test_a_failed_load_takes_a_fresh_session_with_a_summary(
+    how: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = Agent(load=True)
+    agent.load_hangs = how == "hangs"
+    agent.load_fails = how == "fails"
+    if how == "capped":
+        agent.load_hangs = True
+        agent.load_replay = [chunk(f"old {i}") for i in range(10)]
+        monkeypatch.setattr(rn, "AcpConnection", functools.partial(rn.AcpConnection, max_frames=3))
+    turns = [
+        SimpleNamespace(role="user", content="first question"),
+        SimpleNamespace(role="assistant", content="first answer"),
+        SimpleNamespace(role="user", content="go on"),
+    ]
+    runner = await _booted(
+        _runner(
+            agent,
+            FakeRepo([_running(acp_session_id="ses_old")]),
+            transcript=Transcript(turns),
+        )
+    )
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    methods = agent.methods()
+    assert methods.index("session/load") < methods.index("session/new")
+    assert methods.index("session/new") < methods.index("session/prompt")
+    assert _events(live)[0]["text"] == rn.RESUMED_NOTE
+    sent = agent.prompt["params"]["prompt"][0]["text"]  # type: ignore[index]
+    assert "user: first question" in sent and "assistant: first answer" in sent
+    assert sent.endswith("go on") and runner.deps.repo.rows[SID].acp_session_id == "ses_new"  # type: ignore[attr-defined]
+
+
+async def test_a_summary_with_no_transcript_still_says_so() -> None:
+    agent = Agent(load=True)
+    agent.load_fails = True
+    transcript = Transcript()
+    transcript.fail_load = True
+    runner = await _booted(
+        _runner(agent, FakeRepo([_running(acp_session_id="ses_old")]), transcript=transcript)
+    )
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    assert "history is unavailable" in agent.prompt["params"]["prompt"][0]["text"]  # type: ignore[index]
+
+
+async def test_a_session_new_with_no_id_interrupts_the_turn() -> None:
+    agent = Agent()
+    agent.new_result = {"sessionId": 5}
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1] == {"type": "done", "stop_reason": "interrupted"}
+    assert runlog.runs[run_id]["status"] == "error"
+
+
+@pytest.mark.parametrize(
+    ("result", "status", "reason"),
+    [
+        ({"stopReason": "max_tokens"}, "done", "max_tokens"),
+        ({"stopReason": "refusal"}, "done", "refusal"),
+        ({"stopReason": "weird"}, "error", "weird"),
+        ({}, "done", "end_turn"),
+    ],
+)
+async def test_stop_reasons(result: dict[str, Any], status: str, reason: str) -> None:
+    agent = Agent(on_prompt=lambda a, m: a.reply(m["id"], result))
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert runlog.runs[run_id]["status"] == status
+    assert runlog.runs[run_id]["stop_reason"] == reason
+
+
+async def test_updates_for_another_acp_session_are_ignored() -> None:
+    def other(agent: Agent, msg: dict[str, Any]) -> None:
+        agent.notify(chunk("not mine"), session="ses_other")
+        agent.reply(msg["id"], {"stopReason": "end_turn"})
+
+    runner = await _booted(_runner(Agent(on_prompt=other)))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _types(live) == ["done"]
+
+
+async def test_a_session_that_stopped_before_the_prompt_is_interrupted() -> None:
+    repo = FakeRepo([_running()])
+    agent = Agent()
+    runner = await _booted(_runner(agent, repo))
+    original = repo.open_turn
+
+    async def stopped(*a: Any, **kw: Any) -> int:
+        repo.rows[SID] = replace(repo.rows[SID], state="stopped")
+        return await original(*a, **kw)
+
+    repo.open_turn = stopped  # type: ignore[method-assign]
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "interrupted"
+    assert "session/prompt" not in agent.methods()
+
+
+# --- refusals ----------------------------------------------------------------------------
+
+
+async def test_start_refusals() -> None:
+    agent = Agent()
+    runner = _runner(agent, FakeRepo([_running()]))
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    assert info.value.status == 409  # not booted yet
+    await runner.boot()
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, "22222222-2222-2222-2222-222222222222", "x", max_live=2)
+    assert info.value.status == 404
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=0)
+    assert info.value.status == 429
+    runner.pending.add(SID)
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    assert info.value.status == 409
+    runner.pending.clear()
+    other = CoderTurn(CHAT, SID)
+    runner.live_turns["run-x"] = other
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    assert info.value.status == 409 and "already running" in info.value.detail
+    runner.live_turns.clear()
+    stopped = _runner(agent, FakeRepo([_row("stopped", sid=SID)]))
+    await stopped.boot()
+    with pytest.raises(TurnRefused) as info:
+        await stopped.start_turn(OWNER, CHAT, "x", max_live=2)
+    assert info.value.status == 409 and "stopped" in info.value.detail
+
+
+# --- stop, caps and budgets --------------------------------------------------------------
+
+
+async def test_the_owner_s_stop_cancels_over_acp_and_aborts_completions() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    stream = asyncio.create_task(asyncio.sleep(30))
+    runner.deps.registry.track_stream(SID, stream)
+    live.cancel()
+    await _finish(live)
+    assert "session/cancel" in agent.methods()
+    assert stream.cancelled()
+    results = [e for e in _events(live) if e["type"] == "tool_result"]
+    assert [(r["tool_call_id"], r["ok"], r["summary"]) for r in results] == [
+        ("c1", False, "(interrupted)")
+    ]
+    assert _events(live)[-1] == {"type": "done", "stop_reason": "cancelled"}
+    assert runlog.runs[run_id]["stop_reason"] == "cancelled"
+
+
+async def test_the_completion_budget_refuses_and_ends_the_turn() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent, limits=CoderSettings(turn_max_completions=2)))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: SID in runner.turns and runner.turns[SID].acp_id is not None)
+    assert runner.admit_completion(SID) is None
+    assert runner.admit_completion(SID) is None
+    assert "budget" in (runner.admit_completion(SID) or "")
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "turn_budget"
+    assert "session/cancel" in agent.methods()
+    # A session with no live turn is not counted.
+    assert runner.admit_completion("zzzzzzzzzzz") is None
+
+
+async def test_the_minutes_budget_does_not_count_an_update_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rn, "EXTEND_EVERY_S", 0.0)
+    agent = Agent(on_prompt=Agent.hang)
+    repo = FakeRepo([_running()])
+    runner = await _booted(_runner(agent, repo, limits=CoderSettings(turn_max_minutes=1)))
+    runner.holds.update = True
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: ("extend", SID) in repo.events)
+    turn = runner.turns[SID]
+    assert turn.counted_s == 0.0 and not live.done
+    assert runner.hold_reason(SID) == "update"
+    turn.max_seconds = 0.05
+    runner.holds.update = False
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "turn_budget"
+
+
+async def test_the_frame_cap_truncates_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    def flood(agent: Agent, _msg: dict[str, Any]) -> None:
+        for i in range(10):
+            agent.notify(chunk(f"x{i}"))
+
+    monkeypatch.setattr(rn, "AcpConnection", functools.partial(rn.AcpConnection, max_frames=3))
+    runner = await _booted(_runner(Agent(on_prompt=flood)))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "truncated"
+
+
+async def test_the_translated_cap_truncates_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    def chatty(agent: Agent, _msg: dict[str, Any]) -> None:
+        agent.notify(chunk("y" * 500))
+
+    monkeypatch.setattr(rn, "Translator", functools.partial(Translator, cap=100))
+    runner = await _booted(_runner(Agent(on_prompt=chatty)))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "truncated"
+
+
+async def test_an_agent_that_exits_or_a_relay_that_closes_interrupts() -> None:
+    def exits(agent: Agent, _msg: dict[str, Any]) -> None:
+        agent.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+
+    runner = await _booted(_runner(Agent(on_prompt=exits)))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "interrupted"
+
+    def closes(agent: Agent, _msg: dict[str, Any]) -> None:
+        assert agent.socket is not None
+        agent.socket.inbox.put_nowait(CLOSE)
+
+    runner = await _booted(_runner(Agent(on_prompt=closes)))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "interrupted"
+
+
+async def test_a_relay_that_cannot_be_reached_interrupts() -> None:
+    agent = Agent()
+
+    async def refused(url: str, secret: str) -> Any:
+        raise OSError("connection refused")
+
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    runner.connect = refused
+    run_id, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live) == [{"type": "done", "stop_reason": "interrupted"}]
+    assert runlog.runs[run_id]["status"] == "error"
+
+
+async def test_an_unexpected_failure_closes_the_turn_as_an_error() -> None:
+    agent = Agent()
+
+    async def broken(url: str, secret: str) -> Any:
+        raise RuntimeError("bug")
+
+    runner = await _booted(_runner(agent))
+    runner.connect = broken
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert _events(live) == [{"type": "done", "stop_reason": "error"}]
+
+
+# --- what the model route asks -----------------------------------------------------------
+
+
+async def test_usage_reaches_the_context_meter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rn, "context_window", lambda model: 65536)
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    runner.on_usage(SID, {"prompt_tokens": 1200, "completion_tokens": 40})
+    runner.on_usage(SID, {"prompt_tokens": 9, "completion_tokens": 1, "small": True})
+    runner.on_usage(SID, {"prompt_tokens": "x"})
+    runner.on_usage("zzzzzzzzzzz", {"prompt_tokens": 1, "completion_tokens": 1})
+    usage = [e for e in _events(live) if e["type"] == "usage"]
+    assert len(usage) == 1
+    assert usage[0]["input_tokens"] == 1200 and usage[0]["context_window"] == 65536
+    live.cancel()
+    await _finish(live)
+
+
+def test_context_window_is_the_jcode_slot_s_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    pool = SimpleNamespace(cap=lambda role: 131072)
+    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: pool)
+    assert rn.context_window("m") == 131072
+    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: None)
+    monkeypatch.setattr(rn.local_catalog, "context_window", lambda model: 32768)
+    assert rn.context_window("m") == 32768
+
+
+def test_small_helpers() -> None:
+    assert rn.valid_acp_id("ses_1") == "ses_1"
+    for bad in ("", "x" * 201, "a\nb", 5, None):
+        assert rn.valid_acp_id(bad) is None
+    assert rn.relay_url(_running()) == f"ws://{GW}:8090/relay"
+    live = CoderTurn(CHAT, SID)
+    live.detach()  # no task yet: nothing to stop
+    live.emit(b'data: {"type":"text_delta","text":"a"}\n\n')
+    live.emit(b"data: {broken\n\n")
+    assert rn.frames_of(live) == [{"type": "text_delta", "text": "a"}]
+    refused = TurnRefused(409, "no")
+    assert (refused.status, refused.detail, str(refused)) == (409, "no", "no")
+
+
+async def test_ws_connect_sends_the_relay_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake_connect(url: str, **kw: Any) -> str:
+        seen.update(url=url, **kw)
+        return "socket"
+
+    monkeypatch.setattr(rn.websockets, "connect", fake_connect)
+    assert await rn.ws_connect("ws://x/relay", "sek") == "socket"
+    assert seen["additional_headers"] == {"X-Coder-Relay": "sek"}
+    assert seen["max_size"] == acp_client.FRAME_CAP
+
+
+async def test_holds() -> None:
+    runner = _runner(Agent())
+    # Until boot has run, every completion is held for the reattach.
+    assert runner.hold_reason(SID) == "reattach"
+    await runner.boot()
+    assert runner.hold_reason(SID) is None
+    runner.pending.add(SID)
+    assert runner.hold_reason(SID) == "reattach"
+    runner.holds.update = True
+    assert runner.hold_reason(SID) == "update"
+
+
+async def test_the_update_watch_keeps_what_it_knew_on_a_failed_read() -> None:
+    runner = _runner(Agent())
+    answers: list[Any] = [True, RuntimeError("supervisor down"), False]
+    seen: list[bool] = []
+
+    async def running() -> bool:
+        answer = answers.pop(0) if answers else False
+        if isinstance(answer, Exception):
+            seen.append(runner.holds.update)
+            raise answer
+        return answer
+
+    task = asyncio.create_task(runner.watch_updates(running, poll_s=0.001))
+    await _until(lambda: not answers)
+    await _until(lambda: runner.holds.update is False)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert seen == [True]
+
+
+# --- an api restart ----------------------------------------------------------------------
+
+
+async def test_a_turn_survives_an_api_restart() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    repo = FakeRepo([_running()])
+    runlog = RunLog()
+    first = await _booted(_runner(agent, repo, runlog=runlog))
+    old_run, live = await first.start_turn(OWNER, CHAT, "long job", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+
+    # The lifespan's shutdown: the local task stops; the ACP turn goes on.
+    tasks = first.detach_all()
+    await asyncio.gather(*tasks, return_exceptions=True)
+    assert "session/cancel" not in agent.methods()
+    assert runlog.runs[old_run]["status"] == "running"
+    row = repo.rows[SID]
+    assert row.turn_start_seq is not None and row.turn_open_until is not None
+    start_seq = row.turn_start_seq
+
+    # The sandbox keeps working while no api is attached.
+    agent.notify(chunk(" more"))
+    agent.notify(update("tool_call_update", toolCallId="c1", status="completed"))
+
+    # The next api process.
+    live_turns: dict[str, Any] = {}
+    second = _runner(agent, repo, runlog=runlog, live_turns=live_turns)
+    await second.boot()
+    assert second.hold_reason(SID) == "reattach" or SID in second.turns
+    await _until(lambda: SID in second.turns)
+    turn = second.turns[SID]
+    assert turn.run_id != old_run and live_turns[turn.run_id] is turn.live
+    assert runlog.runs[old_run]["stop_reason"] == "resumed"
+    assert second.hold_reason(SID) is None
+    await _until(lambda: "tool_result" in _types(turn.live))
+    # The whole turn was replayed into the fresh accumulator.
+    texts = [e.get("text") for e in _events(turn.live) if e["type"] == "text_delta"]
+    assert texts == ["Working", " more"]
+    # OpenCode answers the same prompt id the first process sent.
+    assert agent.prompt is not None and agent.prompt["id"] == f"prompt-{start_seq}"
+    agent.reply(agent.prompt["id"], {"stopReason": "end_turn"})
+    await _finish(turn.live)
+    assert _events(turn.live)[-1] == {"type": "done", "stop_reason": "end_turn"}
+    assert runlog.runs[turn.run_id]["status"] == "done"
+    assert repo.rows[SID].turn_start_seq is None
+
+
+async def test_a_restarted_relay_means_the_turn_is_gone() -> None:
+    agent = Agent()
+    repo = FakeRepo([_running(turn_start_seq=40, acp_session_id="ses_new")])
+    runlog = RunLog()
+    runner = _runner(agent, repo, runlog=runlog)
+    await runner.boot()
+    await _until(lambda: any(r.get("stop_reason") == "interrupted" for r in runlog.runs.values()))
+    assert ("close_turn", SID) in repo.events
+
+
+async def test_a_failed_reattach_closes_the_turn_window() -> None:
+    agent = Agent()
+    repo = FakeRepo([_running(turn_start_seq=4, acp_session_id="ses_new")])
+    runlog = RunLog()
+    runlog.fail_start = True
+    runner = _runner(agent, repo, runlog=runlog)
+    await runner.boot()
+    await _until(lambda: not runner.pending)
+    assert ("close_turn", SID) in repo.events and runner.turns == {}
+
+
+async def test_boot_survives_a_failed_scan() -> None:
+    repo = FakeRepo([_running()])
+
+    async def broken() -> list[Any]:
+        raise RuntimeError("db down")
+
+    repo.sweep_rows = broken  # type: ignore[method-assign]
+    runner = _runner(Agent(), repo)
+    await runner.boot()
+    assert runner.booted and runner.pending == set()
+
+
+async def test_boot_skips_rows_without_a_live_turn() -> None:
+    repo = FakeRepo([_running(), replace(_row("stopped", sid="stoppedsid1"), turn_start_seq=3)])
+    runner = _runner(Agent(), repo)
+    await runner.boot()
+    assert runner.pending == set() and runner.background == set()
+
+
+async def test_detach_all_cancels_pending_reattaches() -> None:
+    agent = Agent()
+    repo = FakeRepo([_running(turn_start_seq=4, acp_session_id="ses_new")])
+    runner = _runner(agent, repo)
+    gate = asyncio.Event()
+    original = runner.runlog.open_runs
+
+    async def slow(*a: Any, **kw: Any) -> Any:
+        await gate.wait()
+        return await original(*a, **kw)
+
+    runner.runlog.open_runs = slow  # type: ignore[method-assign]
+    await runner.boot()
+    background = list(runner.background)
+    assert runner.detach_all() == []
+    await asyncio.gather(*background, return_exceptions=True)
+    assert all(t.cancelled() for t in background)
+
+
+async def test_the_sweep_closes_coder_runs_with_no_turn() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    live_run, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    stale = await runlog.start(None, session_id=CHAT, prompt_version="coder-1", kind="coder")
+    jerv = await runlog.start(None, session_id=CHAT, prompt_version="v", kind="agent")
+    runner.pending.add("other")
+    assert await runner.sweep() == 0
+    runner.pending.clear()
+    assert await runner.sweep() == 1
+    assert runlog.runs[stale]["stop_reason"] == "interrupted"
+    assert runlog.runs[live_run]["status"] == "running"
+    assert runlog.runs[jerv]["status"] == "running"
+    live.cancel()
+    await _finish(live)
+
+
+async def test_a_turn_s_end_is_set_once() -> None:
+    runner = _runner(Agent())
+    turn = rn._Turn(
+        sid=SID,
+        session_id=CHAT,
+        owner_id=OWNER,
+        run_id="r",
+        live=CoderTurn(CHAT, SID),
+        model="m",
+        max_completions=1,
+        max_seconds=1.0,
+    )
+    runner._end(turn, "first")
+    runner._end(turn, "second")
+    assert turn.end_reason == "first"

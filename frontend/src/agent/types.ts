@@ -177,6 +177,26 @@ export interface ToolViewEvent {
   tool_call_id: string;
   view: ViewPayload;
 }
+/** A running tool call's label changed in place (a Coder session's ACP
+ * `tool_call_update` with a new title, kind or input). `name` / `arguments` are null when
+ * that part did not change. Coder only; the Coder screen (C4) renders it. */
+export interface ToolCallPatchEvent {
+  type: "tool_call_patch";
+  id: string;
+  name: string | null;
+  arguments: Record<string, unknown> | null;
+}
+/** One entry of a Coder session's plan (ACP `plan`). */
+export interface PlanEntry {
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+  priority: "high" | "medium" | "low";
+}
+/** A Coder session's whole current plan, replacing the last one. */
+export interface PlanEvent {
+  type: "plan";
+  entries: PlanEntry[];
+}
 /** A progress tick a still-running tool emitted (image generation): the sampler
  * step + total and an optional sharpening preview (a base-64 data URI the backend
  * authored). Ephemeral — drives the live in-chat preview, never persisted. */
@@ -338,6 +358,8 @@ export type ChatEvent =
   | ToolCallEvent
   | ToolResultEvent
   | ToolViewEvent
+  | ToolCallPatchEvent
+  | PlanEvent
   | ToolProgressEvent
   | JobEnqueuedEvent
   | UsageEvent
