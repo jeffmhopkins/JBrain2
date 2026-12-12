@@ -1077,6 +1077,18 @@ class RpgRunner:
                         bane=a.get("bane"),
                         chain=a.get("chain"),
                     ), False
+                case "opposed_check":
+                    return table.opposed_check(
+                        str(a.get("seat", "")),
+                        str(a.get("skill") or ""),
+                        str(a.get("characteristic", "")),
+                        str(a.get("opponent", "")),
+                        str(a.get("why", "")),
+                        opponent_skill=str(a.get("opponent_skill") or ""),
+                        opponent_characteristic=str(a.get("opponent_characteristic") or ""),
+                        opponent_dm=a.get("opponent_dm") or 0,
+                        dms=a.get("dms"),
+                    ), False
                 case "start_combat":
                     return table.start_combat(
                         a.get("npcs"),
@@ -1097,6 +1109,14 @@ class RpgRunner:
                         armour=a.get("armour"),
                         ap=a.get("ap") or 0,
                         melee=a.get("melee") is True,
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                        reaction=str(a["reaction"]) if a.get("reaction") else None,
+                        aim=a.get("aim") or 0,
+                        cover=a.get("cover"),
+                        prone=a.get("prone"),
+                        fire=str(a["fire"]) if a.get("fire") else None,
+                        auto=a.get("auto") or 0,
                     ), False
                 case "apply_damage":
                     return table.apply_damage(

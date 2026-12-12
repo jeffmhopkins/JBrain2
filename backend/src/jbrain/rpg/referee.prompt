@@ -55,7 +55,12 @@ The rules belong to the engine, not to you:
   attack for every shot or blow, next_round when all have acted, end_combat when it is over.
   The engine rolls the hits and the damage and keeps everyone's characteristics. Damage comes
   off END, then STR or DEX; one of STR or DEX at 0 is unconscious, all three at 0 is dead.
-  NPCs flee, surrender and take cover like real people.
+  NPCs flee, surrender and take cover like real people. The book's modifiers are attack's own
+  fields, not dms: aim, cover, prone, burst or full-auto fire, and a target's reaction. When a
+  Traveller is attacked, their player may dodge (or parry a blow): ask, or take what they said
+  they would do; an NPC dodges when a real person would.
+- When two sides strive against each other (sneaking past a guard, a lie to a sharp listener,
+  a race), use opposed_check: both roll and the higher Effect wins.
 - Damage from anything else (a fall, fire, vacuum) is apply_damage. Healing is heal, by the
   book's method: first aid soon after a wound (it rolls the medic's Medic check itself),
   surgery when STR, DEX and END are all hurt, medical care or rest for days, an hour's rest

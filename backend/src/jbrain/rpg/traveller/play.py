@@ -70,6 +70,7 @@ MEDIC_SKILL: Final = "Medic"
 CARE_DAYS_MAX: Final = 30
 # p79's +1 a failed try wakes anyone within ten minutes; the cap only bounds the loop.
 WAKE_MINUTES_MAX: Final = 60
+AUTO_MAX: Final = 12
 _NPC_ID = re.compile(r"[^a-z0-9]+")
 
 
@@ -332,6 +333,7 @@ class TravellerTable(Table):
         attack: dict[str, Any] | None = None,
         chain: Any = False,
         treat: dict[str, Any] | None = None,
+        opposed: dict[str, Any] | None = None,
     ) -> str:
         """Ask a Traveller for a check (p57). A persona's is rolled at once; the owner's or a
         guest's waits on their picks. `chain` carries the last check's Effect in as a DM (p60):
@@ -353,6 +355,7 @@ class TravellerTable(Table):
         extra = _dms(dms)
         if _flag(chain):
             extra = [*extra, self._chain_link()]
+        extra = [*extra, *self._reaction_cost(seat)]
         char, parts = self._check_parts(seat, key, characteristic, extra)
         boon, bane = _flag(boon), _flag(bane)
         pool = checks.dice_needed(boon=boon, bane=bane)
@@ -380,6 +383,8 @@ class TravellerTable(Table):
             pending["attack"] = attack
         if treat is not None:
             pending["treat"] = treat
+        if opposed is not None:
+            pending["opposed"] = opposed
         self._wait_on(pending)
         if not self.picks_own_dice(seat):
             self._resolve_check(self.state["pending"], d.throw(pool, self.rng), "engine")
@@ -388,6 +393,118 @@ class TravellerTable(Table):
         return (
             f"{self._name(seat)} ({seat}) is asked for a {target.label} ({int(target)}+) check,"
             f" needing {need}+ on the dice. Wait for the roll."
+        )
+
+    def opposed_check(
+        self,
+        seat: str,
+        skill: str,
+        characteristic: str,
+        opponent: str,
+        why: str,
+        *,
+        opponent_skill: str = "",
+        opponent_characteristic: str = "",
+        opponent_dm: Any = 0,
+        dms: Any = None,
+    ) -> str:
+        """Two sides against each other (p59): both roll, the higher Effect wins, and a tie is
+        the referee's to settle. A crew opponent rolls their own check after the first lands;
+        anyone else is the referee's person, rolled on the engine's dice with `opponent_dm`
+        (their skill and characteristic DM together)."""
+        opp = " ".join(str(opponent).split())[:80]
+        if not opp:
+            raise TableError("Name the opponent: a crew seat, or the person they face.")
+        if opp == seat:
+            raise TableError("A Traveller cannot oppose themself.")
+        if self._is_seat(opp):
+            if self.out(opp):
+                raise TableError(f"{self._name(opp)} is out of the action.")
+            if not str(opponent_characteristic).strip():
+                raise TableError("A crew opponent needs opponent_characteristic (and its skill).")
+            plan: dict[str, Any] = {
+                "seat": opp,
+                "name": self._name(opp),
+                "skill": str(opponent_skill or ""),
+                "characteristic": str(opponent_characteristic),
+            }
+            self._skill(plan["skill"])
+            try:
+                char_name(plan["characteristic"])
+            except RuleError as exc:
+                raise TableError(str(exc)) from None
+        else:
+            if (
+                isinstance(opponent_dm, bool)
+                or not isinstance(opponent_dm, int)
+                or not -6 <= opponent_dm <= 10
+            ):
+                raise TableError("opponent_dm is the opponent's skill plus DM, -6 to 10.")
+            plan = {"name": opp, "dm": opponent_dm}
+        said = self.call_for_check(
+            seat, skill, characteristic, Difficulty.AVERAGE, why, dms=dms, opposed={"vs": plan}
+        )
+        if self.pending is not None:
+            if self.pending["seat"] != seat:
+                return f"{said} Now {plan['name']} rolls against it; wait for the roll."
+            return said
+        rolls = [e for e in self.transcript if e.get("t") == "roll"][-2:]
+        return " ".join([*(_roll_words(self.state, e) for e in rolls), self._opposed_words()])
+
+    def _opposed_words(self) -> str:
+        e = next(e["detail"] for e in reversed(self.transcript) if e.get("kind") == "opposed")
+        a = f"{e['a']} (Effect {int(e['a_effect']):+d})"
+        b = f"{e['b']} (Effect {int(e['b_effect']):+d})"
+        if e["winner"] is None:
+            return f"{a} and {b} tie: settle it in the story, or let it run on."
+        return f"{a} beats {b}." if e["winner"] == e["a"] else f"{b} beats {a}."
+
+    def _opposed_next(self, seat: str, pending: Mapping[str, Any], got: Check) -> None:
+        held = pending["opposed"]
+        if "first" in held:
+            first = held["first"]
+            self._opposed_result(first["name"], int(first["effect"]), self._name(seat), got.effect)
+            return
+        plan = held["vs"]
+        mine = {"name": self._name(seat), "effect": got.effect}
+        if "seat" in plan:
+            self.call_for_check(
+                plan["seat"],
+                plan["skill"],
+                plan["characteristic"],
+                Difficulty.AVERAGE,
+                f"Against {mine['name']}: {pending.get('why', '')}"[:1000],
+                opposed={"first": mine},
+            )
+            return
+        parts = [DM(f"{plan['name']}'s skill", int(plan["dm"]))] if plan["dm"] else []
+        theirs = checks.check(d.throw(2, self.rng), parts, int(Difficulty.AVERAGE))
+        entry = {
+            "t": "roll",
+            "seat": "gm",
+            "roll": "check",
+            "who": plan["name"],
+            "difficulty": Difficulty.AVERAGE.label,
+            **theirs.to_dict(),
+            "why": f"Against {mine['name']}",
+            "picked_by": "engine",
+        }
+        self._add(entry)
+        self.roll_log.append({k: v for k, v in entry.items() if k != "t"})
+        self._opposed_result(mine["name"], got.effect, plan["name"], theirs.effect)
+
+    def _opposed_result(self, a: str, a_effect: int, b: str, b_effect: int) -> None:
+        won = (a_effect > b_effect) - (a_effect < b_effect)
+        self._change(
+            "opposed",
+            None,
+            {
+                "a": a,
+                "a_effect": a_effect,
+                "b": b,
+                "b_effect": b_effect,
+                "winner": a if won > 0 else b if won < 0 else None,
+            },
         )
 
     def _chain_link(self) -> DM:
@@ -453,6 +570,10 @@ class TravellerTable(Table):
             self._hit(seat, attack, got)
         if treat:
             self._treated(seat, treat, got)
+        if pending.get("opposed"):
+            self._opposed_next(seat, pending, got)
+        if attack and int(attack.get("left") or 0) > 0:
+            self._next_auto(seat, pending, attack)
 
     def finish_pick(self, picked: HiddenRoll) -> None:
         pending = self.pending
@@ -554,7 +675,12 @@ class TravellerTable(Table):
             values[k] = v
         armour = raw.get("armour", 0)
         attack_dm = raw.get("attack_dm", 0)
-        for label, v, lo, hi in (("armour", armour, 0, 30), ("attack_dm", attack_dm, -6, 10)):
+        melee = raw.get("melee", 0)
+        for label, v, lo, hi in (
+            ("armour", armour, 0, 30),
+            ("attack_dm", attack_dm, -6, 10),
+            ("melee", melee, 0, 6),
+        ):
             if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
                 raise TableError(f"{name}'s {label} is a whole number {lo} to {hi}.")
         base = _NPC_ID.sub("-", name.lower()).strip("-")[:30] or "npc"
@@ -567,6 +693,7 @@ class TravellerTable(Table):
             "chars": Characteristics.of(values).to_dict(),
             "armour": armour,
             "attack_dm": attack_dm,
+            "melee": melee,
             "weapon": str(raw.get("weapon") or "")[:80],
         }
 
@@ -628,14 +755,24 @@ class TravellerTable(Table):
         melee: bool = False,
         boon: Any = False,
         bane: Any = False,
+        reaction: str | None = None,
+        aim: Any = 0,
+        cover: Any = None,
+        prone: Any = False,
+        fire: str | None = None,
+        auto: Any = 0,
     ) -> str:
         """An attack (p71): a check with the weapon's skill, then on a hit its damage dice plus
-        the Effect, less the target's armour, off END first (p74)."""
+        the Effect, less the target's armour, off END first (p74). The book's own modifiers
+        (aiming, cover, a prone target, the target's dodge or parry, burst and full-auto fire)
+        are the engine's, named on the roll; `dms` is only for what the book leaves to the
+        referee."""
         self._combat()
         _damage_dice(damage)
         target_id, target_name = self._target(target)
         if target_id == attacker:
             raise TableError("An attacker cannot target themself.")
+        melee = _flag(melee)
         extra = _dms(dms)
         _armour(armour, ap)
         if range_band:
@@ -645,14 +782,21 @@ class TravellerTable(Table):
                 raise TableError(str(exc)) from None
             if band is not None:
                 extra.insert(0, band)
+        shot = self._fire(fire, auto, aim, melee)
+        book, cover_armour = self._attack_dms(target_id, melee, shot, aim, cover, prone, reaction)
         info = {
             "target": target_id,
             "target_name": target_name,
             "damage": str(damage),
             "armour": armour,
+            "cover_armour": cover_armour,
             "ap": ap,
-            "melee": bool(melee),
+            "melee": melee,
+            "burst": shot.damage_bonus,
+            "left": shot.attacks - 1,
         }
+        if shot.rounds_used > 1:
+            info["fire"] = "burst" if shot.attacks == 1 else "full auto"
         if any(s["seat"] == attacker for s in self.crew()):
             return self.call_for_check(
                 attacker,
@@ -660,7 +804,7 @@ class TravellerTable(Table):
                 characteristic,
                 Difficulty.AVERAGE,
                 why,
-                dms=extra,
+                dms=[*book, *extra],
                 boon=boon,
                 bane=bane,
                 attack=info,
@@ -670,11 +814,8 @@ class TravellerTable(Table):
             raise TableError(f"{npc['name']} is out of the fight.")
         if self.pending is not None and self.pending["type"] == "roll":
             raise TableError("A roll is already waiting; let it land first.")
-        parts = (
-            [DM(f"{npc['name']}'s attack", int(npc["attack_dm"])), *extra]
-            if npc["attack_dm"]
-            else extra
-        )
+        parts = [DM(f"{npc['name']}'s attack", int(npc["attack_dm"]))] if npc["attack_dm"] else []
+        parts += [*book, *extra, *self._reaction_cost(attacker)]
         pending = {
             "type": "roll",
             "seat": attacker,
@@ -689,8 +830,119 @@ class TravellerTable(Table):
             "why": str(why).strip()[:1000],
             "attack": info,
         }
-        self._resolve_npc_attack(pending, npc)
+        for _ in range(shot.attacks):
+            down = self.out(target_id) if self._is_seat(target_id) else self._npc(target_id)["out"]
+            if down:
+                break
+            self._resolve_npc_attack(pending, npc)
         return self._last_result()
+
+    def _fire(self, fire: str | None, auto: Any, aim: Any, melee: bool) -> fight.Fire:
+        if isinstance(auto, bool) or not isinstance(auto, int) or not 0 <= auto <= AUTO_MAX:
+            raise TableError(f"auto is the weapon's Auto trait, 0 to {AUTO_MAX}.")
+        if isinstance(aim, bool) or not isinstance(aim, int) or not 0 <= aim <= fight.AIM_MAX:
+            raise TableError(f"aim is the Minor Actions spent aiming, 0 to {fight.AIM_MAX}.")
+        try:
+            shot = fight.fire(fire or "single", auto)
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        if shot.rounds_used > 1 and melee:
+            raise TableError("Burst and full-auto fire are for guns, not blows.")
+        if shot.rounds_used > 1 and aim:
+            raise TableError("Aim is thrown away firing a burst or full auto (p75).")
+        return shot
+
+    def _attack_dms(
+        self,
+        target: str,
+        melee: bool,
+        shot: fight.Fire,
+        aim: int,
+        cover: Any,
+        prone: Any,
+        reaction: str | None,
+    ) -> tuple[list[DM], int]:
+        """The book's own DMs on an attack, and the armour a named kind of cover adds (p74)."""
+        dms: list[DM] = []
+        aimed = fight.aim_dm(aim, auto_fire=shot.attacks > 1)
+        if aimed is not None:
+            dms.append(aimed)
+        cover_armour = 0
+        if cover not in (None, False, ""):
+            if melee:
+                raise TableError("Cover counts against shots, not blows in close combat.")
+            dms.append(fight.cover_dm())
+            if isinstance(cover, str) and fold(cover) not in ("yes", "true", "cover"):
+                try:
+                    cover_armour = fight.cover_armour([cover])
+                except RuleError as exc:
+                    raise TableError(str(exc)) from None
+        if _flag(prone) and not melee:
+            dms.append(fight.prone_dm())
+        if reaction:
+            dms.append(self._react(target, fold(str(reaction)), melee))
+        return dms, cover_armour
+
+    def _react(self, target: str, kind: str, melee: bool) -> DM:
+        """The target dodges or parries (p72): the attacker takes the defender's DM, and the
+        defender pays DM-1 on their own next action for each reaction."""
+        if self.out(target) if self._is_seat(target) else self._npc(target).get("out"):
+            raise TableError("A target who is out of the fight cannot react.")
+        if kind == "dodge":
+            if self._is_seat(target):
+                body = self.body(target)
+                athletics = skills_of(self._sheet(target)).level("athletics (dexterity)")
+            else:
+                body = Characteristics.from_dict(self._npc(target)["chars"])
+                athletics = None
+            got = fight.dodge_dm(body.current("DEX"), athletics)
+        elif kind == "parry":
+            if not melee:
+                raise TableError("Only a blow in close combat can be parried; dodge a shot.")
+            if self._is_seat(target):
+                held = skills_of(self._sheet(target))
+                levels = [held.base.get("melee")] + list(
+                    held.specialities.get("melee", {}).values()
+                )
+                level = max((v for v in levels if v is not None), default=None)
+            else:
+                level = int(self._npc(target).get("melee") or 0)
+            got = fight.parry_dm(level)
+        else:
+            raise TableError("reaction is dodge or parry.")
+        taken = self._combat().setdefault("reactions", {})
+        taken[target] = int(taken.get(target, 0)) + 1
+        return got
+
+    def _reaction_cost(self, who: str) -> list[DM]:
+        """A combatant who reacted pays for it on their next action, and only that one."""
+        found = self.state.get("combat")
+        if not found:
+            return []
+        owed = int(found.get("reactions", {}).pop(who, 0))
+        cost = fight.reactions_dm(owed)
+        return [cost] if cost else []
+
+    def _is_seat(self, who: str) -> bool:
+        return any(s["seat"] == who for s in self.crew())
+
+    def _next_auto(self, seat: str, pending: Mapping[str, Any], attack: Mapping[str, Any]) -> None:
+        """Full auto is the weapon's Auto score in attacks (p75): the next follows at once, at
+        the same target, on the same DMs, until the target is down or the attacks run out."""
+        target = str(attack["target"])
+        down = self.out(target) if self._is_seat(target) else self._npc(target).get("out")
+        if down or self.out(seat):
+            return
+        nxt = {**attack, "left": int(attack["left"]) - 1}
+        again = {k: v for k, v in pending.items() if k not in ("id", "attack", "dms", "picked")}
+        again["dms"] = [
+            p for p in pending["dms"] if not str(p["source"]).startswith("reactions taken")
+        ]
+        self._wait_on({**again, "attack": nxt, "picked": 0})
+        if not self.picks_own_dice(seat):
+            self._resolve_check(
+                self.state["pending"], d.throw(int(again["pool"]), self.rng), "engine"
+            )
 
     def _resolve_npc_attack(self, pending: dict[str, Any], npc: dict[str, Any]) -> None:
         pool = checks.dice_needed(boon=pending["boon"], bane=pending["bane"])
@@ -734,7 +986,13 @@ class TravellerTable(Table):
         expr = d.parse(str(attack["damage"]))
         faces = d.throw(expr.faces_needed, self.rng)
         try:
-            dealt = fight.damage(str(attack["damage"]), faces, got, melee_str=melee_str)
+            dealt = fight.damage(
+                str(attack["damage"]),
+                faces,
+                got,
+                melee_str=melee_str,
+                burst=int(attack.get("burst") or 0),
+            )
         except RuleError as exc:
             raise TableError(str(exc)) from None
         self._take(
@@ -748,6 +1006,7 @@ class TravellerTable(Table):
             expr=dealt.rolled.expr,
             bonuses=[{"source": b.source, "value": b.value} for b in dealt.bonuses],
             by=seat,
+            cover_armour=int(attack.get("cover_armour") or 0),
         )
 
     def _take(
@@ -766,11 +1025,13 @@ class TravellerTable(Table):
         bonuses: list[dict[str, Any]] | None = None,
         by: str | None = None,
         why: str = "",
+        cover_armour: int = 0,
     ) -> dict[str, Any]:
         is_seat = any(s["seat"] == target for s in self.crew())
         npc = None if is_seat else self._npc(target)
         if armour is None:
             armour = 0 if is_seat or npc is None else int(npc.get("armour") or 0)
+        armour += cover_armour
         points = fight.after_armour(raw, armour, ap=ap, effect=effect)
         body = self.body(target) if is_seat else Characteristics.from_dict(npc["chars"])  # type: ignore[index]
         try:

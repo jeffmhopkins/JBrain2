@@ -668,6 +668,12 @@ export function travellerChangeText(
     }
     case "heal":
       return healText(d, who, why);
+    case "opposed": {
+      const a = `${String(d.a ?? "?")} (Effect ${signed(Number(d.a_effect ?? 0))})`;
+      const b = `${String(d.b ?? "?")} (Effect ${signed(Number(d.b_effect ?? 0))})`;
+      if (d.winner == null) return `Opposed: ${a} and ${b} tie`;
+      return d.winner === d.a ? `Opposed: ${a} beats ${b}` : `Opposed: ${b} beats ${a}`;
+    }
     case "combat":
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;

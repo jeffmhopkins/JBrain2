@@ -23,6 +23,7 @@ REFEREE_TOOLS: Final = (
     "frame_scene",
     "spotlight",
     "call_for_check",
+    "opposed_check",
     "start_combat",
     "attack",
     "apply_damage",
