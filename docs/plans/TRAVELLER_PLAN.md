@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-10 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -257,6 +257,16 @@ adventure. Readings taken:
   Traveller, right after a player's move and before any narration, check or attack, is refused
   with "Resolve X's action first" (the runner's own fallback excepted). The owner's pistol-whip
   was handed to the AI crew member, who blocked it before the referee said a word (2026-12-10).
+- Play like a real referee, measured against an actual-play Traveller series (the owner's
+  reference transcripts, 2026-12-12; that GM called a check every two or three moves, across
+  every skill, with group rolls and failures that move the story on). The referee prompt asks
+  for the same. It says to cut between a split crew with one line and skip empty time, to let
+  NPCs and the adventure's events act on their own, and never to reuse an image. In code, a
+  scene framed under the title the crew is already in is refused. The table drops the model's
+  own notes ("I'll read the adventure section…", "placeholder") and a long narration said twice
+  in a row. Before this, the Death Station game framed the same room twice and leaked the
+  model's planning to the table. Its checks were nearly all Recon and mostly came back
+  "nothing".
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 

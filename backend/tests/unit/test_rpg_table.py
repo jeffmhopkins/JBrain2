@@ -694,3 +694,46 @@ def test_nothing_comes_back_when_the_gm_s_last_move_was_not_words() -> None:
     t.spotlight("s1", "")
     with pytest.raises(TableError, match="not words"):
         t.take_back("s1", "The scene was wrong.")
+
+
+def test_the_room_the_crew_is_in_is_never_framed_again() -> None:
+    t = table()
+    t.frame_scene("Bay Two", "The bay is dark.")
+    with pytest.raises(TableError, match="already in 'bay two'"):
+        t.frame_scene("bay two", "The bay is dark again.")
+    assert t.state["scene"]["number"] == 1
+    assert "Scene 2" in t.frame_scene("Reception", "One light over the desk.")
+    # Once the scene is closed, the same place after a jump in time is a new scene.
+    t.end_scene("They wait.")
+    assert "Scene 3" in t.frame_scene("Reception", "Two hours later.")
+    # The first scene may share the game's own title.
+    fresh = table()
+    fresh.state["scene"]["title"] = "The Lantern job"
+    assert "Scene 1" in fresh.frame_scene("The Lantern job", "Dock nine.")
+
+
+def test_narration_keeps_the_model_s_own_notes_and_repeats_off_the_table() -> None:
+    t = table()
+    t.narrate(
+        "I'll read the adventure sections covering the top level before I narrate Nova's move."
+        "\n\nThe pinnace's hatch is cold.\nplaceholder"
+    )
+    assert t.transcript[-1]["text"] == "The pinnace's hatch is cold."
+    # Only the planning sentence goes; the narration after it on the line stays.
+    t.sealed = len(t.transcript)
+    t.narrate("I'll check the rules for zero-G. Nova pushes off the bulkhead.")
+    assert t.transcript[-1]["text"] == "Nova pushes off the bulkhead."
+    t.narrate("placeholder")
+    assert len(t.transcript) == 2
+    log = "The power log lists this terminal, the bridge boards and the main laboratory's computer."
+    t.sealed = len(t.transcript)
+    t.narrate(log)
+    t.purse("gain", 1)
+    t.sealed = len(t.transcript)
+    t.narrate(log)
+    assert [e.get("text") for e in t.transcript].count(log) == 1
+    # A short handoff may come again.
+    t.narrate("Rook, what now?")
+    t.sealed = len(t.transcript)
+    t.narrate("Rook, what now?")
+    assert t.transcript[-1]["text"] == "Rook, what now?" and t.transcript[-2]["t"] == "narration"

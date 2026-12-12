@@ -16,5 +16,6 @@ params:
   - title
   - text
 ---
-Open a new scene: give it a title and set it with narration. Use it at the start of the game
-and after end_scene.
+Open a new scene: give it a title and set it with narration. Use it at the start of the game,
+after end_scene, and when the crew goes somewhere new or time jumps; never to describe again
+the place they are already in.
