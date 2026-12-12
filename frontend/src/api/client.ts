@@ -5079,6 +5079,16 @@ export interface RpgSeat {
   sheet?: RpgSheet;
 }
 
+/** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
+export interface RpgLogEntry {
+  at: string;
+  by: "owner" | "seat";
+  game?: number;
+  text: string;
+  /** Kept by a seat at a table with a guest: shown, but read back to the seat as a guest's words. */
+  from_guest_table?: boolean;
+}
+
 export interface RpgClock {
   id: string;
   name: string;
@@ -9712,6 +9722,34 @@ export const api = {
 
   async rpgCharacters(): Promise<RpgCharacter[]> {
     return (await (await request("/api/rpg/characters")).json()) as RpgCharacter[];
+  },
+
+  /** A character's notes in one campaign, oldest first; 404 when it isn't enrolled there. */
+  async rpgCampaignLog(campaign: number, character: number): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log`;
+    return (await (await request(url)).json()) as RpgLogEntry[];
+  },
+
+  async rpgAddCampaignLog(
+    campaign: number,
+    character: number,
+    text: string,
+  ): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log`;
+    return (await (await request(url, jsonInit("POST", { text }))).json()) as RpgLogEntry[];
+  },
+
+  /** Rewrite entry `index`, or delete it with `text` null. `was` is the text the screen showed:
+   *  a 409 means the log moved on (a seat added a line), so reload before trying again. */
+  async rpgEditCampaignLog(
+    campaign: number,
+    character: number,
+    index: number,
+    was: string,
+    text: string | null,
+  ): Promise<RpgLogEntry[]> {
+    const url = `/api/rpg/campaigns/${campaign}/characters/${character}/log/${index}`;
+    return (await (await request(url, jsonInit("PATCH", { was, text }))).json()) as RpgLogEntry[];
   },
 
   async rpgCharacter(id: number): Promise<RpgCharacter> {

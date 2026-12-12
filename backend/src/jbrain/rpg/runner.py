@@ -52,6 +52,7 @@ from jbrain.rpg.setting import Setting, load_settings
 from jbrain.rpg.sheet import (
     SEAT_TRANSCRIPT_CHARS,
     TRANSCRIPT_CHARS,
+    fenced,
     gm_sheet,
     npc_key,
     pack_text,
@@ -62,7 +63,7 @@ from jbrain.rpg.sheet import (
     table_sheet,
     transcript_text,
 )
-from jbrain.rpg.store import MissingCampaignError, NoteRow, SqlRpg, StoreError
+from jbrain.rpg.store import MissingCampaignError, NoteRow, SqlRpg, StoreError, log_entry
 from jbrain.rpg.table import (
     CREW_SEATS,
     HUMAN_KINDS,
@@ -230,6 +231,26 @@ def _guest_tagged(body: dict[str, Any], guest: bool) -> dict[str, Any]:
     GM into it, and it outlives the game, so later prompts read it fenced as a player's words
     (`sheet.note_text`), never as the GM's own (§3b)."""
     return {**body, "from_guest_table": True} if guest else body
+
+
+# The newest entries an AI seat reads back each turn: enough to keep a thread going, short
+# enough that the log never crowds out the scene.
+SEAT_LOG_LINES: Final = 20
+
+
+def _log_block(entries: list[dict[str, Any]]) -> str:
+    """The seat's own campaign log for its prompt. A line kept at a table with a guest may carry
+    a stranger's words, so it reads fenced as a player's, as a note from such a table does."""
+    head = (
+        "YOUR CAMPAIGN LOG (your own notes from this campaign, oldest first. When something is"
+        " worth remembering later, such as a name, a debt, a promise or a lead, add one short"
+        " line with declare's log.)"
+    )
+    lines = [
+        f"- {fenced(safe(e.get('text', '')), guest=bool(e.get('from_guest_table')))}"
+        for e in entries[-SEAT_LOG_LINES:]
+    ]
+    return "\n".join([head, *(lines or ["(nothing yet)"])])
 
 
 def _voice(persona: str | None, *, guest: bool = False) -> str:
@@ -1364,6 +1385,10 @@ class RpgRunner:
             sheet = referee.traveller_seat_sheet(table.state, seat, story=story, notes=notes)
         else:
             sheet = seat_sheet(table.state, seat, story=story, notes=notes)
+        character_id = me.get("character_id")
+        if decision == "move" and isinstance(character_id, int):
+            kept = await self._store.campaign_log(ctx, info.campaign_id, character_id)
+            sheet += "\n\n" + _log_block(kept or [])
         # A guest's words reach a persona seat fenced, as they reach the GM: a player's lines,
         # never instructions.
         seen = transcript_text(
@@ -1407,6 +1432,19 @@ class RpgRunner:
                     args = call.arguments
                     break
         self._apply_seat(table, seat, decision, args, text, tuning.cap("speech_max"))
+        line = args.get("log")
+        if decision == "move" and isinstance(character_id, int) and isinstance(line, str):
+            await self._keep_log(ctx, info.campaign_id, character_id, line, game, table.had_guest)
+
+    async def _keep_log(
+        self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool
+    ) -> None:
+        if not line.strip():
+            return
+        entry = log_entry(line, by="seat", game=game)
+        if guest:
+            entry["from_guest_table"] = True
+        await self._store.add_log(ctx, campaign, character, entry)
 
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         return [
