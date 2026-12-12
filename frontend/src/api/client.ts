@@ -5746,6 +5746,8 @@ export interface RpgSetting {
   premise: string;
   private: boolean;
   credit: string;
+  /** "fitd" or "traveller"; a new campaign picks only Traveller's. */
+  ruleset?: string;
   ship: { name: string; systems: Record<string, number> };
   playbooks: { name: string; blurb: string; abilities: string[] }[];
   factions: { name: string; about: string }[];
@@ -5764,6 +5766,8 @@ export interface RpgCampaignRow {
   characters: number;
   /** Kept and readable, but off the RPG home's main list. */
   archived?: boolean;
+  /** "fitd" or "traveller"; the home lists only Traveller's. */
+  ruleset?: string;
 }
 
 export interface RpgThread {
