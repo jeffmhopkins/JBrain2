@@ -62,7 +62,7 @@ function ShipRow({
   const hull = share(ship.hull_now, ship.hull);
   const fixed = ship.repaired ?? [];
   return (
-    <div className={`tv-fighter tv-ship-row${ship.out ? " out" : ""}`}>
+    <div className={`tv-fighter${ship.out ? " out" : ""}`}>
       <span className="tv-init">{ship.initiative}</span>
       <span className="tv-grow">
         <span className="tv-fighter-n">
@@ -127,7 +127,7 @@ export function SpaceTracker({
     const found = game.state.seats.find((s) => s.seat === seat);
     return {
       seat,
-      name: seatName(found, personas),
+      name: seatName(found, personas) || seat,
       mine: found?.kind === "owner",
       post: stationText(fight, seat),
     };
@@ -158,9 +158,9 @@ export function SpaceTracker({
         {ours && ours.weapons.length > 0 && (
           <div className="tv-guns">
             <span className="rpg-f">Your guns</span>
-            {ours.weapons.map((w) => (
+            {ours.weapons.map((w, i) => (
               <span
-                key={w.name}
+                key={`${i}-${w.name}`}
                 className={`rpg-badge ${w.state ? "amber" : w.fired ? "dim" : "steel"}`}
               >
                 {w.name} {w.damage} · {title(w.range)}

@@ -83,7 +83,7 @@ describe("the space fight", () => {
     render(<SpaceTracker game={game(FIGHT)} personas={[]} terms={termsOf([])} />);
     expect(screen.getByText("Round 2", { selector: ".rpg-badge" })).toBeInTheDocument();
     expect(screen.getByText(/Pilots spend Thrust/)).toBeInTheDocument();
-    const rows = document.querySelectorAll(".tv-ship-row");
+    const rows = document.querySelectorAll(".tv-fighter");
     expect(rows[0]).toHaveTextContent("Corsair");
     expect(rows[0]).toHaveTextContent("Destroyed");
     expect(rows[0]).toHaveClass("out");
@@ -126,9 +126,9 @@ describe("the space fight", () => {
     expect(shipTiles(sheet)).toEqual([{ key: "armour", value: "2", label: "Armour" }]);
     render(<ShipSheet ship={sheet} crew={[]} terms={termsOf([])} onClose={vi.fn()} />);
     expect(screen.getByText("Civilian")).toBeInTheDocument();
-    expect(screen.getByText("2D · short · disabled")).toBeInTheDocument();
+    expect(screen.getByText("2D · Short · disabled")).toBeInTheDocument();
     expect(screen.getByText("−1")).toBeInTheDocument();
-    expect(screen.getByText("j-drive 2")).toBeInTheDocument();
+    expect(screen.getByText("J-drive 2")).toBeInTheDocument();
   });
 
   it("leaves the combat card off a ship with none of it", () => {

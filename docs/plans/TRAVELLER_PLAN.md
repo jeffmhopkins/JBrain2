@@ -343,7 +343,12 @@ A hit is dice + Effect − armour off the hull; Effect 6+ and every tenth of the
 critical by location and Severity, whose effects the engine applies (Thrust, armour, a weapon,
 fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
 sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
-seat reads its station on its sheet and acts from it. On the play screen a space-fight card (`frontend/src/rpg/traveller/SpaceFight.tsx`) sits under the combat tracker: the round, each ship in initiative order with its hull bar, armour, Thrust left, range strip, guns and criticals, and who stands at which station; the ship sheet shows armour, sensors, weapons and the criticals it carries. A jump out ends the fight, and a j-drive critical slows or stops the next jump. Left for later: missiles in flight over
+seat reads its station on its sheet and acts from it. On the play screen a space-fight card
+(`frontend/src/rpg/traveller/SpaceFight.tsx`) sits under the combat tracker: the round, each
+ship in initiative order with its hull bar, armour, Thrust left, range strip, guns and
+criticals, and who stands at which station; the ship sheet shows armour, sensors, weapons and
+the criticals it carries. A jump out ends the fight, and a j-drive critical slows or stops the
+next jump. Left for later: missiles in flight over
 several rounds, point defence and sandcasters, electronic warfare, boarding.
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the

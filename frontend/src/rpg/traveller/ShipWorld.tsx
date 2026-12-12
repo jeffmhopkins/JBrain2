@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { type TravellerShip, type TravellerTerm, type TravellerWorld, api } from "../../api/client";
 import { Sheet } from "../../components/Sheet";
 import type { Terms } from "./TravellerPlay";
+import { title } from "../game";
 import { TermInfo } from "./bits";
 
 const FIELDS: { id: string; name: string; names: string[] }[] = [
@@ -187,14 +188,14 @@ export function ShipCombat({ ship, terms }: { ship: TravellerShip; terms: Terms 
               Sensors
               <TermInfo term={terms.find("sensors")} />
             </span>
-            <b>{ship.sensors[0]?.toUpperCase() + ship.sensors.slice(1)}</b>
+            <b>{title(ship.sensors)}</b>
           </div>
         )}
-        {(ship.weapons ?? []).map((w) => (
-          <div key={w.name} className="rpg-kv">
+        {(ship.weapons ?? []).map((w, i) => (
+          <div key={`${i}-${w.name}`} className="rpg-kv">
             <span className="rpg-f">{w.name}</span>
             <b className="tv-mono">
-              {w.damage} · {w.range}
+              {w.damage} · {title(w.range)}
               {guns[w.name] ? ` · ${guns[w.name]}` : ""}
             </b>
           </div>
@@ -209,7 +210,7 @@ export function ShipCombat({ ship, terms }: { ship: TravellerShip; terms: Terms 
           <div className="tv-chips" aria-label="Critical hits">
             {crits.map(([loc, sev]) => (
               <span key={loc} className="rpg-badge amber">
-                {loc} {sev}
+                {title(loc)} {sev}
               </span>
             ))}
           </div>
