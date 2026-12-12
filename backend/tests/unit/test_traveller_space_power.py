@@ -11,7 +11,15 @@ from jbrain.rpg.table import TableError
 from jbrain.rpg.traveller import space as sp
 from jbrain.rpg.traveller import space_play as sx
 from jbrain.rpg.traveller.play import TravellerTable
-from tests.unit.test_traveller_space_missiles import LASER, SAND, armed, changes, got, start
+from tests.unit.test_traveller_space_missiles import (
+    LASER,
+    SAND,
+    armed,
+    changes,
+    corsair,
+    got,
+    start,
+)
 
 BEAM = {"name": "Beam laser", "damage": "1D", "range": "medium"}
 
@@ -37,7 +45,8 @@ def test_power_draws() -> None:
     assert sp.weapon_power({"name": "Particle Beam", "mount": "bay"}) == 8
     assert sp.weapon_power({"name": "Sandcaster"}) == 1
     assert sp.weapon_power({"name": "Missile rack", "mount": "fixed"}) == 0
-    assert [sp.power_now(100, s) for s in range(6)] == [100, 90, 80, 50, 0, 0]
+    assert [sp.power_now(100, s) for s in range(6)] == [100, 90, 80, 30, 0, 0]
+    assert sp.drive_power(6, 5) == 3 and sp.basic_power(6) == 2
     assert sp.power_now(100, 0, overloaded=True) == 110
 
 
@@ -54,21 +63,21 @@ def test_a_ship_with_no_power_figure_keeps_no_account() -> None:
 def test_power_feeds_basic_then_weapons_then_thrust() -> None:
     # 200 tons: basic 40, two lasers 10, a sandcaster 1; 20 Power a point of Thrust.
     t = powered(75)
-    start(t)
+    sx.start(t, [corsair()], "A corsair closes.", stations={"s1": "pilot", "s2": "gunner"})
     assert sx.power_of(ours(t)) == {
         "have": 75, "basic": 40, "weapons": 11, "thrust": 1, "short": 0,
     }  # fmt: skip
     assert ours(t)["thrust_left"] == 1
-    assert "Power for only Thrust 1" in sx.next_round(t)
+    assert "Power for only Thrust 1" not in sx.next_round(t)
     assert "Power" in sx.space_text(t.state, gm=True)
 
 
 def test_a_damaged_plant_leaves_weapons_short_until_some_go_offline() -> None:
-    t = powered(75)
+    t = powered(60)
     t.state["space"] = None
     start(t)
     ship = ours(t)
-    ship["crits"] = {"power plant": 3}
+    ship["crits"] = {"power plant": 2}
     with pytest.raises(TableError, match="short"):
         sx.attack(t, "ship", "pulse laser", "corsair", "x", gunner="s2")
     fight = t.state["space"]
@@ -116,13 +125,13 @@ def test_point_defense_needs_power_too() -> None:
 
 
 def test_jumping_out_needs_the_drive_s_power() -> None:
-    # 200 tons at Jump-2: basic 40 and the drive 40.
-    t = powered(90)
+    # 200 tons at Jump-2: basic 40, weapons 11 and the drive 40.
+    t = powered(95)
     t.state["ship"]["jump"] = 2
     start(t)
     assert sx.jump_power(t) is None
     ours(t)["crits"] = {"power plant": 2}
-    assert "needs 80 Power" in (sx.jump_power(t) or "")
+    assert "needs 91 Power" in (sx.jump_power(t) or "")
     ours(t)["offline"] = ["non-essentials"]
     assert sx.jump_power(t) is None
 
@@ -226,3 +235,50 @@ def test_the_owner_s_sand_at_boarders_lands_later() -> None:
     assert pending is not None and pending["space"]["boarding"] == "b1"
     t._resolve_check(pending, [6, 6], "owner")
     assert "each takes 8D" in t.space_said
+
+
+def test_power_notes_come_at_the_start_and_when_they_change() -> None:
+    t = powered(75)
+    said = sx.start(t, [corsair()], "x", stations={"s1": "pilot", "s2": "gunner"})
+    assert "Kettle has Power for only Thrust 1." in said
+    assert "Power" not in sx.next_round(t)
+    ours(t)["crits"] = {"power plant": 4}
+    assert "short for basic systems" in sx.next_round(t)
+
+
+def test_an_offline_rack_or_sandcaster_can_t_be_used() -> None:
+    t = armed(weapons=[LASER, SAND, {"name": "Missile rack", "damage": "4D", "range": "any"}])
+    start(t, range="adjacent", weapons=[LASER, SAND])
+    ours(t)["offline"] = ["Missile rack", "Sandcaster"]
+    with pytest.raises(TableError, match="offline"):
+        sx.attack(t, "ship", "missile rack", "corsair", "x", gunner="s2")
+    with pytest.raises(TableError, match="offline"):
+        sx.action(t, "ship", "disperse_sand", "x", seat="s2")
+    them = sx._ship(t, "corsair")
+    them["offline"] = ["Sandcaster"]
+    sx.attack(t, "ship", "pulse laser", "corsair", "x", gunner="s2")
+    assert not any(e.get("event") == "sand" for e in changes(t, "sand"))
+
+
+def test_a_refused_boarding_keeps_the_counter_boarding_dm() -> None:
+    t = armed()
+    start(t, range="adjacent")
+    fight = t.state["space"]
+    assert fight is not None
+    fight["counters"] = ["ship>corsair"]
+    with pytest.raises(TableError):
+        sx.action(t, "ship", "board", "x", target="corsair", party=["nobody"])
+    assert fight["counters"] == ["ship>corsair"]
+    sx.action(t, "ship", "board", "x", target="corsair", party="s1")
+    assert fight["boardings"][0]["party"] == ["s1"]
+
+
+def test_twin_weapons_can_t_be_named_apart_for_offline() -> None:
+    t = armed(weapons=[LASER, LASER])
+    start(t)
+    fight = t.state["space"]
+    assert fight is not None
+    fight["stations"]["s1"] = {"station": "engineer"}
+    with pytest.raises(TableError, match="told apart"):
+        sx.action(t, "ship", "offline", "x", systems=["pulse laser"])
+    assert "non-essential" not in str(sx.action(t, "ship", "offline", "x", systems="non-essential"))

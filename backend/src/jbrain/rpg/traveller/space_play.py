@@ -367,11 +367,15 @@ def start(
         + (f" ({ours['weapons'][p['weapon']]['name']})" if "weapon" in p else "")
         for seat, p in posts.items()
     )
+    power = []
+    for s in fight["ships"]:
+        s["power_said"] = _power_note(s)
+        power += s["power_said"]
     return (
         f"The space fight is on, round 1. Initiative, first to last: {listed}. Stations: "
         f"{posted or 'nobody'}. Each round: `manoeuvre` (Thrust to close, open or hold for"
         " evasion), then attacks (a missile rack launches a salvo), then actions (sensor lock,"
-        " electronic warfare, repairs, reloads, boarding)."
+        " electronic warfare, repairs, reloads, boarding)." + "".join(f" {x}" for x in power)
     )
 
 
@@ -590,8 +594,7 @@ def attack(
     if reach is None or sp.BANDS.index(at) > sp.BANDS.index(reach):
         raise TableError(f"{ship['name']}'s damaged sensors cannot see {other['name']}.")
     fought = _dogfight_dms(table, ship, other, gun)
-    if kind != "missile":
-        _powered(ship, gun)
+    _powered(ship, gun)
     if kind == "missile":
         return _launch(table, ship, i, other, at, why, gunner)
     extra = list(_dms(dms))
@@ -952,6 +955,7 @@ def _sand(
             and not w.get("fired")
             and w.get("state") not in ("disabled", "destroyed")
             and _ammo(w) > 0
+            and w["name"] not in (other.get("offline") or [])
         ),
         None,
     )
@@ -1609,6 +1613,7 @@ def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
     if sp.weapon_kind(gun) != "sand":
         raise TableError(f"The {gun['name']} is not a sandcaster.")
     _usable(ship, gun)
+    _powered(ship, gun)
     if _ammo(gun) <= 0:
         raise TableError(f"The {gun['name']} is out of sand: ship_action reload first.")
     seat = None
@@ -1823,6 +1828,7 @@ def _board(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         if side == "attacker" and any(x.value < 0 for x in dms):
             raise TableError("Only the defender can lack marines on duty.")
         sides[side] = [x.source for x in dms]
+    party = _party(table, ship, ask)
     counters = fight.setdefault("counters", [])
     counter = f"{ship['id']}>{other['id']}"
     bonus = {"attacker": 0, "defender": 0}
@@ -1839,7 +1845,7 @@ def _board(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         "rounds": rounds,
         "stage": "assault",
         "round": fight["round"],
-        "party": _party(table, ship, ask),
+        "party": party,
     }
     boardings.append(entry)
     _log(
@@ -1857,7 +1863,8 @@ def _party(table: TravellerTable, ship: Mapping[str, Any], ask: _Ask) -> list[st
     """The crew who go across: those named, else everyone at the marine station."""
     if ship["id"] != OURS:
         return []
-    named = ask.party if isinstance(ask.party, list) else []
+    named = [ask.party] if isinstance(ask.party, str) and ask.party else ask.party
+    named = named if isinstance(named, list) else []
     for seat in named:
         table._crew_seat(str(seat))
     if named:
@@ -2440,10 +2447,15 @@ def _systems(ship: Mapping[str, Any], raw: Any) -> list[str]:
     out: list[str] = []
     for x in raw:
         key = fold(str(x))
-        if key in ("non essentials", "nonessentials", "basic"):
+        if key in ("non essentials", "non essential", "nonessentials", "nonessential", "basic"):
             name = NON_ESSENTIALS
         else:
             name = ship["weapons"][_weapon_index(ship, x)]["name"]
+            if sum(w["name"] == name for w in ship["weapons"]) > 1:
+                # Offline state is kept by name, so twins would go off and on together.
+                raise TableError(
+                    f"{ship['name']} has more than one {name}: they can't be told apart."
+                )
         if name not in out:
             out.append(name)
     return out
@@ -2497,6 +2509,14 @@ def _power_round(ship: dict[str, Any]) -> list[str]:
     off |= set(ship.pop("going_offline", None) or [])
     off -= set(ship.pop("coming_online", None) or [])
     ship["offline"] = sorted(off)
+    said = _power_note(ship)
+    if said == ship.get("power_said"):
+        return []
+    ship["power_said"] = said
+    return said
+
+
+def _power_note(ship: Mapping[str, Any]) -> list[str]:
     budget = power_of(ship)
     if budget is None:
         return []
@@ -2504,13 +2524,15 @@ def _power_round(ship: dict[str, Any]) -> list[str]:
     if budget["thrust"] < thrust_now(ship):
         said.append(f"{ship['name']} has Power for only Thrust {budget['thrust']}.")
     if budget["short"]:
-        said.append(f"{ship['name']} is {budget['short']} Power short for its weapons.")
+        what = "basic systems" if budget["have"] < budget["basic"] else "its weapons"
+        said.append(f"{ship['name']} is {budget['short']} Power short for {what}.")
     return said
 
 
 def jump_power(table: TravellerTable) -> str | None:
     """Why the crew's ship can't jump out of a fight for want of Power, or None. A jump takes
-    the drive's draw on top of basic systems; the rest is dimmed for it (p144)."""
+    the drive's draw on top of basic systems and the weapons still online; the M-drive is
+    dimmed for it (p144), and the engineer takes the rest offline to make room."""
     fight = table.state.get("space")
     sheet = table.state.get("ship") or {}
     if not fight or not isinstance(sheet.get("jump"), int):
@@ -2519,12 +2541,15 @@ def jump_power(table: TravellerTable) -> str | None:
     budget = power_of(ours)
     if budget is None:
         return None
-    need = budget["basic"] + sp.drive_power(int(ours["tons"]), int(sheet["jump"]))
+    need = (
+        budget["basic"] + budget["weapons"] + sp.drive_power(int(ours["tons"]), int(sheet["jump"]))
+    )
     if need <= budget["have"]:
         return None
     return (
-        f"The jump needs {need} Power (basic systems and the jump drive) and the plant gives"
-        f" {budget['have']}: take non-essentials offline or mend the plant."
+        f"The jump needs {need} Power (basic systems, weapons online and the jump drive) and"
+        f" the plant gives {budget['have']}: take weapons or non-essentials offline"
+        " (ship_action offline_system), or mend the plant."
     )
 
 

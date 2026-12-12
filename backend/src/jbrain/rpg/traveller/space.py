@@ -821,25 +821,26 @@ def overload_dm(tries: int) -> DM | None:
 # rack or sandcaster nothing; each turret 1 more.
 WEAPON_POWER: Final = {"particle beam": 8, "laser": 4}
 TURRET_POWER: Final = 1
-# A power plant critical's lasting cut to the plant's output, by the Severity it stands at:
-# a tenth at 1, another at 2, half at 3, nothing from 4.
-POWER_LEFT: Final = {0: 1.0, 1: 0.9, 2: 0.8, 3: 0.5}
+# A power plant critical's lasting cut to the plant's output, by the Severity it stands at.
+# p159's effects are cumulative, as the engine takes Thrust -1 at each step: a tenth at 1,
+# another at 2, half more at 3 (30% left), nothing from 4.
+POWER_LEFT: Final = {0: 1.0, 1: 0.9, 2: 0.8, 3: 0.3}
 OVERLOAD_POWER: Final = 1.1
 
 
 def basic_power(tons: int) -> int:
     """Life support, gravity, heat and light: 20% of the hull's tonnage."""
-    return math.ceil(tons * 0.2)
+    return -(-tons // 5)
 
 
 def drive_power(tons: int, rating: int) -> int:
     """A drive's draw: 10% of the hull's tonnage times its rating (Thrust, or jump number)."""
-    return math.ceil(tons * 0.1 * rating)
+    return -(-tons * rating // 10)
 
 
 def thrust_power(tons: int) -> int:
     """The Power each point of Thrust takes."""
-    return max(1, math.ceil(tons * 0.1))
+    return max(1, -(-tons // 10))
 
 
 def weapon_power(gun: Mapping[str, Any]) -> int:

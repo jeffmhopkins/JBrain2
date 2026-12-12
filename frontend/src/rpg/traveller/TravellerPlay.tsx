@@ -820,11 +820,12 @@ export function travellerChangeText(
   }
 }
 
-/** A space-fight line: the ships by name, as the box logged them. */
 /** Systems as the engineer named them, read aloud. */
 function systemsText(v: unknown): string {
   return Array.isArray(v) && v.length ? v.map(String).join(", ") : "systems";
 }
+
+/** A space-fight line: the ships by name, as the box logged them. */
 
 export function spaceChangeText(d: Record<string, unknown>): string {
   const ship = String(d.ship_name ?? d.ship ?? "A ship");
