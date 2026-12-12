@@ -5165,6 +5165,8 @@ export interface TravellerCheckPending {
   picks: number | null;
   picked: number;
   attack?: { target: string; target_name: string; damage: string; melee?: boolean };
+  /** First aid or surgery: the Medic check's Effect heals the patient. */
+  treat?: { patient: string; patient_name?: string; method: string };
 }
 
 export type TravellerOutcome =
@@ -5198,6 +5200,8 @@ export type TravellerRollEntry =
       why?: string;
       target_id?: string;
       target_name?: string;
+      /** A Medic check that treats `target_name`: first aid or surgery. */
+      treat?: string;
       picked_by: "owner" | "engine";
       at: string;
     }
