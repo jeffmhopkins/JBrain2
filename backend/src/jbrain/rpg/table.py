@@ -235,11 +235,13 @@ class Table:
         return had_guest(self.state)
 
     def last_live(self) -> dict[str, Any] | None:
-        """The newest entry that still stands: past a retract and the words it took back."""
+        """The newest entry that still stands: past a retract and the words it took back, and
+        past a crewmate's spoken answer, which never stands in for the move it answers."""
         gone = taken_back(self.transcript)
         for i in range(len(self.transcript) - 1, -1, -1):
-            if i not in gone and self.transcript[i].get("t") != "retract":
-                return self.transcript[i]
+            e = self.transcript[i]
+            if i not in gone and e.get("t") != "retract" and not e.get("reply_to"):
+                return e
         return None
 
     def actor(self) -> tuple[str, str | None]:
@@ -817,6 +819,24 @@ class Table:
         if not text:
             raise TableError("Say something.")
         self._add({"t": "speech", "seat": seat, "text": text[:TEXT_MAX], "said": True})
+
+    def crewmate(self, seat: str, name: str) -> str | None:
+        """The crewmate in play a spoken line is for, by name or first name; never the speaker."""
+        want = " ".join(str(name).split()).casefold()
+        if not want:
+            return None
+        for s in self.in_play():
+            full = str(s["sheet"].get("name", "")).casefold()
+            if s["seat"] != seat and full and want in (full, full.split()[0], s["seat"]):
+                return str(s["seat"])
+        return None
+
+    def crew_reply(self, seat: str, to: str, text: str, limit: int = SPEECH_MAX) -> None:
+        """A crewmate's spoken answer to `to`'s line. It is not a turn: the declared move it
+        answers still waits on the GM, which `last_live` keeps in view by passing over it."""
+        text = tidy(text, limit).strip('"“” ')
+        if text:
+            self._add({"t": "speech", "seat": seat, "text": text, "said": True, "reply_to": to})
 
     def talk(self, seat: str, text: str, to: str) -> None:
         """Out-of-character table talk: strategy, a plan, a joke. It never ends a turn and

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from jbrain.rpg import sheet
 from jbrain.rpg.engine import HiddenRoll
 from jbrain.rpg.table import StalePendingError, TableError, new_state
 from jbrain.rpg.traveller import checks, play
@@ -651,3 +652,24 @@ def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t.take_back("s1", "I gave Tolle's search to Ines.")
     with pytest.raises(TableError, match="Resolve Tolle's action first"):
         t.spotlight("s1", "Ines, what now?")
+
+
+def test_a_line_to_a_crewmate_finds_them_by_name_and_their_answer_is_not_a_move() -> None:
+    t = table()
+    assert t.crewmate("s1", "tolle") == "s2" and t.crewmate("s1", " Tolle ") == "s2"
+    assert t.crewmate("s1", "Ines") is None and t.crewmate("s1", "Vey") is None
+    assert t.crewmate("s1", "") is None
+    t.state["scene"]["number"] = 1
+    t.spotlight("s1", "Ines?")
+    t.move("s1", 'I pry the panel. "Tolle, the hatch?"')
+    t.crew_reply("s2", "s1", '"On it."')
+    e = t.transcript[-1]
+    assert e["text"] == "On it." and e["reply_to"] == "s1" and e["said"]
+    live = t.last_live()
+    assert live is not None and live["seat"] == "s1"
+    assert "Tolle (s2) (to Ines (s1)): On it." in sheet.transcript_text(t.state, t.transcript, 9999)
+    with pytest.raises(TableError, match="Resolve Ines's action first"):
+        t.spotlight("s2", "Tolle?")
+    before = len(t.transcript)
+    t.crew_reply("s2", "s1", '  ""  ')
+    assert len(t.transcript) == before

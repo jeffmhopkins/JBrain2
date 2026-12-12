@@ -647,3 +647,53 @@ async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_fou
     await r2.start(CTX, number)
     await settle(r2)
     assert "source" not in store.games_[number]["state"]
+
+
+@dataclass
+class Talky(Referee):
+    """Ines talks to Tolle as she acts; Tolle answers in a line of his own."""
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        self.calls.append(kw)
+        if "referee of a Traveller game" in kw["system"]:
+            for m in kw["messages"]:
+                if hasattr(m, "results"):
+                    self.results.append([(r.content, r.is_error) for r in m.results])
+            script = self.script.pop(0) if self.script else [call("end_game", summary="Over.")]
+            # Says nothing first, so a handoff has to get past Ines's move unresolved.
+            return turn("", *script)
+        if kw["tools"]:
+            said = {"text": 'I pry the panel. "Tolle, watch the hatch?"', "to": "tolle"}
+            return turn("", ToolCall("seat", "declare", said))
+        return turn('"Watching. Make it quick."')
+
+
+async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_referee() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [
+            [call("frame_scene", title="Dock", text="Rain."), call("spotlight", seat="s1")],
+            [call("spotlight", seat="s2", ask="Tolle?")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    transcript = store.games_[number]["transcript"]
+    reply = next(e for e in transcript if e.get("reply_to"))
+    assert reply["seat"] == "s2" and reply["reply_to"] == "s1"
+    assert reply["text"] == "Watching. Make it quick."
+    answered = next(c for c in llm.calls if not c["tools"])
+    assert answered["chat_key"] == f"rpg-seat-{number}-s2"
+    assert answered["effort_override"] == "low" and "Ines (s1) just spoke to you" in str(
+        answered["messages"][0].text
+    )
+    gm = [c for c in llm.calls if "referee of a Traveller game" in c["system"]]
+    assert {c["effort_override"] for c in gm} == {"medium"}
+    results = [x for batch in llm.results for x in batch]
+    assert any(err and "Resolve Ines's action first" in text for text, err in results)

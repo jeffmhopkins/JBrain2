@@ -1,14 +1,15 @@
-"""Live tuning of the RPG's voice: the GM, seat and ask-the-DM prompts and the table's length
-caps, overridden at runtime from the debug console (owner rule 10: iterating a prompt must
-not wait on an Update). Overrides live in one owner-only `app.settings` row and apply to every
-game, the owner's included; an absent row, or an absent key in it, means the shipped default.
+"""Live tuning of the RPG's voice: the GM, seat and ask-the-DM prompts, the table's length
+caps and how hard each kind of call thinks, overridden at runtime from the debug console
+(owner rule 10: iterating a prompt must not wait on an Update). Overrides live in one
+owner-only `app.settings` row and apply to every game, the owner's included; an absent row,
+or an absent key in it, means the shipped default.
 Reading never fails a game: a row that does not parse, or a read that errors, is no override.
 The debug routes write the whole row, so two edits at once keep the last.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final
 
 from jbrain.llm.promptfile import PromptFile
@@ -25,6 +26,12 @@ CAPS: Final[dict[str, tuple[int, int, int]]] = {
     "speech_max": (SPEECH_MAX, 60, 4000),
 }
 
+# How hard each kind of call thinks. The box's engine defaults an agent turn to "high", and in
+# the Death Station run (2026-12-11) the 36 GM calls that thought past 4k tokens were 56% of all
+# decode time. A seat says one short move, so it barely needs to think; the GM keeps some.
+EFFORTS: Final[dict[str, str]] = {"gm": "medium", "seat": "low", "ask": "low", "talk": "low"}
+EFFORT_LEVELS: Final = ("none", "low", "medium", "high")
+
 
 class TuningError(ValueError):
     """An override the routes refuse: an unknown name, or a value out of bounds."""
@@ -34,6 +41,7 @@ class TuningError(ValueError):
 class Tuning:
     prompts: dict[str, str]
     caps: dict[str, int]
+    efforts: dict[str, str] = field(default_factory=dict)
 
     def system(self, name: str, default: PromptFile) -> str:
         return self.prompts.get(name) or default.render()
@@ -41,8 +49,15 @@ class Tuning:
     def cap(self, name: str) -> int:
         return self.caps.get(name, CAPS[name][0])
 
+    def effort(self, name: str) -> str:
+        return self.efforts.get(name, EFFORTS[name])
+
     def to_dict(self) -> dict[str, Any]:
-        return {"prompts": dict(self.prompts), "caps": dict(self.caps)}
+        return {
+            "prompts": dict(self.prompts),
+            "caps": dict(self.caps),
+            "efforts": dict(self.efforts),
+        }
 
 
 NONE: Final = Tuning(prompts={}, caps={})
@@ -68,6 +83,14 @@ def check_cap(name: str, value: Any) -> int:
     return value
 
 
+def check_effort(name: str, value: Any) -> str:
+    if name not in EFFORTS:
+        raise TuningError(f"No effort {name!r}; the efforts are {', '.join(EFFORTS)}.")
+    if value not in EFFORT_LEVELS:
+        raise TuningError(f"{name} is one of {', '.join(EFFORT_LEVELS)}.")
+    return str(value)
+
+
 def parse(raw: Any) -> Tuning:
     """The stored row as a Tuning, keeping each entry that still passes the checks, so a
     default tightened by a later release never lets an old override through unchecked."""
@@ -85,7 +108,13 @@ def parse(raw: Any) -> Tuning:
             caps[name] = check_cap(name, value)
         except TuningError:
             continue
-    return Tuning(prompts=prompts, caps=caps)
+    efforts: dict[str, str] = {}
+    for name, value in _entries(raw, "efforts"):
+        try:
+            efforts[name] = check_effort(name, value)
+        except TuningError:
+            continue
+    return Tuning(prompts=prompts, caps=caps, efforts=efforts)
 
 
 def _entries(raw: dict[str, Any], part: str) -> list[tuple[str, Any]]:
