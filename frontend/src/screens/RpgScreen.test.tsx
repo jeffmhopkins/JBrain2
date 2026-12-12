@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mockSeatLinks, resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { asTravellerLists, mockSeatLinks, resetMockRpg, rpgRoute } from "../api/mockRpg";
 import { RpgScreen } from "./RpgScreen";
 
 // The screen runs against the dev:mock RPG routes, which fake the §11 contract's shapes, so
-// these tests drive the client methods, the mock and the screen together.
+// these tests drive the client methods, the mock and the screen together. The home lists only
+// Traveller's rows, so its lists are tagged Traveller; each game still plays as the mock has it.
 const calls: { path: string; method: string; body: unknown }[] = [];
 
 function json(body: unknown, status = 200): Response {
@@ -25,7 +26,7 @@ beforeEach(() => {
       method,
       body: init?.body ? JSON.parse(String(init.body)) : null,
     });
-    return rpgRoute(url.pathname, method, url, init, json);
+    return asTravellerLists(url.pathname, method, rpgRoute(url.pathname, method, url, init, json));
   });
 });
 

@@ -1,13 +1,16 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { asTravellerLists, resetMockRpg, rpgRoute } from "../api/mockRpg";
 import { closeTopModalLayer } from "../backLayers";
 import { RpgScreen } from "../screens/RpgScreen";
+import { CharacterExport } from "./CharacterExport";
 
 // Everything around the table, driven through the dev:mock routes: the home lists with their
-// swipe rails, a campaign, seat setup, downtime, a character and the intake.
+// swipe rails, a campaign, seat setup and downtime. The home lists only Traveller's rows, so
+// its lists are tagged Traveller unless a test turns `tag` off to see the rest hidden.
 const calls: { path: string; method: string; body: unknown }[] = [];
 let refuse: ((path: string) => Response | null) | null = null;
+let tag = true;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -20,6 +23,7 @@ beforeEach(() => {
   resetMockRpg();
   calls.length = 0;
   refuse = null;
+  tag = true;
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input, "http://box");
     const method = init?.method ?? "GET";
@@ -29,7 +33,8 @@ beforeEach(() => {
       method,
       body: typeof sent === "string" ? JSON.parse(sent) : null,
     });
-    return refuse?.(url.pathname) ?? rpgRoute(url.pathname, method, url, init, json);
+    const res = refuse?.(url.pathname) ?? rpgRoute(url.pathname, method, url, init, json);
+    return tag ? asTravellerLists(url.pathname, method, res) : res;
   });
 });
 
@@ -60,7 +65,23 @@ describe("RPG home", () => {
     const { campaigns, characters } = await home();
     expect(await screen.findByText("Your move")).toBeTruthy();
     expect(await within(campaigns).findByText("The Magpie's debt")).toBeTruthy();
-    expect(await within(characters).findByText("Rook · Pilot")).toBeTruthy();
+    expect(await within(characters).findByText("Rook")).toBeTruthy();
+  });
+
+  it("lists only Traveller's rows and makes only Travellers", async () => {
+    tag = false;
+    const { games, campaigns, characters } = await home();
+    expect(await within(games).findByText("No games yet. Start one from a campaign.")).toBeTruthy();
+    expect(within(campaigns).getByText("No campaigns yet.")).toBeTruthy();
+    expect(within(characters).getByText("No characters yet.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New Traveller" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New character" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New campaign" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/api/rpg/settings")).toBe(true));
+    expect(screen.queryByRole("option")).toBeNull();
+    expect((screen.getByRole("button", { name: "Create" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 
   it("archives a campaign from its rail, and brings it back from the archive", async () => {
@@ -95,14 +116,14 @@ describe("RPG home", () => {
 
   it("arms a delete first and does it on the second tap", async () => {
     const { characters } = await home();
-    swipe(await within(characters).findByText("Vex · Pilot"));
+    swipe(await within(characters).findByText("Vex"));
     fireEvent.click(within(characters).getByRole("button", { name: /delete/ }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await act(async () => {
       fireEvent.click(within(characters).getByRole("button", { name: "sure?" }));
     });
     expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/characters/4");
-    await waitFor(() => expect(within(characters).queryByText("Vex · Pilot")).toBeNull());
+    await waitFor(() => expect(within(characters).queryByText("Vex")).toBeNull());
   });
 
   it("says why a campaign with a game still running will not delete", async () => {
@@ -234,22 +255,8 @@ describe("Managing without a swipe", () => {
     ).toBeTruthy();
   });
 
-  it("deletes a character from its edit sheet and goes back", async () => {
-    const { characters } = await home();
-    fireEvent.click(await within(characters).findByText("Vex · Pilot"));
-    await screen.findByText("Vex · Pilot", { selector: ".rpg-hero-name" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete Vex" }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Sure? Tap again" }));
-    });
-    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/rpg/characters/4");
-    expect(await screen.findByLabelText("Characters")).toBeTruthy();
-  });
-
   it("exports a character as a backup and as a sheet", async () => {
-    const { characters } = await home();
-    fireEvent.click(await within(characters).findByText("Vex · Pilot"));
+    render(<CharacterExport id={4} name="Vex" />);
     const box = await screen.findByLabelText("Export Vex");
     fireEvent.click(within(box).getByRole("button", { name: "Backup (JSON)" }));
     expect(await within(box).findByText("Saved vex-fitd.json.")).toBeTruthy();
@@ -258,18 +265,25 @@ describe("Managing without a swipe", () => {
     expect(calls.map((c) => c.path)).toContain("/api/rpg/characters/4/export.md");
   });
 
-  it("imports a backup as a new character and opens it", async () => {
+  it("imports a Traveller's backup and refuses a dice-pool one", async () => {
     const backup = await (await fetch("/api/rpg/characters/4/export")).text();
+    calls.length = 0;
     await home();
-    await act(async () => {
-      fireEvent.change(screen.getByLabelText("Character backup file"), {
-        target: { files: [new File([backup], "vex.json", { type: "application/json" })] },
+    const pick = (text: string) =>
+      act(async () => {
+        fireEvent.change(screen.getByLabelText("Character backup file"), {
+          target: { files: [new File([text], "vex.json", { type: "application/json" })] },
+        });
       });
-    });
+    await pick(backup);
+    expect(await screen.findByText("Only a Traveller's backup imports here.")).toBeTruthy();
+    expect(calls.some((c) => c.path === "/api/rpg/characters/import")).toBe(false);
+
+    const file = JSON.parse(backup) as { character: Record<string, unknown> };
+    await pick(JSON.stringify({ ...file, character: { ...file.character, ruleset: "traveller" } }));
     await waitFor(() =>
       expect(calls.find((c) => c.path === "/api/rpg/characters/import")?.method).toBe("POST"),
     );
-    expect(await screen.findByText("Vex · Pilot", { selector: ".rpg-hero-name" })).toBeTruthy();
   });
 
   it("says why a file isn't a character it can import", async () => {
@@ -343,38 +357,6 @@ describe("Picking options", () => {
     fireEvent.click(train);
     expect(within(dt).queryByLabelText("Track")).toBeNull();
   });
-
-  it("folds the composer to its tabs while the build is typed by hand", async () => {
-    await home();
-    fireEvent.click(screen.getByRole("button", { name: "New character" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Edit by hand" }));
-    const input = screen.getByLabelText("Describe your character");
-    expect(input.closest(".omnibox-body")?.hasAttribute("hidden")).toBe(true);
-    fireEvent.click(screen.getByRole("tab", { name: "Describe" }));
-    expect(input.closest(".omnibox-body")?.hasAttribute("hidden")).toBe(false);
-  });
-
-  it("names the playbook and ability selects by their labels, not their ⓘ", async () => {
-    await home();
-    fireEvent.click(screen.getByRole("button", { name: "New character" }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Edit by hand" }));
-    expect((await screen.findByLabelText("Playbook")).tagName).toBe("SELECT");
-    expect(screen.getByLabelText("Special ability").tagName).toBe("SELECT");
-    fireEvent.click(screen.getByRole("button", { name: "About playbook" }));
-    expect(screen.getByRole("dialog", { name: "Playbook" })).toBeTruthy();
-  });
-
-  it("says when no track is ready to advance", async () => {
-    const { characters } = await home();
-    fireEvent.click(await within(characters).findByText("Rook · Pilot"));
-    await screen.findByText("Rook · Pilot", { selector: ".rpg-hero-name" });
-    fireEvent.click(screen.getByRole("button", { name: "Advance" }));
-    const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByText(/Nothing is ready yet/)).toBeTruthy();
-    expect(
-      (within(sheet).getAllByRole("button", { name: /Scan/ })[0] as HTMLButtonElement).disabled,
-    ).toBe(true);
-  });
 });
 
 describe("A refused campaign action", () => {
@@ -393,51 +375,6 @@ describe("A refused campaign action", () => {
       await new Promise((r) => setTimeout(r, 50));
     });
     expect(screen.getByText("The crew already chose a thread.")).toBeTruthy();
-  });
-});
-
-describe("Making a character", () => {
-  it("talks it through, then saves Jerv's proposal and opens the character", async () => {
-    await home();
-    fireEvent.click(screen.getByRole("button", { name: "New character" }));
-    await waitFor(() =>
-      expect(
-        (screen.getByLabelText("Describe your character") as HTMLTextAreaElement).disabled,
-      ).toBe(false),
-    );
-    const say = async (text: string) => {
-      fireEvent.change(screen.getByLabelText("Describe your character"), {
-        target: { value: text },
-      });
-      await act(async () => {
-        fireEvent.click(screen.getByLabelText("Send"));
-      });
-    };
-    await say("A salvage pilot who owes everyone");
-    expect(await screen.findByText(/talk her way out/)).toBeTruthy();
-    await say("She flies");
-    expect(await screen.findByText("The GM proposes")).toBeTruthy();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save Kit" }));
-    });
-    expect(await screen.findByText("Kit · Pilot", { selector: ".rpg-hero-name" })).toBeTruthy();
-  });
-});
-
-describe("A character", () => {
-  it("opens from the roster and saves an edit", async () => {
-    const { characters } = await home();
-    fireEvent.click(await within(characters).findByText("Rook · Pilot"));
-    await screen.findByText("Rook · Pilot", { selector: ".rpg-hero-name" });
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Rook Vance" } });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    });
-    expect(calls.find((c) => c.method === "PUT")?.path).toBe("/api/rpg/characters/1");
-    expect(
-      await screen.findByText("Rook Vance · Pilot", { selector: ".rpg-hero-name" }),
-    ).toBeTruthy();
   });
 });
 

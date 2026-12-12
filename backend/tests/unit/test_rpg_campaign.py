@@ -276,6 +276,7 @@ async def test_a_new_campaign_starts_early_with_the_settings_ship_and_factions(w
             "stage": "early",
             "characters": 2,
             "archived": False,
+            "ruleset": "fitd",
         }
     ]
     with pytest.raises(cm.NotFoundError):
