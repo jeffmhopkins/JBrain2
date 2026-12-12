@@ -170,7 +170,7 @@
 
   G.robot = (id) => G.S.robots.find((r) => r.id === id);
 
-  // ---- words for a robot's state; colour is never the only signal ----
+  // ---- words for a robot's state; color is never the only signal ----
   G.robotState = (r) => {
     if (r.key === "revoked") return { cls: "bad", text: "key revoked — can't connect" };
     if (G.S.svc === "down") return { cls: "bad", text: "can't connect — growbot is down" };
@@ -428,7 +428,7 @@
     return "";
   };
 
-  // ---- Ops → Services: the growbot row sits in Devices, next to its neighbours ----
+  // ---- Ops → Services: the growbot row sits in Devices, next to its neighbors ----
   G.opsHTML = ({ growbotBody, growbotGroup }) => {
     const S = G.S, up = S.svc === "up";
     const connected = S.robots.filter((r) => r.online && r.key === "active" && up).length;

@@ -315,7 +315,7 @@ describe("SubagentFan", () => {
     expect(screen.getByText("search")).toBeInTheDocument();
     expect(screen.getByText("port saint john news")).toBeInTheDocument();
     expect(screen.getByText("fetch")).toBeInTheDocument();
-    // The toggle summarises how many tools are folded inside.
+    // The toggle summarizes how many tools are folded inside.
     expect(screen.getByText(/2 tools/)).toBeInTheDocument();
   });
 
@@ -402,7 +402,7 @@ describe("SubagentFan", () => {
     expect(screen.getByText("ERROR: web_fetch timed out")).toBeInTheDocument();
   });
 
-  it("labels a cancelled child 'cancelled'", () => {
+  it("labels a canceled child 'cancelled'", () => {
     render(
       <SubagentFan
         running={false}

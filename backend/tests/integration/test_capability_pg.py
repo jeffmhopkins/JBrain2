@@ -2,7 +2,7 @@
 real Postgres (migration 0083).
 
 Proves the SQL filtering the in-memory fake stands in for: a minted token
-authenticates kind-isolated, honours expiry + revocation, stamps last_used_at —
+authenticates kind-isolated, honors expiry + revocation, stamps last_used_at —
 and that the read-only transaction the /api/debug/sql route opens truly blocks
 writes while allowing reads, even under an owner RLS context.
 """

@@ -420,7 +420,7 @@ async def test_look_restates_boxes_in_canvas_pixels(monkeypatch) -> None:
     # "suspicious", threw it away and eyeballed the photo instead — losing the whole
     # point of aiming. The look now converts before handing the numbers over.
     router = _Router(
-        'The bottle is centre-left. [{"bbox_2d": [508, 222, 619, 454], "label": "bottle"}]'
+        'The bottle is center-left. [{"bbox_2d": [508, 222, 619, 454], "label": "bottle"}]'
     )
     handlers, _b, _a, _p = _build(monkeypatch, source=_photo(4080, 3072), router=router)
     out = await handlers["canvas"](

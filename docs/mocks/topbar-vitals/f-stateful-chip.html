@@ -5,9 +5,9 @@
 
   RATIONALE
   The two readings and the sync state collapse into a single 2x2 micro-block
-  whose top line is the *glance layer* (colour only: sync dot + word, GPU meter)
+  whose top line is the *glance layer* (color only: sync dot + word, GPU meter)
   and whose bottom line is the *literal layer* (exact figures only: t/s, GPU %),
-  so every colour in the bar lives on one row and every number on the other.
+  so every color in the bar lives on one row and every number on the other.
   Because it is one furnished object with fixed-width slots, the app can reason
   about it as a single component with named states — idle, streaming, hot,
   sync-degraded, offline, no-gauge — and no state change can ever reflow the
@@ -272,7 +272,7 @@
   <div class="caption">
     <span class="tag">Top-bar vitals · F — Vitals block</span><br/>
     One furnished object in the right cluster. <b>Top line is the glance layer</b>
-    (sync dot + word, GPU meter — all the colour lives here); <b>bottom line is the
+    (sync dot + word, GPU meter — all the color lives here); <b>bottom line is the
     literal layer</b> (t/s, GPU % — all the numbers live here). Fixed-width slots and
     tabular figures mean nothing in it can ever nudge the session title.
     Nothing here is tappable: the launcher has moved to the omnibox swipe-up.
@@ -336,7 +336,7 @@
     <main class="stream">
       <div class="stream-inner">
         <div class="bubble ai">Morning. Twelve notes landed overnight — three of them touch the boiler service thread.</div>
-        <div class="bubble me">Summarise the boiler ones and tell me what's still unresolved.</div>
+        <div class="bubble me">Summarize the boiler ones and tell me what's still unresolved.</div>
         <div class="bubble ai">Two quotes, one visit report. The unresolved bit is the flue certificate<span class="caret"></span></div>
       </div>
     </main>
@@ -367,7 +367,7 @@
   <div class="caption">
     <b>How sync survives the dot's removal:</b> the dot is still an 8px-class dot and
     still lives in the top bar — it has simply moved <i>inside</i> the block and gained
-    the word beside it, so colour is never the only encoding. The full-width rose
+    the word beside it, so color is never the only encoding. The full-width rose
     status banner under the bar is unchanged and still handles the loud case;
     the block is the persistent, always-visible layer beneath it.<br/><br/>
     <b>Honest coupling:</b> a cloud turn streams fast (60–120 t/s) while the box's GPU

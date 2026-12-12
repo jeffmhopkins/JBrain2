@@ -44,7 +44,7 @@ import { isSdrPlaying, sdrHeardAt } from "./sdrAudio";
  *  `overDb` travels with it because it is what decided it was a signal at all. */
 export interface SpectrumPeak {
   /** The CHANNEL this signal is in, when the box could establish a grid — otherwise the
-   *  same as `measuredHz`. This is what a pill is labelled with, and what makes the same
+   *  same as `measuredHz`. This is what a pill is labeled with, and what makes the same
    *  station keep the same label row after row. */
   hz: number;
   /** Where its energy actually peaked. A hopped row sees each slice for milliseconds and
@@ -83,8 +83,8 @@ export interface SpectrumRow {
    *  else.
    *
    *  SSB is one-sided: `usb` hears +300..+3400 Hz and `lsb` hears -3400..-300, so
-   *  shading `passbandHz` centred on the dial covered half the REJECTED sideband and
-   *  left the top of the real one outside the box. Someone centring a signal in it put
+   *  shading `passbandHz` centered on the dial covered half the REJECTED sideband and
+   *  left the top of the real one outside the box. Someone centering a signal in it put
    *  half the signal where nothing can hear it. */
   passbandCentreHz: number;
   /** How far apart the stations on this band are — 200 kHz on the FM dial, 25 kHz on
@@ -312,7 +312,7 @@ export function parseRow(raw: string): SpectrumRow | { error: string } | null {
 /** How far the passband's middle sits off the dial, in Hz.
  *
  *  SIGNED, unlike every other number this file parses: which SIDE the passband sits on
- *  is the whole content of it, so the `Math.max(0, ...)` the neighbours use would erase
+ *  is the whole content of it, so the `Math.max(0, ...)` the neighbors use would erase
  *  `lsb`. Zero for anything unreadable, which is what a symmetric mode sends anyway. */
 function centreOf(raw: unknown): number {
   return typeof raw === "number" && Number.isFinite(raw) ? raw : 0;
@@ -354,15 +354,15 @@ function parsePeaks(raw: unknown): SpectrumPeak[] {
 /** Whether two rows describe the same band at the same resolution.
  *
  *  A retune arrives with no message of its own — each row simply starts describing
- *  somewhere else — so this is how a viewer notices. It is also when the colour scale
+ *  somewhere else — so this is how a viewer notices. It is also when the color scale
  *  has to be re-taken: a new band has a new noise floor, and holding the old one paints
- *  the whole picture one flat colour.
+ *  the whole picture one flat color.
  *
  *  **The axis is `startHz + i * binHz`, so those two are the whole question and the
  *  ROW LENGTH is not part of it.** Length used to be compared exactly, and that made a
  *  dropped block indistinguishable from a retune: `Stitch._flush` emits a deliberately
  *  short frame when one hop of a section goes missing, so on an eight-hop band a single
- *  lost block blanked the history and threw away a frozen colour scale that had taken
+ *  lost block blanked the history and threw away a frozen color scale that had taken
  *  eighty rows to earn. It is not a different band — every column that did arrive is at
  *  the same frequency it was before, which is exactly why `paint` already draws a short
  *  row and leaves the missing columns transparent rather than claiming a measurement.
@@ -378,7 +378,7 @@ function parsePeaks(raw: unknown): SpectrumPeak[] {
  *  of the axis a whole column out of place, which is the top-edge check as it was.
  *
  *  What this cannot tell apart is a retune that keeps the same low edge AND the same
- *  bin width and only narrows the span — and that costs a stale colour window, where
+ *  bin width and only narrows the span — and that costs a stale color window, where
  *  the mistake it replaces cost the picture on every dropped block. */
 export function sameBand(a: SpectrumRow | null, b: SpectrumRow | null): boolean {
   if (!a || !b) return false;

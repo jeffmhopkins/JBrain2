@@ -1,5 +1,5 @@
 """Random starting points for an appearance draft. Asked plainly, the model gave every
-Traveller the same face (dark cropped hair greying at the temples, a weathered face, sharp
+Traveller the same face (dark cropped hair graying at the temples, a weathered face, sharp
 eyes, a scar): the owner's whole crew read alike. Each draft now gets a fresh draw from these
 pools, which the record, the notes, the history and the owner's idea still override."""
 
@@ -9,7 +9,7 @@ import random
 from typing import Final
 
 _POOLS: Final[dict[str, tuple[str, ...]]] = {
-    "hair colour": (
+    "hair color": (
         "jet black",
         "blue-black",
         "deep brown",
@@ -21,7 +21,7 @@ _POOLS: Final[dict[str, tuple[str, ...]]] = {
         "ash blond",
         "platinum",
         "silver-white",
-        "iron grey",
+        "iron gray",
         "salt-and-pepper",
         "dyed teal",
         "dyed violet",
@@ -113,7 +113,7 @@ _POOLS: Final[dict[str, tuple[str, ...]]] = {
         "barrel-chested",
         "slight",
         "lanky",
-        "solid, low centre of gravity",
+        "solid, low center of gravity",
         "graceful in low gravity, awkward in high",
         "a limp they hide well",
         "restless hands",
@@ -133,10 +133,10 @@ _POOLS: Final[dict[str, tuple[str, ...]]] = {
         "a hooded poncho",
         "a vacc suit liner as everyday wear",
         "a long scarf wound twice",
-        "practical greys and nothing else",
+        "practical grays and nothing else",
         "faded noble finery",
         "work boots and a leather apron",
-        "a sash of a home-world colour",
+        "a sash of a home-world color",
         "a jumpsuit cut down at the sleeves",
         "an old corporate jacket, logo picked off",
     ),

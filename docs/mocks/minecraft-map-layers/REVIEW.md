@@ -67,9 +67,9 @@ Mostly. These are the places where it isn't, or says less than the build needs.
   right. Fixed in the README (below).
 - **"Saved Oct 11."** Saving a name again **moves** the place (`UPDATE … updated_at = now()`). The
   route's `saved_at` should be `updated_at`, and the card should say *saved* or *moved* honestly.
-- **`gamertag` in the row is as of the last save.** The listing should colour and name places by
+- **`gamertag` in the row is as of the last save.** The listing should color and name places by
   the player's current gamertag (the sessions' latest), not the row's, or a renamed player's pins
-  take a stranger's colour.
+  take a stranger's color.
 - **`covered_by`** is true as stated: a pure function in `agent/minecraftmarkers.py` over
   `markers.covers` (the place's chunk within one chunk of the beacon's, same dimension). It returns
   a list, and the beacon's `placed_by` can be empty for one placed before the pack kept placers;
@@ -83,7 +83,7 @@ Mostly. These are the places where it isn't, or says less than the build needs.
 - **`/goals/progress`** exists, takes one `xuid`, and counts **every** open counted goal of that
   player in every world, with a per-place breakdown (`chests[].place`, `count`). So the place card's
   number is available. But:
-  - each container counts once **toward its nearest centre**, and the centres are every saved place
+  - each container counts once **toward its nearest center**, and the centers are every saved place
     *and where the player stands* (`containers.stock`). A chest inside the drawn 48-block circle can
     be counted toward another place or toward the player. The circle is *the reach*, not *the
     chests that count here*;
@@ -126,7 +126,7 @@ Mostly. These are the places where it isn't, or says less than the build needs.
   out (S5).
 - **Named mobs and pets overlap.** A named, tamed animal (Rex) is in both `pets` and `named`. The
   listing must de-duplicate, and a pet whose owner isn't in `player-ids.json` (they never asked
-  Dave) has no colour. The card and ring for *owner unknown* aren't drawn (S6).
+  Dave) has no color. The card and ring for *owner unknown* aren't drawn (S6).
 - **"Thirteen jobs share seven glyphs."** Bedrock has thirteen professions plus *unemployed* and
   *nitwit*. The list's *person: everyone else* covers shepherd, fletcher, butcher, leatherworker and
   mason as well, which is fine, but say so.
@@ -165,7 +165,7 @@ Mostly. These are the places where it isn't, or says less than the build needs.
 ### What holds in all eight
 
 - **The grammar extension is right.** Square tile for a thing in the world (bed, pet, named mob),
-  round pin for a place someone named, ring colour for whose, neutral ring for nobody's, no new
+  round pin for a place someone named, ring color for whose, neutral ring for nobody's, no new
   tokens. It reads as one map with M26 in every overview.
 - **The round goal circle** (hairline, 10 % wash) never reads as a beacon's dashed square or the
   scan's viewfinder corners, even round Mira's green beacons (`places-*-2-place`).
@@ -179,7 +179,7 @@ Mostly. These are the places where it isn't, or says less than the build needs.
 
 - **X1. Match a gate to a place by position, not by name.** Replace the gate's violet pin with the
   place's pin only when the gate's `target_x/z` (and dimension) equal the place's. Otherwise draw
-  both: the gate's own violet pin where it actually leads, labelled as M26 does, and the place
+  both: the gate's own violet pin where it actually leads, labeled as M26 does, and the place
   where it is now, with the place card saying *Gate 1 still leads to where Tree farm was*.
 - **X2. This round's markers must join the map's clustering and label obstacles.** DESIGN: markers
   within 40 px merge with the other point markers. The mocks draw the base tiles (structures,
@@ -224,8 +224,8 @@ Mostly. These are the places where it isn't, or says less than the build needs.
   (lore, *Crash site*), and Bedrock lets several players set their spawn at one bed. The likeliest
   real overview is two or three beds on one block beside the star. Beds A never shows that case.
   Draw it (one tile with a count, a card listing whose).
-- **S9. Tokens** (above): the death icon's tint and colour, and the two `rgba` literals.
-- **S10. The world-spawn warn line** colours only its icon `--warn-text`; the README says the line
+- **S9. Tokens** (above): the death icon's tint and color, and the two `rgba` literals.
+- **S10. The world-spawn warn line** colors only its icon `--warn-text`; the README says the line
   is in `--warn-text`. Pick one. The icon-only version matches how `.ln.ok` and `.ln.gate` work.
 - **S11. Replay.** *Not drawn on the timeline's replay* is right for places, pets and beds. But the
   death card exists on the timeline. Say whether the respawn curve is drawn there (it can be: it
@@ -233,14 +233,14 @@ Mostly. These are the places where it isn't, or says less than the build needs.
 
 ## 1 · Saved places
 
-### Variant A — pins in the player's colour, always named
+### Variant A — pins in the player's color, always named
 
 **Verdict: pass with changes.**
 
 The overview answers *where's Mira's bakery?* with no tap (`places-a-colour-pins-1-map-*`). The busy
 base (`-4-many-`) merges cleanly into ink-ringed counts with the named outliers kept. The **In this
 world** list is what finds Steve's underground mine and sky lookout, and it reuses M26's list rows.
-The ring-colour clash the README admits (green places beside green beacons, amber places beside the
+The ring-color clash the README admits (green places beside green beacons, amber places beside the
 amber village tile) is real but carried by the shape at this size: round pin against square tile.
 
 - **Must change:** X1, X2, X5 and S2. The pins should join the one cluster pass (X2), not a
@@ -251,7 +251,7 @@ amber village tile) is real but carried by the shape at this size: round pin aga
 **Verdict: fail as drawn.**
 
 - **B1 (blocking). It unnames the gate's destination.** With the layer on, the gate's pin *is*
-  Tree farm's pin, and in B that pin is unlabelled at overview zoom (`places-b-one-pin-1-map-*`).
+  Tree farm's pin, and in B that pin is unlabeled at overview zoom (`places-b-one-pin-1-map-*`).
   The shipped M26 map labels it *Tree farm* today. Turning on a layer must not take words off the
   map. If B were picked, a place a gate leads to would have to keep its label.
 - **B2.** The 8 px whose-dot is hard to read against terrain, and it's the only cue to whose.
@@ -370,10 +370,10 @@ confirmed with a dashed ring (*bed not seen there since …*), M26's language fo
    draw-order amendment.
 3. X3: beds' storage decided with the share answer, firewalled in RLS with its isolation test.
 4. X4 and the README's box checks, before Beds is built.
-5. X5: label obstacles keyed per marker (the shipped `placeLabels` behaviour).
+5. X5: label obstacles keyed per marker (the shipped `placeLabels` behavior).
 6. S2 (goal line words), S3 (no fake age on a live world), S5 and S6 (traders, unknown owners),
    S9 (tokens).
-7. Places: `saved_at` from `updated_at`; colours and names from the current gamertag.
+7. Places: `saved_at` from `updated_at`; colors and names from the current gamertag.
 
 ## Changes made in this review
 
@@ -406,7 +406,7 @@ The thirteen are mostly right. These should change:
 
 The order to ask them, each answerable on its own:
 
-1. Saved places: A (named pins in the player's colour, with a list), B (one quiet pin, a whose-dot)
+1. Saved places: A (named pins in the player's color, with a list), B (one quiet pin, a whose-dot)
    or C (pick whose, then named)?
 2. The 48-block goal-chest circle round a tapped place: drawn, or words only?
 3. *Point BlockyFox's Tricorder here* on a place's card (live world only): a button, *Ask Dave…*, or

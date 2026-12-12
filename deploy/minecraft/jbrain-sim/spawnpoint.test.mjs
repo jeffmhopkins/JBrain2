@@ -10,7 +10,7 @@ const mc = (t) => `minecraft:${t}`;
 
 // --- the rules -------------------------------------------------------------------------
 
-test("a bed of any colour and a respawn anchor are spawn blocks; nothing else is", () => {
+test("a bed of any color and a respawn anchor are spawn blocks; nothing else is", () => {
   assert.equal(r.blockKind(mc("bed")), "bed");
   assert.equal(r.blockKind(mc("red_bed")), "bed");
   assert.equal(r.blockKind(mc("respawn_anchor")), "anchor");

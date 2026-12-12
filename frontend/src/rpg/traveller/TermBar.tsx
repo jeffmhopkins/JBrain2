@@ -59,7 +59,7 @@ export function TermBar({ step, path }: { step: string; path: TravellerLifepath 
   const record = path.current === null ? null : path.careers[path.current];
   const career = record && !record.mustered ? record : null;
   const mishap = Boolean(path.term.mishap);
-  // Another term in a career held skips joining; ageing starts with the fourth term.
+  // Another term in a career held skips joining; aging starts with the fourth term.
   const skipped = (i: number) =>
     (i === 0 && at > 0 && !path.term.first_in_career) || (i === 5 && n < 4);
   return (

@@ -2196,7 +2196,7 @@ describe("FullBrainSurface", () => {
     }
   });
 
-  it("shows only the running total while thinking, reserving the parenthesised time for tools", () => {
+  it("shows only the running total while thinking, reserving the parenthesized time for tools", () => {
     vi.useFakeTimers();
     try {
       const thinking = (turnKey: string): AgentStatus => ({
@@ -2212,7 +2212,7 @@ describe("FullBrainSurface", () => {
       });
 
       // A tool runs for a beat, then the agent goes back to thinking. The thinking pill
-      // reads the turn total alone — no parenthesised phase time — even though the phase
+      // reads the turn total alone — no parenthesized phase time — even though the phase
       // is younger than the turn (it's the screenshot's "(6s) 1m 23s" collapsed to one).
       const { rerender } = render(<AgentStatusLine status={tool("s1#1")} />);
       act(() => vi.advanceTimersByTime(20_000));
@@ -3018,7 +3018,7 @@ describe("FullBrainSurface", () => {
     await waitFor(() => expect(screen.getByText("partial…")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "stop" }));
 
-    // The detached turn is cancelled by its run id, and the bubble settles calmly.
+    // The detached turn is canceled by its run id, and the bubble settles calmly.
     await waitFor(() => expect(cancelChatRun).toHaveBeenCalledWith("run-7"));
     await waitFor(() => expect(screen.getByTestId("busy").textContent).toBe("false"));
     expect(screen.getByText("partial…")).toBeInTheDocument();

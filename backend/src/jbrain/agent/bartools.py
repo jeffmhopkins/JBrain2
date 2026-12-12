@@ -121,7 +121,7 @@ def build_bar_handlers() -> dict[str, ToolHandler]:
         )
         if view is None:
             return ToolOutput(
-                "I need at least two labelled categories (or two series), each with a"
+                "I need at least two labeled categories (or two series), each with a"
                 " numeric value, to draw a bar graph."
             )
         bars = view.data.get("bars") or view.data.get("series") or []

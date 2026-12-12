@@ -1083,7 +1083,7 @@ class WebFetcher:
             log.info("web.tavily_first_missed", url=url)
         # A known hard-wall domain (Reuters/WSJ/…): go straight to the stealth-browser solver
         # instead of paying a direct 401 + reader 429 that always fail. A solver miss falls
-        # through to the ordinary path (so a byparr outage degrades to the old behaviour, never
+        # through to the ordinary path (so a byparr outage degrades to the old behavior, never
         # a hard failure); `skip_solver` there avoids re-running the solver we just tried, and a
         # GENUINE miss here (not an outage) still lets a later Tavily success record the domain.
         solver_first_tried = self._prefers_solver(url)
@@ -1992,7 +1992,7 @@ def _extract_html(html: str, *, base: str) -> tuple[str, str, list[str]]:
     heuristic keeps) WHEN it returns a substantial article; on a short page, or one
     trafilatura declines (not article-shaped, or not installed), we keep `extract_page`'s
     full-page markdown. So a content-heavy page reads as clean as a third-party reader's
-    output, while a simple page keeps the behaviour it always had."""
+    output, while a simple page keeps the behavior it always had."""
     title, fallback_text, hrefs = extract_page(html, base=base)
     article = _trafilatura_markdown(html, base=base)
     text = article if len(article) >= _MIN_ARTICLE_CHARS else fallback_text

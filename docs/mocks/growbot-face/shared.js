@@ -1,6 +1,6 @@
 // Mock state and controls shared by the three face variants, so they differ only in drawing.
 //
-// The behaviour is lifted from today's face (`growbot/site/v3/next.html:drawFace`): the seven
+// The behavior is lifted from today's face (`growbot/site/v3/next.html:drawFace`): the seven
 // emotions the brain sets (EMO / GLOW), the mood sky's hue (gloomy indigo to joyful green), the
 // blink every 2.3-5.7 s, the 1.6 s glance at the last touch, the 8-step pupil orbit while a
 // think is in flight, the narrow searching squint while looking, the half-lidded nap, the dream
@@ -131,7 +131,7 @@
           <label class="slider">Mood <span>gloomy</span><input id="mood" type="range" min="-1" max="1" step="0.05"><span>joyful</span></label>
           <label class="slider">Energy <span>low</span><input id="energy" type="range" min="0" max="1" step="0.05"><span>buzzing</span></label>
         </fieldset>
-        <fieldset id="colorSet"><legend>Body colour</legend><div class="chips" id="colors"></div></fieldset>
+        <fieldset id="colorSet"><legend>Body color</legend><div class="chips" id="colors"></div></fieldset>
         <div class="chips"><button id="shake">Shake it</button><button id="say1">Say a line</button></div>
       </section>
     </main>
@@ -145,7 +145,7 @@
         "Same eyes, lids and catchlight as the panel, so an emotion looks the same on a GrowBot and on a JPanel in the same room.",
         "The beak is the mouth: the lower three segments drop while it talks, the way the panel's do.",
         "The crest perks when it is alert or happy and droops when it is tired. The neck is the panels' stack of rings, short, standing on the bird's body with its wing and tail.",
-        "Body colour is the panel palette, so a kid can make GrowBot match their panel. The mood still lives in the sky behind it.",
+        "Body color is the panel palette, so a kid can make GrowBot match their panel. The mood still lives in the sky behind it.",
       ],
     },
     robot: {
@@ -153,14 +153,14 @@
       lede: "The JPanel robot head at full phone size, with its antenna, a ringed neck, and a crop of the chest plate at the bottom.",
       notes: [
         "Same eyes and lids as the panel. The mouth is the panel's smile, which opens out of the smile line while it talks.",
-        "The antenna bulb lights in the mood colour while a think is in flight, and the chest light pulses while the ear is open.",
+        "The antenna bulb lights in the mood color while a think is in flight, and the chest light pulses while the ear is open.",
         "Reads most like a robot, which GrowBot is. It is also the busiest of the three.",
-        "Body colour is the panel palette. The mood still lives in the sky behind it.",
+        "Body color is the panel palette. The mood still lives in the sky behind it.",
       ],
     },
     lantern: {
       title: "C · Lantern eyes",
-      lede: "No head: the whole phone is the face, as today, but redrawn at full resolution as two big glowing eyes in the mood's own colour.",
+      lede: "No head: the whole phone is the face, as today, but redrawn at full resolution as two big glowing eyes in the mood's own color.",
       notes: [
         "Every emotion is carried by eye shape: lids cut in from above, the cheek raise for happy, the squint for looking.",
         "A pupil appears only when it has a job: thinking (it orbits), looking (it searches) and glancing at a touch.",

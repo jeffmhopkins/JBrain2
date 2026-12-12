@@ -30,7 +30,7 @@ where is promising, names rooms and things, answers, and talks. It stops steerin
 
 | Layer | What | Owner |
 | --- | --- | --- |
-| Perception | `gbVision`: depth and labels per frame, as a 64-column pseudo-scan of the nearest obstacle at body height, plus labelled things with range. Sim truth or noisy now, phone models later (`GROWBOT_VISION_PLAN.md` V2). | code |
+| Perception | `gbVision`: depth and labels per frame, as a 64-column pseudo-scan of the nearest obstacle at body height, plus labeled things with range. Sim truth or noisy now, phone models later (`GROWBOT_VISION_PLAN.md` V2). | code |
 | Pose | `gbPose`: gyro yaw (as today), speed from the walk's mode and command, corrected by matching each scan to the grid; "not moving" when scans agree while a walk is commanded. Sources: `sim-truth`, `estimated`. Web page only (owner): no ARCore. | code |
 | Map | `gbGrid`: a 5 cm occupancy grid kept in the soul. Rooms are regions of it, doorways the narrow passages between them, things are labels anchored to cells. The rectangle sketch is drawn from it. | code |
 | Planner | Frontier exploration, then inspection (below), with A* on the inflated grid. Goals: a frontier, a named room, a named thing, a viewpoint, home. | code |
@@ -46,11 +46,11 @@ obstacles. There are no stairs or drops (owner), so no cliff sensor; there is no
 (owner), so obstacles seen from farther away stay on the grid as he closes in, the planner never
 plans through unseen cells, and a scan that stops changing while he walks forward backs him out.
 
-**A goal-directed explore, end to end.** "Go find the kitchen and tell me what colour the fridge
+**A goal-directed explore, end to end.** "Go find the kitchen and tell me what color the fridge
 handle is": Qwen makes the goal chain (room kitchen → thing fridge → look and answer); with no
 kitchen on the map he explores, the planner taking the frontier with the best mix of Qwen's
 "leads to a kitchen" score and distance; a new room wakes Qwen to name it; once the fridge is
-labelled he goes to a viewpoint about 1 m in front of it, and Qwen answers from the close-up.
+labeled he goes to a viewpoint about 1 m in front of it, and Qwen answers from the close-up.
 The answer is kept on the fridge in the things layer. He stops when the goal is met.
 
 ## Waves
@@ -60,7 +60,7 @@ Each wave is tested in the sim first on true pose and depth, so a failure points
 - **E0 — a fast, deterministic sim battery.** ✅ `python -m dave_sim.battery` (growbot/sim)
   runs the flat and the three maze houses, three starts each (the scene's start turned a third
   of the way round per seed), with no model, unattended, in parallel, and writes one table
-  (`battery.md` / `battery.json`): rooms reached of all, metres walked, seconds stuck, falls, and
+  (`battery.md` / `battery.json`): rooms reached of all, meters walked, seconds stuck, falls, and
   how far his map's idea of where he is ends from the truth. `--pose truth` feeds the page the
   sim's true pose (`growbot-map.js` `gbPose`: while fixes keep coming they replace the gyro
   heading and walking pace, and his room is the one his map has there); `--pose reckoned` is
@@ -124,7 +124,7 @@ Each wave is tested in the sim first on true pose and depth, so a failure points
   Every room in 8 of 12 (the wall-clock battery before it: 2 of 12), 64 of 69 rooms, no falls.
   The tips were mostly the sim's clock, not his gait. Still to do in E2: the flat's kitchen is
   missed in all three (he takes the nearest frontier, and its door is left until after the time
-  runs out), so frontier choice should favour edges that open onto large unseen areas; looking
+  runs out), so frontier choice should favor edges that open onto large unseen areas; looking
   round is 31% of the time, so fewer and shorter looks; `maze2-s2` sat stuck for 17 minutes;
   and the inspection phase with major items identified in the table.
 - **E3 — noisy depth** (`--vision noisy`), true pose. *Pass:* ≥10/12, ≥80% identified.
@@ -133,7 +133,7 @@ Each wave is tested in the sim first on true pose and depth, so a failure points
   strip against each room's kept strips before anything else.
 - **E5 — thinking on top.** Qwen's goal chain, way scoring, room and thing naming, and answers.
   *Pass:* `map_flat` checks, "where is the piano" and "go to the cat" from the map, and
-  `flat_fridge_handle` (from the bedroom with no map, the handle's colour varied per run) right
+  `flat_fridge_handle` (from the bedroom with no map, the handle's color varied per run) right
   in ≥10/12.
 - **E6 — the real robot.** The phone's depth source, then one real room and one doorway. *Pass:*
   he crosses a real doorway on his own and the PWA's map shows both rooms.

@@ -5,7 +5,7 @@
 // HTML spec pauses a media element the moment it leaves a document. So the property
 // worth pinning here is not "it survives detaching" but "it is never detached at
 // all" — the sheet borrows nothing, and nothing about playback depends on a mounted
-// component. The behaviour jsdom cannot speak to is verified against real Chromium
+// component. The behavior jsdom cannot speak to is verified against real Chromium
 // instead; see the harness described in docs/plans/SDR_RADIO_PLAN.md D6.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -179,7 +179,7 @@ describe("the radio's audio element", () => {
   });
 });
 
-describe("the analyser tap", () => {
+describe("the analyzer tap", () => {
   it("refuses to take the element while the context is suspended", () => {
     // The one-way door. createMediaElementSource routes the element's output through
     // the graph permanently, so taking it while the context cannot run would trade a
@@ -204,7 +204,7 @@ describe("the analyser tap", () => {
   });
 
   it("connects through to the destination once the context is running", () => {
-    // A graph that ends at the analyser is a dead end: the radio would go silent.
+    // A graph that ends at the analyzer is a dead end: the radio would go silent.
     const connect = vi.fn();
     const node = { fftSize: 0, smoothingTimeConstant: 0, connect };
     class Running {
@@ -229,7 +229,7 @@ describe("the analyser tap", () => {
     vi.unstubAllGlobals();
   });
 
-  it("hands back the same analyser rather than tapping twice", () => {
+  it("hands back the same analyzer rather than tapping twice", () => {
     // createMediaElementSource throws on a second call for the same element.
     let taps = 0;
     const node = { fftSize: 0, smoothingTimeConstant: 0, connect: vi.fn() };
@@ -262,7 +262,7 @@ describe("a tap that must not outlive its element", () => {
     // moment. `createMediaElementSource` may be called once per element, so the "already
     // tapped" latch is right — but it latched for the MODULE while meaning something
     // about ONE element. Release and listen again and the element is new, while the
-    // analyser still pointed at the discarded one: it reports 128s, which is silence, so
+    // analyzer still pointed at the discarded one: it reports 128s, which is silence, so
     // the tape drew a flat line through audio the owner could hear perfectly.
     const { Ctx, taps } = ctxClass();
     vi.stubGlobal("AudioContext", Ctx);
@@ -304,7 +304,7 @@ describe("putting the supply back after the app was away", () => {
     const resume = vi.fn(() => Promise.resolve());
     const ctx = stubContext(resume);
     playSdrAudio();
-    // The tap succeeds, so the analyser is cached and the re-tap branch is NOT the one
+    // The tap succeeds, so the analyzer is cached and the re-tap branch is NOT the one
     // under test — this pins the resume itself.
     expect(sdrAnalyser()).not.toBeNull();
     resume.mockClear();
@@ -366,7 +366,7 @@ describe("putting the supply back after the app was away", () => {
 
   it("tries again after a resume that never comes back", () => {
     // The latch that used to be a boolean. `sample()` writes NOTHING while a resume is
-    // pending — recording a suspended analyser would put a measurement in the tape that
+    // pending — recording a suspended analyzer would put a measurement in the tape that
     // was never taken — so a promise that never settles froze the tape for the life of
     // the page. iOS leaves `resume()` pending indefinitely when the page is still
     // interrupted, which is exactly when this matters.
@@ -437,7 +437,7 @@ describe("a context that goes away under the tap", () => {
       fftSize: 8,
       smoothingTimeConstant: 0,
       connect: vi.fn(),
-      // A live analyser hands back a real waveform; a suspended one hands back 128s,
+      // A live analyzer hands back a real waveform; a suspended one hands back 128s,
       // which is silence — and that is the whole defect.
       getByteTimeDomainData: (out: Uint8Array) => {
         out.fill(this.state === "running" ? 200 : 128);
@@ -468,7 +468,7 @@ describe("a context that goes away under the tap", () => {
     // `sdrAnalyser` resumes the context once and then returns the cached node for ever.
     // iOS suspends the context on any interruption, and the ELEMENT recovers on its own
     // because it reaches the speakers without the graph — so nothing was left to notice
-    // the analyser had stopped. REPORTED as "the live waveform is intermittent, but the
+    // the analyzer had stopped. REPORTED as "the live waveform is intermittent, but the
     // spectrum is good".
     vi.useFakeTimers();
     vi.stubGlobal("AudioContext", Interruptible);
@@ -502,7 +502,7 @@ describe("a context that goes away under the tap", () => {
 
   it("records no level at all while it cannot hear, rather than recording silence", () => {
     // The tape's claim is "this is what came through", so a flat line means nothing
-    // came through. A suspended analyser reports 128s; writing those puts a measurement
+    // came through. A suspended analyzer reports 128s; writing those puts a measurement
     // in the tape that was never taken — which is what drew a dead line through audio
     // the owner could hear.
     vi.useFakeTimers();

@@ -1,7 +1,7 @@
 """Draws the Replicator's working look (plan §M15; README.md in this folder).
 
 Owner request, 2026-10-11: while it makes items the Replicator visibly works. Its front
-window and top centre become an 8-frame flipbook, a slow amethyst pulse with the furnace
+window and top center become an 8-frame flipbook, a slow amethyst pulse with the furnace
 mouth glowing ember, in set A's palette. Each texture is the frames stacked top to bottom
 (16 x 128), as Bedrock's flipbook_textures.json expects. Kept apart from make_icons.py so
 this wave and the others never edit one file.

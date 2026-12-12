@@ -1,9 +1,9 @@
 """The debug console's handle on the Minecraft sidecar (MINECRAFT_BEDROCK_PLAN §3a).
 
-The routes are thin proxies; what is pinned here is the behaviour an assistant relies
+The routes are thin proxies; what is pinned here is the behavior an assistant relies
 on with no terminal behind it: a stopped server reads as a state rather than a crash,
 the sidecar's refusals arrive as refusals, and a restart is a stop-then-start that
-honours the grace period rather than docker's 10-second restart.
+honors the grace period rather than docker's 10-second restart.
 """
 
 from __future__ import annotations
@@ -424,7 +424,7 @@ async def test_the_debug_entity_finders_pass_their_search_through(sidecar) -> No
 
 async def test_the_debug_entities_are_counts_and_the_villages(sidecar) -> None:
     """The map's Villagers and Pets layers for the box check of the 48-block grouping:
-    each village's centre and jobs, every other list only counted."""
+    each village's center and jobs, every other list only counted."""
     seen, replies = sidecar
     village = {"id": "v1", "x": -120, "z": -110, "count": 23, "jobs": {"librarian": 4}}
     replies["/map/entities"] = httpx.Response(

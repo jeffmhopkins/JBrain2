@@ -255,7 +255,7 @@ function carriedSub(c: MinecraftGoalCount, tag: string): string {
   const boxes = c.boxes
     ? ` · ${plural(c.boxes, "shulker box", "shulker boxes").replace(/ /g, NB)} carried: what's inside isn't counted`
     : "";
-  return `inventory, armour and off-hand${boxes}`;
+  return `inventory, armor and off-hand${boxes}`;
 }
 
 function GoalDetail({

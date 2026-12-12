@@ -1,6 +1,6 @@
 ---
 name: close_reading
-version: 4
+version: 6
 permission: mutate
 mutating: true
 side_effecting: true
@@ -33,7 +33,7 @@ params:
             description: >-
               The entity this fact is about. Prefer the NAME you resolved — "Boss",
               "Me" — over the handle; both work here, and the name is what a person
-              reading this back can recognise. Keep the handles ("e1", "e2") for the
+              reading this back can recognize. Keep the handles ("e1", "e2") for the
               `object` side, where they are the only way to say you mean the entity
               rather than a word that looks like it.
           predicate:

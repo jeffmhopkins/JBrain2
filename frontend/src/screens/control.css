@@ -202,7 +202,7 @@
   border-color: #3bf0ff;
   box-shadow: 0 0 22px rgba(59, 240, 255, 0.5);
 }
-/* Colour swatches — round, chunky, easy to hit; the picked one gets a neon ring. */
+/* Color swatches — round, chunky, easy to hit; the picked one gets a neon ring. */
 .pctl-colors {
   display: flex;
   flex-wrap: wrap;

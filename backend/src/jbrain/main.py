@@ -191,6 +191,7 @@ from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
 from jbrain.api import rpg_seat_links as rpg_seat_links_api
+from jbrain.api import rpg_snapshots as rpg_snapshots_api
 from jbrain.api import rpg_traveller as rpg_traveller_api
 from jbrain.api import rpg_traveller_creation as rpg_traveller_creation_api
 from jbrain.api import settings as settings_api
@@ -763,7 +764,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # these counters for the Ops screen; this points the load decision at them.
         # LATE-BOUND, like on_prefix_lost below: the supervisor client is created further down
         # this same startup, so the lambda resolves it at call time and degrades to an
-        # unmeasurable pool (unguarded loads, today's behaviour) if it never appears.
+        # unmeasurable pool (unguarded loads, today's behavior) if it never appears.
         gpu_probe = gpu_guard.SupervisorGpuMemProbe(
             lambda: getattr(app.state, "supervisor_client", None), settings.supervisor_token
         )
@@ -895,7 +896,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # MTP-hybrids are admitted to the kv-prefix disk layer, and its true source of truth is
         # the running llama-server build, which only changes on the gateway rebuild that also
         # recreates this container — so a startup read is re-taken exactly when it can change.
-        # Best-effort: a DB hiccup degrades to OFF (the conservative, stock-engine behaviour).
+        # Best-effort: a DB hiccup degrades to OFF (the conservative, stock-engine behavior).
         kv_patch_active = False
         with suppress(Exception):
             kv_patch_active = await settings_store.local_llm_patch_restore_checkpoint(SYSTEM_CTX)
@@ -1187,7 +1188,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The tabbed hurricane card's detail feeds (docs/archive/HURRICANE_TABS_PLAN.md): the
         # forecast track + cone (NHC GIS, queried by storm identity — no location), and
         # the official alert + local timeline (NWS) + peak-surge band (NHC), queried by
-        # the geocoded city centre only. All free, no key; each degrades gracefully.
+        # the geocoded city center only. All free, no key; each degrades gracefully.
         nhc_gis_client = NhcGisClient(settings.nhc_tropical_mapserver_url)
         nws_client = NwsClient(settings.nws_api_url)
         nhc_surge_client = NhcSurgeClient(settings.nhc_surge_mapserver_url)
@@ -1757,7 +1758,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
         app.state.run_reader = RunLogReader(maker)
         # The owner-facing Research Library reader: browse/search/delete over jerv's
-        # persisted deep-research reports + analysed videos (the external corpus).
+        # persisted deep-research reports + analyzed videos (the external corpus).
         app.state.research_library = ResearchLibrary(
             maker, app.state.embed_client, app.state.blob_store
         )
@@ -2033,7 +2034,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Control screen over /api/pet/stream so both surfaces stay in sync.
         app.state.jpet_repo = SqlJpetRepo(maker)
         app.state.pet_broadcaster = PetBroadcaster()
-        # Ephemeral JPet wall effects ("turn X <colour>" / "make X bigger" / "be a dragon") —
+        # Ephemeral JPet wall effects ("turn X <color>" / "make X bigger" / "be a dragon") —
         # in-memory only, never persisted, cleared when the wall reloads or on "reset everything"
         # (POST /internal/pet/effects/clear).
         app.state.pet_effects = {"colors": {}, "scales": {}, "pet_scale": 1.0, "pet_form": "robot"}
@@ -2081,7 +2082,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # + persona+tools prefill. Nothing else does this on boot: schedule_restore only undoes
         # same-process displacements, and an on-demand load is bare. Detached + best-effort;
         # reconciles on boot and on an interval, so it also self-heals a gateway-only restart.
-        # NB: WarmKeeper honours BOTH box reservations (code mode OR a jmolt night) via the
+        # NB: WarmKeeper honors BOTH box reservations (code mode OR a jmolt night) via the
         # union, so during jmolt's hour it keeps gpt-oss primed and loads nothing else. The
         # residency coordinators below stay code-mode-only (option A) so an owner turn at 3am can
         # still load another local model — jmolt yields, WarmKeeper restores gpt-oss afterward.
@@ -2224,7 +2225,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if image_gen_client is not None:
             await image_gen_client.aclose()
         # Unwire the box-event writer BEFORE the engine goes: it is a module global, so a
-        # late narration (a load cancelled during shutdown) would otherwise open a session
+        # late narration (a load canceled during shutdown) would otherwise open a session
         # on a disposed engine.
         box_events.reset()
         model_calls.reset()
@@ -2333,6 +2334,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(rpg_traveller_api.debug_router, prefix="/api")
         app.include_router(rpg_traveller_creation_api.debug_router, prefix="/api")
         app.include_router(rpg_characters_api.debug_router, prefix="/api")
+        app.include_router(rpg_snapshots_api.debug_router, prefix="/api")
     app.include_router(devices.router, prefix="/api")
     app.include_router(owner_devices.router, prefix="/api")
     app.include_router(endpoint_api.router, prefix="/api")
@@ -2382,6 +2384,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(rpg_traveller_api.router, prefix="/api")
     app.include_router(rpg_traveller_creation_api.router, prefix="/api")
     app.include_router(rpg_characters_api.router, prefix="/api")
+    app.include_router(rpg_snapshots_api.router, prefix="/api")
     app.include_router(rpg_seat_links_api.router, prefix="/api")
     # A seat link's guest: public, no owner dependency; the token is the credential.
     app.include_router(rpg_seat_links_api.public_router, prefix="/api")

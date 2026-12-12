@@ -202,7 +202,7 @@ async def remembered_wifi(request: Request, ctx: SessionContext) -> tuple[str, s
 # Permission denied`, with the parent not even listable. The consequence was silent,
 # because "" is also what a box with no LAN site returns: every panel was handed the
 # PUBLIC hostname and routed its traffic out through Cloudflare and back from three
-# metres away.
+# meters away.
 #
 # So the proxy publishes the ROOT — the public half — to a readable path beside it
 # (`deploy/proxy-publish-ca.sh`), and that is preferred here. The original path stays as a
@@ -585,7 +585,7 @@ class TelemetryIn(BaseModel):
     vocab_ok: int = 0
     vocab_bad: int = 0
     vocab_refused: list[str] = Field(default_factory=list)
-    # The last few things the recogniser resolved: [phrase, confidence 0-100, did it fire].
+    # The last few things the recognizer resolved: [phrase, confidence 0-100, did it fire].
     # `speech.c` has computed this on every decode since bring-up and printed it to a console
     # the panel does not have — and its own comment says the confidence floor that would stop
     # "turn red" firing `jump up` at p=0.19 cannot be chosen until a CORRECT decode's score is
@@ -760,7 +760,7 @@ class TelemetryIn(BaseModel):
     # `POST /played` 204 — the bytes served, the digest verified by the panel, the message
     # acknowledged. Which is also exactly what a message that played perfectly looks like.
     #
-    # The acknowledgement watches the panel's audio ring rather than its speaker, and that is the
+    # The acknowledgment watches the panel's audio ring rather than its speaker, and that is the
     # right design — a panel that loses power mid-message must keep the message — but it makes
     # "the ring drained" and "a child heard it" one event when they are two.
     #
@@ -803,7 +803,7 @@ class TelemetryIn(BaseModel):
     # from a child not swiping far enough.
     #
     # `swipes` stuck at 0 while the owner says he swiped means the controller does not track.
-    # `swipe_dx` is how far the last recognised one travelled, so a count that rises says the
+    # `swipe_dx` is how far the last recognized one traveled, so a count that rises says the
     # threshold is the only thing left to tune. `msg_sel` is which queued message is selected right
     # now — the state the gesture exists to move, and the one thing a photo of the glass cannot
     # distinguish from a redraw.
@@ -817,7 +817,7 @@ class TelemetryIn(BaseModel):
     # Whether the panel got a real HARDWARE reset before the display was brought up. The
     # CO5300's reset line hangs off the TCA9554 expander and no build before 0.2.86 ever drove
     # it, so the controller only ever saw a SOFTWARE reset — a command down the same QSPI bus
-    # it was already wedged on. False here means this boot initialised the panel the old way
+    # it was already wedged on. False here means this boot initialized the panel the old way
     # (the expander did not answer), which is the state the post-OTA black screen lives in, so
     # a dark panel reporting `panel_reset: false` and one reporting `true` are different bugs.
     panel_reset: bool = False
@@ -862,10 +862,10 @@ class TelemetryIn(BaseModel):
     # key pressed), never cleared by the panel; what clears them on the chip is not
     # established. Raw.
     pwr_irq: str = Field(default="", max_length=32)
-    # WHETHER THE RECOGNISER STARTED. A panel whose free internal RAM was under the floor when
+    # WHETHER THE RECOGNIZER STARTED. A panel whose free internal RAM was under the floor when
     # speech came up boots DEAF rather than crash-looping (0.3.39's PHY abort, firmware 0.4.0's
     # `SPEECH_MIN_INTERNAL`) — and a deaf panel cannot send, because a recording only learns she
-    # spoke from the recogniser. That has to be a fault the owner can see without a cable, so it
+    # spoke from the recognizer. That has to be a fault the owner can see without a cable, so it
     # is reported. None from firmware older than 0.4.0, which is "unknown", not "deaf".
     speech_ok: bool | None = None
     # VOICE POST'S OWN COUNTERS (firmware 0.4.0, plan §7.7): one object of FLAT INTEGER keys —
@@ -1132,7 +1132,7 @@ async def telemetry(principal: PanelDep, request: Request, body: TelemetryIn) ->
 # `audio.c` READS what the codec accepted and reports it as `levels`, so a value that does not
 # stick is visible rather than assumed.
 VOLUME_MAX = 100
-# The ES8311's PGA quantises to 6 dB steps and stops at 42; anything above is silently
+# The ES8311's PGA quantizes to 6 dB steps and stops at 42; anything above is silently
 # truncated by the part, so accepting it would be a number that reads back wrong.
 MIC_GAIN_MAX = 42
 # Zero brightness is a panel indistinguishable from the fault §10.4u is chasing, so the floor
@@ -1168,7 +1168,7 @@ class EndpointSettings(BaseModel):
     mic_agc: bool = False
     # HOW DIM "DIM" IS, as a percentage of `brightness`. It was a hardcoded quarter, and the
     # owner found what that is worth in a bedroom at full brightness: 63 of 255, which does not
-    # read as dim at all. 25 reproduces the old behaviour exactly (migration 0215).
+    # read as dim at all. 25 reproduces the old behavior exactly (migration 0215).
     dim_percent: int = 25
     # THE FIRMWARE VERSION THIS BOX WOULD SERVE, so the settings poll is also the "is there
     # anything new" poll. It rides here rather than being a second request because every fetch a
@@ -1586,7 +1586,7 @@ async def set_panel_appearance(
 
     **It cannot promise the name will HEAR as well as the one it replaces.** `hey fish` was
     chosen partly because it collides with nothing else in the command table; a thin or short
-    name may recognise worse, and the failure mode is a child saying it and getting nothing.
+    name may recognize worse, and the failure mode is a child saying it and getting nothing.
     That is a tuning question for the confidence floor, not a reason to withhold the control.
     """
     name = " ".join(body.pet_name.split())
@@ -2081,11 +2081,11 @@ def _panel_history(key: str, now: float) -> list[tuple[str, str]]:
 # transcribed hey fish at the beginning."*
 #
 # WHY THE AUDIO CANNOT BE TRUSTED TO EXCLUDE IT. The obvious place to fix this is the panel —
-# the recogniser fires on the phrase, so open the microphone after it and the name is already
+# the recognizer fires on the phrase, so open the microphone after it and the name is already
 # past. That is what happens on a cold start, and it is not the path this shows up on. After a
 # reply the panel reopens the microphone by itself for a couple of seconds
 # (`FOLLOW_LEAD_MS`), and a child who starts their next sentence with the pet's name is
-# recorded saying ALL of it: the recogniser does fire, but `VOCAB_LISTEN` is refused because a
+# recorded saying ALL of it: the recognizer does fire, but `VOCAB_LISTEN` is refused because a
 # turn is already live, so nothing trims anything and the whole utterance goes up. The name
 # arrives inside the audio, so it has to come off the text.
 #
@@ -2113,7 +2113,7 @@ def _wake_prefix_for(pet_name: str) -> re.Pattern[str]:
     `fishy|fisch|phish` are transcriptions of the shipped name that were OBSERVED coming back
     from Whisper; nobody can know in advance how it will spell a name it has never been given,
     and guessing homophones would risk eating a word the child actually said. So a renamed pet
-    strips its name spelled correctly, and the occasional mis-spelt wake reaches the model as
+    strips its name spelled correctly, and the occasional mis-spelled wake reaches the model as
     part of the question — which reads as the pet answering something slightly odd, not as the
     pet being deaf.
     """
@@ -2411,7 +2411,7 @@ PANEL_JERV_FALLBACK = "Sorry, I couldn't come up with an answer just then. Try m
 # the box takes all of it; the pet's ceiling stays at its own number.
 PANEL_JERV_AUDIO_MAX = PANEL_RATE * 2 * 61
 # The C6 plays the reply from a small ring as it arrives, so no panel buffer bounds it; this
-# bounds what one turn can make the box synthesise and send.
+# bounds what one turn can make the box synthesize and send.
 PANEL_JERV_REPLY_MAX = PANEL_RATE * 2 * 30
 
 # THE REPLY FRAME, `application/x-jpanel-turn`. The pet's reply is bare PCM because the pet
@@ -2700,7 +2700,7 @@ async def converse(
 
     THE SAME SHAPE AS THE WALL'S `/internal/pet/say`, which is the owner's instruction and
     also the right call: that route already solved the hard part, which is not the model but
-    the failure behaviour. A slow, unconfigured or broken LLM there degrades to a canned line
+    the failure behavior. A slow, unconfigured or broken LLM there degrades to a canned line
     rather than a 500, so the toy always says something. A pet in a child's bedroom that goes
     silent when a container is restarting is indistinguishable from a broken pet.
 
@@ -2733,7 +2733,7 @@ async def converse(
     try:
         audio = await request.body()
     except ClientDisconnect:
-        # The desk panel streams its recording up as it is made, so a hold cancelled on the
+        # The desk panel streams its recording up as it is made, so a hold canceled on the
         # glass (BOOT, a tap, too short) arrives as an upload cut off mid-body. Nothing was
         # said, and the panel is no longer listening for an answer.
         log.info("endpoint.converse_cancelled", persona=persona)
@@ -2809,7 +2809,7 @@ async def converse(
     if reply:
         _panel_remember(principal.id, started, heard, reply)
     else:
-        # A babble is the toy apologising for a model that did not answer. Remembering it
+        # A babble is the toy apologizing for a model that did not answer. Remembering it
         # would put "You answered: my brain did a wobble" in front of the next turn, and the
         # model would take the hint and wobble again.
         reply = random.choice(PANEL_BABBLE)

@@ -51,7 +51,7 @@ const TERM_STEPS = [
   "An event, or a mishap if survival failed",
   "Commission, if the career has one and it's open",
   "Try to advance",
-  "Ageing, from the fourth term",
+  "Aging, from the fourth term",
   "Stay or leave",
 ];
 
@@ -82,7 +82,7 @@ export const COACH: Record<string, Coach> = {
   },
   graduation: {
     title: "Graduation",
-    body: "Roll to graduate. Graduating well (honours) gives more.",
+    body: "Roll to graduate. Graduating well (honors) gives more.",
   },
   "basic training": {
     title: "Basic training",
@@ -115,7 +115,7 @@ export const COACH: Record<string, Coach> = {
     body: "Roll to rise a rank. Success also gives another skill roll. A low total can end the career; a natural 12 keeps you in.",
   },
   ageing: {
-    title: "Ageing",
+    title: "Aging",
     body: "From the fourth term, roll 2D minus the terms served; a low total costs characteristics.",
   },
   "term end": {
@@ -154,7 +154,7 @@ export const ROLL_NAMES: Record<string, string> = {
   event_check: "Roll the check",
   commission: "Roll for commission",
   advancement: "Roll to advance",
-  age_roll: "Roll ageing",
+  age_roll: "Roll aging",
   ageing_crisis: "Pay for care",
   muster_roll: "Roll the benefit",
   medical_care: "Roll for medical care",

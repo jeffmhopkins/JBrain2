@@ -65,7 +65,7 @@ CITIES = (
 SUBJECTS = (
     "The committee",
     "A field engineer",
-    "The harbour office",
+    "The harbor office",
     "Our quarterly review",
     "The night shift",
     "A visiting botanist",

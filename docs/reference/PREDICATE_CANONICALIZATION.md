@@ -245,7 +245,7 @@ A token-free band calibration — bge-small embeddings of the descriptors, no Gr
 was decisive: **the descriptor signal is too weak to separate drift from novel.**
 True drifts that should merge land only at ~0.57–0.72 (`marriedTo`→spouse 0.71,
 `dateOfBirth`→birthDate 0.72) and OVERLAP with genuine novels (`favoriteColor`→
-color 0.66); several nearest-neighbours are simply wrong (`allergicTo`→prescriber,
+color 0.66); several nearest-neighbors are simply wrong (`allergicTo`→prescriber,
 `livesAt`→lastLocation). No threshold cleanly separates them.
 
 So the bands were tuned to make the feature a **suggestion-led review assistant,

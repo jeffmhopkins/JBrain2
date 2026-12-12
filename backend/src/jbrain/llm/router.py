@@ -124,7 +124,7 @@ TASK_DEFAULTS: dict[str, str] = {
     "pet.turn": "xai:grok-4.3",
     "pet.thought": "xai:grok-4.3",
     # `pet.statue` sculpts a voxel model of a requested subject for the wall's field
-    # "build a statue of X". Reasoning-bound (it plans a recognisable 3D shape voxel by
+    # "build a statue of X". Reasoning-bound (it plans a recognizable 3D shape voxel by
     # voxel), so it defaults to the strong model + high effort; individually routable so an
     # on-box operator can point it at a local reasoning model like the other pet tasks.
     "pet.statue": "xai:grok-4.3",
@@ -484,7 +484,7 @@ class LlmRouter:
         # The disk layer for the agent-turn prefix (jbrain.llm.kv_prefix). The router is
         # where a turn is late enough to know its model and early enough to fix the cache:
         # between admission and dispatch, a lost prefix is restored in ~2 s instead of the
-        # turn paying a ~60 s prefill. Optional; None keeps the prior behaviour.
+        # turn paying a ~60 s prefill. Optional; None keeps the prior behavior.
         self._kv_prefix = kv_prefix
         self._recorder = recorder
         # When local hosting is off, a stale stored `local:` override (saved while

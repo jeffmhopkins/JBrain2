@@ -17,7 +17,7 @@ export interface AgentStatus {
   kind: AgentStatusKind;
   /** Plain leading text. */
   label: string;
-  /** Emphasised tail — the tool's object ("your notes"), rendered stronger. On a
+  /** Emphasized tail — the tool's object ("your notes"), rendered stronger. On a
    * `waiting` status this carries the live countdown (e.g. "0:54"); on a `loading` one,
    * the name of the model coming onto the box. */
   emphasis?: string;
@@ -134,7 +134,7 @@ function phaseStatus(last: TranscriptMessage): AgentStatus {
 /** The between-steps status for a working plan: while a continuation is armed but not yet
  * firing, the status line shows this instead of the settled "Answered" — an owner-visible,
  * interruptible countdown to the next auto-step (JERV_PLANNING_TOOL_PLAN.md §2 issue). The
- * countdown ("m:ss") rides `emphasis` so the view renders it emphasised, like a tool object.
+ * countdown ("m:ss") rides `emphasis` so the view renders it emphasized, like a tool object.
  * Built here (not by `agentStatus`, which reads only the transcript) and passed in by the
  * surface, which owns the live plan state. */
 export function planWaitingStatus(countdown: string): AgentStatus {

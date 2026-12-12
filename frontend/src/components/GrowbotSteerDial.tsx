@@ -2,7 +2,7 @@ import { type KeyboardEvent, type PointerEvent, useId, useRef } from "react";
 
 // Steer live's dial (owner, 2026-11-16: "Steer live is a bit hard to control. Maybe a kind of
 // half circle graphics version that show origin and has a draggable vector?", then "can't we
-// steer beyond 180°"). The robot sits at the centre; the arrow's angle off straight up is the
+// steer beyond 180°"). The robot sits at the center; the arrow's angle off straight up is the
 // heading and its length is how fast. The box takes any heading from 180° left to 180° right of
 // where the drive began (serve.py's steer bounds, wrapped in growbot-drive.js), so the dial is
 // a whole circle: pointing behind turns it round. Two sliders made the person read two numbers

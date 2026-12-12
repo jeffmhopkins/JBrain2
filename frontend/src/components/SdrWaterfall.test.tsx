@@ -1,10 +1,10 @@
 // The waterfall's canvas half: what it does per ROW, and what it does per FRAME.
 //
-// The colour arithmetic is checked in sdrWaterfall.test.ts, where a wrong answer is a
+// The color arithmetic is checked in sdrWaterfall.test.ts, where a wrong answer is a
 // number rather than a picture. What is left here is the half that only goes wrong at
 // speed: a stream that runs ten times faster than the one this was written for must not
 // cost ten times the paint, must not shrink three minutes of history to eighteen
-// seconds, must not freeze its colour window off eight tenths of a second, and must not
+// seconds, must not freeze its color window off eight tenths of a second, and must not
 // mistake a hertz of readback jitter for a retune. Every one of those is silent — the
 // picture still draws, it is just wrong or the phone is just hot.
 
@@ -222,7 +222,7 @@ describe("what a row costs", () => {
 
   it("still repaints the picture when the canvas is resized", () => {
     // The pixels live in the ring rather than in an ImageData rebuilt per row, so a
-    // resize is a re-blit and costs no colour arithmetic at all.
+    // resize is a re-blit and costs no color arithmetic at all.
     const stream = watching();
     run(stream, 12, 1);
     flushFrame();
@@ -231,7 +231,7 @@ describe("what a row costs", () => {
     flushFrame();
 
     expect(onscreen().paints).toBe(2);
-    expect(ring().writes).toHaveLength(12); // and nothing was re-coloured to do it
+    expect(ring().writes).toHaveLength(12); // and nothing was re-colored to do it
   });
 });
 
@@ -259,11 +259,11 @@ describe("sizing the picture in seconds", () => {
   });
 });
 
-describe("holding the colour window", () => {
+describe("holding the color window", () => {
   it("is still open after sixteen rows of a ten-a-second stream", () => {
     // Sixteen rows is 1.6 s there — inside the settling window after a retune, and the
     // window frozen on it would paint the whole session wrong, silently. A window still
-    // being taken shows as a full repaint: every row already drawn has to be re-coloured.
+    // being taken shows as a full repaint: every row already drawn has to be re-colored.
     const stream = watching();
 
     run(stream, 16, 0.1);
@@ -297,7 +297,7 @@ describe("noticing a retune, and not noticing anything else", () => {
 
   it("blanks the picture on a real retune", () => {
     // A new band is a new noise floor: holding the old window paints the whole thing one
-    // flat colour, and holding the old history draws another frequency under it.
+    // flat color, and holding the old history draws another frequency under it.
     const stream = watching();
     const at = run(stream, 16, 1);
 

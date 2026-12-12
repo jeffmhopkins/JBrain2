@@ -83,3 +83,8 @@ async def test_the_referee_rolls_an_encounter_a_reaction_and_a_study() -> None:
     home = dict(store.saved_sheets)[1]["lifepath"]
     assert home["log"][-1]["what"] in ("training", "study check")
     assert home["training"] is None or home["training"]["skill"] == "star reading"
+    # The study period's end took a save point mid-game, from the seat's live sheet.
+    (studied,) = [s for s in store.snaps_ if s["kind"] == "training"]
+    assert studied["character"] == 1 and studied["game_id"] == number
+    assert studied["label"].startswith(("Trained star reading", "Study period"))
+    assert studied["sheet"]["lifepath"]["log"][-1]["what"] in ("training", "study check")

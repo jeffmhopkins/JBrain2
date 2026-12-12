@@ -28,7 +28,7 @@ gave the shape directly:
 > later) … this way I can change out antenna or dedicate one to APRS and one to
 > shortwave etc"
 
-Both drafts organised around **jobs** ("what is APRS using?"). The owner's model is the
+Both drafts organized around **jobs** ("what is APRS using?"). The owner's model is the
 **radio and what it is for**, because the thing that physically changes is the antenna.
 
 Three fields per radio, all keyed to the **serial** so they survive a re-plug — the

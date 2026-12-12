@@ -14,7 +14,7 @@ Two rounds, both 2026-10-10:
    pattern as the Settings grid. The update's engine switches (*Track newest llama.cpp*,
    *Fast Qwen loads*), the Standard / Flash-Next switch and the per-service Rebuild buttons
    are removed.
-2. **Services.** A service stopped on purpose (opt-in, or the engine not chosen) reads grey
+2. **Services.** A service stopped on purpose (opt-in, or the engine not chosen) reads gray
    **off** and never counts against its group, the banner or the tile. The services are
    re-sorted by purpose — Core, Models, Assistant tools, Devices, Apps, One-shot jobs —
    retiring AI - Optional, Infra, Display and the catch-all Other. The prompt-cache settings

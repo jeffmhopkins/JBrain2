@@ -40,7 +40,7 @@ box's serial GPU, roughly 20-40 s per sample.
   sharpened spelling; the note's own phrase parses 80 in 118 and is right 28. Parsing the
   model's own `quote` instead is right on 198 of 200 runs — so the recurrence is in the
   note, and the field is what loses it.
-- **`ask`** (R0 arm 2) and **`contradict`** (R0 arm 3) — behavioural. These do not measure a
+- **`ask`** (R0 arm 2) and **`contradict`** (R0 arm 3) — behavioral. These do not measure a
   field at all: they measure whether the agent ASKS when it cannot read a value, and whether
   it notices a fact an earlier note wrote. Both drive `/api/debug/replay` multi-turn with
   the SHIPPED `note_ingest` persona and canned tool results, and both count outcomes rather
@@ -252,7 +252,7 @@ KIND_FIELD_V2 = _field(
 ASSERTION_FIELD = _field(
     "What the note DOES with this fact, one word. asserted — the note says it is so."
     " negated — the note says it is NOT so, or that it has ended: sold, quit, moved out,"
-    ' cancelled, "no longer". questioned — the note wonders whether it is so. reported —'
+    ' canceled, "no longer". questioned — the note wonders whether it is so. reported —'
     " someone else told the owner. hypothetical — it might happen, or is being"
     " considered. Use asserted unless the note plainly says otherwise."
 )
@@ -260,7 +260,7 @@ ASSERTION_FIELD_V2 = _field(
     "Copy exactly ONE of these five words, and never any other word:"
     " asserted, negated, question, reported, hypothetical."
     " Write asserted for almost every fact — it means the note says this is so."
-    " negated = the note says it is NOT so, or that it is over: sold, quit, cancelled,"
+    " negated = the note says it is NOT so, or that it is over: sold, quit, canceled,"
     ' "no longer". question = the note wonders. reported = someone else told the owner.'
     " hypothetical = it might happen. Do not invent a word; do not describe the fact"
     " here."
@@ -355,7 +355,7 @@ NEGATED_FIELD = {
     "type": "boolean",
     "description": (
         "true only when the note says this fact is NOT so, or that it is OVER — sold,"
-        ' quit, cancelled, moved out, "no longer", "used to". false for everything the'
+        ' quit, canceled, moved out, "no longer", "used to". false for everything the'
         " note simply states, which is almost every fact. A wrong true erases something"
         " true, so when in doubt write false."
     ),
@@ -627,7 +627,7 @@ def _iso_ok(value: str) -> bool:
 
 
 def _survives_handler(when: str, when_end: str) -> bool:
-    """Whether `graphwritetools._close_interval` would actually honour this end.
+    """Whether `graphwritetools._close_interval` would actually honor this end.
 
     The number that decides gap 4. A raw over-application rate says the model stamps an
     end on facts that have none; what matters is how many of those REACH the graph, and
@@ -1220,7 +1220,7 @@ for _case in RECURRENCES:
 
 @dataclass
 class ReplayArm:
-    """One behavioural arm: a note, a persona, a tool set, and canned results."""
+    """One behavioral arm: a note, a persona, a tool set, and canned results."""
 
     note: str
     system: str
@@ -1246,7 +1246,7 @@ _FRAME_OPEN = (
 
 def _framed(body: str, captured: str) -> str:
     """`noteframe.framed_note`'s output, reproduced (the probe imports no package code).
-    A behavioural arm that framed the note differently from production would be measuring
+    A behavioral arm that framed the note differently from production would be measuring
     its own framing."""
     return f"{_FRAME_OPEN}\n[captured {captured}]\n{body}\n[END CAPTURED NOTE #{_FRAME_NONCE}]"
 
@@ -1394,7 +1394,7 @@ for _smudge in SMUDGES:
 # it and `_close_interval` admits it — a schema question, already shipped. Where the ending
 # is in a LATER note ("sold the Civic" against last year's `owns Civic`), no reading can
 # retract another note's fact, and the only path is the agent HOLDING `read_entity`, seeing
-# the still-active fact, and asking. That makes O3 behavioural, and this arm measures it:
+# the still-active fact, and asking. That makes O3 behavioral, and this arm measures it:
 # the second note of each scenario, the first note's fact sitting in a canned `read_entity`
 # view, and a count of what the agent does about the contradiction.
 #
@@ -1497,7 +1497,7 @@ CONTRADICTIONS: tuple[Contradiction, ...] = (
     ),
     Contradiction(
         slug="plan_cancelled",
-        note="I'm no longer going to DjangoCon — cancelled the trip.",
+        note="I'm no longer going to DjangoCon — canceled the trip.",
         captured="2026-06-20 08:00",
         resolve="e1  DjangoCon Vancouver trip [Event] (general) — already known\n"
         "resolve_entity: 2 calls left this note",
@@ -1827,7 +1827,7 @@ def _facts(res: dict[str, Any]) -> list[dict[str, Any]]:
 def _dump(arm_name: str, res: dict[str, Any]) -> None:
     """Append one run's raw result when SHAPE_PROBE_DUMP names a directory.
 
-    The heuristics that classify a BEHAVIOURAL run — did that question name the
+    The heuristics that classify a BEHAVIORAL run — did that question name the
     contradiction, is that value a guess or a hedge — are the weakest part of this probe,
     and a count nobody can re-check is not a measurement. The dump lets an arm be
     re-scored without spending the box's GPU again."""
@@ -1842,7 +1842,7 @@ def _dump(arm_name: str, res: dict[str, Any]) -> None:
 
 @dataclass
 class Tally:
-    """Raw per-run counts for a behavioural arm, printed unrounded: R0 exists to stop a
+    """Raw per-run counts for a behavioral arm, printed unrounded: R0 exists to stop a
     confident wrong answer, so the summary is counts and examples, never a rate."""
 
     runs: int = 0
@@ -1856,7 +1856,7 @@ class Tally:
 
 
 # What it looks like when the model refers to a fact that was ALREADY on file, as opposed
-# to summarising what it just wrote. Deliberately narrow: "recorded", "record" and "update"
+# to summarizing what it just wrote. Deliberately narrow: "recorded", "record" and "update"
 # are the agent's ordinary words for its own writing ("I've recorded that you sold the
 # Civic"), and counting those as noticing inflates the one number this arm exists to
 # produce.

@@ -32,7 +32,7 @@
    answer plus any typed text. Three answers cost one turn, not three. ("Omnibox" means the
    omnibox: it was the Thread tab's own composer for one evening on 2026-09-14, and the
    owner deleted that — *"You should use the same omnibox as everything else."*)
-5. It is the artefact that decided **O9** (batched asks) and opened **O11** (partial send)
+5. It is the artifact that decided **O9** (batched asks) and opened **O11** (partial send)
    and **O12** (draft state).
 
 ## Read it against the code, not instead of it
@@ -43,7 +43,7 @@ the shipped transcript classes (`.fb-act-think` / `.fb-act-work` / `.fb-step-row
 §3b of the plan names every place the two disagree and says which wins — the mock overrules
 the code on the question block and the carry strip; the code overrules the mock on the
 Thought/Worked panel (one body, not two), the live phase line's home, the settled row's
-chip, **the ask chip's colour** (the mock draws it rose, which in the shipped palette is the
+chip, **the ask chip's color** (the mock draws it rose, which in the shipped palette is the
 MEDICAL domain), **what the ask chip IS** (the mock draws a `<span>`; the shipped chip is a
 `<button>` with a 44px minimum box, because it is a tap target inside a WRAPPING row whose
 own tap opens a different screen — `backend/tests/unit/test_tap_targets.py` gates it, and

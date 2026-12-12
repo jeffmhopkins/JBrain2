@@ -28,8 +28,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-# Semantic tones, never colours. `DESIGN.md` binds components to `tone`/`kind` enums
-# and explicitly forbids model-authored colour or hex; the renderer owns the mapping.
+# Semantic tones, never colors. `DESIGN.md` binds components to `tone`/`kind` enums
+# and explicitly forbids model-authored color or hex; the renderer owns the mapping.
 # "auto" means "high contrast against whatever is underneath", resolved at render.
 TONES = ("auto", "danger", "warn", "info", "ok", "accent", "neutral")
 
@@ -355,7 +355,7 @@ def _build(
         at = _box(raw, width, height, notes)
     elif kind == "callout":
         if not text:
-            raise _OpRejected("callout needs `text` — it is a labelled pointer")
+            raise _OpRejected("callout needs `text` — it is a labeled pointer")
         at = {**_point(raw, "x", "y", width, height, notes)}
         at.update(_point(raw, "x2", "y2", width, height, notes, suffix="2"))
     elif kind == "html":

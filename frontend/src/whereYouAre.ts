@@ -18,7 +18,7 @@
 export interface Fix {
   lat: number;
   lon: number;
-  /** Metres of uncertainty the browser reported. A 3 km fix must not print a tenth of
+  /** Meters of uncertainty the browser reported. A 3 km fix must not print a tenth of
    *  a mile as though it meant something. */
   accuracy: number;
 }
@@ -65,7 +65,7 @@ export function rangeAndBearing(
 /** The range line as it reads on a row, or null when it would be a false precision.
  *
  * Rounding tracks the distance: tenths close in, whole miles further out, because
- * "12.3 mi" from a consumer GPS claims a metre of certainty nobody has. Under the fix's
+ * "12.3 mi" from a consumer GPS claims a meter of certainty nobody has. Under the fix's
  * own accuracy it says "here" instead of a number — a station 40 m away measured with a
  * 3 km fix is not 0.02 miles away, it is somewhere in this town. */
 export function rangeLine(from: Fix, lat: number, lon: number): string {

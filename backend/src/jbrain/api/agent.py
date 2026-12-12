@@ -784,7 +784,7 @@ def _appt_hint(appointment_id: str | None) -> str | None:
 
 
 # A turn's opening message can be long (a pasted article, a dictated ramble). The stamp
-# only needs enough to RECOGNISE which turn a row is, so it keeps a generous head rather
+# only needs enough to RECOGNIZE which turn a row is, so it keeps a generous head rather
 # than a second copy of the whole message — the transcript already holds the full text.
 _STAMP_MESSAGE_MAX = 400
 
@@ -862,7 +862,7 @@ def _model_message(body: ChatRequest) -> str:
             "(System event — not owner input. A video analysis you kicked off earlier has"
             " finished processing off-turn; the notice below tells you it's ready. Its"
             " frames and transcript are already done and shown to the owner on the analysis"
-            " card, so that finished analysis already fulfils the original request — do NOT"
+            " card, so that finished analysis already fulfills the original request — do NOT"
             " call analyze_stream (or otherwise re-analyze) this video again. If answering"
             " needs the video's content, call external_video(action=read) to read the"
             " summary/transcript, then answer. The owner already sees the analysis card, so"
@@ -1723,7 +1723,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # content leading so [system + owner-self + history] is a byte-stable prefix the local
     # gateway's KV cache can reuse turn-over-turn; put the VOLATILE blocks (presence, "now")
     # right before the newest user message instead of at the head, so a per-turn change no
-    # longer invalidates the whole history's KV. Behaviour-preserving otherwise: each block is
+    # longer invalidates the whole history's KV. Behavior-preserving otherwise: each block is
     # the same DATA-framed UserMessage on the conversation channel, still before the current
     # turn — only its position relative to the (now-cacheable) history moved.
     #
@@ -1842,7 +1842,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # The PWA's live position for this turn (both coords or nothing), reused by the
     # location tool to answer from the phone's current spot. When a turn carries a
     # fix we cache it as the owner's last-known position; when it carries none we fall
-    # back to that cache (clearly labelled with its age) so a fixless turn can still
+    # back to that cache (clearly labeled with its age) so a fixless turn can still
     # answer "where am I". `here_as_of` is None for a live fix, the cache's capture
     # time for the fallback. Both the write and the read are owner-GATED on the
     # location scope and run under the FULL owner ctx (the cache lives behind the
@@ -1960,7 +1960,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             live.emit(f"data: {HistoryCompactedEvent().model_dump_json()}\n\n".encode())
         try:
             # A long blocking tool may stream nothing for minutes; the pull is never
-            # cancelled here (only a client disconnect cancelled the old wrapper, which no
+            # canceled here (only a client disconnect canceled the old wrapper, which no
             # longer reaches this detached task), so a plain loop suffices. Idle keepalives
             # are now each subscriber's job (`_LiveTurn.stream`), not buffered here.
             # Two bounds on the turn, both surfacing as TimeoutError below (which cancels
@@ -2077,14 +2077,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 if residency is not None:
                     residency.schedule_restore()
         except TimeoutError:
-            # The hard turn wall-clock fired. asyncio.timeout already cancelled every
+            # The hard turn wall-clock fired. asyncio.timeout already canceled every
             # in-flight LLM call (parent + sub-agents) on its way out, so the GPU is freed;
             # settle the partial answer as a terminal `done` rather than let it hang.
             log.warning("agent.turn_timeout", run_id=run_id, limit_s=_MAX_TURN_WALL_CLOCK_S)
             status, stop_reason = "error", "turn_timeout"
             live.emit(b'data: {"type": "done", "stop_reason": "turn_timeout"}\n\n')
         except asyncio.CancelledError:
-            # The turn task itself was cancelled — an explicit Stop via the cancel endpoint
+            # The turn task itself was canceled — an explicit Stop via the cancel endpoint
             # or app shutdown, NOT a client disconnect (the turn now runs detached, so closing
             # the SSE stream no longer reaches here). It never completed, so it closes as
             # `error` (the constraint-valid terminal; the runs table carries only

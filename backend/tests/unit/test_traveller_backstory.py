@@ -304,7 +304,7 @@ def test_each_appearance_draft_starts_from_a_fresh_random_look() -> None:
     asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(1)))
     asyncio.run(backstory.draft_look(llm, path, None, rng=random.Random(2)))
     first, second = (c["system"] for c in llm.calls)
-    assert "drawn at random" in first and "- hair colour: " in first and "- clothes: " in first
+    assert "drawn at random" in first and "- hair color: " in first and "- clothes: " in first
     assert first != second  # two Travellers, two looks
     assert "stock look" in first
 

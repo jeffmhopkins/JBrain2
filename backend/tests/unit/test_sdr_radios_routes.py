@@ -167,7 +167,7 @@ class TestReadingWhatWasStored:
     """`SqlSettingsStore.sdr_radios`, defensively.
 
     This value decides which antenna a service listens through, so a malformed one must
-    degrade to the behaviour of a box that has never opened the screen — not crash a
+    degrade to the behavior of a box that has never opened the screen — not crash a
     tuner. The load-bearing branch is the last one: an UNKNOWN role stays reserved.
     """
 
@@ -203,7 +203,7 @@ class TestReadingWhatWasStored:
         An unreadable role could be a reservation a newer build understands, so keeping
         it costs a radio nobody needed. An unreadable gain is a claim about the SIGNAL
         PATH: it would reach `rtl_fm -g` or `setGain` as a number nobody measured, and
-        every waterfall row would then be labelled with it. Unset is what a box that
+        every waterfall row would then be labeled with it. Unset is what a box that
         never opened this screen does, which is the safe place to fail to."""
         for junk in ("25", 30, "auto ", None, True, {}):
             radios = await self._store({WIRE: {"gain": junk}}).sdr_radios(object())
@@ -248,7 +248,7 @@ class TestReadingWhatWasStored:
     async def test_an_unknown_role_stays_RESERVED_rather_than_becoming_general(self) -> None:
         """The decision, not defensive tidying.
 
-        A role this build does not recognise means the radio is dedicated to a service a
+        A role this build does not recognize means the radio is dedicated to a service a
         NEWER build has. Coercing it to general would hand that radio to the tuner —
         silently freeing a reservation because we could not read it, which is the exact
         failure the feature exists to prevent."""

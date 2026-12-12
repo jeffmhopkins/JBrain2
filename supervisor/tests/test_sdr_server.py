@@ -336,7 +336,7 @@ class _DeadProc(_FakeProc):
     load-bearing: `_confirm_started` now watches a fresh pipeline briefly and refuses a
     session whose process has already exited, because that is what "the radio could not
     be opened" looks like. A fake that was dead before it started would be refused as
-    exactly that — which is right, and is why a sweep has to be modelled as something
+    exactly that — which is right, and is why a sweep has to be modeled as something
     that ran."""
 
     def __init__(self, *a: Any, **k: Any) -> None:
@@ -455,7 +455,7 @@ def test_a_range_whose_EDGE_is_out_of_band_is_refused(
 ) -> None:
     """The check `listen.py` cannot make for us.
 
-    It validates the CENTRE frequency, which for 0.02-70 MHz is 35 MHz — comfortably in
+    It validates the CENTER frequency, which for 0.02-70 MHz is 35 MHz — comfortably in
     band, while the low edge is below anything the ADC reaches. A survey that quietly
     started above where it was asked to would report the bottom of the range as
     quiet."""
@@ -1119,7 +1119,7 @@ def test_a_spectrum_session_is_started_by_its_range_not_a_frequency(
     assert status == 200
     assert body["purpose"] == "spectrum"
     assert body["sweep"]["start_hz"] == 144_000_000
-    # No `frequency_hz` was sent at all: a span's centre is the only frequency it has.
+    # No `frequency_hz` was sent at all: a span's center is the only frequency it has.
     assert body["frequency_hz"] == 144_100_000
 
 
@@ -1198,7 +1198,7 @@ def test_a_row_reaches_a_viewer_carrying_its_own_range(
             json.loads(raw) for raw in resp if not json.loads(raw).get("keepalive")
         )
 
-    # Centred where the range is, at the width the capture makes — `rate / bins`, not a
+    # Centered where the range is, at the width the capture makes — `rate / bins`, not a
     # width anyone asked for.
     assert row["bin_hz"] == 2_400_000 / 512
     assert row["bins"] == 512
@@ -1965,7 +1965,7 @@ class _ProbeSession:
 
 
 def _probe_frame(*, centre_hz=146_940_000, passband_hz=16_000.0, peak_at=170):
-    """One tuning row: a floor with a bump in it, centred where the caller says."""
+    """One tuning row: a floor with a bump in it, centered where the caller says."""
     bins, bin_hz = 341, 93.75
     db = [-78.0] * bins
     for i in range(max(0, peak_at - 70), min(bins, peak_at + 70)):
@@ -2022,7 +2022,7 @@ def test_the_probe_reports_dropped_usb_buffers() -> None:
 
 def test_the_probe_catches_the_mixer_and_the_tuning_disagreeing() -> None:
     """The offset-tuning failure this whole path is most exposed to: the radio sits
-    above the station and the mixer takes that back out, so a row centred anywhere but
+    above the station and the mixer takes that back out, so a row centered anywhere but
     the tuned frequency means the two are out of step — which on a narrowband channel
     is silence, from code that reads correctly in both places."""
     verdict = server._listen_verdict(
@@ -2206,7 +2206,7 @@ def test_a_spectrum_probe_finds_ITS_session_while_another_radio_listens(
 
 
 def test_the_probe_and_the_PEAK_FINDER_are_on_one_frequency_grid() -> None:
-    """C20. `iq.Spectrometer.start_hz` is bin 0's CENTRE — `fftshift` puts DC in bin
+    """C20. `iq.Spectrometer.start_hz` is bin 0's CENTER — `fftshift` puts DC in bin
     `n // 2`, so `start_hz + i * bin_hz` addresses bin `i` exactly, which is what
     `Spectrum.stop_hz`'s own comment says and what `peaks.find` does.
 
@@ -2216,10 +2216,10 @@ def test_the_probe_and_the_PEAK_FINDER_are_on_one_frequency_grid() -> None:
     either matches an arithmetic this test does over again."""
     bins, bin_hz, start_hz = 341, 93.75, 146_924_015.0
     db = [-78.0] * bins
-    at = 200  # a signal centred on ONE bin, so "the centre" is unambiguous
+    at = 200  # a signal centered on ONE bin, so "the center" is unambiguous
     db[at] = -30.0
     # A real passband, because `_channel_centre` looks for the peak INSIDE it (C21) —
-    # bin 200 is 2.8 kHz off centre, well within a narrowband channel's ±8 kHz.
+    # bin 200 is 2.8 kHz off center, well within a narrowband channel's ±8 kHz.
     frame = listen.Frame(
         at=0.0, start_hz=start_hz, bin_hz=bin_hz, db=db, passband_hz=16_000.0
     )
@@ -2230,7 +2230,7 @@ def test_the_probe_and_the_PEAK_FINDER_are_on_one_frequency_grid() -> None:
 
     assert peak_at == at
     assert found[0]["hz"] == pytest.approx(middle + offset, abs=0.05)
-    # ...and on the grid itself: bin `at` is exactly `at` bins above bin 0's centre.
+    # ...and on the grid itself: bin `at` is exactly `at` bins above bin 0's center.
     assert found[0]["hz"] == pytest.approx(start_hz + at * bin_hz, abs=0.05)
 
 
@@ -2260,11 +2260,11 @@ def _fm_channel_row(*, neighbour_db: float = -30.0) -> Any:
 
 def test_the_probe_reads_the_station_it_is_DEMODULATING_not_the_one_next_door() -> None:
     """C21. The channel row reaches four times the passband, so on the FM dial its outer
-    thirds are exactly where the 200 kHz raster puts the NEIGHBOUR — and a global argmax
+    thirds are exactly where the 200 kHz raster puts the NEIGHBOR — and a global argmax
     there answers "where is the signal in this channel?" with a different station.
 
     MEASURED ON AIR 2026-09-06, either side of a carrier at 96.494 MHz: tuning 96.3 put
-    the row's strongest bin at +157,969 Hz and 96.7 at -161,250 Hz. Same neighbour both
+    the row's strongest bin at +157,969 Hz and 96.7 at -161,250 Hz. Same neighbor both
     times, 158 kHz outside a 90 kHz passband. The readout would have called it 1.6 kHz
     off and the "tune to it" button would have moved the dial onto it."""
     frame = _fm_channel_row()
@@ -2272,11 +2272,11 @@ def test_the_probe_reads_the_station_it_is_DEMODULATING_not_the_one_next_door() 
 
     offset, _ = server._channel_centre(frame, middle)
 
-    assert abs(offset) < 5_000, f"{offset} Hz — that is the neighbour, not this station"
+    assert abs(offset) < 5_000, f"{offset} Hz — that is the neighbor, not this station"
 
 
 def test_the_channel_floor_is_taken_from_NOISE_not_from_the_neighbour() -> None:
-    """The other half. The ring the floor is measured in is where the neighbour's skirt
+    """The other half. The ring the floor is measured in is where the neighbor's skirt
     lands, and a skirt filling a third of it drags a median onto the edge of another
     station — two decibels taken off every SNR reported there.
 

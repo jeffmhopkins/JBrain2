@@ -4,7 +4,7 @@
 
 Binding process for how a document is born, changes, and dies alongside the
 feature it describes. It exists because the `docs/` folder drifted into a
-graveyard of shipped plans still labelled "in progress," status blocks stamped
+graveyard of shipped plans still labeled "in progress," status blocks stamped
 with a month that had passed, and hardcoded counters (`migrations run through
 0044` when the head was `0114`) that rotted the moment the next migration
 landed. This doc is the rule that stops that from recurring: **a doc travels
@@ -17,7 +17,7 @@ the doc that describes it stays true*.
 ## The one rule
 
 **Docs ship with the code.** Every PR that changes what a doc asserts — a wave
-lands, a plan completes, a behaviour changes, a decision is made — updates that
+lands, a plan completes, a behavior changes, a decision is made — updates that
 doc *in the same PR*. Doc reconciliation is part of the definition of done, not
 a someday-cleanup. Everything below is the mechanics of that one rule.
 
@@ -122,9 +122,9 @@ Each transition is an edit that lands *in the PR that triggers it*.
    `archive/`, carry any residual/open/deferred items into `ROADMAP.md` so nothing
    is lost, update `archive/README.md` + `plans/README.md`. Same PR. **A feature
    is not done until its plan is archived.**
-5. **Behaviour changes under a Living doc** → update that doc + bump its
+5. **Behavior changes under a Living doc** → update that doc + bump its
    `Last verified`, same PR. This is the definition-of-done clause for any
-   change to product behaviour a Living doc asserts.
+   change to product behavior a Living doc asserts.
 6. **Off-ramps (from any state):**
    - *Park* — flip to `Parked`, add a one-line "why parked / what would revive
      it" banner. Doc stays put (e.g. `JCODE_SESSION_ISOLATION_PLAN`, parked after

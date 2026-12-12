@@ -9,7 +9,7 @@ standalone `render_html` tool are its callers; a later flowchart or report-card 
 should render through here too rather than inventing its own rasterizer or — the thing
 `docs/reference/DESIGN.md` forbids — shipping model-authored markup to the PWA, whose
 view registry is closed and whose invariants bar model-authored markup, URLs and
-colour. Rendering to pixels is what makes rich model-authored HTML *safe*: the owner's
+color. Rendering to pixels is what makes rich model-authored HTML *safe*: the owner's
 browser receives an image, and an image cannot execute.
 
 **Two properties callers must not undo.** The sidecar is egress-free by compose
@@ -47,7 +47,7 @@ MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
 MAX_HTML_BYTES = 512_000
 
-# The page grounds the sidecar knows, by name. A name rather than a colour for three
+# The page grounds the sidecar knows, by name. A name rather than a color for three
 # reasons: nothing a caller sends is interpolated into the sidecar's stylesheet; each
 # ground carries a default ink with real contrast against it (these renders are read by a
 # vision model as well as by the owner); and both are the PWA's own `--surface` tokens, so

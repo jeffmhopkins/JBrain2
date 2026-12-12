@@ -1,6 +1,6 @@
 """jerv's external-source video tools: the read umbrella `external_video(action=search|list|read)`
 (hybrid search / browse / full transcript over the ingested video corpus), plus the separate
-`check_channel` (list a channel's new uploads worth analysing), `show_external_video` (the
+`check_channel` (list a channel's new uploads worth analyzing), `show_external_video` (the
 analysis card), and `remove_external_video` (stage a removal). The three reads collapse into one
 action-dispatched tool (TOOL_CATALOG_PLAN); show/remove stay separate so the library sub-agents
 can hold only the read umbrella (the parent⊆child clamp).
@@ -107,7 +107,7 @@ def _hms(ms: int) -> str:
 
 
 def _ago(ts: datetime) -> str:
-    """A coarse "N ago" for a past timestamp — how long since check_channel last analysed a
+    """A coarse "N ago" for a past timestamp — how long since check_channel last analyzed a
     video from this channel. A naive timestamp is read as UTC; a future one (clock skew) reads
     as "recently" rather than a negative span."""
     if ts.tzinfo is None:
@@ -268,7 +268,7 @@ def _card_data(t: ExternalTranscript, frames: list[dict]) -> dict:
     frontend renders the identical component. `frames` are pre-resolved (with inline thumbnails
     when the blobs survive). The transcript is the stored word/cue-level `{text, words}` when it
     was captured (0135) — driving the card's synced tab — else the window passages as plain text
-    (videos analysed before that column render text-only)."""
+    (videos analyzed before that column render text-only)."""
     if t.cued_transcript:
         transcript: dict | None = t.cued_transcript
     else:
@@ -338,7 +338,7 @@ def build_external_handlers(
             maker, limit=limit, offset=(page - 1) * limit, principal_id=ctx.session.principal_id
         )
         if total == 0:
-            return "The video library is empty — no videos have been analysed yet."
+            return "The video library is empty — no videos have been analyzed yet."
         noun = "video" if total == 1 else "videos"
         pages = (total + limit - 1) // limit  # ceil: total pages at this page size
         if not videos:  # page past the last one
@@ -354,7 +354,7 @@ def build_external_handlers(
         header = (
             f"Your video library holds {total} {noun}."
             f"{f' Page {page} of {pages}' if paged else ''} — listing {span}"
-            f"{f' of {total}' if paged else ''}, most recently analysed first:"
+            f"{f' of {total}' if paged else ''}, most recently analyzed first:"
         )
         lines: list[str] = []
         sources: list[WebSource] = []
@@ -404,7 +404,7 @@ def build_external_handlers(
         if not uploads:
             return f"No recent uploads on {channel_id}{match_desc}."
 
-        # When check_channel surfaces nothing new, name the channel's most recently analysed
+        # When check_channel surfaces nothing new, name the channel's most recently analyzed
         # video (and how long ago) so a "no new videos" answer is self-explanatory — the owner
         # can see it's caught up, not that discovery silently failed. Keyed off the listed ids,
         # so it resolves the channel even from a bare @handle input.
@@ -420,7 +420,7 @@ def build_external_handlers(
             title, analyzed_at = prior
             return (
                 f" The most recent upload from this channel already in your library is"
-                f' "{title}" — analysed {_ago(analyzed_at)}.'
+                f' "{title}" — analyzed {_ago(analyzed_at)}.'
             )
 
         fresh_ids = await filter_new_video_ids(
@@ -438,7 +438,7 @@ def build_external_handlers(
 
         # Enrich ONLY the new uploads (cheapest place to resolve): a per-video metadata pull
         # gives duration / publish-time / description so the model can judge which are worth
-        # analysing — not just match a title. Resolves run concurrently, each best-effort:
+        # analyzing — not just match a title. Resolves run concurrently, each best-effort:
         # `return_exceptions` so one resolver raising doesn't fail the whole channel check (the
         # downstream code already treats a `None` meta as "unresolved").
         resolved = await asyncio.gather(
@@ -486,7 +486,7 @@ def build_external_handlers(
         )
         if transcript is None:
             return (
-                f"No analysed video in the library matches '{ref}'."
+                f"No analyzed video in the library matches '{ref}'."
                 " Use external_video(action=search) to find one first."
             )
         if not transcript.windows and not transcript.summary:
@@ -512,7 +512,7 @@ def build_external_handlers(
         )
         if t is None:
             return (
-                f"No analysed video in the library matches '{ref}'."
+                f"No analyzed video in the library matches '{ref}'."
                 " Use external_video(action=search) to find one first."
             )
         frames = await _frame_views(t.frames, blobs)
@@ -532,7 +532,7 @@ def build_external_handlers(
         t = await fetch_transcript(maker, _parse_video_id(ref), principal_id=pid)
         if t is None:
             return (
-                f"No analysed video in the library matches '{ref}'."
+                f"No analyzed video in the library matches '{ref}'."
                 " Use external_video(action=search) to find one first."
             )
         # jerv only PROPOSES: it stages a one-leaf removal the owner approves inline; the trusted

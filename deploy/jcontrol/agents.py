@@ -3,7 +3,7 @@
 Each is an MCP server on stdio (newline-delimited JSON-RPC) that relays to one PC over
 JControl's agent link (ADR-0024). It asks that PC to pair once, when its MCP client says
 it has started (`notifications/initialized`), and reports every step on stderr: which PC,
-both short fingerprints and colour squares, and how the PC answered. So pairing again is
+both short fingerprints and color squares, and how the PC answered. So pairing again is
 restarting the process, and what the owner needs to know is in its stderr lines, kept here
 for the api to show.
 
@@ -311,7 +311,7 @@ class Agents:
         self._spawn = spawn
         self.allowed = allowed
         # `_lock` guards the dict alone, held for moments, so `state` and `call` never wait
-        # on a start; `_ops` serialises the slow changes (stop, spawn, the 20 s handshake).
+        # on a start; `_ops` serializes the slow changes (stop, spawn, the 20 s handshake).
         self._lock = threading.Lock()
         self._ops = threading.Lock()
         self._agents: dict[str, Agent] = {}
@@ -354,7 +354,7 @@ class Agents:
             agent.start()
         except AgentError as exc:
             agent.log.append((time.time(), f"couldn't start the MCP session: {exc}"))
-        # Listed only once the handshake is done, so no call reaches an uninitialised one.
+        # Listed only once the handshake is done, so no call reaches an uninitialized one.
         with self._lock:
             self._agents[pc] = agent
         return agent

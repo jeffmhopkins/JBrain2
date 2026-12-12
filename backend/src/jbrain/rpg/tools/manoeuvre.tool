@@ -1,6 +1,6 @@
 ---
 name: manoeuvre
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -28,7 +28,7 @@ params:
   - direction
   - why
 ---
-The manoeuvre step: a pilot spends the ship's Thrust. Closing or opening the range costs the
+The maneuver step: a pilot spends the ship's Thrust. Closing or opening the range costs the
 band's Thrust (1 Adjacent and Close, 2 Short, 5 Medium, 10 Long, 25 Very Long, 50 Distant),
 and Thrust short of a band carries to the next round. Opening past Distant breaks away. Thrust
 held to evade gives each attack on the ship, one point each, DM minus its pilot's Pilot skill.

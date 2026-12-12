@@ -501,7 +501,7 @@ class Agent:
     async def ensure(self) -> None:
         """Start the agent unless it runs. Two clients arriving together share one
         start: the check and the claim have no await between them, and the start is
-        shielded, so a client cancelled meanwhile cannot leave a half-started child."""
+        shielded, so a client canceled meanwhile cannot leave a half-started child."""
         if self.running:
             return
         if self._starting is None or self._starting.done():

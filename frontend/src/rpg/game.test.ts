@@ -182,7 +182,7 @@ describe("helpers", () => {
     expect(clockPie(5, 6)).toContain("A7 7 0 1 1");
   });
 
-  it("capitalises a word", () => {
+  it("capitalizes a word", () => {
     expect(title("fly")).toBe("Fly");
   });
 });

@@ -42,7 +42,7 @@ export const MAX_MESSAGE_SAMPLES = (MAX_MESSAGE_MS * PANEL_RATE) / 1000;
  * it sits between. */
 const TARGET_PEAK = 0.89;
 
-/* A CEILING ON THE GAIN, because normalising is not the same as turning it up.
+/* A CEILING ON THE GAIN, because normalizing is not the same as turning it up.
  *
  * Without one, a recording of an empty room gets multiplied until the room hiss is at full
  * scale — a pop-up on a child's wall playing amplified nothing. 8x (~18 dB) rescues a quiet
@@ -66,7 +66,7 @@ export function normalisingGain(samples: Float32Array): number {
   return Math.min(TARGET_PEAK / peak, MAX_GAIN);
 }
 
-/** Mono-mix, resample to 16 kHz, normalise, and pack to signed 16-bit little-endian. */
+/** Mono-mix, resample to 16 kHz, normalize, and pack to signed 16-bit little-endian. */
 export function toPanelPcm(buffer: AudioBuffer): ArrayBuffer {
   const channels = buffer.numberOfChannels;
   const mono = new Float32Array(buffer.getChannelData(0));

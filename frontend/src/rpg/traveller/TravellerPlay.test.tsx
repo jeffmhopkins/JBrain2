@@ -272,7 +272,7 @@ describe("a Traveller game's transcript", () => {
     expect(screen.getByText("Dock guard attacks Quorra")).toBeInTheDocument();
   });
 
-  it("shows damage: the dice, the Effect, armour, and where the points went", () => {
+  it("shows damage: the dice, the Effect, armor, and where the points went", () => {
     const hit: TravellerRollEntry = {
       t: "roll",
       seat: "s1",
@@ -369,6 +369,15 @@ describe("a Traveller game's transcript", () => {
     );
     expect(g("heal", { method: "wake", woke: true, minutes: 1 })).toBe(
       "Quorra comes round after 1 minute",
+    );
+    expect(
+      g("opposed", { a: "Quorra", a_effect: 2, b: "Guard", b_effect: -1, winner: "Quorra" }),
+    ).toBe("Opposed: Quorra (Effect +2) beats Guard (Effect −1)");
+    expect(
+      g("opposed", { a: "Quorra", a_effect: 0, b: "Guard", b_effect: 3, winner: "Guard" }),
+    ).toBe("Opposed: Guard (Effect +3) beats Quorra (Effect +0)");
+    expect(g("opposed", { a: "Quorra", a_effect: 1, b: "Tamsin", b_effect: 1, winner: null })).toBe(
+      "Opposed: Quorra (Effect +1) and Tamsin (Effect +1) tie",
     );
     expect(g("heal", { method: "wake", woke: false, minutes: 60 })).toBe(
       "Quorra is still out after 60 minutes",
@@ -532,7 +541,7 @@ describe("a Traveller campaign's roster", () => {
   const ch = (sheet: unknown, ruleset = "traveller") =>
     ({ id: 1, name: "Q", ruleset, sheet }) as unknown as RpgCharacter;
 
-  it("enrols only finished, living Travellers made on the campaign's pack", () => {
+  it("enrolls only finished, living Travellers made on the campaign's pack", () => {
     const done = { pack: "starwright_rules", lifepath: { step: "done" } };
     expect(readyTraveller(ch(done), camp)).toBe(true);
     expect(readyTraveller(ch({ ...done, dead: true }), camp)).toBe(false);
@@ -584,5 +593,17 @@ describe("a Traveller campaign's roster", () => {
     expect(screen.getByText(/: open/)).toBeInTheDocument();
     expect(playedTime(30)).toBe("");
     expect(playedTime(90_060)).toBe("1d 1h 1m");
+  });
+
+  it("shows the referee's open shop, even on a bare strip", () => {
+    const shopping = game({
+      ship: {} as RpgGame["state"]["ship"],
+      scene: { title: "Drift station", number: 0, summary_so_far: "" },
+      shop: { tl: 8, place: "Highport", opened: "" },
+    });
+    render(
+      <TravellerShipStrip game={shopping} personas={[]} terms={termsOf([])} pack={undefined} />,
+    );
+    expect(screen.getByRole("button", { name: "Shop open · TL8" })).toBeInTheDocument();
   });
 });

@@ -76,7 +76,7 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
             try:
                 out[key] = _whole(_craft_value(craft, key), key, top)
             except RuleError:
-                # Armour is new to the sheet, so a pack written before it may hold it in words
+                # Armor is new to the sheet, so a pack written before it may hold it in words
                 # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
                 if key != "armour":
                     raise
@@ -87,7 +87,7 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
 
 
 def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
-    # A spacecraft entry gives its armour in words ("Crystaliron, Armour 2") beside the number.
+    # A spacecraft entry gives its armor in words ("Crystaliron, Armor 2") beside the number.
     if key == "armour" and not isinstance(craft.get("armour"), int):
         return craft.get("armour_value")
     return craft.get(key)
@@ -245,7 +245,7 @@ _MENDS: Final = {
 
 
 def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
-    """What fights left broken beyond the criticals' Severity: Thrust and armour lost, and
+    """What fights left broken beyond the criticals' Severity: Thrust and armor lost, and
     each damaged gun's state, bounded by the ship's own numbers."""
     if not isinstance(raw, Mapping):
         return {}

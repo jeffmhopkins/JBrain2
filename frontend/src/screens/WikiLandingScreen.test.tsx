@@ -68,7 +68,7 @@ describe("WikiLandingScreen", () => {
 
     // The recent card carries the "when" line.
     expect(screen.getByText("updated 2h ago")).toBeInTheDocument();
-    // The hub row carries the inbound link count, labelled for a11y.
+    // The hub row carries the inbound link count, labeled for a11y.
     expect(screen.getByLabelText("12 links")).toBeInTheDocument();
     // The type groups head with their entry counts.
     expect(screen.getByText("People")).toBeInTheDocument();

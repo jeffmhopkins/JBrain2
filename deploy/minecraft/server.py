@@ -2083,9 +2083,9 @@ class Rig:
                 cached = self._keep_tile(key, image)
         if cached is not None:
             return cached
-        # A true-colour tile reads block sections and can take a second once the world
+        # A true-color tile reads block sections and can take a second once the world
         # moves, so it's drawn outside the map lock: the Biomes tiles the PWA shows under
-        # it meanwhile are never queued behind it. One true-colour draw at a time.
+        # it meanwhile are never queued behind it. One true-color draw at a time.
         with self._surface_lock:
             image = mapping.tile(
                 index,
@@ -2343,7 +2343,7 @@ class Handler(BaseHTTPRequestHandler):
                 ]
                 radius = int(query.get("radius", ["48"])[0])
             except ValueError:
-                self._send(400, {"detail": "centres are x,z;x,z and radius a whole number"})
+                self._send(400, {"detail": "centers are x,z;x,z and radius a whole number"})
                 return
             try:
                 self._send(
@@ -2746,7 +2746,7 @@ def _wanted_items(names: list[str]) -> set[str]:
         raise ValueError("name one to eight items")
     return wanted
 # "Find me a chest" means anywhere things are kept: both chests, barrels, and a shulker
-# box of any colour (and the single pre-1.20 id an old world may still hold).
+# box of any color (and the single pre-1.20 id an old world may still hold).
 _SHULKER_COLOURS = (
     "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue"
     " brown green red black undyed"

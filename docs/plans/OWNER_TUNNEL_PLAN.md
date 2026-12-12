@@ -40,7 +40,7 @@ browser is exposed.
 ## 2. The design in one paragraph
 
 The owner app becomes the existing Android host (`android/`, `OwnerActivity`) talking to the
-box over **its own end-to-end TLS tunnelled inside the Cloudflare tunnel**. Enrollment happens
+box over **its own end-to-end TLS tunneled inside the Cloudflare tunnel**. Enrollment happens
 **at the box**: the box's own monitor shows a one-time QR code, the app scans it, makes a key
 in the phone's secure hardware, and gets a client certificate. Afterwards the app's WebView
 loads the owner SPA from a private origin; each connection is a TLS session **from the WebView
@@ -125,7 +125,7 @@ downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 doe
   other site.
 - The api trusts both headers only when the TCP peer is the `proxy` container (the rule
   `api/client_ip.py` applies to `X-Real-IP`).
-- **Real client address:** every tunnelled request reaches Caddy from the api's gateway, so
+- **Real client address:** every tunneled request reaches Caddy from the api's gateway, so
   `X-Real-IP` would be the api for all of them and every per-client limit one bucket. The
   gateway writes a PROXY-protocol v2 header with the outer `client_ip()`, and the `:8443`
   server accepts it from the api only (`listener_wrappers { proxy_protocol { allow <api> } tls
@@ -162,7 +162,7 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
   because the gateway challenge and the per-request device check run before a principal exists;
   the isolation test covers the `login` context (#3).
 - **The device certificate is the owner's credential in the app**; no owner key is typed there.
-  On the first tunnelled request the api mints an owner session bound to the device: a nullable
+  On the first tunneled request the api mints an owner session bound to the device: a nullable
   `device_id` on `device_sessions`, enforced **in the repo lookup** so all eight
   `service.authenticate` call sites (terminals, live, intake, ws_reauth, jcode share…) get it,
   not just `deps.current_principal`. A bound session authenticates only when `X-JBrain-Device`
@@ -229,7 +229,7 @@ Physical presence at the box is the proof. The enrollment secret is never derive
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 
-**The enroll route is also LAN-only**, as defence in depth: the `lan` ingress marker,
+**The enroll route is also LAN-only**, as defense in depth: the `lan` ingress marker,
 `X-Real-IP` not the `cloudflared` container, and inside the owner's home subnet (a Settings
 value, LAN-only to change; until it is set there is no address rule beyond the first two).
 Never "a private address": the docker networks are RFC 1918 too, and jcode and pysandbox
@@ -255,7 +255,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
   through: service workers register, the HTTP cache works, and no system or MDM CA can stand in
   for the box. The owner CA's public certificate is baked into the owner build from a repository
   file the box's CA is copied into once after Wave A (public data; an agent can do it through
-  the debug API). The QR's CA hash is checked against the baked one. S0 confirmed WebView honours
+  the debug API). The QR's CA hash is checked against the baked one. S0 confirmed WebView honors
   both the anchor and the `pin-set`. A pin failure surfaces in `onReceivedSslError`, so that
   callback always cancels for the owner host: proceeding there would bypass the pin. (The
   `onReceivedSslError` SPKI-pin fallback is dropped: S0 showed Chromium refuses the service
@@ -319,7 +319,7 @@ cookie).
   carries its own stand-in box: a loopback TLS server that demands a client cert, behind an
   in-app CONNECT proxy, with a test CA as the owner host's only anchor. It runs the checks below
   in two stages (the design, then the fallback) and produces a report to paste back. The
-  Cloudflare and on-box checks are not in the APK; they fold into B. On a real phone: WebView honours the owner flavor's
+  Cloudflare and on-box checks are not in the APK; they fold into B. On a real phone: WebView honors the owner flavor's
   `network_security_config` trust anchor and `pin-set` for the owner origin (else the §3.6
   fallback, and confirm Chromium refuses the service worker there); reverse-bypass
   `ProxyController` carries HTTPS, WebSockets, SSE and service-worker fetches, including a cold
@@ -430,7 +430,7 @@ home subnet and the retirement toggle (#10).
 
 ## 8. Open questions
 
-- ~~Does WebView honour `pin-set` as well as the trust anchor for the domain?~~ Yes (S0).
+- ~~Does WebView honor `pin-set` as well as the trust anchor for the domain?~~ Yes (S0).
 - ~~StrongBox handshake latency on the owner's phone.~~ StrongBox present; 67 ms per client-cert
   handshake (S0). Superseded by the move to P-384 (§3.1): the key now lives in the TEE, whose
   handshake latency Wave C measures.
@@ -443,7 +443,7 @@ Four reviews (security, Android feasibility, box fit, rollout and recovery) ran 
 draft. What changed because of them:
 
 - **Enrollment MAC reflection** and a **secret derived from stored data** (readable by debug
-  `/sql`): replaced by the QR's one-time code with direction-labelled MACs (§3.5).
+  `/sql`): replaced by the QR's one-time code with direction-labeled MACs (§3.5).
 - **Pinning through `onReceivedSslError`** left the origin in a cert-error state, which blocks
   service workers and only checks when a cert is *untrusted*: replaced by a positive
   `network_security_config` trust anchor, with the old path as the fallback (§3.6).

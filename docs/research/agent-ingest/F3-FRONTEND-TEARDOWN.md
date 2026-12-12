@@ -367,7 +367,7 @@ note-rooted means:
   every follow-up turn re-pays a ~35 s vision encode. Flagged as a real hazard.
 - `useFullBrain.ts:654-…` `send()` — `:668` drops a send while `busy`; `:670-673`
   opens the sessions panel when there is no session. Both need note-rooted
-  behaviour (there is always exactly one session; a queued answer must not be
+  behavior (there is always exactly one session; a queued answer must not be
   silently dropped while a first pass is still streaming — **open question 4**).
 
 ### 2.5 Inline approvals — **reuse, with a kind added**
@@ -490,7 +490,7 @@ Concretely:
   which also listens to `pageshow`/`focus`/`online` because iOS standalone PWAs
   frequently deliver only `pageshow`). A conversation that finished, asked three
   questions, and went quiet while the phone slept simply shows its state on
-  return. **That is the correct behaviour for a silent queue** and needs no new
+  return. **That is the correct behavior for a silent queue** and needs no new
   machinery.
 - A **still-running** turn on return is the harder case, and the existing answer
   is `api.sessionLiveRun()` (`api/client.ts:3979-4007`) → reseed the bubble from
@@ -519,10 +519,10 @@ retry), and `:209-214` (the `online` event, from anywhere in the app).
 `Stream.tsx:203`). It has **no server id** (`StreamItem.id === null`), so:
 `NoteScreen.tsx:342,373` hides the ⋯ menu, `AnalysisTab.tsx:512-514` shows
 "analysis runs after indexing", and `Stream.tsx:63` disables the swipe rail.
-The successor behaviour is the same shape: **turn 0 cannot exist until the note
+The successor behavior is the same shape: **turn 0 cannot exist until the note
 has a server id**, so the conversation tab must render a distinct
 `queued — the agent hasn't seen this yet` state, not an empty transcript. This
-is a genuinely new state (§6) with no current analogue, because today "not
+is a genuinely new state (§6) with no current analog, because today "not
 analyzed yet" and "not even uploaded yet" happen to render the same quiet line.
 
 **An answer typed offline — this is the gap.** There is **no offline queue for
@@ -537,7 +537,7 @@ an answer is the worst failure mode in this whole design.
 
 Three options, in increasing cost:
 1. **Do nothing** — answers require connectivity; the composer shows an error
-   and keeps the text. Cheapest, and matches today's chat behaviour.
+   and keeps the text. Cheapest, and matches today's chat behavior.
 2. **Reuse the outbox store** — add a second object store (`answers`) to the
    same IDB, keyed by `client_id`, flushed by the same `online`/foreground
    hooks. The DB is at `version: 1` (`outbox.ts:64`) so this is an

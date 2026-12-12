@@ -140,7 +140,7 @@ class Characteristics:
             del self.lost[k]
 
     def reduce(self, key: str, points: int) -> int:
-        """A permanent loss (ageing, injury): lowers the full value, never below 0."""
+        """A permanent loss (aging, injury): lowers the full value, never below 0."""
         k = name(key)
         if whole(points, "A reduction") < 0:
             raise RuleError("A reduction is never negative.")

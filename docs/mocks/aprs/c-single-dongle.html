@@ -11,7 +11,7 @@
     The harness had ONE global "Radio is: idle | listening | logging" switch, and the
     dongle count only filtered COPY. So simultaneity - the entire point of a second
     dongle - was unreachable in all 18 combinations, four combinations were
-    byte-identical no-ops, and three pieces of prose promised two-dongle behaviour the
+    byte-identical no-ops, and three pieces of prose promised two-dongle behavior the
     mock never rendered. The review's one-line root cause: "the dongle count is a
     cosmetic filter on copy, not a second axis of the state model."
 
@@ -50,7 +50,7 @@
     with the binding spec and silently pre-answered the plan's open frequency question.
   - The deaf row is no longer dimmed. `opacity:.55` on it had made the single most
     important sentence on the screen the least legible text on it.
-  - Warnings carry role="alert"; switches are labelled; the dialog has dialog
+  - Warnings carry role="alert"; switches are labeled; the dialog has dialog
     semantics and an Escape handler. NOTE: the real build uses the shared <Dialog>
     (DESIGN.md "Modal system"); a bespoke modal in shipped code is a design violation.
   - The duplicate call-to-action is gone: where the contention banner offers the

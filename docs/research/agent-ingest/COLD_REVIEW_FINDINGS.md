@@ -57,7 +57,7 @@ model can be talked out of"* — and D15 is the one write in the design that fai
 is no code-visible difference between an owner turn and a note body; both arrive as message
 content in one window, and `loop.py:1695` folds tool results back with no provenance tag.
 
-Modelled on `archivist_memory`, the table has no `domain_code` (`0094:26-40`), so
+Modeled on `archivist_memory`, the table has no `domain_code` (`0094:26-40`), so
 `owner_scoped` narrowing does not touch it: an injection landing in a **general** note
 installs a standing instruction steering **health and finance** notes. That is invariant #5.
 
@@ -117,7 +117,7 @@ holding `location`. `EMR_IMPORT_PLAN.md` is absent from the docs-to-reconcile li
 **only** when the model already said `general`. Two consequences:
 
 - *Escalation.* A model emitting `fact.domain="health"` from a general note ratchets for
-  free. `commit_facts` must either honour a model-supplied domain — the model-facing
+  free. `commit_facts` must either honor a model-supplied domain — the model-facing
   escalation constraint 2 forbids — or drop it. The plan picks neither.
 - *De-escalation, which is the leak.* `domain_floor` is a ~45-entry hand-curated allowlist
   whose docstring says *"unknown predicates fall back to the model"*
@@ -164,7 +164,7 @@ Two independent failures:
 - *Partial turns destroy data.* `loop.py:131-133` sets `max_steps=20` and
   `max_consecutive_tool_errors=3`, and `loop.py:905-911` returns those as ordinary stop
   reasons. A turn that ends partway has asserted a *prefix*; the sweep then retracts
-  everything it did not reach. On a re-run of an already-analysed note that is silent
+  everything it did not reach. On a re-run of an already-analyzed note that is silent
   destruction of correct data — and Risk 2 accepts exactly the unreliable tool-calling that
   triggers it.
 

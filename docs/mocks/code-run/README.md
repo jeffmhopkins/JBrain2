@@ -12,7 +12,7 @@
 ## The problem
 
 `run_python` and `calculate` shipped with **no view of their own**. A run currently
-renders in the Worked strip as the tool's model-facing text — labelled sections of
+renders in the Worked strip as the tool's model-facing text — labeled sections of
 `stdout:` / `result:` prose — which is what the *model* needed, not what the owner needs.
 The code that produced the number is in the call's arguments, persisted on the turn's
 `agent_turns` row, and shown nowhere.
@@ -25,7 +25,7 @@ the tool existed to get out of.
 
 - A registered **`code_run` tool-view** (DESIGN.md's closed registry): the model fills
   data-only slots — code, stdout, stderr, result, duration, ok — and authors **no markup,
-  URL or colour**. Syntax highlighting is a closed set of component-owned token classes,
+  URL or color**. Syntax highlighting is a closed set of component-owned token classes,
   applied by the component from the language, never sent by the model.
 - **The containment is stated, not assumed.** Every variant surfaces *no network ·
   scratch only · stdlib only*, because "where did this run?" is a fair question to ask of
@@ -89,7 +89,7 @@ and scrolling, and carries a **promote-to-sheet** control for when that still is
 Small content stays a popover; large content stops being one.
 
 **What G does not settle,** and what live use will have to: whether `ƒ1 ƒ2 ƒ3` inside one
-sentence reads as rigour or as clutter. Three markers in a single clause is the densest
+sentence reads as rigor or as clutter. Three markers in a single clause is the densest
 case the tool will routinely produce, and no mock can answer it — if it reads as clutter,
 the fallback is to mark only the *first* computed figure in a clause and let its popover
 list the rest.
@@ -118,7 +118,7 @@ produced a mock that showed six rows of mostly-maths and called it done.
 inlines the `:root` tokens and every `.fb-act-*` / `.fb-step-*` / `.fb-res-*` / `.fb-raw-*`
 rule verbatim from `frontend/src/styles.css`, with only the `.fb-shell` scope prefix
 dropped. If a row looks wrong in the mock it looks wrong in the app. The stylesheet is
-split into three labelled blocks — shipped CSS, mock scaffolding (the phone frame), and the
+split into three labeled blocks — shipped CSS, mock scaffolding (the phone frame), and the
 proposed additions — so a reviewer can see exactly what is being asked for.
 
 **And what is being asked for is two CSS rules.** Reading the real code changed the size of
@@ -131,7 +131,7 @@ one row and nothing on the next. **Every tool filling it is the whole ledger.**
 phrases to the same slot (`fbw-cnt fbw-*`), for this README's own reason — the call that
 creates the owner's records was reading as a call that did nothing. So the ledger is an
 established direction to finish rather than a new one to argue for, and main has set the
-modifier-class convention the build plan follows. The additions are `.fb-step-cnt.res` (a computed answer reads green, not grey like
+modifier-class convention the build plan follows. The additions are `.fb-step-cnt.res` (a computed answer reads green, not gray like
 a count) and `.fb-code` (the one step that needs more than a line of text).
 
 **What a row says.** Today a row carries what was *asked* —
@@ -200,7 +200,7 @@ no marker of its own**, because it produced no number, so nothing in G surfaces 
 matters, E's ledger is the natural second surface, reachable from a turn-level affordance —
 and this is the one place the build plan should revisit.
 
-### The round-two judgement (kept for the record)
+### The round-two judgment (kept for the record)
 
 **E.**
 
@@ -216,7 +216,7 @@ turn to keep that one tap away, and it never loads code nobody asked for.
 
 F is the better screenshot. E is the one you want at 11pm when a number looks wrong.
 
-## The round-one judgement (kept for the record)
+## The round-one judgment (kept for the record)
 
 **B is the house answer; C is the better answer to the question actually asked.**
 

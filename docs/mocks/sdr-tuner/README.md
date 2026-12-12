@@ -18,7 +18,7 @@ All three are single-file and fully offline, dark-first with a working light/dar
 toggle, phone-framed (390×820), tokens-only (no raw hex outside the token sheet),
 Lucide-style outline icons, ≥44px targets, `prefers-reduced-motion` honored. Each
 carries a deck above the phone that simulates the `sdr_listen` tool call granting
-the lease, so the appear/disappear behaviour is directly clickable. All three run
+the lease, so the appear/disappear behavior is directly clickable. All three run
 the same fixture — **162.550 MHz NFM, NOAA Weather Radio, Melbourne FL, −58 dBm** —
 so they compare like-for-like.
 
@@ -61,7 +61,7 @@ at all, and worth deciding deliberately rather than inheriting.
 - Open any file and press **▶ Tool tunes the radio** — that is the `sdr_listen`
   call taking the lease. Watch the radio icon appear in the omnibox foot.
 - Tap the radio icon. Tune with ± (25 kHz steps; 162.400, 146.940 and 118.700
-  are labelled stations), switch mode, drag squelch, play/pause.
+  are labeled stations), switch mode, drag squelch, play/pause.
 - Tap **Record** twice — it is arm-then-confirm, per the destructive-action
   doctrine in `../../reference/DESIGN.md`.
 - Press **Release** (or the deck's **Release lease**) and watch the icon vanish.
@@ -133,7 +133,7 @@ is closed.
 > **Decided (owner, 2026-09-02): B — the instrument face.** With it: *"remove the
 > signal then altogether, the waveform covers it."*
 
-**The signal meter is deleted, not relabelled.** The owner asked whether it showed
+**The signal meter is deleted, not relabeled.** The owner asked whether it showed
 reception strength or volume after decode. It was the latter: `listen.py` measures
 `peak` on rtl_fm's demodulated audio output. That makes it the same quantity the tape
 already draws, with less detail and no history — and worse, backwards on a dead FM
@@ -147,7 +147,7 @@ does: how long this session has been holding the one tuner.
 **Play/pause is an icon, not a glyph (corrected 2026-09-02).** Both this mock and the
 build first drew `▶` / `❚❚` as text. On the owner's phone the triangle sat visibly left
 of its circle: iOS substitutes a font whose side-bearings are not symmetric, and text
-centring cannot correct that — the glyph is centred inside its own advance width, so the
+centering cannot correct that — the glyph is centered inside its own advance width, so the
 padding belongs to the font, not to the button. The mock has been corrected along with
 the code, because a mock that still specifies the glyph will seed the bug again the next
 time someone builds from it. `DESIGN.md` "Iconography" already barred emoji in chrome

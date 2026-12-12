@@ -84,7 +84,7 @@ async def test_merge_entities_is_idempotent_on_a_re_enact(
 async def test_merge_entities_refuses_a_permanent_distinction(
     maker: async_sessionmaker[AsyncSession],  # noqa: F811
 ) -> None:
-    """A rejected merge writes a permanent distinct_from; merge_entities must honour
+    """A rejected merge writes a permanent distinct_from; merge_entities must honor
     it and never fold the pair afterwards."""
     a = await seed_entity(maker, "Chase Visa")
     b = await seed_entity(maker, "Chase Sapphire")

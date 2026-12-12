@@ -66,7 +66,7 @@ _BOUNDED_WINDOWS = ("1d", "3d", "1w")
 # station heard both direct and gated is genuinely in both.
 #
 # A dict of fixed SQL fragments, like WINDOWS: the id is validated by being a key, so
-# nothing from a query string reaches the statement. Each is parenthesised because they
+# nothing from a query string reaches the statement. Each is parenthesized because they
 # are OR'd together and `bool_or(...)`-wrapped. `COALESCE` because the derived columns
 # are nullable — a row the classifier has not reached has no provenance, and `rf` must
 # not silently claim it (those rows are counted as `unclassified` and reported).
@@ -329,7 +329,7 @@ class StationsReader:
                             + ") g"
                             # The newest frame per station, for what the roster row SAYS.
                             # A LATERAL rather than another `array_agg(...)[1]`: that
-                            # idiom materialises every value in the group before taking
+                            # idiom materializes every value in the group before taking
                             # one, which is cheap for a boolean and wasteful for `raw` —
                             # on this box one station has 603 packets in a day. This is
                             # an index seek per row of a list already capped at 30.

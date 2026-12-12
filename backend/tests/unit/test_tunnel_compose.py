@@ -29,7 +29,7 @@ def test_tunnel_connector_is_opt_in_and_can_reach_the_proxy() -> None:
 
 def test_proxy_site_address_defaults_to_the_domain() -> None:
     # Pre-tunnel installs set only JBRAIN_DOMAIN; the default keeps their auto-TLS
-    # behaviour untouched after they pull this compose file.
+    # behavior untouched after they pull this compose file.
     env = _spec()["services"]["proxy"]["environment"]
     assert env["JBRAIN_SITE_ADDR"] == "${JBRAIN_SITE_ADDR:-${JBRAIN_DOMAIN}}"
 

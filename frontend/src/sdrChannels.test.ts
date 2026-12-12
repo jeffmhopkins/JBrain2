@@ -161,7 +161,7 @@ describe("what the pill says", () => {
 });
 
 describe("where a whole band opens", () => {
-  it("lands on the channel nearest the centre, not the centre", () => {
+  it("lands on the channel nearest the center, not the center", () => {
     // The picker tunes to `centre_hz`, which is arithmetic on the section's edges. On
     // the FM dial that is 98.000, which 47 CFR 73.201 does not allow a station on — so
     // opening the dial would say `Off channel` on a band that is nothing but channels.

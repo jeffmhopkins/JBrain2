@@ -426,8 +426,8 @@ def test_university_entry_skills_event_and_honours() -> None:
         path.education_skills("Admin", "Pilot")
     with pytest.raises(RuleError):
         path.education_skills("Admin", "Admin")
-    with pytest.raises(RuleError, match="speciality of electronics"):
-        # Graduation raises the level-0 skill to 1, which could not then pick a speciality.
+    with pytest.raises(RuleError, match="specialty of electronics"):
+        # Graduation raises the level-0 skill to 1, which could not then pick a specialty.
         path.education_skills("Electronics", "Science (physics)")
     path.education_skills("Admin", "Science (physics)")
     assert path.skills.level("science (physics)") == 1
@@ -440,7 +440,7 @@ def test_university_entry_skills_event_and_honours() -> None:
     assert path.step is Step.TERM and path.terms == 1 and path.age == 22
     with pytest.raises(RuleError):
         path.enter_education("university", [6, 6])
-    path.qualify("scout", "courier", [1, 1])  # 2 + INT +1 + university honours +2 = 5
+    path.qualify("scout", "courier", [1, 1])  # 2 + INT +1 + university honors +2 = 5
     assert path.careers[0].career == "scout"
 
 
@@ -484,7 +484,7 @@ def test_academy_graduate_enters_trains_and_is_commissioned_with_honours() -> No
     path.basic_training()
     assert path.step is Step.ACADEMY_SKILLS
     with pytest.raises(RuleError):
-        path.academy_skills([(0, None), (1, None), (3, None)])  # Pilot needs a speciality
+        path.academy_skills([(0, None), (1, None), (3, None)])  # Pilot needs a specialty
     with pytest.raises(RuleError):
         path.academy_skills([(1, None), (1, None), (3, None)])
     path.academy_skills([(0, "spacecraft"), (1, None), (3, None)])
@@ -1120,7 +1120,7 @@ def test_a_refused_choice_changes_nothing_and_can_be_retried() -> None:
     assert path.skills.level("gambler") == 1 and path.skills.level("electronics (comms)") == 1
     assert not path.pending
     path._entry("Vacc Suit and Pilot", "test")
-    path.choose(0, "small craft")  # the speciality is Pilot's; Vacc Suit takes none
+    path.choose(0, "small craft")  # the specialty is Pilot's; Vacc Suit takes none
     assert path.skills.level("vacc suit") == 1 and path.skills.level("pilot (small craft)") == 1
 
 
@@ -1143,7 +1143,7 @@ def test_bad_dice_leave_parole_ageing_crisis_and_event_rolls_open() -> None:
     navy.event_roll([3])  # made an enemy
     assert [a["kind"] for a in navy.associates] == ["enemy"]
     crisis = start()
-    crisis.pending.append({"kind": "crisis", "source": "ageing crisis", "aged": ["STR"]})
+    crisis.pending.append({"kind": "crisis", "source": "aging crisis", "aged": ["STR"]})
     with pytest.raises(RuleError):
         crisis.ageing_crisis(0)
     assert crisis.pending[0]["kind"] == "crisis" and crisis.debt == 0

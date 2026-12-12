@@ -176,7 +176,7 @@ scope; `read_context` fails *open to empty*, not to refusal (`session.py:99-104`
 plan. W2 must assert `health` scope **and** a non-empty EMR read before synthesizing, and
 **refuse** otherwise — an ungrounded "treatment plan" is the worst failure mode.
 
-**Corpus note.** The library sub-agents today read the *analysed-video* corpus
+**Corpus note.** The library sub-agents today read the *analyzed-video* corpus
 (`search_external_video`/`read_external_video`); the **Research Library** of persisted
 reports is read by `search_research_report`/`read_research_report` (which are
 `permission: web`, jerv-only). "Library topics under category W" means the **reports**.

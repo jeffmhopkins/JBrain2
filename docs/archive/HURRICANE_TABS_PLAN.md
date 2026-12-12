@@ -86,8 +86,8 @@ The model still authors **no markup and no color** (#9). **Superseded:** the Tra
 now renders on **real map tiles** (the on-box `/api/tiles` proxy), so the geometry
 carries **real `{lat, lon}`** rather than a projected unit square, and the payload
 carries one URL — `nhc_url`, the storm's public NHC graphics page. The `track`/`cone`
-are public NHC coordinates; the `you` pin is still the **geocoded city centre** (never
-`ctx.here`), so the most recoverable from the payload remains **city-centre coarseness**
+are public NHC coordinates; the `you` pin is still the **geocoded city center** (never
+`ctx.here`), so the most recoverable from the payload remains **city-center coarseness**
 — the same coarseness the shipped `weather`/`hurricane` tools already expose (§5), and
 the same coarseness the old projected pin already revealed. `[r-B2-sec]`
 
@@ -158,7 +158,7 @@ Orchestration in **`jbrain/agent/hurricanetools.py`** (extended): after picking 
 nearest storm, fire the independent fetches **concurrently** (`asyncio.gather(...,
 return_exceptions=True)` — every source is best-effort; a failure yields an empty slot
 so the hero + vitals always render). **Every off-box client is called with
-`hit.latitude/hit.longitude` (the geocoded city centre), never `ctx.here`** — the
+`hit.latitude/hit.longitude` (the geocoded city center), never `ctx.here`** — the
 `here` precise fix is consumed only by `city_geocoder.nearest()` on-box, exactly as
 shipped. `[r-S1-sec]` Then:
 - project `track ∪ cone ∪ you` into `[0,1]` (`_project`, a pure helper, unit-tested
@@ -203,24 +203,24 @@ v2 shape, and the retained honesty boundaries.
 
 Reframed per the security review — the honest statement of egress and recoverability:
 
-- **`[r-B1-sec]` New coordinate egress, bounded to city-centre coarseness.** The shipped
+- **`[r-B1-sec]` New coordinate egress, bounded to city-center coarseness.** The shipped
   `hurricane` tool sent **no** location anywhere. This build adds **two new coordinate
   egresses**: `api.weather.gov` (`point=lat,lon` for alerts + points/gridpoint) and the
-  NHC **surge** MapServer (`geometry=lon,lat`). Both receive the **geocoded city centre**
-  — the *same coarseness* the `weather` tool already sends to Open-Meteo (a city centre,
+  NHC **surge** MapServer (`geometry=lon,lat`). Both receive the **geocoded city center**
+  — the *same coarseness* the `weather` tool already sends to Open-Meteo (a city center,
   never the owner's precise fix). The NHC **track/cone** GIS and `CurrentStorms.json`
   still carry **no** location (queried by storm identity). §1/§3 state this plainly; the
   v1 "no NHC location egress at all" wording is retired.
-- **`[r-B2-sec]` The payload is invertible only to city-centre coarseness.** Because
+- **`[r-B2-sec]` The payload is invertible only to city-center coarseness.** Because
   forecast track points have **public** absolute coordinates, an observer can recover the
   bbox→`[0,1]` affine transform and invert `you` to an absolute point. That point is the
-  **geocoded city centre** (the projection input is `hit`, never `ctx.here`), so the leak
-  is bounded to city-centre coarseness — acceptable and identical to naming the city. The
+  **geocoded city center** (the projection input is `hit`, never `ctx.here`), so the leak
+  is bounded to city-center coarseness — acceptable and identical to naming the city. The
   v1 claim "no coordinate is recoverable" is **false** and is replaced by this bounded
-  statement. `_project` MUST take the city centre; a test asserts `ctx.here` never feeds
+  statement. `_project` MUST take the city center; a test asserts `ctx.here` never feeds
   projection or any off-box client.
 - **`here` path** resolves the precise fix to a nearest-city **name** on-box, geocodes
-  that name → city centre, and that single `GeoHit` centre feeds every off-box client and
+  that name → city center, and that single `GeoHit` center feeds every off-box client and
   the projection. The precise fix is consumed only by `city_geocoder.nearest()`. `[r-S1-sec]`
 - **No coordinate in logs or error text.** New clients never log the raw coordinate or
   the full request URL; typed errors surfaced to the model carry no coordinate. `[r-S2-sec]`

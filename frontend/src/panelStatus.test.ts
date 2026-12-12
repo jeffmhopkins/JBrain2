@@ -1,4 +1,4 @@
-/** The judgements in the fleet view, held to what they are FOR.
+/** The judgments in the fleet view, held to what they are FOR.
  *
  * Every number here already existed in the panel's telemetry; what is new is deciding which
  * of them is worth a line on a phone and how long a silence has to be before it means
@@ -161,11 +161,11 @@ describe("panelConcerns", () => {
 
 describe("the state in words", () => {
   /* The Panels tab used to say all of this by fading the card to 75% opacity, which is what a
-     healthy panel looks like too, only greyer. `docs/reference/DESIGN.md` is binding: colour
+     healthy panel looks like too, only greyer. `docs/reference/DESIGN.md` is binding: color
      never carries a meaning on its own. These are the words that carry it instead. */
 
   it("names the two states a timestamp alone does not explain", () => {
-    /* "45 min ago" and "10 hours ago" are durations. Whether either is a problem is a judgement
+    /* "45 min ago" and "10 hours ago" are durations. Whether either is a problem is a judgment
        about a 15-minute report cycle that the reader should not have to make on a phone. */
     expect(panelStateWords("late")).toBe("late");
     expect(panelStateWords("silent")).toBe("not reporting");
@@ -186,7 +186,7 @@ describe("the state in words", () => {
   });
 
   it("covers every health this file can return", () => {
-    /* A new health with no words is a row whose only signal is a colour, which is the defect
+    /* A new health with no words is a row whose only signal is a color, which is the defect
        this pair of functions exists to prevent — so the gate is exhaustiveness, not a list. */
     for (const s of [0, PANEL_REPORT_S * 3, PANEL_REPORT_S * 20, -1]) {
       expect(typeof panelStateWords(panelHealth(s))).toBe("string");

@@ -297,14 +297,14 @@ async def running_kinds(maker: async_sessionmaker[AsyncSession], ctx: SessionCon
 async def cancel_running(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, *, reason: str
 ) -> list[str]:
-    """Permanently end every RUNNING job, returning the kinds cancelled.
+    """Permanently end every RUNNING job, returning the kinds canceled.
 
     Used when code mode is activated over an in-flight on-box turn (the owner confirmed the
     interruption in the launcher): warming the coder is about to unload the reasoning model
     out from under the running handler, so the job will fail regardless — mark it terminally
     failed FIRST, forcing `attempts` to the ceiling, so the worker's own failure handling
     can't requeue it. This matters because `fail()` has no `status='running'` guard: without
-    the maxed attempts it would bump a not-yet-exhausted job back to 'queued'. A cancelled
+    the maxed attempts it would bump a not-yet-exhausted job back to 'queued'. A canceled
     report does not resurrect (matching the owner's choice); self-healing kinds (ingest /
     embed / integration) are re-enqueued by their reconcile sweeps independently of this."""
     async with scoped_session(maker, ctx) as session:

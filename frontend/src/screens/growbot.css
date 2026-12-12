@@ -1928,8 +1928,8 @@ a.gb-btn {
   }
 }
 
-/* The persona's sketch map of the house (GrowbotHouseMap). Drawn in map metres, so strokes
-   and text are sized in metres too. */
+/* The persona's sketch map of the house (GrowbotHouseMap). Drawn in map meters, so strokes
+   and text are sized in meters too. */
 .gb-map-svg {
   display: block;
   width: 100%;

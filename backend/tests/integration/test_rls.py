@@ -42,7 +42,7 @@ TEMPLATE_DB = "jbrain_template"
 
 @dataclass(frozen=True)
 class _Cluster:
-    """Coordinates of the shared Postgres, serialisable as JSON so xdist worker
+    """Coordinates of the shared Postgres, serializable as JSON so xdist worker
     processes can share one container (the live object cannot cross processes)."""
 
     host: str

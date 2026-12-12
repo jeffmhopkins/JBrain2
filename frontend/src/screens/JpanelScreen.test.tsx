@@ -495,7 +495,7 @@ describe("JpanelScreen messages", () => {
   });
 
   it("keeps the draft and fetches the panels again when the box no longer knows one", async () => {
-    /* C2: a chip left over from a stale render. The box answers 404 before it synthesises
+    /* C2: a chip left over from a stale render. The box answers 404 before it synthesizes
        anything; the words stay in the box and the chips are fetched again. */
     fetchMock.mockImplementation(box({ post: () => json({ detail: "no such panel" }, 404) }));
     render(<JpanelScreen onClose={vi.fn()} />);
@@ -667,7 +667,7 @@ describe("JpanelScreen messages", () => {
      *
      * The owner amended it: *"PWA should also be able to actually send audio, a voice
      * message, that have the option to send text that gets rendered."* The reason is the same
-     * one `DAD_VOICE` exists for — a synthesised voice reading a father's words is not his
+     * one `DAD_VOICE` exists for — a synthesized voice reading a father's words is not his
      * voice, and for a child who cannot read, the recording is the only version that carries
      * who it is from. The PWA still never has to LISTEN; it may now speak. */
     fetchMock.mockImplementation(box());
@@ -985,7 +985,7 @@ describe("the Panels tab", () => {
   it("disarms a revoke that is walked away from", async () => {
     /* IT NEVER DISARMED. An owner who tapped "Revoke", thought better of it and put the phone
        down left a panel one stray tap from retirement — and that tap, minutes later, would not
-       have looked like the confirmation of anything. Walking away should mean cancelling. */
+       have looked like the confirmation of anything. Walking away should mean canceling. */
     vi.useFakeTimers();
     try {
       let revoked = 0;
@@ -1039,7 +1039,7 @@ describe("the Panels tab", () => {
       });
 
       expect(await vi.waitFor(() => screen.getByText("3 hours ago"))).toBeInTheDocument();
-      // And the state is in WORDS, not only in the colour on that timestamp.
+      // And the state is in WORDS, not only in the color on that timestamp.
       expect(screen.getByText("not reporting")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
@@ -1198,7 +1198,7 @@ describe("the shared panel knobs", () => {
        after the panel list had already painted — and shoved every row down the screen, under a
        thumb that was by then already moving towards one of them. */
     // Typed up front rather than inferred: TypeScript narrows an assignment made inside a
-    // Promise executor to the initialiser, and `release?.()` below then reads as `never`.
+    // Promise executor to the initializer, and `release?.()` below then reads as `never`.
     let release: () => void = () => {};
     const held = new Promise<void>((r) => {
       release = r;

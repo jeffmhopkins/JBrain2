@@ -386,7 +386,7 @@ class Lifepath:
                 self.skills.set(key, 0)
             return self.skills.level(key) or 0
         if specialised and spec is None:
-            raise RuleError(f"Choose a speciality of {key}.")
+            raise RuleError(f"Choose a specialty of {key}.")
         new = (1 if current is None else current + 1) if level is None else level
         if current is not None and new <= current:
             return current
@@ -436,7 +436,7 @@ class Lifepath:
         return body.full[key]
 
     def _resolve(self, effect: Effect, speciality: str | None) -> Effect:
-        """Settle a skill's speciality without changing anything, so an option either applies
+        """Settle a skill's specialty without changing anything, so an option either applies
         whole or not at all."""
         if not isinstance(effect, SkillGain) or effect.level == 0:
             return effect
@@ -446,8 +446,8 @@ class Lifepath:
                 raise RuleError(f"Choose one of {', '.join(effect.choices)}.")
             spec = fold(speciality)
         elif spec in (None, "any") and isinstance(speciality, str) and speciality.strip():
-            # One option can pair a skill that takes a speciality with one that does not; the
-            # speciality named is for the first.
+            # One option can pair a skill that takes a specialty with one that does not; the
+            # specialty named is for the first.
             if spec == "any" or self._takes_speciality(effect.skill):
                 spec = fold(speciality)
         if spec == "any":
@@ -461,10 +461,10 @@ class Lifepath:
     def _check_speciality(self, skill: str, spec: str | None) -> None:
         if spec is None:
             if skill in WITH_SPECIALITIES:
-                raise RuleError(f"Choose a speciality of {skill}.")
+                raise RuleError(f"Choose a specialty of {skill}.")
             return
         if not self._takes_speciality(skill):
-            raise RuleError(f"{skill} has no specialities.")
+            raise RuleError(f"{skill} has no specialties.")
         self.rules.speciality(skill, spec)
 
     def _apply(self, effect: Effect, *, source: str) -> None:
@@ -511,7 +511,7 @@ class Lifepath:
         return False
 
     def choose(self, option: int = 0, speciality: str | None = None) -> None:
-        """Settle a table entry that offers a choice or needs a speciality."""
+        """Settle a table entry that offers a choice or needs a specialty."""
         if not self.pending or self.pending[0]["kind"] != "choice":
             raise RuleError("There is no choice to make.")
         held = self.pending[0]
@@ -694,7 +694,7 @@ class Lifepath:
             raise RuleError("Pick two different skills.")
         base0, spec0 = _split(level_0)
         base1, spec1 = _split(level_1)
-        # The level-0 skill rises to 1 on graduation, so it names its speciality now: a
+        # The level-0 skill rises to 1 on graduation, so it names its specialty now: a
         # graduation that then asked for one would have no way to take it.
         self._check_speciality(fold(base0), fold(spec0) if spec0 else None)
         self._check_speciality(fold(base1), fold(spec1) if spec1 else None)
@@ -789,7 +789,7 @@ class Lifepath:
         if career.qualification is None:
             ok = True
         elif self.crisis:
-            self._note(f"{career.name} qualification failed: an ageing crisis bars it")
+            self._note(f"{career.name} qualification failed: an aging crisis bars it")
             ok = False
         elif (
             career.automatic_at
@@ -972,13 +972,13 @@ class Lifepath:
 
     def early_commission(self, faces: Sequence[int] = ()) -> bool:
         """p13-14: a graduate's commission roll before the first term; an academy graduate
-        with honours passes it outright."""
+        with honors passes it outright."""
         self._ready(Step.EARLY_COMMISSION)
         career = self._career()
         edu = self.education
         if edu.get("academy") and edu.get("honours"):
             ok = True
-            self._note("commissioned: academy honours")
+            self._note("commissioned: academy honors")
         else:
             bonus = 2 if edu.get("academy") or edu.get("honours") else 0
             dms = [DM("graduate", bonus)] if bonus else []
@@ -1010,7 +1010,7 @@ class Lifepath:
             if skill is None:
                 raise RuleError(f"{table[i]} is not a skill.")
             if skill.skill in WITH_SPECIALITIES and not (spec or skill.speciality):
-                raise RuleError(f"Choose a speciality of {skill.skill}.")
+                raise RuleError(f"Choose a specialty of {skill.skill}.")
             gains.append((skill.skill, spec or skill.speciality))
         for skill_name, spec in gains:
             self.gain(skill_name, spec, 1)
@@ -1484,7 +1484,7 @@ class Lifepath:
         if found and found.bonus:
             self._entry(found.bonus, f"{career.name} rank {rank} bonus")
 
-    # ---------- ageing and the end of a term ----------
+    # ---------- aging and the end of a term ----------
 
     def _ageing_or_end(self) -> None:
         if aging.ages(self.terms + 1):
@@ -1496,7 +1496,7 @@ class Lifepath:
         """p47: 2D minus total terms, at the end of the fourth term and each after."""
         self._ready(Step.AGEING)
         if not aging.ages(self.terms + 1):
-            raise RuleError("No ageing roll yet.")
+            raise RuleError("No aging roll yet.")
         result = check(faces, aging.ageing_dms(self.terms + 1), 0)
         effect = aging.ageing(result.total)
         self._note("ageing", **result.to_dict())
@@ -1516,7 +1516,7 @@ class Lifepath:
         self, by_two: Sequence[str] = (), by_one: Sequence[str] = (), mental: Sequence[str] = ()
     ) -> bool:
         if not self.pending or self.pending[0]["kind"] != "ageing":
-            raise RuleError("No ageing to apply.")
+            raise RuleError("No aging to apply.")
         p2, p1, m1 = self.pending[0]["effect"]
         crisis = aging.apply_ageing(
             self._body(), aging.Ageing(p2, p1, m1), by_two=by_two, by_one=by_one, mental=mental
@@ -1525,7 +1525,7 @@ class Lifepath:
         self._note("aged", by_two=list(by_two), by_one=list(by_one), mental=list(mental))
         if crisis:
             self.pending.append(
-                {"kind": "crisis", "source": "ageing crisis", "aged": [*by_two, *by_one, *mental]}
+                {"kind": "crisis", "source": "aging crisis", "aged": [*by_two, *by_one, *mental]}
             )
             return True
         self._end_term()
@@ -1534,7 +1534,7 @@ class Lifepath:
     def ageing_crisis(self, face: int | None) -> None:
         """Pay 1D x Cr10000 for care (into debt, if need be) or die (p47)."""
         if not self.pending or self.pending[0]["kind"] != "crisis":
-            raise RuleError("No ageing crisis.")
+            raise RuleError("No aging crisis.")
         if face is not None:
             dice.check_face(face)
         held = self.pending.pop(0)
@@ -1545,7 +1545,7 @@ class Lifepath:
         self.debt += aging.crisis_cost(face)
         aging.survive_crisis(self._body(), held["aged"])
         self.crisis = True
-        self._note("survived an ageing crisis", dice=[face])
+        self._note("survived an aging crisis", dice=[face])
         self._end_term()
 
     def _end_term(self) -> bool:
@@ -1758,7 +1758,7 @@ class Lifepath:
         canon = None
         if given and fold(given) != "any":
             if not self._takes_speciality(key):
-                raise RuleError(f"{key} has no specialities.")
+                raise RuleError(f"{key} has no specialties.")
             canon = self.rules.speciality(key, fold(given))
         planned = training.plan(
             self.skills, self._body(), key, canon, specialised=self._takes_speciality(key)

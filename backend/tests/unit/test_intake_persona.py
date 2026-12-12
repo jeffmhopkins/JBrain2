@@ -30,7 +30,7 @@ def test_brief_is_assembled_as_data_under_the_fixed_frame() -> None:
     assert "WHAT YOU CANNOT DO" in prompt
     frame_end = prompt.index("--- BRIEF")
     assert "call any tool" in prompt[:frame_end]
-    # The brief is present, but UNDER the frame and labelled as owner configuration/data.
+    # The brief is present, but UNDER the frame and labeled as owner configuration/data.
     assert "owner configuration" in prompt
     assert brief.fields_brief in prompt[frame_end:]
     assert "be warm" in prompt[frame_end:]

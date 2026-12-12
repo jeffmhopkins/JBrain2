@@ -99,11 +99,11 @@ def image_dimensions(data: bytes) -> tuple[int, int]:
     decompression bomb is rejected on its declared size, not by allocating it. Raises
     UndecodableImage for non-image bytes and ImageTooLarge past the pixel cap.
 
-    EXIF orientation is honoured, which matters beyond tidiness: `downscale_for_vision`
+    EXIF orientation is honored, which matters beyond tidiness: `downscale_for_vision`
     calls `exif_transpose` before handing an image to a vision model, so a portrait
     phone photo reaches the model rotated. Reporting the raw header dimensions here
     would mean grounding coordinates get mapped against axes the model never saw, and
-    every box lands transposed 90° (AGENT_CANVAS_PLAN §5.2). Browsers honour EXIF too,
+    every box lands transposed 90° (AGENT_CANVAS_PLAN §5.2). Browsers honor EXIF too,
     so the swapped dimensions are also what the chat card actually renders.
 
     The tag is read from the header rather than by calling `exif_transpose`, which

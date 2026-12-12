@@ -118,7 +118,7 @@ export const initWelcome = ({ beam, ownSlot, tricorderOn, say, dave }) => {
           else player.dimension.spawnParticle(SPARKLE, at);
           if (k % 2 === 0) player.playSound(CHIME, { pitch: 0.7 + k * 0.1 });
         } catch {
-          // Sparkle and chime are flavour; the welcome goes on without them.
+          // Sparkle and chime are flavor; the welcome goes on without them.
         }
       }, k * 4);
     }

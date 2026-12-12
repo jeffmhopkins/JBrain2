@@ -44,7 +44,7 @@ describe("JobPitch", () => {
 });
 
 describe("the play composer", () => {
-  it("is Turn, Table and Ask, each with its icon, colour and what sending does", () => {
+  it("is Turn, Table and Ask, each with its icon, color and what sending does", () => {
     expect(MOVE_MODES.map((m) => [m.id, m.tone, Boolean(m.icon)])).toEqual([
       ["turn", "steel", true],
       ["table", "amber", true],

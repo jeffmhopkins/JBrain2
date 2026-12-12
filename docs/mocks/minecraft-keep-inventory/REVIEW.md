@@ -32,7 +32,7 @@
   - text contrast, composited token-to-surface;
   - hit areas, with `::after` extensions counted;
   - page and phone overflow;
-  - clipped and ellipsised text;
+  - clipped and ellipsized text;
   - console errors and warnings.
 
   A self-test first caught an injected 1.79:1 label, a 20 px button and a clipped line.
@@ -46,18 +46,18 @@
 
 **What passed everywhere:**
 - no console errors or warnings;
-- no page or phone overflow, and no clipped or ellipsised text (at the mocks' own type sizes);
+- no page or phone overflow, and no clipped or ellipsized text (at the mocks' own type sizes);
 - every control ≥ 44 px, including the segments (76 / 76 / 98 px wide at 320) and B's value
   button;
 - all text ≥ 4.5:1 in both themes, reviewer chrome included;
-- reduced motion honoured.
+- reduced motion honored.
 
 The README's render-check claims hold. The findings below are mostly what an audit can't see:
 whether the words are true against the sidecar, and whether a parent can tell what the choices do.
 
 ## Facts that supersede the README
 
-Each fact was read from the shipped code, and each one changes copy or behaviour in **all three
+Each fact was read from the shipped code, and each one changes copy or behavior in **all three
 variants**.
 
 | # | The mocks / README say | What is true | Where it shows | Fix |

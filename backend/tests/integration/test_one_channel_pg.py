@@ -15,7 +15,7 @@ claim:
 2. **No `review_items` row is written.** The second channel is closed, not narrowed.
 3. **A result reaches the model naming the reason and the statement it clashes with** —
    including the state the write changed that the model never named: the other side of an
-   attribute collision, and a reciprocal edge refused in favour of a primary head.
+   attribute collision, and a reciprocal edge refused in favor of a primary head.
 
 What deliberately still files a card is here too, because the distinction that does the
 work is not how confident the writer is but WHO the notice is for: a firewall catch is a
@@ -639,7 +639,7 @@ def test_card_filing_is_derived_from_the_producer_and_cannot_be_forgotten() -> N
     no argument to forget, and the safe direction (file) is what any producer that is not
     the conversation gets.
 
-    A signature property, checked as one: the runtime behaviour on both sides of the
+    A signature property, checked as one: the runtime behavior on both sides of the
     derivation is what the other eight cases in this file are."""
     import inspect
 

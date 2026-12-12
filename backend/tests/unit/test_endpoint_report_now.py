@@ -1,6 +1,6 @@
 """ASKING A PANEL TO SPEAK UP, and the package boundary that request crosses.
 
-The decode ring — what the recogniser actually made of a room — rides the telemetry post,
+The decode ring — what the recognizer actually made of a room — rides the telemetry post,
 which is on `CHECK_PERIOD_MS`: fifteen minutes. That interval cannot simply be shortened,
 because a report at 6-7 s of uptime is how `ROOM_ENDPOINT_PLAN.md` §10.4bh proves a panel
 just booted, and rebooting to force a report wipes `s_decode` — the fast path returns the
@@ -54,7 +54,7 @@ class TestTheCounterCrossesThePackageBoundary:
         "I have never seen this number" must not count as a change — otherwise every boot,
         and every recovery from an unreachable box, posts an extra report for nothing.
 
-        Pinned as the sentinel and the guard, because the behaviour lives in their pairing.
+        Pinned as the sentinel and the guard, because the behavior lives in their pairing.
         """
         src = _fw("main.c")
         assert "int telem_seq = -1;" in src, "the baseline sentinel is gone"
@@ -297,7 +297,7 @@ class TestTheVolumeCeilingWasTheBugReport:
         assert helper, "the shared speaker wait is gone"
         assert "STREAM_WAIT_MAX_MS" in helper.group(0), (
             "the wait is unbounded — the same check means 'a message is already playing', and "
-            "blocking the jpanel task on that would stop the poll and the acknowledgements too"
+            "blocking the jpanel task on that would stop the poll and the acknowledgments too"
         )
 
         callers = [
@@ -335,7 +335,7 @@ class TestTheVolumeCeilingWasTheBugReport:
         Since 0.4.0 a replay ends like every command: one `play_outcome` with `replay` set, in the
         same write as `done_seq`, which the panel machine reads to re-stamp the offer. The two
         things a replay must still NOT do — acknowledge a second listen, or walk on into the next
-        unheard message — are behaviour, so they are asserted where behaviour can be: the host
+        unheard message — are behavior, so they are asserted where behavior can be: the host
         suite's scripted box (`firmware/host/jpanel_tests.c`), which `make test` runs in CI."""
         import pathlib
 
@@ -379,7 +379,7 @@ class TestTheVolumeCeilingWasTheBugReport:
         display = (main / "display.c").read_text(encoding="utf-8")
         assert re.search(
             r"case SM_FX_MUTE_COMMANDS:.*?speech_mute_commands\(f->arg != 0\);", display, re.S
-        ), "the machine's mute no longer reaches the recogniser"
+        ), "the machine's mute no longer reaches the recognizer"
         for state in ("SM_RECORD", "SM_LISTEN", "sm->standby"):
             assert state in cond, (
                 f"{state} is no longer muted. Every one of these is a microphone open for "

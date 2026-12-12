@@ -164,7 +164,7 @@ def test_management_routes_refuse_the_preview_token() -> None:
 
 
 def test_proxy_refuses_a_dot_segment_path() -> None:
-    # Defence in depth behind the api's own check: a dot segment never reaches the dev
+    # Defense in depth behind the api's own check: a dot segment never reaches the dev
     # server (which would resolve it against its own root).
     c = _host_app()
     sid = c.post("/sessions", json={"repo": "r"}, headers=AUTH).json()["id"]
@@ -229,7 +229,7 @@ def test_preview_refuses_a_port_another_uid_listens_on(
     owners: dict[int, set[int]] = {}
     c, sessions, slug = _owned_app(owners)
     own = sessions.user_for(sessions.list()[0].id).uid
-    # Squatted outright, or shared with a neighbour bound on the other loopback family.
+    # Squatted outright, or shared with a neighbor bound on the other loopback family.
     for held in (foreign, {own, *foreign}):
         owners[59000] = held
         assert c.get(f"/preview/{slug}/", headers=PREVIEW_AUTH).status_code == 404

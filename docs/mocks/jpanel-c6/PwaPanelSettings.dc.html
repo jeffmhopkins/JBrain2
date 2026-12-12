@@ -117,7 +117,7 @@ body{margin:0}
                       </sc-if>
                       <sc-if value="{{r.isColour}}" hint-placeholder-val="{{false}}">
                         <div style="display: flex; flex-direction: column; gap: 6px; opacity: {{r.dim}};">
-                          <span style="font-size: 13px; color: #9A9DA3;">Night colour</span>
+                          <span style="font-size: 13px; color: #9A9DA3;">Night color</span>
                           <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
                             <sc-for list="{{r.colours}}" as="c" hint-placeholder-count="3">
                               <button aria-pressed="{{c.pressed}}" onClick="{{c.pick}}" style="height: 44px; border-radius: 12px; border: 2px solid {{c.ring}}; background: #0A0A0A; color: {{c.color}}; font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer;">{{c.label}}</button>

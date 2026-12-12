@@ -33,6 +33,7 @@ REFEREE_TOOLS: Final = (
     "frame_scene",
     "spotlight",
     "call_for_check",
+    "opposed_check",
     "start_combat",
     "attack",
     "apply_damage",
@@ -46,6 +47,8 @@ REFEREE_TOOLS: Final = (
     "end_space_combat",
     "heal",
     "credits",
+    "gear",
+    "shop",
     "pass_time",
     "study",
     "encounter",
@@ -196,6 +199,18 @@ def _plot(brief: dict[str, Any] | None) -> str:
     return out
 
 
+def _off_book(state: dict[str, Any]) -> str:
+    found = state["table"].get("off_book")
+    if not found:
+        return ""
+    return (
+        "\nTERM BOUND: your last narration named "
+        + ", ".join(safe(str(x)) for x in found)
+        + ", which the rules do not have. Never use it again: name what the rulebook has"
+        " (look_up_rules), or describe the thing plainly."
+    )
+
+
 def _all_down(state: dict[str, Any]) -> bool:
     crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
     return bool(crew) and all(
@@ -250,7 +265,9 @@ def referee_sheet(
         + (f"\n{market_text(state)}" if market_text(state) else "")
         + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
+        + _shop_line(state)
         + _facts_block(notes, gm=True)
+        + _off_book(state)
         + f"\nFight: {combat_text(state, gm=True)}\n"
         + (f"Space fight: {space_text(state, gm=True)}\n" if state.get("space") else "")
         + f"NPCs:\n{npc_roster(notes, gm=True)}\n"
@@ -265,6 +282,16 @@ def referee_sheet(
             if _all_down(state)
             else ""
         )
+    )
+
+
+def _shop_line(state: dict[str, Any]) -> str:
+    trip = state.get("shop")
+    if not isinstance(trip, dict):
+        return ""
+    return (
+        f"\nShopping: the shop at {safe(trip.get('place'))} is open, up to TL{trip.get('tl')}."
+        " The players buy on their own screens; close it (shop, open false) when they move on."
     )
 
 

@@ -37,7 +37,7 @@ const SAME_SIGNAL_BINS = 3;
  *  added a station that was already there.
  *
  *  0.6 of the raster is 120 kHz on the dial, which covers the wander, and it cannot
- *  merge two real neighbours because the raster is what they are spaced by: 96.5 and
+ *  merge two real neighbors because the raster is what they are spaced by: 96.5 and
  *  96.7 stay two signals. On the 2 m plan it is 15 kHz of a 25 kHz channel. */
 const SAME_SIGNAL_SHARE = 0.6;
 

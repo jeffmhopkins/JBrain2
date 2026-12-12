@@ -28,7 +28,7 @@ real-scale.
 | Idle on Standard | default |
 | Idle on Flash-Next (global banner: *Flash-Next active · since 00:24 · Switch back*) | **Start as → On Flash-Next**, or finish a switch |
 | Confirm (states the consequence: pause length, drain, rollback) | tap the switch control |
-| Switching: **drain** (bounded, cancellable) → **stop** → **settle memory** (live GTT falling) → **start** (load clock, ~50 s for Flash-Next) → **smoke** (text · image · tool call) | confirm |
+| Switching: **drain** (bounded, cancelable) → **stop** → **settle memory** (live GTT falling) → **start** (load clock, ~50 s for Flash-Next) → **smoke** (text · image · tool call) | confirm |
 | Success (desired = effective, persisted) | let it run |
 | Failure → automatic rollback, reason surfaced | **Simulate → Fail next switch**, then switch |
 | Desired ≠ effective (*Flash-Next selected · Standard serving (fallback: …)*), with Retry / Keep | **Start as → Deploy fallback** |

@@ -25,7 +25,7 @@ describe("the beacons' protected squares", () => {
     expect(beaconArea({ x: -1, z: -17 })).toEqual({ x0: -32, z0: -48, x1: 16, z1: 0 });
   });
 
-  it("count the neighbours whose squares share ground, in the same dimension", () => {
+  it("count the neighbors whose squares share ground, in the same dimension", () => {
     const [mira, fox, sky] = M.beacons;
     if (!mira || !fox || !sky) throw new Error("fixture");
     expect(overlapsOf(mira, M.beacons)).toBe(1);

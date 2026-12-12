@@ -219,7 +219,7 @@ function LiveMap({ deps }: { deps: MemberDeps | undefined }) {
   const [sel, setSel] = useState<Selection>("all");
   const [mode, setMode] = useState<Exclude<MapMode, "live">>("trail");
   const [windowPreset, setWindowPreset] = useState<WindowPreset>(DEFAULT_PRESET);
-  // The trail's colour metric + the tapped/scrubbed point to inspect.
+  // The trail's color metric + the tapped/scrubbed point to inspect.
   const [metric, setMetric] = useState<TrailMetric>("speed");
   const [picked, setPicked] = useState<LocationFix | null>(null);
   // The dual start/stop slider (0..100) within the loaded span. It NEVER refetches —
@@ -448,7 +448,7 @@ function LiveMap({ deps }: { deps: MemberDeps | undefined }) {
     [metric, visibleTrail],
   );
 
-  // Each visible subject gets a stable colour by roster order.
+  // Each visible subject gets a stable color by roster order.
   const colorOf = useMemo(() => {
     const m = new Map<string, string>();
     (roster ?? []).forEach((s, i) => m.set(s.subject_id, paletteClass(i)));
@@ -471,7 +471,7 @@ function LiveMap({ deps }: { deps: MemberDeps | undefined }) {
       live: isLive(s.last_seen),
       selected: s.subject_id === sel,
     }));
-    // The inspected point's callout: tinted + labelled in the active metric.
+    // The inspected point's callout: tinted + labeled in the active metric.
     const pickedIdx = picked ? visibleTrail.indexOf(picked) : -1;
     const pickedDwell = pickedIdx >= 0 ? (dwellInfo.dwell[pickedIdx] ?? 0) : 0;
     const who = roster.find((s) => s.subject_id === sel)?.label ?? "";
@@ -524,7 +524,7 @@ function LiveMap({ deps }: { deps: MemberDeps | undefined }) {
   };
 
   // Scrubbing the slider trims in memory; if the newest fix now at the end was moving,
-  // surface its readout (the "drag onto a moving point shows its info" behaviour).
+  // surface its readout (the "drag onto a moving point shows its info" behavior).
   const onWin = (w: ScrubWindow) => {
     setWin(w);
     const sub = trimByWindow(trail, w);
@@ -1131,7 +1131,7 @@ function DualSlider({ win, onWin }: { win: ScrubWindow; onWin: (w: ScrubWindow) 
   );
 }
 
-/** The legend (top-left, under the names): the active metric's colour→value scale,
+/** The legend (top-left, under the names): the active metric's color→value scale,
  * with an icon that drops down the metric picker. */
 function MetricLegend({
   metric,

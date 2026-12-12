@@ -77,7 +77,7 @@ three mocks** (frame 2 of each), so nothing is chosen on the strength of a riche
 | **replaced** | the before→after, and that the old value is **closed, not deleted** — it keeps its interval on the entity's history rail |
 | **held** | the clash, and *recorded but not live*. `held` is what `decide()` itself cannot settle (a conflict, or a pinned head) — never a confidence gate — and it is also how a **preliminary lab reading** waits for its final report (constraint 4) |
 | **from a photo** (D12) | that it came from an attachment and **not from your note text**, with the verbatim OCR it was read off |
-| **failed** | the error text the tool actually returns, auto-opened — the settled `StepRow` behaviour |
+| **failed** | the error text the tool actually returns, auto-opened — the settled `StepRow` behavior |
 | **truncated** | a pass that hit its step limit **wrote what it wrote and swept nothing** (constraint 6) |
 | **writing…** | the in-flight stages: appended → re-chunked/re-embedded → re-reading the note → N articles to rebuild |
 
@@ -112,7 +112,7 @@ its real in-flight stages before it settles.
 - The question card follows the inline-approval doctrine
   (`docs/mocks/inline-approvals/d-one-tree.html`): the agent proposes, the owner disposes.
 - **The before→after block is *adapted* from `frontend/src/review/blocks/ClaimDiff.tsx`,
-  not reused verbatim** — same two-rows-and-an-arrow shape, **relabelled `was` / `now`**.
+  not reused verbatim** — same two-rows-and-an-arrow shape, **relabeled `was` / `now`**.
   Shipping it verbatim would put the word *proposed* on a fact that is already committed,
   which is precisely the approval implication this design removes. Whichever variant wins,
   that relabel is part of the spec.
@@ -147,7 +147,7 @@ answer live.
 - **A — the living document.** *Cost:* the document grows without bound and has no fold, so
   a much-clarified note pushes its own opening line off the screen; and anything with no
   sentence to hang off — a failed call, a truncated pass, a value read only off a photo —
-  has to be gathered into a loose tail, which is where A's organising idea stops working.
+  has to be gathered into a loose tail, which is where A's organizing idea stops working.
 - **B — as captured / as it stands.** *Cost:* the strip is a **flat chronology**. It
   answers "what happened when" and not "what does this note say about Me" — one entity's
   values are scattered under four time rules and have to be reassembled by the reader.
@@ -190,7 +190,7 @@ pick becomes the spec.
 1. **Should the open question appear on the note screen at all**, given questions live in
    the thread and are findable from the inbox's notes tab (D5)? All three currently
    surface it — A and B in the reading flow, C as a tab count **plus** a sentence on the
-   Note tab, because a colour-only pill would break the pairing rule.
+   Note tab, because a color-only pill would break the pairing rule.
 2. **Can a clarification block be edited or withdrawn?** All three treat it as immutable
    once written; the correction path is another block, or `correct_fact` if you are
    telling the agent it was wrong. If that is wrong, the log's affordances change.

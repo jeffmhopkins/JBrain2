@@ -18,7 +18,7 @@ from typing import IO
 
 SLUG_RE = re.compile(r"^[a-z2-7]{26}$")
 
-#: Generous for a phone video over the LAN; a tunnelled upload hits Cloudflare's own
+#: Generous for a phone video over the LAN; a tunneled upload hits Cloudflare's own
 #: per-request cap (100 MB on the free plan) long before this.
 MAX_UPLOAD_BYTES = 4 * 1024**3
 #: A zipped site is unpacked file by file as it is served, so these bound what a hostile or

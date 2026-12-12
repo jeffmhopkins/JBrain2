@@ -1,6 +1,6 @@
 // The half of a waterfall that can be wrong without anyone noticing.
 //
-// A colour scale a few dB out does not throw — it paints a busy band that looks empty,
+// A color scale a few dB out does not throw — it paints a busy band that looks empty,
 // or a quiet one that looks alive. So the scale, the ramp and the bin-to-pixel mapping
 // are checked here as arithmetic, where a wrong answer is a failure rather than a
 // picture nobody questions.
@@ -22,7 +22,7 @@ import {
 } from "./sdrWaterfall";
 
 function row(db: number[], startHz = 144_000_000, binHz = 25_000): SpectrumRow {
-  // No peaks: this file is about the COLOUR arithmetic, and a fixture that carried
+  // No peaks: this file is about the COLOR arithmetic, and a fixture that carried
   // findings would be asserting on a rule tested where it lives (test_sdr_peaks.py).
   return {
     at: 0,
@@ -49,7 +49,7 @@ function stream(count: number, gap: number): SpectrumRow[] {
   }));
 }
 
-describe("the colour window", () => {
+describe("the color window", () => {
   it("starts just above the floor rather than at the lowest reading", () => {
     // The contrast-slider gesture: a palette anchored to the single quietest bin spends
     // most of its range on noise, and every real signal lands in the top few percent.
@@ -148,7 +148,7 @@ describe("how much history is three minutes", () => {
   });
 });
 
-describe("holding the colour window", () => {
+describe("holding the color window", () => {
   it("is not frozen off eight tenths of a second", () => {
     // The bug this replaces: eight ROWS is eight seconds at 1 fps and 0.8 s at 10 fps —
     // well inside the settling window after a retune. Freeze a bad window there and the
@@ -168,7 +168,7 @@ describe("holding the colour window", () => {
   });
 
   it("falls back to counting rows when the stream carries no clock", () => {
-    // Otherwise the window is re-taken forever and the picture renormalises around
+    // Otherwise the window is re-taken forever and the picture renormalizes around
     // whatever is on the air — the failure the freeze exists to prevent.
     expect(calibrated(stream(8, 0))).toBe(true);
   });
@@ -225,7 +225,7 @@ describe("painting a picture", () => {
 
   it("leaves the tail of a short row transparent rather than filling it", () => {
     // A frame that lost a block is a missing measurement, not a quiet one. Painting the
-    // floor colour there would claim a reading that was never taken.
+    // floor color there would claim a reading that was never taken.
     // `extent` is the band's full width; the row carries only half of it. Without that
     // the two bins it does have would be stretched across the whole picture.
     const pixels = paint([row([-40, -40])], 4, 1, scale, 4);

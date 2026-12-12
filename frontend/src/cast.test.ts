@@ -78,7 +78,7 @@ function notice(over: Partial<CastNotice> = {}): CastNotice {
 }
 
 describe("a TV in words", () => {
-  it("says every state with a word, never only a colour", () => {
+  it("says every state with a word, never only a color", () => {
     expect(tvWords(tv())).toEqual({ label: "Ready", sub: "Ambient", tone: "ready" });
     expect(tvWords(tv({ why: "nothing open" })).sub).toBe("Home screen, nothing playing");
     expect(tvWords(tv({ state: "standby", why: "off" }))).toMatchObject({
@@ -236,7 +236,7 @@ describe("the composer", () => {
     expect(new TextEncoder().encode(draftTitle(addWords(d, "é".repeat(200)))).length).toBe(120);
   });
 
-  it("adds things centred, words a step apart, the first picture filling the screen", () => {
+  it("adds things centered, words a step apart, the first picture filling the screen", () => {
     let d = addWords(emptyCastDraft(), "One");
     d = addWords(d, "Two");
     d = addPicture(d, photo);
@@ -291,7 +291,7 @@ describe("the composer", () => {
     expect(setStyle(addPicture(d, photo), 2, "dark").layers[1]).not.toHaveProperty("style");
   });
 
-  it("moves a layer, its centre held on the screen", () => {
+  it("moves a layer, its center held on the screen", () => {
     const d = addWords(emptyCastDraft(), "Hi");
     expect(moveLayer(d, 1, 100, -50).layers[0]).toMatchObject({ x: 1060, y: 490 });
     expect(moveLayer(d, 1, 5000, 5000).layers[0]).toMatchObject({ x: TV_W, y: TV_H });
@@ -320,7 +320,7 @@ describe("the composer", () => {
 
   it("a touch takes the topmost layer as drawn: words over pictures, else nothing", () => {
     const ctx = measuring();
-    // "Hi" at 140 px is a 229.6 x 185.6 box on the centre.
+    // "Hi" at 140 px is a 229.6 x 185.6 box on the center.
     const d = addPicture(addWords(emptyCastDraft(), "Hi"), { ...photo, w: 1920, h: 1080 });
     const small = scaleLayer(d, 2, 0.5);
     expect(layerAt(ctx, small, { x: 960, y: 540 })).toBe(1);
@@ -331,7 +331,7 @@ describe("the composer", () => {
   });
 
   it("a turned layer is touched, and its handle found, where it is drawn", () => {
-    // A 400x100 bar on the screen's centre, turned a quarter: it now stands 100 wide, 400 tall.
+    // A 400x100 bar on the screen's center, turned a quarter: it now stands 100 wide, 400 tall.
     const bar = { x: 760, y: 490, w: 400, h: 100, turn: Math.PI / 2 };
     expect(inside(bar, { x: 960, y: 700 })).toBe(true);
     expect(inside(bar, { x: 1120, y: 540 })).toBe(false);
@@ -341,7 +341,7 @@ describe("the composer", () => {
     expect(turnPoint({ x: 1, y: 0 }, { x: 0, y: 0 }, Math.PI / 2).y).toBeCloseTo(1);
   });
 
-  it("draws turned layers about their own centres, each in its own save", () => {
+  it("draws turned layers about their own centers, each in its own save", () => {
     const calls: string[] = [];
     const ctx = new Proxy({} as Record<string, unknown>, {
       get: (_o, k) =>

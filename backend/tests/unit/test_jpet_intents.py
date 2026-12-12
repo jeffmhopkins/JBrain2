@@ -1,7 +1,7 @@
 """JPet talk intent classifier (docs/archive/JPET_V3_PLAN.md W3) — pure, no DB, no LLM.
 
-Proves the keyword router matches common kid requests to an action or a colour (so talk
-never needs the LLM to do something), folds colour aliases, and returns None for genuinely
+Proves the keyword router matches common kid requests to an action or a color (so talk
+never needs the LLM to do something), folds color aliases, and returns None for genuinely
 open-ended input (which falls through to the LLM).
 """
 
@@ -65,15 +65,15 @@ def test_colour_words_win_and_fold_aliases() -> None:
     assert _c("turn red").value == "red"
     assert _c("make it blue please").value == "blue"
     assert _c("go rainbow!").value == "rainbow"
-    # aliases fold onto a known colour
+    # aliases fold onto a known color
     assert _c("be turquoise").value == "cyan"
     assert _c("i want yellow").value == "gold"
     for c in ("red", "blue", "rainbow", "cyan", "gold"):
         assert c in PET_COLORS
     assert _c("turn purple").kind == "color"
-    # "original"/"normal" restore the default (null-colour) look
+    # "original"/"normal" restore the default (null-color) look
     assert _c("go back to normal").value == "default"
-    assert _c("original colour").value == "default"
+    assert _c("original color").value == "default"
     assert "default" in PET_COLORS
 
 
@@ -123,7 +123,7 @@ def test_creature_trick_commands_classify() -> None:
 
 
 def test_open_ended_falls_through_to_the_llm() -> None:
-    # Genuinely open-ended input (no command, no colour, no small-talk phrase) → None,
+    # Genuinely open-ended input (no command, no color, no small-talk phrase) → None,
     # so the API's LLM + babble pool answer it.
     assert classify("what is the capital of france") is None
     assert classify("") is None
@@ -131,8 +131,8 @@ def test_open_ended_falls_through_to_the_llm() -> None:
 
 
 def test_turn_object_recolors_that_object_not_the_robot() -> None:
-    # "turn X <colour>" with a named room thing → a recolor intent carrying the target; a bare
-    # colour with no target still recolours the robot (the original behaviour).
+    # "turn X <color>" with a named room thing → a recolor intent carrying the target; a bare
+    # color with no target still recolours the robot (the original behavior).
     for phrase, target, color in [
         ("turn the floor blue", "floor", "blue"),
         ("make the walls green", "walls", "green"),
@@ -142,10 +142,10 @@ def test_turn_object_recolors_that_object_not_the_robot() -> None:
     ]:
         i = _c(phrase)
         assert i.kind == "recolor" and i.target == target and i.value == color, phrase
-    # "turn X normal" resets that object's colour (colour "default"), not the robot's.
+    # "turn X normal" resets that object's color (color "default"), not the robot's.
     reset = _c("turn the floor normal")
     assert reset.kind == "recolor" and reset.target == "floor" and reset.value == "default"
-    # No target → the robot's own colour (unchanged behaviour).
+    # No target → the robot's own color (unchanged behavior).
     assert _c("turn red").kind == "color"
 
 

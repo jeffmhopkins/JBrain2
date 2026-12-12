@@ -7,7 +7,7 @@
 # extension built against the interpreter it ships beside. Nothing in this image is
 # compiled. `esptool` and `esp-idf-nvs-partition-gen` are Espressif's own pure-Python
 # tools, and the alternative to installing them is maintaining a private copy of a
-# flasher and an NVS serialiser — which is how a unit gets bricked by a subtle
+# flasher and an NVS serializer — which is how a unit gets bricked by a subtle
 # divergence nobody is looking for.
 #
 # EGRESS-FREE by topology: compose puts this on a network declared `internal: true`.

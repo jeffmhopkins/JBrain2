@@ -21,7 +21,7 @@ Open each `.html` in a browser. Each file:
 - follows `DESIGN.md` "Theming" in dark and light, with tokens only;
 - uses Lucide-style outline icons;
 - keeps a 44 px tap floor on every control, text links included;
-- honours `prefers-reduced-motion`.
+- honors `prefers-reduced-motion`.
 
 A dashed **Mock controls** strip above the phone is reviewer chrome, not design. It flips
 between every state, previews the add-on stats and switches the theme. In B it also switches
@@ -48,9 +48,9 @@ the entry point.
 | Updating | Backing up → Downloading → Restarting → Done, with timestamps (animates). Players stay on until Restarting, and the copy says so. |
 | Update failed (download) | *Still on 1.26.52.3*, nothing installed, backup kept, newer clients still locked out, **Try again**. |
 | Update rolled back | *1.26.60.4 wouldn't start — rolled back to 1.26.52.3*. The server runs again from `pre-update-1.26.52.3`, which is kept, and newer clients are still locked out. |
-| Add-on: Preview | Lifetime stats with sample numbers, tagged **Preview · sample numbers** (neutral, not a domain colour). |
+| Add-on: Preview | Lifetime stats with sample numbers, tagged **Preview · sample numbers** (neutral, not a domain color). |
 
-## Behaviour common to all three
+## Behavior common to all three
 
 - **Before the first install, nothing is claimed.** Only the state block, progress or error,
   and Retry are shown. The version reads *not installed — will install 1.26.52.3*. World and
@@ -76,7 +76,7 @@ the entry point.
   only join a server on exactly their version, so an available update is presented as
   *players on the newest version can't join*. Both failure states keep the line *Players
   who've updated still can't join*.
-- **The changelog is quoted, not summarised.** It is labelled *From Mojang's changelog ·
+- **The changelog is quoted, not summarized.** It is labeled *From Mojang's changelog ·
   first 4 lines, verbatim*. The matched article's title (*"Minecraft Bedrock Edition 26.60 –
   Changelog" · posted Oct 8*) sits above the quote, so a wrong match is visible. The quote is
   followed by the **Release notes** link.
@@ -87,7 +87,7 @@ the entry point.
   the companion add-on*, with the reason. The preview is tagged as sample data.
 - **Durations read like a person wrote them.** Minutes, then `14h 05m`, then whole hours for
   play totals (`812 h`). Uptime counts days (`41 d 4 h`).
-- **Light theme uses deepened accent text.** Accent-coloured *words* (button labels, badges,
+- **Light theme uses deepened accent text.** Accent-colored *words* (button labels, badges,
   links, state words) use `--ok-text`, `--warn-text`, `--danger-text` and `--steel-text`.
   Dark keeps the pastel; light mixes it 46–54% toward `--text`, the pattern `DESIGN.md`
   "Syntax tokens" already uses. Dots, tints and rules keep the pastel. Load-bearing muted text
@@ -250,11 +250,11 @@ Nits fixed:
 - Names are joined with a list formatter.
 - There is one time format.
 - `today`/`yesterday` are lowercase.
-- The neighbour stack now matches Ops (System memory, Panels, History).
+- The neighbor stack now matches Ops (System memory, Panels, History).
 
 **Per-variant changes:**
 
-- **A**: collapsed default; long gamertags ellipsise while session times stay visible; World
+- **A**: collapsed default; long gamertags ellipsize while session times stay visible; World
   and Join move above Players; the dash-tile Stats row is cut until the add-on; the label is
   *Version*, not *Running*; tap-again disarms on blur and Cancel is a real button.
 - **B**: two hero tiles (no truncation at 320 px); a launcher tile plus an Ops shortcut row;
@@ -271,10 +271,10 @@ structure).** No JS errors.
   - Every text on the card clears 4.5:1 in both themes, except:
     - disabled button labels, which are exempt and now explained;
     - DESIGN's `.sect` section headers (`--text-3` by DESIGN rule);
-    - the neighbouring Ops cards' carets and service counts, mirrored from the live app.
+    - the neighboring Ops cards' carets and service counts, mirrored from the live app.
   - Those last two belong to the muted-token contrast audit, not this card.
 - **Overflow:** nothing runs off the phone at 390 or 320 px, and nothing scrolls sideways.
-  Only stress gamertags ellipsise (with a `title`), plus the System neighbour's summary at
+  Only stress gamertags ellipsize (with a `title`), plus the System neighbor's summary at
   320 px.
 - **Tap targets:** every control on the card is ≥ 44 px. The only sub-44 controls are the
   live Ops header's own Runs, Refresh and Restart all buttons.

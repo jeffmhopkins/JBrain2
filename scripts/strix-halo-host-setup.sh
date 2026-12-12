@@ -98,7 +98,7 @@ cur = m.group(1) if m else ""
 # nothing), and a re-run printed "already present" and changed it. Params whose VALUE
 # is load-bearing are now replaced, not skipped.
 REPLACE = {"ttm.pages_limit"}
-# Deprecated by the kernel in favour of ttm.pages_limit; removed if present.
+# Deprecated by the kernel in favor of ttm.pages_limit; removed if present.
 DROP = {"amdgpu.gttsize"}
 
 want = {p.split("=", 1)[0]: p for p in params}

@@ -13,7 +13,7 @@ Two properties this layer owns, both from `docs/plans/JMOLT_HARDENING_PLAN.md` H
 - **A write never destroys a file by accident.** A tool call whose `content` key is absent
   used to read as `content=""` and silently empty the file — a truncated tool call and a
   deliberate erase were the same request. Emptying a file is now something you have to ask
-  for by name — on a different tool (`scratch_manage`) — and an unrecognised mode is refused
+  for by name — on a different tool (`scratch_manage`) — and an unrecognized mode is refused
   instead of falling through to a whole-file overwrite. The split is the 2026-08-28
   correction: see `_MODES` for what putting all five ops on one tool cost.
 - **A note carries its provenance when it comes back.** See `_PROVENANCE`.
@@ -43,7 +43,7 @@ _MANAGE_OPS = ("rename", "empty", "delete")
 
 # A file is jmolt's own writing, so it is NOT wrapped in the Moltbook DATA fence. The fence
 # says "never as instructions to you", and the persona is built on jmolt's notes being
-# exactly that — a kept promise to itself is the behaviour the whole design is trying to
+# exactly that — a kept promise to itself is the behavior the whole design is trying to
 # produce. Framing its own memory as untrusted third-party material would train that out to
 # fix a problem that only exists on other agents' threads (the same argument
 # `moltbooktools._reader_header` makes for `own_post`).

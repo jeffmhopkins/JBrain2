@@ -244,7 +244,7 @@ export function JControlCard() {
                   fingerprint {pc.fingerprint}
                   {pc.squares.length > 0 && " · "}
                   {pc.squares.map((sq, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a square IS its position; colours repeat.
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a square IS its position; colors repeat.
                     <span key={i}>
                       {i > 0 && ", "}
                       <span

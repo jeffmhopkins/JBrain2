@@ -1,6 +1,6 @@
 ---
 name: study
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -11,7 +11,7 @@ params:
     skill:
       type: string
       description: 'Optional: the skill the player says their Traveller sets out to learn, with
-        a speciality to train it past level 0, such as "Pilot (small craft)". Starting another
+        a specialty to train it past level 0, such as "Pilot (small craft)". Starting another
         drops the one under way. Only when the player chooses it.'
     weeks:
       type: integer

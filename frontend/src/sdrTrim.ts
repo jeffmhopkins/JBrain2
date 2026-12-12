@@ -6,7 +6,7 @@
  *  row's duration/size column, and the trim sheet's live "frees N" — so the conversion
  *  between "a selection" and "what it costs" is one function rather than one per screen.
  *
- *  Modelled on `sdrBandwidth.ts`, and for the same reason: the trim sheet has three ways
+ *  Modeled on `sdrBandwidth.ts`, and for the same reason: the trim sheet has three ways
  *  into one pair of numbers (a drag, arrow keys, per-frame nudge buttons), and a copy of
  *  the clamping in each of them is three chances for the handles to disagree about where
  *  the end of the clip is.

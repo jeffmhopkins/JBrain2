@@ -114,7 +114,7 @@ def _fadvised(monkeypatch) -> list[str]:  # type: ignore[no-untyped-def]
 def test_it_advises_every_shard(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     """Every shard is advised, covering the whole file.
 
-    This used to also assert the returned GiB equalled the SUM OF THE FILE SIZES — faking
+    This used to also assert the returned GiB equaled the SUM OF THE FILE SIZES — faking
     `os.fstat` to 16 GiB a shard and expecting 32.0 back. That assertion encoded the bug:
     `posix_fadvise` returns 0 unconditionally (`generic_fadvise` discards the count from
     `invalidate_mapping_pages`), so adding file sizes reported the same figure whether the

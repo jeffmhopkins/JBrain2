@@ -22,7 +22,7 @@
   label. All are between **5.3:1 and 6.1:1**, so they pass. The dark theme passes by eye
   everywhere. The only sub-4.5 text is the dimmed world page under the New world sheet's scrim
   (≈1.9:1), which is correct for an inert background.
-- **A PNG artefact, not a design fault.** In the light PNGs the 13 % **rose** tint behind the
+- **A PNG artifact, not a design fault.** In the light PNGs the 13 % **rose** tint behind the
   refusal line is absent (`*-3-refused-light.png`: the block is the card's own white). The CSS
   is right (`.errline{background:var(--rose-tint)}`). A spot render of the sister map mock in
   headless Chromium shows the non-steel tints painting in light, so this is the capture. Re-take
@@ -37,12 +37,12 @@
 
 - **Tokens and type.** Accent text uses `--steel-text` / `--warn-text` / `--ok-text`, and tints
   sit under them. The switch is the shipped Ops switch, and the segmented controls are the
-  shipped `Seg`. There's no raw colour in the chrome.
+  shipped `Seg`. There's no raw color in the chrome.
 - **The refusal is honest and follows DESIGN.** A real `busy:` reason (*the server is restoring a
   backup*) and *Nothing changed; it's still on* for a 409, which matches "Worlds and backups"
   (refusal says *nothing changed*; a 503 never does).
 - **Applying.** The knob becomes an amber spinner and the meaning line names the step
-  (`*-5-applying-320-dark.png`). Amber is DESIGN's in-progress colour.
+  (`*-5-applying-320-dark.png`). Amber is DESIGN's in-progress color.
 - **Pending** is the shipped amber tag, on a world that isn't loaded (`*-2-off-pending-*`).
 
 ### Blocking
@@ -170,7 +170,7 @@
   pointed somewhere new* if it stays.
 - **C7. The recipe is spelled two ways.** The card says *round a Blaze Powder*, but the keep row
   says *around*.
-- **Strength:** it explains the currency once, and it will scale when powered armour (M14)
+- **Strength:** it explains the currency once, and it will scale when powered armor (M14)
   arrives.
 
 ## Cross-variant comparison

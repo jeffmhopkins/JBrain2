@@ -222,7 +222,7 @@ export function LocalEngineSection() {
   const [watched, setWatched] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   // The guard text the owner explicitly acknowledged. Bound to the text, so a different
-  // reason appearing later needs its own acknowledgement.
+  // reason appearing later needs its own acknowledgment.
   const [ackedGuard, setAckedGuard] = useState<string | null>(null);
   const [cancelUnsupported, setCancelUnsupported] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -590,7 +590,7 @@ function EngineBody({
 
         {!inFlight && sw?.stage === "cancelled" && watched === sw.id && (
           <div className="engine-notice off">
-            Switch cancelled — {ENGINE_LABEL[s.effective]} still serving{" "}
+            Switch canceled — {ENGINE_LABEL[s.effective]} still serving{" "}
             <span>— nothing was stopped.</span>
           </div>
         )}

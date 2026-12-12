@@ -115,9 +115,9 @@ function badgeClass(value: string): string {
 
 // ===== Health levels — the roll-up that colors service dots and group state =====
 
-// "off" is a service stopped on purpose. It is drawn grey and never counts against its group,
+// "off" is a service stopped on purpose. It is drawn gray and never counts against its group,
 // so a box with its opt-in extras switched off reads as healthy — before it did, AI and
-// "AI - Optional" sat amber and red for good and the colour stopped meaning anything.
+// "AI - Optional" sat amber and red for good and the color stopped meaning anything.
 type Level = "ok" | "warn" | "bad" | "off";
 const LEVEL_RANK: Record<Level, number> = { off: 0, ok: 0, warn: 1, bad: 2 };
 

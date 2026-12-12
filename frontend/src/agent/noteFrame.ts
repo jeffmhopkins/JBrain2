@@ -84,7 +84,7 @@ export function unframeNote(text: string): UnframedNote | null {
  * (`analysis/converse.note_read_scopes`), so the non-general scope IS the note's domain —
  * derived without depending on the order the two were stored in. Null only for a session
  * that stored NO scopes (a W2-era row, or a persona that reads nothing): an empty list
- * cannot claim a colour, where a general note can. */
+ * cannot claim a color, where a general note can. */
 export function noteDomain(scopes: readonly string[] | undefined): string | null {
   const scoped = scopes ?? [];
   if (scoped.length === 0) return null;

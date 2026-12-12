@@ -59,7 +59,7 @@ class PetState(Base):
     target_z: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     facing: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     action: Mapped[str] = mapped_column(Text, default="idle", server_default="idle")
-    # v3 W3 (migration 0127): the kid-chosen robot colour (a name the wall maps to a neon
+    # v3 W3 (migration 0127): the kid-chosen robot color (a name the wall maps to a neon
     # RGB, or `rainbow`); null = the default synthwave palette.
     color: Mapped[str | None] = mapped_column(Text, nullable=True)
 

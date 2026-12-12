@@ -80,7 +80,7 @@ the safe pole, by design.
   not render model markup at all; there is nothing to sandbox.
 
 - **Component-tree emission (reject the generality, keep the allowlist).**
-  **assistant-ui** is the closest production analogue to our contract: the agent emits
+  **assistant-ui** is the closest production analog to our contract: the agent emits
   a **JSON spec** — a tree of `{component, props, children}` nodes — and each name is
   resolved against a **consumer-provided allowlist**; an unknown name throws
   `GenerativeUIRenderError` with **no implicit fallback**; there is **no eval, no

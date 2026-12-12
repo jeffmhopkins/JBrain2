@@ -3,15 +3,15 @@
 **Chosen direction:** [`search-entity-icons-typed.html`](./search-entity-icons-typed.html)
 — Set 1 "tinted disc", with the disc tinted **per entity type** (11 distinct
 muted hues) rather than per domain. The small dot in the meta line still carries
-the domain, so icon-colour = type and dot = domain with no collision. The
+the domain, so icon-color = type and dot = domain with no collision. The
 toolbar "Tint by" toggle compares the new per-type tint against the v1
 per-domain tint; Theme toggles dark/light.
 
-### Per-type colour palette
+### Per-type color palette
 
 Extends the 5 `DESIGN.md` accents to 11 hues at the same saturation/lightness
 register (reusing the accents where a type maps naturally; `Thing` stays neutral
-grey as the uncategorised fallback):
+gray as the uncategorized fallback):
 
 | Kind | Hex | Tone |
 |------|-----|------|
@@ -64,7 +64,7 @@ The icons cover the high-frequency converged types; unknown kinds fall back to
 | `Drug` | capsule | medication (health domain) |
 | `Thing` | tag / grid / hexagon | fallback for unresolved kinds |
 
-Colour is **not** carried by the glyph — it stays the domain accent
+Color is **not** carried by the glyph — it stays the domain accent
 (`general`=green, `health`=rose, `finance`=violet, `location`=steel) per
 `DOMAIN_COLOR` in `notes/modes.ts`, so the icon set never competes with the
 domain signal already established across the app.
@@ -76,7 +76,7 @@ domain signal already established across the app.
 2. **Duotone squircle** — closed-shape glyph with a filled body in a rounded
    square. Reads best at small sizes; slightly more "app".
 3. **Hairline mono** — single-weight monochrome glyph in a 1px-border circle.
-   Most restrained; the domain dot alone carries colour.
+   Most restrained; the domain dot alone carries color.
 
-All three honour the binding `docs/DESIGN.md` iconography rules: 24×24 viewBox,
+All three honor the binding `docs/DESIGN.md` iconography rules: 24×24 viewBox,
 `currentColor`, outline-first, no emoji.

@@ -30,7 +30,7 @@ from typing import Any
 BLOCK_VERSION = 18168865
 TILE = 64
 NAMESPACE = "jbrain"
-# Beds keep their colour in a block entity; without one the game draws them blank.
+# Beds keep their color in a block entity; without one the game draws them blank.
 BED_COLOR_RED = 14
 
 _END, _BYTE, _INT, _STRING, _LIST, _COMPOUND = 0, 1, 3, 8, 9, 10

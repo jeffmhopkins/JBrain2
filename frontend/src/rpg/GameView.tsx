@@ -46,6 +46,7 @@ import {
   title,
 } from "./game";
 import { rollReading, stakesReading } from "./rules";
+import { GameShopSheet } from "./traveller/Gear";
 import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
 import { SpaceTracker } from "./traveller/SpaceFight";
 import {
@@ -379,7 +380,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       )}
 
       {isTraveller(game) && (
-        <TravellerShipStrip game={game} personas={personas} terms={terms} pack={gamePack(game)} />
+        <TravellerShipStrip
+          game={game}
+          personas={personas}
+          terms={terms}
+          pack={gamePack(game)}
+          onShopped={() => void load()}
+        />
       )}
 
       <div className="rpg-stream">
@@ -619,13 +626,17 @@ export function TravellerShipStrip({
   personas,
   terms,
   pack,
+  onShopped,
 }: {
   game: RpgGame;
   personas: RpgPersona[];
   terms: Terms;
   pack: string | undefined;
+  /** A buy on the referee's shopping trip landed: read the game again. */
+  onShopped?: () => void;
 }) {
-  const [open, setOpen] = useState<"ship" | "worlds" | "facts" | null>(null);
+  const [open, setOpen] = useState<"ship" | "worlds" | "facts" | "shop" | null>(null);
+  const trip = game.state.shop;
   const ship = travellerShip(game.state.ship);
   const worlds = game.state.worlds ?? [];
   const facts = game.state.facts ?? [];
@@ -647,7 +658,7 @@ export function TravellerShipStrip({
       ? [`Scene ${scene.number}`, scene.title?.trim() ?? "", played ? `${played} in play` : ""]
       : [played ? `${played} in play` : ""];
   const said = where.filter(Boolean);
-  if (!ship && worlds.length === 0 && facts.length === 0 && said.length === 0) return null;
+  if (!ship && !trip && worlds.length === 0 && facts.length === 0 && said.length === 0) return null;
   return (
     <section className="rpg-clocks tv-ship-strip" aria-label="Where things stand">
       {said.length > 0 && <span className="rpg-f tv-where">{said.join(" · ")}</span>}
@@ -677,6 +688,19 @@ export function TravellerShipStrip({
             ))}
           </ul>
         </Sheet>
+      )}
+      {trip && (
+        <button type="button" className="rpg-chip on" onClick={() => setOpen("shop")}>
+          Shop open · TL{trip.tl}
+        </button>
+      )}
+      {open === "shop" && (
+        <GameShopSheet
+          game={game}
+          personas={personas}
+          onClose={() => setOpen(null)}
+          onBought={() => onShopped?.()}
+        />
       )}
       {open === "ship" && ship && (
         <ShipSheet

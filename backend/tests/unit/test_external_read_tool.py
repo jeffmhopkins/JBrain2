@@ -199,7 +199,7 @@ async def test_missing_ref_and_not_found(monkeypatch) -> None:
     out_blank, _ = await _run(monkeypatch, None, {"url": "  "})
     assert "needs the url" in out_blank
     out_none, _ = await _run(monkeypatch, None, {"url": "https://youtu.be/zzz"})
-    assert "No analysed video in the library" in out_none
+    assert "No analyzed video in the library" in out_none
 
 
 async def test_present_but_empty_transcript(monkeypatch) -> None:
@@ -331,7 +331,7 @@ async def test_show_non_youtube_has_no_embed_id(monkeypatch) -> None:
 
 async def test_show_not_found(monkeypatch) -> None:
     out = await _run_show(monkeypatch, None, {"url": "https://youtu.be/zzz"})
-    assert "No analysed video in the library" in out
+    assert "No analyzed video in the library" in out
 
 
 class _FakeBlobs:
@@ -477,7 +477,7 @@ async def test_remove_not_found(monkeypatch) -> None:
         "remove_external_video"
     ]
     out = await handler({"url": "https://youtu.be/zzz"}, _CTX)
-    assert "No analysed video in the library" in out
+    assert "No analyzed video in the library" in out
 
 
 async def test_remove_unavailable_without_a_proposal_repo() -> None:

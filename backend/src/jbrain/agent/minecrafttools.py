@@ -310,7 +310,7 @@ async def carry_pocket(sidecar: Sidecar, gamertag: str, names: list[str]) -> Poc
 
 
 class Stock:
-    """What `stock_near` found: per centre, each item's total; the files' age and time
+    """What `stock_near` found: per center, each item's total; the files' age and time
     (None when unknown); and the sidecar's word on the flush ("flushed", "recent", …)."""
 
     __slots__ = ("per", "age_s", "as_of", "flush")
@@ -325,8 +325,8 @@ async def stock_near(
     sidecar: Sidecar, slot: str, centres: list[Spot], items: list[str], *, flush: bool
 ) -> Stock | str:
     """How many of each of `items` (full ids) the containers within NEAR_BLOCKS of each
-    centre hold in one world slot's saved files, each container once, toward its nearest
-    centre (the sidecar's `/map/stock`: one ask a dimension, per ITEMS_PER_ASK items). A
+    center hold in one world slot's saved files, each container once, toward its nearest
+    center (the sidecar's `/map/stock`: one ask a dimension, per ITEMS_PER_ASK items). A
     slot that isn't loaded is read just the same; only the flush needs it running. A
     sentence when the sidecar couldn't count."""
     per: list[dict[str, int]] = [{} for _ in centres]
@@ -446,7 +446,7 @@ def scan_words(
     """Dave's read of one player's live scan (§M25): what it scans for, how far it reaches
     (16 blocks across, and 16 up and down cut at the world's floor and ceiling, from where
     they stand), and what the last scan found, with the distance the held Tricorder shows
-    (across, to the block's centre) and the depth it can't. `here` is where they are (dim,
+    (across, to the block's center) and the depth it can't. `here` is where they are (dim,
     x, y, z), None when unknown; `online` None when the server can't say."""
     label = _SCAN_LABEL.sub("", str(scan.get("label") or "").lower()).strip() or "a block"
     who = fence(gamertag)
@@ -1474,8 +1474,8 @@ def build_minecraft_handlers(
                 else f"{ground_head}: none (things on the ground vanish after 5 minutes)."
             )
             # Whichever holds the nearest hit comes first: it's the one a Tricorder is aimed at.
-            # Ground distances are from the player, the containers' from the search's centre,
-            # so only a search centred on the player can rank one against the other (#1695).
+            # Ground distances are from the player, the containers' from the search's center,
+            # so only a search centered on the player can rank one against the other (#1695).
             nearer = not box_lines or ground_lines and ground_lines[0][0] < box_lines[0][0]
             if ground_lines and same_origin and nearer:
                 body = f"{ground_text}\n{body}"
@@ -2392,8 +2392,8 @@ def build_minecraft_handlers(
     async def chest_counts(
         centres: list[tuple[str, Spot]], item: str
     ) -> tuple[list[tuple[str, int]], Any] | str:
-        """How many of `item` the containers within NEAR_BLOCKS of each centre hold, each
-        container once, toward its nearest centre; and the files' age. A sentence when
+        """How many of `item` the containers within NEAR_BLOCKS of each center hold, each
+        container once, toward its nearest center; and the files' age. A sentence when
         nothing could be counted."""
         worlds = await sidecar("GET", "/worlds")
         if isinstance(worlds, str):
@@ -2521,7 +2521,7 @@ def build_minecraft_handlers(
         counted: list[tuple[str, int]] = []
         age: Any = None
         if centres:
-            # A count that doesn't finish (an error, a cancelled turn) gives the scan back,
+            # A count that doesn't finish (an error, a canceled turn) gives the scan back,
             # as `scans.deep_scan` does: a player never pays for nothing.
             spent = paid is not None and paid[0] == "spent" and asker is not None
             try:

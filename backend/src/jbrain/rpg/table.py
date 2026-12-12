@@ -264,9 +264,10 @@ class Table:
     def _change(self, kind: str, seat: str | None, detail: dict[str, Any]) -> None:
         self._add({"t": "change", "kind": kind, "seat": seat, "detail": detail})
 
-    def narrate(self, text: str) -> None:
+    def narrate(self, text: str) -> str | None:
         """The GM speaks. Back-to-back lines in one unsent stretch are one speech: a scene's
-        framing and the turn's own words read as two GM messages in a row otherwise."""
+        framing and the turn's own words read as two GM messages in a row otherwise. Returns
+        the words that reached the table, or None when nothing did."""
         kept = [
             _PLANNING.sub("", p.strip())
             for p in str(text).split("\n")
@@ -274,14 +275,14 @@ class Table:
         ]
         text = tidy("\n".join(kept), self.narration_max)
         if not text:
-            return
+            return None
         # The same words twice: a tool's narration said again as the turn's own text (a power
         # log read out twice in a row, 2026-12-11).
         said = [e for e in self.transcript if e.get("t") != "thought"]
         recent = [e for e in said[-3:] if e.get("t") == "narration"]
         # A short line (a handoff's "Rook, what now?") may fairly come again.
         if len(text) >= 80 and any(str(e.get("text", "")).endswith(text) for e in recent):
-            return
+            return None
         # Past the model's thinking, which sits between a round's words when it is shown.
         end = len(self.transcript) - 1
         while end >= self.sealed and self.transcript[end].get("t") == "thought":
@@ -295,8 +296,9 @@ class Table:
             and len(last["text"]) + len(text) <= 2 * self.narration_max
         ):
             last["text"] = f"{last['text']}\n\n{text}"
-            return
+            return text
         self._add({"t": "narration", "seat": "gm", "text": text})
+        return text
 
     def _check(self, pending_id: str | None, seat: str, kind: str) -> dict[str, Any]:
         pending = self.pending

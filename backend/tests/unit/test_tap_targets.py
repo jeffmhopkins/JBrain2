@@ -94,7 +94,7 @@ def test_the_streams_ask_chip_is_a_44px_box_that_cannot_overlap_its_neighbours()
     assert re.search(r"min-width:\s*44px", chip)
     assert re.search(r"min-height:\s*44px", chip)
     # IN FLOW: no positioning on the chip, and no out-of-flow hit area hung off it. A
-    # `position: absolute` pseudo is exactly what reached the neighbouring chip, so its
+    # `position: absolute` pseudo is exactly what reached the neighboring chip, so its
     # absence is the property, not a style preference.
     assert not re.search(r"position:\s*(absolute|fixed|relative)", chip)
     # And no out-of-flow hit area is hung off the chip ANYWHERE in the sheet, however the
@@ -116,7 +116,7 @@ def test_the_streams_ask_chip_is_a_44px_box_that_cannot_overlap_its_neighbours()
 def test_a_question_candidate_is_a_44px_box() -> None:
     """Here the BOX grows rather than a bleeding hit area, which is the one place this
     departs from the vitals precedent and does so on purpose: the candidates WRAP, so a
-    hit area 44px tall centred on a 26px chip reaches ~9px into the row above and below,
+    hit area 44px tall centered on a 26px chip reaches ~9px into the row above and below,
     and a tap near the edge then lands on the WRONG candidate. Offering a mistaken pick
     is the mispairing this block exists to refuse, and the block has the vertical room a
     top bar does not."""
@@ -135,7 +135,7 @@ def test_the_answers_action_row_clears_the_floor() -> None:
     answer — four adjacent controls that were 22-25px tall.
 
     This row is the ONE path to both the thinking trace and what the turn wrote to the
-    graph, and the owner reported not being able to see either ("when first analysing
+    graph, and the owner reported not being able to see either ("when first analyzing
     the note, I can't see the thinking trace"; "I don't see how it actually added the
     entity to the database"). A control that small on the only road to the answer is
     part of that. `.fb-act-play` is also the LONG-PRESS target that arms auto-play — a
@@ -162,7 +162,7 @@ def test_the_answers_action_row_clears_the_floor() -> None:
         overlay = _rules_for(f"{selector}::after")
         assert re.search(r"height:\s*44px", overlay), selector
         assert re.search(r"transform:\s*translateY\(-50%\)", overlay), selector
-    # The painted one: small chrome, 44px of reachable box centred on it.
+    # The painted one: small chrome, 44px of reachable box centered on it.
     chip = _rule(".fb-shell .fb-act-chip")
     assert re.search(r"position:\s*relative", chip)
     assert not re.search(r"min-height:\s*44px", chip), "a painted chip must not BE 44px"
@@ -246,7 +246,7 @@ def test_the_ledgers_overflow_control_cannot_reach_the_worked_chip() -> None:
     text is the thing bleeds exist to avoid. It does not get one, because `button.
     chip-ask` above already paid for that lesson on a wrapping row: an absolutely
     positioned pseudo is painted after the static siblings and WINS the hit test, so the
-    bottom third of this control would open the Worked disclosure's neighbour instead of
+    bottom third of this control would open the Worked disclosure's neighbor instead of
     the steps. A ledger's last line is cheap to make tall. The property is that its tap
     area is its own in-flow box."""
     more = _rule(".fb-shell .fb-ledger-more")

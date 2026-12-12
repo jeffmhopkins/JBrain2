@@ -207,7 +207,7 @@ async def wait_for_smoke(
 
 
 async def list_coder(client: httpx.AsyncClient, token: str) -> dict[str, Any]:
-    """Every `jbrain.coder` labelled container, network and disk. Raises on any failure: a
+    """Every `jbrain.coder` labeled container, network and disk. Raises on any failure: a
     caller must tell a failed list (touch nothing) from an empty one. `disks` is None when
     the supervisor's disk helper failed: unknown, never to be read as "no disks"."""
     body = _json(await client.get("/coder/list", headers=_headers(token)), 200)

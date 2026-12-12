@@ -34,7 +34,7 @@ repo pins. The floor is **2026.10.2**: older releases still trust eight eMudhra 
 intermediates with compromised keys (Cloudflare's notice of 2026-10-20), and a supervisor
 test fails if the pin drops below it.
 
-Every tunnelled request reaches Caddy from the `cloudflared` container, so the api reads the
+Every tunneled request reaches Caddy from the `cloudflared` container, so the api reads the
 visitor's address from Cloudflare's `Cf-Connecting-IP` — but only when Caddy's `X-Real-IP` is
 that container's address, so a LAN client sending the same header through the published port
 is still keyed on its own address. Nothing to configure: the api resolves both service names
@@ -132,7 +132,7 @@ sandbox stays isolated. That hop carries a preview-only bearer, `HMAC-SHA256(JCO
 preview routes accept only it, and its session API and terminal refuse it. The api 404s
 any preview path with a `.`/`..` segment (in any percent-encoding), a backslash, a control
 character, a `?`/`#` or an encoded slash, and any path that would leave `/preview/{slug}/`
-once normalised; dotted names such as `main.js` and `node_modules/.vite/…` are untouched.
+once normalized; dotted names such as `main.js` and `node_modules/.vite/…` are untouched.
 The control server proxies only while every socket listening on the session's port belongs
 to that session's own uid — another session squatting the port gets the preview a 404, and
 with nothing listening it answers 502 without connecting.

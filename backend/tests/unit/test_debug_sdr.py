@@ -1,4 +1,4 @@
-"""The debug SDR probe's verdict — the S0 spike's one piece of judgement.
+"""The debug SDR probe's verdict — the S0 spike's one piece of judgment.
 
 The route itself is a thin proxy to the supervisor; what needs testing is the
 translation from a raw USB scan into "can this box drive an SDR yet, and if not,

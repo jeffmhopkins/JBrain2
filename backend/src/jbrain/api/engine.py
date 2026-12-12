@@ -44,7 +44,7 @@ class EngineIn(BaseModel):
 
     engine: engines.Engine
     # Switch even inside the nightly window or while a workflow run executes. Never overrides
-    # a supervisor one-shot or a switch already in flight — those are not judgement calls.
+    # a supervisor one-shot or a switch already in flight — those are not judgment calls.
     force: bool = False
     # Which Pooled-engine model to serve (a catalog id; FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). With
     # the Pooled engine already serving it is a model change on the running engine; null keeps

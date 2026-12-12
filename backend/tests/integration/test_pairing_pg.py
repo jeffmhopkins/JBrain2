@@ -80,7 +80,7 @@ async def test_re_pair_rotates_the_key_on_the_existing_device(maker: async_sessi
     first_code, _ = await repo.mint_code(OWNER, label="Mom's phone", monitoring=1)
     original = await repo.redeem(first_code)
     assert original is not None
-    # A rename since the original pairing must be honoured by the re-pair config.
+    # A rename since the original pairing must be honored by the re-pair config.
     assert await device_service.rename_device(devices, OWNER, original.subject_id, "Mom's Pixel")
 
     # Re-pair: a code TARGETING the existing subject rotates its key in place.

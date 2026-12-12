@@ -387,7 +387,7 @@ def test_a_malformed_window_time_is_refused() -> None:
 def test_a_radio_command_may_hold_a_firewalled_scope_with_a_warning() -> None:
     """The decided mock warns rather than blocks, and that is right.
 
-    Blocking reads like defence in depth and is not: location is exactly the domain a
+    Blocking reads like defense in depth and is not: location is exactly the domain a
     radio command wants — "what am I due at next" asked from the truck — and the box
     never transmits, so a fired task cannot answer over the air. Only a VERIFIED command
     fires anything, which is the cap that actually holds. The editor carries the warning

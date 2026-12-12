@@ -154,7 +154,7 @@ async def test_list_page_maps_to_offset(monkeypatch) -> None:
 
 async def test_list_empty_library(monkeypatch) -> None:
     out = await _run_list(monkeypatch, [], 0, {})
-    assert out == "The video library is empty — no videos have been analysed yet."
+    assert out == "The video library is empty — no videos have been analyzed yet."
 
 
 async def test_list_page_past_end(monkeypatch) -> None:

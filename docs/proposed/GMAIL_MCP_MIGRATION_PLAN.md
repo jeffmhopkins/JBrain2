@@ -86,7 +86,7 @@ console for this; the existing REST client stays untouched):
   gaps: `count` (REST uses `resultSizeEstimate` plus paging), `batch_modify` (≤1000 ids
   per call), and metadata-only header fetch for `sender_sample`.
 - Record the required OAuth scope(s), auth method (bearer access token?), rate limits,
-  session behaviour, and whether "agent access controls" restrict anything on a
+  session behavior, and whether "agent access controls" restrict anything on a
   personal Google account.
 - **Exit:** a filled-in mapping table appended to this doc, with a decision for each
   gap: emulate it client-side (e.g. page through results to count), degrade with an
@@ -117,7 +117,7 @@ console for this; the existing REST client stays untouched):
   so the 401 and 409 branches in the handlers keep working.
 - **One contract suite run against both implementations.** Parametrize the existing
   client tests over `GmailClient` (REST MockTransport) and `McpGmailClient` (MCP
-  MockTransport replaying W0 fixtures). A behaviour difference is a failing test,
+  MockTransport replaying W0 fixtures). A behavior difference is a failing test,
   not a surprise in production.
 - **Allowlist test:** calling any Google tool outside the mapping raises before any
   network call.

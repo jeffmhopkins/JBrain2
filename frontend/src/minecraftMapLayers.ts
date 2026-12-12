@@ -1,6 +1,6 @@
 // Saved places, villagers and pets on the Minecraft map (GUI gate
 // docs/mocks/minecraft-map-layers/, places A and villagers-and-pets A, owner 2026-10-13; plan
-// §M8 and §M4e). The pure half: whose colour a pin takes, what each card and list row
+// §M8 and §M4e). The pure half: whose color a pin takes, what each card and list row
 // says, how villagers fold into a village tile and what a filter chip keeps. The canvas half
 // is in screens/minecraftMapDraw.ts.
 
@@ -41,7 +41,7 @@ const IN_DIM: Record<MinecraftDim, string> = {
 const xz = (o: { x: number; z: number }) => `X${NB}${num(o.x)} · Z${NB}${num(o.z)}`;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** A player's colour token from the roster, by key and then by gamertag; null for someone
+/** A player's color token from the roster, by key and then by gamertag; null for someone
  *  the map has never seen in this world (their places and pets take the neutral ring). */
 export function tokenFor(roster: RosterEntry[], xuid: string | null, gamertag: string) {
   const r =
@@ -59,7 +59,7 @@ export function placesLine(m: MinecraftMapPlaces | null): string {
   const counts = new Map<string, number>();
   for (const p of list) counts.set(p.gamertag, (counts.get(p.gamertag) ?? 0) + 1);
   const who = [...counts].map(([g, n]) => `${g}${NB}${n}`).join(" · ");
-  return `${list.length} in this world · ${who} · each labelled`;
+  return `${list.length} in this world · ${who} · each labeled`;
 }
 
 /** The card's sub line: whose, when it was put here, which dimension. */

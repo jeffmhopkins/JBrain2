@@ -90,7 +90,7 @@ rows "carry a disclosure caret and unfold in place"** (settled by review, varian
 ## 1. The disclosure patterns, and how each survives a live refresh
 
 Scored against: scroll position under a 5 s poll, back-button semantics, animation cost, screen-reader
-behaviour, and one-handed reach.
+behavior, and one-handed reach.
 
 ### 1a. In-place accordion (row grows a panel beneath its summary)
 
@@ -209,7 +209,7 @@ The shell is what makes the surface learnable and what carries the untrusted-con
 mirrors a doctrine the codebase already has: DESIGN's **agent tool views** are *"a closed registry of
 first-party components … an unknown name renders nothing"*, with the data payload naming a registered renderer
 and the component owning the token mapping. Same shape, same safety argument, and the fallback rule is the same:
-**an unrecognised type degrades to the shell**, which is still a complete, honest surface.
+**an unrecognized type degrades to the shell**, which is still a complete, honest surface.
 
 ### Three tiers of reading
 
@@ -219,8 +219,8 @@ and the component owning the token mapping. Same shape, same safety argument, an
   94 %**. Then the rest as a compact 2-column field grid. A **small wind arrow** rotated by the reported bearing
   is legitimate under DESIGN — a glance aid always paired with its text value ("338° NNW"), exactly the rule
   meters live under ("the bar is a glance aid, never the only encoding"). What is *not* legitimate is a
-  temperature colour ramp: colour is information (state/domain), never decoration, and a temperature hue would
-  be colour carrying a value nothing else carries.
+  temperature color ramp: color is information (state/domain), never decoration, and a temperature hue would
+  be color carrying a value nothing else carries.
   Two parse traps in the real capture: (i) `_09030625c346s000g000t078r000p000P000h94b10135tU2k` — the trailing
   `tU2k` is the software/unit identifier, **not** a second temperature; a naive `t` scan reports 2 °F. (ii) `s`
   means *sustained wind speed* immediately after `c`, and *snowfall* elsewhere — positional, not by letter.
@@ -230,14 +230,14 @@ and the component owning the token mapping. Same shape, same safety argument, an
   a local glyph table, never a fetched icon), course/speed/altitude when present (`=2828.47N/08048.25W$360/033/A=000049`
   is a moving station at 33 kt, 49 ft), and the comment as the packet's own sentence. `A=00000` is a *reported*
   altitude of zero, which is different from absent — render it, don't hide it.
-- **Telemetry** (19/200, currently "Other"). Five analogue channels + 8 bits. With the station's PARM/UNIT/EQNS
+- **Telemetry** (19/200, currently "Other"). Five analog channels + 8 bits. With the station's PARM/UNIT/EQNS
   (0.4): named, scaled, united. Without: `ch1 190 · ch2 088 …` and a plain line — *"K4KSC-12 has not published
   what these channels mean."* That sentence is the feature. Silence here reads as a broken decoder.
 
 **Tier 2 — almost no layout, because there is nothing to lay out:**
 
 - **Status / beacon** (`>Powered by WPSD (https://wpsd.radio)`, `BPQ Node Stack/iGate/Chat/Full Service BBS…`):
-  the sentence, quoted, and nothing else. A field list with one row labelled "Status text" is chrome around a
+  the sentence, quoted, and nothing else. A field list with one row labeled "Status text" is chrome around a
   sentence. This is the case that proves the shell has to be able to get out of the way.
 - **Message**: addressee (the one structured field, already parsed in `classify.py::_addressee`), then the text.
   A message *to the owner* deserves emphasis — the round-5 README's whole IGate trap is about the owner's mail
@@ -327,7 +327,7 @@ another screen: an interpretation the owner cannot check is the app's voice wear
   `seanhaga@kd4wle.net` — all from anonymous transmitters. An `<a>` here is a phishing surface the app minted
   on a stranger's behalf, and it is the shape of DESIGN's I-9 exfiltration rule. Text is selectable; that is
   enough.
-- **No packet-driven resource fetch** — no map tile centred on a packet coordinate that hits a third party, no
+- **No packet-driven resource fetch** — no map tile centered on a packet coordinate that hits a third party, no
   symbol icon fetched by code. Symbol table + code → a fixed local glyph map; unknown code renders the two raw
   characters, not a guessed icon.
 - **Nothing here becomes a prompt.** The plan's two trust tiers, and round 1's *"a packet becoming an LLM prompt
@@ -372,7 +372,7 @@ another screen: an interpretation the owner cannot check is the app's voice wear
 - **Motion.** No height animation (§1a). Whatever transition ships must be dead under
   `prefers-reduced-motion: reduce`, which every mock in `docs/mocks/aprs/` already handles with a blanket rule.
 - **Contrast.** Values at `--text`, labels at `--text-2`; never a value at `--text-3` (muted is for placeholders
-  and disabled). The provenance badge keeps its tint+text pairing — status colour is never the only encoding.
+  and disabled). The provenance badge keeps its tint+text pairing — status color is never the only encoding.
 - **Exit.** For the sheet shape: a visible close control, not only the grab handle (DESIGN's overlay rule, and
   NN/g's first bottom-sheet guideline).
 
@@ -395,7 +395,7 @@ Genuinely different mechanisms — not three skins. All three assume the §0 pre
   running (the health line stays honest), only the rendering is held. Tapping the pill, or closing the row,
   lets them in.
 - **Good at.** The house answer to this exact job (DESIGN's paradigm table). No navigation level, no modal, no
-  new shell. The tapped thing stays where the thumb is. Comparing a packet with its neighbours is trivial.
+  new shell. The tapped thing stays where the thumb is. Comparing a packet with its neighbors is trivial.
   Composes with the wide-screen master/detail (§1e) with no rework.
 - **Gives up.** The list reflows under the reader — the one thing it has to defend against, and the pill is a
   visible admission of the problem. Long decodes (a full weather grid) push the *next* rows far away. No
@@ -413,7 +413,7 @@ Genuinely different mechanisms — not three skins. All three assume the §0 pre
   than its front, a weather packet's much taller, so the list breathes in both directions). Same pill mitigation.
 - **Good at.** It is exactly what was asked for, and there is a real idea underneath the literalism: on this
   channel the *collapsed* row is already unreadable — `` `m3jq6F>/`On D-Star … `` or
-  `T#110,190,088,011,068,000,00000000` tells the owner nothing. B's shape generalises to *the card's default
+  `T#110,190,088,011,068,000,00000000` tells the owner nothing. B's shape generalizes to *the card's default
   face could be the plain reading*, with tap revealing the frame. That inverts the whole surface, and it is a
   genuine question the gate should put to the owner rather than answer for him.
 - **Gives up.** The evidence disappears on tap — you tapped *that string* and now it is gone, which hurts most

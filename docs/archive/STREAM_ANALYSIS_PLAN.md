@@ -138,7 +138,7 @@ manifest-host allowlist).
 `thumb_id` blob) and **`fuse_and_reduce(captioned, transcript, …)`** (FUSE the
 timeline, REDUCE to a summary; returns None on nothing-to-summarize) — plus a public
 **`transcribe_audio(...)`** the stream path calls on its WAV segment. `run_video_analysis`
-now composes them in the same order, so the attachment path is behaviour-identical
+now composes them in the same order, so the attachment path is behavior-identical
 (its existing tests pass unchanged). `stream.py` gained **`sample_stream_full`** —
 whole-VOD discrete `-ss` seek-grabs (refuses live / unknown-duration), with whole-track
 whisper only under `MAX_FULL_AUDIO_S`. New `agent/streamtools.py::build_stream_handlers`

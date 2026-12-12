@@ -174,7 +174,7 @@ async def test_run_media_proc_kills_child_on_timeout() -> None:
 
 
 async def test_run_media_proc_kills_child_on_cancel() -> None:
-    # A cancelled turn/job must terminate the ffmpeg child (no orphan running to its
+    # A canceled turn/job must terminate the ffmpeg child (no orphan running to its
     # own timeout) — the core reason P1 moves to create_subprocess_exec.
     spawned: list[asyncio.subprocess.Process] = []
     started = asyncio.Event()

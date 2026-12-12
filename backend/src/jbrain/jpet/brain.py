@@ -58,7 +58,7 @@ PET_TURN_SCHEMA: dict[str, Any] = {
 
 
 # The wall's field "build a statue of X". The LLM DESIGNS the subject as a handful of solid
-# coloured PRIMITIVES (box/ellipsoid/cylinder/cone) on a STATUE_GRID³ grid; the host voxelizes
+# colored PRIMITIVES (box/ellipsoid/cylinder/cone) on a STATUE_GRID³ grid; the host voxelizes
 # them into cubes here. This beats asking the model to hand-place hundreds of voxels: the geometry
 # is code, so shapes come out solid, symmetric and clean (Minecraft-ish), the output is ~1/6 the
 # tokens (seconds, not minutes), and the surface shell that the wall builds is computed correctly.
@@ -86,7 +86,7 @@ STATUE_PRIM_SCHEMA: dict[str, Any] = {
                     "sy": {"type": "number"},
                     "sz": {"type": "number"},
                     "axis": {"type": "string", "enum": ["x", "y", "z"]},
-                    "c": {"type": "string", "description": 'Hex colour like "#8b5a2b".'},
+                    "c": {"type": "string", "description": 'Hex color like "#8b5a2b".'},
                 },
                 "required": ["type", "cx", "cy", "cz", "sx", "sy", "sz", "c"],
             },
@@ -101,14 +101,14 @@ class Voxel:
     x: int
     y: int
     z: int
-    c: str  # a normalised "#rrggbb" colour
+    c: str  # a normalized "#rrggbb" color
 
 
 # Two worked examples authored on a 32-unit grid, then scaled to STATUE_GRID when the prompt is
 # built so their coordinates always match the live grid. A concrete, correctly-proportioned,
 # box-dominated example anchors the model's sense of scale and structure far better than prose
 # alone (one-shot demonstration is the single biggest quality lever for this task). Each tuple is
-# (type, cx, cy, cz, sx, sy, sz, colour).
+# (type, cx, cy, cz, sx, sy, sz, color).
 _PIG_EXAMPLE = (
     ("box", 16, 10, 16, 10, 8, 16, "#f0a0a0"),
     ("box", 12, 3, 11, 4, 6, 4, "#e58f8f"),
@@ -141,7 +141,7 @@ _MONKEY_EXAMPLE = (
 
 
 def _example_json(prims: tuple[tuple[Any, ...], ...], s: float, g: int) -> str:
-    """Serialise a base-32 worked example scaled to the live grid, one primitive per line."""
+    """Serialize a base-32 worked example scaled to the live grid, one primitive per line."""
     rows = []
     for t, cx, cy, cz, sx, sy, sz, c in prims:
         row = {
@@ -164,11 +164,11 @@ def _statue_system_prompt() -> str:
     c = g // 2
     r = lambda n: max(1, round(n * s))  # noqa: E731 — round a base-32 size hint to the live grid
     return (
-        "You are a 3D modeller for a children's toy that builds blocky 'statues' out of cubes, in "
+        "You are a 3D modeler for a children's toy that builds blocky 'statues' out of cubes, in "
         "the style of MINECRAFT mobs and LEGO. Everything is made of rectangular BLOCKS — cubes, "
         "prisms and square posts — with hard 90° edges. You DESIGN a subject as a set of solid "
         "SHAPES; a program fills them with cubes, so you never place cubes — you place shapes. "
-        "Make it DETAILED, COLOURFUL and full of character — a 4-year-old should grin and name it "
+        "Make it DETAILED, COLORFUL and full of character — a 4-year-old should grin and name it "
         "instantly.\n"
         "THE BLOCKY RULE (most important): use `box` for almost everything — about 85% of your "
         "shapes must be boxes, and a mostly-box model is perfect. A Minecraft head is a CUBE, not "
@@ -184,8 +184,8 @@ def _statue_system_prompt() -> str:
         "cat is RIGHT. When in doubt, use `box`.\n"
         f"SPACE: a {g}×{g}×{g} grid, integer coordinates 0–{g - 1}. x = left↔right, z = "
         "front↔back, y = UP. Use whole numbers. The subject faces +z (front). Rest it on the "
-        "ground: the lowest shape's bottom sits at y=0 (a shape of height sy centred at cy = sy/2 "
-        f"touches the floor). Centre the main mass near x={c}, z={c} and build BIG — fill most of "
+        "ground: the lowest shape's bottom sits at y=0 (a shape of height sy centered at cy = sy/2 "
+        f"touches the floor). Center the main mass near x={c}, z={c} and build BIG — fill most of "
         f"the {g} cube so there is room for detail. Don't build a tiny model in the middle.\n"
         "STANCE — stand it UP on its legs. Unless the subject is clearly lying down, sitting or "
         "crouching, the LEGS reach the floor (their bottoms at y=0) and LIFT the body so there is "
@@ -200,7 +200,7 @@ def _statue_system_prompt() -> str:
         "shoulders may be a bit wider than it is deep. Only make something wide in x if it truly "
         "is (a sofa).\n"
         "METHOD — build body-first, attach everything else relative to it:\n"
-        " 1. BODY: place the main body as one box FIRST; decide its size and centre.\n"
+        " 1. BODY: place the main body as one box FIRST; decide its size and center.\n"
         " 2. HEAD: a cube at the FRONT (high z), near the top of the body.\n"
         " 3. LIMBS: four separate leg boxes at the body's bottom corners for a quadruped — leave a "
         "clear GAP between the legs so they read as legs, not a solid base; two legs for a bird or "
@@ -208,7 +208,7 @@ def _statue_system_prompt() -> str:
         " 4. TAIL off the back, then the DETAIL (below).\n"
         f" Parts in left/right pairs (legs, arms, ears, eyes, wings) MUST mirror across x={c}: a "
         f"left leg at x={r(12)} means a right leg at x={r(20)} — never a single part on the "
-        "centreline. Every part should touch or overlap its neighbour (overlaps are fine — later "
+        "centerline. Every part should touch or overlap its neighbor (overlaps are fine — later "
         "shapes paint over earlier).\n"
         "DETAIL & CHARACTER — this is what makes it good, not just a blocky lump. Use 15–45 shapes "
         "and spend most of them here:\n"
@@ -220,16 +220,16 @@ def _statue_system_prompt() -> str:
         f"held prop should be LONG and THICK — roughly {r(8)}–{r(14)} cubes long and {r(3)}–{r(5)} "
         "thick — never a small stub. If the subject's fame rests on one part (the elephant's "
         "trunk, the giraffe's neck), make it the boldest thing on the model.\n"
-        " - Add COLOUR MARKINGS as their own boxes: a lighter belly and paws, tabby stripes, a "
-        "dark nose, spots, a mane. Use a RICH palette — a main colour, a lighter underside, dark "
-        "eyes, a pink/black nose, and bright colours for anything special. Never leave it one flat "
+        " - Add COLOR MARKINGS as their own boxes: a lighter belly and paws, tabby stripes, a "
+        "dark nose, spots, a mane. Use a RICH palette — a main color, a lighter underside, dark "
+        "eyes, a pink/black nose, and bright colors for anything special. Never leave it one flat "
         "brown.\n"
         "POSE, PROPS & ACTION — if the subject is DOING something, show it:\n"
         " - Pose the limbs: raise the arms/paws to the mouth for eating or drinking; rear up; sit; "
         "spread wings to fly; bend a leg for a step.\n"
-        " - Build the PROP as its own coloured boxes, make it BIG and BOLD (about as large as the "
+        " - Build the PROP as its own colored boxes, make it BIG and BOLD (about as large as the "
         "head), and place it RIGHT AT THE ACTION: food goes directly in FRONT of the mouth — just "
-        f"beyond the head's front face, centred on x={c}, at mouth height — with the hands/paws "
+        f"beyond the head's front face, centered on x={c}, at mouth height — with the hands/paws "
         "brought up around it. A held ball sits in the paws; a hat sits ON the head. Don't tuck "
         "the prop off to the side or make it a tiny nub.\n"
         " - Keep the subject the star: pose and prop, but the creature is still the biggest, "
@@ -240,15 +240,15 @@ def _statue_system_prompt() -> str:
         "running down the back of the neck and a rainbow tail.\n"
         " - A DRAGON: a long body; a long NECK rising to a head at the FRONT; a long TAIL at the "
         "back; four short legs; two BAT-WINGS as tall thin slabs that stand UP and back from the "
-        "shoulders (NOT flat out to the sides like an aeroplane); a row of small `cone` or box "
+        "shoulders (NOT flat out to the sides like an airplane); a row of small `cone` or box "
         "SPIKES along the spine. To breathe FIRE, build a big bold plume of orange, yellow and red "
         "boxes and `cone`s shooting FORWARD out of the open mouth (increasing z, getting bigger as "
         "it goes) — keep the fire at the mouth and separate from the back spikes.\n"
         "OTHER SUBJECTS — not everything is an animal:\n"
         " - A PERSON is an upright biped: a box torso, a cube head with a FACE (eyes, nose, mouth) "
-        "and HAIR, two arms and two legs, and CLOTHES in distinct colours (shirt, trousers, shoes, "
+        "and HAIR, two arms and two legs, and CLOTHES in distinct colors (shirt, trousers, shoes, "
         "hat). For an ACTIVITY, pose the arms and legs and add the gear as its own boxes: a guitar "
-        "(a big coloured box body + a long thin neck box) held across the chest; a bicycle (two "
+        "(a big colored box body + a long thin neck box) held across the chest; a bicycle (two "
         "`cylinder` or box WHEELS, a frame, handlebars) with the person seated and legs bent to "
         "the pedals; a ball at a kicking foot; an astronaut's white suit, helmet box and backpack. "
         "The person stays the biggest mass; the gear is bold and placed where the hands/feet use "
@@ -257,8 +257,8 @@ def _statue_system_prompt() -> str:
         "CAR is a long low body box with a smaller cabin box on top, `cylinder` or dark-box WHEELS "
         "at the four lower corners, and window/light boxes; a HOUSE is a box with a triangular "
         "`box`/prism ROOF, a door box and window boxes; a ROCKET is a tall box body with a `cone` "
-        "NOSE and fins; a CAKE is stacked layers with candle boxes. Use bright, distinct colours.\n"
-        'COLOUR: each part one flat colour (`c`, a hex like "#8b5a2b"); no gradients.\n'
+        "NOSE and fins; a CAKE is stacked layers with candle boxes. Use bright, distinct colors.\n"
+        'COLOR: each part one flat color (`c`, a hex like "#8b5a2b"); no gradients.\n'
         "EXAMPLE 1 — a PIG (copy this box-first STRUCTURE, but design the subject you are actually "
         "asked for):\n" + _example_json(_PIG_EXAMPLE, s, g) + "\n"
         "(Body; four leg posts at the corners; a cube head at the front with a paler snout, two "
@@ -280,7 +280,7 @@ def _statue_system_prompt() -> str:
 
 
 def _hex_color(value: Any) -> str:
-    """Normalise a colour to "#rrggbb"; a #rgb shorthand expands, anything unusable → grey."""
+    """Normalize a color to "#rrggbb"; a #rgb shorthand expands, anything unusable → gray."""
     if isinstance(value, str):
         s = value.strip().lstrip("#").lower()
         if len(s) == 3 and all(ch in "0123456789abcdef" for ch in s):
@@ -316,7 +316,7 @@ def _prim_contains(p: dict[str, float], x: int, y: int, z: int) -> bool:
 
 
 def _clean_primitives(parsed: Any) -> list[dict[str, Any]]:
-    """Keep well-formed, in-type primitives with numeric geometry and a usable colour."""
+    """Keep well-formed, in-type primitives with numeric geometry and a usable color."""
     if not isinstance(parsed, dict):
         return []
     raw = parsed.get("primitives")
@@ -339,7 +339,7 @@ def _clean_primitives(parsed: Any) -> list[dict[str, Any]]:
 
 def voxelize(primitives: list[dict[str, Any]]) -> list[Voxel]:
     """Fill the primitives with cubes on the grid (later shapes paint over earlier), then keep
-    only the SURFACE shell (a cell missing any of its 6 neighbours) — the buildable, hollow model.
+    only the SURFACE shell (a cell missing any of its 6 neighbors) — the buildable, hollow model.
     Iterating each primitive's bounding box keeps this quick."""
     g = STATUE_GRID
     grid: dict[tuple[int, int, int], str] = {}
@@ -486,7 +486,7 @@ async def pet_turn(
 
 
 async def statue_voxels(router: PetRouter, *, subject: str) -> list[Voxel]:
-    """Design `subject` as coloured primitives via the LLM, then voxelize them here into the
+    """Design `subject` as colored primitives via the LLM, then voxelize them here into the
     hollow-shell model the wall builds. Runs the reasoning-bound `pet.statue` task. Raises on an
     unusable (no primitives / empty) model so the caller can tell the wall it couldn't imagine."""
     result = await router.complete(

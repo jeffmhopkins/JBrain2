@@ -1,7 +1,7 @@
 """The Coder terminal bridge (CODER_SESSIONS_PLAN §5 C2). A security path: unlike jcode's, the
 upstream is opened with a 1 MiB `max_size` and a bounded `max_queue`, a browser frame over
 1 MiB closes the socket (1009), at most 4 terminals are open per session (4429), only the
-owner reaches it, only a running session's gateway on `coder_core` is dialled, and the relay
+owner reaches it, only a running session's gateway on `coder_core` is dialed, and the relay
 secret is re-derived from the row's current generation. Fakes for the upstream and auth."""
 
 from __future__ import annotations

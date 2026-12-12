@@ -312,7 +312,7 @@ def create_app(
         """The dev port to proxy ``slug`` to, or the refusal. Unknown slug or a session
         that isn't running both refuse — a paused/absent session is never reachable. So
         does a port another uid listens on: sessions share one network namespace, so a
-        neighbour can bind the session's port (on another loopback address, or before
+        neighbor can bind the session's port (on another loopback address, or before
         its dev server starts) and would otherwise be served under this session's URL.
         With nothing listening there is nothing to proxy, and connecting anyway would
         only race whoever binds next."""

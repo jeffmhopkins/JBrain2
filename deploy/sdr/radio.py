@@ -18,7 +18,7 @@ so a fake device proves the ORDERING, which is where every one of these bugs liv
 `setSampleRate` sets librtlsdr's `resetBuffer`; `setFrequency` and
 `writeSetting("direct_samp")` do not. So after a plain retune `readStream` keeps handing
 back up to `numBuffers * bufflen` samples of the OLD band — 0.8 s at 2.4 MS/s, 7.9 s at
-250 kS/s — which `iq.py` would stamp with the NEW centre. A frame labelled 7.20-7.45 MHz
+250 kS/s — which `iq.py` would stamp with the NEW center. A frame labeled 7.20-7.45 MHz
 carrying 14.15-14.35 MHz is the same class of lie `duty` and `uncovered` exist to
 prevent, and it is worse across a `direct_samp` change, where the ADC branch itself
 moved. Calling `activateStream` again on a RUNNING stream is a pure FIFO flush with no
@@ -27,7 +27,7 @@ rebuild (it sets `resetBuffer`, zeroes `bufferedElems`, and starts the async thr
 `rate * settle` for the hardware pipeline `resetBuffer` does not reach (§3).
 
 **`direct_samp` before `setFrequency`**, because `rtlsdr_set_direct_sampling` ends by
-re-applying the PREVIOUS mode's centre (§6.15). The frequency write is last in
+re-applying the PREVIOUS mode's center (§6.15). The frequency write is last in
 `retune()` for that reason and no other.
 
 **The NAMED `setFrequency` overload.** The 3-argument form distributes the value over
@@ -648,7 +648,7 @@ class Reading:
     overflows: int
     timeouts: int
     #: Where the radio was tuned while these samples were collected. SELF-DESCRIBING for
-    #: `listen.Frame`'s reason: a sink that labels a row with the centre it reads back off
+    #: `listen.Frame`'s reason: a sink that labels a row with the center it reads back off
     #: the radio labels it with wherever the radio is NOW, which on a hopping stream — or
     #: across a retune-in-place — is not where these samples came from. Carried on the
     #: buffer, it cannot drift from it. REQUIRED rather than defaulted, so no caller —
@@ -798,10 +798,10 @@ class Radio:
         """The REQUESTED rate — what `start_hz` and `bin_hz` must be derived from.
 
         Not the achieved one, and this is not a rounding preference: librtlsdr
-        quantises to the 28.8 MHz divider, and a +-1 Hz flap in a derived `start_hz`
-        re-blanks the PWA's waterfall and re-freezes its colour scale on every frame
+        quantizes to the 28.8 MHz divider, and a +-1 Hz flap in a derived `start_hz`
+        re-blanks the PWA's waterfall and re-freezes its color scale on every frame
         (§6.8). The band table picks rates that come back unchanged; `achieved_rate_hz`
-        is what proves it did, and is for reporting, not for labelling frames."""
+        is what proves it did, and is for reporting, not for labeling frames."""
         return self._rate_hz
 
     @property
@@ -931,7 +931,7 @@ class Radio:
 
         1. **rate**, which is the only one of the three that flushes anything by itself.
         2. **`direct_samp`**, before the frequency, because
-           `rtlsdr_set_direct_sampling` re-applies the previous mode's centre as it
+           `rtlsdr_set_direct_sampling` re-applies the previous mode's center as it
            leaves (§6.15). A branch change therefore re-writes the frequency even when
            the caller did not ask for a new one.
         3. **frequency**, through the NAMED overload — the 3-argument form distributes
@@ -1056,7 +1056,7 @@ class Radio:
                 DIRECT_SAMP, DIRECT_Q_BRANCH if direct else DIRECT_OFF
             )
             self._direct = bool(direct)
-            # Not optional: the centre the driver just restored is the OLD mode's.
+            # Not optional: the center the driver just restored is the OLD mode's.
             center_hz = self._center_hz if center_hz is None else center_hz
         if center_hz is not None:
             # THE ONE PLACE THE OFFSET IS APPLIED. To hear 7.200 MHz through a Ham It Up
@@ -1154,7 +1154,7 @@ class Radio:
         filled = reads = overflows = timeouts = 0
         at = time.time()
         # Read with `at`, not at the end: `_apply_locked` takes `_io_lock`, so a retune
-        # can land BETWEEN this frame's `readStream` calls, and a centre sampled
+        # can land BETWEEN this frame's `readStream` calls, and a center sampled
         # afterwards would label the whole buffer with where the radio went rather than
         # where most of it came from.
         center_hz = self._center_hz
@@ -1267,7 +1267,7 @@ def _reading_verdict(spectrum: iq.Spectrum) -> dict[str, Any]:
     is the same relative standard `sweep.steady` uses and the reason a +6 dB rule was
     calibratable at all.
 
-    **The centre bin is excluded, and that is not a detail.** Every direct-conversion
+    **The center bin is excluded, and that is not a detail.** Every direct-conversion
     receiver puts a DC offset spike exactly at the tuned frequency, so a peak there is
     the receiver looking at itself. MEASURED 2026-09-05: at 5.0, 7.15 and 10.0 MHz
     under `direct_samp=2` the frame was a DC delta and NOTHING else — peak exactly on

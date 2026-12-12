@@ -567,7 +567,7 @@ async def test_two_clients_at_once_start_one_agent(
     assert len(spawned) == 1 and agent.generation == 1 and agent.running
 
 
-async def test_a_start_survives_its_client_being_cancelled(
+async def test_a_start_survives_its_client_being_canceled(
     server: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A client dropped while its spawn returns must not leave an orphan child behind

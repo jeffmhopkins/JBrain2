@@ -25,7 +25,7 @@ Every safety property here is structural — enforced with no model cooperation:
 
 A refused or failed spawn is a structured observation (never an exception) so the
 model self-corrects; a child that errors degrades to an error summary and the rest
-of the fan proceeds. A cancelled parent turn cascades `CancelledError` into the
+of the fan proceeds. A canceled parent turn cascades `CancelledError` into the
 gathered children.
 """
 
@@ -84,7 +84,7 @@ _CHILD_TASK = "agent.turn"
 # would evict the jerv prefix the parent turn is about to reuse for its synthesis.
 _CHILD_SLOT_ROLE = SlotRole.RESEARCH
 
-# A child's brief can run long. The call stamp only needs enough to recognise which
+# A child's brief can run long. The call stamp only needs enough to recognize which
 # child a row is; the full brief stays in the child's own transcript.
 _STAMP_BRIEF_MAX = 400
 # The working word each persona shows while running (the live status word; a neutral
@@ -577,11 +577,11 @@ class SpawnService:
                 _emit(ctx, ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
 
-        # asyncio.gather, when this task is cancelled (a Stop / shutdown), cancels every
+        # asyncio.gather, when this task is canceled (a Stop / shutdown), cancels every
         # child AND awaits its cancellation cleanup before propagating — the
         # `_GatheringFuture` resolves only once all children are done — so each child's
-        # run-log close (status=cancelled) lands inline, not stranded "running". Paired
-        # with the loop cancelling this dispatched fan (loop.py), a Stop tears the whole
+        # run-log close (status=canceled) lands inline, not stranded "running". Paired
+        # with the loop canceling this dispatched fan (loop.py), a Stop tears the whole
         # tree down cleanly (test_cancelled_child_runlog_settles_inline_not_detached).
         return await asyncio.gather(
             *(_run_and_collect(i, plan, child) for i, (plan, child) in enumerate(minted))
@@ -955,7 +955,7 @@ class SpawnService:
             # The child model's context window — the meter's denominator. Resolved once
             # per child (cheap, cached in the router) so its fill bar reads against the
             # same window the child actually runs with. Resolved BEFORE the run row exists:
-            # this is a cancellable await, and a parent cancel landing on it after the row
+            # this is a cancelable await, and a parent cancel landing on it after the row
             # was inserted (but before the guarding try/finally) used to strand the row
             # 'running' with 0 steps — exactly the zombie sub-agent the Runs surface showed.
             child_window = await self._router.context_window(
@@ -1148,7 +1148,7 @@ class SpawnService:
                 )
                 # Settle the row done the moment the loop returns cleanly, INSIDE the try so
                 # the finally below sees it settled — and so a cancel racing this write lands
-                # in the cancelled arm rather than stranding the row.
+                # in the canceled arm rather than stranding the row.
                 await _settle("done", result.stop_reason)
             except asyncio.CancelledError:
                 # A parent cancel cascades into the fan; mark the run best-effort and
@@ -1156,7 +1156,7 @@ class SpawnService:
                 await _settle("error", "cancelled")
                 raise
             except TimeoutError:
-                # The per-child wall-clock fired (wait_for cancelled the run). One slow
+                # The per-child wall-clock fired (wait_for canceled the run). One slow
                 # child must not stall the fan — degrade it and move on.
                 secs = int(child_timeout)
                 await _settle("error", "timeout")
@@ -1195,7 +1195,7 @@ class SpawnService:
                 )
                 return _ChildResult(label, persona, f"ERROR: {exc}", ok=False, session_id=child.id)
             finally:
-                # Backstop: any await above cancelled before reaching a terminal settle (or a
+                # Backstop: any await above canceled before reaching a terminal settle (or a
                 # second cancel racing one) still closes the row here — inline, since the
                 # cancellation was already delivered. The boot/age reaper is the net beyond it.
                 if not finished:

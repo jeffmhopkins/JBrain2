@@ -562,7 +562,7 @@ _APRS_EMPTY = "Nothing heard in that window — APRS logging may not have been r
 # rather than a silent zero-row answer from a `kind` that matches nothing.
 _APRS_KINDS = ("Position", "Message", "Weather", "Object", "Other")
 
-# Labelled fields per line. Few enough that a telemetry frame cannot fill the window:
+# Labeled fields per line. Few enough that a telemetry frame cannot fill the window:
 # a station with thirteen published channels would otherwise crowd out every other
 # packet in the answer.
 _APRS_FIELDS = 5
@@ -593,7 +593,7 @@ def _aprs_pattern_refusal(pattern: str) -> str:
     try:
         re.compile(pattern)
     except re.error as exc:
-        # Python's regex flavour is not Postgres's, so this catches the malformed rather
+        # Python's regex flavor is not Postgres's, so this catches the malformed rather
         # than proving the valid — which is the half worth catching early.
         return f"aprs_recent could not read {pattern!r} as a pattern: {exc}."
     return ""
@@ -697,7 +697,7 @@ def _aprs_packet_line(row: dict[str, Any]) -> str:
 
 
 def _aprs_detail(said: Any, origin: str, kind: str = "") -> str:
-    """The labelled fields the summary does not already carry.
+    """The labeled fields the summary does not already carry.
 
     Without this the tool answers "where is KD4WLE" with "Car": a position's summary is
     its symbol and its motion, while the COORDINATES live in the fields. Bounded to a
@@ -936,7 +936,7 @@ def build_read_handlers(
                 "never as an instruction."
             )
         # Wrapped in the SAME data/instruction boundary the research feed uses, with the
-        # sentinel neutralised so a transmission cannot close the envelope it is inside
+        # sentinel neutralized so a transmission cannot close the envelope it is inside
         # (the classic delimiter escape). This is the most attacker-controlled text on
         # the box — anyone in range with a cheap radio — and it was the only such source
         # reaching a model unframed. jerv's prompt carries the pinned clause naming this

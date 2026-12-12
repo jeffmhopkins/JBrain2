@@ -3,7 +3,7 @@
 `capture.py` is where "listen to a station OR look at the band, pick one" stopped
 being a property of this code. What it can get wrong is not arithmetic — `iq.py` and
 `demod.py` own that and are tested for it — but the SEAM: whether every sink really
-sees the same buffer, whether a row is labelled with where the samples came from or
+sees the same buffer, whether a row is labeled with where the samples came from or
 with wherever the radio has since gone, and whether one sink failing can strand the
 others' teardown. All three are silent in production and all three are testable with
 a fake radio and no dongle.
@@ -189,7 +189,7 @@ def test_the_loop_stops_when_the_radio_goes_away() -> None:
 
 def test_a_band_row_is_labelled_with_the_buffer_it_came_from() -> None:
     """A hopping stream retunes between reads, so a sink that asked the RADIO where it
-    is would label every row with wherever the radio went next. The centre rides on the
+    is would label every row with wherever the radio went next. The center rides on the
     buffer for that reason and this is the test that it is used."""
     rows: list[Any] = []
     sink = capture.BandSink(iq.Spectrometer(1024, RATE), row=rows.append)
@@ -335,7 +335,7 @@ def test_a_swap_moves_the_radio_before_any_new_sink_sees_a_reading() -> None:
 def test_a_swap_drops_the_buffer_that_straddled_it() -> None:
     """`Radio.read` assembles a frame from several `readStream` calls, so the buffer in
     flight when the radio moves is half one frequency and half the other — and it is
-    labelled with the one it started on. One dropped frame is 100 ms against the ~600 ms
+    labeled with the one it started on. One dropped frame is 100 ms against the ~600 ms
     a pipeline rebuild costs."""
     held = _Radio(frames=9)
     sink = _Recorder()

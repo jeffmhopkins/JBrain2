@@ -67,7 +67,7 @@ describe("placeMarks", () => {
     );
   });
 
-  it("neutralises a sentinel-range character the answer already held", () => {
+  it("neutralizes a sentinel-range character the answer already held", () => {
     expect(placeMarks("ab.", [])).toBe("a�b.");
   });
 });

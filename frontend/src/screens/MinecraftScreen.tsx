@@ -91,7 +91,7 @@ const LEADER_ROWS = [
   "Most mobs killed",
   "Most blocks mined",
   "Most blocks placed",
-  "Furthest travelled",
+  "Furthest traveled",
   "Most deaths",
 ];
 
@@ -854,7 +854,7 @@ function updateStatusText(update: MinecraftUpdate, fromStopped: boolean): string
 
 function Changelog({ version, latest }: { version: MinecraftVersion; latest: string }) {
   const notes = version.notes;
-  // The URL comes from Mojang's help-centre API, so it is gated like any third-party link.
+  // The URL comes from Mojang's help-center API, so it is gated like any third-party link.
   const notesHref = safeHref(notes?.url);
   if (!notes) {
     return (

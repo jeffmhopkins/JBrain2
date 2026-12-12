@@ -361,7 +361,7 @@ class FittedImage:
     height: int
     #: The picture as STRIPE records' payloads (`u16 y0, u16 rows, runs`), top to bottom.
     stripes: tuple[bytes, ...]
-    #: How far the colours were reduced to fit IMAGE_STREAM_MAX: 0 exact rgb565, then 4 and
+    #: How far the colors were reduced to fit IMAGE_STREAM_MAX: 0 exact rgb565, then 4 and
     #: 3 bits a channel.
     posterize: int
 
@@ -407,7 +407,7 @@ def _open(data: bytes) -> Any:
 
 
 def _contain(img: Any, box_w: int, box_h: int, out_w: int, out_h: int) -> Any:
-    """Scale `img` to fit inside box_w x box_h keeping its shape, centred on black in an
+    """Scale `img` to fit inside box_w x box_h keeping its shape, centered on black in an
     out_w x out_h canvas. A picture already that size passes through untouched, so a sender
     that draws its own 480 px banner gets exactly its pixels."""
     from PIL import Image  # noqa: PLC0415
@@ -487,7 +487,7 @@ def fit_image(data: bytes, mode: ImageMode) -> FittedImage:
 
     `full`: contained in 480x480, letterboxed on black, always 480x480. `banner`: 480 wide,
     as tall as the picture's shape makes it up to BANNER_MAX_H (a taller one is contained in
-    480 x BANNER_MAX_H). Over IMAGE_STREAM_MAX the colours are posterized (4, then 3 bits a
+    480 x BANNER_MAX_H). Over IMAGE_STREAM_MAX the colors are posterized (4, then 3 bits a
     channel) — a photograph's dither is what costs runs — and past that it is refused."""
     img = _open(data)
     if mode == "full":
@@ -512,7 +512,7 @@ def fit_image(data: bytes, mode: ImageMode) -> FittedImage:
         413,
         max_bytes=IMAGE_STREAM_MAX,
         bytes=best,
-        why="too detailed for the panel even with fewer colours; send a simpler or smaller one",
+        why="too detailed for the panel even with fewer colors; send a simpler or smaller one",
     )
 
 
@@ -742,7 +742,7 @@ def png_of(pixels: list[int] | tuple[int, ...], w: int, h: int, max_w: int = SCR
 
 def preview_png(data: bytes, mode: ImageMode) -> tuple[FittedImage, bytes]:
     """What the panel would draw for this picture — fitted, encoded, posterized if it had to
-    be — as a PNG, so the composer's Review shows the panel's colours, not the phone's."""
+    be — as a PNG, so the composer's Review shows the panel's colors, not the phone's."""
     fitted = fit_image(data, mode)
     return fitted, png_of(
         picture_pixels(fitted.blob(), fitted.width, fitted.height), fitted.width, fitted.height

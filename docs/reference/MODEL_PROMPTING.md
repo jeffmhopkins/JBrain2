@@ -112,7 +112,7 @@
 > stacked URL/verify restatements collapsed and a "highest-risk first" priority stated. The clean
 > in-repo templates the audit pointed to: the planner, the reflect judge, and the `_analyze` brief.
 
-Behavioural notes and prompting guidance for the two local models this box runs,
+Behavioral notes and prompting guidance for the two local models this box runs,
 so that every `.prompt` we write is shaped to the model that will actually
 execute it. This is a **reference**, not a spec: it records what the model
 vendors and the community have published about how these models behave, and how
@@ -213,7 +213,7 @@ response format and emits a hidden chain-of-thought before its answer.
 > `enable_thinking=false` and everything else→thinking on; the trace itself lands on the
 > `reasoning_content` channel (deepseek format), so it never leaks into the answer.
 
-### Behaviours to design around
+### Behaviors to design around
 - **Conflicting instructions degrade it badly.** gpt-oss is unusually sensitive
   to contradictions within a prompt (e.g. "be exhaustive" next to "be concise").
   It burns reasoning trying to reconcile them. Every prompt should be internally
@@ -237,13 +237,13 @@ response format and emits a hidden chain-of-thought before its answer.
   prompt merely describe it — `ToolCallBudget` (loop.py) caps the scout's `web_search`
   (8) and `web_fetch` (10) and annotates each result with the remaining count. Prompt =
   intent; engine = ceiling. Expect whack-a-mole: capping one tool moved the scout's
-  runaway from searches to fetches, so both needed a ceiling — cap the *behaviour*
+  runaway from searches to fetches, so both needed a ceiling — cap the *behavior*
   (total reach), not just the first symptom.
 - **"Be exhaustive / comprehensive" inflates verbosity.** These phrases produce
   padded output. Ask for *tight*, *focused*, *lead-with-the-answer* instead.
 - **Never instruct or reference the hidden chain-of-thought.** Do not tell it to
   "show your reasoning," "think step by step in your answer," or format the CoT —
-  supervising the reasoning channel destabilises it. Ask only for the final
+  supervising the reasoning channel destabilizes it. Ask only for the final
   answer's shape.
 - **Strip prior-turn reasoning in multi-turn.** Only the final answers from prior
   turns should be replayed, never the reasoning traces (the loop handles this;
@@ -281,7 +281,7 @@ interactive or tool-driven → never High.* A per-task override exists for the r
 exception, but with the buckets set up this way you should rarely need one.
 
 Sources: [OpenAI gpt-oss model card (HF)](https://huggingface.co/openai/gpt-oss-120b) ·
-[IBM watsonx — gpt-oss model behaviour & instruction guidelines](https://www.ibm.com/docs/en/watsonx/watson-orchestrate/base?topic=models-gpt-oss-model-behavior-instruction-guidelines) ·
+[IBM watsonx — gpt-oss model behavior & instruction guidelines](https://www.ibm.com/docs/en/watsonx/watson-orchestrate/base?topic=models-gpt-oss-model-behavior-instruction-guidelines) ·
 [Harmony response format](https://cookbook.openai.com/articles/openai-harmony) ·
 [Cameron R. Wolfe — reasoning-model prompting](https://cameronrwolfe.substack.com/).
 
@@ -319,7 +319,7 @@ images and long OCR runs.
 > presence_penalty 1.5. The "llama.cpp default" column is what we USED to serve before
 > the sampling plumbing (see the header note and "The sampling plumbing" below).
 
-### Image / OCR behaviour
+### Image / OCR behavior
 - Visual-token budget per image ≈ 256–1280 tokens (32× spatial compression);
   control it with `min_pixels`/`max_pixels` or `resized_height`/`resized_width`
   (multiples of 32). High-res inputs auto-downsample but spike preprocessing RAM;

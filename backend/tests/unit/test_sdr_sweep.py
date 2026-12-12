@@ -56,7 +56,7 @@ class TestReadingTheCsv:
         assert reduced.busy[0].peak_db == pytest.approx(-70.0)
 
     def test_the_floor_is_per_bin_so_a_spur_does_not_become_a_station(self) -> None:
-        """The tuner's DC spike sits at the centre of every retune block, and spurs sit
+        """The tuner's DC spike sits at the center of every retune block, and spurs sit
         wherever the hardware puts them. A single global floor reports each of them as a
         station transmitting 100% of the time; a per-bin floor absorbs them, because a
         constant offset IS that bin's floor."""
@@ -131,7 +131,7 @@ class TestChannels:
         folded = channels(reduced, 15_000)
 
         assert len(folded) == 1
-        # The centre bin stands for the channel: a transmission's peak is at its centre
+        # The center bin stands for the channel: a transmission's peak is at its center
         # and the skirts are the same signal seen worse.
         assert folded[0].peak_db == pytest.approx(-71.0)
         assert folded[0].occupancy == pytest.approx(0.5)
@@ -194,7 +194,7 @@ class TestTheImage:
 
         auto = waterfall_png(reduce_csv("\n".join(rows)))
         # Forcing the range to sit entirely above the data makes every pixel the floor
-        # colour — a different image, which is what proves the default is data-driven.
+        # color — a different image, which is what proves the default is data-driven.
         forced = waterfall_png(reduce_csv("\n".join(rows)), floor_db=0.0, ceil_db=10.0)
 
         assert auto != forced
@@ -295,7 +295,7 @@ class TestTheSteadyCarrierProblem:
         for i in range(8):
             low = [-98.0] * 40
             if carrier_at is not None:
-                # 20 dB over its own neighbourhood, and still BELOW the noisy half's
+                # 20 dB over its own neighborhood, and still BELOW the noisy half's
                 # floor: the numbers that make the two comparisons disagree.
                 low[carrier_at] = -78.0
             rows.append(_row(f"15:00:0{i}", 144_000_000, 145_000_000, 25_000, *low))
@@ -306,7 +306,7 @@ class TestTheSteadyCarrierProblem:
         reduced = reduce_csv(self._two_halves(carrier_at=20))
 
         # Under the old sweep-wide comparison this bin sat 10 dB BELOW the bar (median
-        # -80, plus 12) while sitting 28 dB above its own neighbours. It is a carrier.
+        # -80, plus 12) while sitting 28 dB above its own neighbors. It is a carrier.
         assert [b.hz for b in reduced.steady] == [144_500_000]
         # ...and occupancy still cannot see it, which is the whole reason `steady` exists.
         assert reduced.busy == []
@@ -439,7 +439,7 @@ class TestSayingWhatWasNotMeasured:
 
 class TestTheBaselineWindow:
     def test_a_coarse_sweep_still_gets_a_window_wider_than_the_signal(self) -> None:
-        """400 kHz of neighbours is four bins at the route's coarsest resolution, and a
+        """400 kHz of neighbors is four bins at the route's coarsest resolution, and a
         signal three bins wide is then most of its own baseline — it becomes the median
         it is measured against and hides itself. The floor is a minimum bin count for
         exactly that."""
@@ -493,7 +493,7 @@ class TestTheBaselineWindow:
 
 
 class TestBandsThatAreNotTwoMetres:
-    """A neighbourhood 400 kHz wide is a NARROWBAND assumption, and it does not travel.
+    """A neighborhood 400 kHz wide is a NARROWBAND assumption, and it does not travel.
 
     2m at 15 kHz, 70cm and airband and marine at 25 kHz all fit many channels in 400 kHz.
     FM broadcast at 200 kHz fits two. A cellular carrier is wider than the whole window,
@@ -522,7 +522,7 @@ class TestBandsThatAreNotTwoMetres:
 
     def test_telling_it_the_channel_width_finds_the_same_carrier(self) -> None:
         # 21 channels of 2 MHz is 42 MHz of window asked for against a 20 MHz sweep, so
-        # every bin's neighbourhood is the whole sweep — which is the right answer here,
+        # every bin's neighborhood is the whole sweep — which is the right answer here,
         # and the degenerate case the rolling window falls into rather than breaks on.
         found = self._wide_carrier(channel_hz=2_000_000, width_bins=40).steady
 
@@ -532,7 +532,7 @@ class TestBandsThatAreNotTwoMetres:
 
     def test_a_narrowband_sweep_is_unchanged_by_naming_its_channel(self) -> None:
         """21 channels of 15 kHz is 315 kHz, under the 400 kHz floor — so 2m keeps
-        exactly the neighbourhood it had, and this cannot regress the band it was
+        exactly the neighborhood it had, and this cannot regress the band it was
         calibrated on."""
         rows = []
         for i in range(8):

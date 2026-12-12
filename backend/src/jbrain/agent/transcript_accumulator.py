@@ -205,7 +205,7 @@ class TranscriptAccumulator:
         returned — a Stop, a dropped connection, or a wall-clock timeout interrupted it
         (a clean turn pairs every tool_call with its result, so none are left null).
         Record it as a failed/interrupted step rather than a null the PWA would replay as
-        a perpetual in-flight spinner on reopen (e.g. a cancelled spawn_subagent fan whose
+        a perpetual in-flight spinner on reopen (e.g. a canceled spawn_subagent fan whose
         result never landed). Idempotent."""
         steps = [self._steps[i] for i in self._order]
         for s in steps:

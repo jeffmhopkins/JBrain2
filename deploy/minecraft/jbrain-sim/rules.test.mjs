@@ -335,7 +335,7 @@ test("the scan's map line: set, found with its block, none and stop; snapshots c
   });
 });
 
-test("the nearest block is by 3D distance to its centre", () => {
+test("the nearest block is by 3D distance to its center", () => {
   const at = { x: 0.5, y: 64, z: 0.5 };
   assert.deepEqual(r.nearestBlock(at, [{ x: 5, y: 64, z: 0 }, { x: 0, y: 60, z: 0 }, { x: 0, y: 70, z: 0 }]), {
     x: 0, y: 60, z: 0,

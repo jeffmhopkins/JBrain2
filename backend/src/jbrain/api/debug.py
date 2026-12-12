@@ -165,10 +165,10 @@ async def _rig(request: Request, serial: str | None) -> Radio:
     """What the owner has said about that radio's signal path — its pinned gain and any
     converter in front of it.
 
-    The debug console is a third door onto the same hardware, so it has to honour the
+    The debug console is a third door onto the same hardware, so it has to honor the
     same settings: a sweep from here that forgot the converter would tune the raw
     shortwave frequency, power the tuner down, and measure an antenna the converter's
-    output is not connected to — a picture of silence, confidently labelled."""
+    output is not connected to — a picture of silence, confidently labeled."""
     if not serial:
         return Radio(serial="")
     stored = await _store(request).sdr_radios(_OWNER_CTX)
@@ -559,7 +559,7 @@ async def _run_completion(router_: LlmRouter, body: CompleteRequest) -> Complete
             return CompleteOut(
                 text=turn.text,
                 # No schema pass on a streamed run: `json_schema` is a one-shot concern (the
-                # router validates the whole body), and honouring it here would mean claiming
+                # router validates the whole body), and honoring it here would mean claiming
                 # a parse this path never did.
                 parsed=None,
                 provider=provider,
@@ -718,7 +718,7 @@ async def tool_probe(body: ToolProbeRequest, request: Request, _p: DebugDep) -> 
 #
 # Why this exists. `/tool-probe` returns ONE proposed call, and jmolt's opening move is
 # pinned by a sentence of the prologue ("Start by reading your files") — measured at 100%
-# scratchpad across 160 probes regardless of any other wording. Every behaviour worth
+# scratchpad across 160 probes regardless of any other wording. Every behavior worth
 # studying (the duplicate posts of 2026-08-29, the fourteen-minute night) happens on LATER
 # turns, after tool results come back. Two pre-registered studies, 460 probes between them,
 # could not reach any of it: one arm produced zero posts in EVERY condition including the
@@ -1719,7 +1719,7 @@ def _redact_row(columns: list[str], row: list[Any]) -> list[Any]:
             out.append(value)
         else:
             # Belt and braces: a secret that reached a column nothing above names — an error
-            # string, a jsonb blob, a joined view — still gets its recognisable shapes taken
+            # string, a jsonb blob, a joined view — still gets its recognizable shapes taken
             # out by the same scrubber the agent-facing paths use.
             out.append(scrub_secret(value) if isinstance(value, str) else value)
     return out
@@ -2491,7 +2491,7 @@ async def panel_address(request: Request, settings: SettingsDep, _p: DebugDep) -
 
     A panel sits on the same network as the box, so sending its traffic out through the
     tunnel and back is latency bought for nothing — and worse, it makes the box's
-    availability depend on the internet for a device three metres away. `_panel_base`
+    availability depend on the internet for a device three meters away. `_panel_base`
     exists to prevent that, and it takes the LAN branch only when BOTH halves hold: an
     address is configured AND Caddy's internal root is readable at the mount.
 
@@ -2703,12 +2703,12 @@ async def sdr_sweep(
     one it would open is already held.
 
     `channel_khz` folds the busy bins onto a channel grid and sets how wide a
-    neighbourhood `steady` judges a bin against — one number, because both answer "how
+    neighborhood `steady` judges a bin against — one number, because both answer "how
     wide is a signal here". 15 for 2m, 25 for 70cm and airband and marine, 200 for FM
     broadcast, thousands for a cellular carrier. It matters twice over off the narrowband
     bands: unfolded, a 200 kHz signal in a 5 kHz sweep reads as forty stations, and
     unsized, `steady` measures a wide carrier against a window sitting inside it and sees
-    nothing. Zero leaves the bins alone and takes the narrowband default neighbourhood.
+    nothing. Zero leaves the bins alone and takes the narrowband default neighborhood.
 
     `include_csv` returns the raw rows alongside the reduction. Off by default because it
     is megabytes; worth having because calibrating a detector against a summary the
@@ -2727,7 +2727,7 @@ async def sdr_sweep(
     # the tool is gone, so what is left is whatever the capture plan covers.
     #
     # `_span` checks BOTH EDGES, which the sidecar cannot: it validates the sweep's
-    # centre, so a 10-70 MHz request centres on 40 and passes every check while its
+    # center, so a 10-70 MHz request centers on 40 and passes every check while its
     # bottom half cannot be measured at all and comes back reported as quiet.
     # WHICH RADIO FIRST, because the capture plan depends on what is in front of it: a
     # converted shortwave span is the tuner doing ordinary work at VHF, not the ADC
@@ -3517,7 +3517,7 @@ async def coder_smoke_run(
 
 @router.get("/coder/sandboxes")
 async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, Any]:
-    """Listed under `coder.read`. Every `jbrain.coder` labelled container, network and disk, as the
+    """Listed under `coder.read`. Every `jbrain.coder` labeled container, network and disk, as the
     supervisor lists them (read-only), with the sids this api has a live smoke for."""
     request.state.debug_detail = "coder sandboxes"
     try:
@@ -4386,7 +4386,7 @@ async def kv_prefix_clear(
 
     Safe while models are resident: this removes files on disk, never a live slot, so a
     conversation in flight keeps its KV. The cost of a wrong call is bounded at one re-prefill
-    per deleted identity — the behaviour without this store at all — and the next prime writes
+    per deleted identity — the behavior without this store at all — and the next prime writes
     the file back. Reach for `GET /llm/kv-prefix` first: `store.by_file` says what is there."""
     request.state.debug_detail = f"clear kv prefix ({model or 'all'})"
     return await llm_settings.kv_prefix_clear(

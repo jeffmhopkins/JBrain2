@@ -76,7 +76,7 @@ async def test_fetch_falls_back_when_homepage_unreadable() -> None:
     assert result is not None and result.content_type == "image/jpeg"
 
 
-# --- validation: only recognised raster images -----------------------------
+# --- validation: only recognized raster images -----------------------------
 
 
 async def test_fetch_refuses_svg_favicon() -> None:

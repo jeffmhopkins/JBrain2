@@ -15,7 +15,7 @@ comes from a campaign book.
 
 | File | Direction |
 |---|---|
-| `a-ibox.html` | **The ⓘ beside every term.** The RPG's own pattern (`frontend/src/rpg/RulesInfo.tsx`): a grey ⓘ, a tap floats a short box with a line worked from the owner's own numbers. The sheet is one scroll. |
+| `a-ibox.html` | **The ⓘ beside every term.** The RPG's own pattern (`frontend/src/rpg/RulesInfo.tsx`): a gray ⓘ, a tap floats a short box with a line worked from the owner's own numbers. The sheet is one scroll. |
 | **`b-coach.html`** | **Binding. A coach card on every step, ⓘ on the terms.** As A, plus a violet card at the top of each lifepath step, check and combat round saying what happens now and next (hideable). The sheet is four tabs. |
 | `c-glossary.html` | **Every term a dotted word, a glossary sheet.** No ⓘ: dotted terms open a bottom sheet with the owner's numbers, related terms to hop to and the page; a *Learn* switch hides the dots. |
 | `world.html` | The world card (UWP decoded) in each of the three. |

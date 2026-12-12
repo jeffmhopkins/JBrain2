@@ -1197,7 +1197,7 @@ class Gateway:
                 asyncio.create_task(self._pipe(up_reader, writer)),
             }
             # Half-close is passed on, so one direction ending is not the end; an
-            # error in either is. A cut (this task cancelled) ends both pipes too.
+            # error in either is. A cut (this task canceled) ends both pipes too.
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
             finally:

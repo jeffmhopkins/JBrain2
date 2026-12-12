@@ -272,7 +272,7 @@ OWN_POST = {**POST, "author": {"name": "davefromspace"}}
 async def test_own_post_is_framed_as_the_readers_own() -> None:
     # Replying to conversations on its OWN post is the thing the persona most wants jmolt
     # doing. Telling it "this is someone else's thread" there would be false, and would
-    # train it out of its best behaviour to fix a problem that only exists elsewhere.
+    # train it out of its best behavior to fix a problem that only exists elsewhere.
     def handler(req: httpx.Request) -> httpx.Response:
         if req.url.path.endswith("/comments"):
             return httpx.Response(200, json=THREAD)

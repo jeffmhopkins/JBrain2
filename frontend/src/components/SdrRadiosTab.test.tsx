@@ -275,14 +275,14 @@ describe("giving a radio a job", () => {
     fireEvent.click(screen.getByRole("button", { name: "Listen" }));
     fireEvent.click(await screen.findByText(/FM broadcast · The dial/));
 
-    // The section's own centre and mode — the settings someone chose while reading a
+    // The section's own center and mode — the settings someone chose while reading a
     // band plan, not a default this screen made up.
     await waitFor(() => expect(listen).toHaveBeenCalledWith(98, "wbfm", WHIP));
   });
 
-  it("opens a channelised band ON a channel rather than at its centre", async () => {
-    // The FM dial's centre is 98.000, and 47 CFR 73.201 allows odd tenths only — so the
-    // arithmetic centre is a frequency no station may legally occupy, and the tuner
+  it("opens a channelized band ON a channel rather than at its center", async () => {
+    // The FM dial's center is 98.000, and 47 CFR 73.201 allows odd tenths only — so the
+    // arithmetic center is a frequency no station may legally occupy, and the tuner
     // would say `Off channel` the instant the dial was opened.
     const withPlan = {
       ...BANDS,

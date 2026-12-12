@@ -67,7 +67,7 @@ def bin_width_hz(rate_hz: int, n: int) -> int | float:
     """`rate / n` — an int when the division is exact, a float when it is not.
 
     Never rounded. `Frame.bin_hz` is typed `int` downstream and the PWA's `sameBand`
-    compares it exactly, so a rounded 585.9375 -> 586 is both a mislabelled frame and
+    compares it exactly, so a rounded 585.9375 -> 586 is both a mislabeled frame and
     a value that flaps against the one the next component computes. Choosing a rate
     and an N that divide is the caller's job (§6.13); this returns a float rather than
     quietly absorbing the error, so an inexact pairing is visible at the type instead
@@ -186,7 +186,7 @@ class Spectrum:
     #: share of samples reached the rail (`headroom`).
     #:
     #: Time-domain, and carried on the row because no spectrum can answer it: every bin
-    #: here is normalised power per bin, so a frame clipping flat and a frame with 30 dB
+    #: here is normalized power per bin, so a frame clipping flat and a frame with 30 dB
     #: to spare can draw the same picture — the second one just draws the truth. On the
     #: HF path there is no gain stage at all, so this is the ONLY level feedback that
     #: exists between the antenna and the owner.
@@ -229,7 +229,7 @@ class Spectrum:
 class Spectrometer:
     """Windowed, Welch-averaged FFT for one (N, rate) pairing.
 
-    Built once and reused across frames. The window and its normalisation are pure
+    Built once and reused across frames. The window and its normalization are pure
     functions of N that have no business being recomputed ten times a second, and
     numpy caches its pocketfft plan per transform size, so a long-lived instance is
     also what keeps that cache warm."""
@@ -239,7 +239,7 @@ class Spectrometer:
             raise ValueError("n must be at least 2")
         self.n = n
         self.rate_hz = rate_hz
-        #: Replace the centre bin with the mean of its neighbours.
+        #: Replace the center bin with the mean of its neighbors.
         #:
         #: **Opt-in, because DC means two different things here.** On a WIDEBAND row the
         #: radio is tuned to the middle of the picture, so bin zero is the LO — and every
@@ -260,13 +260,13 @@ class Spectrometer:
         # signal, and the symmetric window repeats its endpoint under that extension,
         # which is a discontinuity the window exists to remove. The periodic form has
         # the property the tests pin: its own transform is exactly three taps
-        # (-1/4, 1/2, -1/4), so a bin-centred tone leaks into exactly two neighbours
+        # (-1/4, 1/2, -1/4), so a bin-centered tone leaks into exactly two neighbors
         # at -6.02 dB and nowhere else.
         k = np.arange(n, dtype=np.float64)
         self.window = 0.5 - 0.5 * np.cos(2.0 * np.pi * k / n)
-        # Coherent-gain correction. An unwindowed bin-centred tone of amplitude A
+        # Coherent-gain correction. An unwindowed bin-centered tone of amplitude A
         # peaks at A*n; windowed it peaks at A*sum(w), which for Hann is A*n/2 — the
-        # window's 6.02 dB of coherent loss. Normalising by sum(w)^2 rather than n^2
+        # window's 6.02 dB of coherent loss. Normalizing by sum(w)^2 rather than n^2
         # divides that out, so full scale is 0 dBFS with any window and dBFS means the
         # ADC's full scale rather than "full scale, as attenuated by whatever window
         # this build happened to use".
@@ -276,8 +276,8 @@ class Spectrometer:
         """Frequency of bin 0 after the shift — the low edge of the row.
 
         Computed from the REQUESTED integers, never from a rate read back off the
-        hardware: librtlsdr quantises to the 28.8 MHz divider, and a ±1 Hz flap in a
-        derived `start_hz` re-blanks the PWA's waterfall and re-freezes its colour
+        hardware: librtlsdr quantizes to the 28.8 MHz divider, and a ±1 Hz flap in a
+        derived `start_hz` re-blanks the PWA's waterfall and re-freezes its color
         scale on every frame (§6.8). `n // 2` rather than `n / 2` because that is
         where `fftshift` puts DC for odd n too."""
         return center_hz - (self.n // 2) * self.bin_hz
@@ -317,8 +317,8 @@ class Spectrometer:
         mean = power.mean(axis=0)
         if self.excise_dc and mean.size >= 5:
             # THREE bins, not one, and that is this window's own arithmetic: a periodic
-            # Hann's transform is exactly `(-1/4, 1/2, -1/4)`, so anything bin-centred —
-            # and a DC offset is exactly bin-centred — lands in its two neighbours at
+            # Hann's transform is exactly `(-1/4, 1/2, -1/4)`, so anything bin-centered —
+            # and a DC offset is exactly bin-centered — lands in its two neighbors at
             # -6.02 dB as well. Replacing only bin zero left them 9.6 dB over the floor,
             # which is still a phantom carrier, just a narrower one.
             #

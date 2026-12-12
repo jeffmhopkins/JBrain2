@@ -337,7 +337,7 @@ describe("the Minecraft map", () => {
     expect(screen.getByRole("radio", { name: "Nether" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("a beacon from the list: protecting, its square to the block, and its neighbour", async () => {
+  it("a beacon from the list: protecting, its square to the block, and its neighbor", async () => {
     await openMap();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     fireEvent.click(await screen.findByRole("button", { name: /^No-Spawn Beacon · Mira_P/ }));
@@ -668,14 +668,14 @@ describe("the Minecraft map", () => {
     expect([src.places, src.entities, src.villager, src.goals]).toEqual([null, null, null, null]);
   });
 
-  it("picks the base layer: Surface (true colour) by default, Biomes on a tap, remembered", async () => {
+  it("picks the base layer: Surface (true color) by default, Biomes on a tap, remembered", async () => {
     localStorage.removeItem("jbrain.minecraftMap.layer");
     await openMap();
     fireEvent.click(screen.getByRole("button", { name: "Show more" }));
     const surface = screen.getByRole("radio", { name: /^Surface/ });
     const biomes = screen.getByRole("radio", { name: /^Biomes/ });
     expect(surface).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText(/in the colour of its top block/)).toBeInTheDocument();
+    expect(screen.getByText(/in the color of its top block/)).toBeInTheDocument();
     fireEvent.click(biomes);
     expect(biomes).toHaveAttribute("aria-checked", "true");
     expect(surface).toHaveAttribute("aria-checked", "false");

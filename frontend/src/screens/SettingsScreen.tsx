@@ -193,7 +193,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const [timezone, setTimezone] = useState<string>(browserZone);
   // The owner's amateur callsign. Held as typed so a half-entered "KE8X" is a legal
-  // intermediate state; normalised and validated on save.
+  // intermediate state; normalized and validated on save.
   const [callsign, setCallsign] = useState<string>("");
   const [callsignSaved, setCallsignSaved] = useState<string>("");
   // What Ops → Update does beyond deploying main. These lived in the box's `.env`, which the

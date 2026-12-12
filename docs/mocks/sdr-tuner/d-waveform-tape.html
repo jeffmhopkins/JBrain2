@@ -27,10 +27,10 @@
   graph. Taking the element while the AudioContext is suspended - which autoplay
   policy does to any context made outside a user gesture - silences the radio. The
   order is therefore load-bearing: make the context, get it RUNNING, and only then
-  tap the element; and always connect the analyser through to destination.
+  tap the element; and always connect the analyzer through to destination.
 
   And the stream must be SAME-ORIGIN, which /api/sdr/audio is because it proxies
-  rather than redirects. Cross-origin media taints the graph: the analyser then reads
+  rather than redirects. Cross-origin media taints the graph: the analyzer then reads
   pure silence while the audio plays on perfectly. Measured in Chromium - an
   about:blank page reading the sidecar directly gave rms 0.0000 throughout, the same
   page served from the sidecar's own origin gave 0.246. Replacing that proxy with a
@@ -243,7 +243,7 @@
 
   <section class="compare">
     <h3>All three, same signal</h3>
-    <p>Running simultaneously off one analyser, so the difference is the design and not the moment. Switch the band above and watch which one tells you fastest what kind of thing you are listening to.</p>
+    <p>Running simultaneously off one analyzer, so the difference is the design and not the moment. Switch the band above and watch which one tells you fastest what kind of thing you are listening to.</p>
     <div class="row3">
       <div class="mini">
         <div class="cap"><b>A · Scope</b><em>the instant</em></div>
@@ -259,8 +259,8 @@
       </div>
     </div>
     <p class="hint">
-      Nothing here reaches the radio: the sound is synthesised in your browser so the mock works anywhere.
-      On the box the analyser taps the live MP3 stream instead, which needs no backend change — the audio
+      Nothing here reaches the radio: the sound is synthesized in your browser so the mock works anywhere.
+      On the box the analyzer taps the live MP3 stream instead, which needs no backend change — the audio
       element is already parked in the page for the life of the lease.
     </p>
   </section>

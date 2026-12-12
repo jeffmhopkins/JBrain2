@@ -2,7 +2,7 @@
 
 Proves the SQL the in-memory fake stands in for: a minted session resolves kind-
 isolated, the on/off toggle (suspended_at) and revocation fail auth closed, expiry is
-honoured, and usage counters accumulate atomically.
+honored, and usage counters accumulate atomically.
 """
 
 from collections.abc import AsyncIterator

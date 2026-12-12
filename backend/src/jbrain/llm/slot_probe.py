@@ -93,7 +93,7 @@ def synth_prompt(tokens: int) -> str:
 def top_logprobs(body: dict[str, Any]) -> list[dict[str, Any]]:
     """The first generated token's candidates, in both shapes llama-server has shipped:
     `top_logprobs` with log-probabilities (current), or `probs` with probabilities (older),
-    normalised to log space so the two compare."""
+    normalized to log space so the two compare."""
     probs = body.get("completion_probabilities") or []
     if not probs or not isinstance(probs[0], dict):
         return []
@@ -286,7 +286,7 @@ async def run(
 ) -> ProbeRun:
     """The probe itself. Overwrites both slots' caches."""
     # A previous run's sidecar would otherwise vouch for a build that writes none, and a save
-    # that finished after a cancelled run's cleanup left its file behind.
+    # that finished after a canceled run's cleanup left its file behind.
     await asyncio.to_thread(remove_probe_file, sidecar)
     await action(slot_a, "erase", {})
     await action(slot_b, "erase", {})

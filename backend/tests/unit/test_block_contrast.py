@@ -2,18 +2,18 @@
 
 *"Text contrast ≥ 4.5:1 against its surface in both themes"* is as binding as the 44px
 `test_tap_targets.py` gates, and it went unchecked in exactly the way that rule is easiest
-to break: not by choosing a bad colour, but by dimming a CONTAINER. R3f's frozen question
-block carried `opacity: 0.72`, which multiplies every colour beneath it and cannot be undone
+to break: not by choosing a bad color, but by dimming a CONTAINER. R3f's frozen question
+block carried `opacity: 0.72`, which multiplies every color beneath it and cannot be undone
 by a descendant — so the "still open" line computed 1.81:1 in light, the answer's own words
 3.41:1 (`--text-2`, which DESIGN.md certifies as body text), and each had to be bought back
-one at a time by re-colouring. Three review rounds read that sheet; none of them multiplied.
+one at a time by re-coloring. Three review rounds read that sheet; none of them multiplied.
 
 The block is where this matters most: it is the only thing on the owner's screen that
 reports what a send did, and a line he cannot read is a line that says nothing about a row
 the agent may be about to ask him again.
 
 So this computes the real figures from the real tokens — sRGB relative luminance, WCAG 2.x
-— rather than asserting that a particular token name appears. A future re-colour that keeps
+— rather than asserting that a particular token name appears. A future re-color that keeps
 the rule readable passes; one that does not, fails with the number it reached.
 """
 
@@ -51,13 +51,13 @@ def _theme_tokens() -> dict[str, dict[str, str]]:
 
 
 def _colour(value: str, tokens: dict[str, str]) -> str:
-    """One declaration's colour, resolved through `var()` to a hex literal."""
+    """One declaration's color, resolved through `var()` to a hex literal."""
     seen = 0
     while (m := re.fullmatch(r"var\((--[a-z0-9-]+)\)", value.strip())) and seen < 8:
         value = tokens[m.group(1)]
         seen += 1
     value = value.strip()
-    assert re.fullmatch(r"#[0-9a-fA-F]{6}", value), f"not a plain hex colour: {value!r}"
+    assert re.fullmatch(r"#[0-9a-fA-F]{6}", value), f"not a plain hex color: {value!r}"
     return value
 
 
@@ -85,7 +85,7 @@ def test_the_frozen_block_is_dimmed_by_token_and_never_by_opacity() -> None:
     """The mechanism, pinned where the arithmetic below cannot see it.
 
     Contrast is computed token-to-token, so an `opacity` on the block (or on the live one
-    above it) makes every figure in this file wrong without changing a single colour. It is
+    above it) makes every figure in this file wrong without changing a single color. It is
     the one declaration that re-prices text it does not mention."""
     src = _STYLES.read_text(encoding="utf-8")
     for selector in (".fb-shell .fb-qblock {", ".fb-shell .fb-qblock-done {"):
@@ -118,7 +118,7 @@ def test_every_line_of_a_frozen_question_block_clears_the_floor() -> None:
     for theme, tokens in themes.items():
         bg = _colour(done, tokens)
         for what, declared in lines.items():
-            assert declared is not None, f"{what} declares no colour"
+            assert declared is not None, f"{what} declares no color"
             ratio = _contrast(_colour(declared, tokens), bg)
             assert ratio >= FLOOR, f"{theme}: {what} is {ratio:.2f}:1, under {FLOOR}:1"
 

@@ -6,7 +6,7 @@ check and `127.0.0.1` to the connect walks past it (SECURITY_REVIEW_FIXES_PLAN.m
 the direct-fetch clients do not connect by name. Their transport's network backend resolves
 the host itself, refuses the connection if ANY answer is non-public, and dials the validated
 address. TLS still uses the hostname (httpcore takes SNI from the request origin, not from
-the address dialled) and so does the Host header, so certificates and virtual hosts behave
+the address dialed) and so does the Host header, so certificates and virtual hosts behave
 exactly as before. Every redirect hop and every pooled connection is a fresh `connect_tcp`,
 so the rule covers them all.
 """
@@ -139,7 +139,7 @@ class PinnedBackend(httpcore.AsyncNetworkBackend):
 class PinnedTransport(httpx.AsyncHTTPTransport):
     """httpx's own transport with its connection pool rebuilt over `PinnedBackend` (httpx
     offers no network-backend knob). Proxies are deliberately not supported: a proxy would
-    be dialled through the pin and refused as the private address it is."""
+    be dialed through the pin and refused as the private address it is."""
 
     def __init__(
         self,

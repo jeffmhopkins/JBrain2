@@ -332,7 +332,7 @@ async def test_neighbors_are_rls_scoped(
     assert seeded["clinic"] not in ids
     assert seeded["med"] not in ids
     assert not any(e["target"] == seeded["clinic"] for e in graph["edges"])
-    # General neighbours still resolve.
+    # General neighbors still resolve.
     assert {seeded["wife"], seeded["employer"], seeded["distant"]} <= ids
     # An unscoped principal can't even see the focal entity.
     assert await repo.ego_graph(UNSCOPED, seeded["me"], depth=1) is None
@@ -406,7 +406,7 @@ async def test_full_graph_includes_disconnected_entities_and_all_edges(
         seeded["island"],
     } <= ids
     assert seeded["gone"] not in ids  # merged tombstones never surface
-    # Edges span the whole graph, not just one entity's neighbourhood.
+    # Edges span the whole graph, not just one entity's neighborhood.
     es = edge_set(graph)
     assert (seeded["me"], seeded["wife"], "spouse") in es
     assert (seeded["clinic"], seeded["med"], "prescribes") in es

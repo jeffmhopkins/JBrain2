@@ -221,14 +221,15 @@ CHECKPOINT_MIN_STEP = 1024
 # NOT what this code previously claimed it was.
 #
 # What it actually is: with flash attention off in the CLIP graph, `clip_graph::build_attn`
-# materialises the full attention matrix as F32 `[n_patches, n_patches, n_head]`. So it grows
+# materializes the full attention matrix as F32 `[n_patches, n_patches, n_head]`. So it grows
 # with the SQUARE of the image token count, and has nothing to do with the projector file's
 # size. A fixed-resolution projector (Gemma) costs a few hundred MiB; only a dynamic-resolution
 # one at a high token ceiling reaches double-digit GB.
 #
 # Two corrections to what this module used to assert, both of which matter:
-#   - It is NOT a load-time cost. Load warms up at a capped 46x46 = 2116 tokens; the large
-#     allocation lands on the first FULL-RESOLUTION image encode, which can be much later.
+#   - On the standard engine it is NOT a load-time cost. Load warms up at a capped 46x46 = 2116
+#     tokens; the large allocation lands on the first FULL-RESOLUTION image encode, which can be
+#     much later. The Flash engine's pin warms at the ceiling, so there it is taken at load.
 #   - It is NOT transient. `ggml_gallocr_reserve_n_impl` only ever grows the buffer — there is
 #     no shrink path — and it is freed at model unload. A smaller subsequent image releases
 #     nothing. So it is a RESIDENT high-water mark, and belongs in footprint_gb too.
@@ -238,27 +239,29 @@ CHECKPOINT_MIN_STEP = 1024
 # space, with `anon-rss: 4 kB` — not resident memory. It was not a measurement of anything.
 _CLIP_ATTN_HEADS = 16
 _CLIP_MERGE = 2
-# llama.cpp's default ceiling for the Qwen3-VL projector family (`set_limit_image_tokens(8,
-# 4096)`). We pass `--image-min-tokens` (the `image_min_tokens` field, 2048 by default), which
-# is the FLOOR; nothing caps the ceiling, so
-# this is the worst case we are actually exposed to. Pinning `--image-max-tokens` would cut
-# this quadratically (1024 -> ~1 GiB) at some cost to grounding accuracy on small text.
-_VISION_MAX_IMAGE_TOKENS = 4096
-# What llama.cpp actually warms the projector at during LOAD: `set_warmup_n_tokens(46 * 46)`.
-# The gap between this and the ceiling above is the whole reason the balloon shows up long
-# after a load reported success.
+# The image-token ceiling for the Qwen3-VL projector family, which Flash-Next and Qwen4 use.
+# The standard engine's llama.cpp defaults it to 4096 (`set_limit_image_tokens(8, 4096)`).
+# From the Flash engine's 882b189 pin, #33377 drops that default to the 2116-token warmup, so
+# the flash renderer passes `--image-max-tokens` with this value to keep small text legible.
+# Either way this is the worst case we are exposed to. A lower ceiling would cut it (1024 ->
+# ~1 GiB) at some cost to grounding accuracy on small text.
+VISION_MAX_IMAGE_TOKENS = 4096
+# What the standard engine's llama.cpp warms the projector at during LOAD
+# (`set_warmup_n_tokens(46 * 46)`). The gap between this and the ceiling above is why the
+# balloon shows up long after a load reported success. From 882b189 the warmup reserves the
+# ceiling itself, so on the Flash engine the full buffer is taken at load.
 _VISION_WARMUP_IMAGE_TOKENS = 46 * 46
 
 
 # Bytes per patch of CLIP attention workspace WITH flash attention on, anchored to a measured
 # figure: 248.10 MiB at the 2116-token warmup (8464 patches). Flash attention never
-# materialises the [n_patches, n_patches] matrix — it tiles — so the cost is linear in patches
+# materializes the [n_patches, n_patches] matrix — it tiles — so the cost is linear in patches
 # rather than quadratic, which is the whole difference.
 _CLIP_FA_BYTES_PER_PATCH = 248.10 * 1024**2 / (2116 * _CLIP_MERGE**2)
 
 
 def vision_attn_buffer_gb(
-    max_image_tokens: int = _VISION_MAX_IMAGE_TOKENS, *, flash_attention: bool = True
+    max_image_tokens: int = VISION_MAX_IMAGE_TOKENS, *, flash_attention: bool = True
 ) -> float:
     """Resident GB the CLIP attention workspace reaches at `max_image_tokens`.
 
@@ -329,7 +332,7 @@ class LocalModel:
     # card's own default, which for Qwen3.8 is `xhigh`, and a trivial prompt then burns
     # thousands of reasoning tokens (measured on-box: the same prompt took 37.9s / 439 output
     # tokens with no level against 13.8s / 161 with thinking off, and the long run's answer
-    # was the SHORTER of the two). Empty (the default) preserves the toggle-only behaviour
+    # was the SHORTER of the two). Empty (the default) preserves the toggle-only behavior
     # that is still correct for the Qwen3.5/3.6-era hybrids, whose templates ignore the field.
     # Keys are our levels; "none" never appears — it turns thinking off via the toggle.
     thinking_effort_map: dict[str, str] = field(default_factory=dict)
@@ -348,7 +351,7 @@ class LocalModel:
     # `enable_thinking`, GLM's own template), which keeps its true "none".
     no_reasoning_off: bool = False
     # The chat template renders a prior assistant step's `reasoning_content` back into the
-    # prompt and honours a `preserve_thinking` kwarg. When set, the adapter replays the
+    # prompt and honors a `preserve_thinking` kwarg. When set, the adapter replays the
     # reasoning of every step this model thought, earlier turns' included, and sends
     # `preserve_thinking=true` so the template renders all of them — which keeps the agent's
     # decisions consistent across a tool loop, the re-rendered steps byte-equal to what was
@@ -552,7 +555,7 @@ class LocalModel:
         Everything that reasons about slots (the gateway command, the residency budget, the
         settings drawer) goes through here, so none of them can disagree with the engine.
 
-        An explicit request for more than one slot is now HONOURED on a speculative model, at
+        An explicit request for more than one slot is now HONORED on a speculative model, at
         the cost of speculation (`serves_speculative`). It used to be silently clamped to 1,
         which was the worst of both: the operator asked for a second slot, did not get it, and
         got no signal saying so. A second slot is the only thing that stops a background task
@@ -772,7 +775,7 @@ CATALOG: tuple[LocalModel, ...] = (
             "--lazy-mode",
             "on",
             # q8_0 KV — `_FLASH_NEXT_KV_GB_PER_128K` MOVES WITH THIS. `-fa` is served
-            # unconditionally, which a quantised cache requires.
+            # unconditionally, which a quantized cache requires.
             "-ctk",
             "q8_0",
             "-ctv",
@@ -1007,7 +1010,7 @@ def tool_round_text_is_analysis(served_model: str) -> bool:
     (the Qwen family): llama.cpp already splits its thinking onto `reasoning_content`, so
     what is left in `content` is narration the owner should keep seeing — treating it as
     analysis is what made Qwen's answer text vanish into the trace mid-turn. A served name
-    outside the catalog keeps the harmony assumption (the prior behaviour)."""
+    outside the catalog keeps the harmony assumption (the prior behavior)."""
     model = _BY_SERVED.get(served_model)
     return model is None or model.reasoning_format != "deepseek"
 
@@ -1323,11 +1326,12 @@ def load_footprint_gb(
 
     Weights + KV at the window it will actually be SERVED at + runtime overhead, and for a
     vision model the CLIP attention buffer at its LOAD-TIME warmup size rather than its
-    eventual peak. llama.cpp warms the projector at a capped 46x46 = 2116 image tokens
-    (`set_warmup_n_tokens`), and the full-resolution buffer only materialises on the first real
-    image — which may be much later, or never. Reserving the peak here would refuse loads that
-    are genuinely safe; the peak is the eviction budget's problem (`footprint_gb`), which is
-    where it now lives.
+    eventual peak. The standard engine's llama.cpp warms the projector at a capped 46x46 = 2116
+    image tokens (`set_warmup_n_tokens`), and the full-resolution buffer only materializes on
+    the first real image — which may be much later, or never. Reserving the peak here would
+    refuse loads that are genuinely safe; the peak is the eviction budget's problem
+    (`footprint_gb`), which is where it now lives. The Flash engine's pin (#33377) warms at the
+    ceiling the renderer passes, so its load books the full buffer.
 
     `window` and `slots` are the OPERATOR-RESOLVED values (Settings → LLM per-model overrides),
     the same pair the gateway config generator writes as `-c` / `-np` and the same pair the
@@ -1350,7 +1354,12 @@ def load_footprint_gb(
         + _runtime_overhead_gb(model)
     )
     if model.mmproj_include:
-        total += vision_attn_buffer_gb(_VISION_WARMUP_IMAGE_TOKENS)
+        warmup = (
+            VISION_MAX_IMAGE_TOKENS
+            if model.engine == engines.FLASH_NEXT
+            else _VISION_WARMUP_IMAGE_TOKENS
+        )
+        total += vision_attn_buffer_gb(warmup)
     return round(total, 2)
 
 

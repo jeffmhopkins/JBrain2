@@ -30,7 +30,7 @@ def test_repetitive_markup_with_changing_numbers_is_not() -> None:
 
 
 def test_prose_is_not() -> None:
-    prose = " ".join(f"Panel {i} shows the diver at depth {i * 13} metres." for i in range(400))
+    prose = " ".join(f"Panel {i} shows the diver at depth {i * 13} meters." for i in range(400))
     assert not _fed(prose)
 
 
@@ -92,7 +92,7 @@ def test_a_refrain_among_new_lines_is_not_a_near_loop() -> None:
     # A song's chorus comes round, but most lines are new each time.
     verses = [
         f"Verse {i} walks a different street and meets a stranger named {name}.\n"
-        f"They talk about the harbour and the boats that left in {month}.\n"
+        f"They talk about the harbor and the boats that left in {month}.\n"
         for i, (name, month) in enumerate(
             (n, m) for n in ("Ada", "Bo", "Cy", "Di", "Ed") for m in ("May", "June", "July")
         )

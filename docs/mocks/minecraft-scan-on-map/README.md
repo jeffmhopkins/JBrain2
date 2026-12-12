@@ -42,7 +42,7 @@ Open each `.html` in a browser:
 
 - Each one is self-contained and works offline. It is built on the binding map and markers
   mocks.
-- The terrain is drawn procedurally. Its colours are raw RGB inside the picture.
+- The terrain is drawn procedurally. Its colors are raw RGB inside the picture.
 - It is phone-framed and follows the system theme. The halo, ink and void stay dark in both
   themes, and only the label plates follow the theme (DESIGN "Map-only tokens").
 - **Mock controls** (dashed) are reviewer chrome. States open by hash: `view=found | none |
@@ -55,22 +55,22 @@ nearby, open.
 
 ## What is the same in all three
 
-- **The found block** uses the Tricorder target's own grammar (§M21): two rings and a centre
-  dot in the player's colour over a halo. In game it *is* the arrow's target, so it looks
+- **The found block** uses the Tricorder target's own grammar (§M21): two rings and a center
+  dot in the player's color over a halo. In game it *is* the arrow's target, so it looks
   the same as a waypoint's target. The **bearing** is §M21's dashed line (8 on, 6 off, the
-  player's colour over a halo), drawn for the tapped player. At 4 px a block it is short,
+  player's color over a halo), drawn for the tapped player. At 4 px a block it is short,
   because the block is at most 16 blocks away.
 - **The waypoint under the scan** isn't drawn and has no bearing while the scan is on. The
   in-game arrow doesn't point at it, and two bearings from one player would be a lie about
   where the Tricorder points. The card says *Their waypoint, Tree farm, comes back when the
   scan stops.*
 - **The scan's area is a square, not a circle.** The pack searches a 33 × 33 × 33 box, so the
-  map draws the 33 × 33 block square, centred on the player, to the block.
+  map draws the 33 × 33 block square, centered on the player, to the block.
   - It reads as a sensor's field: **viewfinder corners** (2.5 px over a 5 px halo, in the
     player's colour) joined by a 1 px hairline at 70 %.
   - That keeps it apart from a beacon's protected square (a 2 px `--green` dash, 6 on, 4 off)
     and from the chunk grid, even for a green player (Mira_P).
-  - A light 10 % wash of the player's colour fills it while a block is found.
+  - A light 10 % wash of the player's color fills it while a block is found.
 - **The player card's line** is the shipped `.mc-map-det-tri` line, carrying the pack's own
   label, so the app and the held Tricorder say the same words:
   - *Tricorder · Scanning: diamond · 14 blocks north‑east · y −58*;
@@ -93,7 +93,7 @@ nearby, open.
 | Variant | File | Thesis |
 |---|---|---|
 | **A** | `a-square-always.html` | *The scan square, always drawn.* Every scanning player wears their square with a *Scanning: diamond* plate on its top edge (*Scanning: diamond · none nearby* when empty), and the block it found. Tapping the player adds the bearing and the card's line. Dave's chat answer is the shipped `minecraft_map` card, with a new focus kind `scan`. |
-| **B** | `b-badge-on-tap.html` | *A badge, the rest on tap.* A scanning player's disc carries a small scan badge (two arcs in their colour on a halo dot). Nothing else is drawn until they're tapped, which is §M21's rule for the waypoint target. Then the square, the block and the bearing appear, and the words live only in the card. Dave answers in words, with no map card. |
+| **B** | `b-badge-on-tap.html` | *A badge, the rest on tap.* A scanning player's disc carries a small scan badge (two arcs in their color on a halo dot). Nothing else is drawn until they're tapped, which is §M21's rule for the waypoint target. Then the square, the block and the bearing appear, and the words live only in the card. Dave answers in words, with no map card. |
 | **C** | `c-radar-card.html` | *The radar in the card.* The map stays quiet: the square and the block show only for the tapped player, with no plate. The card carries a top-down **radar** of the 33 × 33 blocks: the player in the middle, the block where it lies, north up. Beside it are the words, the distance, and the **depth** (*↓ 6 blocks below them · y −58*), which a top-down map can't show. Dave's answer carries the same radar instead of a map card. |
 
 - **A — for:** you can see who is scanning, for what, and whether it's finding anything,

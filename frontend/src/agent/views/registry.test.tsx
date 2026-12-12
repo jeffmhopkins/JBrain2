@@ -14,7 +14,7 @@ import { resetLiveLists } from "./liveList";
 import { STEP_VIEWS, ToolView, isKnownView, usePlanState } from "./registry";
 
 // Leaflet needs a real layout engine; mock the hurricane_card map glue so the Track
-// tab's React behaviour (mounting, the legend, the NHC link) is what's under test, and
+// tab's React behavior (mounting, the legend, the NHC link) is what's under test, and
 // the spy lets us assert the real lat/lon geometry handed to Leaflet — never rendered
 // tiles (mirrors locationViews.test.tsx / screens/LocationScreen.test.tsx).
 const { huMapSpy } = vi.hoisted(() => ({ huMapSpy: vi.fn() }));
@@ -553,7 +553,7 @@ describe("ToolView registry", () => {
     const [, trackBtn, impactBtn] = container.querySelectorAll(".tv-hu-tabs button");
     fireEvent.click(trackBtn as Element);
     // The Track tab mounts the Leaflet map (mocked) and hands it the REAL lat/lon
-    // geometry — the public track + cone and the city-centre `you` pin. Tiles come from
+    // geometry — the public track + cone and the city-center `you` pin. Tiles come from
     // the on-box proxy, so there is still no <img> host on the payload.
     expect(container.querySelector(".tv-hu-map")).not.toBeNull();
     const mapArgs = huMapSpy.mock.calls[0];
@@ -1191,7 +1191,7 @@ describe("ToolView registry", () => {
       />,
     );
     // Each finished step folds on its OWN — two separate toggles, both default CLOSED (the
-    // headings/notes are hidden until each is opened), a headless entry labelled "Step N".
+    // headings/notes are hidden until each is opened), a headless entry labeled "Step N".
     const t1 = getByRole("button", { name: "Step 1 — Top-rated carry-ons" });
     getByRole("button", { name: "Step 2" }); // the no-heading entry falls back to its index
     expect(queryByText(/Cotopaxi Allpa/)).not.toBeInTheDocument();
@@ -1407,7 +1407,7 @@ describe("ToolView registry", () => {
       />,
     );
     expect(getByText(/Partial synthesis — research truncated/)).toBeInTheDocument();
-    // The fail/truncated frame is signalled by the has-fail class (rose frame via CSS).
+    // The fail/truncated frame is signaled by the has-fail class (rose frame via CSS).
     expect(container.querySelector(".tv-syn.has-fail")).not.toBeNull();
   });
 

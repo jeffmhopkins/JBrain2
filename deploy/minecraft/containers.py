@@ -310,9 +310,9 @@ class ContainerIndex:
         radius: int,
     ) -> tuple[list[dict[str, int]], list[int], dict[str, int]]:
         """How many of each wanted item the containers within `radius` blocks across of
-        any of `centres` hold (§M24, "how many have I got"): per centre, how many
+        any of `centres` hold (§M24, "how many have I got"): per center, how many
         containers that is, and the totals. Each container counts once, toward its
-        nearest centre (the first named on a tie), so two saved places whose circles
+        nearest center (the first named on a tie), so two saved places whose circles
         overlap never count the same chest twice."""
         per: list[dict[str, int]] = [{} for _ in centres]
         count = [0 for _ in centres]

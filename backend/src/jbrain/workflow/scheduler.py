@@ -335,7 +335,7 @@ async def fire_trigger(
     # Reap this pipeline's prior still-running run BEFORE enqueuing — "latest run
     # wins". A preconditioned sweep (inbox triage) can sit deferred for hours while
     # its model is unavailable; without this its run row stays open and each hourly
-    # fire stacks another orphan. Cancelling the prior deferred job here also clears
+    # fire stacks another orphan. Canceling the prior deferred job here also clears
     # the coalesce guard in _enqueue_pipeline, so this fire enqueues a fresh job in
     # its place. An actively-running job is left to finish (supersede_running_runs
     # skips its run), so re-firing never interrupts work already in flight.
@@ -678,7 +678,7 @@ async def executing_runs(
 
 
 async def schedule_windows(maker: async_sessionmaker[AsyncSession]) -> list[ScheduleWindow]:
-    """Every enabled schedule with an enabled trigger, labelled by its pipeline."""
+    """Every enabled schedule with an enabled trigger, labeled by its pipeline."""
     async with scoped_session(maker, queue.SYSTEM_CTX) as session:
         rows = (
             await session.execute(

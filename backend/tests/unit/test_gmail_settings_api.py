@@ -240,8 +240,8 @@ def test_connect_derives_redirect_uri_from_request_without_public_base() -> None
 def test_redirect_uri_defaults_to_https_for_a_public_host() -> None:
     """No public_base_url: a request from a public hostname derives an https redirect_uri
     even when the tunnel drops x-forwarded-proto OR forwards it as plain http (the origin
-    hop is http) — Google rejects non-https, so a tunnelled box connects after a plain
-    update, no env edit. Loopback/test hosts still honour the raw scheme (covered above)."""
+    hop is http) — Google rejects non-https, so a tunneled box connects after a plain
+    update, no env edit. Loopback/test hosts still honor the raw scheme (covered above)."""
     app = create_app(_settings())  # public_base_url left empty
     with TestClient(app) as test_client:
         app.state.auth_repo = FakeAuthRepo()

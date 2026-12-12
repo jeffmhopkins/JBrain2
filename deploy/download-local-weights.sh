@@ -113,7 +113,7 @@ for m in json.loads(os.environ["MANIFEST"]):
     args = ["hf", "download", m["hf_repo"], "--local-dir", dest]
     for inc in includes:
         args += ["--include", inc]
-    # A fresh release gets re-quantised in place; pinning the revision keeps the
+    # A fresh release gets re-quantized in place; pinning the revision keeps the
     # weights the box was qualified on.
     if m.get("hf_revision"):
         args += ["--revision", m["hf_revision"]]

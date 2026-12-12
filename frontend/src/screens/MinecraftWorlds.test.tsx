@@ -1388,7 +1388,7 @@ describe("Minecraft worlds and backups", () => {
     act(() => xhr.progress(2 * MB, 9.4 * MB));
     fireEvent.click(await screen.findByRole("button", { name: "Cancel upload" }));
     expect(xhr.aborted).toBe(true);
-    expect(await screen.findByText("Upload cancelled — nothing was imported")).toBeVisible();
+    expect(await screen.findByText("Upload canceled — nothing was imported")).toBeVisible();
     expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.getByRole("button", { name: "New world" })).toBeEnabled();
   });

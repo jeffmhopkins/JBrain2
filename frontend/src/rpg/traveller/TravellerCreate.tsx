@@ -236,7 +236,7 @@ function Lifepath({ id, onClose }: { id: number; onClose: () => void }) {
     const before = shown.current?.lifepath.log ?? v.lifepath.log;
     shown.current = v;
     const added = freshEntries(before, v.lifepath.log);
-    // Picking what ageing takes is its own step: say the roll that asked for it alongside.
+    // Picking what aging takes is its own step: say the roll that asked for it alongside.
     const aged = added.findIndex((e) => e.what === "aged");
     if (aged >= 0 && !added.some((e) => e.what === "ageing")) {
       const log = v.lifepath.log;
@@ -1486,7 +1486,7 @@ function AfterFailing({ ctx, careers }: { ctx: StepContext; careers: CareerOptio
   );
 }
 
-/** A roll and this Traveller's chance at it, coloured by how likely it is. */
+/** A roll and this Traveller's chance at it, colored by how likely it is. */
 function Odds({ label, odds }: { label: string; odds: TravellerOdds | null | undefined }) {
   if (!odds) return <span className="tv-odds hi">{label ? `${label}: ` : ""}automatic</span>;
   const tone =
@@ -1622,7 +1622,7 @@ function AcademySkills({ ctx }: { ctx: StepContext }) {
             <TermInfo term={optionTerm(ctx, t)} />
             {on && specsOf(ctx, t).length > 0 && !/\((?!any\))[^)]+\)/i.test(t) && (
               <Pick
-                label="Speciality"
+                label="Specialty"
                 value={picks[i] ?? ""}
                 options={specsOf(ctx, t)}
                 skill={t}
@@ -1925,7 +1925,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
                         !e.taken &&
                         (e.specialities.length > 0 ? (
                           <Pick
-                            label={`Speciality of ${e.label}`}
+                            label={`Specialty of ${e.label}`}
                             value={spec}
                             options={e.specialities}
                             skill={e.label}
@@ -1933,7 +1933,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
                           />
                         ) : (
                           <Pick
-                            label={`Speciality of ${e.label}`}
+                            label={`Specialty of ${e.label}`}
                             value={spec}
                             options={specsOf(ctx, e.label)}
                             skill={e.label}
@@ -2045,7 +2045,7 @@ function TrainingCard({ ctx }: { ctx: StepContext }) {
         />
         {specs.length > 0 && (
           <Pick
-            label={`Speciality of ${skill} (needed past level 0)`}
+            label={`Specialty of ${skill} (needed past level 0)`}
             value={spec}
             options={specs}
             skill={skill}
@@ -2067,7 +2067,7 @@ function TrainingCard({ ctx }: { ctx: StepContext }) {
 
 function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   const { run, busy } = ctx;
-  // One speciality per option: a value picked for one skill never rides along on another.
+  // One specialty per option: a value picked for one skill never rides along on another.
   const [specs, setSpecs] = useState<Record<number, string>>({});
   switch (item.kind) {
     case "choice":
@@ -2077,7 +2077,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
           <span className="rpg-f">
             {`You gain: ${item.entry}. `}
             {(item.options ?? []).some((o) => o.specialities !== null) &&
-              "Some skills come in specialities (Pilot: small craft, spacecraft...). Pick which one you trained in, then tap the skill."}
+              "Some skills come in specialties (Pilot: small craft, spacecraft...). Pick which one you trained in, then tap the skill."}
           </span>
           {(item.options ?? []).map((opt, i) => {
             const spec = specs[i] ?? "";
@@ -2087,7 +2087,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                 {opt.specialities !== null &&
                   (opt.specialities.length > 0 ? (
                     <Pick
-                      label={`Which ${opt.label} speciality`}
+                      label={`Which ${opt.label} specialty`}
                       value={spec}
                       options={opt.specialities}
                       skill={specSkill(ctx, opt.label, opt.specialities)}
@@ -2095,7 +2095,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
                     />
                   ) : (
                     <Pick
-                      label={`Speciality of ${opt.label}`}
+                      label={`Specialty of ${opt.label}`}
                       value={spec}
                       options={specsOf(ctx, opt.label)}
                       skill={specSkill(ctx, opt.label, opt.specialities)}
@@ -2154,7 +2154,7 @@ function PendingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }
       return (
         <section className="rpg-card rpg-pad tv-col">
           <span className="rpg-label tv-with-info">
-            Ageing crisis <TermInfo term={ctx.terms.ageing_crisis} />
+            Aging crisis <TermInfo term={ctx.terms.ageing_crisis} />
           </span>
           <RollButtons
             ctx={ctx}
@@ -2461,7 +2461,7 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
         )}
         {pickedSkill?.specialities && (
           <Pick
-            label="Speciality"
+            label="Specialty"
             value={spec}
             options={pickedSkill.specialities}
             skill={pickedSkill.skill}
@@ -2567,7 +2567,7 @@ function ItemCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) {
   );
 }
 
-/** Which skill of an option ("Vacc Suit 1, Pilot 1") its speciality list belongs to. */
+/** Which skill of an option ("Vacc Suit 1, Pilot 1") its specialty list belongs to. */
 function specSkill(ctx: StepContext, label: string, specs: string[] | null): string {
   const parts = label.split(/,\s*/);
   const all = specs ?? [];
@@ -2579,16 +2579,16 @@ function specSkill(ctx: StepContext, label: string, specs: string[] | null): str
   return owner ?? label;
 }
 
-/** A skill's specialities from the rules pack, to pick from instead of typing. */
+/** A skill's specialties from the rules pack, to pick from instead of typing. */
 function specsOf(ctx: StepContext, skill: string): string[] {
   return skillTerm(ctx.view.skills, skill)?.specialities ?? [];
 }
 
 /** A pick from a list: the one form control the creation screens use, so nothing is typed. */
-/** What a card's ⓘ says: a characteristic, a skill, or (given its skill) a speciality. */
+/** What a card's ⓘ says: a characteristic, a skill, or (given its skill) a specialty. */
 type InfoOf = (value: string, skill?: string) => TravellerTerm | undefined;
 const PickInfo = createContext<InfoOf>(() => undefined);
-/** What the Traveller already has of a skill (or a speciality, given its skill). */
+/** What the Traveller already has of a skill (or a specialty, given its skill). */
 type HeldOf = (value: string, skill?: string) => string | null;
 const PickHeld = createContext<HeldOf>(() => null);
 
@@ -2641,7 +2641,7 @@ function infoFor(view: TravellerView): InfoOf {
 }
 
 /** A choice from a short list, as cards to tap, each with its ⓘ: never a dropdown, which can
- *  hide what an option is for. `skill` says the options are that skill's specialities. */
+ *  hide what an option is for. `skill` says the options are that skill's specialties. */
 function Pick({
   label,
   value,
@@ -2686,7 +2686,7 @@ function Pick({
   );
 }
 
-/** A change as the event's steps keep it, without the speciality the player picked, so a
+/** A change as the event's steps keep it, without the specialty the player picked, so a
  *  tapped action matches the hint that offered it. */
 function changeKey(kind: unknown, args: unknown): string {
   const { speciality: _, ...rest } = (args ?? {}) as Record<string, unknown>;
@@ -2717,7 +2717,7 @@ function stepCheck(step: StepDone): string | null {
   return `You rolled ${step.total} against ${step.target}+: ${ok}.`;
 }
 
-/** One action the event's words ask for. A skill with an open speciality asks which first. */
+/** One action the event's words ask for. A skill with an open specialty asks which first. */
 function HintButton({
   ctx,
   item,
@@ -2799,7 +2799,7 @@ function HintButton({
         />
         {chosen?.specialities && (
           <Pick
-            label="Which speciality"
+            label="Which specialty"
             value={spec}
             options={chosen.specialities}
             skill={chosen.skill}
@@ -2839,7 +2839,7 @@ function HintButton({
         />
         {chosen?.specialities && (
           <Pick
-            label="Which speciality"
+            label="Which specialty"
             value={spec}
             options={chosen.specialities}
             skill={chosen.skill}
@@ -2962,7 +2962,7 @@ function HintButton({
           </span>
           {has && <span className="tv-opt-sum">{has}</span>}
           {needs && !isDone && !open && (
-            <span className="tv-opt-sum">Tap, then pick which speciality.</span>
+            <span className="tv-opt-sum">Tap, then pick which specialty.</span>
           )}
         </button>
         {term && <TermInfo term={term} />}
@@ -3305,13 +3305,7 @@ function SomethingElse({ ctx }: { ctx: StepContext }) {
             }}
           />
           {specs.length > 0 && (
-            <Pick
-              label="Speciality"
-              value={spec}
-              options={specs}
-              skill={skill}
-              onChange={setSpec}
-            />
+            <Pick label="Specialty" value={spec} options={specs} skill={skill} onChange={setSpec} />
           )}
           <Pick
             label="Level"
@@ -3387,7 +3381,7 @@ function AgeingCard({ ctx, item }: { ctx: StepContext; item: TravellerPending })
   return (
     <section className="rpg-card rpg-pad tv-col">
       <span className="rpg-label tv-with-info">
-        Ageing <TermInfo term={ctx.terms.ageing} />
+        Aging <TermInfo term={ctx.terms.ageing} />
       </span>
       {pickRow(
         "Lose 2 from a physical characteristic",

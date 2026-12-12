@@ -10,7 +10,7 @@ coder_host, and `create` refuses until they have.
 Creates, removals and the budget share the smoke's create lock, so subnet and address
 picks never race and the live cap and the budget are checked against what docker holds
 at that moment. Nothing without the `jbrain.coder` label is ever touched: removals go
-by the labelled listing, and a sid whose resources carry another kind is refused.
+by the labeled listing, and a sid whose resources carry another kind is refused.
 """
 
 from __future__ import annotations
@@ -161,7 +161,7 @@ class CoderSessions:
         }
 
     def _owned(self, sid: str) -> tuple[list[CoderContainer], list[CoderNetwork]]:
-        """The sid's labelled containers and networks; SessionError when any of them
+        """The sid's labeled containers and networks; SessionError when any of them
         is not a session's (a smoke's, or a future kind's)."""
         containers = [c for c in self._docker.list_containers() if c.sid == sid]
         networks = [n for n in self._docker.list_networks() if n.sid == sid]
@@ -172,7 +172,7 @@ class CoderSessions:
     def _remove(
         self, sid: str, containers: list[CoderContainer], networks: list[CoderNetwork]
     ) -> tuple[bool, list[str]]:
-        """Sandbox, then gateway, then network, by the labelled listing only."""
+        """Sandbox, then gateway, then network, by the labeled listing only."""
         removed = False
         errors: list[str] = []
         names = {c.name for c in containers}
@@ -368,7 +368,7 @@ class CoderSessions:
             self._lock.release()
 
     def delete_disk(self, sid: str) -> bool:
-        """Remove an orphan disk: refused while any labelled container or network
+        """Remove an orphan disk: refused while any labeled container or network
         still carries the sid."""
         if not valid_sid(sid):
             raise ValueError("bad sid")
@@ -440,7 +440,7 @@ class CoderSessions:
         return disk
 
     def listing(self) -> dict[str, Any]:
-        """Every labelled container, network and disk image. A failed container or
+        """Every labeled container, network and disk image. A failed container or
         network list fails the whole: the api's sweep must never read a failure as
         "nothing there". A failed disk list is `disks: None` (unknown, never empty),
         so a broken helper cannot stall the sweep's container work."""

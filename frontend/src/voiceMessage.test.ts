@@ -41,7 +41,7 @@ describe("toPanelPcm", () => {
     /* A laptop with a stereo array puts real signal in the second channel. Taking channel 0
        alone halves the level on that hardware, which reads as a quiet, failing microphone.
        Asserted as a RATIO between two samples rather than an absolute value, because
-       normalisation now scales the whole clip and an absolute expectation here would only be
+       normalization now scales the whole clip and an absolute expectation here would only be
        re-deriving the target peak. */
     const left = new Float32Array([1, 1, 0.5, 0.5]);
     const right = new Float32Array([0, 0, 0.5, 0.5]);
@@ -53,7 +53,7 @@ describe("toPanelPcm", () => {
   it("never produces a sample that wrapped through the Int16 cast", () => {
     /* The loudest possible click, and the same trap `cue.c` documents on the firmware side:
        (32767 * 1.5) through an Int16Array cast is not a loud sample, it is a sign flip.
-       Normalisation should make this unreachable — a clip peaking at 1.5 is scaled DOWN — and
+       Normalization should make this unreachable — a clip peaking at 1.5 is scaled DOWN — and
        the clamp stays as the guard for the paths that skip it. What matters is the property,
        not which of the two enforced it: a positive input must not come out negative. */
     const hot = new Float32Array([1.5, -1.5, 1.5, -1.5]);
@@ -96,7 +96,7 @@ describe("toPanelPcm", () => {
   });
 
   it("does not amplify an empty room", () => {
-    /* Normalising is not the same as turning it up. Without a floor, a recording of silence is
+    /* Normalizing is not the same as turning it up. Without a floor, a recording of silence is
        multiplied until the room hiss is at full scale — a pop-up on a child's wall playing
        amplified nothing. */
     const hiss = new Float32Array(1000);

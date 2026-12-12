@@ -76,7 +76,7 @@ describe("the settings' words", () => {
     expect(ago(3 * 86400)).toBe("3 days");
   });
 
-  it("summarises each group as the mock does", () => {
+  it("summarizes each group as the mock does", () => {
     const colours = ["Red", "Amber", "Grey"];
     expect(summary("clock", REPORTED, colours)).toBe("Night clock 21:30–06:30 · Red");
     expect(summary("clock", { ...REPORTED, night_on: 0 }, colours)).toBe("Night clock off");
@@ -131,7 +131,7 @@ describe("the desk panel's settings", () => {
       await vi.advanceTimersByTimeAsync(5_500);
     });
     const header = screen.getAllByText("On the panel");
-    expect(header.length).toBe(2); // the section's header and the colour row
+    expect(header.length).toBe(2); // the section's header and the color row
     expect(screen.queryByText("Waiting for the panel")).toBeNull();
   });
 

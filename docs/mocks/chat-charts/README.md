@@ -22,7 +22,7 @@ model-authored markup/URLs/color (invariants #1/#9).
 clutter, one extra step, and the fullscreen stage is the best place to pinch-zoom a long history).
 B is the most immediate — the chart *is* the message — at the cost of a taller bubble and gestures
 that share space with page scroll (`touch-action: pan-y` keeps vertical scroll working). C surfaces
-the raw rows and the in-range judgement without leaving the bubble, at the cost of a busier card and
+the raw rows and the in-range judgment without leaving the bubble, at the cost of a busier card and
 a tab to find the chart.
 
 The owner picks one; the choice + reasoning is then recorded in `docs/reference/DESIGN.md`

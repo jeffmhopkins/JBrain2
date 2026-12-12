@@ -52,9 +52,9 @@ describe("where a picture can be drawn", () => {
     expect(whyNotSpannable(4.125, 5.125)).toBeNull();
   });
 
-  it("checks BOTH edges, not the centre", () => {
-    // 20 MHz ± 8 has a centre inside the aliasing hole and edges outside it; 12 ± 4
-    // has a legal centre and reaches into the hole. A centre-only test passes the
+  it("checks BOTH edges, not the center", () => {
+    // 20 MHz ± 8 has a center inside the aliasing hole and edges outside it; 12 ± 4
+    // has a legal center and reaches into the hole. A center-only test passes the
     // second and draws half a picture from a mirror of somewhere else.
     expect(whyNotSpannable(12, 28)).not.toBeNull();
     expect(whyNotSpannable(8, 16)).not.toBeNull();

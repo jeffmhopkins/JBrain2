@@ -2,7 +2,7 @@
 tool the curator is never offered, dropped without a handler; the source list is
 collected from `image_ids` + `attachment_ids` (a list contract, not paired a/b fields).
 
-The handler behaviour (resolve N sources, vision compare, stitch + persist, error paths)
+The handler behavior (resolve N sources, vision compare, stitch + persist, error paths)
 is covered against real Postgres in tests/integration/test_compare_images_pg.py."""
 
 from pathlib import Path

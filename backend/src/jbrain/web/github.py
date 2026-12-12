@@ -1,7 +1,7 @@
 """`web_fetch` for public GitHub repositories (docs/archive/GITHUB_FETCH_PLAN.md).
 
 A GitHub page read as HTML is one file at a time, its link list capped, with no line
-numbers and no way to search the repo. So a recognised GitHub URL is answered from a
+numbers and no way to search the repo. So a recognized GitHub URL is answered from a
 repo **snapshot** instead: the repository's tarball, downloaded once and indexed in
 memory, from which an overview, a whole-folder listing, a line-numbered file (or an
 `#L10-L40` range) and a search across every text file are rendered as plain markdown for
@@ -151,7 +151,7 @@ _BINARY_EXTS = frozenset(
     }
 )  # fmt: skip
 # A blob's language, named as a code-fence tag, so jerv quoting the file fences it with the
-# right one and the chat colours it. Only unambiguous extensions: a wrong tag colours worse
+# right one and the chat colors it. Only unambiguous extensions: a wrong tag colors worse
 # than none, so anything not here gets no language line.
 _FENCE_LANGS = {
     "py": "python", "pyi": "python", "ts": "typescript", "tsx": "tsx", "mts": "typescript",
@@ -187,7 +187,7 @@ _DEFAULT_BRANCH_RE = re.compile(r'"defaultBranch"\s*:\s*"([^"\\]{1,255})"')
 
 @dataclass(frozen=True)
 class GitHubTarget:
-    """A recognised GitHub URL. `rest` is everything after `tree/`/`blob/` (or after the repo
+    """A recognized GitHub URL. `rest` is everything after `tree/`/`blob/` (or after the repo
     on a raw URL): the ref AND the path, unsplit, because a ref may itself contain slashes —
     `ref_candidates` enumerates the possible splits. `lines` is a `#L10-L40` anchor."""
 
@@ -951,11 +951,11 @@ class GitHubReader:
         task = self._inflight.get(key)
         if task is None:
             task = asyncio.ensure_future(self._fill(key, owner, repo, ref))
-            # Retrieve the outcome even when every waiter was cancelled, so a failed download
+            # Retrieve the outcome even when every waiter was canceled, so a failed download
             # nobody is left awaiting is not reported as a never-retrieved exception.
             task.add_done_callback(lambda t: t.cancelled() or t.exception())
             self._inflight[key] = task
-        # Shielded: a caller cancelled mid-download must not cancel the download every other
+        # Shielded: a caller canceled mid-download must not cancel the download every other
         # waiter (and the cache) is relying on.
         return await asyncio.shield(task)
 

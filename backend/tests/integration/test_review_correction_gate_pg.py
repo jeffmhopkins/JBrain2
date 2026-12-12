@@ -233,7 +233,7 @@ def test_an_id_that_names_no_card_is_not_turned_into_a_gate_failure(
     api: tuple[TestClient, dict[str, str], str],
 ) -> None:
     # The gate is a leak check, not an existence check: an unknown (and a non-uuid) id
-    # keeps the endpoint's prior behaviour rather than becoming a new refusal.
+    # keeps the endpoint's prior behavior rather than becoming a new refusal.
     client, _ids, _url = api
     for item_id in (str(uuid.uuid4()), "item-42"):
         resp = client.post(

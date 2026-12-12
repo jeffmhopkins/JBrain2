@@ -677,7 +677,7 @@ def proxy_echo_host(host_header: str) -> tuple[int | None, str | None]:
 
 
 def client_hello(sni: str | None, ech: bool = False) -> bytes:
-    """A TLS 1.3 ClientHello record naming `sni` (none: no SNI, as a client dialling
+    """A TLS 1.3 ClientHello record naming `sni` (none: no SNI, as a client dialing
     a bare IP sends). With `ech`, it also carries an
     outer `encrypted_client_hello` extension with random contents: GREASE ECH, which a
     middlebox cannot tell from real ECH, since the inner hello is encrypted either

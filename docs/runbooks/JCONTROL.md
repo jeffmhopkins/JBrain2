@@ -21,7 +21,7 @@ the box with someone else's machine. The build plan is `../plans/JCONTROL_PLAN.m
    on my network**. Then turn on **Agent pairing** (it turns itself off after two minutes or
    once an agent pairs).
 2. In the PWA, open **Settings → Connections → JControl** and press **Find PCs**. It lists
-   the PCs offering to pair, each with its short fingerprint and colour squares. Press
+   the PCs offering to pair, each with its short fingerprint and color squares. Press
    **Pair** on yours.
 3. The PC shows the prompt with the box's name and address ("Another machine on your
    network, not one of your PCs"). Check that its fingerprint and squares match the ones
@@ -96,7 +96,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   ordinary chat) is filed under `general`; a narrowed chat files it in its own domain. Ctrl+Alt+Del and Ctrl+Shift+Esc
   are refused by the tool and again by the sidecar, which also never passes `send_file` or
   a clipboard image. Jerv is told to ask before anything
-  that sends, deletes or can't be undone; that one is the model's judgement, so the hard
+  that sends, deletes or can't be undone; that one is the model's judgment, so the hard
   limits are the switch, the PC's own banner, and moving the real mouse, which takes
   control back.
 - **On request only** (`backend/src/jbrain/agent/jcontroltools.py`). `jcontrol` is in

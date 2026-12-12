@@ -96,7 +96,7 @@ function asStrings(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
-/** A simple labelled figure: `{label, value, unit?, tone?}`. */
+/** A simple labeled figure: `{label, value, unit?, tone?}`. */
 function StatBlock({ data }: ViewProps): ReactNode {
   const unit = typeof data.unit === "string" ? data.unit : "";
   return (
@@ -498,7 +498,7 @@ function asChips(value: unknown): PlaceChip[] {
 }
 
 /** place_card (#4) — a dense one-row place dossier: a mini-map beside the
- * title/address/stats. The address is a NAME, never coordinates (the centre
+ * title/address/stats. The address is a NAME, never coordinates (the center
  * reaches only the mocked `renderPlace`). Derived stats are OWNER-GATED: a
  * payload without `owner: true` omits the whole stat block (a narrowed/non-owner
  * session never sees visit counts). Entity chips are note-sourced. */
@@ -1355,7 +1355,7 @@ function personaTag(persona: string): string {
 /** The sub-agent fan result (docs/archive/SUBAGENT_SPAWNING_PLAN.md, Wave S3.2): a neutral
  * roster card — a ran/failed roll-up plus one line per child (label, neutral persona
  * tag, ✓/✕, summary). Data: `{ran, failed, children: [{label, persona, ok, summary}]}`.
- * Standard tool-view frame, never a bespoke green panel; colour stays on the marks
+ * Standard tool-view frame, never a bespoke green panel; color stays on the marks
  * (green=ok, rose=failed). This is the persisted (reopened-transcript) stand-in for the
  * live in-chat accordion; like it, each child's summary is COLLAPSED behind its row
  * (tap to expand) so the card never dumps every full comment, and a failed child opens
@@ -1765,7 +1765,7 @@ function DeepResearchReport({ data, onOpenSession, readAloud }: ViewProps): Reac
 // the ONLY watch/warning surface (NWS-sourced); a real warning is the one case the
 // danger/rose banner shows. The Track tab draws the storm on real map tiles (the on-box
 // /api/tiles proxy) from `{lat, lon}` slots — the public NHC track + cone plus the
-// city-centre `you` pin (the scoped #9 relaxation, see backend hurricanetools.py). The
+// city-center `you` pin (the scoped #9 relaxation, see backend hurricanetools.py). The
 // only URL is `nhc_url`, the storm's public NHC graphics page. Upstream text (alert
 // headline) renders as escaped text content only.
 
@@ -1846,7 +1846,7 @@ function HuAlertBanner({ alert }: { alert: Record<string, unknown> }): ReactNode
 }
 
 /** The Track tab: the storm on real map tiles (the on-box /api/tiles proxy) — the cone
- * polygon, the forecast path, its points (toned by category), and the city-centre place
+ * polygon, the forecast path, its points (toned by category), and the city-center place
  * pin — pannable/zoomable via Leaflet. The map geometry arrives as `{lat, lon}` (the
  * scoped #9 relaxation); Leaflet frames it. */
 function HuTrackMap({
@@ -3884,7 +3884,7 @@ function PlanCard({ data, onPlanChanged }: ViewProps): ReactNode {
 /** `image_set` — N crops cut from ONE source image (`crop_regions`,
  * docs/plans/AGENT_CANVAS_PLAN.md W4). GUI gate settled: **B — source photo +
  * filmstrip** (binding mock `docs/mocks/image-set-b-filmstrip.html`; A grid and C
- * labelled list retained as the record).
+ * labeled list retained as the record).
  *
  * B won on one property the other two lack: the source stays visible with each crop's
  * region boxed on it, so "where did this come from?" needs no tap. That matters here

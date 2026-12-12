@@ -36,7 +36,7 @@ _MATERIALIZE_MAX_TOKENS = 2000
 
 
 def _transcript_text(transcript: Sequence[dict]) -> str:
-    """Render the stored {role,text} turns as a labelled transcript for the model."""
+    """Render the stored {role,text} turns as a labeled transcript for the model."""
     lines = []
     for entry in transcript:
         who = "Recipient" if entry.get("role") == "recipient" else "Interviewer"

@@ -480,7 +480,7 @@ async def test_the_preflight_reserves_for_the_served_window_not_the_catalog_defa
     # The box measured 36.92 GiB here — AT f16, which this family no longer serves. With
     # `-ctk/-ctv q8_0` the cache halves, so the same load is expected near 30 GiB and the old
     # window would fail for the right reason. Widened downward, NOT re-anchored on a guess:
-    # the upper bound still holds the f16 measurement's neighbourhood, so if the flag ever
+    # the upper bound still holds the f16 measurement's neighborhood, so if the flag ever
     # comes off without this number following, the reservation goes back out of range and
     # this test says so.
     assert 28.0 <= at_served <= 38.0, at_served
@@ -954,8 +954,8 @@ def test_a_no_room_refusal_defers_the_job_rather_than_burning_a_retry() -> None:
     `except Exception` handler, which FAILS the job and burns an attempt. A box briefly full
     could therefore exhaust a job's retries without the job ever being wrong.
 
-    Structural rather than behavioural: the handler lives inside the worker's job loop, which
-    needs a live queue to drive, and nothing exercises those clauses today (the behavioural
+    Structural rather than behavioral: the handler lives inside the worker's job loop, which
+    needs a live queue to drive, and nothing exercises those clauses today (the behavioral
     test belongs with the integration suite). What this pins is the part that regressed — WHICH
     exceptions reach the defer, and that the defer still precedes the catch-all."""
     src = (_SRC / "worker.py").read_text()

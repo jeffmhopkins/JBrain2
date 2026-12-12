@@ -163,7 +163,7 @@ async def test_the_sweep_takes_the_newest_unclassified_rows_first(
     maker: async_sessionmaker, clean: None
 ) -> None:
     """A backlog is worked from the top down, so the screen fills in where the owner is
-    looking. With a batch smaller than the backlog, the order is the whole behaviour."""
+    looking. With a batch smaller than the backlog, the order is the whole behavior."""
     now = datetime.now(UTC)
     async with scoped_session(maker, OWNER) as s:
         for hours, info in ((5, GATED), (1, DIRECT)):

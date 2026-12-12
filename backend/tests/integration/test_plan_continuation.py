@@ -754,7 +754,7 @@ async def test_continuation_opts_into_a_root_tree(maker: async_sessionmaker) -> 
 
 
 class _BlockingExecutor:
-    """A turn that blocks until its task is cancelled — so a test can hit Stop mid-step and
+    """A turn that blocks until its task is canceled — so a test can hit Stop mid-step and
     assert the loop halts instead of running the step to completion and re-arming."""
 
     def __init__(self) -> None:
@@ -762,14 +762,14 @@ class _BlockingExecutor:
 
     async def run_turn(self, **_kwargs: object) -> _FakeExecuted:
         self.started.set()
-        await asyncio.sleep(3600)  # until cancelled by the Stop
+        await asyncio.sleep(3600)  # until canceled by the Stop
         return _FakeExecuted()  # never reached
 
 
 async def test_stop_cancels_the_running_step_and_halts_the_loop(maker: async_sessionmaker) -> None:
     """The owner's Stop (POST /chat/runs/{run_id}/cancel → live.cancel()) must actually stop a
-    plan: the continuation now runs its turn as a cancellable task published on `live.task`, and
-    a cancelled turn marks the plan awaiting-owner so the sweep can't re-claim it and the settle
+    plan: the continuation now runs its turn as a cancelable task published on `live.task`, and
+    a canceled turn marks the plan awaiting-owner so the sweep can't re-claim it and the settle
     helper can't re-arm. The regression guard for 'I hit Stop and it just keeps firing steps'."""
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")

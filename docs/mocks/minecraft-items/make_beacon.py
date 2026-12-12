@@ -13,7 +13,7 @@ import sys
 from PIL import Image
 from make_icons import HERE, N, PAL, blank, body, box, frame, iso, render, rows
 
-# Echo shard teal, the beacon's one colour beyond set A's.
+# Echo shard teal, the beacon's one color beyond set A's.
 PALETTE = {**PAL["a"], "h": "#0c4650", "H": "#3fd6d0"}
 
 
@@ -82,7 +82,7 @@ def build():
 
 
 def preview(out, dest):
-    """Each face and the icon at 8x, then the icon at 1x and 2x, on a tuff-grey ground."""
+    """Each face and the icon at 8x, then the icon at 1x and 2x, on a tuff-gray ground."""
     names = ["no_spawn_beacon", "no_spawn_beacon_top", "no_spawn_beacon_side",
              "no_spawn_beacon_bottom"]
     pad, big = 16, N * 8

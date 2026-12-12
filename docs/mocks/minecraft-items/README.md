@@ -25,7 +25,7 @@
 
 The items got final icons in place of the probe kit's placeholders (the retired
 `deploy/minecraft/probe-rp/`; set A now ships in `deploy/minecraft/jbrain-rp/`). The placeholder
-Tricorder is a grey slab with green bars, and the placeholder Power Pack is close to an Eye of
+Tricorder is a gray slab with green bars, and the placeholder Power Pack is close to an Eye of
 Ender. Each variant gives all three items one look, so the Old Makers' tech reads as made by one
 people:
 
@@ -49,7 +49,7 @@ people:
 | `a/power_pack.png` (= `a/power_pack_ember.png`), `a/power_pack_pearl.png` | A's Power Pack, **the owner's pick: the pearl core with an ember at its heart**; and the plain pearl, kept as the record |
 | `a/replicator.png`, `a/replicator_programmed.png` | The Replicator **item**'s flat sprite, blank and programmed |
 | `a/replicator_front.png`, `a/replicator_front_programmed.png`, `a/replicator_top.png`, `a/replicator_top_programmed.png`, `a/replicator_side.png` | The placed block's faces. The side also serves as the bottom. |
-| `a/replicator_front_working.png`, `a/replicator_top_working.png` | The Replicator's **working** look (owner, 2026-10-11): 8-frame flipbooks (16 × 128), a slow amethyst pulse in the window and top centre with the furnace mouth glowing ember. Drawn by `make_replicator_working.py` from the programmed faces. The item sprite stays the flat programmed one. |
+| `a/replicator_front_working.png`, `a/replicator_top_working.png` | The Replicator's **working** look (owner, 2026-10-11): 8-frame flipbooks (16 × 128), a slow amethyst pulse in the window and top center with the furnace mouth glowing ember. Drawn by `make_replicator_working.py` from the programmed faces. The item sprite stays the flat programmed one. |
 | `a/no_spawn_beacon.png`, `a/no_spawn_beacon_top.png`, `a/no_spawn_beacon_side.png`, `a/no_spawn_beacon_bottom.png` | The No-Spawn Beacon (plan §M16): a preview of the block cube, and the placed block's faces. Drawn by `make_beacon.py`, which reuses `make_icons.py`'s palette and helpers. |
 | `a/wormhole_seed.png`, `a/wormhole.png` | The Wormhole Seed's icon (a lilac chorus pod under a copper collar, a window onto the fold) and the wormhole gate's surface, a 16-frame flipbook strip (16×256) that tiles without seams (§M12). Drawn by `make_wormhole.py` from A's palette. |
 | `{b,c}/*.png` | Revision 1's B and C sets, unchanged. Their `replicator.png` and `replicator_iron.png` are flat previews of the block cube. |
@@ -64,12 +64,12 @@ A's page:
   320 × 568;
 - follows the system theme for its chrome, and the mock controls can override it. They also
   switch the Tricorder between A and A2 everywhere on the page;
-- shows every icon at 1× (16 px), 2× and 8×, with nearest-neighbour scaling;
+- shows every icon at 1× (16 px), 2× and 8×, with nearest-neighbor scaling;
 - shows a **hotbar** next to the vanilla stand-ins, on a day or a night scene. The top bar is
   true size: 16 px icons in 20 px slots. The lower bar puts 2× icons in 35 px slots, or 1.5×
   icons in 29 px slots under 380 px. The page states which, since the game's slots would be
   20 × the scale. Tap a slot to select it, and its name shows above, as in game;
-- shows an **inventory** on the light-grey Bedrock panel and the dark one, with Power Pack
+- shows an **inventory** on the light-gray Bedrock panel and the dark one, with Power Pack
   counts of 16 and 3. The icons are 2×, or 1× under 360 px. Tap an item for its tooltip;
 - shows **Bedrock-style tooltips**: the name and the lore line, with no item id and no count;
 - glints the Power Pack with a strong purple sweep, like Bedrock's. It holds still under
@@ -147,7 +147,7 @@ the most strongly canon materials of the three.
 | **F4** Facing, the GUI cube, and the bottom face. | In "Facts": `minecraft:placement_direction` with transformation permutations, a box check of which face the cube shows, and the bottom face. |
 | **F5** §M10 says "an Eye of Ender look with a glow". | Reconciled: §M10 now names set A's icon. Since 2026-10-11 the pack is crafted from 8 Ender Pearls around 1 Blaze Powder, not Eyes of Ender. |
 | Cross 2: the top drew eight eyes, a checkerboard at 1×. | A's top now has eight of A's own capped cells, with no outlines between them, on one tuff panel. |
-| Cross 3: blank and programmed looked the same at 1×. | Programmed now shows on the **top**, the face a cube shows largest: every core and the centre light up. It also shows on the item sprite (the lights and the window) and on the front (the window and the side lights). |
+| Cross 3: blank and programmed looked the same at 1×. | Programmed now shows on the **top**, the face a cube shows largest: every core and the center light up. It also shows on the item sprite (the lights and the window) and on the front (the window and the side lights). |
 | Up-arrow fights M9 and reads as a plus. | Replaced by a non-directional ping (A), with A2's lens offered beside it. |
 | Java-style tooltips. | Bedrock style: name and lore only, with no id line and no "(16)". |
 | "2× GUI scale" was really 1.75×. | The page states the real sizes, for each width. |
@@ -183,7 +183,7 @@ no overflow and no console errors, and its page text is 4.5:1 or better.
 
 **At hotbar size:** at 1×, 2× and 3×, next to our Ender Pearl and Eye of Ender stand-ins,
 both versions still read as an orange-capped upright cell. Their teal core shares the pearl's
-colour, so the caps and the cell's shape are what tell them apart. The ember shows from 2× up;
+color, so the caps and the cell's shape are what tell them apart. The ember shows from 2× up;
 at 1× it's a single warm pixel. That is the thing to confirm in game beside a real pearl.
 
 ## Render check (2026-10-11, revision 2)

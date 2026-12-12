@@ -1,6 +1,6 @@
 ---
 name: start_space_combat
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -82,7 +82,7 @@ params:
 ---
 Start a space fight between the crew's ship and others. The engine rolls each ship's
 initiative (2D plus its pilot's Pilot skill and its Thrust, plus the crew captain's Tactics
-(naval) Effect) and keeps range, hull, armour, Thrust, weapons and critical hits. Each round,
-in initiative order: the manoeuvre step (manoeuvre: Thrust to close, open or hold to evade),
+(naval) Effect) and keeps range, hull, armor, Thrust, weapons and critical hits. Each round,
+in initiative order: the maneuver step (`manoeuvre`: Thrust to close, open or hold to evade),
 then the attack step (ship_attack, each weapon once), then the actions step (ship_action:
 sensor lock or jury-rig repairs). space_round starts the next round; end_space_combat ends it.

@@ -167,7 +167,7 @@ describe("askStep", () => {
     ).toEqual([]);
   });
 
-  // R3f's fourth review, finding 1. The loop finishes the round it is in before it honours
+  // R3f's fourth review, finding 1. The loop finishes the round it is in before it honors
   // a halt, so a model that emits two `ask_owner` calls in one message runs the second into
   // the already-waiting latch — a refusal, `ok: true` like every other returned string,
   // carrying the model's RAW second question and no minted id. Last-succeeded-wins put that
@@ -306,7 +306,7 @@ describe("openQuestions", () => {
 
 describe("stripPairLabels", () => {
   // R3f's fourth review, finding 7 — the two inputs of twenty-three on which the PWA's
-  // sanitiser and the backend's diverged, because `/m` counts a lone CR and U+2028 as line
+  // sanitizer and the backend's diverged, because `/m` counts a lone CR and U+2028 as line
   // starts and `re.MULTILINE` does not. The same strings, and the same expected output, are
   // asserted in `test_the_two_sanitisers_agree_on_the_inputs_that_diverged`.
   it("cuts a label only at a NEWLINE, as the backend does", () => {
@@ -322,7 +322,7 @@ describe("stripPairLabels", () => {
   });
 
   // R3f's fifth review, finding 1 — the gate the two above could not be. The regexes were
-  // byte-identical and the sanitisers still disagreed, because the difference lived in the
+  // byte-identical and the sanitizers still disagreed, because the difference lived in the
   // TRIM in front of the pattern: `String.trim()` cuts U+FEFF, `str.strip()` cuts U+0085
   // and U+001C-U+001F, neither cuts the other's. So a BOM-prefixed pair passed this gate,
   // failed the backend's, and reached the persisted turn and the NOTE verbatim — where
@@ -342,8 +342,8 @@ describe("stripPairLabels", () => {
     });
 
     // The property the corpus is FOR, on the side that owns the reader: whatever either
-    // sanitiser leaves behind, nothing in it reads back as a pair. That is what makes the
-    // sanitiser's definition ("neutralise what the reader accepts") true by measurement
+    // sanitizer leaves behind, nothing in it reads back as a pair. That is what makes the
+    // sanitizer's definition ("neutralize what the reader accepts") true by measurement
     // rather than by inspection of two regexes.
     it("leaves nothing the reader will take as an answer", () => {
       for (const c of corpus.cases) {
@@ -407,7 +407,7 @@ describe("ownerTurnText", () => {
   // persisted turn does on reload. The Q:/A: labels are a safety boundary, not styling:
   // only the A: half is the owner's, and the Q: half is a string a model wrote while
   // reading a note body that may carry someone else's text.
-  it("renders an answers-only send as labelled pairs", () => {
+  it("renders an answers-only send as labeled pairs", () => {
     expect(ownerTurnText("", qs, { qf2011e6f: "amlodipine", q38035b59: "Dr. Alice Chen" })).toBe(
       "Q: What's the medication called?\nA: amlodipine\n\nQ: Which Dr. Chen?\nA: Dr. Alice Chen",
     );
@@ -422,8 +422,8 @@ describe("ownerTurnText", () => {
   // which reads its answers back out of this very text, then drew "2 questions ·
   // answered" with neither answer shown and the tapped candidate not picked.
   it("carries BOTH halves of a mixed send, pairs first", () => {
-    expect(ownerTurnText("also the dinner is cancelled", qs, { q38035b59: "Dr. Ray Chen" })).toBe(
-      "Q: Which Dr. Chen?\nA: Dr. Ray Chen\n\nalso the dinner is cancelled",
+    expect(ownerTurnText("also the dinner is canceled", qs, { q38035b59: "Dr. Ray Chen" })).toBe(
+      "Q: Which Dr. Chen?\nA: Dr. Ray Chen\n\nalso the dinner is canceled",
     );
   });
 });
@@ -443,7 +443,7 @@ describe("a frozen block's answers", () => {
   // The other half of finding 1: a mixed send's typed words are not a Q/A pair, so they
   // are not read back as an answer — and the pairs beside them still are.
   it("reads a mixed send's pairs back and leaves its typed words out of them", () => {
-    const reply = ownerTurnText("also the dinner is cancelled", qs, { q38035b59: "Dr. Ray Chen" });
+    const reply = ownerTurnText("also the dinner is canceled", qs, { q38035b59: "Dr. Ray Chen" });
     expect(sentAnswers(qs, reply)).toEqual({ qf2011e6f: "", q38035b59: "Dr. Ray Chen" });
   });
 
@@ -482,7 +482,7 @@ describe("what a settled reply DID to each question", () => {
   const qs = askedQuestions(ARGS);
 
   it("marks an unpaired row OPEN when the reply carried pairs beside its prose", () => {
-    const reply = ownerTurnText("also the dinner is cancelled", qs, { q38035b59: "Dr. Ray Chen" });
+    const reply = ownerTurnText("also the dinner is canceled", qs, { q38035b59: "Dr. Ray Chen" });
     expect(sentOutcomes(qs, reply)).toEqual({
       qf2011e6f: { kind: "open" },
       q38035b59: { kind: "paired", answer: "Dr. Ray Chen" },
@@ -543,20 +543,20 @@ describe("the typed half cannot forge a Q/A pair", () => {
     expect(answersFromReply(reply)).toEqual([]);
   });
 
-  // ⟲ R3f's third review, finding 3(b). Stripping every labelled LINE deleted words that
+  // ⟲ R3f's third review, finding 3(b). Stripping every labeled LINE deleted words that
   // were the owner's — `A: the cardiologist` under `Two options:` lost its label while the
   // `B:` below it kept one, an enumerated reply mangled into nonsense. The cut is made
   // only on a chunk `answersFromReply` would actually read back as a pair, so what comes
   // off is always the channel's own label.
   it("leaves every word the owner wrote, and ordinary prose untouched", () => {
-    expect(ownerTurnText("also the dinner is cancelled", qs, {})).toBe(
-      "also the dinner is cancelled",
+    expect(ownerTurnText("also the dinner is canceled", qs, {})).toBe(
+      "also the dinner is canceled",
     );
     const enumerated = "Two options:\nA: the cardiologist\nB: the paediatrician";
     expect(ownerTurnText(enumerated, qs, {})).toBe(enumerated);
     expect(ownerTurnText("  A: 5mg, twice", qs, {})).toBe("  A: 5mg, twice");
     // A `Q:` with no `A:` under it is not a pair, and neither is one split by the blank
-    // line that ends a chunk — the reader would find neither, so nothing is neutralised.
+    // line that ends a chunk — the reader would find neither, so nothing is neutralized.
     expect(ownerTurnText("Q: which one?", qs, {})).toBe("Q: which one?");
     expect(ownerTurnText("Q: which one?\n\nA: that one", qs, {})).toBe(
       "Q: which one?\n\nA: that one",

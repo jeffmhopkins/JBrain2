@@ -456,7 +456,7 @@ arXiv 2509.23007](https://arxiv.org/pdf/2509.23007);
 practical consequence is a hard, honest constraint that should be stated to the owner up front:
 **the finite-sample bound is roughly α ≥ 1/(n+1)**, so with n = 56 corpus cases you cannot
 certify better than ~1.8 % error; certifying a 1 % auto-commit error rate needs n ≳ 300
-labeled facts. Fact-level labelling of the existing 56-case graded corpus plausibly yields
+labeled facts. Fact-level labeling of the existing 56-case graded corpus plausibly yields
 300–500 labels **[A]** — i.e. the labeled set the design needs probably already exists, unlabeled.
 
 Also apply the cheap classical fix to whatever ordinal signal survives: **histogram binning /
@@ -516,7 +516,7 @@ hides the trade the owner actually cares about.
 log every ceiling decision and its inputs; then measure (i) the owner's answer distribution on
 asks — if 90 % of answers are "yes, commit it", the gate is over-asking on that signal, and
 (ii) the undo rate in the `commit_and_log` feed, which is a *direct* precision estimate on real
-notes with no labelling effort at all. Both feed the histogram-binning recalibration in §5.
+notes with no labeling effort at all. Both feed the histogram-binning recalibration in §5.
 
 ---
 
@@ -564,7 +564,7 @@ time" framing and changes the vision-path cost).
    an agent that chooses its reads breaks idempotent re-analysis. The ceiling makes the *gate*
    deterministic but not the *proposal*. Is a stability floor (≥ 95 % identical ceilings across
    5 resamples) an acceptable substitute for the exact-idempotence the current pipeline has?
-7. **Will you spend one box session labelling?** Fact-level labels on the 56-case corpus are
+7. **Will you spend one box session labeling?** Fact-level labels on the 56-case corpus are
    the difference between a tuned gate and a guessed one, and n ≈ 300 is the difference between
    certifying 2 % and 1 % error. Nothing else in this design substitutes for it.
 

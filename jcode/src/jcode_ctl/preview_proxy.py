@@ -64,7 +64,7 @@ _UNSAFE_CHAR = re.compile(r"[\x00-\x1f\x7f?#\\]")
 
 
 def has_dot_segment(path: str) -> bool:
-    """Defence in depth behind the api's own containment check: the path comes from a
+    """Defense in depth behind the api's own containment check: the path comes from a
     stranger, and a dot segment (or a backslash some servers read as one) would be
     resolved against the dev server's root rather than kept under it."""
     for _ in range(_MAX_DECODE_ROUNDS):

@@ -181,6 +181,10 @@ def _out(character: CharacterRow) -> CharacterOut:
     )
 
 
+def character_out(character: CharacterRow) -> CharacterOut:
+    return _out(character)
+
+
 async def _found(request: Request, ctx: SessionContext, number: int) -> CharacterRow:
     character = await _rpg(request).character(ctx, number)
     if character is None:
@@ -210,6 +214,10 @@ async def _release(request: Request, ctx: SessionContext, key: str | None) -> No
     if key in (await _persona_portraits(request, ctx)).values():
         return
     await _portraits(request).delete(key)
+
+
+async def release_portrait(request: Request, ctx: SessionContext, key: str | None) -> None:
+    await _release(request, ctx, key)
 
 
 async def _upload(request: Request, file: UploadFile) -> str:
@@ -307,8 +315,14 @@ async def delete_character(request: Request, owner: OwnerDep, number: CharacterI
     ctx = _owner(owner)
     character = await _found(request, ctx, number)
     await _not_seated(request, ctx, number)
+    # Its save points go with it by cascade, and may hold pictures it no longer shows.
+    keys = {
+        character.portrait_key,
+        *(s.portrait_key for s in await _rpg(request).snapshots(ctx, number)),
+    }
     await _rpg(request).delete_character(ctx, number)
-    await _release(request, ctx, character.portrait_key)
+    for key in keys:
+        await _release(request, ctx, key)
     return Response(status_code=204)
 
 

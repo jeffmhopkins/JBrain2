@@ -204,7 +204,7 @@ function scaledPx(body: string, prop: string): number[] {
 }
 
 describe("status line", () => {
-  // The live status line sits BETWEEN the last turn and the omnibox, and nothing centres
+  // The live status line sits BETWEEN the last turn and the omnibox, and nothing centers
   // it — its own padding has to make up the difference between the chat's floor above and
   // the dock's gutter below. Those three rules are in three different parts of the sheet,
   // so a change to any one silently tips it (the dock's gutter not scaling once left it
@@ -221,7 +221,7 @@ describe("status line", () => {
     expect(dock.length, ".dock padding must scale").toBeGreaterThanOrEqual(2);
     const above = (chat[2] ?? 0) + (status[0] ?? 0);
     const below = (status[2] ?? 0) + (dock[0] ?? 0);
-    expect(below, `above=${above} below=${below} — status line is off-centre`).toBe(above);
+    expect(below, `above=${above} below=${below} — status line is off-center`).toBe(above);
   });
 });
 
@@ -244,7 +244,7 @@ describe("font-scale coverage", () => {
     expect(scoped.length).toBeGreaterThan(300);
   });
 
-  it("recognises a scaled value and rejects a bare one", () => {
+  it("recognizes a scaled value and rejects a bare one", () => {
     expect(stripScaled("calc(11px * var(--font-scale))").match(PX)).toBeNull();
     expect(stripScaled("calc(2 * 1.4em + (14px + 38px) * var(--font-scale))").match(PX)).toBeNull();
     expect(stripScaled("11px").match(PX)).toEqual(["11px"]);

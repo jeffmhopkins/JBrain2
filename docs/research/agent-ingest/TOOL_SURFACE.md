@@ -261,7 +261,7 @@ returns as unresolvable: `fact_conflict` / `attribute_collision`, or a pinned he
 ## Verbs deliberately NOT tools
 
 `supersede_fact` (inside `assert_fact`), any delete (the settle sweep), `finish`/`settle`
-(engine hook — gpt-oss does not honour protocol obligations stated in prose), the D3 chip
+(engine hook — gpt-oss does not honor protocol obligations stated in prose), the D3 chip
 (a render of a persisted call), the D6 clarification block (engine, on every owner turn),
 and a predicate-lookup tool (the tier-1 spellings ride `assert_fact`'s description as a
 CI-checked digest; a lookup is a round trip on a one-slot box to answer what the
@@ -297,7 +297,7 @@ Each is something the current pipeline does that no proposed tool covers:
    today. On the shipping eight-field schema the model produced **45 spurious ends in 56
    items and the handler admitted 0 of them**, while admitting 4 of the 7 that named the
    real interval — the other three arrived with a blank `when`, which is the conservative
-   direction and equals the behaviour before the field existed. The two added fields cost
+   direction and equals the behavior before the field existed. The two added fields cost
    nothing measurable: 8.0 facts a turn and the same well-formedness as the six-field
    control on the same note.
 5. **Structured value shapes** (`postal_address`, `geo`) are reachable only through
@@ -313,7 +313,7 @@ Each is something the current pipeline does that no proposed tool covers:
   (`agent/session.py:113`) is defined and unit-tested but never called by the loop;
   staging happens inside individual handlers. The allowlist and `NEVER_DEFAULT` are the
   real mechanisms.
-- **`maxItems` may not be honoured on the tool path.** It is validated on-box for the
+- **`maxItems` may not be honored on the tool path.** It is validated on-box for the
   `json_schema` path (`intent_parse.py:48-58`), but llama.cpp builds its own grammar for
   tool calling and the two do not compose. Handlers must clamp and report.
 
@@ -379,12 +379,12 @@ scout's in-repo lesson.
 
    What this does **not** measure, and W3 still owes: a single-turn probe sees only the
    model's *first* call, and with the full six-tool set attached that first call is
-   always `resolve_entity` — so `assert_fact`'s behaviour in the real loop, after
+   always `resolve_entity` — so `assert_fact`'s behavior in the real loop, after
    resolution results come back, is unobserved. `/debug/replay` now takes inline
    `raw_tools` for exactly this, and is the instrument to use once W3's tools exist.
    Longer and messier notes, and the ≤8/≤12 ceilings under a note that overflows them,
    are also unprobed. Still: design the handlers so degradation stays a sidecar change.
-6. **`ask_owner` calibration** is the behaviour to instrument in W3. Over-asking ends every
+6. **`ask_owner` calibration** is the behavior to instrument in W3. Over-asking ends every
    note `awaiting_owner` and the sweep never runs; under-asking commits wrong links. The
    lever is description text, not schema.
 

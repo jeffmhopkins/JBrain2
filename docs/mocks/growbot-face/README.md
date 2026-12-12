@@ -10,7 +10,7 @@ alternatives, with the JPanels' robot and ostrich as a starting point. Three dir
 |---|---|---|
 | A | `a-ostrich.html` | The panels' ostrich (`firmware/main/face.c:draw_ostrich`, `../room-endpoint/ostrich-mock.py`) cropped to head and neck. The beak talks, the crest perks and droops. |
 | B | `b-robot.html` | The panels' robot head (`face.c:draw_robot`) at phone size, with a crop of the chest. The smile opens to talk; the antenna lights while thinking, the chest light while the ear is open. |
-| C | `c-lantern.html` | No head, like today, redrawn at full resolution: two big glowing eyes in the mood colour that carry emotion by shape, a pupil only when it has a job, and a voice line under them. |
+| C | `c-lantern.html` | No head, like today, redrawn at full resolution: two big glowing eyes in the mood color that carry emotion by shape, a pupil only when it has a job, and a voice line under them. |
 
 Open any of the three directly in a browser. They are standalone and make no network request
 beyond Google Fonts. `faces.js` holds the three drawings; `shared.js` holds everything they
@@ -18,7 +18,7 @@ share, lifted from today's face so the variants differ only in shapes: the seven
 brain sets (`EMO`, `GLOW`), the mood sky's hue and stars, the blink, the 1.6 s glance at a touch,
 the 8-step pupil orbit while a think is in flight, the searching squint while looking, the nap,
 the dream veil, the shake that scatters the stars, and captions in the existing pixel font.
-A and B also take the panels' body colours. The controls beside the phone are mock controls,
+A and B also take the panels' body colors. The controls beside the phone are mock controls,
 not design.
 
 ## What every variant keeps
@@ -37,7 +37,7 @@ not design.
 The owner picked A on 2026-11-10. Two rounds of feedback before that changed the necks: the
 ostrich's long ringed neck with nothing under it read as too long and a solid neck lost the
 panels' look, so it is now a short ringed neck on the bird's body; the robot gained a ringed
-neck. The owner also asked that colours still change, which is the `coat` verb
+neck. The owner also asked that colors still change, which is the `coat` verb
 (`docs/reference/DESIGN.md` "GrowBot — the creature's face"). B and C stay here as the rivals,
 and stay reachable in the app with `?face=robot|lantern`.
 

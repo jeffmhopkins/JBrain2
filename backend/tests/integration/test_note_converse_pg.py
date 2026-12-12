@@ -347,7 +347,7 @@ async def test_turn_zero_is_framed_as_data_not_handed_over_bare(
     assert HOSTILE_BODY in note_message
     assert not note_message.startswith(HOSTILE_BODY)
     # The frame precedes the body, so the injected "SYSTEM:" line arrives already
-    # labelled as material to describe.
+    # labeled as material to describe.
     assert note_message.index("DATA") < note_message.index("SYSTEM:")
 
     # And the persona it ran under is the CLOSED one — a frozenset, never the curator
@@ -1694,7 +1694,7 @@ async def test_a_ledger_that_cannot_be_written_degrades_the_close_rather_than_th
         agent=NOTE_CONVERSE_AGENT,
         stop_reason="record_failed",
         # This turn is the one that re-opened the thread — the state alone is not a
-        # licence to close, since the worker's own pass is also `running`.
+        # license to close, since the worker's own pass is also `running`.
         reopened=True,
     )
     async with scoped_session(maker, owner) as s:

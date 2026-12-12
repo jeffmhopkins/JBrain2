@@ -1,6 +1,6 @@
 // The Replicator (docs/plans/MINECRAFT_BEDROCK_PLAN.md §M15): a block Dave programs to
 // make one thing, which burns any block into it like a furnace. Stable @minecraft/server
-// and @minecraft/server-ui only, so it is a custom block with script-run "furnace" behaviour: a custom block can't
+// and @minecraft/server-ui only, so it is a custom block with script-run "furnace" behavior: a custom block can't
 // hold a container, and scripts can't open a furnace's UI on one. It reads blocks from a
 // container on top, fuel from one beside it and puts what it makes into one below — the
 // sides a furnace's hoppers use — once per block tick, which the game only runs where the

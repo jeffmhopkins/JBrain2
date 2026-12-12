@@ -11,8 +11,8 @@ this place's block, in this dimension (the review's X1). A gate still named for 
 but aimed where it used to be is `gates_moved`: the map draws both, and the card says the
 gate leads to where the place was.
 
-A place is coloured and named by its player's newest gamertag from the play sessions, not
-the one the row was saved under, so a renamed player keeps their own colour.
+A place is colored and named by its player's newest gamertag from the play sessions, not
+the one the row was saved under, so a renamed player keeps their own color.
 """
 
 from __future__ import annotations

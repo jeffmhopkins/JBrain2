@@ -135,7 +135,7 @@ def _memoized(name: str, handler: ToolHandler) -> ToolHandler:
 
 
 def _clears_memo(handler: ToolHandler) -> ToolHandler:
-    """A write can change what a read returns (a label: search after labelling), so the
+    """A write can change what a read returns (a label: search after labeling), so the
     turn's read memo is dropped whenever one runs."""
 
     async def run(arguments: dict, ctx: ToolContext) -> str:

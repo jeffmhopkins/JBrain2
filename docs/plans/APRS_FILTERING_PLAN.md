@@ -423,7 +423,7 @@ that a table character which is neither `/` nor `\` selects the ALTERNATE table 
 `../research/APRS_SYMBOLS.md` carries the tables and settles the rendering question. We
 **draw our own glyphs** rather than embed a set: `hessu/aprs-symbols` ships no LICENSE, marks
 69 entries "Licensing: Unknown", carries vendor logos its own copyright notice says to check
-for yourself, and is full-colour raster with drop shadows — illegible on `--bg #0E0F11`. The
+for yourself, and is full-color raster with drop shadows — illegible on `--bg #0E0F11`. The
 app already has the mechanism: `components/icons.tsx` is inlined Lucide-style outlines behind
 a shared `<Icon>` wrapper, and these are just more of its children. Adding a symbol later is
 one line in the label dict; the glyph is optional, because labels and drawings are decoupled.
@@ -479,7 +479,7 @@ disclosure pattern under a live 5-second poll).
   `T#110,190,088,011,068` becomes 14.25 V supply, 880 heard, 110 digipeated, 68% efficient
   — cross-checked against that station's own beacon text `U=14.2V`. K4KSC-12 publishes
   none, so its card can honestly show only raw numbers. Definitions are forgeable by
-  anyone, so only self-definitions are accepted and they are labelled as the station's
+  anyone, so only self-definitions are accepted and they are labeled as the station's
   claim.
 - Three traps reproduced on real data: a greedy `/A=(\d+)` reads `/A=00000070cm` as
   70 million feet (it is six characters, and a leading `-` is legal); a greedy weather

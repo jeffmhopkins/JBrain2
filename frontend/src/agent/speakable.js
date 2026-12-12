@@ -801,7 +801,7 @@ export function readingProfile(md) {
       structural += 1;
     }
   }
-  // Inline emphasis / code / links — a few is prose flavour, many is a structured answer.
+  // Inline emphasis / code / links — a few is prose flavor, many is a structured answer.
   const inlineMarks = (text.match(/\*\*|__|`|\]\(/g) || []).length;
   return structural / lines.length >= 0.25 || fenced || inlineMarks >= 4 ? "markup" : "prose";
 }

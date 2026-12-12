@@ -8,7 +8,7 @@ draw from the owner's **external video library** (the `external_sources` /
 
 | `sources` | Gather round | Refill (gap) round | Meaning |
 |---|---|---|---|
-| `web` *(default)* | web | web | Today's behaviour, byte-unchanged. |
+| `web` *(default)* | web | web | Today's behavior, byte-unchanged. |
 | `library` | video corpus | video corpus | **Exclusive** — the library is the only source. |
 | `library_first` | video corpus | **web** | **Primary + supplementary** — the library is always the first pass; the web only fills what the library missed. |
 
@@ -98,7 +98,7 @@ question, breadth, SOURCES ─▶ (1) PLAN ── outline of sub-questions (unch
                               deep_research_report view (+ a `sources`-mode provenance chip)
 ```
 
-**The routing table (the whole behavioural delta):**
+**The routing table (the whole behavioral delta):**
 
 | `sources` | gather persona | refill persona | Web egress? |
 |---|---|---|---|
@@ -200,7 +200,7 @@ The provenance-mode chip is a change to a **registered GUI surface**
 (`deep_research_report`). Per the GUI gate this is a **critical-decision interruption**:
 if the owner/`DESIGN.md` judge the chip a material surface change, Wave DV3 produces
 **three interactive mock HTML artifacts** for the owner to choose before implementation,
-and the chosen mock lands in `docs/mocks/`. **Build-time judgement (DV2): trivial reuse.**
+and the chosen mock lands in `docs/mocks/`. **Build-time judgment (DV2): trivial reuse.**
 The chip is one more entry in the `deep_research_report` strip's existing
 `.filter(Boolean)` chip array — the same closed-enum, theme-colored pattern as the
 `complexity` / `cross-checked` / `coverage limited` chips already there — so it shipped
@@ -314,4 +314,4 @@ row (this PR). On each wave merge: flip to `In progress`, tick the wave marker (
 `ROADMAP.md`, and update `archive/README.md` + `plans/README.md`. Reconcile
 `DEEP_RESEARCH_TOOL_PLAN.md` (its "web-scoped only / no-KB" framing gains a pointer to
 this source-mode extension) and `EXTERNAL_VIDEO_INGESTION_PLAN.md` (the corpus now also
-feeds deep research) in the same PRs that change those behaviours.
+feeds deep research) in the same PRs that change those behaviors.

@@ -32,7 +32,7 @@ describe("fenceLang", () => {
     expect(fenceLang("```{.go}")).toBe("go");
   });
 
-  it("is null untagged and explicitly plain for a language it does not colour", () => {
+  it("is null untagged and explicitly plain for a language it does not color", () => {
     expect(fenceLang("```")).toBeNull();
     expect(fenceLang("```   ")).toBeNull();
     // A tag the author chose is respected: never auto-detected into a near-miss grammar.
@@ -98,7 +98,7 @@ describe("tokenFor", () => {
     expect(tokenFor(["hljs-variable", "language_"])).toBe("k");
   });
 
-  it("leaves an unmapped scope to inherit its parent's colour", () => {
+  it("leaves an unmapped scope to inherit its parent's color", () => {
     expect(tokenFor(["hljs-params"])).toBeNull();
     expect(tokenFor(["hljs-subst"])).toBeNull();
     expect(tokenFor(["not-hljs"])).toBeNull();

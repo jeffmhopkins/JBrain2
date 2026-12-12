@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading, training, encounters and reactions built) T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -38,7 +38,7 @@ career's event table, an item's traits), it comes from the private pack.
 
 | Pack | Holds | Who reads it |
 |---|---|---|
-| **Rules pack** (`traveller_core`) | Careers, assignments and their tables; the skill list with specialities; pre-career education; equipment, weapons, armour; vehicles and common spacecraft; trade tables; and the **glossary**: a short explanation in our own words for each term and rule, with its page. | The engine, the GM, the owner's *Ask*, and the info boxes. Rules are not spoilers. |
+| **Rules pack** (`traveller_core`) | Careers, assignments and their tables; the skill list with specialties; pre-career education; equipment, weapons, armor; vehicles and common spacecraft; trade tables; and the **glossary**: a short explanation in our own words for each term and rule, with its page. | The engine, the GM, the owner's *Ask*, and the info boxes. Rules are not spoilers. |
 | **Book corpus** | The books' text, split by section, page-tagged, searchable. The core rulebook is one corpus and each campaign book another. | The GM through lookup tools. The rulebook corpus also answers the owner's rules questions. Campaign corpora are GM-only: never the table, the owner's *Ask*, a seat or a guest. |
 | **Campaign packs** (`death_station`, `singularity`) | Each adventure as a setting pack (#2056): chapters as hooks and plots in play order, each with its hidden notes, its book sections and its recurring cast; the starting ship and world data. | The GM, chapter by chapter (#2056's per-plot secrets). The table sees only what play reveals. |
 
@@ -63,11 +63,11 @@ each wave merges, and every rule cites its page in a comment, never the rulebook
 
 - **Characteristics:** STR, DEX, END, INT, EDU and SOC, with their modifier bands, the human
   maximum, damage and recovery, and the UPP string.
-- **Skills:** levels, specialities, level 0, the unskilled penalty and Jack-of-all-Trades.
+- **Skills:** levels, specialties, level 0, the unskilled penalty and Jack-of-all-Trades.
 - **Checks:** 2D plus a characteristic DM, the skill level and other DMs, against the
   difficulty ladder. Also Effect and what it means, boon and bane, timeframes, task chains,
   and opposed checks.
-- **Combat:** initiative, rounds and actions, ranges, attacks and damage, armour, the order
+- **Combat:** initiative, rounds and actions, ranges, attacks and damage, armor, the order
   damage is applied in, unconsciousness and death, and healing (first aid, surgery, natural
   recovery).
 - **Time and money:** aging, credits, debts and pensions.
@@ -124,7 +124,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
-- University's level-0 skill names its speciality when chosen, since graduating raises it to 1.
+- University's level-0 skill names its specialty when chosen, since graduating raises it to 1.
 - Gambler at any level, 0 included, gives the cash DM.
 - A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
 - Basic training gives every skill named in an entry at 0, so "Drive or Flyer" trains both.
@@ -135,7 +135,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - Changing assignment in a career that does not allow it within means leaving and qualifying
   again; the career just left by choice may be re-entered at once only in a different
   assignment.
-- A speciality named for an option goes to the skill in it that takes specialities.
+- A specialty named for an option goes to the skill in it that takes specialties.
 - A group takes its skills from one package, and each entry goes to one Traveller, so a
   lifepath takes an entry once. Taking turns across the group is the creation screen's job.
 - A later career's basic training in an "A or B" entry trains the one picked; the first
@@ -144,7 +144,7 @@ change logged against the event, as on a paper sheet. Readings taken where the b
   assignment.
 - An event that names the Traveller's current career as the next one keeps them in it for
   another term.
-- Bad dice, an unknown speciality or a missing argument change nothing: event DMs, pending
+- Bad dice, an unknown specialty or a missing argument change nothing: event DMs, pending
   choices and rolls stay as they were, so the step can be retried.
 - A rules pack whose events or tables name a career or table it does not have is refused at
   load.
@@ -174,7 +174,7 @@ knew nothing of Traveller, driving the real screens):
   ended.
 - An event the pack left in words is read sentence by sentence (`hints.py`) into ready
   actions: checks (with this Traveller's chance for each skill or characteristic), skill
-  gains and raises (a speciality picked from the pack's list), associates, DMs, benefit
+  gains and raises (a specialty picked from the pack's list), associates, DMs, benefit
   rolls, characteristic and Parole Threshold changes, table rolls (the career's own mishaps
   included), leaving and the next term's career. A sentence after a check carries which
   result it follows, and the screen passes over the other's. Only words the pack did not type
@@ -207,7 +207,7 @@ knew nothing of Traveller, driving the real screens):
 
 **T3 as built** (`rpg/traveller/play.py`, `rpg/traveller/referee.py`, `rpg/referee.prompt`,
 `rpg/traveller_player.prompt`, the referee's tools in `rpg/tools/`). A campaign on a Traveller
-setting is created (it needs a starter hook, the adventure's opening), enrols finished Travellers
+setting is created (it needs a starter hook, the adventure's opening), enrolls finished Travellers
 made on the setting's rules pack, and its games run on `TravellerTable`, the dice-pool `Table`
 with Traveller's rules in place of Forged in the Dark's: shared transcript, seats, scenes,
 spotlight and owner moves; no clocks, no downtime, no advances. The referee (Vesper's voice on
@@ -300,6 +300,20 @@ adventure. Readings taken:
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
   fight to end, and days of care or rest clear stun too.
+- The rest of personal combat (p71-75, 2026-12-12, checked against the rulebook). `attack`
+  carries the book's modifiers as its own fields, named on the roll by the engine: `aim` (+1 a
+  Minor Action, to +6, lost on auto fire), `cover` (DM-2 against shots from a target fighting
+  from cover; a target `hiding` wholly behind a named kind, not attacking, also gains its
+  armor, p74), `prone` (DM-1 against shots), and the target's `reaction`: a dodge takes the
+  higher of its DEX DM and Athletics (dexterity), a parry its best Melee level (any attack in
+  close combat, a pistol included, p73). Each reaction costs the defender DM-1 on their next
+  check or attack, read as that one action, and is charged only once its attack is accepted.
+  An NPC may carry `melee` for parrying. `fire` is single, burst (adds Auto to the damage) or
+  full auto (Auto attacks at the target, one after another, the owner picking each, stopping
+  once it is down; a dodging target dodges each and pays for each, p72). Ammunition stays
+  with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
+  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
+  higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
 - Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
   studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
   check, a won period counts, and a level takes as many won periods as the level (one for 0).
@@ -313,9 +327,9 @@ adventure. Readings taken:
   later check chains from. Readings: the
   check is the characteristic alone; choosing another skill drops the course under way;
   training keeps the lifelong 3 x (INT + EDU) limit (past it, new skills reach level 0 only)
-  but not creation's level-4 cap; a speciality is named to train past 0. Checked against the
+  but not creation's level-4 cap; a specialty is named to train past 0. Checked against the
   rulebook's p52 in the owner's sources: Athletics is checked with the physical characteristic
-  its speciality names (any for level 0), and Jack-of-all-Trades is never trained.
+  its specialty names (any for level 0), and Jack-of-all-Trades is never trained.
 - Random encounters and NPC reactions (`rpg/traveller/encounters.py`, 2026-12-12), from the
   pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
   `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
@@ -324,12 +338,45 @@ adventure. Readings taken:
   has no NPC reaction table (it settles attitude with checks; only animals have a reaction
   rule, p85), and the owner's pack has none; without one in the pack the tool
   sends the referee to a social `call_for_check`.
-- The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
-  come, as are the ship and world (T5).
+- **Gear as a history, and the outfitting shop** (owner, 2026-12-12; `rpg/traveller/inventory.py`).
+  Every item a Traveller gains, buys, sells or loses is an entry on `sheet["inventory"]` with
+  when, where (creation, play, shop, or by hand on the sheet), why, and for money the cost and
+  the credits left; what they carry is read from that log, and `lifepath.items` is rewritten from
+  it on every change, so the sheet, the crew lines and the export read as before. Whatever
+  creation adds or removes on its own is squared into the log as a creation entry. A `note`
+  entry is a comment on something carried ("From Jeff, for a job well done"); what they carry
+  shows the latest note, or else why it came. The referee records gear as it happens with the
+  `gear` tool (a buy or sale with no cost is at the pack's list price, half back on a sale, the
+  shop's own reading where the book leaves second-hand prices to the referee) and opens a
+  **shopping trip** with `shop` (`state["shop"]`: the world's TL and the place): the owner then
+  buys and sells for any of the crew from the game's *Shop open* chip
+  (`POST /rpg/games/{id}/shop`), never above that TL, each buy a transcript line, the turn
+  untouched. Between games the **outfitting shop** (the hub's *Outfitting shop*, or the
+  Traveller sheet's gear card) sells the pack's priced `weapons`, `armour` and `equipment`
+  (`GET /rules/{pack}/gear?tl=`), listed by section and category with TL, price, weight and the
+  weapon or armor numbers, at a TL the owner picks; the sheet's gear card adds, removes and
+  comments on anything by hand (`POST /rpg/traveller/characters/{id}/gear`). A seated Traveller
+  changes gear only through the game; the dead only lose things. A Traveller carries at most
+  100 different things and 400 in all, and a log past 200 entries is condensed (the oldest fold
+  into what they left behind), so a backup always re-imports. The JSON backup carries the log;
+  the Markdown sheet prints it.
+- The term bound in code (`rpg/traveller/terms.py`, 2026-12-12). Each referee narration that
+  reaches the table is checked against a short list of other settings' stock technology that
+  Traveller does not have (warp drives, hyperspace, deflector shields, transporters, cloaking
+  devices, wormholes and gates, faster-than-light radio, cryosleep and the like). Words the
+  line itself uses are left off it: teleportation (a psionic talent), force fields (the black
+  globe), stasis and tractor beams; so is plain English (a cloak, a riot shield, a car
+  transporter). A term the rules pack's glossary names is never flagged, so a campaign may
+  bring its own. Flags gather through the referee's turn into a TERM BOUND line on its next
+  sheet, telling it to use the book's word, and the runner clears them once that sheet has
+  shown them; each flagged narration's terms and text go into the roll log for the owner's
+  audit. Checking every named term against the glossary and the campaign's pages was set
+  aside: most nouns in a narration are plain words, not technology, and a glossary miss would
+  flag them.
 
 **T5 space combat as built** (`rpg/traveller/space.py` for the rules, `space_play.py` for the
 table, the referee's `start_space_combat`, `manoeuvre`, `ship_attack`, `ship_action`,
-`space_round` and `end_space_combat`). The crew's ship (its hull, Thrust, armour, sensors and
+`space_round` and `end_space_combat`). The crew's ship (its hull, Thrust, armor, sensors and
 weapons from the ship sheet, or once from the referee's `our_ship` when the sheet lacks them)
 fights the ships the referee brings, each with its own range band from the crew's ship and a few
 crew numbers (pilot's skill, gunner, sensor operator and mechanic DMs). Each Traveller stands at
@@ -339,32 +386,32 @@ capital ships) + Thrust, plus the captain's Tactics (naval) Effect, rolled by th
 round the referee applies each pilot's Thrust (close, open, or held to evade), each gunner's
 shot (Gunner, Average, with the range and laser DMs, a sensor lock's boon, evasion and damage DMs; a crew gunner's
 roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig).
-A hit is dice + Effect − armour off the hull; Effect 6+ and every tenth of the hull lost roll a
-critical by location and Severity, whose effects the engine applies (Thrust, armour, a weapon,
+A hit is dice + Effect − armor off the hull; Effect 6+ and every tenth of the hull lost roll a
+critical by location and Severity, whose effects the engine applies (Thrust, armor, a weapon,
 fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
 sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
 seat reads its station on its sheet and acts from it. On the play screen a space-fight card
 (`frontend/src/rpg/traveller/SpaceFight.tsx`) sits under the combat tracker: the round, each
-ship in initiative order with its hull bar, armour, Thrust left, range strip, guns and
-criticals, and who stands at which station; the ship sheet shows armour, sensors, weapons and
+ship in initiative order with its hull bar, armor, Thrust left, range strip, guns and
+criticals, and who stands at which station; the ship sheet shows armor, sensors, weapons and
 the criticals it carries. A jump out ends the fight, and a j-drive critical slows or stops the
 next jump. Left for later: missiles in flight over
-several rounds, point defence and sandcasters, electronic warfare, boarding.
+several rounds, point defense and sandcasters, electronic warfare, boarding.
 
 **T4 play screens as built (2026-12-10).** A Traveller game uses the same play screen as the
 dice-pool game, with its own pieces (`frontend/src/rpg/traveller/TravellerPlay.tsx`): the seat
 strip reads each Traveller's condition (fit, wounded, unconscious, dead) in place of stress; a
 check or attack in the transcript shows its dice (dropped ones dimmed), each DM by source, the
 total against the target, and the Effect with its word (*Hit*/*Miss* for an attack); damage shows
-its dice, the attack's Effect and armour, then where the points went (*7 off END, then 4 off
+its dice, the attack's Effect and armor, then where the points went (*7 off END, then 4 off
 STR*); the owner's roll waiting on him shows the target, every DM, any boon or bane, the dice he
 needs and the chance, then *Pick your dice (N)*; a fight shows its round's coach card and the
 combat tracker. Every ⓘ is read from the pack's glossary (`GET /rules/{pack}/glossary`), found by
-id, term or aka; a term the pack lacks shows no ⓘ. A Traveller campaign enrols finished, living
+id, term or aka; a term the pack lacks shows no ⓘ. A Traveller campaign enrolls finished, living
 Travellers made on its rules pack, opens a Traveller's own sheet, and has no downtime.
 A guest seat at a Traveller game gets the same cards and the fight tracker (its view carries
 `ruleset` and the fight, with each NPC's name, characteristics and state; its weapon and the
-fight's reason stay home, while its armour and attack DM show, as they do to every player, in
+fight's reason stay home, while its armor and attack DM show, as they do to every player, in
 the rolls themselves) and opens its own Traveller sheet.
 
 **Travel as built (T5, 2026-12-12).** The rules are `rpg/traveller/travel.py`; the table's side is
@@ -439,9 +486,9 @@ campaign corpus.
 | **T0** ✅ | `ruleset` on settings, characters and games; the rules-pack format and loader (private, validated, fenced as data); `app.rpg_book_sections` with its RLS test and search; debug upload routes; the glossary API. Invented fixtures only. Shipped: the formats and routes are `../reference/TRAVELLER_RULES_PACK.md`. A Traveller setting loads, but a campaign in it is refused until T3 brings its play. |
 | **T1** ✅ | The engine of §3, with tests against invented data and against hand-worked examples of each rule. |
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
-| **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
+| **T3** ✅ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ✅ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armour, sensors and weapons. The ship's business: monthly running costs and hired crew (`upkeep`), passengers, freight and mail (`cargo`) and speculative trade (`trade`), read from the pack's own trade tables (`../reference/TRAVELLER_RULES_PACK.md` "Ship business"). |
+| **T5** ✅ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat (§5 "T5 space combat as built") and the ship's armor, sensors and weapons. The ship's business: monthly running costs and hired crew (`upkeep`), passengers, freight and mail (`cargo`) and speculative trade (`trade`), read from the pack's own trade tables (`../reference/TRAVELLER_RULES_PACK.md` "Ship business"). |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional

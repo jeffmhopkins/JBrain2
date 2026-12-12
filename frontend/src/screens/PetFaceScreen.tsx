@@ -99,13 +99,13 @@ export function PetFaceScreen({ onClose, deps = defaultDeps }: PetFaceScreenProp
   const [pet, setPet] = useState<PetState | null>(null);
   const [mode, setMode] = useState<StageMode>("fit");
   // null until the viewer measures their screen. Read once on mount rather than as a lazy
-  // initialiser so the server-render path never touches localStorage.
+  // initializer so the server-render path never touches localStorage.
   const [cardPx, setCardPx] = useState<number | null>(null);
   const [dpr, setDpr] = useState(1);
   const [say, setSay] = useState("");
   const [log, setLog] = useState<string[]>([]);
   // Local overrides exist ONLY for design validation — they let the owner see a form or an
-  // emotion the server is not currently in. null = follow the server, which is the real behaviour.
+  // emotion the server is not currently in. null = follow the server, which is the real behavior.
   const [formOverride, setFormOverride] = useState<string | null>(null);
   const [faceOverride, setFaceOverride] = useState<FaceKey | null>(null);
 
@@ -163,7 +163,7 @@ export function PetFaceScreen({ onClose, deps = defaultDeps }: PetFaceScreenProp
   }, []);
 
   /** Play a server step. `duration_ms` is the box's call, not ours — it is what the wall
-   *  honours — with the action's own length as the fallback when a step omits it. */
+   *  honors — with the action's own length as the fallback when a step omits it. */
   const playStep = useCallback((step: PetStep) => {
     const a = anim.current;
     const name = actionForServerStep(step.action);
@@ -214,7 +214,7 @@ export function PetFaceScreen({ onClose, deps = defaultDeps }: PetFaceScreenProp
 
   /** Play a reaction locally RIGHT NOW, then tell the server. The immediate local play is not a
    *  shortcut: a reaction that waits for a round trip reads as the toy ignoring the child, and
-   *  the sub-100 ms acknowledgement is what carries perceived aliveness. The server's script
+   *  the sub-100 ms acknowledgment is what carries perceived aliveness. The server's script
    *  reconciles on the next frame. */
   const react = useCallback(
     (pool: string, command: PetCommand | null) => {
@@ -606,11 +606,11 @@ export function PetFaceScreen({ onClose, deps = defaultDeps }: PetFaceScreenProp
             <h2>Server state</h2>
             <p className="pf-note" style={{ textAlign: "left" }}>
               {pet
-                ? `${pet.name} · ${pet.mood} · emotion ${pet.emotion} · colour ${pet.color ?? "default"} · form ${pet.pet_form ?? "robot"} · ${pet.script.length} step(s)`
+                ? `${pet.name} · ${pet.mood} · emotion ${pet.emotion} · color ${pet.color ?? "default"} · form ${pet.pet_form ?? "robot"} · ${pet.script.length} step(s)`
                 : "connecting…"}
             </p>
             <p className="pf-note" style={{ textAlign: "left" }}>
-              Colours: {COLOR_NAMES.join(" · ")}
+              Colors: {COLOR_NAMES.join(" · ")}
             </p>
           </div>
 

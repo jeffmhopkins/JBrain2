@@ -54,7 +54,7 @@ WORKDIR /src
 # AND IT FALLS BACK, which is not optional on a box with no terminal. A Vulkan configure that
 # fails — missing headers, no glslc, an SDK the base image moved — would otherwise abort the
 # image build, and this image is also Kokoro: the owner would lose read-aloud AND transcription
-# to a speed optimisation. So a failed Vulkan build reconfigures for CPU and says so in the
+# to a speed optimization. So a failed Vulkan build reconfigures for CPU and says so in the
 # build log, which is exactly where `--no-gpu` would have left it anyway.
 RUN (cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
        -DGGML_VULKAN=ON \

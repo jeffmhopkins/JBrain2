@@ -41,7 +41,7 @@ they disagree the code and docs here are fixed to match it.
    dependency, tool, or setup step.
 9. Docs travel with the code (`docs/DOC_LIFECYCLE.md`): every PR reconciles the
    docs it touches — a plan's status flipped or archived when its waves land,
-   Living docs corrected when behaviour changes, `Last verified` bumped, and a
+   Living docs corrected when behavior changes, `Last verified` bumped, and a
    new doc filed by kind (`reference/` / `runbooks/` / `plans/`). Never hardcode
    a volatile counter (e.g. a migration head) in prose. The `docs` CI gate
    (`scripts/docs-freshness.sh`) enforces it.

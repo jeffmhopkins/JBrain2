@@ -97,7 +97,7 @@ def record_prompt(
 ) -> None:
     """Keep this call's assembled prompt as the run's latest.
 
-    Best-effort and cheap: a shallow copy of already-materialised strings, no I/O. A
+    Best-effort and cheap: a shallow copy of already-materialized strings, no I/O. A
     turn without a run id (a headless probe, a test) records nothing."""
     if not run_id:
         return

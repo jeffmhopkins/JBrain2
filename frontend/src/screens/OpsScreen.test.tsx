@@ -643,7 +643,7 @@ describe("OpsScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a service switched off on purpose as grey 'off', never as down", async () => {
+  it("shows a service switched off on purpose as gray 'off', never as down", async () => {
     // comfyui and jcode are opt-in; local-llm is the engine the owner did not choose.
     setEngineState(
       engineState({

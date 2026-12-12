@@ -91,7 +91,7 @@ async def _owner_rows(maker: Maker) -> list[tuple[str, bool]]:
 
 async def _stray_owner(maker: Maker) -> str:
     """A newer, UN-revoked owner row nobody logs in with — the shape a re-provision or a
-    bootstrap artefact leaves. "The newest owner" would pick it; the PWA never uses it."""
+    bootstrap artifact leaves. "The newest owner" would pick it; the PWA never uses it."""
     async with scoped_session(maker, SessionContext(auth_context="bootstrap")) as s:
         pid = (
             await s.execute(

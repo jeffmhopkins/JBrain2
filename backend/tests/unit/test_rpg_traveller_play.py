@@ -626,7 +626,7 @@ def test_a_declared_action_lands_before_anyone_else_acts() -> None:
     t = table()
     # In session zero one introduction hands straight on to the next.
     t.spotlight("s2", "Tolle, who are you?")
-    t.move("s2", "A welder, grey at the temples.", t.state["pending"]["id"])
+    t.move("s2", "A welder, gray at the temples.", t.state["pending"]["id"])
     t.spotlight("s1", "Ines, and you?")
     t.move("s1", "A pilot.", t.state["pending"]["id"])
     t.state["scene"]["number"] = 1

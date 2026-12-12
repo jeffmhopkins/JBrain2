@@ -131,7 +131,7 @@ export function bucketColor(metric: TrailMetric, bucket: number, buckets: number
   return rampColor(RAMP[metric], buckets > 0 ? bucket / buckets : 0);
 }
 
-/** The exact colour for a single fix (a finer quantization than the trail's), for the
+/** The exact color for a single fix (a finer quantization than the trail's), for the
  * tap-to-inspect callout. */
 export function colorForFix(
   metric: TrailMetric,
@@ -144,9 +144,9 @@ export function colorForFix(
 }
 
 // "Time at place" is BANDED, not a smooth ramp: each dwell interval gets its own
-// distinct hue so the boundaries read as hard colour changes (a 7-min stay is plainly
-// a different colour from a 40-min one). The bands are fixed in minutes (independent of
-// the window) so a colour always means the same dwell. The breakpoints are 5m/15m/1h.
+// distinct hue so the boundaries read as hard color changes (a 7-min stay is plainly
+// a different color from a 40-min one). The bands are fixed in minutes (independent of
+// the window) so a color always means the same dwell. The breakpoints are 5m/15m/1h.
 const TP_BREAKPOINTS_MIN = [0, 5, 15, 60];
 const TP_BAND_COLORS: [number, number, number][] = [
   [102, 170, 224], // 0–5m   · blue
@@ -243,7 +243,7 @@ export function computeDwell(fixes: LocationFix[]): { dwell: number[]; max: numb
     const t = new Date(f.captured_at).getTime();
     const prev = fixes[i - 1];
     const next = fixes[i + 1];
-    // This fix "owns" half the gap to each neighbour.
+    // This fix "owns" half the gap to each neighbor.
     let durMs = 0;
     if (prev) durMs += (t - new Date(prev.captured_at).getTime()) / 2;
     if (next) durMs += (new Date(next.captured_at).getTime() - t) / 2;

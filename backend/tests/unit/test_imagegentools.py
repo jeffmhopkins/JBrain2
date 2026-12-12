@@ -5,7 +5,7 @@ agent tool (the Images launcher owns ComfyUI; its render core is covered in
 tests/unit/test_image_render.py, and the render helpers are pinned below against
 `jbrain.image_gen.render`).
 
-The handler behaviour (vision read, source resolution, error paths) is covered against real
+The handler behavior (vision read, source resolution, error paths) is covered against real
 Postgres in tests/integration/test_imagegentools_pg.py."""
 
 from pathlib import Path

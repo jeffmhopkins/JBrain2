@@ -111,7 +111,7 @@ def test_rotate_enables_then_serves_the_feed(
     }
 
     # The public feed serves on the right token, with the appointment and the
-    # ICS content type — and it pulled cancelled events too (a faithful mirror).
+    # ICS content type — and it pulled canceled events too (a faithful mirror).
     resp = client.get("/api/feed/appointments.ics", params={"token": token})
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/calendar")

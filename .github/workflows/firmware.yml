@@ -63,7 +63,7 @@ jobs:
       # THE BROWSER BENCH (`docs/mocks/jpanel-s3/`) is the panel's own UI code compiled to
       # WebAssembly, and the reason it exists is that what it shows is what the glass does. So
       # the committed module has to be what this source builds — a bench left on last month's
-      # machine would approve behaviour the panel no longer has — and it has to survive a run
+      # machine would approve behavior the panel no longer has — and it has to survive a run
       # through a message, a reply and a send. Clang is pinned by name; the rest of the
       # toolchain is pinned by `build.sh`.
       - name: Browser bench is current and runs
@@ -220,12 +220,12 @@ jobs:
           python3 firmware-c6/tools/check_app_deps.py --self-test
           python3 firmware-c6/tools/check_app_deps.py
 
-      # Jerv's glyph is the PWA's own mark, rasterised from frontend/public/favicon.svg into a
+      # Jerv's glyph is the PWA's own mark, rasterized from frontend/public/favicon.svg into a
       # checked-in C file (no generation in the build, so clean builds stay byte-identical).
       - name: The Jerv mark matches the PWA's icon
         run: python3 firmware-c6/tools/gen_jerv_mark.py --check
 
-      # The colour emoji are generated C cut from Noto Color Emoji's PNGs, each pinned by its
+      # The color emoji are generated C cut from Noto Color Emoji's PNGs, each pinned by its
       # sha256 in emoji_set.txt: regenerated here and compared, so the list, the pixels and the
       # committed C cannot drift apart. The PNGs are cached between runs.
       - uses: actions/cache@v4

@@ -175,7 +175,7 @@ FLASH_NEXT_POOL: Final = KvPool(
     n_slots=POOL_SLOTS,
     cell_choices=FLASH_NEXT_POOL_CELLS,
     reservations=(
-        # jerv: the first stable-prefix role. Its warm slot and its conversations generalise
+        # jerv: the first stable-prefix role. Its warm slot and its conversations generalize
         # the chat pair (owner, 2026-10-06), which kept one of each in two fixed slots.
         RoleReservation(SlotRole.INTERACTIVE, 262_144, 9, "jerv chat", stable_prefix=True),
         RoleReservation(SlotRole.INGEST, 131_072, 7, "Ingest and analysis", stable_prefix=True),
@@ -440,7 +440,7 @@ def pool_shape(
     manifest: Mapping[str, object], saved: int | None = None, saved_slots: int | None = None
 ) -> tuple[int, int] | None:
     """(n_ctx, n_slots) of a catalog entry read back from its `asdict` manifest, or None for an
-    entry without a pool. `saved` is the operator's stored size, honoured only when it is one of
+    entry without a pool. `saved` is the operator's stored size, honored only when it is one of
     the entry's sizes (`KvPool.sizes`), the same rule as `KvPool.resized`; `saved_slots` likewise
     only when one of its `slot_choices` (`KvPool.served_slots`)."""
     pool = manifest.get("kv_pool")

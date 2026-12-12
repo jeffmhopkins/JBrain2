@@ -1,7 +1,7 @@
 // minecraft_map — Minecraft_Dave's map card in a chat (DESIGN "`minecraft_map` tool-view";
 // binding mock docs/mocks/minecraft-map/a-full-bleed.html, "Chat card"; plan §P3).
 //
-// The payload is data slots only: the world slot, the dimension, the centre, the zoom, the
+// The payload is data slots only: the world slot, the dimension, the center, the zoom, the
 // overlay switches and the one thing the card is about. The card builds every tile request
 // itself from the on-box tile route (`minecraftTileUrl`, through the shared renderer) and
 // reads nothing else from the payload — a URL-shaped field is never looked at, which is the

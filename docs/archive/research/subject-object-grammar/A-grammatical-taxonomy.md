@@ -895,7 +895,7 @@ is null because there is no candidate mention name to reference.
 
 The prompt's existing rules for third-person pronouns do not authorize
 inventing a proper name ("a reference mention of 'the rat' keeps that
-reference phrase as its name"). The correct behaviour is to emit a pronoun
+reference phrase as its name"). The correct behavior is to emit a pronoun
 mention using the pronoun surface text as both `name` and `surface_text`,
 flagging it as an unresolved reference for the entity linker:
 

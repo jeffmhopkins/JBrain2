@@ -14,7 +14,7 @@ import { type FullBrainDeps, useFullBrain } from "./useFullBrain";
 /** `useFullBrain`'s RECONCILE_TIMEOUT_MS plus a tick — how long the detached-turn
  * recovery keeps trying before it calls the turn an error. Spelled here rather than
  * exported: the hook's constant is private, and a test that reached for it would be
- * asserting the number rather than the behaviour behind it. */
+ * asserting the number rather than the behavior behind it. */
 const RECONCILE_WINDOW_MS = 3_720_000 + 5_000;
 
 const NONCE = "a1b2c3d4e5f60718";
@@ -133,7 +133,7 @@ function Thread({ d, analysing = false }: { d: FullBrainDeps; analysing?: boolea
       <NoteConversation fb={fb} noThread={false} analysing={analysing} />
       {/* A TEXTAREA, as the real composer is (`Omnibox.tsx`): an `<input>` drops the
           newlines out of whatever is typed into it, so the quoted-question reply this
-          channel's sanitiser exists for could not be typed into the harness at all. */}
+          channel's sanitizer exists for could not be typed into the harness at all. */}
       <textarea aria-label="Composer" value={text} onChange={(e) => setText(e.target.value)} />
       {fb.openQuestions.length > 0 && (
         <output data-testid="carry">
@@ -303,14 +303,14 @@ describe("the reply turn", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Dr\. Ray Chen/ }));
     fireEvent.change(screen.getByLabelText("Composer"), {
-      target: { value: "also the dinner is cancelled" },
+      target: { value: "also the dinner is canceled" },
     });
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
     const body = chat.mock.calls[0]?.[0] as ChatRequest;
     // The wire is unchanged and was never the bug: structured answers, free text beside.
-    expect(body.message).toBe("also the dinner is cancelled");
+    expect(body.message).toBe("also the dinner is canceled");
     expect(body.answers).toEqual([
       { question_id: "qf2011e6f", answer: "amlodipine" },
       { question_id: "q38035b59", answer: "Dr. Ray Chen" },
@@ -321,9 +321,7 @@ describe("the reply turn", () => {
     // `answersFromReply`), so his own bubble re-printed the agent's questions at him
     // directly under the block already showing them. He reported it on the Lucy thread.
     await waitFor(() =>
-      expect(document.querySelector(".bubble.me")?.textContent).toBe(
-        "also the dinner is cancelled",
-      ),
+      expect(document.querySelector(".bubble.me")?.textContent).toBe("also the dinner is canceled"),
     );
     expect(screen.queryByText(/^Q: /)).toBeNull();
     // And the BLOCK, frozen against that text, shows what was actually answered.
@@ -540,7 +538,7 @@ describe("the reply turn", () => {
     await openThread(deps({ chat }));
     fireEvent.click(screen.getByRole("button", { name: /Dr\. Ray Chen/ }));
     fireEvent.change(screen.getByLabelText("Composer"), {
-      target: { value: "also the dinner is cancelled" },
+      target: { value: "also the dinner is canceled" },
     });
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -554,7 +552,7 @@ describe("the reply turn", () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(screen.getByTestId("restored")).toHaveTextContent("also the dinner is cancelled");
+    expect(screen.getByTestId("restored")).toHaveTextContent("also the dinner is canceled");
     expect(JSON.parse(screen.getByTestId("draft").textContent ?? "{}")).toEqual({
       q38035b59: "Dr. Ray Chen",
     });
@@ -608,13 +606,13 @@ describe("the reply turn", () => {
     expect(body.answers).toBeUndefined();
   });
 
-  // R3f's fifth review, finding 2. The client sanitises when the SERVER would, and the
+  // R3f's fifth review, finding 2. The client sanitizes when the SERVER would, and the
   // server's test is `reply is not None` — `record_owner_reply` claimed a thread that was
   // `waiting_on_owner`, which a read-only block is. The client's used to be "is there an
   // answerable set", which is [] here, so on the one path read-only exists for the bubble
   // showed the owner's quoted `Q:`/`A:` standing and the reload showed it cut: two reports
   // of one send, with the note holding a third thing.
-  it("sanitises the typed half of a READ-ONLY thread's reply, as the server does", async () => {
+  it("sanitizes the typed half of a READ-ONLY thread's reply, as the server does", async () => {
     const chat = vi.fn(async function* (_b: ChatRequest): AsyncGenerator<ChatEvent> {});
     render(<Thread d={deps({ chat, getTranscript: vi.fn(async () => PRE_ECHO) })} />);
     await waitFor(() => screen.getByLabelText("Conversation"));
@@ -625,7 +623,7 @@ describe("the reply turn", () => {
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
-    // The WIRE still carries what he typed — sanitising is the server's job on the way to
+    // The WIRE still carries what he typed — sanitizing is the server's job on the way to
     // the note, and it needs the raw words to do it.
     expect((chat.mock.calls[0]?.[0] as ChatRequest).message).toBe(
       "Q: Which Dr. Chen?\nA: the cardiologist",
@@ -656,7 +654,7 @@ describe("a settled thread, reopened later", () => {
       content:
         "Q: What's the medication called?\nA: amlodipine\n\n" +
         "Q: Which Dr. Chen?\nA: Dr. Ray Chen\n\n" +
-        "also the dinner is cancelled",
+        "also the dinner is canceled",
       tools: [],
     },
     {

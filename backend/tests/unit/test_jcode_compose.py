@@ -60,7 +60,7 @@ def test_jcode_reaps_orphaned_session_processes() -> None:
 
 def test_jcode_marks_itself_a_sandbox_so_the_cli_runs_as_root() -> None:
     # Session shells now run as their own uid (security plan S2.1), so the CLI's root guard
-    # no longer fires; the marker stays for any CLI behaviour keyed off it.
+    # no longer fires; the marker stays for any CLI behavior keyed off it.
     env = _spec()["services"]["jcode"]["environment"]
     assert env.get("IS_SANDBOX") == "1", "the jcode container must keep IS_SANDBOX=1"
 

@@ -305,7 +305,7 @@ async def _run_bytes(argv: list[str], env: dict[str, str]) -> bytes:
     try:
         out, err = await asyncio.wait_for(proc.communicate(), _FETCH_TIMEOUT_S)
     except (TimeoutError, asyncio.CancelledError) as exc:
-        # Cancelled too (shutdown): never leave a git child running or unreaped.
+        # Canceled too (shutdown): never leave a git child running or unreaped.
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
         await asyncio.shield(proc.wait())

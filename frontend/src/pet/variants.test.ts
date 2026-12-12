@@ -12,7 +12,7 @@ import {
 const fixed = (v: number) => () => v;
 
 describe("pickVariant", () => {
-  it("honours a cooldown by not repeating a just-played variant", () => {
+  it("honors a cooldown by not repeating a just-played variant", () => {
     const mem = newMemory();
     const first = pickVariant("poke", mem, 0, fixed(0));
     const second = pickVariant("poke", mem, 100, fixed(0));

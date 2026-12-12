@@ -221,7 +221,7 @@ Seven things the plan did not anticipate:
   event nobody held — spooling 28.8 MB/hour with no way to stop it. Worse, its teardown
   cleared `_active` unconditionally and so wiped the LIVE recording's slot, after which
   `/sdr/status` reported nothing recording, `?on=false` hung for ever, and the shutdown
-  finalize burned its timeout and then cancelled the save it exists to perform. Start and
+  finalize burned its timeout and then canceled the save it exists to perform. Start and
   stop now hold one `asyncio.Lock` across their awaits, teardown clears the slot only if
   it still owns it, and the saved row lives on the recording rather than on the recorder —
   so a clip that finalizes late can no longer be handed back as the next one's result.
@@ -247,7 +247,7 @@ Seven things the plan did not anticipate:
 ## 8. Open
 
 - **Is Record really arm-then-confirm?** Inherited from `docs/mocks/sdr-tuner/a-tuner-sheet.html`
-  and honoured, but starting a recording destroys nothing. Trim has earned the ceremony;
+  and honored, but starting a recording destroys nothing. Trim has earned the ceremony;
   Record may not have.
 - **A recording spanning a retune** keeps its start-time settings in the row. If that
   proves confusing on air, the alternative is a settings-changed marker rather than a

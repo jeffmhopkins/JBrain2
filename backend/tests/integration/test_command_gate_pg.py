@@ -211,7 +211,7 @@ async def test_a_replay_does_nothing(maker: async_sessionmaker) -> None:
     first = await _offer(gate, frame)
     second = await _offer(gate, frame)
 
-    # Everyone in range heard that code. Hearing it again is not authorisation.
+    # Everyone in range heard that code. Hearing it again is not authorization.
     assert first is not None and first.accepted
     assert second is not None and not second.accepted
     assert runner.fired == [(task_id, "command")]

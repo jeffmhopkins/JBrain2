@@ -111,7 +111,7 @@ class Capture:
         The next reading is DROPPED. `Radio.read` assembles a frame from several
         `readStream` calls and `_io_lock` only stops a retune landing inside one of
         them — so the buffer in flight when this returns straddles two frequencies, and
-        it is labelled with the one it started on.
+        it is labeled with the one it started on.
 
         MEASURED ON AIR 2026-09-06 (`listen-probe --retune-to`), two bands and both mode
         families: **231-235 ms worst gap against a 103 ms median** — one dropped frame
@@ -206,12 +206,12 @@ class ChannelSink(Sink):
             return
         # DERIVED from the buffer, not from the session's idea of where it is tuned. The
         # radio sits `offset_hz` below the station and the mixer takes that back out, so
-        # what the demodulator hands over is centred on the station — wherever the radio
+        # what the demodulator hands over is centered on the station — wherever the radio
         # actually was when these samples were collected.
         # The PASSBAND, as (low, high) offsets, not a half-width doubled. This passed
         # `2 * channel_half_hz` and `channel_half_hz` is symmetric, so SSB's shading
         # covered ±3400 while the demodulator heard +300..+3400 — half the shaded box
-        # was the sideband the back end rejects, and someone centring a signal in it put
+        # was the sideband the back end rejects, and someone centering a signal in it put
         # half the signal where nothing can hear it (C14).
         self._view(
             spectrometer.frame(

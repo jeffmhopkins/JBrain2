@@ -261,7 +261,7 @@ function ManualEntry({
   const high = MAX_MHZ;
   // A picture is a RANGE, so both its edges are checked; a tuned frequency is a point.
   // The aliasing hole is why that difference matters rather than being tidiness: a span
-  // centred at 20 MHz passes a centre-only test and is drawn half from a mirror of
+  // centered at 20 MHz passes a center-only test and is drawn half from a mirror of
   // somewhere else.
   const refusal =
     purpose === "spectrum" && widthMhz > 0

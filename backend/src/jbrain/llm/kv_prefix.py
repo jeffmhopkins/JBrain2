@@ -44,7 +44,7 @@ on the SAVE side only because the keeper's prime generates exactly one token, wh
 token the server does not append — see `save_after_prime`). The restore gate below is a
 conservative threshold instead: any slot holding at least a prefix-sized cache is left
 alone, whatever it holds — mistaking a large foreign prompt for the prefix costs one
-un-accelerated prefill (the pre-feature behaviour), while the inverse mistake would wipe
+un-accelerated prefill (the pre-feature behavior), while the inverse mistake would wipe
 a live conversation to re-plant a prefix it already extends. A restore that has not yet
 been used reports nothing, so `_restored_unused` remembers it and stops the keeper's tick
 from streaming the same 2 GiB once a minute until the owner's first message.
@@ -52,7 +52,7 @@ from streaming the same 2 GiB once a minute until the owner's first message.
 ACCEPTED LIMITATION: the fingerprint covers the launch line, persona and tools — not the
 GGUF bytes. Re-downloaded weights under an unchanged filename would restore KV computed
 from the old weights. Weights updates change the filename/quant in practice, and the
-failure mode is a stale-flavoured first answer, not corruption.
+failure mode is a stale-flavored first answer, not corruption.
 
 The FINGERPRINT is the validity rule: sha256 over the model's rendered launch line (read
 back from llama-swap.yaml — the same source `served_shape_from_config` trusts, because it
@@ -98,7 +98,7 @@ was placed in before its request when its saved messages still open the new prom
 share the byte budget, and every conversation file is evicted before any role prefix. A hybrid's
 restore is only worth anything with the checkpoint-sidecar patch, so such a model is admitted
 only while each save proves the patch by writing its sidecar. A model with no pool keeps the
-single-identity behaviour above.
+single-identity behavior above.
 """
 
 from __future__ import annotations
@@ -311,7 +311,7 @@ def _identity_components(
 # (2026-08-24): the hook fired while a ~22 s vision side-call was 0.5 s from releasing
 # the only slot, gave up silently, and the turn paid a 204 s full re-prefill. Waiting a
 # couple of seconds is cheap against that; a slot still busy afterwards (a long
-# generation) falls back to the old behaviour.
+# generation) falls back to the old behavior.
 RESTORE_BUSY_POLLS = 8
 RESTORE_BUSY_INTERVAL_S = 0.25
 
@@ -1964,7 +1964,7 @@ class KvPrefixStore:
         which the owner running this box remotely does not have — and the budget's own
         comment conceded it ("changing it is a release, there is no knob") while the store
         sat at 94% of it. Safe at any time: a deleted file costs at most one re-prefill,
-        which is the behaviour without this store at all, and the next prime writes it back.
+        which is the behavior without this store at all, and the next prime writes it back.
 
         In-memory state goes with the files: a `_prime_tokens` entry for a file that no
         longer exists would have the next restore verify against a count nothing can match.
@@ -2131,7 +2131,7 @@ class KvPrefixStore:
         semantics that force this. Any slot whose cache is at least prefix-sized is left
         alone whatever it holds: a conversation that grew from the prefix, the prime
         itself, or a large foreign prompt all read the same, and the worst cost of leaving
-        a foreign one alone is one un-accelerated prefill (the pre-feature behaviour). The
+        a foreign one alone is one un-accelerated prefill (the pre-feature behavior). The
         inverse mistake — restoring over a conversation because its exact size stopped
         matching — is the harm this store must never cause. A slot restored into but not
         yet used reports NO size at all, so `_restored_unused` stands in for it until a
@@ -2652,7 +2652,7 @@ class KvPrefixStore:
             or (expected is not None and n_restored != expected)
         ):
             # A stub or a partial read: the slot now holds junk, but the next request
-            # simply misses the cache and prefills — the exact behaviour without this
+            # simply misses the cache and prefills — the exact behavior without this
             # store. Log it loudly; a repeat means the file is bad, and the next
             # successful save replaces it.
             await self._note(
@@ -3102,7 +3102,7 @@ class KvPrefixStore:
         conversation_key: str,
         verdict: kv_conversation.Judgement,
     ) -> None:
-        """Record a judgement on the file's claim — a read-modify-write of the `.meta`, so under
+        """Record a judgment on the file's claim — a read-modify-write of the `.meta`, so under
         the save lock that every other writer of it holds. A conversation whose restores keep
         missing is not saved again this process life: each save would be a wasted write."""
         path = await asyncio.to_thread(

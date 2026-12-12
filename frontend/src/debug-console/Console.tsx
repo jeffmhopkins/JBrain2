@@ -62,7 +62,7 @@ interface CallResult {
 const STORAGE_KEY = "jbrain.debug.token";
 const CLIENT_KEY = "jbrain.debug.client";
 
-// A STABLE per-browser id (persisted), so the console recognises its own calls
+// A STABLE per-browser id (persisted), so the console recognizes its own calls
 // across refreshes and filters them out of the live feed. A fresh id per page-load
 // would make every reconnect's whoami look like "another client".
 function clientIdFor(): string {

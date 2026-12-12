@@ -79,7 +79,7 @@ describe("holding a signal across rows", () => {
     expect(out[0]).toMatchObject({ hz: 96_475_000 });
   });
 
-  it("keeps two real neighbours on the raster apart", () => {
+  it("keeps two real neighbors on the raster apart", () => {
     // The tolerance must not swallow what the raster is FOR: 96.5 and 96.7 are two
     // stations, and a rule wide enough to merge them would hide half the dial.
     let out = mergePeaks([], row([{ hz: 96_500_000, db: -40 }], 100, 9375, 200_000));
@@ -203,7 +203,7 @@ describe("which markers carry their frequency", () => {
     at: position,
   });
 
-  it("drops a label that would sit on top of its neighbour", () => {
+  it("drops a label that would sit on top of its neighbor", () => {
     // MEASURED by the owner on a city FM dial: fourteen stations across 20 MHz put
     // labels on top of each other and the middle read as `99 30001309106 923 66204.105…`
     // — text that is worse than none, because it looks like a measurement.

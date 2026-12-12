@@ -13,7 +13,9 @@ import {
 import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
 import { Portrait } from "../CharacterView";
+import { SavePoints } from "../SavePoints";
 import { errorText } from "../bits";
+import { GearEditor } from "./Gear";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -27,7 +29,7 @@ function title(id: string): string {
   return id.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/** Skills as rows, specialities spelt out: "Pilot (small craft)". */
+/** Skills as rows, specialties spelled out: "Pilot (small craft)". */
 function skillRows(path: TravellerLifepath): { name: string; level: number }[] {
   const rows: { name: string; level: number }[] = [];
   for (const [skill, level] of Object.entries(path.skills.base)) {
@@ -603,10 +605,13 @@ function TravellerPortrait({
 export function TravellerSheet({
   id,
   onLifepath,
+  onShop,
   onClose,
 }: {
   id: number;
   onLifepath: () => void;
+  /** The outfitting shop, for this Traveller. */
+  onShop?: () => void;
   onClose: () => void;
 }) {
   useBackLayer(onClose);
@@ -660,6 +665,9 @@ export function TravellerSheet({
             ? "Group steps and history"
             : "Carry on making this Traveller"}
       </button>
+      {view.step === "done" && (
+        <GearEditor key={`gear-${view.id}`} view={view} onSaved={setView} onShop={onShop} />
+      )}
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
       {made ? (
         <>
@@ -706,6 +714,7 @@ export function TravellerSheet({
           )}
         </section>
       ))}
+      <SavePoints characterId={view.id} name={view.name} onReverted={() => void load()} />
       <CharacterExport id={view.id} name={view.name} />
     </main>
   );

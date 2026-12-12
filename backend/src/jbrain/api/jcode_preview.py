@@ -172,7 +172,7 @@ async def preview(request: Request, slug: str, path: str = "") -> Response:
         return Response("preview not available", status_code=404)
     base = settings.jcode_url.rstrip("/")
     target = httpx.URL(f"{base}/preview/{slug}/{path}", query=request.url.query.encode())
-    # The real guard: httpx normalises dot segments when it builds the URL, so whatever
+    # The real guard: httpx normalizes dot segments when it builds the URL, so whatever
     # the check above missed shows up here as a path that left the session's prefix.
     prefix = f"{httpx.URL(base).path.rstrip('/')}/preview/{slug}"
     if target.path != prefix and not target.path.startswith(f"{prefix}/"):

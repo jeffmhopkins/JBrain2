@@ -213,7 +213,7 @@ def test_a_compound_is_a_different_word_hyphenated_or_spaced(quote: str) -> None
         "yoga every tuesday for the summer",
         "gym every tuesday next month",
         "every tuesday in the spring",
-        # And the neighbours nobody listed, which is the point of inverting the check:
+        # And the neighbors nobody listed, which is the point of inverting the check:
         # these were never enumerated anywhere and refuse because the PERIOD is left
         # over, not because the phrasing was foreseen.
         "every tuesday since march",

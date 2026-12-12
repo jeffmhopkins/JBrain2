@@ -5,7 +5,7 @@
 // whose Drive id is "d1ce0001"). Env: GB_SKILLS runs a skill set (growbot-drive.js at GB_DRIVE)
 // of three stand-in files instead, and GB_ESTOP_AT says "stop, stop!" that many ms in.
 // GB_FOLLOW ("walk" or "dry") follows faces instead (growbot-follow.js at GB_FOLLOW_JS): GB_FACES
-// is [{at, x, w}], a square face box centred at x (0..1 of the frame) and w wide, seen `at` ms
+// is [{at, x, w}], a square face box centered at x (0..1 of the frame) and w wide, seen `at` ms
 // in; GB_WAIT is how long to watch. GB_TURN is a "turn" move's degrees and GB_SECS its time.
 // GB_GO runs a route (gbOwnGo) on the skill set instead: [{n, heading, speed} | {done}], each
 // answered for n ticks in turn, with a forward ask of his own 1.5 s in.

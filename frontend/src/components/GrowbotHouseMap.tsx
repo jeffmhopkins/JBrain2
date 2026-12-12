@@ -94,7 +94,7 @@ export function readMap(soul: GrowbotSoul): HouseMap | null {
 
 const PAD = 0.6;
 
-/** The drawing's extent in map metres, so it fits whatever he has drawn. */
+/** The drawing's extent in map meters, so it fits whatever he has drawn. */
 function bounds(m: HouseMap): [number, number, number, number] {
   const xs = [m.here.x];
   const ys = [m.here.y];

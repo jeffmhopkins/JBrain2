@@ -19,7 +19,7 @@ with the owner in a Claude Doc on 2026-11-15, and this page carries them.
   person, and it never turns round.
 - **Sharp turns** are stop, spin with look, then walk. **Only the speed picks backing:** a negative
   speed is the nose walk whatever the heading; a target behind is a spin, never a reason to back.
-- **At speed 0** it face-tracks: the look skill turns and tilts to keep a visible person centred.
+- **At speed 0** it face-tracks: the look skill turns and tilts to keep a visible person centered.
 - **Follow distance** is whatever distance the person is at when they say "follow me". "Get closer"
   and "back up" move it 0.25 m, kept between 0.4 m and 3 m.
 - **Two people:** it keeps the one already tracked, and makes a best guess if they meet at the
@@ -85,7 +85,7 @@ The real-robot trials after P5 are GrowBot_Training's phase 6.
   gives a bearing (from the frame's 60° assumed width of view), a vertical offset and a distance
   (from the box's width, which read 0.095 of the frame at 1 m on the robot's phone, corrected
   once by **Measure 1 m**; a correction measured on another detector's boxes is dropped). The frames aren't mirrored,
-  so a face right of centre is on the robot's left; **Flip frames** reverses that per phone. The
+  so a face right of center is on the robot's left; **Flip frames** reverses that per phone. The
   person is kept in the walk's own frame (the gyro's heading at the reading plus the bearing), so
   the robot turning doesn't look like the person moving. Each frame takes the face nearest where
   the person should be, within a gate that widens with time since the last sighting; a face
@@ -134,7 +134,7 @@ up" (get-up if lying, else the tall stance, until upright 1 s; lying with the ge
 stood up by hand and carries on once upright, then stands tall). Starting a test lifts a pause kept
 from before, which on 2026-11-16 refused every get-up (runs #1 and #26), stand 1 m away and say "1 meter" (the follower's
 calibration). Then, each check on a Drive-steered walk of its own: the left-right sign (legs still;
-reversed frames are flipped), the camera tilt (pitch -1 then +1 with the face above centre), look
+reversed frames are flipped), the camera tilt (pitch -1 then +1 with the face above center), look
 and hold 10 s, turns to +90 and -90 and back, creep over 15 s of hold after them, 4 s forward and
 4 s back by face distance, and "stop stop" while backing. Falls are counted throughout; a fall
 fails its check and the test carries on once the robot is upright. While it runs, every heard
@@ -148,7 +148,7 @@ falls) with Stop, and lists past runs with their JSON log; `GET /api/debug/growb
 reads the same for review.
 
 Each sample also carries, while a walk runs, the policy's own side of its tick (`dt` the real
-interval, `tn` a tick count, `lev` the levelled accelerometer and gyro it read, `fed` the
+interval, `tn` a tick count, `lev` the leveled accelerometer and gyro it read, `fed` the
 command inputs, `act` its actions as sent, `net` the net's own output when a declared filter changed it, `fst` the follower's state), and with a face, where it
 sits across the frame (`fs`), the reading's age (`fa`), whose detector found it (`fsrc`), the
 detector's score (`fsc`), its time (`fms`) and the frame's size (`fwh`); a `bt_face` event marks
@@ -181,7 +181,7 @@ each loss (with where it was last seen) and each find (with how long it took). F
 
 - **Bench checks for P3** (the Body test runs each of these and logs it): the left-right sign (a dry run's arrow should point at the person;
   else Flip frames), the 60° width of view, whether a positive pitch raises the camera toward a
-  face above centre, and the box's latency (a reading is placed with the heading when it lands,
+  face above center, and the box's latency (a reading is placed with the heading when it lands,
   not when the frame was taken).
 - **The Body tab doesn't hear a follow end on the creature** (lost, nobody seen, 5 minutes):
   its button stays on Stop following until tapped. The creature's own screen and caption say it.

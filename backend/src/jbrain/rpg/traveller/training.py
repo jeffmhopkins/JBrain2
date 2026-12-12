@@ -5,7 +5,7 @@ together, but each is given wholly to study (a week interrupted is wasted), so t
 the owner says which weeks count. At the end of each period the Traveller makes an Average (8+)
 EDU check: success counts the period, failure means nothing was learned and the period is
 spent. Reaching a level takes as many successful periods as that level, and level 0 takes one.
-Athletics is checked with the physical characteristic its speciality names (any of them for
+Athletics is checked with the physical characteristic its specialty names (any of them for
 level 0), and Jack-of-all-Trades is never trained. A Traveller holds at most 3 x (INT + EDU)
 skill levels; past that, new skills are learned only to level 0.
 
@@ -15,7 +15,7 @@ Readings taken where the book leaves room:
 - Choosing another skill drops the one under way, with its weeks and periods. The book's "one
   skill at a time" is read as the study itself, not a ledger kept per skill.
 - The level-4 cap is creation's alone, so training may reach the engine's highest level.
-- A skill with specialities is trained to 0 without one; past 0 the speciality is named when
+- A skill with specialties is trained to 0 without one; past 0 the specialty is named when
   the study starts, as a gain from a table names it.
 
 The state lives on the lifepath (`Lifepath.training`), so it is saved with the character, goes
@@ -36,7 +36,7 @@ CHARACTERISTIC: Final = "EDU"
 TARGET: Final = 8
 # p16: total skill levels at most this many times INT + EDU.
 LIMIT_FACTOR: Final = 3
-# p52: Athletics is learned with the physical characteristic its speciality names, and any of
+# p52: Athletics is learned with the physical characteristic its specialty names, and any of
 # them may gain Athletics 0.
 ATHLETICS: Final = "athletics"
 _ATHLETICS_CHAR: Final = {"strength": "STR", "dexterity": "DEX", "endurance": "END"}
@@ -59,7 +59,7 @@ def room(skills: Skills, chars: Characteristics) -> int:
 
 
 def next_level(skills: Skills, skill: str, spec: str | None) -> int:
-    """The level study of this skill (or speciality) works toward."""
+    """The level study of this skill (or specialty) works toward."""
     if spec is None:
         held = skills.base.get(skill)
         if held is None and skills.specialities.get(skill):
@@ -69,7 +69,7 @@ def next_level(skills: Skills, skill: str, spec: str | None) -> int:
     if owned is not None:
         return owned + 1
     if skills.level(skill) is None:
-        raise RuleError(f"Train {skill} to level 0 first; a speciality comes at level 1.")
+        raise RuleError(f"Train {skill} to level 0 first; a specialty comes at level 1.")
     return 1
 
 
@@ -86,7 +86,7 @@ def plan(
         raise RuleError("Jack-of-all-Trades can never be learned or improved by training.")
     level = next_level(skills, skill, spec)
     if specialised and spec is None and level >= 1:
-        raise RuleError(f"Choose a speciality of {skill} to train it past level 0.")
+        raise RuleError(f"Choose a specialty of {skill} to train it past level 0.")
     if level > MAX_LEVEL:
         raise RuleError(f"{label(skill, spec)} is already at the highest level.")
     if level > 0 and room(skills, chars) < 1:
@@ -105,7 +105,7 @@ def plan(
 
 
 def check_characteristic(chars: Characteristics, skill: str, spec: str | None) -> str:
-    """EDU, except Athletics: its speciality's characteristic, or the best physical one for
+    """EDU, except Athletics: its specialty's characteristic, or the best physical one for
     level 0 (p52)."""
     if skill != ATHLETICS:
         return CHARACTERISTIC

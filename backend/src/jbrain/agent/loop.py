@@ -641,7 +641,7 @@ class _Dispatched:
     # to stream: the string is the stop_reason the loop finishes on. `deferred` is the
     # same contract with a job attached; this is the bare one, for a tool whose whole
     # point is that nothing should follow it in the same turn (`ask_owner` — plan
-    # constraint 6, and TOOL_SURFACE.md's "gpt-oss does not honour protocol obligations
+    # constraint 6, and TOOL_SURFACE.md's "gpt-oss does not honor protocol obligations
     # stated in prose", which is why this is the loop's job and not the prompt's).
     halt: str | None = None
     # Wall-clock time in the handler, for the step log and the persisted transcript.
@@ -874,7 +874,7 @@ class AgentLoop:
         content still streams live as the answer and is reclassified to thinking at round end
         (a `ReasoningReclassify` event) once the tool call is known, so the answer no longer
         stalls into one lump; the non-streaming path buffers and routes it directly. Never
-        raises — a routing hiccup degrades to keeping the text (the prior behaviour).
+        raises — a routing hiccup degrades to keeping the text (the prior behavior).
 
         `keep_narration` is set on the owner-facing turn: there a `<think>`-tag local model
         (Qwen, `--reasoning-format deepseek`) is narrating for real between tools — its thinking
@@ -951,7 +951,7 @@ class AgentLoop:
             return plain, plain.reasoning
         turn: LlmTurn | None = None
         # On the local route we can't classify this round's content until its stop_reason
-        # arrives (a tool call is signalled only at the end), so buffer the round's text and
+        # arrives (a tool call is signaled only at the end), so buffer the round's text and
         # commit it once we know whether the round is a tool call (thinking) or the answer.
         round_text: list[str] = []
         async for part in self._router.converse_stream(
@@ -1231,7 +1231,7 @@ class AgentLoop:
             messages.append(ToolResultMessage(results=results))
 
             if halt_seen is not None:
-                # A turn-ending tool (`ask_owner`). Honoured on BOTH loop entry points,
+                # A turn-ending tool (`ask_owner`). Honored on BOTH loop entry points,
                 # even though the note conversation drives the streaming one: "the turn
                 # stops here" is the property the tool exists for, and leaving it true of
                 # only one of two loops makes it a property of the caller instead. No
@@ -1399,7 +1399,7 @@ class AgentLoop:
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
             # On the local route we can't classify this round's content until its stop_reason
-            # arrives (a tool call is signalled only at the end). Its chunks still stream live as
+            # arrives (a tool call is signaled only at the end). Its chunks still stream live as
             # answer; `round_text` tracks them so a tool-call round can reclassify them to thinking.
             round_text: list[str] = []
             # Live meter: while this step streams, emit a throttled running estimate — the last
@@ -1583,7 +1583,7 @@ class AgentLoop:
                 # ToolProgressEvents, so a long render (image generation) streams a
                 # live preview instead of blocking the turn silently. A sentinel put
                 # by the done-callback ends the drain once the tool returns; tools
-                # that report nothing just yield no progress (unchanged behaviour).
+                # that report nothing just yield no progress (unchanged behavior).
                 task = asyncio.ensure_future(self._dispatch(call, tool_ctx, allowed))
                 # A None sentinel (FIFO after every real item) ends the drain.
                 task.add_done_callback(lambda _t: live_q.put_nowait(None))
@@ -1613,7 +1613,7 @@ class AgentLoop:
                             )
                     dispatched = await task
                 except asyncio.CancelledError:
-                    # The turn was cancelled mid-tool (an explicit Stop, or shutdown).
+                    # The turn was canceled mid-tool (an explicit Stop, or shutdown).
                     # `_dispatch` runs as its OWN task, so the cancellation hitting our await
                     # here does NOT reach it — propagate it explicitly and await the unwind,
                     # so a spawn_subagent fan's children (an inner gather) stop too. Without
@@ -1679,7 +1679,7 @@ class AgentLoop:
                 # End here, without calling the model again — the round's results are
                 # already appended, so what the model wrote before the halt stands and
                 # nothing after it runs. This is the enforcement half of a rule prose
-                # cannot hold (TOOL_SURFACE.md: gpt-oss does not honour protocol
+                # cannot hold (TOOL_SURFACE.md: gpt-oss does not honor protocol
                 # obligations stated in prose), and it is what makes the caller's
                 # "a turn that asked did not carry on writing" true by construction
                 # rather than by the model's cooperation.
@@ -2030,7 +2030,7 @@ class AgentLoop:
 
             if halt_seen is not None:
                 # A turn-ending tool (`ask_owner`). The THIRD dispatch loop, and the last
-                # one that did not honour this — `/chat` picks this path whenever the
+                # one that did not honor this — `/chat` picks this path whenever the
                 # owner has reflexion buffer-retry on, and the owner's reply into a note
                 # thread IS a `/chat` turn, so the halt was silently a property of which
                 # entry point a caller happened to take. After `ask_owner` flips the
@@ -2094,7 +2094,7 @@ class AgentLoop:
           the turn answered from the model's own world knowledge (empty grounding
           corpus) with a checkable claim, so we surface calm provenance ("not your
           notes"). This is independent of `critique_worthy` (such a turn is never
-          critique-worthy, but we still label it). A greeting / acknowledgement (no
+          critique-worthy, but we still label it). A greeting / acknowledgment (no
           substantive claim) is left silent. Suppressed entirely when
           `general_knowledge_label` is False — a non-KB agent (jerv, teacher) has no
           notes to contrast with, so the provenance chip would be meaningless.

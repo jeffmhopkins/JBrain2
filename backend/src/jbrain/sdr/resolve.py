@@ -97,7 +97,7 @@ async def for_purpose(
 
     `serial` is the owner pointing at a radio, and it switches the question from "which
     one" to "may that one" (`roles.named`). It comes from a screen where the radio is the
-    object rather than from the model or a schedule, which is why it is honoured rather
+    object rather than from the model or a schedule, which is why it is honored rather
     than treated as a hint: a tap the api quietly overrode would be worse than a
     refusal."""
     attached = await attached_serials(client, token)

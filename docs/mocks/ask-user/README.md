@@ -66,7 +66,7 @@ question with two urgencies.
 
 All three inline the `:root` tokens and every `.bubble` / `.fb-inline-prop` / `.ip-*` /
 `.fb-composer` rule verbatim from `frontend/src/styles.css`, with only the `.fb-shell`
-scope prefix dropped. Each mock's stylesheet is split into three labelled blocks — shipped
+scope prefix dropped. Each mock's stylesheet is split into three labeled blocks — shipped
 CSS, phone-frame scaffolding, and that variant's proposed additions — so a reviewer can see
 exactly what is being asked for.
 
@@ -76,7 +76,7 @@ the `.ip-enact.armed` double-tap state and the `.fb-inline-prop.done` settled st
 additions are a question line, a `why`, and an option row's selected state — the shipped
 leaf carries approve/decline controls where a question carries a choice.
 
-**C's park state needed no new colour either.** `.ip-held` / `.ip-held-badge` already exist,
+**C's park state needed no new color either.** `.ip-held` / `.ip-held-badge` already exist,
 already amber, for a leaf whose prerequisite is declined and which therefore reads *held*
 (DESIGN.md). A parked question is that state exactly, so the assumption block borrows the
 vocabulary rather than inventing an amber of its own — which is a small sign that the
@@ -112,7 +112,7 @@ input in a leaf of its own. `a-inline-card.html` mocks all three states: the row
 open, the send blocked while it is empty (*"Write it first"*), and the resumed reply branching
 on the written answer rather than an option id.
 
-## The judgement at the time of the gate
+## The judgment at the time of the gate
 
 *Kept for the record. The owner chose **A**; the reasoning below argued for C, and what it
 was protecting is carried into the build plan as an open item (see below).*
@@ -133,7 +133,7 @@ And C is the only variant that will still be correct after the ingest plan is bu
 because it is the ingest plan's own model (ladder, decay, marked assumption, domain
 `never`) rendered synchronously.
 
-**A is the honourable fallback** if C's card reads too heavy in practice — it is A plus
+**A is the honorable fallback** if C's card reads too heavy in practice — it is A plus
 two rows, so C can degrade to A without rework. **B should not be chosen**: its cost is
 not aesthetic. A question with no transcript record is a question you cannot audit, and
 this tool's whole premise is making the model's uncertainty visible.

@@ -57,7 +57,7 @@ def outline(cells, ink="K"):
     return out
 
 
-# ---- shared colours -------------------------------------------------------------------
+# ---- shared colors -------------------------------------------------------------------
 # The Eye-of-Ender green ties every Power Pack to its recipe; each variant's housing is
 # what separates it from a loose eye or a pearl at hotbar size.
 EYE = {"e": "#2f9a6a", "E": "#8fe8b0", "g": "#16583c", "k": "#0a1712", "w": "#e9fff2"}
@@ -257,7 +257,7 @@ def pack_c():
 
 def pack_a_ember():
     # The owner's alternate: the same pearl with an ember at its heart, for the Blaze Powder
-    # at the centre of the recipe.
+    # at the center of the recipe.
     g = pack_a()
     g[8] = "...KvmMYOznvK..."
     g[9] = "...KvzOOzznvK..."
@@ -374,11 +374,11 @@ def top(v):
 
 
 def half(im):
-    """Halve a face to 8x8, keeping its features: each 2x2 block keeps its odd colour out.
+    """Halve a face to 8x8, keeping its features: each 2x2 block keeps its odd color out.
 
     An iso face is only 8 px wide, so averaging smears the window and mouth into the stone
     and point-sampling drops half of them; preferring whatever isn't the face's ground
-    colour keeps the window, the mouth and the lights readable.
+    color keeps the window, the mouth and the lights readable.
     """
     px = im.load()
     counts = {}
@@ -432,7 +432,7 @@ def a_top(on):
     """The recipe from above: eight of A's cells round the furnace, on one tuff panel.
 
     No outlines between cells, so at 1x the top reads as one panel; programmed, every core
-    and the centre light up, since the top is the face a slot shows largest.
+    and the center light up, since the top is the face a slot shows largest.
     """
     c = body("a", 37)
     frame(c, "a")
@@ -704,7 +704,7 @@ def contact(out, van, dest):
 def contact_pearl(out, van, dest):
     """Revision 3's sheet: the pearl-core pack, its ember alternate and the tops at 8x, then
     both packs between a loose pearl and an eye at 1x, 2x and 3x, on a hotbar-dark and an
-    inventory-grey ground."""
+    inventory-gray ground."""
     A = out["a"]
     font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 13)
     big = [("ender pearl (ours)", van["ender_pearl"]), ("pack, pearl", A["power_pack"]),

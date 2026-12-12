@@ -250,7 +250,7 @@ export function SeatSetup({
         })}
       </section>
       {crew.length < 2 && (
-        <p className="rpg-msg">Enrol at least two characters in the campaign to start a game.</p>
+        <p className="rpg-msg">Enroll at least two characters in the campaign to start a game.</p>
       )}
       <p className="rpg-note">
         {aiOnly

@@ -18,8 +18,8 @@ glance. `compare-c.html` tries three ways to make *skip story* clearly different
 
 | Variant | Treatment |
 |---|---|
-| **C1 — Labelled story buttons** | Big round pause on its own row; two full-width rectangles under it that name where they go ("Previous · …" / "Restart · …", "Next · …"). |
-| **C2 — Chapter bar** | Progress split into one segment per story (tap a segment to jump); skip buttons are big steel-blue squares labelled "Prev story" / "Next story", as tall as pause. |
+| **C1 — Labeled story buttons** | Big round pause on its own row; two full-width rectangles under it that name where they go ("Previous · …" / "Restart · …", "Next · …"). |
+| **C2 — Chapter bar** | Progress split into one segment per story (tap a segment to jump); skip buttons are big steel-blue squares labeled "Prev story" / "Next story", as tall as pause. |
 | **C3 — Story list** | The player is the list of stories: the current story expands into an amber row with its own pause button, finished ones get a ✓, and a full-width "Next story" button sits at the bottom. |
 
 **Chosen: C2 — Chapter bar** (owner, 2026-10-12). Built as `frontend/src/agent/ReportPlayer.tsx`

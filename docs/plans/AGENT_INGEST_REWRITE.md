@@ -16,7 +16,7 @@ existing database"* — clarified to **notes, the graph derived from them, and t
 predicate registry; the tasks and settings stay.** A later clarification put the wiki
 tables in the wipe as well, as DATA: the articles go, the wiki code stays.
 
-What that inverts. Everything written about preserving `integrate_note`'s behaviour
+What that inverts. Everything written about preserving `integrate_note`'s behavior
 field-for-field is void — D13's "no producer removed before its replacement is merged"
 as a blocker on this wave, the "W5 MUST NOT DELETE" lists, the 23 strict `xfail`
 scenarios read as permanent limits, and `W5_PRECONDITIONS.md`'s COALESCE-seam /
@@ -177,7 +177,7 @@ see "The clamped pass" below.
 
 **Fail toward not sweeping.** Every degraded ending — truncation, a park on `ask_owner`,
 a failed ledger record, a clamp, a pass that simply never called `close_reading` —
-lands on today's behaviour: facts commit, projections run, the note stamps and flips, and
+lands on today's behavior: facts commit, projections run, the note stamps and flips, and
 nothing is retracted. That is the direction `SETTLE_OWNERSHIP.md` chose on purpose (*fail
 toward a loud error, never toward a quiet retraction*), and it means every failure of the
 new mechanism degrades to the state the box is in today rather than to data loss.
@@ -322,7 +322,7 @@ who is told.
 | `:829` — open head, candidate below the confidence floor | `low_confidence` + hold | **result**, same note as `:777`. |
 | `:855` — a supersede that is not Lever-B-silent (same-instant, or a `preference`) | `fact_conflict`, **status `active`** | **result, and the clearest case for the change**: the write LANDS LIVE and files a card anyway. That card is pure notification of a thing that already happened. It becomes a line in the result and nothing else. |
 | `pipeline.py:3215` — derived-defers-to-primary on the inverse path | `fact_conflict` + hold | **result**, reported on the fact whose reciprocal was refused. |
-| `supersession.py:477` — `_lab_status_transition`, a CORRECTION with no original on file | `low_confidence` (`subkind: correction_without_original`) | **stays a card, and it is the genuine exception.** It is on the EMR path, and the conversation holds NO graph-write verbs on an `emr_owned` note (`NoteToolset.writes_graph=False`, `graphwritetools.py:1234-1243`) — there is no agent in that room to hand a result to. **NB the neighbouring `preliminary` branch (`:493`) is NOT this case**: it returns `pending_review` with `review_kind=None` and so files nothing and never did. Naming it as the surviving card, as an earlier draft of this row and the R1b commit message both do, is wrong on the mechanism while right on the conclusion — the gate is justified by the correction branch. |
+| `supersession.py:477` — `_lab_status_transition`, a CORRECTION with no original on file | `low_confidence` (`subkind: correction_without_original`) | **stays a card, and it is the genuine exception.** It is on the EMR path, and the conversation holds NO graph-write verbs on an `emr_owned` note (`NoteToolset.writes_graph=False`, `graphwritetools.py:1234-1243`) — there is no agent in that room to hand a result to. **NB the neighboring `preliminary` branch (`:493`) is NOT this case**: it returns `pending_review` with `review_kind=None` and so files nothing and never did. Naming it as the surviving card, as an earlier draft of this row and the R1b commit message both do, is wrong on the mechanism while right on the conclusion — the gate is justified by the correction branch. |
 
 **What happens to a held row with no card to promote it.** Two routes, both already built:
 a later reading rates it live (`PROMOTED`, `pipeline.py:206` — "a previously held row this
@@ -362,7 +362,7 @@ for**.
   (`pipeline.py:3137`, a reciprocal that would land a fact on a DISTINCT security
   subject's stream, which writes nothing and proposes). **These STAY cards, and handing
   them to the agent as results would be backwards**: the agent is the party the control
-  fired on. A firewall catch is not a question, it is a notice, and its correct behaviour
+  fired on. A firewall catch is not a question, it is a notice, and its correct behavior
   — wrote nothing, told the owner — is already right. The EMR location firewall's card
   (`ingest/emr/firewall.py`) is the same shape.
 - **A corpus-scoped proposal** — `confirm_entity` (`pipeline.py:1962`, promoting a
@@ -424,7 +424,7 @@ open an unreviewed inbound message channel wearing the owner's own agent's voice
 
 1. **Uncertainty is silence.** D2's clause survives here and only here — *what is clear
    commits, what is not is left alone*. An ambiguous name returns no handle, so no fact is
-   written; that is already the behaviour and it needs nothing.
+   written; that is already the behavior and it needs nothing.
 2. **A `decide()` hold still holds, and no card is filed.** The row lands
    `pending_review`, inert, not live, visible on the note's Analysis tab. The agent gets
    the result and can do nothing with it, which is correct: a stranger's text has no
@@ -432,7 +432,7 @@ open an unreviewed inbound message channel wearing the owner's own agent's voice
 3. **A third-party reading COMMITS but does not SWEEP.** This is a new clause on the gate
    and it is a safety fix the question surfaced: without it, a stranger-shaped `untrusted
    origin` body would license a retraction of the owner's facts. A reading is a write, not
-   a licence, when the reader is not the owner. One clause, and it removes the only path
+   a license, when the reader is not the owner. One clause, and it removes the only path
    by which third-party text can cause a retraction anywhere in the system.
 
 ### The wiki
@@ -819,7 +819,7 @@ end with the owner** — `docs/mocks/agent-ingest-thread/note-thread.html`, buil
 token sheet and deliberately mirroring the shipped transcript classes. The decisions below
 are ratified. **The mock is a PROPOSAL, not a description of the PWA**, so every place it
 draws something the shipped app does not do is named here as such, with the shipped
-behaviour cited — the code wins, and where the mock overrules it, it says so on purpose.
+behavior cited — the code wins, and where the mock overrules it, it says so on purpose.
 
 ### I1 — The stream row: a chip, and no verb
 
@@ -857,7 +857,7 @@ own tap does; it stays a button, for the 44px reason `test_tap_targets.py` gates
 **Where the mock overrules the code, and where it does not:**
 
 - The mock draws a green `analyzed` chip on the settled row. **Rejected — keep the shipped
-  behaviour.** `lifecycle.ts:8` makes "analyzed" *the quiet end-state, no chip*, and D5's
+  behavior.** `lifecycle.ts:8` makes "analyzed" *the quiet end-state, no chip*, and D5's
   "no zero to clear" is the same rule one surface over. A chip that every settled note wears
   forever is decoration, and it would be the loudest thing in the stream. Only the WAITING
   state earns a chip.
@@ -867,7 +867,7 @@ own tap does; it stays a button, for the 44px reason `test_tap_targets.py` gates
   the same thing twice and says something else entirely on a financial one. The open-ask
   register is amber: the inbox's own ask chip is amber-tinted (`styles.css:6738-6741`) and
   every pending lifecycle chip already is (`lifecycle.ts:40-53` → `chip-pending`). Amber,
-  and the colour is not the only carrier — the words `3 questions` are.
+  and the color is not the only carrier — the words `3 questions` are.
 
 ### I2 — Opening the thread
 
@@ -985,8 +985,8 @@ is reached through its note, which is the front door this whole argument kept re
 ### I3 — Turn 0: the note, frozen
 
 **Decided.** The thread opens on the note itself, rendered as turn 0 and visibly frozen —
-the mock's ruled block, labelled as THE NOTE rather than as something the owner just said.
-(Ruled in the note's own domain colour, not the mock's fixed rose, for I1's reason.)
+the mock's ruled block, labeled as THE NOTE rather than as something the owner just said.
+(Ruled in the note's own domain color, not the mock's fixed rose, for I1's reason.)
 
 What exists: turn 0 is already recorded as a user message and already composes the note's
 clarification blocks in, because it reads through the notes read path rather than off the
@@ -1012,7 +1012,7 @@ its delimiters are matched, so stripping it for display is mechanical.
 requires the OPENING header, the same nonce on the close, and the close at the very end of
 the message — so a body that writes its own marker is left visible as note text, which is
 what it is, and the nonce (drawn so it does not occur in the body) is what makes that a
-property rather than a hope. The block is ruled in the note's own domain colour, read off
+property rather than a hope. The block is ruled in the note's own domain color, read off
 the session's `domain_scopes`, which a note conversation sets from its note and no
 owner-facing route can widen (`converse.note_read_scopes`, `AgentSessionRepo.set_scopes`).
 
@@ -1094,7 +1094,7 @@ to a monospace arg which ellipsizes (`FullBrainSurface.tsx:1798-1830`,
 writes inside its own step (`agent/EntityWrites.tsx:1-10`). The mock's rail card
 *"close_reading — one call, one statement"* is `EntityWrites` with a different border.
 
-**Two places the mock draws it wrong, and the shipped behaviour is better:**
+**Two places the mock draws it wrong, and the shipped behavior is better:**
 
 - The mock expands Thought and Worked as two independent panels, open at once. The shipped
   foot is **a segmented control over ONE body** — selecting a chip swaps the panel's content,
@@ -1225,13 +1225,13 @@ reply").**
    `AnswerIn.answer` is an unconstrained `str`, so `capped_answers` now flattens it to one
    line the way `_one_line` flattens the question.
 
-   ⟲⟲ **The sanitiser reached the TURN and not the NOTE, and it deleted the owner's own
+   ⟲⟲ **The sanitizer reached the TURN and not the NOTE, and it deleted the owner's own
    words** (R3f's third review, finding 3). Two halves, and the second is why the first could
    not simply be applied as it stood. (a) `record_owner_reply` took `message` raw, `_pair`
    filed it under the oldest open question, and `notes.compose.clarification_block` renders
-   `A: {answer}` verbatim — so on every prose-only reply the transcript showed the sanitised
+   `A: {answer}` verbatim — so on every prose-only reply the transcript showed the sanitized
    words and the durable note kept the quoted pair. The note is the sole source of truth
-   (D6), so the next reading takes that text as the channel's own labelling of words that are
+   (D6), so the next reading takes that text as the channel's own labeling of words that are
    the owner's. (b) The instrument was a per-LINE strip, and `Two options:` / `A: the
    cardiologist` / `B: the paediatrician` came out with his `A:` deleted and his `B:` kept —
    an enumerated reply mangled into nonsense, while three documents claimed every owner word
@@ -1240,7 +1240,7 @@ reply").**
    channel exists to refuse. So the cut is now made **only on a chunk the read-back would
    actually accept as a pair** (`clarify._PAIR_CHUNK` / `asked.PAIR_CHUNK`, the same constant
    `answersFromReply` reads with), and everything else is left exactly as typed. The trade
-   that buys: the sanitiser is defined by what the reader accepts rather than by being
+   that buys: the sanitizer is defined by what the reader accepts rather than by being
    maximally destructive — the reader is display-only, no backend path parses pairs back out
    of turn text, and one drift test pins both patterns, both flags and both call sites.
    ⟲ **"Byte-identical" was measured over twenty-three inputs and was false on two** (R3f's
@@ -1251,7 +1251,7 @@ reply").**
    either way — the READER is identical in both languages — but the drift test compares
    pattern text and flags and so could not see a difference that lived in what a flag MEANS.
    Both now spell the line start `(^|\n)`, the test asserts neither side carries the flag,
-   and the two divergent inputs are pinned as behaviour in both suites.
+   and the two divergent inputs are pinned as behavior in both suites.
    ⟲⟲ **"No forgery either way" was the fourth round's own sentence, and it was wrong**
    (R3f's fifth review, finding 1). The regexes matched byte for byte; the CHUNK GATES in
    front of them did not — `_PAIR_CHUNK.match(chunk.strip())` against
@@ -1264,7 +1264,7 @@ reply").**
    plus a fabricated Q/A pair in the owner's own corpus, out of text he typed. Both sides now
    take one explicit class (`clarify._pair_trim` / `asked.pairTrim`, the measured union of
    both languages' whitespace) at every pair gate including the READER, so "the reader accepts
-   only what the sanitiser neutralises" holds by construction. And the gate is no longer a
+   only what the sanitizer neutralizes" holds by construction. And the gate is no longer a
    string comparison: `frontend/src/agent/asked.corpus.json` is 146 whitespace-affixed pairs
    that BOTH suites run through their own implementation — the pre-fix PWA gate fails 16 of
    them. A test that compares pattern text cannot see drift that lives around the pattern;
@@ -1334,7 +1334,7 @@ step, no view, no reasoning) is also exactly what a POST that SUCCEEDED and then
 socket looks like. The fifth review drove it: run id received, `claim_waiting` already
 committed, the owner's turn erased from the screen, the block re-armed live over a closed
 set — and his second send then hit `state != waiting_on_owner`, returned `None`, and was
-discarded in silence while the block said it landed. `stop()` having cancelled the run left
+discarded in silence while the block said it landed. `stop()` having canceled the run left
 the thread `running` with no turn, so the chip left the stream for ~4h10m until
 `reclaim_stale`.
 
@@ -1459,7 +1459,7 @@ review, finding 8. Both fixtures now use minted ids.)
 coats.** `ok` means "no exception escaped `_dispatch`", not "this call recorded a set":
 every string a handler returns is `is_error=False` (`loop.py`), and `asktools` returns every
 refusal as text on purpose. So the block could be built off a refusal — and was, in three
-ways. (1) `AgentLoop` finishes the round it is in before honouring a halt, so a model that
+ways. (1) `AgentLoop` finishes the round it is in before honoring a halt, so a model that
 emits TWO `ask_owner` calls in one message runs the second into the already-waiting latch;
 its step kept the model's raw second question, last-succeeded-wins selected it, and the owner
 was shown a question the ledger never held while the two real ones stayed invisible. (2) An
@@ -1486,9 +1486,9 @@ nothing can be dropped as an unknown id. It is deletable — with `askStep`'s le
 `_refused`'s empty record — once no `waiting_on_owner` thread predates the echo.
 
 ⟲ **Two things about that window were written as absolutes and are not** (R3f's fifth
-review, findings 2 and 4). (i) The PWA's own sanitiser mirror keyed on whether the block was
+review, findings 2 and 4). (i) The PWA's own sanitizer mirror keyed on whether the block was
 ANSWERABLE, which is false on every read-only thread — so on the exact path read-only exists
-for, the server sanitised the typed half (`record_owner_reply` claims any `waiting_on_owner`
+for, the server sanitized the typed half (`record_owner_reply` claims any `waiting_on_owner`
 thread, whatever the PWA can name) and the client did not: the owner quoted a question back,
 the bubble showed his `Q:`/`A:` standing, the reload showed it cut, and the note held a third
 thing. The mirror is the SERVER's test — is there an open ask above the composer
@@ -1630,7 +1630,7 @@ noticed; see (8).
 **(3) `parse_extraction` does not go, because the harness parses through it.** §5's item 2
 — re-cut the scenario format onto the reading's own shape — has not been done: a scenario
 still authors a `note.extract` payload, and `runner._parse_extraction` lowers it through
-the genuine parse so the tool calls reflect extraction-layer behaviour (dedup, fact-cap,
+the genuine parse so the tool calls reflect extraction-layer behavior (dedup, fact-cap,
 drop-invalid) rather than raw scripted JSON. Deleting the parse means rewriting 75
 scenarios, which is the standing acceptance itself (52 passed / 23 xfailed) and not a
 deletion wave's business. R4 took the model-call wrapper off it instead: the harness now
@@ -1679,7 +1679,7 @@ condition rather than a hypothetical co-writer.
 **(7b) One guard went with the arm, and the plan already said it would.** The dispatcher's
 `integrate_note` arm skipped a re-delivered `note.ingested` for a note already
 `integrated`; `note_converse`'s arm deliberately never gained that skip (R3's paragraph:
-"a behaviour change no one asked for"). So a re-delivered event for an integrated note now
+"a behavior change no one asked for"). So a re-delivered event for an integrated note now
 enqueues a pass. What still holds it down is the arm's own two checks — a queued twin and a
 LIVE conversation — plus the fact that an event is marked dispatched once. The test that
 pinned the deleted skip (`test_live_tick_state_skips_an_already_integrated_note_no_enqueue`)
@@ -1750,7 +1750,7 @@ goes through, so it now applies to the conversation and to EMR alike.
 #### ⟲ The measured deletion
 
 `git diff --numstat` against the wave's parent, counting LINES REMOVED (the additions
-beside them are the repoints and the corrected prose, not new behaviour):
+beside them are the repoints and the corrected prose, not new behavior):
 
 | | removed | added |
 |---|---|---|
@@ -1834,7 +1834,7 @@ If EMR is NOT re-pointed, all of that stays alive for one deterministic producer
 All 6,948 lines in §4. They are not a safety net for this rewrite; they are a
 specification of the producer being removed. Keeping them would mean keeping the producer.
 
-### The harness is the behavioural spec, and it was already written against the new design
+### The harness is the behavioral spec, and it was already written against the new design
 
 `backend/tests/harness/` is the one asset that survives the redirection unchanged in
 purpose, and it is more than survivable — **it is already the target design under test.**
@@ -1845,8 +1845,8 @@ thing this plan adds. What changes in the harness is a rename and a narrowing, n
 rewrite:
 
 1. **`_tool_calls` targets `close_reading` instead of `assert_fact`** — the same
-   synthesised arguments, one call shape further along. The contract stays: *the
-   synthesiser is never tuned to the engine*; if a scenario fails, the ENGINE changed.
+   synthesized arguments, one call shape further along. The contract stays: *the
+   synthesizer is never tuned to the engine*; if a scenario fails, the ENGINE changed.
 2. **The scenario format's `extraction` key becomes the READING.** Today a scenario
    authors a `note.extract` JSON and the runner lowers it to tool arguments, dropping four
    fields (`assertion`, `kind`, long-tail `qualifier`, structured `value_json`) that no
@@ -1858,7 +1858,7 @@ rewrite:
    deliberately fumbled `quote`, an object left as a literal) and keeps its rule: it is
    not a way to make a scenario pass.
 3. **`sweep_note` in the runner stops being a divergence** and becomes the thing under
-   test, because production now does the same on the same licence.
+   test, because production now does the same on the same license.
 
 ### The 23 xfails, re-read against a surface that can now be extended
 
@@ -1877,7 +1877,7 @@ this box. Sorted by what the redirection actually changes:
   what the scenario is testing** (§3.2): the rule does not come from the model — 0 parseable
   RRULEs in 228 values across two spellings — it comes from the handler parsing the fact's
   attested span, so the scenario asserts a DETERMINISTIC path end to end and the harness's
-  synthesised reading needs no recurrence field at all.
+  synthesized reading needs no recurrence field at all.
 
 **(b) Closed by the reading, or by the agent ASKING (6).** The gap-1 (`assertion`)
 scenarios split. Six of the ten are disposals and endings — `own_acquire_then_dispose`,
@@ -1892,7 +1892,7 @@ and they were previously answered as one:
 - *The ending is in THIS note.* "We lived there from 2019 until 2023" — the reading states
   the fact with `when_end` and `_close_interval` admits it. Nothing new is needed; this is
   v3's shipped channel, and it is what makes these scenarios re-authorable rather than
-  merely re-labelled.
+  merely re-labeled.
 - *The ending is in a LATER note.* "I finally sold the Civic" against an `owns Civic`
   written by a note from last year. The reading of note 2 cannot retract note 1's fact and
   never could — the sweep is per-note by construction. But the agent holds `read_entity`
@@ -1979,7 +1979,7 @@ fires on one exact match). Neither is about the producer.
 
 ### What the suite becomes
 
-- **`tests/harness/`** — the behavioural spec, re-cut onto the reading. Target: the 52
+- **`tests/harness/`** — the behavioral spec, re-cut onto the reading. Target: the 52
   currently-green scenarios stay green through the re-cut (that IS the acceptance test for
   R2), plus buckets (a) and (b) attempted and measured.
 - **`tests/integration/test_note_converse_pg.py`** — grows the pass-ending matrix:
@@ -2007,7 +2007,7 @@ fires on one exact match). Neither is about the producer.
   (which spelling of a recurrence the model can write), `ask` (does it ask about a value it
   cannot read) and `contradict` (does it notice a fact another note wrote). The last two run
   multi-turn through `/api/debug/replay` against the REAL persona, so they are the
-  instrument for every behavioural question this plan has left — R1's widened
+  instrument for every behavioral question this plan has left — R1's widened
   `resolve_entity` result is re-measured with the arm that found the problem. The
   `integrate_cases` corpus goes; a `close_reading` corpus replaces it, which is one of the
   two things W3 was briefed to do and did not.
@@ -2143,7 +2143,7 @@ notes.** Concretely, in order:
    the re-ingest flips it `stale`, the reconciler enqueues a `note_converse`, the new
    reading does not state the removed fact, and the sweep retracts it. That single
    round-trip is what `integrate_note` did and what nothing has done since — and it is
-   the one behaviour whose absence `W5_PRECONDITIONS.md` §4 called "a strictly larger
+   the one behavior whose absence `W5_PRECONDITIONS.md` §4 called "a strictly larger
    loss" than anything the settle work had accepted.
 
 "Working on day one" is (4) and (5), on the owner's real box, with the owner watching the
@@ -2328,7 +2328,7 @@ the gate belongs to the note-conversation tool sets, which is R3f's.
 **R1b — one channel: card to result. DONE.** The hold result is widened from advice into
 the pass's obligation (*"recorded but NOT live, and nothing else will raise it: settling it
 is yours"*) and carries what the write did to rows the model never named — the other side
-of an attribute collision (`FactWrite.also_held`) and a reciprocal refused in favour of a
+of an attribute collision (`FactWrite.also_held`) and a reciprocal refused in favor of a
 primary head (`reciprocal_held`, reported on the fact whose reciprocal it is, since the
 reflection has no result line of its own). `_file_confirm_entity_card` is deleted outright
 and a contested promotion is simply left provisional. `assert_fact` is v4 with `confidence`
@@ -2467,7 +2467,7 @@ carries for `close_reading`, for the same reason. All three moved in R1c's PR:
 3. `ask_owner.tool`'s prose body is model-facing spec and contradicted the batch in as many
    words: *"Record ONE question about this note for Jeff and stop"* and *"Ask once. A second
    question in the same turn is refused"*. TOOL_SURFACE's lever for calibration is
-   description text, so the description IS the behaviour change; it is rewritten (v2) to ask
+   description text, so the description IS the behavior change; it is rewritten (v2) to ask
    everything in one call, to say what `blocks` and `candidates` buy, and to say that Jeff
    may leave some unanswered.
 4. And one the list did not anticipate: `ChatRequest` grows `answers` — turn-local, never
@@ -2478,7 +2478,7 @@ carries for `close_reading`, for the same reason. All three moved in R1c's PR:
 **And name the interim, because the box is live between the two PRs.** `note_converse` is
 the note producer from the day its seed lands, so once R1c merges the agent can raise three
 questions while the PWA still offers only free prose. Two ways out and the
-plan takes the first, and R1c built it: **R1c degrades to today's behaviour whenever the
+plan takes the first, and R1c built it: **R1c degrades to today's behavior whenever the
 answer arrives unstructured** — a free-prose reply answers the OLDEST open question and
 leaves the rest open, which is exactly today's semantics on a one-item set and never
 mispairs. Beside a PARTIAL structured set it answers the oldest question that set left open;
@@ -2638,14 +2638,14 @@ repoint went to the CALL, not the helper: `POST /notes/{id}/analyze` asks
 `backfill_pending_integration` enqueues `note_converse`, gains the live-conversation skip
 the dispatcher already applies, and RECLAIMS stale conversations first — `reclaim_stale`
 is otherwise reached only through `live_for_note`, and after this wave nothing else asks,
-so a pass killed by an `Ops -> Update` quiesce would be honoured as "live" forever
+so a pass killed by an `Ops -> Update` quiesce would be honored as "live" forever
 (CLAUDE.md #10). `_integration_drained` gains `note_converse` and KEEPS `integrate_note`,
 which is a superset rather than the swap this paragraph asked for: that producer is still
 live beside the conversation (D13) and still writing the same graph, so a drain that
 stopped watching it would chain the wiki repair over its writes. R4 takes it off with the
 kind. A fifth reader, `dispatcher._already_active`, was deliberately left alone: its
 `integrate_note` arm's congruence-with-the-reconciler comment is corrected, and its
-`note_converse` arm did NOT gain the integrated-state skip, which is a behaviour change no
+`note_converse` arm did NOT gain the integrated-state skip, which is a behavior change no
 one asked for.
 
 ⟲ **This paragraph said the wave RETIRES the two review-card halves. It does not, and the
@@ -2718,8 +2718,8 @@ opens the thread. ⟲ **The owner reversed that twice on 2026-09-14** — first 
 tab on the note screen, then off it again and onto **Entry**, whose main view becomes the
 selected note's conversation under the one omnibox. Both taps land on the note either way.
 I2's entry carries both reversals in full. **I3** — `agent/noteFrame.ts` strips the matched nonce pair for display
-only and `FullBrainSurface` renders turn 0 as a ruled, labelled, frozen block in the
-NOTE'S domain colour (read off the thread session's own read scopes), never by unfencing
+only and `FullBrainSurface` renders turn 0 as a ruled, labeled, frozen block in the
+NOTE'S domain color (read off the thread session's own read scopes), never by unfencing
 the message. **I6** — `agent/QuestionBlock.tsx` plus `agent/asked.ts`, which parses the
 ask step's recorded `args` into questions, what each blocks, and its candidates; the block
 holds no state of its own and reaches no client, and `QuestionBlock.test.tsx` taps a
@@ -2758,7 +2758,7 @@ needs its own rendering, and the ones nobody walks are the ones that lie. The sa
 turned two remaining ASSUMPTIONS into properties — the `Q:`/`A:` boundary against the
 owner's own typed words and against a non-PWA client's newlines — and replaced the ask
 chip's bleeding hit area with a grown box, because that row wraps and an out-of-flow target
-takes its wrapped neighbour's taps.
+takes its wrapped neighbor's taps.
 
 **A third round found the wave's acceptance walk itself broken**, and its lesson is not the
 same as the first two. The question ids the PWA posted were never the ids the ledger held
@@ -2770,21 +2770,21 @@ hand-built a shape the wire could not produce, which is how three rounds walked 
 needs a test that goes from the first to the second — a fixture written by hand asserts the
 renderer, never the join.* The same round found a THIRD false claim in binding DESIGN.md,
 inside the paragraph written to replace the second (the "no way to send them again for an
-hour" window, which a Stop button ends in seconds — see I7), and the label sanitiser
+hour" window, which a Stop button ends in seconds — see I7), and the label sanitizer
 reaching the turn and not the note while deleting the owner's own `A:` labels (I7 again).
 Two rounds had described that recovery window from the code's shape; the third drove it.
 
-**A fourth round found the same seam one layer up, and the finding generalises past this
+**A fourth round found the same seam one layer up, and the finding generalizes past this
 wave.** The third round's fix put the ledger's ids on the step; the fourth found the block
 still choosing WHICH step by `ok === true` — which means "no exception escaped", not "this
 call recorded a set", and `ask_owner` returns every refusal as text on purpose. One bug
 wearing three coats: a second `ask_owner` in one message (the loop finishes its round before
-honouring a halt) showed a question the ledger never held; an ask refused on a closed thread
+honoring a halt) showed a question the ledger never held; an ask refused on a closed thread
 drew a live block on a thread the server was not waiting on; and a step written before the
 echo fell silently to the positional fallback the third round had just proved fatal. *What to
 carry into R4: when a fix adds the field that means "this is real", make the SELECTION read
 that field too — otherwise the renderer is right and the row it renders is not.* The same
-round measured the two "byte-identical" label sanitisers and found them differing on two
+round measured the two "byte-identical" label sanitizers and found them differing on two
 inputs of twenty-three (`/m` is not `re.MULTILINE`), found this wave's own `opacity: 0.72`
 dragging four lines under DESIGN.md's 4.5:1 floor — including the "still open" line the
 second round had added and `--text-2`, which DESIGN.md certifies as body text — and found the
@@ -2795,7 +2795,7 @@ it now un-sends the exchange that never left the device (I7). **O15 and O16 rema
 decided nor built.**
 
 **A fifth round found that a fix can move a claim without moving the thing the claim is
-about.** The fourth round made the two label sanitisers' REGEXES byte-identical and wrote
+about.** The fourth round made the two label sanitizers' REGEXES byte-identical and wrote
 that down in three places; the fifth measured the two functions and found them still
 differing on thirteen inputs, because the difference had moved into the chunk gate in front
 of the pattern — `str.strip()` there, `String.trim()` here, six characters apart. One of the
@@ -2803,9 +2803,9 @@ thirteen is a forgery rather than a disagreement: a BOM-prefixed `Q: <the exact 
 <words>` failed the backend's gate, reached the persisted turn and the note's clarification
 block verbatim, and was read back by the PWA's own reader (which trims the BOM) as that row's
 answer. *What to carry into R4: a drift gate that compares SOURCE TEXT can only pin the thing
-it quotes. Where two languages must agree on behaviour, the gate has to run both* — this one
+it quotes. Where two languages must agree on behavior, the gate has to run both* — this one
 now does, over a committed corpus (`asked.corpus.json`) that the pre-fix implementation fails
-16 of 146 times. The same round found the read-only state had broken the client's sanitiser
+16 of 146 times. The same round found the read-only state had broken the client's sanitizer
 mirror on the exact path read-only exists for (I7), `recordsIds` resting on an absolute this
 repo elsewhere writes down as false — `required` buys presence, not membership (I6) — and the
 composer seam silently deleting whatever the owner typed while a send was in flight (I7). And
@@ -2963,7 +2963,7 @@ is line count rather than capability.
 **DECIDED (iii), in R4.** Tier 2 is not in this rewrite. `analysis/intent.py`, the rest of
 `analysis/arbiter.py` and `pipeline.commit_intent` / `_resolve_from_intent` /
 `_file_inference_reviews` survive, and the EMR importer is now their only caller — each of
-those modules says so in place. Two consequences R4 had to honour rather than discover
+those modules says so in place. Two consequences R4 had to honor rather than discover
 later: `analysis/trace.py` survives with them (§4 ⟲ (1)), and so does every review-card
 filer and resolution arm, because EMR is a producer with no agent in the room (§4 ⟲ (4)).
 
@@ -2989,7 +2989,7 @@ and its accuracy on arbitrary notes is unmeasured.
 **BUILT in R1** as `analysis/recurrence.py`, with its corpus in
 `tests/unit/test_analysis_recurrence.py`: the five R0 scored, fourteen further phrasings,
 and the REFUSALS — which are the half the probe could not have had, because all five of its
-notes recur. Two of them are production behaviour its reference parser does not have. A
+notes recur. Two of them are production behavior its reference parser does not have. A
 span with no recurrence MARKER (`every`/`each`, a PLURAL weekday, a frequency adverb,
 `weekdays`/`weekends`, an nth-of-the-month shape) states an occasion rather than a rule, so
 "coffee with Dana on Tuesday" reads as nothing — the probe could safely read a weekly rule
@@ -3013,7 +3013,7 @@ this model does not take.
 
 *What follows for the plan.* The ask → `correct_fact` channel is still the only thing that
 can retract another note's fact — nothing measured changes that — but reaching it cannot be
-left to the agent's judgement. **R1's job is to put the conflict in front of it**: widen
+left to the agent's judgment. **R1's job is to put the conflict in front of it**: widen
 `resolve_entity`'s result to carry the resolved entity's current facts (the handler already
 has them), so a note that contradicts one is a contradiction the agent has been HANDED. Then
 R5 re-runs `shape_probe contradict` against the widened result — the arm exists now — and
@@ -3514,7 +3514,7 @@ It changes none of the three options below; it raises how often option 3's cost 
    reply path appends one whenever the owner's turn carries prose the thread did not ask
    for. The write then has source text, the re-ingest chunks it, and everything downstream
    — the sweep, the citations, the corpus rebuild — works unchanged. Cost: a migration, a
-   second rendering, and the judgement of WHICH unprompted turns become note text, which is
+   second rendering, and the judgment of WHICH unprompted turns become note text, which is
    the question "is this chat or is this a fact about the note" asked on every turn.
 2. **Turn it into a capture.** The reply mints a NEW note (the `file_correction` shape,
    which already does exactly this for the wiki) linked to the original by `source_ref`.
@@ -3596,7 +3596,7 @@ In the PR whose wave makes each false, per `DOC_LIFECYCLE.md` transition 5.
   extraction half is reconciled by R4**, which is the wave that made it false: the
   two-stage `note.extract` → Integrator chain it described is deleted, "Per-source
   extraction" is now the note conversation composing body + marked attachment blocks
-  (`converse.note_text`), and "Reprocessing" keeps its behaviour with a new mechanism — a
+  (`converse.note_text`), and "Reprocessing" keeps its behavior with a new mechanism — a
   reading by the conversation rather than an extraction by `integrate_note`. The arbiter
   holds and the I5 net stay documented as the EMR importer's path, which is what they now
   are (O1, decided (iii)).
@@ -3634,7 +3634,7 @@ In the PR whose wave makes each false, per `DOC_LIFECYCLE.md` transition 5.
   delete" section (void) and its "gate this corpus does NOT close" section (closed).
 - **`backend/evals/README.md`** — **reconciled by R4**, which deleted the `note.extract`
   corpus and CLI with the prompt they scored, as well as the `integrate` one. What is left
-  there is `shape_probe.py` (R0's three behavioural suites) and the box calibration track;
+  there is `shape_probe.py` (R0's three behavioral suites) and the box calibration track;
   the `close_reading` corpus that replaces both is R5's, and so is the stateful box E2E R4
   deleted with `test_persona_e2e_box.py`.
 - **`docs/plans/README.md`** — this doc's row, and the three superseded rows.
@@ -3659,5 +3659,5 @@ In the PR whose wave makes each false, per `DOC_LIFECYCLE.md` transition 5.
   RECOMMENDATIONS are superseded by §2.
 - `docs/reference/ENTITY_GRAPH_REFOCUS_PLAN.md` — the two-tier predicate model, and the
   home of §5 bucket (d).
-- `backend/tests/harness/README.md` — the behavioural spec and the measurements this plan
+- `backend/tests/harness/README.md` — the behavioral spec and the measurements this plan
   reasons from.

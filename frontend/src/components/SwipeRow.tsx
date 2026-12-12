@@ -12,9 +12,9 @@ export interface RailAction {
   key: string;
   label: string;
   icon?: ReactNode;
-  /** The rail's colour: `edit` amber, `delete` rose, or any `rail-<tone>` class in CSS. */
+  /** The rail's color: `edit` amber, `delete` rose, or any `rail-<tone>` class in CSS. */
   tone: string;
-  /** Armed shows the tap-again state (useArm's), filled with the danger colour. */
+  /** Armed shows the tap-again state (useArm's), filled with the danger color. */
   armed?: boolean;
   armedLabel?: string;
   onClick: () => void;

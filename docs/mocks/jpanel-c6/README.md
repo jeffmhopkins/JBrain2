@@ -36,7 +36,7 @@ panel, the others import it at a fixed `start` state).
   (10-100% slider; 10% floor, the same reason the twins' settings API clamps it), Touch screen
   (**Calibrate**: the twins' 16-target, taps-until-they-agree routine; BOOT cancels and
   keeps the old map).
-- **Ground is pure black** (an unlit AMOLED pixel is off); colours are `DESIGN.md`'s accents:
+- **Ground is pure black** (an unlit AMOLED pixel is off); colors are `DESIGN.md`'s accents:
   Jerv the PWA's blue (`#7FA7C9`, since 2026-10-12; violet before), Quorra amber, Tamsin teal,
   Minecraft green, steel for actions.
 - **Clock:** opens on a **giant 24-hour time** and nothing else. A **two-second hold** on it
@@ -48,8 +48,8 @@ panel, the others import it at a fixed `start` state).
   (PCF85063), so an alarm still sounds with Wi-Fi down. Ringing is full-screen: Snooze 9 min
   / Stop; KEY snoozes, BOOT stops. Alarms are offered on the owner's panel only.
 - **Night clock:** between bedtime hours (default 21:30–06:30, set in the PWA beside the
-  alarms) the face drops to dim digits on black — deep red by default, amber or grey by
-  choice; on/off and colour are switched on the panel under Clock → alarms. Red first: least
+  alarms) the face drops to dim digits on black — deep red by default, amber or gray by
+  choice; on/off and color are switched on the panel under Clock → alarms. Red first: least
   disruptive to dark-adapted eyes, and on an AMOLED it lights almost nothing else.
 - **Firmware shape:** each of these screens is its own app module over a shared UI kit —
   `../../plans/JPANEL_C6_PLAN.md` §1.
@@ -71,17 +71,17 @@ panel, the others import it at a fixed `start` state).
   progress and then "Play again · 0:05", and a tap on the row plays it again. A **full picture**
   fills the glass with the sender and the hint as chips; a **banner** sits across the top, up to
   240 px, the words and answers under it. **At night** (the night clock on and inside its hours)
-  every notice is drawn in the night clock's colour (*"if they are turned on yes they should follow
+  every notice is drawn in the night clock's color (*"if they are turned on yes they should follow
   the same color rules"*), and a picture waits behind a **Show picture** button (64 px) until it is
   asked for. "1 of N", the alarm on top, and the clock face's corner badge — now 56 px, bell and
   count, never over the time — as before. Hint text is 18 px. Built in firmware 0.0.19; the
   sim's `notify-*` states are the pictures.
 - **The clock face is never covered** (owner, 2026-10-11): while the giant clock is up, a push
   message or a girl's message does not pop up — it waits as a small badge (bell + count) in
-  the top-right corner, drawn in the night-clock colour at night, and opens only when tapped.
+  the top-right corner, drawn in the night-clock color at night, and opens only when tapped.
   An alarm ringing still takes the whole screen (that is the clock doing its job). Board 17.
 - **Day and date under the clock** (owner, 2026-10-11): a small "Sun 11 Oct" near the bottom of
-  the face, in the face's colour at lower opacity (so it dims with the night clock). On by
+  the face, in the face's color at lower opacity (so it dims with the night clock). On by
   default; a switch on the Clock → alarms page turns it off.
 - **Wi-Fi is the last card in Settings** (owner, 2026-10-11), below everything else, so a scroll
   or a stray tap near the top cannot reach it; and **Disconnect takes two taps** within three
@@ -101,7 +101,7 @@ panel, the others import it at a fixed `start` state).
   held anywhere else — home, the clock, Settings, Minecraft's menu — it starts a new Jerv
   conversation: on release the thread opens holding just the new exchange, and the box starts a
   fresh "Desk panel" chat (the old one stays in the PWA). The same rule from Dave's side: KEY in
-  his thread continues Dave, and KEY anywhere else is Jerv's, new — never Dave's. A cancelled or
+  his thread continues Dave, and KEY anywhere else is Jerv's, new — never Dave's. A canceled or
   too-short hold changes nothing. Firmware 0.0.14; the sim's `jerv-after-key` and `jerv-reply`
   states now show a thread that starts over.
 - **BOOT held opens the Clock** (owner, 2026-10-12): a long press of BOOT (800 ms) opens the
@@ -123,7 +123,7 @@ panel, the others import it at a fixed `start` state).
 - **The threads carry the panels' real names** (owner, 2026-10-12: *"it should pull the panel
   name from the panel config"*): Quorra and Tamsin are placeholders here and in the sim only.
   On the glass each thread is bound to a sibling panel's device id and shows the name the owner
-  gave it on the box, its tile letter from that name and its colour from it too; before the box
+  gave it on the box, its tile letter from that name and its color from it too; before the box
   has ever answered it is "Panel 1" / "Panel 2". Built in firmware 0.0.11.
 - **Minecraft is a menu: Dave and Compass** (owner, 2026-10-12): the Minecraft tile opens a
   second level with two tiles. **Dave** is a conversation exactly like Jerv's — the same view,
@@ -137,15 +137,15 @@ panel, the others import it at a fixed `start` state).
   and we press the screen and it pulls up the clock menu, I think that needs to be a long press,
   maybe 2 seconds or more"*): a plain tap on the face does nothing; a finger held still for 2 s
   opens the alarm list. After 0.3 s a thin ring fills around the finger over the rest of the hold,
-  in the night colour when the night clock is on (steel by day); lifting early or moving cancels
+  in the night color when the night clock is on (steel by day); lifting early or moving cancels
   quietly. A tap on a dark screen still only wakes it. The mock's face still opens on a click (its
   runtime has no hold); the sim's `clock-hold`, `clock-hold-night`, `clock-tap` and
   `clock-alarms` states are the pictures. Firmware 0.0.12.
 - **Jerv wears the PWA's own icon, in the PWA's blue** (owner, 2026-10-12): the home tile, Jerv's
-  header and every Jerv glyph draw the neuron mark of `frontend/public/favicon.svg` (centre disc
+  header and every Jerv glyph draw the neuron mark of `frontend/public/favicon.svg` (center disc
   r 8, branching strokes 3.4 wide with round caps and joins, terminal dots) in `#7FA7C9`, which
-  replaces the purple four-point star and the violet everywhere Jerv's colour is used (his tint,
-  "Speaking…", Listen). `Main.dc.html` carries the same SVG; the firmware rasterises it from the
+  replaces the purple four-point star and the violet everywhere Jerv's color is used (his tint,
+  "Speaking…", Listen). `Main.dc.html` carries the same SVG; the firmware rasterizes it from the
   SVG's geometry (`firmware-c6/tools/gen_jerv_mark.py`). Contrast 5.6:1 on the tile's tinted disc,
   7.1:1 on the tile; Jerv never appears on the night clock's corner badge.
 - **A live status line while Jerv or Dave works** (owner, 2026-10-12: *"I want better updates for
@@ -194,7 +194,7 @@ panel, the others import it at a fixed `start` state).
   we're actually in … change the clear conversation to new session."*). **Approved by the owner on
   2026-10-12** as drawn: `ConvoMenu`, `ConvoRecent`, `ConvoLoading`, `ConvoEmpty`, `ConvoSwitched`,
   `ConvoNew` and `DaveRecent`. In Jerv's or Dave's thread the long press opens "This conversation"
-  / "<Agent> · <title>" with **New conversation** (the agent's colour, one tap, no confirm — the
+  / "<Agent> · <title>" with **New conversation** (the agent's color, one tap, no confirm — the
   old one stays in Recent and the app; on a conversation already new and empty it does nothing
   and says so), **Recent conversations ›** and **Cancel**. Recent lists the agent's last ten
   conversations from the panel (microphone) and the app (phone): title, time, last line ("You: "
@@ -246,7 +246,7 @@ panel, the others import it at a fixed `start` state).
   In every thread "Load earlier · N more" fetches ten older messages with a spinner in the row,
   the message at the top holding its place; "Start of conversation · <when>" at the true start.
   On the PWA, a **Panel settings** section on the display panel's card, under Alarms: Clock (the
-  night clock, its hours and colour, the date under the time, the zone), Notices (accept, refuse
+  night clock, its hours and color, the date under the time, the zone), Notices (accept, refuse
   during night hours, chime) and Screen and sound (brightness and volume 10–100%, read aloud,
   auto-rotate), each row "Waiting for the panel" or "On the panel", the header the last report's
   age, "Sending to panel…" and an offline state; mic gain and the IMU axes stay out. The owner's
@@ -256,7 +256,7 @@ panel, the others import it at a fixed `start` state).
      reports the old value, and dropped if it reports a different one;
   3. **a 20-message window**: past 20 the newest drop and a "Newer messages · N more" row brings
      them back; a new KEY message jumps back to the newest;
-  4. **the night colour stays settable on the panel** as well as in the PWA.
+  4. **the night color stays settable on the panel** as well as in the PWA.
 
   Built in firmware 0.0.21 and the PWA; the sim's `jerv-listen`, `jerv-listen-starting`,
   `jerv-listen-playing`, `jerv-listen-working`, `dave-listen`, `jerv-reply-reading`,

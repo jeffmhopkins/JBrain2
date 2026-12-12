@@ -690,7 +690,7 @@ describe("applyEvent reducer", () => {
     expect(fan?.children[0]?.status).toBe("failed");
   });
 
-  it("settles a still-running child to cancelled when the turn ends (Stop/cancel)", () => {
+  it("settles a still-running child to canceled when the turn ends (Stop/cancel)", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "spawn_subagent", arguments: {} });
     ms = applyEvent(ms, {

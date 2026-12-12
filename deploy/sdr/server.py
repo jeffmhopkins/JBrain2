@@ -84,7 +84,7 @@ MAX_SECONDS = 120
 #: How long rtl_fm gets to run its SIGTERM handler — cancel the USB transfer, close the
 #: device — before a capture escalates to SIGKILL. The handler needs milliseconds; this
 #: is slack for a loaded box, and it matches the live path's own grace in
-#: `listen.Session._kill` so the two cannot drift into different teardown behaviour.
+#: `listen.Session._kill` so the two cannot drift into different teardown behavior.
 _SHUTDOWN_GRACE_S = 2
 
 
@@ -197,21 +197,21 @@ def _channel_floor(frame: "listen.Frame") -> float:
     outside = [
         value
         for index, value in enumerate(frame.db)
-        # The bin's own centre, as an offset from the row's middle — which is the dial.
+        # The bin's own center, as an offset from the row's middle — which is the dial.
         if not (low <= (index + 0.5 - len(frame.db) / 2) * frame.bin_hz <= high)
     ]
     if not outside:
         outside = list(frame.db)
     outside.sort()
     # A LOW PERCENTILE, not the median (C21). The row reaches four times the passband, so
-    # on the FM dial its outer thirds are where the 200 kHz raster puts the neighbour —
-    # and a neighbour's skirt can fill a third of this ring, which is enough to drag a
+    # on the FM dial its outer thirds are where the 200 kHz raster puts the neighbor —
+    # and a neighbor's skirt can fill a third of this ring, which is enough to drag a
     # median off the noise and onto the edge of another station.
     #
     # MEASURED ON AIR 2026-09-06: beside a carrier at 96.494 MHz, tuning 96.3 read a ring
     # floor of -46.9 dB where an empty channel at 107.9 read -49.1 — two decibels of
     # "noise" that was a station, taken off every SNR reported there. The quartile sits
-    # in clean noise whether or not a neighbour is present, and on an empty ring it is
+    # in clean noise whether or not a neighbor is present, and on an empty ring it is
     # within a decibel of the median it replaces.
     return outside[len(outside) // 4]
 
@@ -221,7 +221,7 @@ def _channel_centre(frame: "listen.Frame", middle: float) -> tuple[float, int]:
 
     The MIDPOINT OF THE 6 dB SHOULDERS, not the argmax, and the same rule
     `frontend/src/sdrTuning.ts` draws with — deliberately the same, because a probe
-    that measured "is it centred?" differently from the picture would disagree with it
+    that measured "is it centered?" differently from the picture would disagree with it
     on exactly the marginal cases both exist to catch.
 
     The argmax is not usable here: an FM carrier's top is flat, so the loudest bin is
@@ -235,12 +235,12 @@ def _channel_centre(frame: "listen.Frame", middle: float) -> tuple[float, int]:
 
     **The peak is looked for INSIDE THE PASSBAND, not across the row** (C21). The row is
     four times the passband's reach, so on the FM dial its outer thirds are exactly where
-    the 200 kHz raster puts the NEIGHBOUR — and a global argmax there answers "where is
+    the 200 kHz raster puts the NEIGHBOR — and a global argmax there answers "where is
     the signal in this channel?" with a different station.
 
     MEASURED ON AIR 2026-09-06, tuning either side of a carrier at 96.494 MHz: at 96.3
     the strongest bin in the row sat at **+157,969 Hz** and at 96.7 at **-161,250 Hz** —
-    both of them the same neighbour, 158 kHz outside a passband 90 kHz wide. The tuning
+    both of them the same neighbor, 158 kHz outside a passband 90 kHz wide. The tuning
     readout would have said "1.6 kHz high" about a station it is not listening to, and
     the "tune to it" button would have moved the dial onto it."""
     half = frame.passband_hz / 2.0
@@ -260,7 +260,7 @@ def _channel_centre(frame: "listen.Frame", middle: float) -> tuple[float, int]:
     while high < len(frame.db) - 1 and frame.db[high + 1] >= edge:
         high += 1
     centre_bin = (low + high) / 2.0
-    # NO half bin (C20). `iq.Spectrometer.start_hz` is bin 0's CENTRE — `fftshift` puts
+    # NO half bin (C20). `iq.Spectrometer.start_hz` is bin 0's CENTER — `fftshift` puts
     # DC in bin `n // 2`, so `start_hz + i * bin_hz` addresses bin `i` exactly, which is
     # what `Spectrum.stop_hz`'s own comment says and what `peaks.py` does. Adding half a
     # bin here put this readout and the box's own peak frequencies on two grids half a
@@ -309,7 +309,7 @@ def _band_report(
                 "note": (
                     "no peaks: this session's tuner is on its own AGC loop, where a "
                     "strong carrier drives the front end into inventing symmetric "
-                    "neighbours (MEASURED: 162.550 at -7.0 dBFS produced seven). The "
+                    "neighbors (MEASURED: 162.550 at -7.0 dBFS produced seven). The "
                     "picture is real and its levels are relative; ask again with a "
                     "gain to measure what is on the band."
                 )
@@ -457,7 +457,7 @@ def _listen_verdict(
         # THE FINDING THIS PROBE DID NOT HAVE, and the reason it passed a dead channel.
         # Every other check here is satisfied by pure noise: the chain runs, audio comes
         # out, the discriminator does not clip much, rows flow at 10 fps and the loudest
-        # bin sits near the centre — because on FM, noise IS a full-scale signal. On air
+        # bin sits near the center — because on FM, noise IS a full-scale signal. On air
         # 2026-09-06 that returned `ok: True` on 162.550 with nothing transmitting, and
         # the owner spent an evening looking for a demodulator fault. Signal strength is
         # the ONE question audio level cannot answer and the spectrum can.
@@ -474,9 +474,9 @@ def _listen_verdict(
         if abs(middle - session.frequency_hz) > latest.bin_hz:
             # The offset-tuning failure, and the reason this number is reported rather
             # than assumed: the radio sits above the station and the mixer takes that
-            # back out, so a row centred anywhere else means the two disagree.
+            # back out, so a row centered anywhere else means the two disagree.
             findings.append(
-                f"the row is centred on {middle:.0f} Hz but the radio is tuned to "
+                f"the row is centered on {middle:.0f} Hz but the radio is tuned to "
                 f"{session.frequency_hz} — the mixer and the tuning disagree"
             )
         if not latest.passband_hz:
@@ -688,7 +688,7 @@ def _spectrum_verdict(
                 f"engine drew it"
             )
     # THE LEVEL THE ANTENNA DELIVERED, which every dB in `db` is blind to: the row is
-    # normalised power per bin, so a capture pinned against the converter's rails and a
+    # normalized power per bin, so a capture pinned against the converter's rails and a
     # capture with 30 dB spare draw the same shape. It matters most exactly where this
     # box has no answer for it — below 24 MHz the tuner is powered down, so there is no
     # gain to trim and the fix is physical (an attenuator, or a filter for whatever is
@@ -839,7 +839,7 @@ def _peak(pcm: bytes) -> float:
 
     The cheapest honest answer to "is anything actually coming out of the radio?" —
     a tuned-but-silent capture and a capture of a dead port look identical in a WAV
-    duration, and this tells them apart without a spectrum analyser.
+    duration, and this tells them apart without a spectrum analyzer.
     """
     if not pcm:
         return 0.0
@@ -1730,7 +1730,7 @@ class Handler(BaseHTTPRequestHandler):
         # THE CHANNEL, named rather than defaulted: the same session now also publishes
         # the band it is sitting in, and `_listen_verdict` reads every row it is handed as
         # a picture of the tuned channel. A band row reaching that arithmetic would report
-        # a station's own neighbours as its SNR.
+        # a station's own neighbors as its SNR.
         sub = (
             session.subscribe_frames(listen.VIEW_CHANNEL)[0] if session.draws_frames else None
         )
@@ -1848,7 +1848,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             info = TUNER.start(
                 # Zero is fine for a sweeping purpose: `Session` replaces it with the
-                # range's centre, which is the only frequency a span has.
+                # range's center, which is the only frequency a span has.
                 frequency_hz=int(body.get("frequency_hz", 0)),
                 mode=str(body.get("mode", "fm")),
                 gain=body.get("gain"),
@@ -2002,7 +2002,7 @@ class Handler(BaseHTTPRequestHandler):
         running only APRS. It would have stopped the log there, which is the outcome
         this paragraph says it prevents.
 
-        The cost is a real behaviour change on a one-dongle box: "release the radio"
+        The cost is a real behavior change on a one-dongle box: "release the radio"
         while APRS holds it now answers `stopped: false` instead of stopping the log.
         That is the honest answer — the caller is told nothing was listening, and the
         APRS switch is one tap away — and it is the direction that cannot lose a log the

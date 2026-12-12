@@ -140,7 +140,7 @@ def drop_privileges(user: SessionUser, tty_fd: int = 0) -> None:
 
 def _status_uids(proc: str, pid: str) -> tuple[int, ...]:
     """The four uids of a live process; none for a zombie, which runs nothing and
-    holds nothing — it only waits for its parent to reap it, and signalling it again
+    holds nothing — it only waits for its parent to reap it, and signaling it again
     would spin the kill loop for nothing."""
     with open(f"{proc}/{pid}/status", encoding="ascii", errors="replace") as fh:
         for line in fh:

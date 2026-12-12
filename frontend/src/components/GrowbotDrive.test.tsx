@@ -201,7 +201,7 @@ describe("GrowbotSteerDial", () => {
     serve();
     drive();
     const dial = screen.getByRole("slider", { name: "Heading and speed" });
-    // The dial's box is its viewBox at 1:1, so the centre is (120, 120) and full length 104.
+    // The dial's box is its viewBox at 1:1, so the center is (120, 120) and full length 104.
     dial.getBoundingClientRect = () => ({ left: 0, top: 0, width: 240, height: 240 }) as DOMRect;
     fireEvent.pointerDown(dial, { clientX: 120 + 52, clientY: 120, pointerId: 1 });
     expect(dial).toHaveAttribute("aria-valuetext", "90° right, speed 0.5");

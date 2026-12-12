@@ -30,7 +30,7 @@ renders inside the expanded "Browsed a site" step, above the shipped sources run
 
 - **Level 1, the rail.** One rung per step, in plain words: *Clicked "Titusville with Epic
   XL"*, the page it landed on, the time it took, and badges (*JS shell*, *1 re-found*,
-  *1 refused*, *1 not run*). Dot colours: green ok, amber partly refused, rose failed.
+  *1 refused*, *1 not run*). Dot colors: green ok, amber partly refused, rose failed.
   Host-only work is drawn differently from the model's: the opening navigation has a
   hollow dot, and the closing check has a ringed dot. The last rung is the answer and the
   host's fact check (*verified: 35 of 35 times and prices, 34 of 36 names and numbers on

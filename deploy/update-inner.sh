@@ -46,7 +46,7 @@ HOST_UPDATE="${JBRAIN_HOST_UPDATE:-}"
 # `set -e` plus an unbounded wait means the update simply stops there forever, stack half
 # recreated, with nothing timing out and nothing to report. The gateway client has its own
 # httpx timeouts, but they cannot help when the process never starts, and a task stuck in
-# an uninterruptible wait does not honour them either. The bound has to be outside.
+# an uninterruptible wait does not honor them either. The bound has to be outside.
 #
 # The smoke test genuinely can be slow — a cold load reads tens of GB — so it gets a
 # generous ceiling. The toggle read is one small query and should answer in seconds.
@@ -152,7 +152,7 @@ mem_available_gb() {
 # the same property host_kernel_write already relies on for /proc/sys. Writing an
 # interface name into the driver's `unbind` is the kernel's documented detach.
 host_driver_unbind() {
-  # SDR_DRIVER_DIR is the same override sdr_dvb_claimed honours, so a test points
+  # SDR_DRIVER_DIR is the same override sdr_dvb_claimed honors, so a test points
   # both at one fake tree and the two can never disagree about where to look.
   _drv="${SDR_DRIVER_DIR:-/sys/bus/usb/drivers/$1}"
   [ -d "$_drv" ] || return 0
@@ -263,7 +263,7 @@ EARLYOOM_ARGS_LINE='EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^llama-
 #
 # MemAvailable counts reclaimable page cache as available — and reclaiming it under
 # pressure is precisely what livelocks this box. After a build that just wrote tens of GB
-# of layers, MemAvailable reads fine and cannot be realised in time, so gating on it
+# of layers, MemAvailable reads fine and cannot be realized in time, so gating on it
 # without dropping first would be gating on a number we know to be optimistic. Dropping
 # converts the optimism into real free pages, or proves it was never there.
 drop_page_cache() {
@@ -685,7 +685,7 @@ fi
 # Nothing may restart the gateway between here and the deliberate restart at the end.
 # local-models-sync.sh brings it up itself when the roster changed, which lands squarely in
 # the middle of the build and recreate — the one window this whole dance exists to keep
-# clear. It honours this flag and leaves the restart to us.
+# clear. It honors this flag and leaves the restart to us.
 JBRAIN_SKIP_GATEWAY_START=1
 export JBRAIN_SKIP_GATEWAY_START
 

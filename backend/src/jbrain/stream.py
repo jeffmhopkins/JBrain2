@@ -71,7 +71,7 @@ DEFAULT_FULL_FRAMES = 16  # frames spread across a whole VOD in full mode
 # rate-controlled). Bounded by this higher cap: each frame is one vision caption, so
 # cost scales with count, but the full-mode job runs off-turn where a heavier budget is
 # acceptable. Without an interval the flat `frames` total (≤ MAX_FRAMES) still applies.
-# Sized so an explicit fine density is HONOURED, not silently coarsened: a frame every
+# Sized so an explicit fine density is HONORED, not silently coarsened: a frame every
 # 2 s of a ~16-min video is ~480, so the owner who asks for "frames every 2s" gets them
 # (captioning is sequential, so this is minutes of off-turn vision work — the accepted
 # cost). Still a ceiling: an extreme ask (a multi-hour VOD at a few seconds) clamps here
@@ -100,7 +100,7 @@ _RESOLVE_TIMEOUT_S = 30
 # ffmpeg gets the window plus generous slack for network + decode, then is killed —
 # a slow-loris media host cannot hang the turn.
 _FFMPEG_SLACK_S = 60
-_RW_TIMEOUT_US = 20_000_000  # per-read socket timeout ffmpeg honours on a stalled host
+_RW_TIMEOUT_US = 20_000_000  # per-read socket timeout ffmpeg honors on a stalled host
 # ffmpeg opens whatever a (possibly crafted) HLS/DASH manifest references. Restrict a
 # URL input to network protocols only, so a malicious manifest cannot make ffmpeg open
 # a `file:`, `pipe:`, `concat:`, `data:`, or `subfile:` target — the local-file /
@@ -338,7 +338,7 @@ def list_channel_uploads(
 
 @dataclass(frozen=True)
 class VideoMeta:
-    """One upload's listing metadata — enough to judge whether it's worth analysing (style,
+    """One upload's listing metadata — enough to judge whether it's worth analyzing (style,
     length, recency, format) WITHOUT resolving media formats or downloading anything. Every
     field is best-effort: a captionless/private/geoblocked upload may resolve none of them.
 
@@ -571,7 +571,7 @@ def _full_frame_count(frames: int, interval_s: float, duration: float) -> int:
     """How many stills to grab across a whole VOD. With `interval_s` (> 0) the owner asked
     for a DENSITY — one frame every `interval_s` seconds — so the count scales with the
     video's length (a frame every 30 s of a 20-min video ≈ 40; a frame every 2 s of a
-    15-min video ≈ 448), bounded by MAX_FULL_FRAMES so a fine density is honoured on a
+    15-min video ≈ 448), bounded by MAX_FULL_FRAMES so a fine density is honored on a
     normal-length video rather than silently coarsened. Without it, the flat `frames`
     total applies (bounded by MAX_FRAMES)."""
     if interval_s > 0:

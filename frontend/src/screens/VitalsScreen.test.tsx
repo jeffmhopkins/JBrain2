@@ -58,7 +58,7 @@ function turn(over: Partial<LiveTurn> = {}): LiveTurn {
     elapsed_ms: 252_000,
     step_count: 9,
     cost_tokens: 38_200,
-    progress_note: "synthesising 6 sources",
+    progress_note: "synthesizing 6 sources",
     parent_run_id: null,
     session_id: "sess_4b1e",
     domain_code: null,
@@ -109,7 +109,7 @@ describe("VitalsScreen", () => {
   it("lists what is running with its progress", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText("synthesising 6 sources")).toBeInTheDocument();
+    expect(await screen.findByText("synthesizing 6 sources")).toBeInTheDocument();
     expect(screen.getByText("Running now")).toBeInTheDocument();
   });
 
@@ -130,9 +130,9 @@ describe("VitalsScreen", () => {
   it("opens a turn's detail level when its row is tapped", async () => {
     const onSelect = vi.fn();
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={onSelect} />);
-    await screen.findByText("synthesising 6 sources");
+    await screen.findByText("synthesizing 6 sources");
 
-    fireEvent.click(screen.getByRole("button", { name: /synthesising 6 sources/ }));
+    fireEvent.click(screen.getByRole("button", { name: /synthesizing 6 sources/ }));
 
     expect(onSelect).toHaveBeenCalledWith("run_parent");
   });
@@ -237,7 +237,7 @@ describe("VitalsScreen", () => {
 
   it("marks output read from the transcript rather than implying it is live", async () => {
     // A sub-agent has no live handle, so its output comes from the stored transcript.
-    // Labelling that as streaming would be a lie.
+    // Labeling that as streaming would be a lie.
     opsTurnDetail.mockResolvedValue({
       steps: [],
       output: { live: false, answer: "MXZ-SM36: rated 36,000 BTU.", reasoning: "", steps: [] },
@@ -740,7 +740,7 @@ describe("what the box was doing", () => {
     opsTurns.mockResolvedValue(roster([turn()]));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText("synthesising 6 sources")).toBeInTheDocument();
+    expect(await screen.findByText("synthesizing 6 sources")).toBeInTheDocument();
   });
 });
 

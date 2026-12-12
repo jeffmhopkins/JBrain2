@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 # A superseded run is wasted minutes by definition: pushing twice to a PR used to leave
-# the first run grinding to completion against a commit nobody will merge. Cancelled per
+# the first run grinding to completion against a commit nobody will merge. Canceled per
 # ref, and only for pull_request -- a push to main or a tag must finish, because that is
 # the run that publishes images.
 concurrency:
@@ -67,9 +67,9 @@ jobs:
               - 'backend/**'
               # THE BACKEND SUITE READS FIRMWARE SOURCE, and without this a firmware-only PR
               # ran none of the tests that do. `test_endpoint_report_now.py` and
-              # `test_jpanel_api.py` pin the panel's behaviour by scanning `display.c` and its
-              # neighbours — the telemetry fields the box parses, the mute that keeps a child's
-              # message out of the command recogniser, the bubble the longest accepted name has
+              # `test_jpanel_api.py` pin the panel's behavior by scanning `display.c` and its
+              # neighbors — the telemetry fields the box parses, the mute that keeps a child's
+              # message out of the command recognizer, the bubble the longest accepted name has
               # to fit inside. Those are contracts BETWEEN the two halves, which is why they
               # live with the half that would be lied to.
               #
@@ -112,7 +112,7 @@ jobs:
               - 'growbot/**'
               - 'deploy/Dockerfile.growbot'
               # The htmlrender sidecar and the Caddyfile are also tested by path from the backend
-              # suite (test_htmlrender_server.py; test_lan_proxy.py and its neighbours), so a
+              # suite (test_htmlrender_server.py; test_lan_proxy.py and its neighbors), so a
               # change to either alone still runs the test that pins its network lock.
               - 'deploy/htmlrender/**'
               - 'deploy/Caddyfile'
@@ -620,7 +620,7 @@ jobs:
         run: npm run build
 
   # Documentation freshness — enforces docs/DOC_LIFECYCLE.md: no stale migration
-  # counters in prose, no shipped plan still labelled active, every doc carries a
+  # counters in prose, no shipped plan still labeled active, every doc carries a
   # freshness header, every directory index names its folder. Pure bash/grep/awk
   # over docs/ — no deps to install, so it always runs (fast, and a code change can
   # still leave a doc stale). Errors fail; warnings don't.

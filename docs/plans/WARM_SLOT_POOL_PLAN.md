@@ -11,9 +11,9 @@ enough". The goal he named: "have the most warm conversations take good use of t
 pool". He agreed (same day) to two refinements: room is freed for the incoming turn, not a
 whole role cap, and only roles with one stable prefix are pre-warmed.
 
-This generalises the chat pair (`slot_roles.KvPool.chat_pair`, `kv_prefix.pick_chat_role`),
+This generalizes the chat pair (`slot_roles.KvPool.chat_pair`, `kv_prefix.pick_chat_role`),
 which already does exactly this for jerv with two slots: one holds the latest conversation,
-the other the bare prefix kept warm, and they swap jobs. Here every role gets that behaviour,
+the other the bare prefix kept warm, and they swap jobs. Here every role gets that behavior,
 over a shared set of 20 slots.
 
 ## 1. What llama-server allows, and what it costs

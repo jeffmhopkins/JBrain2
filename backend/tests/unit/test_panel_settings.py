@@ -123,7 +123,7 @@ def test_a_report_settles_keeps_or_drops_each_request() -> None:
     q = {
         "brightness": {"value": 60, "base": 50},  # the panel took it
         "volume": {"value": 60, "base": 80},  # still the old value: offline, or not yet fetched
-        "night_color": {"value": 1, "base": 0},  # changed at the glass to grey meanwhile
+        "night_color": {"value": 1, "base": 0},  # changed at the glass to gray meanwhile
         "tz": {"value": 2, "base": 5},  # not in this report (no notice surface): waits
     }
     keep, settled, dropped = S.reconcile(q, {"brightness": 60, "volume": 80, "night_color": 2})

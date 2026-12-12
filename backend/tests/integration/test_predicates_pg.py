@@ -1,7 +1,7 @@
 """The canonical_predicates index end to end against real Postgres (predicate
 canonicalization Phase 2): the sync_predicates job seeds rows from the live
 registry and fills embeddings, idempotently and model-aware, and the cosine
-nearest-neighbour query returns the closest predicate. Embeddings are faked
+nearest-neighbor query returns the closest predicate. Embeddings are faked
 (deterministic per descriptor) so the test never touches the TEI container.
 """
 

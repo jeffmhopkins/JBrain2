@@ -1,6 +1,6 @@
 ---
 name: deepest_research
-version: 2
+version: 3
 permission: web
 cost_class: expensive
 params:
@@ -20,7 +20,7 @@ params:
         less, never more; omit for the standard (large) ceiling.
   required: [question]
 ---
-Kick off an EXHAUSTIVE, no-holds background research run and get an acknowledgement back
+Kick off an EXHAUSTIVE, no-holds background research run and get an acknowledgment back
 immediately — NOT the report. Use this only for a genuinely large, open question that a
 single bounded `deep_research` run clearly won't cover and that is worth minutes-to-hours
 of work: it recurses two agent tiers deep, loops until the topic is covered (or a large

@@ -55,7 +55,7 @@
   --location: #6fb6b1;
   --location-tint: rgba(111, 182, 177, 0.13);
 
-  /* Syntax highlighting — the closed token set every code listing colours with (chat code
+  /* Syntax highlighting — the closed token set every code listing colors with (chat code
      blocks and the code_run view). Named by role so a listing never reaches for an accent
      directly. Dark uses the accents as-is; light deepens them (below). See
      docs/reference/DESIGN.md "Code blocks". */
@@ -67,7 +67,7 @@
   --syn-type: var(--teal);
   --syn-meta: var(--rose);
 
-  /* Accent-coloured WORDS (button labels, badges, links, state words). Dark reads the pastel
+  /* Accent-colored WORDS (button labels, badges, links, state words). Dark reads the pastel
      as-is; light deepens it toward --text so the words clear 4.5:1 — the Syntax tokens'
      pattern. Dots, tints and rules keep the pastel. See DESIGN.md "Minecraft server screen". */
   --ok-text: var(--green);

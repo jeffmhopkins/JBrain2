@@ -19,7 +19,7 @@ const AM_RANGE = [2000, 8000] as const;
 const SSB_RANGE = [1000, 3100] as const;
 
 describe("where a passband sits", () => {
-  it("centres a symmetric mode on the dial", () => {
+  it("centers a symmetric mode on the dial", () => {
     expect(bandwidthEdges("am", 6000)).toEqual({ lowHz: -3000, highHz: 3000 });
     expect(bandwidthEdges("nfm", 12500)).toEqual({ lowHz: -6250, highHz: 6250 });
   });

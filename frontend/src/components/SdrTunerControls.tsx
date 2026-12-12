@@ -258,7 +258,7 @@ export function SdrTunerControls({ listening, onReleased }: ControlsProps) {
   // and this fires when it mounts. `block: "center"` because the point is to see the
   // channels either side of the one the radio is on.
   //
-  // useCallback is what makes that true, and it is not a micro-optimisation. React
+  // useCallback is what makes that true, and it is not a micro-optimization. React
   // re-invokes a callback ref whenever its IDENTITY changes — detaching with null and
   // re-attaching — so an inline arrow re-ran this on every render. The tuner re-renders
   // about once a second off the live poll, which yanked the FM dial back to the tuned
@@ -267,7 +267,7 @@ export function SdrTunerControls({ listening, onReleased }: ControlsProps) {
     (el: HTMLButtonElement | null) => el?.scrollIntoView({ block: "center" }),
     [],
   );
-  // The owner's explicit pick always wins: asking for a step size on a channelised band
+  // The owner's explicit pick always wins: asking for a step size on a channelized band
   // is asking to tune between the channels, which is a real thing to want on CB.
   const counting = plan !== null && pickedStep === null;
   // Stepping is for hunting around a known spot; typing is for going somewhere else

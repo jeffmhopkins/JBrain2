@@ -41,9 +41,9 @@ independently re-run; **[S]** is suspected and needs hardware to settle.
 
 | # | Delete | Replace with | Why it goes |
 |---|---|---|---|
-| **B1 ✅** | The `rtl_power` **spectrum** fallback (`_spectrum_cmd`, `_pump_spectrum`, `Stitch`, ~180 lines) | An honest refusal naming the driver | **[V]** Both engines land on the same `Frame.db`, the same colour map, and the same `peaks.find` — **whose output reaches the agent's tools as measurement**. `iq.py` emits true dBFS; `rtl_power` emits its own uncalibrated scale. A silent engine swap that changes what a number *means*, feeding an LLM that reads it as fact, is a correctness bug wearing a robustness costume. |
+| **B1 ✅** | The `rtl_power` **spectrum** fallback (`_spectrum_cmd`, `_pump_spectrum`, `Stitch`, ~180 lines) | An honest refusal naming the driver | **[V]** Both engines land on the same `Frame.db`, the same color map, and the same `peaks.find` — **whose output reaches the agent's tools as measurement**. `iq.py` emits true dBFS; `rtl_power` emits its own uncalibrated scale. A silent engine swap that changes what a number *means*, feeding an LLM that reads it as fact, is a correctness bug wearing a robustness costume. |
 | **B2 ✅** | `PURPOSE_SURVEY`, `_sweep_cmd`, `_start_sweep_pipeline`, `sweep_csv`, its lifecycle rule | A `SurveySink` over a `spectrum` session, emitting the CSV shape `backend/src/jbrain/sdr/sweep.py` already parses | Removes a purpose, a lifecycle, a temp file, and gains shortwave surveys. Its only caller is one debug route. |
-| **B3 ✅** | `peaks._median` + `_local_floors` — a pure-Python `sorted()` per bin | `np.lib.stride_tricks.sliding_window_view` + `np.partition` on a stride, `np.interp` back | **[V]** 238–1910 ms against a 100 ms budget, on the capture thread. Vectorised: **0.88 ms**. |
+| **B3 ✅** | `peaks._median` + `_local_floors` — a pure-Python `sorted()` per bin | `np.lib.stride_tricks.sliding_window_view` + `np.partition` on a stride, `np.interp` back | **[V]** 238–1910 ms against a 100 ms budget, on the capture thread. Vectorized: **0.88 ms**. |
 | **B4 ✅** | The gap-based fold at `peaks.py:118` | A minimum peak-to-peak distance (`0.6 × channel_hz`, the number the client already uses) | **[R]** Two stations one raster apart always have a clear gap smaller than the raster, so they always merge. Measured: two FM stations 200 kHz apart → 1 signal. |
 | **B5 ✅** | `_Fir.delay` (`demod.py:297`) | — | No caller anywhere in `deploy/`. |
 | **B6 ✅** | `server.py`'s duplicate `MODES`, `MIN_HZ`, `MAX_HZ`, and `WBFM_SAMPLE_RATE = 171_000` | Import from `listen` | **[V]** The constant is dead *and* contradicts `listen.py:344`'s measured 192_000, which carries two paragraphs explaining why 171 kHz was wrong. |
@@ -68,7 +68,7 @@ independently re-run; **[S]** is suspected and needs hardware to settle.
 |---|---|---|
 | **C4 ✅** | **`LISTEN_OFFSET_HZ = 240_000` folds the LO/DC spike onto the tuned station.** 240 kHz is exactly 5 × the 48 kHz IF, so the receiver's own DC offset aliases to **0 Hz**, suppressed only by the window's stopband. Shipped as **126_000** (2.4 MS/s ÷ 19), not the 300 kHz first proposed: 300 kHz fixes the narrow modes but still lands the spike inside wide FM's channel, and every divisor from 5 to 25 was measured to find the one whose worst case across nfm/wbfm/am is lowest. | **[V]** residue at **+0 Hz, −65 dB** before; **−157 dB at +17.7 kHz** after. |
 | **C5 ✅** | **`_build_channel` builds a 53-tap wide-FM filter its own docstring says it returns `None` for.** Introduced 2026-09-06 when the guard moved from `view_half_hz` to `0.45 × if_rate`. Costs 18% of the wide-FM chain and narrows the signal. | **[V]** |
-| **C6 ✅** | **The detection baseline window can only grow and is never clamped to the row.** `max(400 kHz, 21 × channel_hz)` exceeds the whole row for any sweep < 400 kHz, every 256 kS/s capture, and any 200 kHz raster — silently degrading to a global median. This is the 162.55 blind spot generalised, and a test currently *pins* the behaviour. | **[V]** the constants, and the on-air miss |
+| **C6 ✅** | **The detection baseline window can only grow and is never clamped to the row.** `max(400 kHz, 21 × channel_hz)` exceeds the whole row for any sweep < 400 kHz, every 256 kS/s capture, and any 200 kHz raster — silently degrading to a global median. This is the 162.55 blind spot generalized, and a test currently *pins* the behavior. | **[V]** the constants, and the on-air miss |
 | **C7 ✅** | **`SessionInfo.engine` is never set to `"rtl_power"` and never set in `_start_iq_spectrum`.** A waterfall on our own engine reports `"rtl_fm"`. `server.py:1175` works around it by reading a private attribute with a `noqa`. | **[V]** |
 | **C8 ✅** | `Device.unmake(device)` bypasses the SWIG binding's own deleter, so `__del__` unmakes a second time and throws inside the destructor on every teardown. | **[R]** binding source read |
 | **C9 ✅** | `QUEUE_BUFFERS = 4` is a spectrum-path tuning applied to the listening path: 41 ms of ring at 2.4 MS/s, and SoapyRTLSDR discards the **entire** fifo on one overflow event. Any ffmpeg stall over 41 ms tears audio. A listening session never retunes mid-session, so the shallow ring buys nothing there. | **[R]** |
@@ -81,35 +81,35 @@ independently re-run; **[S]** is suspected and needs hardware to settle.
 |---|---|---|
 | **C12 ✅** | Every filter is Hamming, so alias rejection is a property of the window (~−53 dB) rather than a specification. Worst measured leakage into the demodulated channel: **−56 dB**. A local blowtorch 60–70 dB over a weak station is audible in it. Fix: `np.kaiser` with taps and β from a target attenuation, and change `lowpass`'s signature to `(pass_hz, stop_hz, atten_db, rate)` so the "is cutoff the edge or the 6 dB point?" question — which has now produced **two** separate bugs — becomes unaskable. | **[R]** |
 | **C13 ✅** | No AGC on AM/SSB. Same RF level: nfm −11.4 dBFS, usb −23.0, am −31.0 — a 20 dB swing on mode change, and a weak AM/SSB station is simply inaudible. `rtl_fm` behaves the same, so it is parity; every listening application runs AGC here. | **[R]** |
-| **C14 ✅** | SSB is modelled with a symmetric `channel_half_hz`, but SSB is one-sided: the strip shades ±3.4 kHz while the demodulator hears +300…+3400 only. A user centring a signal in the shaded box puts half of it in the rejected sideband. | **[R]** |
+| **C14 ✅** | SSB is modeled with a symmetric `channel_half_hz`, but SSB is one-sided: the strip shades ±3.4 kHz while the demodulator hears +300…+3400 only. A user centering a signal in the shaded box puts half of it in the rejected sideband. | **[R]** |
 | **C15 ✅** | `_DcBlock`'s real −3 dB corner is ~7 Hz, not the 31 Hz documented (31.25 is the boxcar's first *null*, where the response is 0 dB), and it overshoots +2 dB at 20 Hz. | **[R]** |
 | **C16 ✅ declined** | De-emphasis is convolved in at the **IF** rate, making wide FM's back end 771 taps where the anti-alias filter alone is 481. `gr-analog` runs it at the audio rate. 12.3 → 8.0 Mmac/s. | **[R]** |
 | **C17 ◻️ rung** | `readStream`'s `flags` and `timeNs` are discarded, so `Reading.torn` can say *something* was lost but never *how much* — the one number a waterfall needs to place a row honestly. Frame time is wall-clock captured before the read. | **[R]** |
 | **C18 ✅** | `_settle_fixed_gain` uses `or`, so a measured gain of exactly **0.0 dB** — the value this box actually had — is treated as absent and replaced by 30. The "fixed gain" comparison was against a different gain. | **[R]** |
 | **C19 ✅** | `radio._claim` uses exact-match keying where `listen.blocking_key` has the correct rule (an unnamed holder blocks everything). Guarded one layer up today, so latent. | **[R]** |
-| **C20 ✅** | Half-bin convention conflict: `peaks.py` treats `start_hz + i·bin_hz` as the bin **centre** (correct, verified); `sdrTuning.ts` and `server.py:222` add a further half bin. The box's peak frequencies and the tuning readout are on two different grids. | **[R]** |
-| **C21 ✅** | `_channel_floor`'s outer ring for wide FM is 90–180 kHz off centre — where the 200 kHz raster puts the neighbour's sideband. On a crowded dial the "noise floor" is a neighbouring station. | **[S]** |
+| **C20 ✅** | Half-bin convention conflict: `peaks.py` treats `start_hz + i·bin_hz` as the bin **center** (correct, verified); `sdrTuning.ts` and `server.py:222` add a further half bin. The box's peak frequencies and the tuning readout are on two different grids. | **[R]** |
+| **C21 ✅** | `_channel_floor`'s outer ring for wide FM is 90–180 kHz off center — where the 200 kHz raster puts the neighbor's sideband. On a crowded dial the "noise floor" is a neighboring station. | **[S]** |
 | **C22 ✅** | Neither `Frame` nor `Reduced` carries `bin_hz`-relative floor semantics or `gain_db`, so a floor from an older run is silently incomparable — the same class as the AGC bug just fixed. Thresholds calibrated at one resolution do not transfer to another. | **[R]** |
 | **C23 ✅** | `Frame.as_dict` does `[round(v,1) for v in self.db]` per subscriber per frame — the exact per-row cost `iq.py` says it eliminated with `np.round`, still paid on this path. | **[R]** |
 | **C24 ✅** | Any stage with `m == 1` raises from the constructor (cutoff lands exactly on Nyquist). Unreachable from `listen.py` today; a trap for any new capture rate. | **[R]** reproducible |
 | **C25 ✅ bounded** | No ppm/`CORR` correction anywhere. Low on a TCXO dongle (~80 Hz at 162 MHz), but two dongles will differ from each other. | **[R]** |
 | **C26 ✅** | Gain is written on the direct-sampling path, where the tuner is bypassed and the number is fiction. | **[R]** |
 | **C27 ✅ rung** | `setBandwidth` is never called; librtlsdr's automatic IF bandwidth is exactly the rolloff `hop_usable_bins` throws away a sixth of every capture to avoid. Setting it explicitly might buy much of that back. | **[S]** probe rung, not a blind change |
-| **C28 ✅** | `hop_usable_bins` is `bins * 5 // 6` in `listen.py` and `TRUSTED_FILL` in `bands.py`. They agree today; changing the constant desynchronises the planner from the stitcher silently, and the stitched row's bin→Hz mapping is then wrong with nothing to detect it. | **[R]** |
+| **C28 ✅** | `hop_usable_bins` is `bins * 5 // 6` in `listen.py` and `TRUSTED_FILL` in `bands.py`. They agree today; changing the constant desynchronizes the planner from the stitcher silently, and the stitched row's bin→Hz mapping is then wrong with nothing to detect it. | **[R]** |
 
 ## D — Verified correct: do not churn
 
 Recorded so no future wave "improves" a thing that was measured right.
 
 - **FM discriminator and deviation→full-scale scaling.** Tracks prediction to <0.3% across dev 500 Hz–75 kHz; harmonics ≥76 dB down. `x[n]·conj(x[n−1])` is `gr::analog::quadrature_demod`'s form.
-- **`_split`'s coarse-first ordering.** Every factorisation of 50 and 10 enumerated and costed; the shipped split is optimal in both.
+- **`_split`'s coarse-first ordering.** Every factorization of 50 and 10 enumerated and costed; the shipped split is optimal in both.
 - **`_Fir` state.** Phase and tail arithmetic correct for arbitrary buffer lengths; reversed-tap dot product correct for the asymmetric complex SSB kernel.
 - **The midpoint cutoff in `_build_front`.** Reduces to the output stage's Nyquist with taps from the transition width — textbook. C2 is its sibling, left behind.
 - **SSB as a Weaver complex bandpass.** 60–90 dB opposite-sideband rejection, −6 dB at 300/3400 (the conventional spec), `2·real()` amplitude correct.
 - **De-emphasis convolved into the anti-alias FIR.** Matches the ideal one-pole to 0.1 dB through 4 kHz. Only the *rate* it runs at is suboptimal (C16).
-- **`iq.py`'s window and calibration.** Periodic Hann; neighbours at exactly −6.021 dB; a full-scale tone reads **0.0000 dBFS**; no off-by-half-bin at the transform; partial trailing segment correctly dropped.
+- **`iq.py`'s window and calibration.** Periodic Hann; neighbors at exactly −6.021 dB; a full-scale tone reads **0.0000 dBFS**; no off-by-half-bin at the transform; partial trailing segment correctly dropped.
 - **Hand-rolled offset tuning.** `rtlsdr_set_offset_tuning` returns −2 for the R820T2 — `offset_tune` is E4000-only, and SoapyRTLSDR does not check the return, so enabling it would silently do nothing.
-- **CF32 over CS8/CS16.** The driver converts through a 64K LUT in C++; taking CS8 and converting in numpy is strictly slower. Upstream's CS16 swap path is built from uninitialised values.
+- **CF32 over CS8/CS16.** The driver converts through a 64K LUT in C++; taking CS8 and converting in numpy is strictly slower. Upstream's CS16 swap path is built from uninitialized values.
 - **`setGain(dir, chan, value)` — the overall overload.** This driver lists one element, `"TUNER"`. There are no `LNA`/`MIX`/`VGA` elements; per-element gain is not an option here.
 - **`setGainMode(False)` before `setGain`; the named `setFrequency(…,"RF",…)` overload** — the latter avoids a genuinely dangerous auto-`CORR` path, not merely a wasteful one.
 - **`bufflen` validation, partial-read assembly, `SOAPY_SDR_OVERFLOW`/`TIMEOUT` as non-fatal, teardown order.**
@@ -126,9 +126,9 @@ Each is one PR, per `PROCESS.md`. Verified from `supervisor/`.
 
 **W1 — Stop the bleeding. ✅ shipped 2026-09-06.** C1 (join pumps before close, or an `_io_lock` spanning `read_into` and `close`), C2, C5, C4. Regression tests: a close racing an in-flight read; audio flatness through the back end (there is no such test today, which is why C2 was invisible); DC-spike suppression (also absent).
 
-**W2 — The measuring path tells the truth. ✅ shipped 2026-09-06.** B3 + C3 (vectorised baseline), C6 (clamp the window to the row; move the baseline statistic off the median so a window that is majority-signal still reads noise), C10, C11, C7, B6. Delete the test that pins C6.
+**W2 — The measuring path tells the truth. ✅ shipped 2026-09-06.** B3 + C3 (vectorized baseline), C6 (clamp the window to the row; move the baseline statistic off the median so a window that is majority-signal still reads noise), C10, C11, C7, B6. Delete the test that pins C6.
 
-**W3 — One capture, many sinks. ✅ shipped 2026-09-06.** A1 as a pure refactor first: lift `_pump_iq_listen`'s body into `Capture` + `Sink.feed`, same two sinks, no behaviour change. Then A3: `Frame.view` ("band"|"channel"), `/listen/spectrum?view=`, and a band sink on the listening session. C9 rides along.
+**W3 — One capture, many sinks. ✅ shipped 2026-09-06.** A1 as a pure refactor first: lift `_pump_iq_listen`'s body into `Capture` + `Sink.feed`, same two sinks, no behavior change. Then A3: `Frame.view` ("band"|"channel"), `/listen/spectrum?view=`, and a band sink on the listening session. C9 rides along.
 
 ## W3 — what shipped, and what it measured (2026-09-06)
 
@@ -144,7 +144,7 @@ dispatched to.
   RADIO where it is labels a row with wherever the radio went next, which on a hopping
   stream is eleven wrong answers a second. Required rather than defaulted because the
   two test fakes that constructed a `Reading` without one immediately proved the trap:
-  both drew rows centred on DC and both had a `center_hz` attribute sitting unused.
+  both drew rows centered on DC and both had a `center_hz` attribute sitting unused.
 - **A listening session draws the band it is sitting in**, off the same buffer as the
   audio, and `Frame.view` (`"band"` | `"channel"`) says which picture a row is. Before
   this, readers inferred it from `passband_hz` being nonzero — which worked only while
@@ -169,7 +169,7 @@ dispatched to.
 
 **VERIFIED ON AIR 2026-09-06, and the verification found a defect W3 had just
 shipped.** One listening session on 162.550: `engine: iq`, 10.12 fps, zero overflows,
-the channel at **34.9 dB SNR** 234 Hz off centre — and *at the same time*, off the same
+the channel at **34.9 dB SNR** 234 Hz off center — and *at the same time*, off the same
 buffer, a 2.4 MHz band row at 586 Hz bins. The band row reported **eight** signals. Only
 one of them was real.
 
@@ -223,7 +223,7 @@ guard in it is still needed — just no longer on the path the owner exercises m
 
 - **The cost is one dropped frame.** `Radio.read` assembles a frame from several
   `readStream` calls and `_io_lock` only stops a retune landing *inside* one, so the
-  buffer in flight straddles two frequencies and is labelled with the one it started
+  buffer in flight straddles two frequencies and is labeled with the one it started
   on. `Capture.swap` drops it.
 - **The order is the reverse of `_restart`'s, and that is the gain.** Everything that
   can fail — validation, then building the new `Demodulator` — happens *before* the
@@ -272,7 +272,7 @@ emitting the CSV shape the backend already parses, and `PURPOSE_SURVEY` deleted 
 
 The fallback's justification was CLAUDE.md #10: an owner with no terminal must not need
 a revert and a rebuild to get a picture back. **The trade was the wrong way round.** Both
-engines landed on the same `Frame.db`, the same colour map and the same `peaks.find`,
+engines landed on the same `Frame.db`, the same color map and the same `peaks.find`,
 whose output reaches the agent's tools as a MEASUREMENT — and `iq.py` emits true dBFS
 where `rtl_power` emitted its own uncalibrated scale. What #10 requires is that the owner
 is never left guessing, and a refusal naming the limit does that better than a picture
@@ -293,13 +293,13 @@ last caller went with the tier.
   — **31.8 MHz today** — so the sentence the owner reads and the plan that would have
   served them cannot drift apart.
 - **A transitional line in the PWA went with it.** `sdrBands.whyNotLive` carried a
-  `⏳ TRANSITIONAL` marker greying out every HF row, mirroring the guard that refused
+  `⏳ TRANSITIONAL` marker graying out every HF row, mirroring the guard that refused
   everything below 24 MHz while `rtl_power` was the engine down there. Its own comment
   said "DELETE THIS WITH THAT GUARD, in the same wave" — this is that wave, and the real
   rule it was hiding (below 24 MHz a picture is one capture or nothing) is now reachable.
 **VERIFIED ON AIR 2026-09-06, and it corrects a claim this repo has been making.**
 2 m SSB draws at 10.14 fps, 4096 bins of 250 Hz, `ok: true`, no findings. **40 m — a
-band the PWA greyed out until this wave — draws at 10.2 fps**, `ok: true`, floor
+band the PWA grayed out until this wave — draws at 10.2 fps**, `ok: true`, floor
 −51.3 dBFS and nothing on it, which is F0's dead HF input showing up as an empty picture
 rather than a sentence about software, exactly as intended. A hand-typed 40 MHz span
 comes back *"40 MHz at once is more than the waterfall can stitch in one row (31.8 MHz).
@@ -492,7 +492,7 @@ first NULL, where a subtracted average leaves the signal alone (+0.07 dB). Measu
 512 taps and 16 kHz: **-3 dB at 7.5 Hz**, -0.96 dB at 10 Hz, **+2.00 dB at 20.5 Hz**, back
 to 0 dB by 31 Hz. The corner is `0.24 * rate / n` and holds across n and rate. The shape
 is kept — the bump is inherent to `x - boxcar(x)`, sits below anything an AM voice channel
-carries, and the one-pole alternative cannot be vectorised. The wrong number is not.
+carries, and the one-pole alternative cannot be vectorized. The wrong number is not.
 
 ### C16 — the observation is right and every remedy costs more than it saves
 
@@ -570,7 +570,7 @@ one report the same number. What the AGC changes is what the owner HEARS; `Audio
 `CHANNEL_HALF_HZ` is a half-width, so `usb` and `lsb` both shaded ±3400 Hz while the
 demodulator heard +300..+3400 (usb) or -3400..-300 (lsb). **Half the shaded box was the
 sideband the back end rejects**, and the top 300 Hz of the real one fell outside it —
-so someone centring a signal in the box put half of it where nothing can hear it, which
+so someone centering a signal in the box put half of it where nothing can hear it, which
 is the one mistake SSB tuning most invites.
 
 `demod.PASSBAND_HZ` is its own table of (low, high) offsets, because a filter half-width
@@ -580,14 +580,14 @@ every symmetric mode**), and the PWA offsets its shading by it.
 
 Two properties make it safe to ship across a rolling update: a symmetric mode sends zero,
 and a PWA that has not been updated reads no field — so everything but SSB draws exactly
-what it drew before. The CROP does not move either: it stays centred on the dial, because
-"am I centred?" is a question about the dial, and four times the passband's furthest edge
+what it drew before. The CROP does not move either: it stays centered on the dial, because
+"am I centered?" is a question about the dial, and four times the passband's furthest edge
 is the same span every mode already had.
 
 **Three client-side defects fell out of it**, all in `sdrTuning.ts` and all invisible until
 the passband stopped being symmetric:
 
-- **"On centre" was measured against the dial.** A correctly tuned USB signal sits at
+- **"On center" was measured against the dial.** A correctly tuned USB signal sits at
   +1850 Hz from it, so the strip told the owner to move a radio that was already right.
   `Tuning` now carries `errorHz` (distance from where the signal SHOULD be) beside
   `offsetHz` (where it IS, which is what the marker points at); they are identical on
@@ -746,9 +746,9 @@ regression guards for what the old rule got right.
 PER SUBSCRIBER PER FRAME — the exact per-row cost `iq.py` says it eliminated with
 `np.round`, still paid on this path and multiplied by however many people are watching.
 A `Frame` is frozen and every subscriber gets the same bytes, so the second reader was
-recomputing a value that cannot differ. Memoised, with the cache `init=False` and
+recomputing a value that cannot differ. Memoized, with the cache `init=False` and
 `compare=False` so `dataclasses.replace` — which is how peaks are added to a frame that
-has often already been serialised — hands back a frame whose cache is EMPTY rather than
+has often already been serialized — hands back a frame whose cache is EMPTY rather than
 one carrying the pre-peaks answer.
 
 ### C28 — one arithmetic, two containers, no way to notice
@@ -781,13 +781,13 @@ six times.
 
 ## W7c — what shipped (2026-09-06)
 
-### C21 — the "noise floor" was a neighbouring station, and so was the SIGNAL
+### C21 — the "noise floor" was a neighboring station, and so was the SIGNAL
 
 C21 was filed **[S]** — speculative — about the floor. Probing the FM dial answered it,
 and turned up a second consequence nobody had written down.
 
 A channel row reaches **four times the passband's furthest edge**, so on the FM dial its
-outer thirds are exactly where the 200 kHz raster puts the neighbour. Two things read
+outer thirds are exactly where the 200 kHz raster puts the neighbor. Two things read
 those bins: `_channel_floor` takes its noise from them, and `_channel_centre` took its
 PEAK from the whole row.
 
@@ -798,7 +798,7 @@ and the channel probe tuned either side of it:
 |---|---|---|
 | 96.3 MHz | **−46.9 dB** | **+157,969 Hz** |
 | 96.7 MHz | −46.4 dB | **−161,250 Hz** |
-| 107.9 MHz (empty, no neighbour) | **−49.1 dB** | −152,813 Hz at only 8.7 dB over |
+| 107.9 MHz (empty, no neighbor) | **−49.1 dB** | −152,813 Hz at only 8.7 dB over |
 
 Both crowded readings point at the SAME station — 96.494 — 158 kHz outside a passband
 90 kHz wide. The tuning readout would have called it "1.6 kHz high" about a station the
@@ -813,7 +813,7 @@ question about the same rows:
 
 - **The peak is looked for INSIDE the passband.** "Where is the signal in this channel?"
   is a question about the channel.
-- **The floor is a low quartile of the outer bins, not their median.** A neighbour's skirt
+- **The floor is a low quartile of the outer bins, not their median.** A neighbor's skirt
   can fill a third of the ring, which is enough to drag a median onto it; a quartile stays
   in the noise below, and on an empty ring it is within a decibel of the median it
   replaces.
@@ -1016,19 +1016,19 @@ the sag held that transient under 1.0. Third time that trap has fired in this fi
 
 ## W2 — what shipped (2026-09-06)
 
-- **B3/C3** `peaks.find` is vectorised: **1910 ms → 2.81 ms** on the FM dial, 238 → 2.73
+- **B3/C3** `peaks.find` is vectorized: **1910 ms → 2.81 ms** on the FM dial, 238 → 2.73
   on a wideband stare, 7.0 → 0.26 on a listen row. The baseline is a slowly varying
   function of frequency, so it is evaluated every `width/32` bins and interpolated —
   measured at **0.07–0.12 dB** against the exact rolling percentile, a hundredth of
   `SNR_DB`.
 - **C6** the window is clamped to a third of the row and the statistic moved from the
   median to the 35th percentile. Run against the REAL CSV that missed NOAA on air, it
-  now finds 162.550 at 9.7 dB. The test that pinned the old behaviour is replaced by its
+  now finds 162.550 at 9.7 dB. The test that pinned the old behavior is replaced by its
   opposite.
 - **C11** 50% Welch overlap. `segments` now counts overlapping windows, which is what
   it is used for (averaging depth).
 - **C10** the DC bin is excised on wideband rows only — **three** bins, because a
-  periodic Hann puts a bin-centred tone into both neighbours at −6 dB and excising one
+  periodic Hann puts a bin-centered tone into both neighbors at −6 dB and excising one
   leaves a narrower phantom. Opt-in, because on a channel row DC is the station.
 - **C7** `engine` is set on every path and `server.py` stops reading a private attribute.
 - **B6** `server.py`'s duplicate `MODES`/`MIN_HZ`/`MAX_HZ` import from `listen`, and the
@@ -1042,7 +1042,7 @@ channel filter on the strength of a docstring sentence that is false (the front 
 6 dB points are at 240 and 120 kHz, not 90, so it passes 113.7 kHz at about −5 dB).
 C4's constant was rescored on **suppression** rather than position — my reported −67 dB
 for 126 kHz was 56 dB out, because the metric was a per-bin FFT maximum with
-unnormalised segment accumulation rather than an RMS. **The fifth instance in this
+unnormalized segment accumulation rather than an RMS. **The fifth instance in this
 project of a metric that looked like the quantity and was not.** 300 kHz ships.
 
 C1 was also incomplete: `_io_lock` covered `readStream` only, leaving the same
@@ -1050,6 +1050,6 @@ use-after-free reachable through `retune` on a live stream. It is the device loc
 
 ## Risks
 
-- **W3/W4 touch the session lifecycle**, whose every guard documents a measured incident (a reaped session mid-retune, an orphaned `rtl_fm` holding a dongle for hours). The refactor must be behaviour-preserving and land *before* the behaviour change, in that order.
+- **W3/W4 touch the session lifecycle**, whose every guard documents a measured incident (a reaped session mid-retune, an orphaned `rtl_fm` holding a dongle for hours). The refactor must be behavior-preserving and land *before* the behavior change, in that order.
 - **W5 removes the fallback that CLAUDE.md #10 exists to protect.** It is defensible only because the I/Q engine is now proven on air and because the failure mode it replaces — a picture on the wrong scale, read by an agent as fact — is worse than an honest refusal. The `rtl_fm` **listen** fallback stays.
 - **The gain default (`MEASURING_GAIN_DB = 30`) is measured on one box, one antenna.** C22 is what makes that safe to revisit later.

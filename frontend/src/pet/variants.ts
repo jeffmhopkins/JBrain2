@@ -61,7 +61,7 @@ export function newMemory(): PoolMemory {
   return { lastPlayed: {}, lastFired: {}, streak: {} };
 }
 
-/** Choose a variant, honouring cooldowns. `rand` is injected so selection is testable and the
+/** Choose a variant, honoring cooldowns. `rand` is injected so selection is testable and the
  *  firmware can use its own PRNG.
  *
  *  **It can never fail.** If every variant is cooling down, the full pool is used rather than

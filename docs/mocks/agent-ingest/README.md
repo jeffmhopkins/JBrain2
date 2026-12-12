@@ -97,7 +97,7 @@ the **silent queue**.
 
 All three are standalone, interactive, phone-viewport, dark **and** light (the toggle in the
 demo bar), and built on the `docs/reference/DESIGN.md` token sheet — no raw hex outside the
-token block, ≥44px targets, `prefers-reduced-motion` honored. Colour stays informational:
+token block, ≥44px targets, `prefers-reduced-motion` honored. Color stays informational:
 green = committed/saved, amber = open question/pending, steel = agent/info, rose = medical,
 violet = financial.
 

@@ -2,8 +2,8 @@
 // stays testable — the view's vitest mocks this module (jsdom has no layout engine),
 // exactly like locationMap.ts. Tiles come only from the on-box /api/tiles proxy, so
 // the phone never talks to a tile host. The storm's track + cone are public NHC
-// coordinates and the `you` pin is the geocoded city centre (the scoped #9 relaxation
-// documented in backend hurricanetools.py). Overlay colours live in CSS (the
+// coordinates and the `you` pin is the geocoded city center (the scoped #9 relaxation
+// documented in backend hurricanetools.py). Overlay colors live in CSS (the
 // `tv-hu-lf-*` classes) to keep tokens-only styling; markers are circleMarker/polyline/
 // polygon so there are no default icon images to 404.
 

@@ -187,7 +187,7 @@ def test_every_bed_has_its_other_half() -> None:
 
 def test_the_mothership_cannot_burn_or_blow_up() -> None:
     """Fire lights air beside it (±1, from one below to four above), and that air
-    catches from its own neighbours; TNT goes off from it. Every fire kept sits on
+    catches from its own neighbors; TNT goes off from it. Every fire kept sits on
     netherrack with nothing flammable in that reach and no TNT anywhere near."""
     cells = _cells(_data("mothership"))
     flammable = {

@@ -17,7 +17,7 @@ on:
       - ".github/workflows/android.yml"
 
 # A superseded run is wasted minutes by definition: pushing twice to a PR used to leave
-# the first run grinding to completion against a commit nobody will merge. Cancelled per
+# the first run grinding to completion against a commit nobody will merge. Canceled per
 # ref, and only for pull_request -- a push to main or a tag must finish, because that is
 # the run that publishes images.
 concurrency:

@@ -80,7 +80,7 @@ There is **no compaction, summarization, or history truncation anywhere in the
 backend today.** `context_window` / `context_tokens` exist but drive only the
 PWA's live usage meter — nothing consumes them as a trigger (see
 `../plans/CROSS_TURN_TOOL_RESULTS_PLAN.md` §5). So this is genuinely new
-behaviour, and the meter already gives us the auto-trigger signal for free.
+behavior, and the meter already gives us the auto-trigger signal for free.
 
 The context that actually overflows is the **in-turn `messages` list** inside
 `AgentLoop`, not the cross-turn conversation. Within a turn, `messages` grows by
@@ -105,7 +105,7 @@ on the in-turn `messages`:
    replaced by its compact DATA-framed reference line** (the same line
    `api/agent.py` already injects). The exact bytes stay re-readable via
    `read_artifact` with no network — no summarization, no loss. This is the
-   "tool-result eviction + retrieval-on-demand" pattern, and it minimises how
+   "tool-result eviction + retrieval-on-demand" pattern, and it minimizes how
    much the weak local model has to summarize.
 2. **Summarize only the remainder.** Content with no artifact backing (inline
    reasoning narrative, small search snippets, non-artifact tool text) in the
@@ -170,7 +170,7 @@ built from what is honestly available:
   reasoning-trace margin** on local reasoning models — gpt-oss bills its hidden
   thinking trace against the same budget, so a prompt-only check under-counts on
   jmolt's route.
-- **Denominator:** `router.context_window()` — exact for catalogued models
+- **Denominator:** `router.context_window()` — exact for cataloged models
   (gpt-oss-120b = 131,072). **Two accuracy holes to guard:** an unlisted cloud
   model silently falls back to 128k, and a stale local `-c` override can
   over-report the served window.
@@ -235,7 +235,7 @@ continue" — not the summary itself.
   compaction inherits their KV-cache-stability and injected-prose-governance
   constraints.
 - **PRECEDENT — forced-final synthesis** (`_forced_final`) is today's crude
-  *terminal* compaction; this generalises it to compact-and-continue. **Sequence
+  *terminal* compaction; this generalizes it to compact-and-continue. **Sequence
   them:** auto-compaction is the earlier, higher-ceiling intervention;
   forced-final stays the last-resort backstop, so a turn never compacts and then
   immediately force-finals on the same pressure. A supervised (owner-watching)
@@ -349,7 +349,7 @@ The owner chose to build the whole capability in one wave rather than stage it.
    weak model is a last resort under the §9 guards. (Owner was uncertain; recorded
    as the recommended offload-first bias — revisit toward offload-only if on-box
    summaries prove unreliable.)
-5. **Verbatim window — the last 3–4 ReAct rounds** stay untouched, favouring
+5. **Verbatim window — the last 3–4 ReAct rounds** stay untouched, favoring
    reasoning-continuity over per-compaction reclaim; tunable alongside the
    threshold.
 

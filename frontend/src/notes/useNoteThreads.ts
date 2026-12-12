@@ -31,7 +31,7 @@ export interface NoteThread {
 }
 
 /** Keyed by note id. Empty until the FIRST load resolves — a stream that silently shows
- * no chip is the shipped behaviour, where an error state on every row would be the
+ * no chip is the shipped behavior, where an error state on every row would be the
  * loudest thing on the screen. After that the last good value STANDS through a failure
  * (R3f's review, finding 8): blanking it on one transient 500 took every ask chip off the
  * stream for up to a poll, and the chip is the only route to the thread, so the owner's

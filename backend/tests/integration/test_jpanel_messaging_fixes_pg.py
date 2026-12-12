@@ -178,7 +178,7 @@ async def test_transcribe_timeout_returns_empty_and_sends(
         assert [m["transcript"] for m in thread["messages"]] == [""]
 
 
-# --- C2: an unknown panel is a 404 before anything is synthesised ----------------------------
+# --- C2: an unknown panel is a 404 before anything is synthesized ----------------------------
 
 
 async def test_send_text_unknown_panel_404_before_tts(
@@ -186,7 +186,7 @@ async def test_send_text_unknown_panel_404_before_tts(
     maker: async_sessionmaker[AsyncSession],  # noqa: F811
     tmp_path,
 ) -> None:
-    """The synthesiser here is a closed port: reaching it would be a 503, so a 404 proves the
+    """The synthesizer here is a closed port: reaching it would be a 503, so a 404 proves the
     addressee was checked first, and nothing is filed."""
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
     with _app(database_url, tmp_path, brain_tts_url="http://127.0.0.1:9") as client:

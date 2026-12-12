@@ -91,7 +91,7 @@ A game has a **GM seat** and **up to four crew seats**, at least two of them fil
 
 Seats are the **main characters**, the crew. Everyone else (a rival salvager, a patrol
 captain, a voice on an old channel) is an **NPC the GM plays**, as the drills' world agent
-plays the neighbours. NPCs are kept in the game state as a roster the engine owns (name,
+plays the neighbors. NPCs are kept in the game state as a roster the engine owns (name,
 faction, what they want, what the crew knows of them, any clock tied to them), so a long game
 does not rename or rewrite them.
 
@@ -105,7 +105,7 @@ A character is the owner's, not a game's (owner, 2026-12-08: "characters need to
 be reused for multiple games"). The **roster** (`app.rpg_characters`) holds each character's
 sheet (playbook, action dots, stress, trauma, harm, experience, abilities), its story (a
 look, a drive, a flaw, a voice, a short history) and a **portrait** the owner uploads. A
-campaign enrols characters from the roster; a game seats them. What happens in play is written
+campaign enrolls characters from the roster; a game seats them. What happens in play is written
 back to the character, so it carries its advances, scars and history into the next game. A
 persona seat plays a roster character (the persona is who plays it, the character is who it
 plays), and personas get an uploaded portrait too.
@@ -122,13 +122,33 @@ served only to the owner and, for a seat link, to that game's guest.
 
 **Each character keeps a campaign log** (owner, 2026-12-12: "each AI character (and I guess
 human character) should probably have a campaign log that they keep too"): short notes, one
-list per character per campaign, on the enrolment row (`rpg_campaign_characters.log`, migration
+list per character per campaign, on the enrollment row (`rpg_campaign_characters.log`, migration
 0289; each entry `{at, by: owner|seat, game?, text}`, at most 500 characters, the oldest dropped
 past 200). An AI seat reads its newest 20 lines on each move and may add one with `declare`'s
 optional `log`; a line kept at a table with a guest reads back fenced, as a guest table's note
 does, and at a guest's table the seat reads only its own lines, never the owner's. The owner reads and edits any character's log from the game screen's character peek. A
 seat's line is appended in one statement and an owner's edit only replaces the list it read, so
 neither loses the other's.
+
+**Each character keeps save points** (owner, 2026-12-12: "rpg characters need historical points
+they can save to, like pre and post campaign, or after store etc, so we can revert"): a copy of
+the whole character at a moment (`rpg_character_snapshots`, migration 0293): the sheet (stats,
+skills, gear log, credits, wounds, training), story, portrait and every campaign log. The game
+takes one for each seated character when a game is made ("Before …") and when its write-back
+lands ("After …"); in play it takes one from the seat's live sheet when a study period ends,
+a treatment or a day of rest heals someone (not a stun wearing off) and, once the outfitting
+shop lands, when a shopping trip closes; moments in one stretch of play share one save point,
+and one that changed nothing since the last is skipped. Save points never hold a Traveller's
+pending dice, and none is taken or put back while dice are dealt, so a revert can't
+re-pick the same hidden boards. The owner takes named ones from the sheet's Save points card. Opening one
+lists what going back would change and shows the sheet then; going back first saves the state
+it replaces (a `revert` save point), so a revert is undone from the same list, and is refused
+(409) while a game seats the character and has not yet written its sheets back. The newest 60
+automatic save points are kept per character; the owner's own are kept until deleted, up to
+100. The campaign's ship is shared by the crew and is not part of a character's save point.
+`/api/rpg/characters/{id}/snapshots` lists and takes them, `/{sid}` reads (with the changes)
+or deletes one, and `/{sid}/revert` goes back; `/api/debug/rpg/characters/{id}/snapshots`
+mirrors all but delete for the debug token.
 
 ## 3b. Seat share links
 
@@ -477,7 +497,7 @@ The transcript is append-only, and each entry is one of these:
 {"t": "end",       "summary": "str", "at": "iso8601"}
 ```
 
-`outcome` is `engine.Outcome`'s value: `critical`, `success`, `partial` or `bad`. C colours it as
+`outcome` is `engine.Outcome`'s value: `critical`, `success`, `partial` or `bad`. C colors it as
 in the dice mock: critical and success green, partial yellow, bad red.
 
 ### Owner routes (B's `api/rpg_games.py`, under `/api/rpg`)

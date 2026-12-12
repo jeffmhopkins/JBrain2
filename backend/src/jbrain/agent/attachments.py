@@ -236,7 +236,7 @@ class TurnAttachmentRepo:
         self, ctx: SessionContext, attachment_id: str, thumb_id: str
     ) -> str | None:
         """The blob sha for a frame thumbnail, only if `thumb_id` is one of THIS
-        attachment's analysed frames (validated under the domain firewall). Returns the
+        attachment's analyzed frames (validated under the domain firewall). Returns the
         sha to serve, or None when the attachment/analysis is out of scope/absent or the
         thumb_id isn't a member — so a raw blob is never served by sha (invariant #3)."""
         cached = await self.analysis(ctx, attachment_id)

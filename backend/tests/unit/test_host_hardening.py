@@ -475,7 +475,7 @@ def test_host_binary_install_rechecks_the_checksum(tmp_path: Path) -> None:
 
 
 def test_coder_runtime_flag_follows_the_cgroup_driver(tmp_path: Path) -> None:
-    """runsc needs --systemd-cgroup to honour --cgroup-parent under the systemd driver, and
+    """runsc needs --systemd-cgroup to honor --cgroup-parent under the systemd driver, and
     must not get it under cgroupfs. With cgroupfs the slice's MemoryMax would never bind,
     so runsc is installed but Coder is reported missing."""
     box = _Box(tmp_path)

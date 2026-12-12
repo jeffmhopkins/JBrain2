@@ -27,7 +27,7 @@ from typing import Any
 STEP = 512
 # How far past the explored edge to look: "the village just over that hill".
 MARGIN = 1024
-# No sweep reaches further than this from the explored area's centre, whatever its size.
+# No sweep reaches further than this from the explored area's center, whatever its size.
 REACH = 4096
 # Growth past the swept area smaller than this isn't worth another sweep.
 SLACK = STEP // 2
@@ -47,7 +47,7 @@ def axis(lo: int, hi: int, step: int = STEP) -> list[int]:
 
 def area(extent: Extent | None, spawn: tuple[int, int]) -> Extent:
     """The block rectangle a sweep covers: the explored extent (or spawn, in a dimension
-    nobody has visited) plus the margin, capped at REACH around its centre."""
+    nobody has visited) plus the margin, capped at REACH around its center."""
     if extent is None:
         x0 = x1 = spawn[0]
         z0 = z1 = spawn[1]
@@ -113,7 +113,7 @@ def sweep(
     keep_going: Callable[[], bool] = lambda: True,
 ) -> dict[str, list[dict[str, Any]]]:
     """Ask `locate` for every kind from every point and keep each structure once, nearest
-    to the world's centre first. Raises whatever `locate` raises; stops early (raising
+    to the world's center first. Raises whatever `locate` raises; stops early (raising
     InterruptedError) when `keep_going` says the world has gone."""
     found: dict[str, dict[tuple[str, int, int], dict[str, Any]]] = {d: {} for d in plan}
     done = 0

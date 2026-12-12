@@ -18,6 +18,7 @@
 # slot probe (FLASH_NEXT_ENGINE_PLAN F4).
 # At 4066b9d (2026-12-05) upstream persists checkpoints itself (#26004), so only the marker
 # below is applied (see `native`); it applies once, a re-run skips it, and llama-server builds.
+# Re-validated the same way at 882b189 (2026-12-11).
 set -euo pipefail
 
 SRC="${1:?usage: apply-llama-patches.sh <llama.cpp source dir>}"

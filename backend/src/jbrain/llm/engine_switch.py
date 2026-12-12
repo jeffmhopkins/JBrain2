@@ -59,7 +59,7 @@ SMOKE = "smoke"
 DONE = "done"
 ROLLED_BACK = "rolled_back"
 FAILED = "failed"
-# The owner cancelled while it was still draining — before anything was stopped.
+# The owner canceled while it was still draining — before anything was stopped.
 CANCELLED = "cancelled"
 TERMINAL = frozenset({DONE, ROLLED_BACK, FAILED, CANCELLED})
 
@@ -249,7 +249,7 @@ class EngineSwitcher:
 
     def cancel(self) -> dict[str, Any]:
         """Ask the in-flight switch to stop — only while it is DRAINING, when nothing has been
-        unloaded or stopped yet, so cancelling costs nothing but the pause. The run notices at
+        unloaded or stopped yet, so canceling costs nothing but the pause. The run notices at
         its next drain poll, reopens admission and ends `cancelled`. SwitchRefused (409) at any
         other moment: past draining, an engine is already being stopped, and the way back from
         there is the rollback, not an abort."""
@@ -258,7 +258,7 @@ class EngineSwitcher:
             stage = status["stage"] if status is not None and self.busy else "none"
             raise SwitchRefused(
                 409,
-                f"only a switch that is still draining can be cancelled (stage: {stage}); "
+                f"only a switch that is still draining can be canceled (stage: {stage}); "
                 "once it is stopping engines it runs to done or rolls back",
             )
         self._cancel_requested = True
@@ -533,9 +533,9 @@ class EngineSwitcher:
         if _changes_model(status) and target in up and all(e == target for e in up):
             return await self._change_model(deps, status)
         await self._drain(deps, status, target)
-        # The last moment a cancel is honoured: nothing below this line is undone by one.
+        # The last moment a cancel is honored: nothing below this line is undone by one.
         if self._cancel_requested:
-            return CANCELLED, f"cancelled while draining — nothing was stopped; {previous} serves"
+            return CANCELLED, f"canceled while draining — nothing was stopped; {previous} serves"
 
         await self._stage(deps, status, STOPPING)
         try:
@@ -641,7 +641,7 @@ class EngineSwitcher:
         new = local_catalog.flash_model(new_id)
         await self._drain(deps, status, f"{target} ({new_id})")
         if self._cancel_requested:
-            return CANCELLED, "cancelled while draining — nothing was unloaded"
+            return CANCELLED, "canceled while draining — nothing was unloaded"
 
         await self._stage(deps, status, STOPPING)
         try:

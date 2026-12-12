@@ -1,4 +1,4 @@
-// Speed display + the speed→colour ramp for trails, shared by the live map
+// Speed display + the speed→color ramp for trails, shared by the live map
 // (MemberDashboard), the owner console (LocationScreen / map), and the Leaflet glue
 // so the "moving" cutoff and the palette stay identical everywhere. Speeds are stored
 // in m/s; the UI shows mph.
@@ -27,7 +27,7 @@ const RAMP: [number, [number, number, number]][] = [
   [1, [224, 86, 79]],
 ];
 
-/** A CSS `rgb()` colour for a speed (m/s) along the turbo ramp; null speed reads as
+/** A CSS `rgb()` color for a speed (m/s) along the turbo ramp; null speed reads as
  * the slow end. */
 export function speedColor(velocityMps: number | null): string {
   const t = Math.max(0, Math.min(1, ((velocityMps ?? 0) * MPS_TO_MPH) / SPEED_MAX_MPH));

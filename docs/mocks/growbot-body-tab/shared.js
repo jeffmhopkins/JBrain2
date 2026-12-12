@@ -71,7 +71,7 @@ window.B = (function () {
   const secs = (label) => `${label ? `<div class="sub">${label}</div>` : ""}<div class="segs" role="group" aria-label="How long">${[2, 5, 10, 15].map((s) =>
     `<button class="${S.secs === s ? "on" : ""}" data-act="secs" data-id="${s}">${s} s</button>`).join("")}</div>`;
   const headingWords = (t) => (t === 0 ? "straight" : t === 180 ? "180° right" : `${Math.abs(t)}° ${t < 0 ? "left" : "right"}`);
-  // Steer live's dial: the robot at the centre, the arrow's angle is the heading and its length
+  // Steer live's dial: the robot at the center, the arrow's angle is the heading and its length
   // the speed (owner, 2026-11-16: "a kind of half circle ... that shows origin and has a draggable
   // vector", then "can't we steer beyond 180°": the box takes any heading, so a whole circle).
   // Forward | Back flips the speed of a walk that takes one.

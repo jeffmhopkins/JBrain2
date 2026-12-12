@@ -116,7 +116,7 @@ def _biome_phrase(biome: str) -> str:
 
 @dataclass(frozen=True)
 class Ask:
-    """One recognised request. `name` is a place or a gamertag as typed; `kind` and `what`
+    """One recognized request. `name` is a place or a gamertag as typed; `kind` and `what`
     say what a nearest-search looks for."""
 
     action: str

@@ -31,7 +31,7 @@ from jbrain.llm.types import Sampling
 
 # Cloud recommendations, keyed by (provider, served-model). These ARE each vendor's
 # documented default, so pinning them is belt-and-suspenders (explicit, and resilient
-# to a provider changing its default) rather than a behaviour change:
+# to a provider changing its default) rather than a behavior change:
 #   - xAI Grok 4.x: temp 0.7 / top_p 0.95 (AWS/xAI-documented). Penalties are NOT set —
 #     Grok 4.x are reasoning models that reject them; the xAI client drops them anyway.
 #   - Anthropic Claude: NO entry → empty. Anthropic's own guidance is "just set

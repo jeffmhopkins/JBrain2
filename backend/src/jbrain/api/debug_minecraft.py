@@ -62,7 +62,7 @@ async def minecraft_start(request: Request, settings: SettingsDep, _p: DebugDep)
 
 @router.post("/stop", status_code=202)
 async def minecraft_stop(request: Request, settings: SettingsDep, _p: DebugDep) -> dict[str, str]:
-    """Stop the container. Docker's stop honours the service's `stop_grace_period`, and
+    """Stop the container. Docker's stop honors the service's `stop_grace_period`, and
     the wrapper turns the SIGTERM into a console `stop` that saves the world first."""
     request.state.debug_detail = "minecraft stop"
     await _lifecycle(request, settings, "stop")
@@ -74,7 +74,7 @@ async def minecraft_restart(
     request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, str]:
     """Stop, then start — NOT the supervisor's `/restart`, whose docker restart passes a
-    fixed 10 s timeout and can kill the server mid-save; a stop honours the 60 s grace
+    fixed 10 s timeout and can kill the server mid-save; a stop honors the 60 s grace
     period the compose service sets. Property edits (`PUT /properties`) apply here."""
     request.state.debug_detail = "minecraft restart"
     await _lifecycle(request, settings, "stop")
@@ -617,7 +617,7 @@ async def minecraft_map_entities(
     dim: Annotated[str, Query(pattern=r"^(overworld|nether|the_end)$")] = "overworld",
 ) -> dict[str, Any]:
     """What the map's Villagers and Pets layers get (`/api/minecraft/map/entities`), as
-    counts and each village's centre, size and jobs — for the box check of the 48-block
+    counts and each village's center, size and jobs — for the box check of the 48-block
     grouping against a real village — without every villager's row."""
     request.state.debug_detail = f"minecraft map entities {slot} {dim}"
     got = await _sidecar(settings, "GET", "/map/entities", params={"slot": slot, "dim": dim})

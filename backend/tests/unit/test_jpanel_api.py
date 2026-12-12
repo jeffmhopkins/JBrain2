@@ -36,7 +36,7 @@ class TestDisplayName:
         A panel is reachable only if its label matches what the addressing looks for, and the
         label is written somewhere else entirely — `/flash`, in `endpoint.py`. The first cut
         matched `label LIKE 'panel%'` and therefore silently lost every unit flashed WITHOUT a
-        name, because that branch writes "room endpoint panel": the panel would enrol, poll,
+        name, because that branch writes "room endpoint panel": the panel would enroll, poll,
         and simply never be addressable, with nothing anywhere saying why.
 
         This test used to read that expression out of `endpoint.py` with a regular expression,
@@ -126,7 +126,7 @@ class TestMessageShape:
 
     def test_an_unplayed_message_reports_no_played_at(self) -> None:
         """`played_at is None` is the entire inbox query and the PWA's unplayed badge; a
-        serialisation that turned it into a string would make every message look heard."""
+        serialization that turned it into a string would make every message look heard."""
         msg = jpanel._row_to_message(self._row("panel", "p1"), {"p1": "Quorra"})
         assert msg.played_at is None
         assert msg.from_name == "Quorra"
@@ -426,7 +426,7 @@ class TestDadsVoice:
 class TestTheHeardRingCrossesThePackageBoundary:
     """THE FIRMWARE FILLS IT AND THE BOX VALIDATES IT, AND NOTHING ELSE CONNECTS THEM.
 
-    `speech.c` builds the ring and `main.c` serialises it into the telemetry body; `TelemetryIn`
+    `speech.c` builds the ring and `main.c` serializes it into the telemetry body; `TelemetryIn`
     decides whether that body is accepted at all. A shape mismatch is not a soft failure: the
     body 422s, and a 422 telemetry is a FAILED report — the panel keeps its crash ring and the
     reading never arrives. From the box it looks exactly like a panel that had nothing to say.
@@ -627,7 +627,7 @@ class TestNamingAPanelWithoutACable:
         """And the other end of the same name: the pop-up. `font_text_w` is
         `(n * FONT_W + (n - 1)) * scale`, the bubble is `bw` wide with the padding
         `draw_popup` subtracts before it decides to shrink — so the longest accepted name has
-        to fit at the shrunk scale, or it overruns the box it is centred in. All four numbers
+        to fit at the shrunk scale, or it overruns the box it is centered in. All four numbers
         are read out of the firmware rather than assumed. The overlays are `overlay.c`'s since
         0.4.1, so the browser bench draws them too."""
         display = (
@@ -720,12 +720,12 @@ class TestNamingAPanelWithoutACable:
         a 409 would ask for a sibling that does not exist until it gave up.
 
         Since 0.4.0 the retry is inside one claimed SEND, which is never re-checked against its
-        expiry (plan §7.3), and its behaviour is `test_422_retry_restarts_first_frame_bound` in
+        expiry (plan §7.3), and its behavior is `test_422_retry_restarts_first_frame_bound` in
         `firmware/host/jpanel_tests.c`."""
         src = (
             Path(__file__).resolve().parents[3] / "firmware" / "main" / "jpanel_core.c"
         ).read_text(encoding="utf-8")
-        assert "status == 422" in src, "the panel no longer recognises a failed verification"
+        assert "status == 422" in src, "the panel no longer recognizes a failed verification"
         assert "SEND_ATTEMPTS" in src, "the retry is gone"
         tests = (
             Path(__file__).resolve().parents[3] / "firmware" / "host" / "jpanel_tests.c"
@@ -808,7 +808,7 @@ class TestNamingAPanelWithoutACable:
         ).read_text(encoding="utf-8")
         assert "/next?at=%d" in src, "the panel no longer asks for a position"
         # 0.4.0 asks by id when the poll carried ids, and keeps `at` beside it, because a
-        # rolled-back box honours `at` and ignores `id` (plan §6).
+        # rolled-back box honors `at` and ignores `id` (plan §6).
         assert "/next?id=%s&at=%d" in src, "the panel no longer asks by id with a position"
 
     def test_what_the_box_offers_is_what_the_box_will_serve(self) -> None:
@@ -832,7 +832,7 @@ class TestNamingAPanelWithoutACable:
         assert len(selects) == 2, f"GET /waiting runs {len(selects)} queries, not two; re-pin this"
         for q in selects:
             assert "deliveries < :" in q.split('"""')[0], (
-                "the waiting count and the queue it serves must both honour the give-up cap"
+                "the waiting count and the queue it serves must both honor the give-up cap"
             )
 
     def test_the_settings_poll_carries_the_waiting_count(self) -> None:
@@ -897,7 +897,7 @@ class TestNamingAPanelWithoutACable:
         held = int(m.group(1))
 
         # The worst case the box can actually produce: a full queue, every name at the cap, and
-        # both scalar name fields filled. Serialised by pydantic itself — the field names are part
+        # both scalar name fields filled. Serialized by pydantic itself — the field names are part
         # of the length and transcribing them here would be the second place they are written down.
         name = "N" * jpanel.MAX_PANEL_NAME
         worst = jpanel.Waiting(

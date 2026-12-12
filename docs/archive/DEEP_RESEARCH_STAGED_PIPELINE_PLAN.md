@@ -130,7 +130,7 @@ already write the row; W1 only populates fields currently left empty.
 
 **GUI note.** Making a reopened sub-agent session replay its tool steps is a **trivial
 reuse** of the shipped sub-agent "Worked" rendering (the same steps already render live),
-not a new/changed surface — no `PROCESS.md` mock gate. Flagged for owner judgement at
+not a new/changed surface — no `PROCESS.md` mock gate. Flagged for owner judgment at
 build time, mirroring the DV2 chip call in `DEEP_RESEARCH_VIDEO_SOURCES_PLAN.md`.
 
 ## W2 — staged gather with feed-forward + per-stage persona (coordination + fact-check)
@@ -142,7 +142,7 @@ stages, and each stage picks its own persona/tools and consumes the prior stage'
   emit **ordered stages** instead of (or alongside) a flat `sub_questions` list — e.g. a
   `stages: [{title, brief, persona_hint, feeds_next: bool}]` array. **A single-stage plan
   is byte-identical to today's flat gather** (one parallel fan), so the default research
-  path cannot regress — new behaviour lights up only when the planner emits ≥2 dependent
+  path cannot regress — new behavior lights up only when the planner emits ≥2 dependent
   stages. `deep_research_plan.prompt` gains a clause: when the objective is a
   *single-source extract→transform→enrich* task, emit dependent stages; otherwise keep the
   independent-angles rule verbatim (bump `dr-plan-v5 → v6`, digest-pinned).
@@ -191,8 +191,8 @@ enforce). Per-stage web egress under `library_first` is the *same* SSRF-guarded
   *single-source structured-extraction* request ("extract the questions from this video and
   tabulate", "pull the action items from this transcript") reaches for
   `deep_produce(output_kind=table, sources=library_first)` with the staged plan, rather than
-  `deep_research(report)` — and, critically, **never `sources=web` for a specific analysed
-  video**: a video the owner analysed lives only in the library, so `web` gives the produce
+  `deep_research(report)` — and, critically, **never `sources=web` for a specific analyzed
+  video**: a video the owner analyzed lives only in the library, so `web` gives the produce
   children no way to read its transcript (the observed `deep_produce(table, sources=web)`
   error). The `deep_produce.tool` / `deep_research.tool` `sources` descriptions gain the same
   rule. Version bump + digest pin. (Engine auto-detection of a library video in the objective
@@ -208,7 +208,7 @@ feed-forward + per-stage egress) gets a red-team pass.
 |---|---|---|
 | **W1 — child tool-call + reasoning persistence ✅ (landed on-branch)** | `loop.py` accumulates `tool_steps`+reasoning on `AgentResult` (additive fields, per-step summary capped at 4 KB — the model still sees the full result in-context); `spawn.py` `_persist_child` threads them into `record_exchange`; frontend needs **no change** — `fromTurn` (`useFullBrain.ts:168`) already hydrates any session's stored `tools`/`reasoning`. `text_offset` is 0 for a child step (the persisted content is the final answer, which every call precedes); `reasoning_offset` indexes the full reasoning trace. No migration. Independently reviewed (reviewer ≠ builder); one low-severity `text_offset` fidelity finding fixed. | A child with N tool steps persists N `tools` entries + reasoning (was `[]`); `load` round-trip; step-summary cap holds; the forced-final path carries the trace; existing `deep_research`/spawn suites green (134 unit). |
 | **W2 — staged gather + feed-forward + per-stage persona** | additive `stages` plan schema (single-stage ≡ today, byte-stable); sequential staged runner feeding each stage forward via the inert-data envelope; per-stage persona from source mode + role (extract=library, answer/fact-check=web under `library_first`); stage/convergence bounds; `dr-plan-v6` prompt. | single-stage plan runs byte-identically to today's flat gather; a 2-stage plan feeds stage 1 → stage 2 (no re-derivation); `library_first` extract stage holds no web, answer stage holds web; `library` mode issues zero `web_*` on every stage (exclusive guarantee); injection: a poisoned stage-1 finding cannot steer stage 2; tree bounds honored. |
-| **W3 — single-source primitives + table + routing ✅ (shipped, PR #966)** | Windowed single-video read: `read_external_video(from_ms=…)` truncates on a window boundary and hands back the exact `from_ms` to resume at, so an exhaustive reader sweeps the whole 80k-char transcript across calls (`.tool` v1→v2). Enumeration-mode clause in `research_library.prompt` (v1→v2): a "list ALL" brief overrides the "stop early" guidance and reads the full source. Routing (`jerv.prompt` v27→v28 + `deep_research.tool` v3→v4 + `deep_produce.tool` v1→v2): a task about a specific analysed video uses `sources=library_first`, **never `web`** (the observed `deep_produce(table, sources=web)` error), and a structured-artifact ask uses `deep_produce(output_kind=table, sources=library_first)`. The staged pipeline (W2) supplies the extract→answer/fact-check plan under it. | a windowed read reaches the final window across successive `from_ms` calls (and past-the-end says so); an enumeration brief is told to sweep the full source; routing steers a specific-video task to a library source; all `.prompt`/`.tool` digests re-pinned. |
+| **W3 — single-source primitives + table + routing ✅ (shipped, PR #966)** | Windowed single-video read: `read_external_video(from_ms=…)` truncates on a window boundary and hands back the exact `from_ms` to resume at, so an exhaustive reader sweeps the whole 80k-char transcript across calls (`.tool` v1→v2). Enumeration-mode clause in `research_library.prompt` (v1→v2): a "list ALL" brief overrides the "stop early" guidance and reads the full source. Routing (`jerv.prompt` v27→v28 + `deep_research.tool` v3→v4 + `deep_produce.tool` v1→v2): a task about a specific analyzed video uses `sources=library_first`, **never `web`** (the observed `deep_produce(table, sources=web)` error), and a structured-artifact ask uses `deep_produce(output_kind=table, sources=library_first)`. The staged pipeline (W2) supplies the extract→answer/fact-check plan under it. | a windowed read reaches the final window across successive `from_ms` calls (and past-the-end says so); an enumeration brief is told to sweep the full source; routing steers a specific-video task to a library source; all `.prompt`/`.tool` digests re-pinned. |
 
 W2 depends on W1 only for *verification* (W1 is the instrument proving W2 removes the
 duplicate searches), not compilation — they can build independently, but land W1 first.
@@ -256,7 +256,7 @@ Filed `Scheduled` in `plans/` with a `ROADMAP.md` slot + `plans/README.md` row (
 On each wave merge: flip to `In progress`, tick the wave marker (header + body), bump
 `Last verified`. On the last wave: flip to `Shipped`, `git mv` to `archive/`, carry any
 residual into `ROADMAP.md`, update `archive/README.md` + `plans/README.md`. Reconcile the
-Living behaviour docs each wave touches — `ASSISTANT.md` (sub-agent replay now carries tool
+Living behavior docs each wave touches — `ASSISTANT.md` (sub-agent replay now carries tool
 steps; the staged pipeline), `DEEP_RESEARCH_VIDEO_SOURCES_PLAN.md` (per-stage persona
 generalizes `library_first`), and `EXTERNAL_VIDEO_INGESTION_PLAN.md` (windowed read) — in
-the PRs that change those behaviours.
+the PRs that change those behaviors.

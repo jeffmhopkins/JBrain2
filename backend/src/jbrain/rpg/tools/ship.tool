@@ -1,13 +1,13 @@
 ---
 name: ship
-version: 1
+version: 2
 permission: read
 params:
   type: object
   properties:
     fuel:
       type: integer
-      description: Tons of fuel to add (refuelling) or take away (a jump, a burn), signed.
+      description: Tons of fuel to add (refueling) or take away (a jump, a burn), signed.
     hull:
       type: integer
       description: Hull points to take away (damage) or add back (repairs), signed.

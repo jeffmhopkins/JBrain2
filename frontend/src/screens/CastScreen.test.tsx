@@ -309,7 +309,7 @@ describe("Cast", () => {
     fireEvent.pointerUp(canvas, { pointerId: 1 });
     expect(drawnAt.at(-1)?.[0]).toBe(1020);
 
-    // The corner handle: at 210 px "Hi" is a 344.4 x 285.6 box centred on (1020, 540), so its
+    // The corner handle: at 210 px "Hi" is a 344.4 x 285.6 box centered on (1020, 540), so its
     // corner is (1192.2, 682.8) TV px, (198.7, 113.8) on the phone. Pulling it out grows them.
     fireEvent.pointerDown(canvas, { pointerId: 3, clientX: 198.7, clientY: 113.8 });
     fireEvent.pointerMove(canvas, { pointerId: 3, clientX: 227.4, clientY: 137.6 });

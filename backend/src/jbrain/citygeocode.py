@@ -97,7 +97,7 @@ class CityGeocoder:
         for i in range(len(lats)):
             dy = lats[i] - lat
             # Wrap the longitude delta into [-180, 180] so a point near the
-            # antimeridian ranks its true neighbours, not the far side of the globe.
+            # antimeridian ranks its true neighbors, not the far side of the globe.
             dlon = (lons[i] - lon + 180.0) % 360.0 - 180.0
             dx = dlon * coslat
             d2 = dx * dx + dy * dy

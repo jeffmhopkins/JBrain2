@@ -22,8 +22,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import random
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,7 +46,7 @@ from jbrain.llm.types import (
     ToolResultMessage,
     UserMessage,
 )
-from jbrain.rpg import engine
+from jbrain.rpg import engine, snapshots
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.personas import GM_PERSONA, can_gm, can_play, voice_text
 from jbrain.rpg.seat_links import LinkDeadError
@@ -79,7 +80,14 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
-from jbrain.rpg.traveller import adventure, business, facts, referee, space_play
+from jbrain.rpg.traveller import (
+    adventure,
+    business,
+    facts,
+    narration_check,
+    referee,
+    space_play,
+)
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
@@ -311,6 +319,79 @@ def _remember(
 
 def _without_memories(body: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in body.items() if k != "remembers"}
+
+
+@dataclass
+class _NarrationCheck:
+    """One referee turn's narration check (`TRAVELLER_TABLE_MEMORY_PLAN.md` §6)."""
+
+    since: str
+    dead: list[str]
+    sheet: str = ""
+    said: list[str] = field(default_factory=list)
+    # Where the words after a note begin: once the referee has been told, only what it says
+    # next can still be a miss, so a flag it rightly took as talk is not logged as one.
+    heard: int = 0
+    called: set[str] = field(default_factory=set)
+    backing: list[str] = field(default_factory=list)
+    noted: bool = False
+    logged: bool = False
+
+    def run(self, game: int, *, final: bool = False) -> str:
+        """The correction note the first time something is flagged and the turn can still act
+        on it; every flag goes to the log for the owner once."""
+        found = narration_check.flags(
+            "\n".join(self.said[self.heard :]),
+            called=self.called,
+            backing="\n".join([self.since, *self.backing]),
+            dead=self.dead,
+            sums=self.sheet,
+        )
+        if not found:
+            return ""
+        if final or self.noted:
+            if not self.logged:
+                self.logged = True
+                log.warning(
+                    "rpg.narration_unbacked",
+                    game=game,
+                    flags=_loggable(found),
+                    corrected=self.noted,
+                )
+            return ""
+        self.noted = True
+        self.heard = len(self.said)
+        log.info("rpg.narration_flagged", game=game, flags=_loggable(found))
+        return narration_check.note(found)
+
+
+def _loggable(found: Sequence[str]) -> list[str]:
+    """Flags for the owner's debug log. The owner is a player, so a death the roster holds
+    GM-only is never named there."""
+    return ["a dead roster NPC speaks" if f.endswith(narration_check.DEAD) else f for f in found]
+
+
+def _since_referee(table: Table) -> str:
+    """The transcript since the referee last spoke: the rolls and results its turn narrates."""
+    out: list[str] = []
+    for e in reversed(table.transcript):
+        if e.get("t") == "narration":
+            break
+        if e.get("t") != "thought":
+            out.append(json.dumps(e, default=str))
+    return "\n".join(reversed(out))
+
+
+def _dead_names(notes: Iterable[NoteRow]) -> list[str]:
+    return [
+        str(n.body.get("name"))
+        for n in notes
+        if n.kind == "npc"
+        and n.visibility == "gm"
+        and n.body.get("name")
+        and isinstance(n.body.get("stats"), dict)
+        and n.body["stats"].get("dead")
+    ]
 
 
 # The newest entries an AI seat reads back each turn: enough to keep a thread going, short
@@ -554,11 +635,25 @@ class RpgRunner:
                 worlds=traveller_ship.clean_worlds(kept.get("worlds")),
             )
         try:
-            return await self._store.add_game(ctx, campaign_id, kind=kind, title=title, state=state)
+            number = await self._store.add_game(
+                ctx, campaign_id, kind=kind, title=title, state=state
+            )
         except MissingCampaignError as exc:
             raise NotFoundError(str(exc)) from None
         except StoreError as exc:
             raise GameError(str(exc)) from None
+        for s in filled:
+            await snapshots.take(
+                self._store,
+                ctx,
+                int(s["character_id"]),
+                kind="game_start",
+                label=f"Before {title}",
+                campaign_id=campaign_id,
+                game_id=number,
+                skip_unchanged=False,
+            )
+        return number
 
     # ---------- running ----------
 
@@ -615,6 +710,19 @@ class RpgRunner:
         ]
         events.append({"state": table.state, "status": status})
         self._publish(game, events)
+        for kind, label, character, sheet in snapshots.moments(
+            [e["entry"] for e in events if "entry" in e], table.state.get("seats") or []
+        ):
+            await snapshots.take(
+                self._store,
+                ctx,
+                character,
+                kind=kind,
+                label=label,
+                sheet=sheet,
+                campaign_id=campaign_id,
+                game_id=game,
+            )
         table.sealed = len(table.transcript)
         logged, table.roll_log = table.roll_log, []
         for body in logged:
@@ -1043,6 +1151,9 @@ class RpgRunner:
                 " before them, put right.\n\n" + ask
             )
         messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
+        if ref:
+            # Shown once on this sheet: this turn's narration is judged afresh.
+            table.state["table"].pop("off_book", None)
         tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
         tuning = await self._tuning(ctx)
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
@@ -1050,7 +1161,12 @@ class RpgRunner:
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
         retries = 0
         cut = False
-        for _ in range(REFEREE_ROUNDS if ref else GM_ROUNDS):
+        # The narration check (M6): what this turn said, the tools it called and the text that
+        # backs a figure, from the rolls since the referee last spoke and this turn's results.
+        # The sheet backs a credit figure too: a balance or a price it shows is not news.
+        check = _NarrationCheck(_since_referee(table), _dead_names(notes), sheet) if ref else None
+        rounds = REFEREE_ROUNDS if ref else GM_ROUNDS
+        for round_no in range(rounds):
             # A retry after a turn that ran out of room thinks less and is told why.
             asked = _nudged(messages) if cut else messages
             try:
@@ -1090,7 +1206,22 @@ class RpgRunner:
             cut = False
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
+            if check is not None:
+                # What reached the table, tidied and capped as the table keeps it.
+                check.said.append(tidy(turn.text or "", table.narration_max))
             if not calls:
+                # One correction a turn, under the round cap and never on its last round: a
+                # second miss is only logged, so a wrong flag never stalls the table. A round
+                # that said nothing has no assistant words to answer, and an empty assistant
+                # message is refused by the providers, so the note follows the tool results.
+                text = (turn.text or "").strip()
+                last = messages[-1] if messages else None
+                can = round_no < rounds - 1 and (text or isinstance(last, ToolResultMessage))
+                note = check.run(game) if check is not None and can else ""
+                if note:
+                    messages += [AssistantMessage(text=text)] if text else []
+                    messages.append(UserMessage(note))
+                    continue
                 break
             results = []
             for call in calls:
@@ -1101,6 +1232,15 @@ class RpgRunner:
                 if table.pending is not None or table.ended is not None:
                     break
             answered = {r.tool_call_id for r in results}
+            if check is not None:
+                # A refused call moved nothing, so it backs nothing.
+                done = {r.tool_call_id for r in results if not r.is_error}
+                check.called |= {c.name for c in calls if c.id in done}
+                check.backing += [r.content for r in results if not r.is_error]
+                if check.noted and len(done) < len(results):
+                    # A call tried after the note and refused: the referee meant a change the
+                    # state never took, so every word of the turn counts again at its end.
+                    check.heard = 0
             messages += [
                 AssistantMessage(
                     text=turn.text or "", tool_calls=[c for c in calls if c.id in answered]
@@ -1108,7 +1248,12 @@ class RpgRunner:
                 ToolResultMessage(results=results),
             ]
             if table.pending is not None or table.ended is not None:
+                if check is not None:
+                    # The spotlight has moved on: too late to correct, so only logged.
+                    check.run(game, final=True)
                 return
+        if check is not None:
+            check.run(game, final=True)
         if table.pending is None and table.ended is None:
             # A GM that only narrated still owes someone the spotlight.
             nxt = table.next_in_round()
@@ -1237,6 +1382,18 @@ class RpgRunner:
                         bane=a.get("bane"),
                         chain=a.get("chain"),
                     ), False
+                case "opposed_check":
+                    return table.opposed_check(
+                        str(a.get("seat", "")),
+                        str(a.get("skill") or ""),
+                        str(a.get("characteristic", "")),
+                        str(a.get("opponent", "")),
+                        str(a.get("why", "")),
+                        opponent_skill=str(a.get("opponent_skill") or ""),
+                        opponent_characteristic=str(a.get("opponent_characteristic") or ""),
+                        opponent_dm=a.get("opponent_dm") or 0,
+                        dms=a.get("dms"),
+                    ), False
                 case "start_combat":
                     return table.start_combat(
                         await self._roster_fighters(ctx, info, a.get("npcs")),
@@ -1257,6 +1414,15 @@ class RpgRunner:
                         armour=a.get("armour"),
                         ap=a.get("ap") or 0,
                         melee=a.get("melee") is True,
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                        reaction=str(a["reaction"]) if a.get("reaction") else None,
+                        aim=a.get("aim") or 0,
+                        cover=a.get("cover"),
+                        prone=a.get("prone"),
+                        fire=str(a["fire"]) if a.get("fire") else None,
+                        auto=a.get("auto") or 0,
+                        hiding=a.get("hiding"),
                     ), False
                 case "apply_damage":
                     return table.apply_damage(
@@ -1335,6 +1501,21 @@ class RpgRunner:
                         a.get("amount"),  # type: ignore[arg-type]
                         str(a.get("why", "")),
                     ), False
+                case "gear":
+                    return table.gear(
+                        str(a.get("seat", "")),
+                        str(a.get("change", "")),
+                        str(a.get("item", "")),
+                        str(a.get("why", "")),
+                        qty=1 if a.get("qty") is None else a.get("qty"),
+                        cost=a.get("cost"),
+                    ), False
+                case "shop":
+                    if a.get("open") is True:
+                        return table.open_shop(
+                            a.get("tl"), str(a.get("place") or ""), str(a.get("why") or "")
+                        ), False
+                    return table.close_shop(), False
                 case "pass_time":
                     return table.pass_time(
                         a.get("amount"),  # type: ignore[arg-type]
@@ -2176,9 +2357,21 @@ class RpgRunner:
         # must not write this game's older sheet over it.
         if not marks.get("sheets_written"):
             await self._store.clear_boards(ctx, game)
+            row = await self._store.game(ctx, game)
+            title = row.title if row is not None else "the game"
             for s in table.crew():
                 if s.get("character_id"):
                     await self._store.save_character(ctx, int(s["character_id"]), sheet=s["sheet"])
+                    await snapshots.take(
+                        self._store,
+                        ctx,
+                        int(s["character_id"]),
+                        kind="game_end",
+                        label=f"After {title}",
+                        campaign_id=campaign_id,
+                        game_id=game,
+                        skip_unchanged=False,
+                    )
             marks["sheets_written"] = True
             await self._store.save_game(
                 ctx, game, state=table.state, transcript=table.transcript, status="done"
@@ -2697,13 +2890,18 @@ class RpgRunner:
             pending["picked"] = len(hidden.picked)
             out: dict[str, Any] = {"face": face, "faces": list(board), "done": hidden.done}
             if hidden.done:
+                before = len(table.transcript)
                 table.finish_pick(hidden)
                 await self._store.clear_boards(ctx, game)
-                # The roll just made, not the damage a Traveller's hit rolled after it.
+                # The roll just made: the first after the pick, not the damage a hit rolled
+                # after it or an opponent's check an opposed roll made at once.
                 out["roll"] = next(
-                    e
-                    for e in reversed(table.transcript)
-                    if e["t"] == "roll" and e.get("roll") != "damage"
+                    (
+                        e
+                        for e in table.transcript[before:]
+                        if e["t"] == "roll" and e.get("roll") != "damage"
+                    ),
+                    None,
                 )
             return out
 
@@ -2728,6 +2926,27 @@ class RpgRunner:
             return got
 
         return await self._owner_act(ctx, game, act, guest_seat, guest_link)
+
+    async def shop(
+        self, ctx: SessionContext, game: int, seat: str, change: str, what: str, qty: int
+    ) -> dict[str, Any]:
+        """The owner buys or sells for one of the crew on the shopping trip the referee opened.
+        Not an answer to the pending decision, so the turn order is left as it is: the game is
+        saved with its status unchanged and nothing is spawned."""
+        async with self._held(game):
+            row, table = await self._load(ctx, game)
+            if not isinstance(table, TravellerTable):
+                raise GameError("Only a Traveller game has a shop.")
+            if row.status not in ("waiting", "playing", "paused"):
+                raise GameError(f"The game is {row.status}.")
+            sheet = table.seat(seat).get("sheet") or {}
+            library = self._rules()
+            pack = await library.get(ctx, str(sheet.get("pack") or "")) if library else None
+            table.rules = pack
+            sent = len(table.transcript)
+            entry = table.shop(seat, change, what, qty)
+            await self._save(ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id)
+        return entry
 
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         await self._cancel(game)
@@ -2822,7 +3041,7 @@ class RpgRunner:
         tasks = [t for t in (*self._tasks.values(), *self._talks.values()) if not t.done()]
         for task in tasks:
             task.cancel()
-        # Write-backs are not cancelled: they get the same grace to finish.
+        # Write-backs are not canceled: they get the same grace to finish.
         tasks += [t for t in self._writebacks.values() if not t.done()]
         # A story fold is redone after the next game, so it is not worth the grace; it is
         # still awaited, so it sees its cancellation before the loop closes.

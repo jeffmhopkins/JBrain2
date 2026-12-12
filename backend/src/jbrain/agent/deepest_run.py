@@ -173,16 +173,16 @@ async def run_deepest(
         except asyncio.CancelledError:
             # The lane's wall-clock watchdog fired (or an explicit cancel). Record a terminal
             # status and post a notice below, then re-raise so the lane settles the task as
-            # cancelled — WITHOUT this, `except Exception` misses CancelledError and the
+            # canceled — WITHOUT this, `except Exception` misses CancelledError and the
             # run-state row is left 'running' forever with no notice (a silent strand).
             status = "cancelled"
             raise
         except Exception:  # noqa: BLE001 — a run failure is a recorded status, never a lane crash
             log.warning("deepest_run.failed", run_id=run_id, exc_info=True)
     finally:
-        # Every exit — done, failed, or cancelled — records a terminal status and posts a
+        # Every exit — done, failed, or canceled — records a terminal status and posts a
         # notice, best-effort. A finally's awaits complete even while a CancelledError is
-        # propagating, so a watchdog-cancelled run is never left 'running' and always tells
+        # propagating, so a watchdog-canceled run is never left 'running' and always tells
         # the owner it stopped.
         with contextlib.suppress(Exception):
             await run_state.finish(maker, ext_ctx, run_id=run_id, status=status)

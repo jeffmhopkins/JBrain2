@@ -3,7 +3,7 @@
 
 v3 deleted the drive meters (food/energy/fun/love): a needs-free "just alive and playful"
 pet is the design (validated — PF.Magic's Petz exposed no meters and made mood readable
-from behaviour), and the pet's continuous, autonomous life now runs on the wall. What
+from behavior), and the pet's continuous, autonomous life now runs on the wall. What
 stays here is the **command vocabulary + script math** the server still uses to relay a
 phone/talk command to the wall — pure and side-effect-free so it unit-tests with no DB:
 `clean_script` bounds a script to the fixed allow-list (short, in-vocabulary, affordance-
@@ -152,7 +152,7 @@ CANNED_SCRIPTS: dict[str, list[dict[str, Any]]] = {
         {"action": "idle"},
     ),
     # W3 activities — the wall renders dedicated jump-rope / synth animations for these
-    # actions (the primitives are recognised there); the scripts keep them bounded + terminating.
+    # actions (the primitives are recognized there); the scripts keep them bounded + terminating.
     "jumprope": _script(
         {"action": "jumprope", "duration_ms": 9000, "emotion": "excited"}, {"action": "idle"}
     ),
@@ -194,7 +194,7 @@ BUTTON_ACTIONS = frozenset(CANNED_SCRIPTS)
 @dataclass(frozen=True)
 class Step:
     """One bounded action in a script. `target`/`destination` are read only for targeted
-    primitives; `duration_ms` bounds an in-place motion; `emotion` colours the pose."""
+    primitives; `duration_ms` bounds an in-place motion; `emotion` colors the pose."""
 
     action: str
     target: str | None = None

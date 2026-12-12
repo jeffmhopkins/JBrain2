@@ -86,7 +86,7 @@ def refusal_reason(headers: Headers, method: str | None, path: str) -> str | Non
     site = headers.get("sec-fetch-site")
     if site is not None:
         site = site.strip().lower()
-        # Only the two values that mean "this origin" pass; anything unrecognised is foreign.
+        # Only the two values that mean "this origin" pass; anything unrecognized is foreign.
         if site in ("same-origin", "none"):
             return None
         # The api serves no HTML: links into the PWA land on Caddy's static shell, never

@@ -257,7 +257,7 @@ def _current_groups(
 
 def _head_line(handle: str, row: Mapping[str, Any]) -> str:
     """One live head, addressable. The VALUE is what distinguishes the rows of a
-    multi-row key, so it leads; the statement is what the owner would recognise."""
+    multi-row key, so it leads; the statement is what the owner would recognize."""
     value = row.get("object_entity_name") or _value_text(row) or "(no value)"
     return f"{handle}  → {value} — {row.get('statement') or ''}".rstrip(" —")
 
@@ -300,7 +300,7 @@ def build_reply_write_handlers(
     # One `NoteGraphWriter` per CONVERSATION, for the life of this registry — which is
     # the process's, since `readtools.build_registry` is called once at startup.
     #
-    # Not an optimisation. The writer owns the call budgets and the handle table, and
+    # Not an optimization. The writer owns the call budgets and the handle table, and
     # building one per call made both inert: `CORRECT_CALL_BUDGET` re-created a fresh
     # `ToolCallBudget(6)` on every call, so seven consecutive corrections each reported
     # "5 calls left" and the seventh still wrote — the exact failure `graphwritetools`
@@ -544,7 +544,7 @@ def build_reply_write_handlers(
         # (R3's second review, finding 3). `decide()`'s correction branch commits active
         # + PINNED, so at an address holding nothing this verb does not correct anything —
         # it MINTS a new fact that no later note can supersede. On a turn where the
-        # owner's words became the note's text that is the designed behaviour and stays.
+        # owner's words became the note's text that is the designed behavior and stays.
         # On a turn where they did not, it is the worst write in the system: the row cites
         # text that exists nowhere, so no re-reading of the note can ever falsify it, and
         # no correction note can reach it either. `narrow_for_unlanded_reply` takes

@@ -2,7 +2,7 @@
 # (docs/mocks/jpanel-cast/README.md, the jpanel Cast spike).
 #
 # `python:3.12-slim` and PIP, the `endpoint` rule: PyChromecast and its zeroconf/protobuf
-# are pure Python or ship wheels, so there is no apt ABI to honour. Pinned to the version
+# are pure Python or ship wheels, so there is no apt ABI to honor. Pinned to the version
 # supervisor's dev extra tests against.
 #
 # HOST NETWORK (compose): mDNS discovery and a card the TVs fetch from the box's LAN

@@ -80,7 +80,7 @@
 #      waterfall PNG and, with --csv, rtl_power's raw numbers next to it; --out picks where.
 #      --channel-khz is how wide a signal is HERE — 15 on 2m, 25 on 70cm/airband/marine,
 #      200 on FM broadcast, thousands on a cellular carrier. Off the narrowband bands
-#      it is not optional: it sizes the neighbourhood `steady` judges a bin against.)
+#      it is not optional: it sizes the neighborhood `steady` judges a bin against.)
 #   scripts/debug-connect.sh soapy-probe [--serial S] [--mhz 10.0] [--rate 256000] [--bins 1024]
 #     (F0 of SDR_IQ_SPECTRUM_PLAN: does this radio really behave the way the I/Q spectrum
 #      engine assumes? Returns a VERDICT — `ok`, a one-line summary, and `findings` naming
@@ -89,7 +89,7 @@
 #      is SOAPY_SDR_OVERFLOW really reported under induced backpressure, does the achieved
 #      rate match the requested one, and — the one nothing else can answer — did `bufflen`
 #      actually take, measured as a callback period. Also captures one frame through the
-#      real FFT — the strongest bin EXCLUDING the centre one, since a peak there is the
+#      real FFT — the strongest bin EXCLUDING the center one, since a peak there is the
 #      receiver's own DC offset — so the 10 MHz default is a WWV check. The ADC path
 #      below 24 MHz IS alive: an early single-frame reading called it `dead` at 5, 7.15
 #      and 10 MHz and that verdict was WRONG — the direct-sampling branch needs a moment
@@ -104,7 +104,7 @@
 #      seconds and gives the radio back. Read `level` on any HF section: `headroom_db`
 #      is how far the loudest SAMPLE of the worst row sat below the converter's full
 #      scale and `clipped_share` is what reached the rail. No picture can tell you this
-#      — every bin is normalised — and below 24 MHz there is no gain stage, so an
+#      — every bin is normalized — and below 24 MHz there is no gain stage, so an
 #      antenna that overloads the ADC is fixed with an attenuator or a filter, never a
 #      setting. Answers the three things nothing else can —
 #      which engine actually ran (the sidecar falls back to rtl_power at runtime when a

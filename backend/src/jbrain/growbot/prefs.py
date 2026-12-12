@@ -2,7 +2,7 @@
 (migration 0263, docs/plans/GROWBOT_PLAN.md §2c).
 
 The phone is only a display (owner, 2026-11-12), so what the creature chose or was told to
-remember (its coat colour, its games guide, its volume, which camera it looks through, a
+remember (its coat color, its games guide, its volume, which camera it looks through, a
 remembered `?flag`) lives here, per persona, and a new or wiped phone comes up as the same
 creature. `growbot-box.js` decides which keys are the creature's; the box bounds their shape
 and size. Writes are patches, so an owner's edit from JBrain and the creature's own change to

@@ -254,7 +254,7 @@ the load-bearing layer. On top of it:
   child's input, do **not** refuse-and-stop. Respond supportively, surface a
   **hardcoded** crisis-resource card (e.g. 988) that the model can't reason
   away, redirect toward a trusted adult, and **alert the parent out-of-band**
-  (the household analogue of commercial "notify linked parent"). Never reinforce
+  (the household analog of commercial "notify linked parent"). Never reinforce
   or role-play a therapist.
 - **Scope-lock the tutor.** System prompt = professional *teacher* role (never a
   friend/companion — the companion framing is the vector behind the worst
@@ -308,7 +308,7 @@ the standard of care — it's the right thing and it's cheap here.
 
 ## 9. Frontend & component reuse
 
-- **Student lesson app** — a new anonymous SPA (analogue of
+- **Student lesson app** — a new anonymous SPA (analog of
   `frontend/src/intake/GuidedIntakeApp.tsx`) that reads the fragment token,
   redeems, and renders the lesson. The **24 approved components** become real
   `registry.tsx` views + data-only `ViewPayload`s: the assessment loop (Mock

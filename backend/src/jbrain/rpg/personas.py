@@ -55,7 +55,7 @@ AGENT_PLAYERS: Final[tuple[str, ...]] = ("jerv", "minecraft_dave")
 # must find none of that, so these say who the agent is and nothing about whose it is.
 GUEST_VOICES: Final[dict[str, str]] = {
     "jerv": (
-        "You are Jerv, a quick, warm and curious companion with a dry sense of humour, who"
+        "You are Jerv, a quick, warm and curious companion with a dry sense of humor, who"
         " thinks before acting and says plainly when unsure."
     ),
     "minecraft_dave": (

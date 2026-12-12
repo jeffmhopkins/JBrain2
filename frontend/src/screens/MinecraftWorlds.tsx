@@ -554,7 +554,7 @@ export function useWorlds({
           startFollow(since, false, `import ${file.name}`, () => landed());
         } else landed(res?.name);
       } catch (err) {
-        if (isAbort(err)) toast("Upload cancelled — nothing was imported");
+        if (isAbort(err)) toast("Upload canceled — nothing was imported");
         else if (err instanceof ApiError && err.status === 400) {
           // The box refused the file itself: the card says why, with another try.
           setUploadFailed({ slot, detail: err.message });
@@ -1160,7 +1160,7 @@ export function Seg<T extends string>({
   value: T | string;
   onPick: (v: T) => void;
   four?: boolean;
-  /** Words per option, where they aren't the capitalised value. */
+  /** Words per option, where they aren't the capitalized value. */
   text?: Partial<Record<T, string>>;
   /** A wider share of the row for a longer word, so it fits a third of 320 px at full Text size. */
   weights?: Partial<Record<T, number>>;

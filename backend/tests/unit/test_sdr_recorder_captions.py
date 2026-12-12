@@ -9,7 +9,7 @@ bytes is exactly that.
 
 The other half of what is pinned here is that adding a second kind did not move the
 first one. The audio path is asserted byte-for-byte in the same terms it was before, in
-this file as well as its own, because a refactor that parameterised the source is
+this file as well as its own, because a refactor that parameterized the source is
 precisely the change that can quietly reroute it.
 """
 
@@ -79,7 +79,7 @@ class _Stream:
         #: Released by a test that needs the next frame to arrive AFTER the previous one
         #: was transcribed. Without it every scripted frame lands before the loop takes
         #: any of them, and `Backlog` correctly merges them into one clip — which is the
-        #: real behaviour, but not the one a test about two separate transmissions means.
+        #: real behavior, but not the one a test about two separate transmissions means.
         self.resume = asyncio.Event()
 
     async def aiter_bytes(self):
@@ -464,7 +464,7 @@ async def test_captions_start_their_own_stream_rather_than_needing_cc_on_first(
 async def test_recording_audio_still_opens_the_audio_stream_and_never_whisper(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The audio path, bit for bit, after the source was parameterised. The digest is the
+    """The audio path, bit for bit, after the source was parameterized. The digest is the
     assertion that matters: the same bytes in the same order into the same store."""
     chunks = [b"ID3frame-one", b"frame-two", b"frame-three"]
     stream = _Stream(chunks)

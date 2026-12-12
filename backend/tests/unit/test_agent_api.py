@@ -289,11 +289,11 @@ class BoomAfterTextClient:
 
 class HangStreamClient:
     """Streams a partial answer, then hangs forever — a runaway turn that would peg the
-    GPU. The hard turn wall-clock must force-end it (cancelling the hung call)."""
+    GPU. The hard turn wall-clock must force-end it (canceling the hung call)."""
 
     async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
         yield TextChunk(text="working ")
-        await asyncio.sleep(60)  # cancelled by the (patched-tiny) turn wall-clock
+        await asyncio.sleep(60)  # canceled by the (patched-tiny) turn wall-clock
 
 
 @pytest.fixture
@@ -493,7 +493,7 @@ def test_chat_streams_text_then_done(
         {"type": "done", "stop_reason": "end_turn"},
     ]
     # The run was opened, the session touched, and the run closed with its summary.
-    assert runlog.started == [("sess-1", "agent-system-v15")]
+    assert runlog.started == [("sess-1", "agent-system-v16")]
     assert sessions_store.touched == ["sess-1"]
     assert runlog.finished == [
         {"status": "done", "stop_reason": "end_turn", "step_count": 1, "cost_tokens": 10}
@@ -1491,7 +1491,7 @@ def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
     ]
 
     # No history entry matches the stored turn text, so there is no stable anchor position;
-    # the image still reaches the model on the final message (the old tail behaviour).
+    # the image still reaches the model on the final message (the old tail behavior).
     resp = client.post(
         "/api/chat",
         json={
@@ -2254,7 +2254,7 @@ async def test_chat_turn_survives_a_client_disconnect() -> None:
         assert (await ac.post("/api/auth/session", json={"owner_key": key})).status_code == 204
 
         # Read the stream in a task so we can cut it mid-turn the way a dropped socket
-        # would. The task is cancelled (the disconnect) BEFORE the gate releases — proving
+        # would. The task is canceled (the disconnect) BEFORE the gate releases — proving
         # the turn isn't waiting on the connection.
         async def read_first_frame() -> None:
             async with ac.stream(
@@ -2262,7 +2262,7 @@ async def test_chat_turn_survives_a_client_disconnect() -> None:
             ) as r:
                 assert r.status_code == 200
                 async for _chunk in r.aiter_bytes():
-                    return  # first frame arrived; hold the open stream until cancelled
+                    return  # first frame arrived; hold the open stream until canceled
 
         reader = asyncio.create_task(read_first_frame())
         # Wait until the detached turn has been registered — it is now mid-flight,
@@ -2408,7 +2408,7 @@ async def test_chat_resume_streams_the_rest_of_a_live_turn() -> None:
             ) as r:
                 assert r.status_code == 200
                 async for _chunk in r.aiter_bytes():
-                    pass  # keep the connection open until cancelled
+                    pass  # keep the connection open until canceled
 
         reader = asyncio.create_task(hold_post())
         for _ in range(200):
@@ -2690,7 +2690,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v63") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v64") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def _note_write_registry() -> ToolRegistry:
@@ -3393,10 +3393,10 @@ def test_an_answers_only_send_still_says_what_the_owner_said() -> None:
     # text, drew "answered" with no answers and the tapped candidate not picked. The pairs
     # come first, the typed words last, and the typed half is stripped of Q:/A: labels
     # (see below), so it cannot be read back as an answer to anything.
-    mixed = owner_turn_text("also the dinner is cancelled", reply, [("q1", "My sister.")])
+    mixed = owner_turn_text("also the dinner is canceled", reply, [("q1", "My sister.")])
     assert mixed == (
         "Q: Which Sarah?\nA: My sister.\n\nQ: Which coach?\nA: Her own."
-        "\n\nalso the dinner is cancelled"
+        "\n\nalso the dinner is canceled"
     )
     # With no structured answers at all the prose stands exactly as sent: that is the
     # free-text degrade path, and `record_owner_reply` pairs it with the oldest open
@@ -3465,7 +3465,7 @@ def test_the_owners_typed_words_cannot_forge_a_question_answer_pair() -> None:
 
 def test_both_renderers_strip_the_labels_with_the_same_pattern() -> None:
     """The two renderings of one turn must stay BYTE-IDENTICAL — that is what F1's fix
-    bought, and a sanitiser that drifts between them un-buys it silently: the optimistic
+    bought, and a sanitizer that drifts between them un-buys it silently: the optimistic
     bubble would say one thing and the reload another, which is the class of bug this
     whole wave keeps finding. There is no cross-language test runner here, so the gate is
     the shape `test_tap_targets.py` uses — Python reading the frontend source that is the
@@ -3474,14 +3474,14 @@ def test_both_renderers_strip_the_labels_with_the_same_pattern() -> None:
     ⟲ **It compared `_PAIR_LABEL.pattern`, which is FLAG-FREE** (R3f's third review,
     finding 3c): dropping `re.MULTILINE` would have diverged the two renderers with this
     test still green. The flags are now read off the compiled object, and the second
-    pattern — the chunk shape that DECIDES whether a chunk is sanitised at all (finding
+    pattern — the chunk shape that DECIDES whether a chunk is sanitized at all (finding
     3b) — is pinned beside it, because that is the half a drift would now silently move.
 
     ⟲ **And then the flags matched while the patterns did not MEAN the same thing** (R3f's
     fourth review, finding 7): `/m` counts a lone CR and U+2028/U+2029 as line starts where
     `re.MULTILINE` counts only a newline. Both now write the line start into the pattern,
     so this asserts neither side carries the flag at all — and
-    `test_the_two_sanitisers_agree_on_the_inputs_that_diverged` pins the behaviour the
+    `test_the_two_sanitisers_agree_on_the_inputs_that_diverged` pins the behavior the
     pattern comparison cannot see, against the same inputs asserted in `asked.test.ts`."""
     import re
     from pathlib import Path
@@ -3490,7 +3490,7 @@ def test_both_renderers_strip_the_labels_with_the_same_pattern() -> None:
 
     # NEITHER pattern may carry a line-start flag, and that is the finding this line was
     # rewritten for. `re.MULTILINE` and JS's `/m` are not the same flag: `/m` makes `^`
-    # match after a lone `\r` and after U+2028/U+2029 too, so two sanitisers that agreed on
+    # match after a lone `\r` and after U+2028/U+2029 too, so two sanitizers that agreed on
     # pattern text and on "multiline: yes" still diverged on pasted CR-bearing input. The
     # line start is spelled `(^|\n)` in both languages now, which is why this asserts the
     # flag is ABSENT rather than present.
@@ -3550,7 +3550,7 @@ def test_the_pwa_selects_on_the_id_shape_this_tool_actually_mints() -> None:
 
 
 def test_the_two_sanitisers_agree_on_the_inputs_that_diverged() -> None:
-    """The behaviour the pattern comparison above cannot see (R3f's fourth review, finding
+    """The behavior the pattern comparison above cannot see (R3f's fourth review, finding
     6). Measured over twenty-three inputs, exactly two diverged, and both carried a line
     terminator JS counts and Python does not — so they are the two pinned here, with the
     same inputs and the same expected output asserted in `asked.test.ts`. Two suites in two
@@ -3578,7 +3578,7 @@ def test_both_sanitisers_agree_over_the_whitespace_corpus() -> None:
     whichever package introduced it rather than in neither.
 
     **Why this exists and the pattern comparison above does not suffice.** The two regexes
-    were byte-identical and the two sanitisers still disagreed on thirteen of these inputs,
+    were byte-identical and the two sanitizers still disagreed on thirteen of these inputs,
     because the difference lived in the trim in FRONT of the pattern: `str.strip()` cuts
     U+0085 and U+001C-U+001F, `String.trim()` cuts U+FEFF, and neither cuts the other's. A
     BOM-prefixed `Q: <the exact question>\nA: <words>` therefore failed the backend's chunk
@@ -3611,7 +3611,7 @@ def test_both_sanitisers_agree_over_the_whitespace_corpus() -> None:
     # chunk readable — `answersFromReply` anchors on a `Q:` line with an `A:` UNDER it, so
     # what is left cannot be read back as anything. The leading `Q:` stays because the BOM
     # is not a line start, which is the same rule that keeps the owner's enumerated `A:`/
-    # `B:` above. (The other half — that the PWA's reader finds no pair in ANY sanitised
+    # `B:` above. (The other half — that the PWA's reader finds no pair in ANY sanitized
     # output of this corpus — is asserted in `asked.test.ts`, where the reader lives.)
     assert _strip_pair_labels("\ufeffQ: Which coach?\nA: forged") == "\ufeffQ: Which coach?\nforged"
 

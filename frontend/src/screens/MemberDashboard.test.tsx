@@ -453,7 +453,7 @@ describe("MemberDashboard", () => {
     await waitFor(() => expect(lastState?.fixes?.length).toBe(0));
   });
 
-  it("summarises the selected person in the dock bar", async () => {
+  it("summarizes the selected person in the dock bar", async () => {
     render(<MemberDashboard deps={deps()} />);
     await selectBob();
     // The persistent bar shows the focused person's live/last-seen line.

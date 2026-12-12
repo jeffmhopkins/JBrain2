@@ -282,7 +282,7 @@ describe("beds and the respawn curve (§M8)", () => {
     // It bows off the straight line between the ends: a jump, not a path.
     const mid = segs[Math.floor(segs.length / 2)];
     expect(Math.abs((mid?.ax ?? 0) + (mid?.ay ?? 0) - 200)).toBeGreaterThan(20);
-    // Halo then colour, twice: the curve and its arrowhead.
+    // Halo then color, twice: the curve and its arrowhead.
     expect(log.filter(([k]) => k === "stroke")).toHaveLength(4);
     const first = segs[0];
     expect(Math.hypot(first?.ax ?? 0, (first?.ay ?? 0) - 200)).toBeGreaterThan(10);

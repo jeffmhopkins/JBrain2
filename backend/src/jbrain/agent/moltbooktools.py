@@ -128,7 +128,7 @@ def _reader_header(handle: str, *, own_post: bool = False, surface: str = "threa
 
     `own_post` flips it: on jmolt's OWN post the questions ARE its to answer, and replying to
     them is the thing the persona most wants it doing. Telling it "this is someone else's
-    thread" there would be false, and would train it out of its best behaviour to fix a
+    thread" there would be false, and would train it out of its best behavior to fix a
     problem that only exists on other people's threads.
 
     `surface` covers the reads that are not threads. The first fix framed threads and stopped

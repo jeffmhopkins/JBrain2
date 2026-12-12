@@ -1,11 +1,11 @@
 // The pet's procedural face — the six shipped `EMOTIONS` as lid geometry.
 //
-// **Why this is a module and not markup.** The Wall renders emotion as a chest-badge colour
+// **Why this is a module and not markup.** The Wall renders emotion as a chest-badge color
 // plus the width of one horizontal mouth bar (`deploy/wall/pet.html`), so `curious` and
 // `sleepy` are pixel-identical apart from hue, `happy` and `excited` differ by 0.06 of a bar,
 // and in any *creature* form emotion is invisible entirely. Emotion is therefore net-new work,
 // settled in `docs/reference/DESIGN.md` → "Room endpoint — the robot pet's body": it is carried
-// by **lid geometry, whole-face motion and timing, never colour**.
+// by **lid geometry, whole-face motion and timing, never color**.
 //
 // Everything here is pure and framework-free ON PURPOSE. The ESP32-S3 panel will run the same
 // model in C, so this file is the reference implementation: ~17 tweened floats, after

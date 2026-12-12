@@ -50,7 +50,7 @@ CENTER = 145_000_000
 
 
 def _tone(samples: int, offset_hz: float, amplitude: float = 1.0) -> np.ndarray:
-    """A complex exponential at `offset_hz` from the centre, as the stream sees it."""
+    """A complex exponential at `offset_hz` from the center, as the stream sees it."""
     k = np.arange(samples, dtype=np.float64)
     phase = 2.0j * np.pi * offset_hz * k / RATE
     return (amplitude * np.exp(phase)).astype(np.complex64)
@@ -65,7 +65,7 @@ def test_a_tone_lands_in_the_bin_its_frequency_names() -> None:
     """The frame's own `start_hz`/`bin_hz` must address it — that is the contract a
     client draws from, so an index computed any other way would prove nothing."""
     spectro = iq.Spectrometer(N, RATE)
-    offset = 100 * 600  # 60 kHz above centre: bin-centred by construction
+    offset = 100 * 600  # 60 kHz above center: bin-centered by construction
     frame = spectro.frame(_tone(N * 8, offset), CENTER)
 
     assert int(np.argmax(frame.db)) == _bin_of(frame, CENTER + offset)
@@ -78,8 +78,8 @@ def test_a_full_scale_tone_reads_zero_dbfs() -> None:
     """0 dBFS, not -6.02, and that is the coherent-gain correction doing its job.
 
     A Hann window multiplies a full-scale tone by an average of 0.5, so an FFT
-    normalised by N would report every full-scale signal 6.02 dB low — a number that
-    is about the window rather than about the radio. Normalising by `sum(w)` instead
+    normalized by N would report every full-scale signal 6.02 dB low — a number that
+    is about the window rather than about the radio. Normalizing by `sum(w)` instead
     divides that out, and dBFS goes back to meaning the ADC's full scale. Halving the
     amplitude must then move the reading by exactly 6.02 dB."""
     spectro = iq.Spectrometer(N, RATE)
@@ -91,8 +91,8 @@ def test_a_full_scale_tone_reads_zero_dbfs() -> None:
     half = spectro.frame(_tone(N * 8, offset, amplitude=0.5), CENTER)
     assert half.db.max() == pytest.approx(-6.0206, abs=0.01)
 
-    # Hann's transform is three taps, so a bin-centred tone puts exactly half the
-    # amplitude in each neighbour and nothing anywhere else.
+    # Hann's transform is three taps, so a bin-centered tone puts exactly half the
+    # amplitude in each neighbor and nothing anywhere else.
     peak = int(np.argmax(full.db))
     assert full.db[peak - 1] == pytest.approx(-6.0206, abs=0.01)
     assert full.db[peak + 1] == pytest.approx(-6.0206, abs=0.01)
@@ -112,7 +112,7 @@ def test_two_tones_do_not_smear_into_each_other() -> None:
     assert frame.db[low_bin] == pytest.approx(-6.0206, abs=0.01)
     assert frame.db[high_bin] == pytest.approx(-6.0206, abs=0.01)
 
-    # Everything strictly between the two, minus each tone's two Hann neighbours.
+    # Everything strictly between the two, minus each tone's two Hann neighbors.
     between = frame.db[low_bin + 2 : high_bin - 1]
     assert between.max() < -60.0, "a Hann window must not bridge 252 kHz"
 
@@ -143,7 +143,7 @@ def test_the_noise_floor_sits_where_theory_says() -> None:
 
 
 def test_the_frame_geometry_is_exactly_what_was_asked_for() -> None:
-    """N bins, `bin_hz * N == rate`, and a span centred on the tuned frequency."""
+    """N bins, `bin_hz * N == rate`, and a span centered on the tuned frequency."""
     spectro = iq.Spectrometer(N, RATE)
     frame = spectro.frame(_tone(N * 4, 0.0), CENTER)
 
@@ -185,7 +185,7 @@ def test_the_frame_survives_json_dumps() -> None:
     """The np.float32 trap, made explicit.
 
     `json.dumps` accepts `np.float64` because it subclasses `float`, and refuses
-    `np.float32` because nothing does — so a serialiser that works today breaks the
+    `np.float32` because nothing does — so a serializer that works today breaks the
     day someone halves a dtype to save memory, with no test in between. `.tolist()`
     is the fix, and native floats are what it must actually produce."""
     spectro = iq.Spectrometer(N, RATE)
@@ -280,8 +280,8 @@ def test_the_dc_bin_is_excised_only_when_asked() -> None:
     middle = 512 // 2
 
     assert plain.db[middle] > plain.db[middle + 8] + 20.0, "the fixture has no spike"
-    # THREE bins go, because a periodic Hann puts a bin-centred tone into its two
-    # neighbours at -6 dB as well — excising only the centre left them 35 dB over the
+    # THREE bins go, because a periodic Hann puts a bin-centered tone into its two
+    # neighbors at -6 dB as well — excising only the center left them 35 dB over the
     # floor, a narrower phantom rather than none.
     for offset in (-1, 0, 1):
         assert excised.db[middle + offset] < excised.db[middle + 8] + 3.0
@@ -314,7 +314,7 @@ def test_cs8_samples_convert_to_the_same_picture() -> None:
 
     assert frame.bins == N
     assert int(np.argmax(frame.db)) == _bin_of(frame, CENTER + 60_000)
-    # 8 bits of quantisation, so the level is close rather than exact.
+    # 8 bits of quantization, so the level is close rather than exact.
     assert frame.db.max() == pytest.approx(-6.0206, abs=0.1)
 
     with pytest.raises(ValueError, match="whole I/Q pairs"):
@@ -404,7 +404,7 @@ class TestHeadroom:
     def test_a_clipped_frame_and_a_clean_one_can_draw_the_same_picture(self) -> None:
         """Why this is measured in the time domain at all.
 
-        Both frames are normalised power per bin, so the SHAPE of a clipped capture and
+        Both frames are normalized power per bin, so the SHAPE of a clipped capture and
         a quiet one is the same to within the clipping's own products — which is
         exactly why a waterfall cannot warn anybody, and why the warning has to come
         off the samples."""

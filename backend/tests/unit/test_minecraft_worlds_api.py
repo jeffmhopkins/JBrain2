@@ -196,7 +196,7 @@ def test_map_tiles_pass_through_as_png_and_bad_input_never_reaches_the_box(clien
     assert resp.status_code == 200 and resp.content == png
     assert resp.headers["content-type"] == "image/png"
     assert seen[-1].url.params["slot"] == "slot2"
-    assert seen[-1].url.params["layer"] == "surface"  # true colour unless asked otherwise
+    assert seen[-1].url.params["layer"] == "surface"  # true color unless asked otherwise
     client.get("/api/minecraft/map/tile/overworld/1/-2/3.png?layer=biomes")
     assert seen[-1].url.params["layer"] == "biomes"
     info = client.get("/api/minecraft/map/info?dim=nether").json()

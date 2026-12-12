@@ -68,7 +68,7 @@ describe("stageSize", () => {
     expect(stageSize("pixels", { ...base, dpr: 0, cardPx: null })).toEqual({ w: 368, h: 448 });
   });
 
-  it("actual renders the real millimetres at the measured density", () => {
+  it("actual renders the real millimeters at the measured density", () => {
     const cardPx = 500; // a dense phone: ~148 CSS ppi
     const got = stageSize("actual", { ...base, dpr: 3, cardPx });
     expect(got.w).toBeCloseTo((PANEL_MM_W * cardPx) / CARD_MM_W, 6);
@@ -80,7 +80,7 @@ describe("stageSize", () => {
     expect(got.w / got.h).toBeCloseTo(PANEL_W / PANEL_H, 3);
   });
 
-  it("a denser screen draws the same millimetres in more pixels", () => {
+  it("a denser screen draws the same millimeters in more pixels", () => {
     const sparse = stageSize("actual", { ...base, dpr: 1, cardPx: 323 });
     const dense = stageSize("actual", { ...base, dpr: 3, cardPx: 520 });
     expect(dense.w).toBeGreaterThan(sparse.w);

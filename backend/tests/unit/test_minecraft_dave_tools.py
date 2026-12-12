@@ -441,7 +441,7 @@ async def test_locate_searches_the_dimension_asked_or_the_askers(sidecar) -> Non
 
 
 # The scan GUI gate's fixture: BlockyFox down a mine at y -52, a diamond 13 blocks
-# north-east of them (across, to the block's centre, as the held Tricorder counts it).
+# north-east of them (across, to the block's center, as the held Tricorder counts it).
 FOX = {"dim": "overworld", "x": 32.0, "y": -52.0, "z": -70.0}
 FOUND = {
     "gamertag": "BlockyFox",

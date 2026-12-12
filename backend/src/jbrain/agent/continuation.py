@@ -358,12 +358,12 @@ class PlanContinuationRunner:
                             slots=getattr(executed, "context_slots", None),
                         )
             except asyncio.CancelledError:
-                # The owner hit Stop: the cancel endpoint cancelled THIS turn's task (a different
+                # The owner hit Stop: the cancel endpoint canceled THIS turn's task (a different
                 # task from the sweep). HALT the plan — mark it awaiting-owner, which clears any
                 # pending due-time and makes both the sweep's claim filter and the settle helper
                 # below skip it — so Stop actually stops the loop instead of it re-arming the next
                 # step. The owner resumes by sending a message (the owner-message reset re-opens
-                # the loop). If our OWN task is being cancelled (a shutdown drain), re-raise so the
+                # the loop). If our OWN task is being canceled (a shutdown drain), re-raise so the
                 # sweep loop unwinds cleanly rather than swallowing its cancellation.
                 current = asyncio.current_task()
                 if current is not None and current.cancelling() > 0:

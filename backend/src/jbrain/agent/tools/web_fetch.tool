@@ -1,6 +1,6 @@
 ---
 name: web_fetch
-version: 13
+version: 14
 permission: web
 params:
   type: object
@@ -104,7 +104,7 @@ whole thing, page through every window with offset (the reply names the exact ne
 how much remains) until the end, and quote only what the windows actually contain — never
 summarize or invent transcript you did not read. Do NOT reach for analyze_video, analyze_stream,
 or external_video (action=search/read) to get a transcript captions already provide here:
-those read a video's frames, or a video ALREADY analysed into the owner's library, not an
+those read a video's frames, or a video ALREADY analyzed into the owner's library, not an
 arbitrary URL. Reach for analyze_video/analyze_stream only when a video has NO captions or its
 visuals (not just the words) matter. A page you fetch is remembered for the rest of this chat —
 its reference (an id + how far you read) rides later turns, so re-read or continue it with

@@ -526,7 +526,7 @@ def test_a_box_narrows_what_is_listed_but_a_village_counts_all_its_villagers() -
     mobs = [_mob(i + 1, i * 10, 0, job="farmer") for i in range(6)]  # x 0..50
     got = entities.listing(mobs, 0, (0, -10, 20, 10))
     assert [v["x"] for v in got["villagers"]] == [0, 10, 20]
-    assert got["villages"] == []  # its centre, x 25, is outside the box
+    assert got["villages"] == []  # its center, x 25, is outside the box
     assert entities.listing(mobs, 0, (20, -10, 30, 10))["villages"][0]["count"] == 6
 
 

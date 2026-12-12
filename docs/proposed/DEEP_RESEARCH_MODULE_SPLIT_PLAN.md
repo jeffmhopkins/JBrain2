@@ -8,7 +8,7 @@ registry, the persona/mode routing, the report-view builders, the prompt schemas
 mechanical backstops, the depth/shape directives. That is too much for one file: it is hard
 to navigate, every change touches a giant file, and (incidentally) the size makes it painful
 to move through any whole-file channel. This is a **pure mechanical refactor** — moving code
-into topic modules with **no behaviour change** — so it is low-risk if the moved surface is
+into topic modules with **no behavior change** — so it is low-risk if the moved surface is
 re-exported and the full suite stays green.
 
 ## Why (and why it's a follow-up, not urgent)
@@ -69,4 +69,4 @@ Before moving anything, grep the repo for `from jbrain.agent.deep_research impor
   all green, **with no edits to the test files**.
 - `ruff check` + `ruff format` clean; `scripts/docs-freshness.sh` green.
 - Its own commit/PR, separate from the scratchpad feature (PR #1049) — a clean refactor is much
-  easier to review when it isn't tangled with behaviour.
+  easier to review when it isn't tangled with behavior.

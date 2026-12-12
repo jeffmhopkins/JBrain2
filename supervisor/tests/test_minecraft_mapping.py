@@ -217,7 +217,7 @@ def test_a_chunk_last_saved_before_1_18_is_drawn_not_left_as_a_hole(
     index.refresh()
     assert index.extent(0)["chunks"] == 3
     cols = index.columns(0, 0, 0, 3)
-    # y=80 before 1.18 is y=80 after it: 144 above the new floor, like its neighbour.
+    # y=80 before 1.18 is y=80 after it: 144 above the new floor, like its neighbor.
     assert cols[(1, 0)].height[0] == 144 and cols[(1, 0)].biome[0] == 4
     assert cols[(2, 0)].biome[0] == 1
     assert index.samples(0, 0, 0, 3, 16)[(24, 8)] == (144, 4)

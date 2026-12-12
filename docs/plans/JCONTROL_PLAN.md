@@ -58,7 +58,7 @@ JControl release carries `jcontrol-headless-<version>-x86_64-linux` and its `.sh
 
 - The `jcontrol` sidecar, its compose service, its token volume and its CI image build.
 - `jcontrol` with actions `status`, `find` (the PCs offering to pair, with fingerprint and
-  colour squares), `pair`, `forget` and `look`. `look` runs only `list_pcs`,
+  color squares), `pair`, `forget` and `look`. `look` runs only `list_pcs`,
   `list_monitors`, `list_windows` and `screenshot` (whole monitor or a region). The sidecar
   holds the same list and refuses anything else, so acting is absent at two layers.
 - Nothing is asked of a PC before the sidecar reports it paired.

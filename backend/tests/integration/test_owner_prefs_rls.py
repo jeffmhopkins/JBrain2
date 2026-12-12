@@ -4,7 +4,7 @@ The mandatory per-new-table RLS isolation test for the owner's standing instruct
 (docs/plans/AGENT_INGEST_CONVERSATION_PLAN.md D15). The owner round-trips a rule list; a
 non-owner (capability-token) principal sees ZERO rows and cannot write — the owner
 policy's WITH CHECK blocks it. The tools are exercised through the same RLS-scoped
-session, which is the only place their staging behaviour meets the real Proposal engine:
+session, which is the only place their staging behavior meets the real Proposal engine:
 `prefs_write` must leave the document byte-identical and put an `owner-prefs` row in
 `app.proposals` instead, and the document must change only when the trusted executor
 runs the leaf the owner approved.

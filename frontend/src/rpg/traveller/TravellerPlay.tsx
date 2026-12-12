@@ -406,7 +406,7 @@ function DamageCard({
         {entry.armour > 0 && (
           <div>
             <dt className="tv-with-info">
-              − Armour
+              − Armor
               {entry.ap > 0 ? ` (AP ${entry.ap})` : ""}
               <TermInfo term={terms.find("armour", "armor")} />
             </dt>
@@ -706,8 +706,34 @@ export function travellerChangeText(
         by >= 0 ? `gains Cr${by.toLocaleString("en")}` : `spends Cr${(-by).toLocaleString("en")}`;
       return `${who} ${moved}${why}; now Cr${now}`;
     }
+    case "gear": {
+      const qty = Number(d.qty ?? 1);
+      const item = `${qty > 1 ? `${qty} × ` : ""}${String(d.item ?? "something")}`;
+      const verb: Record<string, string> = {
+        gain: "gains",
+        buy: "buys",
+        lose: "loses",
+        sell: "sells",
+      };
+      if (d.change === "note") return `${who}'s ${String(d.item ?? "")}: ${String(d.why ?? "")}`;
+      const money =
+        typeof d.cost === "number"
+          ? ` for Cr${d.cost.toLocaleString("en")}; now Cr${Number(d.credits ?? 0).toLocaleString("en")}`
+          : why;
+      return `${who} ${verb[String(d.change)] ?? "changes"} ${item}${money}`;
+    }
+    case "shop":
+      return d.open
+        ? `A shop opens at ${String(d.place ?? "the port")}, up to TL${String(d.tl ?? "?")}`
+        : "The shop closes";
     case "heal":
       return healText(d, who, why);
+    case "opposed": {
+      const a = `${String(d.a ?? "?")} (Effect ${signed(Number(d.a_effect ?? 0))})`;
+      const b = `${String(d.b ?? "?")} (Effect ${signed(Number(d.b_effect ?? 0))})`;
+      if (d.winner == null) return `Opposed: ${a} and ${b} tie`;
+      return d.winner === d.a ? `Opposed: ${a} beats ${b}` : `Opposed: ${b} beats ${a}`;
+    }
     case "combat":
       if (d.started) return "The fight begins: round 1";
       if (typeof d.ended === "string") return `The fight is over${d.ended ? `: ${d.ended}` : ""}`;

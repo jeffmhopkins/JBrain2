@@ -13,7 +13,7 @@ doc records *what was chosen over what*.
 |---|---|---|---|
 | `i-drilldown.html` | Drill-down | Two levels — overview, then a pushed page that is entirely one turn | **Chosen** |
 | `g-instrument-panel.html` | Instrument panel | Plot pinned top, shrinking to a strip when a row opens | Rejected |
-| `h-dossier.html` | Dossier | Graph as a header strip; each turn opens a labelled-field dossier | Rejected |
+| `h-dossier.html` | Dossier | Graph as a header strip; each turn opens a labeled-field dossier | Rejected |
 
 Each file is standalone and interactive — open it directly, no build step. The
 control desk drives the running / errored / no-turns states, the tap-target

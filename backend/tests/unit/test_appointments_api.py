@@ -110,7 +110,7 @@ def test_lists_appointments_with_mapped_fields(
         }
     ]
     assert a["source_note_id"] == "n1"  # so the calendar can open the source note
-    # Defaults: a year-back lower bound, cancelled included for the calendar.
+    # Defaults: a year-back lower bound, canceled included for the calendar.
     call = appts.calls[-1]
     assert call["since"] is not None and call["include_cancelled"] is True
 

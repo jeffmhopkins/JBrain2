@@ -267,7 +267,7 @@ and the repo has already settled every component it needs.)*
 | **B** | The `Stream` rows and rail; the outbox; the omnibox shell. | **`Stream.tsx` is rewritten** — its item model becomes note + turns, the day card becomes a unit list, and the rail must not fight the new content. `Omnibox` gains a reply-target mode that changes what a send *means* (`frontend/src/screens/HomeScreen.tsx:339-353`) — the riskiest edit in the whole change, because that is the capture path. Two transcript renderers now exist (the spine and `FullBrainSurface`) and will drift. |
 | **C** | The most, structurally: `AgentSession` (`frontend/src/agent/types.ts:329-361`), `useFullBrain`'s per-session transcripts (`frontend/src/agent/useFullBrain.ts:367`), `FullBrainSurface` + `Bubble` + `AttachmentChip` + `InlineProposal`, the settled chats picker and its 4-action rail, the live-turn glyph. **One transcript renderer for everything.** | **Home is replaced** — `Stream.tsx` stops being the home body, and with it the day-grouped note stream as a concept. Backend-side this is the largest ask: a note must *become* a session (or gain one), and every place that assumes "notes list" vs "sessions list" is touched. |
 
-### Offline behaviour (the IndexedDB outbox)
+### Offline behavior (the IndexedDB outbox)
 
 Today's outbox is `frontend/src/notes/outbox.ts`: an IndexedDB store (`jbrain` / `outbox`,
 `frontend/src/notes/outbox.ts:53-69`) holding `PendingNote` rows **including attachment
@@ -284,7 +284,7 @@ does*.
 | | Offline story |
 |---|---|
 | **A** | **Cleanest separation.** Capture stays exactly as it is. An offline note simply has no thread yet — the tab shows "not captured on the box yet", which is true and easy to render. Answers need their own small outbox (an answer is a correction, so it can ride the existing note-shaped queue: file it as a correction note, `provenance=owner_correction`, and the pipeline applies it on flush). |
-| **B** | **Most exposed.** The composer now has two meanings and offline changes them differently: a capture queues locally and appears immediately (today's behaviour), an answer *cannot* be applied until the box has the thread. Rendering a pending answer inside a spine whose note is itself still pending is a genuinely awkward state, and it lands on the capture path — the one flow that must never get slower or less trustworthy. |
+| **B** | **Most exposed.** The composer now has two meanings and offline changes them differently: a capture queues locally and appears immediately (today's behavior), an answer *cannot* be applied until the box has the thread. Rendering a pending answer inside a spine whose note is itself still pending is a genuinely awkward state, and it lands on the capture path — the one flow that must never get slower or less trustworthy. |
 | **C** | **Middle.** An offline capture must create a *conversation* row optimistically, so the list needs a local, id-less session — new machinery `useFullBrain` does not have. Once built it is uniform (one queue, one row type), but it is the largest offline change, and it puts the outbox under the surface the owner uses to capture. |
 
 ### Risk

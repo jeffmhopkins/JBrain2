@@ -238,7 +238,7 @@ async def _project_one(session: AsyncSession, ent: Entity) -> None:
     status = await _current_status(session, eid)
     if sched is None:
         # No live scheduled time. A CANCELLED appointment keeps its existing row
-        # (marked cancelled) so the feed still emits STATUS:CANCELLED and a
+        # (marked canceled) so the feed still emits STATUS:CANCELLED and a
         # subscribed calendar removes it; anything else timeless (a note edit
         # dropped it, a purge) is removed outright — venue sidecar with it.
         if status == _CANCELLED:

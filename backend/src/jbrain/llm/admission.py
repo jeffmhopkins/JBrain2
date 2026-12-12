@@ -143,7 +143,7 @@ def _usable_gb(pool: Pool) -> float | None:
     only one of the two ways an unread total arrives: `gpu_guard.parse_gpu_mem` accepts a
     `gtt_total_bytes` of 0 as a valid reading, so a device probe that reports zeros hands over
     a 0.0 that looks like data. Either way the arithmetic below would make `usable` the
-    negative reserve and call every model in the catalogue INFEASIBLE — a verdict that means
+    negative reserve and call every model in the catalog INFEASIBLE — a verdict that means
     never retry. One flaky probe would permanently fail every local-model job on the box."""
     if pool.total_gb is None or pool.total_gb <= 0:
         return None

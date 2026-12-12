@@ -75,7 +75,7 @@ Two claims in `SETTLE_OWNERSHIP.md`'s "title/tags gap" paragraph do not survive 
 and the code wins.
 
 **Correction 1 — `agent/externaltools.py` is not a consumer.** The doc names
-`externaltools.py:411-414`'s *"already saved … `<title>` — analysed 3d ago"* line as a
+`externaltools.py:411-414`'s *"already saved … `<title>` — analyzed 3d ago"* line as a
 loser of a blanked title. That line's title comes from `latest_channel_analysis`
 (`external/corpus.py:201-236`), which selects `s.title, s.analyzed_at` from
 `app.external_sources` — the provider's own video title, written by the video-ingest upsert
@@ -109,7 +109,7 @@ returns (`analysis/extraction.py:109-118`); the analyzer pays nothing extra for 
 — they are a by-product of a call made for the facts. The question W5 poses is whether to
 keep paying for the *call* once the facts come from somewhere else.
 
-Note that the box already has a zero-LLM title in production for a neighbouring purpose:
+Note that the box already has a zero-LLM title in production for a neighboring purpose:
 `converse._title` (`analysis/converse.py:231-235`) names the thread in the Chats list from
 the note's first non-blank line, clamped — *"a conversation about a note should be findable
 by the note, not by 'Note 3f2a…'"*. It is the same problem with the same input.
@@ -136,7 +136,7 @@ schema + `PROMPT_VERSION` lineage to maintain; and it buys nothing for section 4
 argument holds, with one refinement worth stating because it cuts the other way from how
 constraint 8 is usually invoked. **Constraint 8 does not forbid this verb.** A title is free
 text and tags are an open list; neither needs a JSON-Schema `enum`, so neither trips the
-harmony segfault. What kills it is the measured behaviour beside constraint 8:
+harmony segfault. What kills it is the measured behavior beside constraint 8:
 `AGENT_INGEST_CONVERSATION_PLAN.md:938-950` — *`required` buys PRESENCE, not MEMBERSHIP* —
 and `tagconsolidate.py` exists precisely because free tags drift. Add the structural costs:
 a fifth write verb widens the D16 allowlist that *is* the security guarantee, must be added
@@ -186,7 +186,7 @@ ratify (A) on the title's account.**
    no migration. The `on_conflict_do_update` set list is what changes.
 
 *Uncertain, and the experiment.* Whether a first-line title is acceptable to the owner is a
-judgement this doc cannot settle from the code. **The experiment is cheap and should run
+judgment this doc cannot settle from the code. **The experiment is cheap and should run
 before S5:** compute `converse._title(note)` beside the stored `note_analysis.title` for the
 existing corpus (read-only, one query plus a Python line) and look at the disagreement rate
 and shape. If first-line titles are bad on more than a small tail, (B) becomes the answer
@@ -228,7 +228,7 @@ text does not say and that change the decision:
    flip too — it is not only an ordinary-note problem.
 3. **It is invisible.** No API field, no PWA reader (`grep integration_state frontend/src
    backend/src/jbrain/api` is empty). It is purely internal orchestration. Nothing the owner
-   sees depends on its *value*; four internal readers depend on its *behaviour*.
+   sees depends on its *value*; four internal readers depend on its *behavior*.
 
 The readers:
 
@@ -375,7 +375,7 @@ answer is not the same three times.
   capability lost.**
 - **`dedup_intent_facts`** (same module) collapses a fact the Integrator emitted twice into
   its best-grounded copy. Same argument, one caveat: the duplicate it removes is a *model*
-  behaviour, not an Integrator-specific one, and the conversation can assert the same fact
+  behavior, not an Integrator-specific one, and the conversation can assert the same fact
   twice. It does not need this helper to survive it — `assert_fact` re-asserting an identity
   key returns `ALREADY` with the same `fact_id` (`SETTLE_OWNERSHIP.md` S3, step 1), which is
   a stronger dedup than this helper's heuristic. **Clean deletion.**
@@ -427,7 +427,7 @@ asserting. After W5 the bounding producer is gone. The owner deletes a sentence 
 and the fact it produced stays `active` and citable until the note is purged or the whole
 corpus is rebuilt — and the rebuild is the remedy precondition 4 just degraded.
 
-`ANALYSIS.md`'s "Reprocessing" is the Living doc that asserts the retraction behaviour, and
+`ANALYSIS.md`'s "Reprocessing" is the Living doc that asserts the retraction behavior, and
 it becomes false for ordinary notes on the day W5 merges. That is a `DOC_LIFECYCLE.md`
 transition-5 obligation in the same PR, and it is also the clearest statement of what the
 wave costs.

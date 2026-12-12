@@ -308,7 +308,7 @@ function* podStep(dim, state, step, ground) {
     world.structureManager.place(pod.id, dim, o);
   } else if (step === "crater") {
     // The crater, the soil it shoved up, and the skid mark, in the local ground's
-    // colours. Heights are the first read's, so a re-run lands on the same blocks.
+    // colors. Heights are the first read's, so a re-run lands on the same blocks.
     for (const c of crater) {
       const g = ground(c.x, c.z);
       if (!g || g.water || inFootprint(c.x, c.z)) continue;

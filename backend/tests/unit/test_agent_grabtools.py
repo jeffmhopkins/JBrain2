@@ -2,7 +2,7 @@
 (graceful degrade), and when present it is a jerv-only `web`-class read-shaped tool the
 curator is never offered.
 
-The handler behaviour (URL/attachment grab, persist with provenance, the show flag, the
+The handler behavior (URL/attachment grab, persist with provenance, the show flag, the
 inline question, error paths) is covered against real Postgres in
 tests/integration/test_grab_frame_pg.py."""
 

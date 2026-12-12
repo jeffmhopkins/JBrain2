@@ -50,7 +50,7 @@ is a deliberate menu pick, *order* is an opt-in drag.
 ### C — swimlane board (`c-board-lanes.html`)
 **One group per screen — a phone Kanban.** Each group is a full-width **lane** you swipe between
 (pager dots up top); the last panel is **＋ New lane**. Drag a card to reorder within its lane, or
-drag to the screen **edge** to carry it into the neighbouring group (edge-dwell pages the board).
+drag to the screen **edge** to carry it into the neighboring group (edge-dwell pages the board).
 Gives each group its own uncluttered space and the strongest "arranging" feel.
 - *For:* distinct spatial model, each group breathes, satisfying for heavy organizers.
 - *Against:* only one group visible at a time (poor overview), horizontal paging fights vertical

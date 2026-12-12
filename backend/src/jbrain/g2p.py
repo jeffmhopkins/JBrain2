@@ -1,6 +1,6 @@
 """Grapheme-to-phoneme for the room endpoint's wake phrase.
 
-WHY THE BOX DOES THIS AT ALL. MultiNet7 English — the recogniser on the panels — decodes
+WHY THE BOX DOES THIS AT ALL. MultiNet7 English — the recognizer on the panels — decodes
 PHONEMES rather than words: the shipped model's own `vocab` file is a language model over the
 single-letter phoneme classes Espressif's `tool/multinet_g2p.py` emits. Their documentation says
 to run that tool over your commands and warns that skipping it calls an internal converter at
@@ -20,7 +20,7 @@ WHAT THIS DOES NOT DO, stated plainly because it decides what the next step can 
 dictionary, not a model: it knows words, and an INVENTED NAME is not a word. Measured
 2026-09-26 — `fish` (the name in use) is present, and so are `blink`, `merc`, `nessa` and
 `bluey`; `quorra` and `tamsin` are NOT. An unknown name returns None here and the panel falls
-back to its own runtime converter, which is exactly today's behaviour and so cannot regress.
+back to its own runtime converter, which is exactly today's behavior and so cannot regress.
 Closing that gap needs a real G2P with out-of-vocabulary handling — `g2p_en` carries a neural
 net for precisely this — and that is a heavier dependency than a data wheel. It is also what
 per-panel sibling names ("tell Quorra") would need, so it is worth doing deliberately rather
@@ -33,7 +33,7 @@ from functools import lru_cache
 
 # The value half of the map in esp-sr's `tool/multinet_g2p.py`, transcribed. ARPAbet with stress
 # markers on the left, the model's single-letter classes on the right; stress variants of the
-# same vowel deliberately collapse to one class, which is the tool's own behaviour rather than a
+# same vowel deliberately collapse to one class, which is the tool's own behavior rather than a
 # simplification made here.
 _ALPHABET: dict[str, str] = {
     "AE1": "a",

@@ -67,7 +67,7 @@ over-applied `qualifier` splits an identity key so nothing supersedes again, and
 an over-applied `confidence` parks a true fact behind a card. Add an arm to
 `FIELD_ARMS` and a grader to `GRADERS`; keep the old arms, they are the record.
 
-## The three behavioural suites (R0 of `AGENT_INGEST_REWRITE.md`)
+## The three behavioral suites (R0 of `AGENT_INGEST_REWRITE.md`)
 
 `shape` and `fields` ask what the model puts in a field. R0 needed two questions those
 cannot reach — *does a GRAMMAR fare better than a word list*, and *what does the agent DO
@@ -81,7 +81,7 @@ when it cannot settle something* — so the probe grew three suites and a second
   the month". **So the PRESENCE-not-MEMBERSHIP rule extends to grammars, not just word
   lists.** What does work: parsing the model's own verbatim `quote` recovers the rule on
   **198 of 200** runs, which is why `repeats` became a handler step rather than a field.
-- **`ask`** and **`contradict`** — behavioural, and they run through `/api/debug/replay`
+- **`ask`** and **`contradict`** — behavioral, and they run through `/api/debug/replay`
   instead of `/tool-probe`, because "does it ask" is never visible in a FIRST call. Both
   attach the real registry tools beside the candidate schema, drive the loop against canned
   tool results, and use the SHIPPED `note_ingest.prompt` (read from the file, not
@@ -91,6 +91,6 @@ when it cannot settle something* — so the probe grew three suites and a second
   `ask_owner` **0 times**, including under a persona that told it to do both.
 
 `SHAPE_PROBE_DUMP=<dir>` appends every raw run as JSONL so an arm can be re-scored offline.
-Use it: the heuristics that classify a behavioural run (was that question about the
+Use it: the heuristics that classify a behavioral run (was that question about the
 contradiction, is that value a guess or a hedge) are the weakest part of the probe, and a
 count nobody can re-check is not a measurement.
