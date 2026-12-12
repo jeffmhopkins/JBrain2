@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** Q1🟡 Q1b🟡 Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -217,7 +217,7 @@ save/restore with the sidecar patch and the 60-minute soak. **Exit:** no regress
 against the Flash-Next plan's §3a; F2's soak closed. Fail → revert the pin; the plan parks with
 the numbers.
 
-### Q1b — second pin bump, for Qwen4 decode on Vulkan 🟡
+### Q1b — second pin bump, for Qwen4 decode on Vulkan ✅
 **Built 2026-12-12** (owner, after a community Strix Halo report of Qwen4 at ~100 tok/s on a
 custom Vulkan branch): pin `882b189482d5af48c62cda25280992001f4b3720`, master of 2026-12-11,
 two commits short of #34268's image-decoder swap. What it brings to this box is Vulkan-side:
@@ -238,6 +238,22 @@ Flash-Next against Q1's 25 / 26 / 25), tool call, JSON, photo caption, screensho
 slot probe (`POST /llm/slot-probe`), since #34101 changes which checkpoints a slot keeps; then
 Q4's MTP re-measure on Qwen4 at `--spec-draft-n-max 3` with the 2026-12-07 head. **Exit:** no
 regression; else revert to 4066b9d.
+
+**Measured on the box 2026-12-12**, before and after the Update, on `qwen4-35b-a3b-q8e` at its 2M x 14
+pool. Same harness both times: the debug console's streaming `complete` on `agent.turn`, temperature
+0, 800 output tokens, decode = output tokens / (wall - first token). Medians in tok/s:
+
+| | code, short | prose, short | code after 8k | code after 32k | prefill 8k / 32k |
+|---|---|---|---|---|---|
+| 4066b9d, MTP off | 63 | 54 | 62 | 62 | 819 / 925 |
+| 882b189, MTP off | 62 | 53 | 63 | 59 | 841 / 970 |
+| 882b189, MTP n-max 3 | 60 | 46 | 48 | (tunnel errors) | |
+| 882b189, MTP n-max 2 | 58 | 45 | 57 | | |
+
+Decode did not move with the bump; prefill gained ~3-5%. On this build MTP is a loss at both
+depths, 48% acceptance at n-max 3 and 52% at n-max 2, even with the 2026-12-07 head and greedy
+sampling. The slot probe passed (`restore_gate: passed`, sidecar written) and a JSON-schema call
+parses. Q1b's exit is met (no regression), and MTP was switched back off (`extra-args` cleared).
 
 ### Q2 — The engine serves a selected model; Qwen4 in the catalog 🟡
 **Built 2026-12-05**, backend and PWA: the Ops → Engine *Model* row and sheet (owner picked
@@ -309,6 +325,13 @@ a graft interrupted mid-write heals on the next run. It runs only while no engin
 install's sync defers it to the next update); a verified file costs no hash and no network
 call; a refusal leaves the head on disk serving and is logged as `MTP GRAFT REFUSED`. Saved slot files keep the old head's draft state, which
 costs acceptance only until the slot is re-primed (the main model verifies every draft).
+
+**Re-measured 2026-12-12** at the 882b189 pin with the new head (Q1b's table): n-max 3 and n-max 2 both
+decode slower than MTP off on Qwen4 Q8-engram (60 vs 62 on short code, 46 vs 53 on prose, 48 vs 63
+after an 8k prompt at n-max 3), at 48-52% acceptance. The gate stays not met and the override is
+cleared on the box. A community Strix Halo report gets 84% acceptance and 1.7x with `--parallel 1`,
+f16 KV and Q8_0 weights; our pool, q8_0 KV and Q4 weights are the differences to test before
+trying again.
 
 §3.3, both models. **Adopt only if:** no contamination, save/restore intact, the measured
 overhead fits, tool-call and JSON checks still pass, and decode at 8k and 32k improves ≥ 1.3× on
