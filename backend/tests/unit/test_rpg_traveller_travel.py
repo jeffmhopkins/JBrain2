@@ -165,7 +165,7 @@ def test_a_failed_engage_misjumps_and_needs_the_book_for_where() -> None:
     t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[1, 1]))
     trip = t.state["jump"]
     assert trip["misjump"] is True and trip["effect"] < 0
-    assert "misjumped" in ref.jump_line(t.state)
+    assert trip["kind"] == "lost" and "look_up_rules misjump" in ref.jump_line(t.state)
     assert t.state["ship"]["fuel_now"] == 21
     with pytest.raises(TableError, match="look_up_rules misjump"):
         t.arrive("Breakout.")
@@ -274,3 +274,33 @@ def test_a_ship_left_in_jump_by_the_last_game_comes_out_where_told() -> None:
 def test_an_absurd_distance_is_refused_not_a_crash() -> None:
     with pytest.raises(RuleError, match="at most"):
         travel.to_km(10**400, "km")
+
+
+@pytest.mark.parametrize(("faces", "kind"), [([2, 3], "late"), ([2, 2], "off")])
+def test_a_near_miss_misjump_is_settled_by_the_engine(faces: list[int], kind: str) -> None:
+    # Plot Effect +4 chains in +1; unskilled Engineer -3: Effect is the dice less 6.
+    t = owner_jump([6, 6])
+    t.engage_jump("s2", "Fire.")
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=faces))
+    trip = t.state["jump"]
+    assert trip["misjump"] is True and trip["kind"] == kind
+    said = ref.jump_line(t.state)
+    t.arrive("Breakout.")
+    if kind == "late":
+        assert 1 <= trip["late_days"] <= 6 and f"{trip['late_days']} day(s) late" in said
+        assert t.state["time"]["seconds"] == trip["hours"] * 3_600 >= (154 + 24) * 3_600
+        assert t.state["ship"]["where"] == "Out of jump at Vey"
+    else:
+        assert trip["off_diameters"] in range(100, 601, 100)
+        assert t.state["ship"]["where"] == f"Out of jump {trip['off_diameters']} diameters from Vey"
+
+
+def test_misjump_kinds_follow_the_effect() -> None:
+    assert [travel.misjump_kind(e) for e in (0, 3, -1, -2, -3, -9)] == [
+        None,
+        None,
+        "late",
+        "off",
+        "lost",
+        "lost",
+    ]

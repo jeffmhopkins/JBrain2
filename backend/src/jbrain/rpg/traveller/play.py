@@ -1034,21 +1034,30 @@ class TravellerTable(Table):
         ship = self._ship()
         need = travel.jump_fuel(int(ship["tons"]), int(jump["parsecs"]))
         hours = travel.jump_hours(d.throw(travel.JUMP_DICE, self.rng))
-        self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
-        self.state["jump"] = {
+        kind = travel.misjump_kind(got.effect)
+        trip: dict[str, Any] = {
             "stage": "in_jump",
             "to": jump["to"],
             "parsecs": jump["parsecs"],
             "hours": hours,
             "start": int(self.state["time"].get("seconds", 0)),
-            "misjump": not got.succeeded,
+            "misjump": kind is not None,
+            "kind": kind,
             "effect": got.effect,
         }
+        if kind == "late":
+            trip["late_days"] = d.throw(1, self.rng)[0]
+            trip["hours"] = hours + trip["late_days"] * 24
+        elif kind == "off":
+            trip["off_diameters"] = d.throw(1, self.rng)[0] * travel.LIMIT_DIAMETERS
+        self.ship_change(f"jump to {jump['to']}", fuel=-need, where=JUMP_SPACE)
+        self.state["jump"] = trip
 
     def arrive(self, why: str, where: str = "") -> str:
         """The week in jump ends: the clock runs on to the rolled breakout (time already passed
         in jump counts toward it) and the ship comes out at its destination, or, after a
-        misjump, where the referee says the book's misjump rule puts it."""
+        misjump, where the book's rule puts it: late, wide of the world, or (worse) where the
+        referee says."""
         place = _one_line(where, ship_rules.WHERE_MAX)
         reason = _one_line(why, 300) or "out of jump"
         trip = self.state.get("jump")
@@ -1063,12 +1072,14 @@ class TravellerTable(Table):
                 self.ship_change(reason, where=place)
                 return f"The ship is now: {place}."
             trip = self._trip("in_jump")
-        if trip.get("misjump") and not place:
+        if trip.get("misjump") and trip.get("kind") in (None, "lost") and not place:
             raise TableError(
                 "The drive misjumped: look_up_rules misjump, then say where the ship comes out."
             )
         # The ship moves first: its change checks everything before it applies anything, so a
         # refusal leaves the clock and the trip as they were.
+        if not place and trip.get("kind") == "off":
+            place = f"Out of jump {trip['off_diameters']} diameters from {trip['to']}"
         self.ship_change(reason, where=place or f"Out of jump at {trip['to']}")
         clock = self.state["time"]
         due = int(trip["start"]) + int(trip["hours"]) * 3_600

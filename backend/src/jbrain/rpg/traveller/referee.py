@@ -388,9 +388,18 @@ def jump_line(state: dict[str, Any]) -> str:
     due = int(trip.get("start", 0)) + int(trip.get("hours", 0)) * 3_600
     left = max(0, due - int((state.get("time") or {}).get("seconds", 0)))
     head = f"in jump space bound for {to}, breakout in {elapsed(left)}"
-    if trip.get("misjump"):
+    effect = int(trip.get("effect", 0))
+    if trip.get("kind") == "late":
+        late = trip.get("late_days")
+        head += f". The drive misjumped (Effect {effect:+d}): they come out {late} day(s) late"
+    elif trip.get("kind") == "off":
         head += (
-            f". The drive misjumped (Effect {int(trip.get('effect', 0)):+d}): at arrive, say"
-            " where the book's misjump rule puts them"
+            f". The drive misjumped (Effect {effect:+d}): they come out"
+            f" {trip.get('off_diameters')} diameters from the world"
+        )
+    elif trip.get("misjump"):
+        head += (
+            f". The drive misjumped badly (Effect {effect:+d}): look_up_rules misjump, and at"
+            " arrive say where it puts them"
         )
     return head + "."

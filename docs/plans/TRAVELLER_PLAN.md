@@ -304,15 +304,19 @@ through two tools, `jump` (one step a call: `plot`, `engage`, `arrive`) and `tra
   tanks is refused before any roll.
 - The week in jump is play: scenes aboard, `pass_time` for quiet days. `arrive` runs the clock on to
   the rolled breakout (time already passed counts) and puts the ship *Out of jump at* its
-  destination. A failed `engage` is a misjump; its outcome is the book's, so the referee
-  `look_up_rules misjump` and gives `where` at `arrive`, which refuses a misjump without one. A
-  game that ends mid-jump hands the next a ship *In jump space* with no trip; the state sheet
-  says so and `arrive` with `where` brings it out, with no clock to run.
+  destination. A failed `engage` is a misjump, read by its Effect as the book does (checked
+  against the owner's corpus, 2026-12-12): -1 arrives 1D days late (the engine adds the days to
+  the jump), -2 arrives 1D × 100 diameters from the world (the engine rolls it and says so in
+  the ship's whereabouts), and anything worse is the referee's: `look_up_rules misjump`, then
+  `where` at `arrive`, which refuses that misjump without one. A game that ends mid-jump hands
+  the next a ship *In jump space* with no trip; the state sheet says so, `travel` and a new
+  plot are refused, and `arrive` with `where` brings it out, with no clock to run.
 - `travel` is a transit within a system: accelerate to the midpoint, turn over, brake, so time is
-  2 × √(distance ÷ acceleration) with 1G as 10 m/s² (about 2.8 days for 1 AU at 1G, as the
-  book's table reads). Distance is km, AU, or a world's diameters (its UWP size digit × 1,600
-  km, or a gas giant's `diameter_km`), so "out to the 100-diameter limit" is `100 diameters`.
-  The time goes on the clock and the ship's `where` moves.
+  2 × √(distance ÷ acceleration) with 1G as 10 m/s², which reproduces the book's transit
+  table (1,000 km at 1G in 633 seconds, 1 AU in 68 hours). Distance is km, AU, or a world's
+  diameters (its UWP size digit × 1,600 km, or a gas giant's `diameter_km`), so "out to the
+  100-diameter limit" is `100 diameters`. The time goes on the clock and the ship's `where`
+  moves.
 - The referee's state sheet shows the trip in hand: a held plot with its Effect, or the time to
   breakout and, after a misjump, that the referee owes the book's answer.
 

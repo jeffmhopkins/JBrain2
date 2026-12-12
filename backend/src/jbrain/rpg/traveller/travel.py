@@ -6,16 +6,18 @@ DM-1 per parsec); a failed plot is plotted again. The engineer fires the drive (
 Engineer (j-drive) check, EDU), with the plot's Effect carried in as a task chain and DM-4
 inside the 100-diameter limit, DM-2 on unrefined fuel, DM-1 per month the drive is behind on
 maintenance; a failed one misjumps. The drive burns a tenth of the hull's tonnage in fuel per
-parsec, and the ship spends 148+6D hours in jump space.
+parsec, and the ship spends 148+6D hours in jump space. A misjump by Effect -1 arrives 1D days
+late; by -2, at the target system but 1D x 100 diameters from the world; anything worse is the
+referee's, from the book's range of outcomes.
 
 In-system, a ship accelerates to the halfway point and turns over to brake the rest of the
 way: time = 2 * sqrt(distance / acceleration), with 1G taken as 10 m/s^2, as the book's
 transit table reads. A world's diameter is its UWP size digit times 1,600 km.
 
 Readings taken where the book leaves room: fuel is whole tons, rounded up, since the sheet
-keeps whole tons; a misjump's outcome is the book's to give (the referee reads it, then
-says where the ship came out), so the engine settles only that the drive misfired and by how
-much.
+keeps whole tons; a misjump worse than -2 is left to the referee (where the ship comes out,
+or whether it does), as the book leaves it; the optional extra subjective days of a late
+arrival are the referee's to narrate.
 """
 
 from __future__ import annotations
@@ -42,7 +44,7 @@ JUMP_DICE: Final = 6
 FUEL_TONS_PER_PARSEC_PER_TON: Final = 0.1
 LIMIT_DIAMETERS: Final = 100
 KM_PER_SIZE: Final = 1_600
-KM_PER_AU: Final = 149_600_000
+KM_PER_AU: Final = 149_597_870
 METRES_PER_SECOND_SQUARED_PER_G: Final = 10
 DIAMETER_KM_MAX: Final = 1_000_000
 # Out to the edge of a system's planets at 1G is about a fortnight; past that a ship jumps.
@@ -55,6 +57,13 @@ def jump_fuel(tons: int, parsecs: int) -> int:
     if tons < 1 or parsecs < 1:
         raise RuleError("A jump needs a hull's tonnage and at least one parsec.")
     return math.ceil(tons * parsecs * FUEL_TONS_PER_PARSEC_PER_TON - 1e-9)
+
+
+def misjump_kind(effect: int) -> str | None:
+    """None for a clean jump; "late" (Effect -1), "off" (-2) or "lost" (worse)."""
+    if effect >= 0:
+        return None
+    return {-1: "late", -2: "off"}.get(effect, "lost")
 
 
 def plot_dms(parsecs: int) -> list[DM]:

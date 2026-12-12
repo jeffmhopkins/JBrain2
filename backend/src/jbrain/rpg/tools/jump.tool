@@ -33,8 +33,8 @@ params:
     where:
       type: string
       description: >-
-        arrive only, and only after a misjump: where the ship comes out, by the book's misjump
-        rule.
+        arrive only, and only after a misjump worse than Effect -2: where the ship comes out, by
+        the book's misjump rule.
     why:
       type: string
       description: What is at stake, in a few words.
@@ -45,5 +45,6 @@ params:
 Jump to another system by the rules: plot, then engage, then arrive, one step per call. The
 engine rolls each check (or waits on the player's dice), burns a tenth of the hull in fuel per
 parsec when the drive fires, rolls the time in jump (148+6D hours) and runs the clock on to it
-at arrive. A failed plot is plotted again. A failed engage is a misjump: look_up_rules misjump
-and give where at arrive. Scenes may play out in jump space between engage and arrive.
+at arrive. A failed plot is plotted again. A failed engage is a misjump: at Effect -1 or -2 the
+engine settles it; worse, look_up_rules misjump and give where at arrive. Scenes may play out in
+jump space between engage and arrive.
