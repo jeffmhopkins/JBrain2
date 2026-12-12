@@ -200,7 +200,9 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
         ]
         lost = {k: body.full[k] - body.current(k) for k in NAMES if body.current(k) != body.full[k]}
         hurt = f" · lost {', '.join(f'{k} {v}' for k, v in lost.items())}" if lost else ""
-        state = condition(body, dead=bool(sheet.get("dead")) or step == "dead")
+        state = condition(
+            body, dead=bool(sheet.get("dead")) or step == "dead", awake=bool(sheet.get("awake"))
+        )
         out += [f"**UPP** {body.upp()} · **Age** {path.get('age')} · {state}{hurt}", ""]
     try:
         skills = skill_list(skills_of(sheet))
@@ -443,8 +445,9 @@ def pack_of(sheet: Mapping[str, Any]) -> str:
 
 def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
     """The lifepath typed and rebuilt through the pack's rules, and nothing else the file says
-    kept but the dice held for a refused step, the referee's marks and whether they died in
-    play. A backup taken mid-roll is refused: its unseen dice never left the box."""
+    kept but the dice held for a refused step, the referee's marks, whether they died in
+    play, and whether they came round (`awake`) or had first aid for their wounds. A backup
+    taken mid-roll is refused: its unseen dice never left the box."""
     path_raw = sheet.get("lifepath")
     if not isinstance(path_raw, Mapping):
         raise ImportError_("The Traveller has no lifepath.")
@@ -478,6 +481,9 @@ def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
         out["marks"] = " ".join(marks.split())[:LOOK_MARK_MAX]
     if sheet.get("dead") is True:
         out["dead"] = True
+    for flag in ("awake", "first_aid"):
+        if sheet.get(flag) is True:
+            out[flag] = True
     if path.step is Step.DEAD:
         out["dead"] = True
     return out
