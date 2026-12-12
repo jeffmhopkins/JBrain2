@@ -13,8 +13,8 @@ import pytest
 
 from jbrain.rpg.engine import HiddenRoll
 from jbrain.rpg.table import StalePendingError, TableError, new_state
+from jbrain.rpg.traveller import checks, play
 from jbrain.rpg.traveller import pack as p
-from jbrain.rpg.traveller import play
 from jbrain.rpg.traveller import referee as ref
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
 from tests.unit.test_rpg_traveller_pack import text as pack_text
@@ -190,6 +190,34 @@ def test_a_waiting_check_rolls_on_the_box_when_a_persona_takes_the_seat() -> Non
     assert last(t, "check")["picked_by"] == "engine" and t.pending is None
     with pytest.raises(StalePendingError):
         t.engine_roll()
+
+
+def test_a_chained_check_carries_the_last_ones_effect_within_the_scene() -> None:
+    t = table()
+    with pytest.raises(TableError, match="No check in this scene"):
+        t.call_for_check("s1", "Star Reading", "INT", 8, "Plot it.", chain=True)
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Ines spots for Tolle.")
+    helped = last(t, "check")
+    t.call_for_check("s2", "Hull Welding (arc)", "DEX", 8, "Seal it.", chain=True)
+    pending = t.pending
+    assert pending is not None
+    link = pending["dms"][-1]
+    assert link["source"].startswith("chain: Ines's Star Reading, Effect")
+    assert link["value"] == checks.task_chain_dm(helped["effect"])
+    t.engine_roll()
+    assert last(t, "check")["dms"][-1] == link
+    t.call_for_check("s1", "none", "INT", 8, "Next step.", chain=True)
+    assert last(t, "check")["dms"][-1]["source"].startswith("chain: Tolle's Hull Welding (arc)")
+    t.frame_scene("The Lower Deck", "Dark.")
+    with pytest.raises(TableError, match="No check in this scene"):
+        t.call_for_check("s1", "none", "INT", 8, "Carry on.", chain=True)
+
+
+@pytest.mark.parametrize(
+    ("effect", "dm"), [(-7, -3), (-6, -3), (-3, -2), (-1, -1), (0, 0), (3, 1), (6, 2)]
+)
+def test_the_chain_dm_follows_the_book(effect: int, dm: int) -> None:
+    assert checks.task_chain_dm(effect) == dm
 
 
 # ---------- a fight ----------
