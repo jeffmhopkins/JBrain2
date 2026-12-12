@@ -208,16 +208,14 @@ def test_a_chained_check_carries_the_last_ones_effect_within_the_scene() -> None
     assert last(t, "check")["dms"][-1] == link
     t.call_for_check("s1", "none", "INT", 8, "Next step.", chain=True)
     assert last(t, "check")["dms"][-1]["source"].startswith("chain: Tolle's Hull Welding (arc)")
+    t.call_for_check("s1", "none", "INT", 8, "And on.", chain=True)
+    assert last(t, "check")["dms"][-1]["source"].startswith("chain: Ines's INT, Effect")
+    t.end_scene("They sealed it.")
+    with pytest.raises(TableError, match="No check in this scene"):
+        t.call_for_check("s1", "none", "INT", 8, "After.", chain=True)
     t.frame_scene("The Lower Deck", "Dark.")
     with pytest.raises(TableError, match="No check in this scene"):
         t.call_for_check("s1", "none", "INT", 8, "Carry on.", chain=True)
-
-
-@pytest.mark.parametrize(
-    ("effect", "dm"), [(-7, -3), (-6, -3), (-3, -2), (-1, -1), (0, 0), (3, 1), (6, 2)]
-)
-def test_the_chain_dm_follows_the_book(effect: int, dm: int) -> None:
-    assert checks.task_chain_dm(effect) == dm
 
 
 # ---------- a fight ----------

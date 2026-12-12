@@ -380,7 +380,10 @@ class TravellerTable(Table):
 
     def _chain_link(self) -> DM:
         """The DM from the check a chained one follows: the last one rolled in this scene. A
-        roll still waiting on dice blocks the call, so the DM is fixed when the next is called."""
+        roll still waiting on dice blocks the call, so the DM is fixed when the next is called.
+        An attack is not a task step, so a fight in between is passed over."""
+        if self.state["scene"].get("closed"):
+            raise TableError("No check in this scene to chain from; the scene has ended.")
         for e in reversed(self.transcript):
             if e.get("t") == "scene":
                 break
