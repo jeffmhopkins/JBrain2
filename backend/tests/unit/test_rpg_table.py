@@ -645,6 +645,16 @@ def test_back_to_back_gm_lines_are_one_speech_until_saved() -> None:
     before = len(t.transcript)
     t.narrate("He waits.")
     assert t.transcript[-1]["text"] == "He waits." and len(t.transcript) == before + 1
+    # The model's thinking between two of its lines, when shown, never splits them.
+    t.thought("gm", "gm", "Then the wait.", "medium")
+    t.narrate("He waits.")
+    assert (
+        t.transcript[-2]["text"] == "He waits.\n\nHe waits." and t.transcript[-1]["t"] == "thought"
+    )
+    t.thought("gm", "gm", "x" * 20_000, "medium")
+    assert len(t.transcript[-1]["text"]) == 12_001 and t.transcript[-1]["text"].startswith("…")
+    del t.transcript[-3:]
+    t.narrate("He waits.")
     # Past twice the cap a line starts its own entry, so no entry outgrows a transcript window.
     t.narration_max = 4
     t.narrate("Wait")
@@ -658,6 +668,8 @@ def test_the_gm_takes_back_its_last_words_but_never_the_dice() -> None:
     t.move("s1", "I swing at the guard.", t.state["pending"]["id"])
     t.sealed = len(t.transcript)
     t.narrate("Vex catches your arm before the blow lands.")
+    # The GM's thinking between its words is passed over, never taken back or left standing.
+    t.thought("gm", "gm", "Vex should react.", "medium")
     t.spotlight("s1", "Rook, what now?")
     t.sealed = len(t.transcript)
     t.talk("s1", "wait, that skipped my swing", "gm")
@@ -665,16 +677,19 @@ def test_the_gm_takes_back_its_last_words_but_never_the_dice() -> None:
         t.take_back("s2", "skipped the swing")
     with pytest.raises(TableError, match="what was wrong"):
         t.take_back("s1", "  ")
-    words = len(t.transcript) - 2
-    assert t.take_back("s1", "I resolved Vex instead of your swing.") == [words]
-    assert t.transcript[-1]["t"] == "retract" and t.transcript[-1]["of"] == [words]
+    # Thinking in between never splits the GM's words: the ask joins them, and both come back.
+    words = [i for i, e in enumerate(t.transcript) if "Vex catches" in str(e.get("text"))]
+    assert "Rook, what now?" in t.transcript[words[0]]["text"]
+    assert t.take_back("s1", "I resolved Vex instead of your swing.") == words
+    assert t.transcript[-1]["t"] == "retract" and t.transcript[-1]["of"] == words
     assert t.pending is None and t.actor() == ("gm", None) and "s1" in t.state["table"]["round"]
-    assert taken_back(t.transcript) == {words}
+    assert taken_back(t.transcript) == set(words)
     text = transcript_text(t.state, t.transcript, 10_000)
     assert "Vex catches your arm" not in text and "I swing at the guard" in text
     assert "took back what it last said, at the player's word: I resolved Vex" in text
     # What stands last is what was said before the struck words, never them or the retract.
     assert t.last_live() == t.transcript[-2] and t.transcript[-2]["t"] == "talk"
+    assert "Vex should react" not in text
     t.narrate("Your fist cracks into the guard's jaw.")
     t.spotlight("s1", "Rook, what now?")
     # A second take-back reaches only words said since the first.

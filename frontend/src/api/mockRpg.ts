@@ -641,6 +641,21 @@ export async function asTravellerLists(path: string, method: string, res: Respon
   });
 }
 
+// The context sheet's switch and levels, as the box ships them.
+const LEVELS = ["none", "low", "medium", "high"] as const;
+const thinking = {
+  show: false,
+  efforts: {
+    gm: { default: "medium", levels: [...LEVELS], override: null },
+    seat: { default: "low", levels: [...LEVELS], override: null },
+    ask: { default: "low", levels: [...LEVELS], override: null },
+    talk: { default: "low", levels: [...LEVELS], override: null },
+  } as Record<
+    "gm" | "seat" | "ask" | "talk",
+    { default: string; levels: string[]; override: string | null }
+  >,
+};
+
 export function rpgRoute(
   path: string,
   method: string,
@@ -649,6 +664,20 @@ export function rpgRoute(
   json: Json,
 ): Response {
   if (path === "/api/rpg/personas") return json(PERSONAS);
+  if (path === "/api/rpg/thinking") {
+    if (method === "PUT") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        show?: boolean;
+        efforts?: Record<string, string | null>;
+      };
+      if (typeof body.show === "boolean") thinking.show = body.show;
+      for (const [name, level] of Object.entries(body.efforts ?? {})) {
+        const e = thinking.efforts[name as keyof typeof thinking.efforts];
+        if (e) e.override = (level as typeof e.override) ?? null;
+      }
+    }
+    return json(thinking);
+  }
   if (path.startsWith("/api/rpg-seat")) return seatRoute(path, method, url, init, json);
   const revoke = path.match(/^\/api\/rpg\/links\/([^/]+)$/);
   if (revoke && method === "DELETE") {

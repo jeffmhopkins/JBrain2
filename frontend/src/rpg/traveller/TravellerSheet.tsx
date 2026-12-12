@@ -645,8 +645,20 @@ export function TravellerSheet({
         skills={view.skills}
         items={view.item_terms}
       />
+      {view.training && (
+        <p className="rpg-f" aria-label="Training">
+          Studying {view.training.skill} toward level {view.training.level}: {view.training.weeks}{" "}
+          of {view.training.period_weeks} weeks, {view.training.periods} of {view.training.needed}{" "}
+          periods passed
+          {view.training.due ? "; the study check is due." : "."}
+        </p>
+      )}
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
-        {made ? "Group steps and history" : "Carry on making this Traveller"}
+        {made && view.step === "done"
+          ? "Training, group steps and history"
+          : made
+            ? "Group steps and history"
+            : "Carry on making this Traveller"}
       </button>
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
       {made ? (

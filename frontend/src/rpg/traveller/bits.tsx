@@ -141,6 +141,18 @@ export function resultLine(e: Record<string, unknown>): string | null {
       return `Mustering out, ${what}: ${entry}.`;
     case "injury":
       return `Injury: ${String(e.characteristic)} -${String(e.lost)}.`;
+    case "training":
+      return `Began studying ${String(e.skill)} toward level ${String(e.level)}${
+        e.dropped ? `, dropping ${String(e.dropped)}` : ""
+      }.`;
+    case "training stopped":
+      return `Stopped studying ${String(e.skill)}.`;
+    case "studied": {
+      const n = Number(e.weeks ?? 0);
+      return `Studied ${String(e.skill)} for ${n} week${n === 1 ? "" : "s"}.`;
+    }
+    case "trained":
+      return `Training paid off: ${String(e.skill)} ${String(e.level)}.`;
     case "adjusted": {
       const a = (e.args ?? {}) as Record<string, unknown>;
       const k = String(e.kind);

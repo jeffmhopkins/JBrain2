@@ -159,6 +159,7 @@ export const ROLL_NAMES: Record<string, string> = {
   muster_roll: "Roll the benefit",
   medical_care: "Roll for medical care",
   roll_shares: "Roll ship shares",
+  study_check: "Roll the study check",
 };
 
 /** How a Traveller roll reads, in our own words: the dice sheet's ⓘ, not the dice-pool rule. */

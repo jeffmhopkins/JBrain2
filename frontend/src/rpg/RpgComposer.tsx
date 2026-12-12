@@ -67,6 +67,8 @@ interface RpgComposerProps<M extends string> {
   waiting?: string | ((mode: M) => string);
   busy?: boolean | ((mode: M) => boolean);
   onSend: (mode: M, text: string) => Promise<boolean>;
+  /** Left of the send button in the foot: the game's context meter. */
+  foot?: ReactNode;
 }
 
 function toneStyle(tone: ComposerMode<string>["tone"] = "steel"): CSSProperties {
@@ -81,6 +83,7 @@ export function RpgComposer<M extends string = MoveMode>({
   waiting: waitingFor,
   busy: busyFor,
   onSend,
+  foot,
 }: RpgComposerProps<M>) {
   const list = (modes ?? MOVE_MODES) as ComposerMode<M>[];
   const [mode, setMode] = useState<M>(() => (list[0] as ComposerMode<M>).id);
@@ -140,6 +143,7 @@ export function RpgComposer<M extends string = MoveMode>({
           />
           <div className="composer-foot">
             {meta?.hint && <span className="rpg-compose-hint">{meta.hint}</span>}
+            {foot}
             <div className="foot-icons">
               <button
                 type="button"

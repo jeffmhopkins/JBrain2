@@ -42,6 +42,9 @@ class Tuning:
     prompts: dict[str, str]
     caps: dict[str, int]
     efforts: dict[str, str] = field(default_factory=dict)
+    # Every game call's thinking kept in the transcript for the owner to read along (owner,
+    # 2026-12-12: "I want to be able to follow along for tuning"). Off, none is kept.
+    show_thinking: bool = False
 
     def system(self, name: str, default: PromptFile) -> str:
         return self.prompts.get(name) or default.render()
@@ -57,6 +60,7 @@ class Tuning:
             "prompts": dict(self.prompts),
             "caps": dict(self.caps),
             "efforts": dict(self.efforts),
+            "show_thinking": self.show_thinking,
         }
 
 
@@ -114,7 +118,12 @@ def parse(raw: Any) -> Tuning:
             efforts[name] = check_effort(name, value)
         except TuningError:
             continue
-    return Tuning(prompts=prompts, caps=caps, efforts=efforts)
+    return Tuning(
+        prompts=prompts,
+        caps=caps,
+        efforts=efforts,
+        show_thinking=raw.get("show_thinking") is True,
+    )
 
 
 def _entries(raw: dict[str, Any], part: str) -> list[tuple[str, Any]]:
