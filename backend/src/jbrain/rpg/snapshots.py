@@ -19,7 +19,7 @@ import structlog
 
 from jbrain.db.session import SessionContext
 from jbrain.rpg.engine import RuleError
-from jbrain.rpg.store import SnapshotRow, SqlRpg
+from jbrain.rpg.store import SNAPSHOT_LABEL_MAX, SnapshotRow, SqlRpg
 from jbrain.rpg.traveller.play import body_of, condition, skill_list, skills_of
 
 log = structlog.get_logger(__name__)
@@ -146,8 +146,16 @@ async def take(
     """The game's own save point. Never raises: a save point is a convenience, and a failure
     to take one must not stop a game or lose its write-back."""
     try:
+        latest = await store.latest_snapshot(ctx, character)
+        if (
+            kind == "game_end"
+            and latest is not None
+            and latest.kind == kind
+            and latest.game_id == game_id
+        ):
+            # A write-back redone after a crash: this game's "After" is already taken.
+            return None
         if skip_unchanged:
-            latest = await store.latest_snapshot(ctx, character)
             if sheet is not None and _same(latest, sheet):
                 return None
             if sheet is None:
@@ -168,21 +176,29 @@ async def take(
         return None
 
 
+# Heals that mark a moment: a treatment or a day of rest. A stun wearing off or coming round
+# happens every few rounds of a fight, and would push the game's own save points out.
+_HEALS: Final = frozenset({"first aid", "surgery", "medical care", "rest"})
+
+
 def moments(
     entries: Iterable[Mapping[str, Any]], seats: Iterable[Mapping[str, Any]]
 ) -> list[tuple[str, str, int, dict[str, Any]]]:
     """The save points a stretch of new transcript calls for: `(kind, label, character_id,
-    seat sheet)`, one per character per kind, from the seats as they stand after it."""
+    seat sheet)`, from the seats as they stand after it. One per character: every moment in
+    the stretch saves the same sheet, so they share one save point named for them all."""
     by_seat = {
         str(s.get("seat")): s
         for s in seats
         if isinstance(s.get("character_id"), int) and isinstance(s.get("sheet"), dict)
     }
-    found: dict[tuple[str, int], tuple[str, str, int, dict[str, Any]]] = {}
+    found: dict[int, tuple[str, list[str], dict[str, Any]]] = {}
 
     def add(kind: str, label: str, seat: Mapping[str, Any]) -> None:
         cid = int(seat["character_id"])
-        found.setdefault((kind, cid), (kind, label, cid, seat["sheet"]))
+        was = found.setdefault(cid, (kind, [], seat["sheet"]))
+        if label not in was[1]:
+            was[1].append(label)
 
     for e in entries:
         if e.get("t") != "change":
@@ -198,11 +214,20 @@ def moments(
             else:
                 won = "passed" if detail.get("period") == "won" else "failed"
                 label = f"Study period {won}: {skill}"
-            add("training", label[:200], seat)
-        elif kind == "heal" and detail.get("healed") and seat is not None:
-            add("healing", f"Healed by {detail.get('method') or 'treatment'}"[:200], seat)
+            add("training", label, seat)
+        elif (
+            kind == "heal"
+            and detail.get("healed")
+            and detail.get("method") in _HEALS
+            and seat is not None
+        ):
+            add("healing", f"Healed by {detail['method']}", seat)
         elif kind == "shop" and detail.get("open") is False:
+            # The shopping trip's close (the outfitting shop's `shop` change).
             place = str(detail.get("place") or "").strip()
             for s in by_seat.values():
-                add("shop", (f"After shopping at {place}" if place else "After shopping")[:200], s)
-    return list(found.values())
+                add("shop", f"After shopping at {place}" if place else "After shopping", s)
+    return [
+        (kind, "; ".join(labels)[:SNAPSHOT_LABEL_MAX], cid, sheet)
+        for cid, (kind, labels, sheet) in found.items()
+    ]

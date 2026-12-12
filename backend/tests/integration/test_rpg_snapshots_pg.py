@@ -19,9 +19,9 @@ from jbrain.rpg.store import (
     log_entry,
 )
 from tests.conftest import docker_available
-from tests.integration.test_growbot_rls import NON_OWNERS
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 from tests.integration.test_rpg_pg import maker, seeded, sheet  # noqa: F401
+from tests.integration.test_rpg_seat_links_pg import GUEST_NON_OWNERS as NON_OWNERS
 
 pytestmark = [
     pytest.mark.integration,
@@ -58,6 +58,12 @@ async def test_a_save_point_copies_the_character_and_their_logs(maker: async_ses
     await rpg.save_character(OWNER, char, portrait_key="b" * 64)
     assert await rpg.portrait_in_use(OWNER, "a" * 64)
     assert await rpg.add_snapshot(OWNER, 999_999, kind="manual", label="x") is None
+    # Pending dice never go into a save point.
+    dealt = await rpg.add_snapshot(
+        OWNER, char, kind="manual", label="Dealt", sheet={**sheet(), "roll": {"boards": [[1]]}}
+    )
+    got_dealt = await rpg.snapshot(OWNER, char, dealt or 0)
+    assert got_dealt is not None and got_dealt.sheet["roll"] is None
     with pytest.raises(StoreError):
         await rpg.add_snapshot(OWNER, char, kind="whenever", label="x")
     assert await rpg.snapshot(OWNER, char + 1, first) is None
@@ -115,7 +121,14 @@ async def test_a_revert_puts_the_character_back_and_can_be_undone(
     assert seated is not None and seated[0] == game and seated[1]["name"] == "Rook"
     with pytest.raises(SeatedError):
         await rpg.revert_character(OWNER, char, saved, label="x")
-    await rpg.save_game(OWNER, game, state={}, transcript=[], status="done")
+    # Done but not yet written back: the write-back would still land over a revert.
+    held = {"seats": [{"seat": "s1", "character_id": char, "sheet": sheet()}], "table": {}}
+    await rpg.save_game(OWNER, game, state=held, transcript=[], status="done")
+    assert await rpg.seated_sheet(OWNER, char) is not None
+    with pytest.raises(SeatedError):
+        await rpg.revert_character(OWNER, char, saved, label="x")
+    held["table"] = {"sheets_written": True}
+    await rpg.save_game(OWNER, game, state=held, transcript=[], status="done")
     assert await rpg.seated_sheet(OWNER, char) is None
     undo = await rpg.revert_character(OWNER, char, saved, label="Before going back")
     assert undo is not None

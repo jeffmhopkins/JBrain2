@@ -249,3 +249,22 @@ def test_the_owner_deletes_a_save_point() -> None:
     assert client.delete(f"{BASE}/{first}").status_code == 204
     assert client.get(BASE).json() == []
     assert client.delete(f"{BASE}/{first}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "pending", [{"roll": {"boards": [[1, 2, 3, 4, 5, 6]]}}, {"held": {"x": 1}}]
+)
+def test_no_save_point_or_revert_while_dice_are_dealt(pending: dict[str, Any]) -> None:
+    client, rpg = _app()
+    first = client.post(BASE, json={}).json()["id"]
+    rpg.rows[7] = CharacterRow(7, "Ash", {**tsheet(), **pending}, {}, None, _AT, "traveller")
+    for got in (client.post(BASE, json={}), client.post(f"{BASE}/{first}/revert")):
+        assert got.status_code == 409 and "dice" in got.json()["detail"]
+    assert len(rpg.snaps) == 1
+
+
+def test_mid_game_a_save_point_is_compared_with_the_seat_s_sheet() -> None:
+    client, rpg = _app()
+    first = client.post(BASE, json={}).json()["id"]
+    rpg.seat = (12, tsheet(credits=5))
+    assert "Credits: Cr5 → Cr1,000" in client.get(f"{BASE}/{first}").json()["changes"]

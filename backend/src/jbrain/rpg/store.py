@@ -199,6 +199,22 @@ SNAPSHOT_KINDS: Final = (
     "revert",
 )
 SNAPSHOT_LABEL_MAX: Final = 200
+
+
+# A game holds its seats' sheets until its write-back lands, not only until it is `done`: the
+# game is saved done first and the write-back may be redone later, writing its sheets over
+# anything put back meanwhile. A game marked written back by the campaign hook let go before
+# `sheets_written` was kept.
+def _holds(g: str = "") -> str:
+    return (
+        f"({g}status <> 'done' OR NOT (COALESCE({g}state->'table'->>'sheets_written', '') ="
+        f" 'true' OR COALESCE({g}state->'table'->>'written_back', '') = 'true'))"
+    )
+
+
+# A Traveller's pending dice never go into a save point: put back, the same hidden boards
+# would come back to be picked again with the faces already seen (`creation.py`).
+_NO_ROLL = "CASE WHEN {s} ? 'roll' THEN jsonb_set({s}, '{{roll}}', 'null') ELSE {s} END"
 # The game's own save points are many (every game, study period and treatment), so only the
 # newest are kept; the owner's are kept until deleted, up to their own cap.
 SNAPSHOT_AUTO_KEEP: Final = 60
@@ -369,7 +385,7 @@ class SqlRpg:
                     "SELECT g.id, seat->'sheet' AS sheet FROM app.rpg_games g,"
                     " jsonb_array_elements(CASE WHEN jsonb_typeof(g.state->'seats') = 'array'"
                     " THEN g.state->'seats' ELSE '[]'::jsonb END) AS seat"
-                    " WHERE g.status <> 'done'"
+                    f" WHERE {_holds('g.')}"
                     " AND seat->'character_id' = to_jsonb(CAST(:id AS bigint))"
                     " AND jsonb_typeof(seat->'sheet') = 'object'"
                     " ORDER BY g.id DESC LIMIT 1"
@@ -463,7 +479,8 @@ class SqlRpg:
                 "INSERT INTO app.rpg_character_snapshots (character_id, kind, label, pinned,"
                 " campaign_id, game_id, name, sheet, story, portrait_key, logs)"
                 " SELECT c.id, :kind, :label, :pinned, :camp, :game, c.name,"
-                " COALESCE(CAST(:sheet AS jsonb), c.sheet), c.story, c.portrait_key,"
+                f" {_NO_ROLL.format(s='COALESCE(CAST(:sheet AS jsonb), c.sheet)')},"
+                " c.story, c.portrait_key,"
                 " COALESCE((SELECT jsonb_object_agg(cc.campaign_id::text, cc.log)"
                 " FROM app.rpg_campaign_characters cc WHERE cc.character_id = c.id),"
                 " '{}'::jsonb)"
@@ -547,8 +564,8 @@ class SqlRpg:
         and the log of each campaign they are still in. One transaction: the state replaced
         is saved first (a `revert` save point, whose id is returned) so the revert can itself
         be undone. None if the character or save point is gone; `SeatedError` while a game
-        that is not done seats them, checked under the character's row lock so a game seating
-        them now waits for this rather than reading a sheet half put back."""
+        holds them (`_holds`). The row lock keeps two reverts or a revert and an edit apart; a
+        game being made at this very moment is not held off by it."""
         async with scoped_session(self._maker, ctx) as session:
             locked = await session.execute(
                 text("SELECT 1 FROM app.rpg_characters WHERE id = :ch FOR UPDATE"),
@@ -569,7 +586,7 @@ class SqlRpg:
             snap = _snapshot(row)
             seated = await session.execute(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE status <> 'done'"
+                    f"SELECT EXISTS (SELECT 1 FROM app.rpg_games WHERE {_holds()}"
                     " AND state->'seats' @> jsonb_build_array("
                     "jsonb_build_object('character_id', CAST(:id AS bigint))))"
                 ),
@@ -596,7 +613,9 @@ class SqlRpg:
                 {
                     "ch": character,
                     "name": snap.name,
-                    "sheet": _dump(snap.sheet),
+                    "sheet": _dump(
+                        {**snap.sheet, "roll": None} if "roll" in snap.sheet else snap.sheet
+                    ),
                     "story": _dump(snap.story),
                     "portrait": snap.portrait_key,
                 },

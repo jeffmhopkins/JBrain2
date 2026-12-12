@@ -121,24 +121,35 @@ def test_the_moments_in_play_that_take_a_save_point() -> None:
         {"t": "change", "kind": "heal", "seat": "s1", "detail": "not a mapping"},
     ]
     got = snapshots.moments(entries, SEATS)
+    # One save point per character, named for every moment in the stretch.
     assert [(k, label, c) for k, label, c, _ in got] == [
-        ("training", "Trained medic to level 1", 7),
-        ("healing", "Healed by first aid", 8),
-        ("shop", "After shopping at Regina", 7),
-        ("shop", "After shopping at Regina", 8),
-        ("healing", "Healed by first aid", 7),
+        (
+            "training",
+            "Trained medic to level 1; Study period failed: medic; After shopping at Regina;"
+            " Healed by first aid",
+            7,
+        ),
+        ("healing", "Healed by first aid; After shopping at Regina", 8),
     ]
     assert got[0][3] is SEATS[1]["sheet"]
 
 
-def test_a_lost_study_period_and_a_shop_with_no_place_are_named_plainly() -> None:
+def test_a_stun_wearing_off_is_no_moment_but_a_day_of_rest_is() -> None:
     got = snapshots.moments(
         [
-            change("training", "s1", skill="medic", period="lost"),
-            change("shop", None, open=False),
+            change("heal", "s1", method="stun", healed={"END": 1}),
+            change("heal", "s1", method="wake", healed={"awake": True}),
+            change("heal", "s2", method="rest", healed={"END": 1}),
         ],
-        SEATS[:2],
+        SEATS,
     )
+    assert [(label, c) for _, label, c, _ in got] == [("Healed by rest", 8)]
+
+
+def test_a_lost_study_period_and_a_shop_with_no_place_are_named_plainly() -> None:
+    got = snapshots.moments(
+        [change("training", "s1", skill="medic", period="lost")], SEATS[:2]
+    ) + snapshots.moments([change("shop", None, open=False)], SEATS[:2])
     assert [label for _, label, _, _ in got] == ["Study period failed: medic", "After shopping"]
 
 
@@ -197,6 +208,9 @@ async def test_a_take_skips_a_moment_that_changed_nothing() -> None:
     forced = await take(store, OWNER, 7, kind="game_end", label="After", skip_unchanged=False)  # type: ignore[arg-type]
     assert forced is not None
     assert [s.label for s in store.snaps] == ["Before", "Shop", "After"]
+    # A redone write-back takes no second "After" for the same game.
+    again = await take(store, OWNER, 7, kind="game_end", label="After", skip_unchanged=False)  # type: ignore[arg-type]
+    assert again is None
     assert await take(store, OWNER, 99, kind="game_start", label="x") is None  # type: ignore[arg-type]
 
 

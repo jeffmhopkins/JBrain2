@@ -216,6 +216,10 @@ async def _release(request: Request, ctx: SessionContext, key: str | None) -> No
     await _portraits(request).delete(key)
 
 
+async def release_portrait(request: Request, ctx: SessionContext, key: str | None) -> None:
+    await _release(request, ctx, key)
+
+
 async def _upload(request: Request, file: UploadFile) -> str:
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     try:
@@ -311,8 +315,14 @@ async def delete_character(request: Request, owner: OwnerDep, number: CharacterI
     ctx = _owner(owner)
     character = await _found(request, ctx, number)
     await _not_seated(request, ctx, number)
+    # Its save points go with it by cascade, and may hold pictures it no longer shows.
+    keys = {
+        character.portrait_key,
+        *(s.portrait_key for s in await _rpg(request).snapshots(ctx, number)),
+    }
     await _rpg(request).delete_character(ctx, number)
-    await _release(request, ctx, character.portrait_key)
+    for key in keys:
+        await _release(request, ctx, key)
     return Response(status_code=204)
 
 

@@ -5079,7 +5079,6 @@ export interface RpgSeat {
   sheet?: RpgSheet;
 }
 
-/** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
 /** A character's save point (`/api/rpg/characters/{id}/snapshots`): their whole state at a
  *  moment, taken by the game or by the owner. */
 export interface RpgSnapshot {
@@ -5111,6 +5110,7 @@ export interface RpgSnapshotDetail extends RpgSnapshot {
   sheet_md: string;
 }
 
+/** One line of a character's campaign log: the owner's own, or one its AI seat kept in play. */
 export interface RpgLogEntry {
   at: string;
   by: "owner" | "seat";

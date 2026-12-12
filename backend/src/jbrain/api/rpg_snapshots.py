@@ -20,7 +20,7 @@ from fastapi import APIRouter, HTTPException, Path, Request, Response
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, OwnerDep
-from jbrain.api.rpg_characters import CharacterOut, character_out
+from jbrain.api.rpg_characters import CharacterOut, character_out, release_portrait
 from jbrain.db.session import SessionContext
 from jbrain.rpg import export
 from jbrain.rpg.snapshots import KIND_WORDS, changes, summary
@@ -118,6 +118,13 @@ async def _logs(request: Request, ctx: SessionContext, row: CharacterRow) -> dic
     return out
 
 
+def _dice_out(sheet: dict[str, Any]) -> None:
+    """A Traveller with dice dealt or held is mid-step: saved or put back there, the same dice
+    could be picked again once their faces are known."""
+    if sheet.get("roll") or sheet.get("held"):
+        raise HTTPException(409, "Finish the dice already dealt first.")
+
+
 async def _list(request: Request, ctx: SessionContext, number: int) -> list[SnapshotOut]:
     await _character(request, ctx, number)
     return [_out_snap(s) for s in await _rpg(request).snapshots(ctx, number)]
@@ -128,6 +135,9 @@ async def _detail(
 ) -> SnapshotDetailOut:
     row = await _character(request, ctx, number)
     s = await _found(request, ctx, number, snap)
+    # While a game holds them the roster's sheet is the one it took at the start.
+    seat = await _rpg(request).seated_sheet(ctx, number)
+    now = row.sheet if seat is None else seat[1]
     then_row = CharacterRow(
         row.id,
         s.name,
@@ -141,7 +151,7 @@ async def _detail(
         **_out_snap(s).model_dump(),
         changes=changes(
             summary(s.sheet),
-            summary(row.sheet),
+            summary(now),
             logs_then=s.logs,
             logs_now=await _logs(request, ctx, row),
         ),
@@ -152,9 +162,10 @@ async def _detail(
 async def _take(
     request: Request, ctx: SessionContext, number: int, body: SnapshotIn
 ) -> SnapshotOut:
-    await _character(request, ctx, number)
+    row = await _character(request, ctx, number)
     store = _rpg(request)
     seat = await store.seated_sheet(ctx, number)
+    _dice_out(row.sheet if seat is None else seat[1])
     label = " ".join(body.label.split()) or "Saved"
     try:
         made = await store.add_snapshot(
@@ -173,6 +184,7 @@ async def _take(
 
 
 async def _revert(request: Request, ctx: SessionContext, number: int, snap: int) -> RevertOut:
+    _dice_out((await _character(request, ctx, number)).sheet)
     target = await _found(request, ctx, number, snap)
     at = target.created_at
     when = f"{at.day} {at:%b %Y}"
@@ -190,8 +202,10 @@ async def _revert(request: Request, ctx: SessionContext, number: int, snap: int)
 
 
 async def _delete(request: Request, ctx: SessionContext, number: int, snap: int) -> Response:
+    found = await _found(request, ctx, number, snap)
     if not await _rpg(request).delete_snapshot(ctx, number, snap):
         raise HTTPException(404, "no such save point")
+    await release_portrait(request, ctx, found.portrait_key)
     return Response(status_code=204)
 
 
