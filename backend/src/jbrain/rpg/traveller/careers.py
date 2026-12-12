@@ -593,6 +593,9 @@ class Rules:
     # pack's gear it is chosen from.
     item_picks: Mapping[str, ItemPick] = field(default_factory=dict)
     catalogue: Mapping[str, Gear] = field(default_factory=dict)
+    # Every skill the pack lists, by folded name: what training may choose from. Empty for a
+    # pack (or fixture) that lists none, which then trains any skill named.
+    skill_names: frozenset[str] = frozenset()
 
     def gear_for(self, benefit: str) -> list[Gear]:
         """What a budget benefit may be: the pack's gear within its sections, cost and TL."""
@@ -663,6 +666,7 @@ def rules_from_pack(raw: Mapping[str, Any]) -> Rules:
         specialities,
         picks,
         catalogue,
+        frozenset(fold(str(sk["name"])) for sk in raw.get("skills") or () if sk.get("name")),
     )
     _check_references(rules)
     return rules

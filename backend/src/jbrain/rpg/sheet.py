@@ -23,7 +23,7 @@ from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
 from jbrain.rpg.traveller.play import roll_line
 
-TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative")
+TRAVELLER_ROLLS: Final = ("check", "attack", "damage", "initiative", "reaction")
 
 # Past this, the oldest transcript entries give way to the scene summaries so far. Sized so a
 # session at the default narration cap (TURN_CAP turns) fits whole: the GM and each AI seat

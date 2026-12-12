@@ -74,6 +74,10 @@ _DICE = re.compile(r"^(?:[1-9]?D(?:3|66)?)(?:[+-](?:\d{1,3}|[A-Z][A-Za-z]{1,19})
 # A table row's roll: "7", "3-4", "12+", "2-" (2 or less), or a negative number after DMs.
 _ROLL = re.compile(r"^(-?\d{1,3})(?:-(-?\d{1,3})|(\+)|(-))?$")
 _SPECIALITY = re.compile(r"\s*\(.*\)\s*$")
+# What the referee rolls a table for in play: a random encounter, or how an NPC reacts.
+TABLE_USES: Final = ("encounter", "reaction")
+# A pack marked before `use` existed still names its tables plainly: these names read as one.
+_REACTION_NAMES: Final = frozenset({"reaction", "reactions", "npc reaction", "npc reactions"})
 
 
 class RulesPackError(SettingError):
@@ -152,6 +156,8 @@ class DiceTable:
     pages: str
     dice: str
     rows: tuple[TableRow, ...]
+    # What play rolls it for (`TABLE_USES`), as the pack marks it; "" for creation's own tables.
+    use: str = ""
 
     def row(self, total: int) -> TableRow | None:
         return next((r for r in self.rows if r.matches(total)), None)
@@ -215,6 +221,33 @@ class RulesPack:
 
     def table(self, table_id: str) -> DiceTable | None:
         return next((t for t in self.tables if t.id == table_id), None)
+
+    def encounter_tables(self) -> list[DiceTable]:
+        """The tables a referee rolls random encounters on: those the pack marks `use:
+        encounter`, or, in a pack that marks none, those named for encounters."""
+        marked = [t for t in self.tables if t.use == "encounter"]
+        if marked:
+            return marked
+        return [
+            t
+            for t in self.tables
+            if not t.use and ("encounter" in t.id or "encounter" in t.name.casefold())
+        ]
+
+    def reaction_table(self) -> DiceTable | None:
+        """The table an NPC's reaction is read from, marked `use: reaction` or so named."""
+        marked = next((t for t in self.tables if t.use == "reaction"), None)
+        if marked is not None:
+            return marked
+        return next(
+            (
+                t
+                for t in self.tables
+                if not t.use
+                and (t.id in _REACTION_NAMES or _fold(_table_name(t.name)) in _REACTION_NAMES)
+            ),
+            None,
+        )
 
     def section(self, name: str) -> Mapping[str, Mapping[str, Any]]:
         return self.sections.get(name, MappingProxyType({}))
@@ -400,6 +433,10 @@ def _row(raw: Mapping[str, Any], where: str) -> TableRow:
     )
 
 
+def _table_name(name: str) -> str:
+    return re.sub(r"\s+table$", "", name.strip(), flags=re.IGNORECASE)
+
+
 def _overlap(a: TableRow, b: TableRow) -> bool:
     a_low = a.low if a.low is not None else -(10**6)
     a_high = a.high if a.high is not None else 10**6
@@ -423,6 +460,9 @@ def _tables(raw: Mapping[str, Any]) -> tuple[DiceTable, ...]:
             clash = next((b for b in rows[i + 1 :] if _overlap(a, b)), None)
             if clash is not None:
                 raise RulesPackError(f"{where}: the rows {a.roll!r} and {clash.roll!r} overlap")
+        use = item.get("use", "")
+        if use not in ("", *TABLE_USES):
+            raise RulesPackError(f"{where}: `use` is one of {', '.join(TABLE_USES)}")
         tables.append(
             DiceTable(
                 id=table_id,
@@ -430,6 +470,7 @@ def _tables(raw: Mapping[str, Any]) -> tuple[DiceTable, ...]:
                 pages=_pages(item, where, required=True),
                 dice=dice,
                 rows=rows,
+                use=use,
             )
         )
     _unique([t.id for t in tables], "tables")

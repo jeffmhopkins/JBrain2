@@ -1837,6 +1837,7 @@ function Finished({ ctx }: { ctx: StepContext }) {
           Pay debts from cash
         </button>
       )}
+      <TrainingCard ctx={ctx} />
       <TermNotes ctx={ctx} />
       <PersonalityCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
       <HistoryCard view={ctx.view} onSaved={ctx.show} busy={ctx.busy} />
@@ -1961,6 +1962,105 @@ function Finished({ ctx }: { ctx: StepContext }) {
             ))}
         </details>
       )}
+    </section>
+  );
+}
+
+/** Training between adventures: one skill at a time, in eight-week study periods, each closed
+ *  by an EDU check; enough won periods raise the skill. Weeks are tapped, never typed. */
+function TrainingCard({ ctx }: { ctx: StepContext }) {
+  const t = ctx.view.training ?? null;
+  const [skill, setSkill] = useState("");
+  const [spec, setSpec] = useState("");
+  const specs = skill ? specsOf(ctx, skill) : [];
+  const term = ctx.terms.training ?? ctx.terms.study_period;
+  const left = t ? t.period_weeks - t.weeks : 0;
+  const steps = [1, 4, left].filter((n, i, all) => n > 0 && n <= left && all.indexOf(n) === i);
+  return (
+    <section className="tv-col" aria-label="Training">
+      <span className="rpg-label tv-with-info">
+        Training between adventures <TermInfo term={term} />
+      </span>
+      {t ? (
+        <>
+          <span className="rpg-f">
+            Studying {t.skill} toward level {t.level}: {t.weeks} of {t.period_weeks} weeks into this
+            study period, {t.periods} of {t.needed} period{t.needed === 1 ? "" : "s"} passed.
+          </span>
+          {t.due ? (
+            <>
+              <span className="rpg-f">
+                The period is over. Roll {t.characteristic} {t.target}+ (DM {signed(t.dm)}): pass
+                and it counts; fail and nothing was learned this period.
+              </span>
+              <RollButtons ctx={ctx} action="study_check" />
+            </>
+          ) : (
+            <div className="tv-row">
+              <span className="rpg-f">Weeks given wholly to study:</span>
+              {steps.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className="tv-chip"
+                  disabled={ctx.busy}
+                  onClick={() => ctx.run("study", { weeks: n })}
+                >
+                  +{n} week{n === 1 ? "" : "s"}
+                </button>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="rpg-link"
+            disabled={ctx.busy}
+            onClick={() => ctx.run("stop_training")}
+          >
+            Stop studying {t.skill}
+          </button>
+        </>
+      ) : (
+        <span className="rpg-f">
+          Between adventures a Traveller can study one skill, eight weeks at a time. Each study
+          period ends with an EDU check, and a new level takes as many passed periods as the level
+          (one for level 0).
+        </span>
+      )}
+      <details className="tv-adjust">
+        <summary>{t ? "Study something else" : "Choose a skill to study"}</summary>
+        {t && (
+          <span className="rpg-f">Starting another skill drops this one's weeks and periods.</span>
+        )}
+        <Pick
+          label="Skill to study"
+          value={skill}
+          options={Object.values(ctx.view.skills ?? {})
+            .map((x) => x.term)
+            .sort()}
+          onChange={(v) => {
+            setSkill(v);
+            setSpec("");
+          }}
+        />
+        {specs.length > 0 && (
+          <Pick
+            label={`Speciality of ${skill} (needed past level 0)`}
+            value={spec}
+            options={specs}
+            skill={skill}
+            onChange={setSpec}
+          />
+        )}
+        <button
+          type="button"
+          className="rpg-btn"
+          disabled={ctx.busy || !skill}
+          onClick={() => ctx.run("train", { skill, ...(spec ? { speciality: spec } : {}) })}
+        >
+          Start studying{skill ? ` ${skill}${spec ? ` (${spec})` : ""}` : ""}
+        </button>
+      </details>
     </section>
   );
 }

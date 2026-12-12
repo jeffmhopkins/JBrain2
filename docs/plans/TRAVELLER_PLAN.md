@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading, training, encounters and reactions built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -271,6 +271,25 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
+  studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
+  check, a won period counts, and a level takes as many won periods as the level (one for 0).
+  The finished Traveller's last creation screen starts a course, counts weeks (tapped, never
+  typed) and rolls the check with the owner's dice; the sheet says what is being studied. At the
+  table the referee's `study` tool names the skill the player chose and the weeks truly spent
+  studying, and the engine calls the period's check through `call_for_check` (the owner's picks
+  or the box's dice), so the course and the new level go home with the Traveller. Readings: the
+  check is EDU alone; choosing another skill drops the course under way; training keeps the
+  lifelong 3 x (INT + EDU) limit (p16) but not creation's level-4 cap; a speciality is named to
+  train past 0. The rule's numbers were read from secondary sources, not the book itself, so
+  the owner should check them against his copy.
+- Random encounters and NPC reactions (`rpg/traveller/encounters.py`, 2026-12-12), from the
+  pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
+  `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
+  never on the table, so the players meet it only through the story; `reaction` rolls a
+  person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
+  has no reaction table (it settles attitude with checks), so without one in the pack the tool
+  sends the referee to a social `call_for_check`.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
