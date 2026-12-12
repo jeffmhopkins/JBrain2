@@ -887,3 +887,18 @@ def test_a_failed_disk_list_answers_disks_null(
     assert resp.status_code == 200
     assert resp.json()["disks"] is None
     assert {c["sid"] for c in resp.json()["containers"]} == {SID}
+
+
+def test_a_running_desktop_probe_counts_against_the_budget(ops: SessionOps) -> None:
+    held = {"gb": 0.0}
+    sessions = CoderSessions(ops, reserved_gb=lambda: held["gb"])
+    sessions.set_limits(8, 20, 100)
+    ops.helpers["preflight"] = HelperRun(
+        0, PREFLIGHT.replace("MemoryMax=16G", f"MemoryMax={12 * GIB}"), ""
+    )
+    held["gb"] = 12.0
+    with pytest.raises(SessionError, match="memory budget") as info:
+        sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    assert _code(info) == (409, "live_cap")
+    held["gb"] = 0.0
+    assert sessions.create(SID, TOKEN_A, RELAY, MODEL)["created"] is True

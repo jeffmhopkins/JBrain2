@@ -4,6 +4,7 @@ import docker
 
 from supervisor.app import create_app
 from supervisor.coder import CoderProbes
+from supervisor.coder_desktop import DesktopProbeDocker, DesktopProbes
 from supervisor.coder_docker import CoderDockerOps
 from supervisor.coder_session import CoderSessions
 from supervisor.coder_smoke import CoderSmokes
@@ -25,6 +26,10 @@ cleanup = DiskCleanup(
 )
 coder_ops = CoderDockerOps(client, settings.compose_project)
 smokes = CoderSmokes(coder_ops)
+# The same host check, create lock and session listing as the smoke and sessions.
+desktop = DesktopProbes(
+    DesktopProbeDocker(client), host=coder_ops, create_lock=smokes.create_lock
+)
 app = create_app(
     settings,
     gateway,
@@ -34,5 +39,12 @@ app = create_app(
     smokes=smokes,
     # One create lock for both: subnet and address picks must never race. One mode
     # table too: every gateway start pushes the lists from what the api last sent.
-    sessions=CoderSessions(coder_ops, smokes.create_lock, modes=smokes.modes),
+    # A running desktop probe's memory counts against a session create's budget.
+    sessions=CoderSessions(
+        coder_ops,
+        smokes.create_lock,
+        modes=smokes.modes,
+        reserved_gb=desktop.reserved_gb,
+    ),
+    desktop=desktop,
 )
