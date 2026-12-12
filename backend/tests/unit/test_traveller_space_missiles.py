@@ -633,3 +633,62 @@ def test_the_fight_text_shows_ammo_sand_and_salvos() -> None:
     assert "sand up (+4 armor" in seen and "TL11" in seen
     assert "Missile salvo [m1]: 1 from Corsair at Kettle, 1 round(s) out" in seen
     assert Difficulty.DIFFICULT == sp.JAM_MISSILES
+
+
+# ---------- review follow-ups ----------
+
+
+def test_a_fight_saved_before_magazines_reads_them_full() -> None:
+    t = armed()
+    start(t)
+    rack = t.state["space"]["ships"][0]["weapons"][1]
+    rack.pop("ammo")
+    sx.attack(t, "ship", "missile", "corsair", "Launch.", gunner="s2")
+    assert rack["ammo"] == 11
+    assert sx.impact(t, "M1")
+
+
+def test_racks_of_different_smart_fly_as_separate_salvos() -> None:
+    t = armed()
+    start(t, weapons=[LASER, MISSILE, {**MISSILE, "name": "Smart missile rack", "tl": 12}])
+    t.state["space"]["ships"][0]["tl"] = 8
+    sx.attack(t, "corsair", "missile rack", "ship", "One.")
+    sx.attack(t, "corsair", "smart missile rack", "ship", "Two.")
+    assert [v["smart"] for v in t.state["space"]["salvos"]] == [1, 4]
+
+
+def test_a_ship_that_escapes_keeps_its_missiles_flying() -> None:
+    t = armed()
+    start(t, range="very long")
+    sx.attack(t, "corsair", "missile", "ship", "Parting shot.")
+    sx.attack(t, "ship", "missile", "corsair", "Reply.", gunner="s2")
+    sx._ship(t, "corsair").update(progress=49, band="distant", heading="further")
+    sx.manoeuvre(t, "corsair", 1, "open", "It runs.")
+    assert [v["target"] for v in t.state["space"]["salvos"]] == ["ship"]
+
+
+def test_a_refused_shot_puts_the_target_s_sand_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    t = armed()
+    start(t, weapons=[LASER, SAND])
+    caster = sx._ship(t, "corsair")["weapons"][1]
+
+    def refuse(*_a: Any, **_k: Any) -> str:
+        raise TableError("no")
+
+    monkeypatch.setattr(t, "call_for_check", refuse)
+    with pytest.raises(TableError):
+        sx.attack(t, "ship", "pulse laser", "corsair", "x", gunner="s2")
+    assert caster["ammo"] == 20 and "fired" not in caster
+
+
+def test_a_crew_member_out_of_the_action_cannot_reload() -> None:
+    t = armed()
+    start(t)
+    t.state["space"]["ships"][0]["weapons"][1]["ammo"] = 0
+    t.state["seats"][2]["sheet"]["dead"] = True
+    with pytest.raises(TableError, match="out of the action"):
+        sx.action(t, "ship", "reload", "x", weapon="missile", seat="s2")
+
+
+def test_a_name_with_sand_inside_a_word_is_a_gun() -> None:
+    assert sp.weapon_kind({"name": "Thousand-ton gun"}) == "gun"

@@ -455,6 +455,9 @@ describe("a Traveller game's transcript", () => {
       "Missiles strike Kettle: 12 hull damage",
     );
     expect(g({ event: "impact", target_name: "Kettle", points: 0 })).toBe("Missiles miss Kettle");
+    expect(g({ event: "impact", target_name: "Kettle", points: 0, hit: true })).toBe(
+      "Missiles strike Kettle but don't get through",
+    );
     expect(g({ event: "point_defence", lost: 1 })).toBe("Point defense downs 1 missile");
     expect(g({ event: "jam", lost: 2 })).toBe("Jamming sends 2 missiles astray");
     expect(g({ event: "inert" })).toBe("A missile salvo goes inert");

@@ -171,6 +171,11 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
     return ship, adds
 
 
+def _ammo(gun: Mapping[str, Any]) -> int:
+    """What a turret has left; a fight saved before magazines were kept reads as full."""
+    return int(gun.get("ammo", sp.MAGAZINE.get(sp.weapon_kind(gun), 0)))
+
+
 def _armed(gun: Mapping[str, Any], state: str = "") -> dict[str, Any]:
     """A weapon as the fight holds it: its state, and a full magazine where it uses one."""
     out = {**gun, "state": state}
@@ -561,7 +566,7 @@ def attack(
             f"The {gun['name']} only defends: ship_action disperse_sand as a laser fires on"
             f" {ship['name']}."
         )
-    if kind == "missile" and int(gun.get("ammo", 0)) <= 0:
+    if kind == "missile" and _ammo(gun) <= 0:
         raise TableError(f"The {gun['name']} is empty: ship_action reload first.")
     at = _between(ship, other)
     if not sp.in_reach(gun["range"], at):
@@ -606,6 +611,10 @@ def attack(
         if table.out(seat):
             raise TableError(f"{table._name(seat)} is out of the action.")
         _spend(gun, other, evading)
+        # The target's sand is put up as the shot is called, and put back if the call is
+        # refused, so a retry doesn't find it spent.
+        was_up = other.get("sand")
+        guns_were = [(w, w.get("fired"), w.get("ammo")) for w in other["weapons"]]
         info["sand"] = _sand(table, ship, gun, other)
         try:
             return table.call_for_check(
@@ -623,6 +632,13 @@ def attack(
             gun.pop("fired", None)
             if evading:
                 other["evade"] += 1
+            other["sand"] = was_up
+            for w, fired, ammo in guns_were:
+                for key, value in (("fired", fired), ("ammo", ammo)):
+                    if value is None:
+                        w.pop(key, None)
+                    else:
+                        w[key] = value
             raise
     _spend(gun, other, evading)
     sand = _sand(table, ship, gun, other)
@@ -682,7 +698,7 @@ def _salvos(table: TravellerTable) -> list[dict[str, Any]]:
 
 
 def _salvo(table: TravellerTable, salvo_id: Any) -> dict[str, Any]:
-    key = str(salvo_id or "").strip()
+    key = str(salvo_id or "").strip().lower()
     for v in _salvos(table):
         if v["id"] == key:
             return v
@@ -720,18 +736,20 @@ def _launch(
             raise TableError(f"{table._name(seat)} is out of the action.")
     fight = _fight(table)
     gun["fired"] = True
-    gun["ammo"] = int(gun.get("ammo", 0)) - 1
+    gun["ammo"] = _ammo(gun) - 1
+    tl = max(int(gun.get("tl") or sp.MISSILE_TL), int(ship.get("tl") or 0))
+    smart = sp.smart_dm(tl, other.get("tl")) if sp.keeps_smart(at) else 0
     for v in _salvos(table):
         if (
             v["ship"] == ship["id"]
             and v["target"] == other["id"]
             and v["round"] == fight["round"]
             and v["damage"] == gun["damage"]
+            and v["smart"] == smart
         ):
             v["missiles"] += 1
             break
     else:
-        tl = max(int(gun.get("tl") or sp.MISSILE_TL), int(ship.get("tl") or 0))
         v = {
             "id": _next_id(fight, "m"),
             "ship": ship["id"],
@@ -742,7 +760,7 @@ def _launch(
             "round": fight["round"],
             "rounds": sp.flight(at),
             "flown": 0,
-            "smart": sp.smart_dm(tl, other.get("tl")) if sp.keeps_smart(at) else 0,
+            "smart": smart,
             "distant": at is sp.Band.DISTANT,
         }
         _salvos(table).append(v)
@@ -813,7 +831,11 @@ def impact(table: TravellerTable, salvo_id: Any) -> str:
     table._add(entry)
     table.roll_log.append({k: v2 for k, v2 in entry.items() if k != "t"})
     if not got.succeeded:
-        _log(table, {"event": "impact", "salvo": v["id"], "target": other["id"], "points": 0})
+        _log(
+            table,
+            {"event": "impact", "salvo": v["id"], "target": other["id"], "points": 0,
+             "hit": False},
+        )  # fmt: skip
         return f"{label} misses {other['name']} (Effect {got.effect:+d}); the missiles are spent."
     expr = d.parse(str(v["damage"]))
     found = _rule(
@@ -835,6 +857,7 @@ def impact(table: TravellerTable, salvo_id: Any) -> str:
             "effect": found.effect,
             "armour": found.armour,
             "points": found.points,
+            "hit": True,
         },
     )
     said = [
@@ -870,6 +893,8 @@ def _flee(table: TravellerTable, other: Mapping[str, Any], was: sp.Band) -> list
         if {v["ship"], v["target"]} != {OURS, other["id"]}:
             continue
         if other.get("out"):
+            if v["target"] != other["id"]:
+                continue
             _salvos(table).remove(v)
             _log(table, {"event": "inert", "salvo": v["id"], "target": v["target"]})
             said.append(f"Salvo {v['id']} loses its target.")
@@ -906,14 +931,14 @@ def _sand(
             if sp.weapon_kind(w) == "sand"
             and not w.get("fired")
             and w.get("state") not in ("disabled", "destroyed")
-            and int(w.get("ammo", 0)) > 0
+            and _ammo(w) > 0
         ),
         None,
     )
     if caster is None:
         return 0
     caster["fired"] = True
-    caster["ammo"] = int(caster["ammo"]) - 1
+    caster["ammo"] = _ammo(caster) - 1
     bane = caster.get("state") == "bane"
     got = _engine_check(
         table,
@@ -1522,13 +1547,13 @@ def _disperse_sand(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> st
     if sp.weapon_kind(gun) != "sand":
         raise TableError(f"The {gun['name']} is not a sandcaster.")
     _usable(ship, gun)
-    if int(gun.get("ammo", 0)) <= 0:
+    if _ammo(gun) <= 0:
         raise TableError(f"The {gun['name']} is out of sand: ship_action reload first.")
     seat = None
     if ship["id"] == OURS:
         seat = ask.seat or _gunner_for(table, i)
     gun["fired"] = True
-    gun["ammo"] = int(gun["ammo"]) - 1
+    gun["ammo"] = _ammo(gun) - 1
 
     def back() -> None:
         gun.pop("fired", None)
@@ -1564,7 +1589,7 @@ def _reload(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         empty = [
             k
             for k, w in enumerate(ship["weapons"])
-            if sp.weapon_kind(w) in sp.MAGAZINE and int(w.get("ammo", 0)) < sp.MAGAZINE[
+            if sp.weapon_kind(w) in sp.MAGAZINE and _ammo(w) < sp.MAGAZINE[
                 sp.weapon_kind(w)]
         ]  # fmt: skip
         if not empty:
@@ -1577,6 +1602,9 @@ def _reload(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
     _usable(ship, gun)
     if ship["id"] == OURS:
         who = ask.seat or _gunner_for(table, i)
+        table._crew_seat(who)
+        if table.out(who):
+            raise TableError(f"{table._name(who)} is out of the action.")
         if _level(table, who, sp.gunner_skill(gun["mount"])) < 0:
             raise TableError(f"{table._name(who)} has no Gunner skill to reload with.")
     gun["fired"] = True

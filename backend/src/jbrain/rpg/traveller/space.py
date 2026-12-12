@@ -588,7 +588,7 @@ def weapon_kind(gun: Mapping[str, Any]) -> str:
     name = fold(str(gun.get("name") or ""))
     if "missile" in name or "torpedo" in name:
         return "missile"
-    if "sand" in name:
+    if re.search(r"\bsand", name):
         return "sand"
     return "gun"
 

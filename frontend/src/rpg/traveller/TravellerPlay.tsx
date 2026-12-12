@@ -853,9 +853,8 @@ export function spaceChangeText(d: Record<string, unknown>): string {
         Number(d.rounds) > 0 ? `: ${String(d.rounds)} rounds out` : ""
       }`;
     case "impact":
-      return Number(d.points) > 0
-        ? `Missiles strike ${target}: ${String(d.points)} hull damage`
-        : `Missiles miss ${target}`;
+      if (Number(d.points) > 0) return `Missiles strike ${target}: ${String(d.points)} hull damage`;
+      return d.hit ? `Missiles strike ${target} but don't get through` : `Missiles miss ${target}`;
     case "point_defence":
       return `Point defense downs ${String(d.lost ?? 0)} missile${Number(d.lost) === 1 ? "" : "s"}`;
     case "jam":

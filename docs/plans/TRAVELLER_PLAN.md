@@ -409,7 +409,8 @@ hit is one missile's damage less armor, times the Effect (a hit at Effect 0 coun
 Opening the range from a salvo adds the Missile Flight table's difference in rounds, and a
 salvo past 10 rounds of flight, or whose target is gone, goes inert. A rack holds 12 missiles
 and a sandcaster 20 canisters; `ship_action reload` (anyone with Gunner) refills one, which
-makes no attack that round, and reloads are not counted against stores. **Countermeasures**
+makes no attack that round; reloads are not counted against stores, and each fight starts
+with full magazines. **Countermeasures**
 (`ship_action`): `point_defence` (a turret laser against a salvo about to strike, Gunner
 (turret), its Effect the missiles downed; the laser cannot also fire that round),
 `jam_missiles` (Electronics (sensors), Difficult, with the sensors' DMs; once a round each
