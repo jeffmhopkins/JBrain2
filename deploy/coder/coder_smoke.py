@@ -447,11 +447,13 @@ def prepare_repo(fixture: Path, work: Path, variant: str) -> Path:
 def opencode_env(base: dict[str, str]) -> dict[str, str]:
     """OpenCode serves its own API on loopback and talks to it over HTTP; with the
     sandbox's proxy variables set that loopback call would be sent to the gateway's
-    proxy (which only dials coder-egress), so loopback joins NO_PROXY."""
+    proxy (which only dials coder-egress), so loopback joins NO_PROXY (the supervisor
+    sets it too now; this keeps an older sandbox's smoke whole)."""
     env = dict(base)
-    extra = "localhost,127.0.0.1,::1"
     for key in ("NO_PROXY", "no_proxy"):
-        env[key] = f"{env[key]},{extra}" if env.get(key) else f"gw,{extra}"
+        hosts = [h for h in (env.get(key) or "gw").split(",") if h]
+        hosts += [h for h in ("localhost", "127.0.0.1", "::1") if h not in hosts]
+        env[key] = ",".join(hosts)
     return env
 
 

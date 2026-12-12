@@ -319,6 +319,8 @@ def test_opencode_env_keeps_loopback_off_the_proxy() -> None:
     env = smoke.opencode_env({"NO_PROXY": "gw", "HTTP_PROXY": "http://gw:3128"})
     assert env["NO_PROXY"] == "gw,localhost,127.0.0.1,::1"
     assert env["no_proxy"] == "gw,localhost,127.0.0.1,::1"
+    again = smoke.opencode_env({"NO_PROXY": "gw,localhost,127.0.0.1,::1"})
+    assert again["NO_PROXY"] == "gw,localhost,127.0.0.1,::1"
     assert env["HTTP_PROXY"] == "http://gw:3128"
 
 

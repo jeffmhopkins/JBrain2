@@ -97,6 +97,8 @@ HELPER_LABEL = "jbrain.coder.helper"
 HELPER_OUTPUT_CAP = 256 * 1024
 NSENTER = ("nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p")
 _NEVER_STARTED = "0001-01-01T00:00:00Z"
+# What the sandbox reaches without the gateway's proxy: the gateway itself and loopback.
+NO_PROXY = "gw,localhost,127.0.0.1,::1"
 
 
 class HelperUnavailableError(RuntimeError):
@@ -491,8 +493,11 @@ class CoderDockerOps:
                 "HTTPS_PROXY": proxy,
                 "http_proxy": proxy,
                 "https_proxy": proxy,
-                "NO_PROXY": "gw",
-                "no_proxy": "gw",
+                # Loopback too: OpenCode calls its own API on 127.0.0.1 over HTTP,
+                # and dev servers are checked on localhost; sent to the gateway's
+                # proxy, both fail (OpenCode's as an ACP "service failure").
+                "NO_PROXY": NO_PROXY,
+                "no_proxy": NO_PROXY,
                 "NODE_USE_ENV_PROXY": "1",
                 **env,
             },
