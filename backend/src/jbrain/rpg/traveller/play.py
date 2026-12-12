@@ -780,9 +780,11 @@ class TravellerTable(Table):
         if is_seat:
             # Hurt again, a Traveller who came round goes back under if a characteristic is
             # still at 0.
+            # Stun is no wound, so it leaves the first aid already given standing.
             if points:
                 self._sheet(target).pop("awake", None)
-                self._sheet(target).pop("first_aid", None)
+                if not stun:
+                    self._sheet(target).pop("first_aid", None)
             self._put_body(target, body)
         else:
             assert npc is not None
@@ -1068,6 +1070,8 @@ class TravellerTable(Table):
                     faces.append(face)
                 _add_to(done, healing.natural_healing_day(body, face))
             _add_to(done, healing.mental_healing_day(body))
+        if any(v < 0 for v in done.values()):
+            self._sheet(seat).pop("awake", None)
         self._put_body(seat, body)
         self._advance(used * _UNITS["days"])
         dead = bool(self._sheet(seat).get("dead"))

@@ -180,6 +180,8 @@ describe("reading a Traveller's dice", () => {
     expect(bodyState({ full, lost: { END: 6, STR: 7, DEX: 9 }, stunned: 2 })).toBe("unconscious");
     expect(bodyState({ full, lost: { END: 6 }, stunned: 6 })).toBe("stunned");
     expect(bodyState({ full }, true)).toBe("dead");
+    // Came round (p79): conscious though STR is still 0.
+    expect(bodyState({ full, lost: { STR: 7 } }, false, true)).toBe("awake, badly hurt");
   });
 
   it("reads the damage dice from the engine, or the points as set without dice", () => {

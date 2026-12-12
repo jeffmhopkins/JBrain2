@@ -11,7 +11,8 @@ params:
     method:
       type: string
       description: 'first aid: a medic treats wounds soon after they are taken (the medic''s
-        Medic check, rolled now; its Effect is the points restored). surgery: for a patient
+        Medic check, rolled now; its Effect is the points restored), once per injury until
+        new damage. surgery: for a patient
         with STR, DEX and END all hurt (the same check; a failure costs the patient points).
         medical care: days in a sickbay or hospital under a doctor. rest: days of full rest
         with no care. stun: an hour''s rest clears stun damage. wake: an unconscious Traveller

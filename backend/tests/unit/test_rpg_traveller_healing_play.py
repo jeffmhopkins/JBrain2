@@ -233,3 +233,26 @@ def test_days_of_rest_clear_stun_too() -> None:
     t.apply_damage("s2", 3, "A stunner.", stun=True)
     t.heal("s2", "rest", "Two days in a bunk.", days=2)
     assert heals(t)[-1]["healed"]["END (stun)"] == 3 and t.body("s2").stunned == 0
+
+
+def test_a_woken_patient_goes_under_when_treatment_hurts() -> None:
+    t = table(s1="owner", s2="persona")
+    hurt(t, "s2", END=9, STR=6, DEX=3)  # STR 3, DEX 3, END 0
+    t.seat("s2")["sheet"]["awake"] = True
+    t.heal("s2", "surgery", "On the galley table.", medic="s1")
+    t.finish_pick(picked(t, [1, 2]))  # Effect -2: a loss of 5
+    assert "awake" not in t.seat("s2")["sheet"]
+    t = table()
+    hurt(t, "s2", END=9, STR=8, DEX=1)
+    t.seat("s2")["sheet"]["awake"] = True
+    t.heal("s2", "rest", "A bunk, no doctor.", days=1)
+    assert "awake" not in t.seat("s2")["sheet"]
+
+
+def test_stun_leaves_first_aid_standing() -> None:
+    t = table()
+    hurt(t, "s2", END=4)
+    t.heal("s2", "first aid", "A bandage.", medic="s1")
+    t.apply_damage("s2", 1, "A stunner.", stun=True)
+    with pytest.raises(TableError, match="has had first aid"):
+        t.heal("s2", "first aid", "Again.", medic="s1")

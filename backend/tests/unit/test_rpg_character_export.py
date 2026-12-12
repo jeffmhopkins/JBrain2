@@ -106,7 +106,7 @@ def test_a_traveller_exports_without_its_hidden_dice_and_imports_as_new(
     store.rows[number] = CharacterRow(
         number,
         row.name,
-        row.sheet,
+        {**row.sheet, "awake": True, "first_aid": True},
         {"look": "Scar over one eye."},
         key,
         row.updated_at,
@@ -129,6 +129,7 @@ def test_a_traveller_exports_without_its_hidden_dice_and_imports_as_new(
     assert new["portrait_url"] is not None
     kept = store.rows[new["id"]].sheet
     assert kept["roll"] is None and kept["lifepath"]["notes"] == {"1": "Grew up hard."}
+    assert kept["awake"] is True and kept["first_aid"] is True
     assert kept["lifepath"]["chars"] == row.sheet["lifepath"]["chars"]
 
 

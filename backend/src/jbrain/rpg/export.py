@@ -445,8 +445,9 @@ def pack_of(sheet: Mapping[str, Any]) -> str:
 
 def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
     """The lifepath typed and rebuilt through the pack's rules, and nothing else the file says
-    kept but the dice held for a refused step, the referee's marks and whether they died in
-    play. A backup taken mid-roll is refused: its unseen dice never left the box."""
+    kept but the dice held for a refused step, the referee's marks, whether they died in
+    play, and whether they came round (`awake`) or had first aid for their wounds. A backup
+    taken mid-roll is refused: its unseen dice never left the box."""
     path_raw = sheet.get("lifepath")
     if not isinstance(path_raw, Mapping):
         raise ImportError_("The Traveller has no lifepath.")
