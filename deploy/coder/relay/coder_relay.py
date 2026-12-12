@@ -38,6 +38,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shutil
 import signal
 import struct
@@ -487,16 +488,27 @@ class Agent:
         self.pump: asyncio.Task[None] | None = None
         self.write_lock = asyncio.Lock()
         # Bumped per start, so a client can tell this agent from one it initialized
-        # before (whose ACP state is gone).
+        # before (whose ACP state is gone). It restarts at 1 with the relay, so the
+        # hello also names this relay process (`boot`): a generation alone is ambiguous.
         self.generation = 0
+        self.boot = secrets.token_hex(8)
+        self._starting: asyncio.Task[None] | None = None
 
     @property
     def running(self) -> bool:
         return self.pump is not None and not self.pump.done()
 
     async def ensure(self) -> None:
+        """Start the agent unless it runs. Two clients arriving together share one
+        start: the check and the claim have no await between them, and the start is
+        shielded, so a client cancelled meanwhile cannot leave a half-started child."""
         if self.running:
             return
+        if self._starting is None or self._starting.done():
+            self._starting = asyncio.create_task(self._start())
+        await asyncio.shield(self._starting)
+
+    async def _start(self) -> None:
         cwd = self.config.work_dir
         if not os.path.isdir(cwd):
             cwd = self.config.home
@@ -765,17 +777,19 @@ class Relay:
         except TimeoutError:
             writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1008)))
             return
-        try:
-            await self.agent.ensure()
-        except OSError as exc:
-            log.error("opencode acp failed to start: %s", exc)
-            writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1011)))
-            return
+        # The newest client wins in the order clients said where to resume, claimed
+        # before the agent's start is awaited, so a slow start cannot reorder them.
         task = asyncio.current_task()
         previous, self.acp_task = self.acp_task, task
         if previous is not None:
             previous.cancel()
         try:
+            try:
+                await self.agent.ensure()
+            except OSError as exc:
+                log.error("opencode acp failed to start: %s", exc)
+                writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1011)))
+                return
             await self._acp_bridge(after, reader, writer)
         finally:
             if self.acp_task is task:
@@ -790,6 +804,7 @@ class Relay:
             first=buffer.first_seq,
             next=buffer.next_seq,
             agent=self.agent.generation,
+            boot=self.agent.boot,
         )
         writer.write(ws_frame(OP_TEXT, hello))
         if after == -1:

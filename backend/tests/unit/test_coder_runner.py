@@ -11,6 +11,7 @@ import functools
 import json
 import struct
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -64,6 +65,8 @@ class Agent:
         self.load_hangs = False
         self.load_fails = False
         self.new_result: dict[str, Any] | None = None
+        self.boot = "boot-1"
+        self.resume_hangs = False
 
     # --- writing ---
 
@@ -102,6 +105,8 @@ class Agent:
             self.session_id = "ses_new"
             self.reply(msg["id"], self.new_result or {"sessionId": self.session_id})
         elif method == "session/resume":
+            if self.resume_hangs:
+                return
             self.session_id = msg["params"]["sessionId"]
             self.reply(msg["id"], {})
         elif method == "session/load":
@@ -154,6 +159,7 @@ class RelaySocket:
                 "first": 1,
                 "next": self.agent.seq + 1,
                 "agent": self.agent.generation,
+                "boot": self.agent.boot,
             }
             self.inbox.put_nowait(json.dumps(hello))
             if after >= 0:
@@ -219,6 +225,11 @@ class Transcript:
         return self.turns
 
 
+def _later(minutes: float = 30) -> datetime:
+    """A window that still holds `minutes` of budget past the after-window."""
+    return datetime.now(UTC) + rn.GRACE + timedelta(minutes=minutes)
+
+
 def _running(**kw: Any) -> Any:
     return replace(_row("running", sid=SID), gateway_ip=GW, **kw)
 
@@ -240,7 +251,8 @@ def _runner(
         live_turns={} if live_turns is None else live_turns,
         connect=agent.connect,
         tick_s=0.01,
-        cancel_wait_s=0.5,
+        # Long: a cancel must be answered, never waited out (a cap no longer drops answers).
+        cancel_wait_s=30.0,
         load_timeout_s=0.1,
     )
 
@@ -512,14 +524,16 @@ async def test_the_completion_budget_refuses_and_ends_the_turn() -> None:
     # Asking costs nothing (a held `busy` retry is asked again and again); running does.
     for _ in range(5):
         assert runner.admit_completion(SID) is None
+    runner.count_completion(SID)
+    # Usage only feeds the meter: the charge was taken when the completion started.
     runner.on_usage(SID, {"small": True})
     assert runner.admit_completion(SID) is None
-    runner.on_usage(SID, {"prompt_tokens": 1, "completion_tokens": 1})
+    runner.count_completion(SID)
     assert "budget" in (runner.admit_completion(SID) or "")
     await _finish(live)
     assert _events(live)[-1]["stop_reason"] == "turn_budget"
     assert "session/cancel" in agent.methods()
-    # A session with no live turn is not counted.
+    # A session with no live turn gets only an after-window's few.
     assert runner.admit_completion("zzzzzzzzzzz") is None
 
 
@@ -532,7 +546,8 @@ async def test_the_minutes_budget_does_not_count_an_update_hold(
     runner = await _booted(_runner(agent, repo, limits=CoderSettings(turn_max_minutes=1)))
     runner.holds.update = True
     _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
-    await _until(lambda: ("extend", SID) in repo.events)
+    # The first extension grants the budget as the prompt is sent; the next is the hold's.
+    await _until(lambda: repo.events.count(("extend", SID)) >= 2)
     turn = runner.turns[SID]
     assert turn.counted_s == 0.0 and not live.done
     assert runner.hold_reason(SID) == "update"
@@ -750,7 +765,9 @@ async def test_a_turn_survives_an_api_restart() -> None:
 
 async def test_a_restarted_relay_means_the_turn_is_gone() -> None:
     agent = Agent()
-    repo = FakeRepo([_running(turn_start_seq=40, acp_session_id="ses_new")])
+    repo = FakeRepo(
+        [_running(turn_start_seq=40, acp_session_id="ses_new", turn_open_until=_later())]
+    )
     runlog = RunLog()
     runner = _runner(agent, repo, runlog=runlog)
     await runner.boot()
@@ -760,7 +777,9 @@ async def test_a_restarted_relay_means_the_turn_is_gone() -> None:
 
 async def test_a_failed_reattach_closes_the_turn_window() -> None:
     agent = Agent()
-    repo = FakeRepo([_running(turn_start_seq=4, acp_session_id="ses_new")])
+    repo = FakeRepo(
+        [_running(turn_start_seq=4, acp_session_id="ses_new", turn_open_until=_later())]
+    )
     runlog = RunLog()
     runlog.fail_start = True
     runner = _runner(agent, repo, runlog=runlog)
@@ -790,7 +809,9 @@ async def test_boot_skips_rows_without_a_live_turn() -> None:
 
 async def test_detach_all_cancels_pending_reattaches() -> None:
     agent = Agent()
-    repo = FakeRepo([_running(turn_start_seq=4, acp_session_id="ses_new")])
+    repo = FakeRepo(
+        [_running(turn_start_seq=4, acp_session_id="ses_new", turn_open_until=_later())]
+    )
     runner = _runner(agent, repo)
     gate = asyncio.Event()
     original = runner.runlog.open_runs
@@ -845,3 +866,206 @@ async def test_a_turn_s_end_is_set_once() -> None:
     runner._end(turn, "first")
     runner._end(turn, "second")
     assert turn.end_reason == "first"
+
+
+# --- review fixes: concurrency, the agent cache, the after-window, reattach budgets --------
+
+
+async def test_two_owner_messages_at_once_start_one_turn() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    gate = asyncio.Event()
+    original = runner.deps.limits
+
+    async def slow_limits() -> Any:
+        await gate.wait()
+        return await original()
+
+    runner.deps.limits = slow_limits  # type: ignore[method-assign]
+    first = asyncio.create_task(runner.start_turn(OWNER, CHAT, "one", max_live=2))
+    await _until(lambda: SID in runner.opening)
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "two", max_live=2)
+    assert info.value.status == 409 and "already running" in info.value.detail
+    gate.set()
+    _, live = await first
+    assert runner.opening == set()
+    await _until(lambda: "tool_call" in _types(live))
+    live.cancel()
+    await _finish(live)
+    assert agent.methods().count("session/prompt") == 1
+
+
+async def test_an_opening_turn_counts_toward_the_live_limit() -> None:
+    runner = await _booted(_runner(Agent()))
+    runner.opening.add("othersid123")
+    with pytest.raises(TurnRefused) as info:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=1)
+    assert info.value.status == 429
+
+
+async def test_a_restarted_relay_is_initialized_again_whatever_its_generation() -> None:
+    # The agent generation restarts at 1 with the relay: only the relay's boot nonce tells
+    # a fresh relay from the one this process initialized.
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "one", max_live=2)
+    await _finish(live)
+    agent.boot = "boot-2"
+    _, live = await runner.start_turn(OWNER, CHAT, "two", max_live=2)
+    await _finish(live)
+    assert agent.methods().count("initialize") == 2
+
+
+async def test_an_interrupted_turn_forgets_the_agent_s_session() -> None:
+    def exits(agent: Agent, _msg: dict[str, Any]) -> None:
+        agent.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+
+    agent = Agent(on_prompt=exits)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "one", max_live=2)
+    await _finish(live)
+    assert SID not in runner.agents
+    agent.on_prompt = Agent.answer
+    _, live = await runner.start_turn(OWNER, CHAT, "two", max_live=2)
+    await _finish(live)
+    assert agent.methods().count("initialize") == 2
+
+
+async def test_an_unanswered_resume_falls_back_to_a_fresh_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rn, "RPC_TIMEOUT_S", 0.05)
+    agent = Agent(resume=True)
+    agent.resume_hangs = True
+    runner = await _booted(_runner(agent, FakeRepo([_running(acp_session_id="ses_old")])))
+    _, live = await runner.start_turn(OWNER, CHAT, "go on", max_live=2)
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/resume", "session/new", "session/prompt"]
+    assert _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_the_sweep_waits_for_boot() -> None:
+    runlog = RunLog()
+    runner = _runner(Agent(), runlog=runlog)
+    stale = await runlog.start(None, session_id=CHAT, prompt_version="coder-1", kind="coder")
+    assert await runner.sweep() == 0
+    assert runlog.runs[stale]["status"] == "running"
+    await runner.boot()
+    assert await runner.sweep() == 1
+
+
+async def test_a_normal_end_leaves_its_streams_and_a_cut_one_aborts_them() -> None:
+    runner = await _booted(_runner(Agent()))
+    title = asyncio.create_task(asyncio.sleep(30))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    runner.deps.registry.track_stream(SID, title)
+    await _finish(live)
+    # OpenCode's title call finishes inside the after-window.
+    assert not title.done()
+    title.cancel()
+
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    stream = asyncio.create_task(asyncio.sleep(30))
+    runner.deps.registry.track_stream(SID, stream)
+    agent.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+    await _finish(live)
+    await asyncio.sleep(0)
+    assert stream.cancelled()
+
+
+async def test_the_after_window_is_bounded_in_count_and_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = FakeRepo([_running()])
+    runner = await _booted(_runner(Agent(), repo))
+
+    async def broken(*_a: Any, **_k: Any) -> None:
+        raise RuntimeError("db down")
+
+    # The row's close failing leaves its long window; the runner's own bound still holds.
+    repo.close_turn = broken  # type: ignore[method-assign]
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    for _ in range(rn.GRACE_COMPLETIONS):
+        assert runner.admit_completion(SID) is None
+        runner.count_completion(SID)
+    assert runner.admit_completion(SID) == "this turn is over"
+    # And in time: past the deadline nothing more is admitted, whatever is left.
+    runner.grace[SID] = rn._Grace(deadline=0.0, left=3)
+    assert runner.admit_completion(SID) == "this turn is over"
+    # A new turn drops the window.
+    _, live = await runner.start_turn(OWNER, CHAT, "y", max_live=2)
+    await _finish(live)
+    assert runner.grace[SID].left == rn.GRACE_COMPLETIONS
+
+
+async def test_an_after_window_from_before_a_restart_gets_the_same_few() -> None:
+    runner = await _booted(_runner(Agent()))
+    runner.grace["stalesid123"] = rn._Grace(deadline=0.0, left=0)
+    for _ in range(rn.GRACE_COMPLETIONS):
+        assert runner.admit_completion(SID) is None
+        runner.count_completion(SID)
+    assert runner.admit_completion(SID) == "this turn is over"
+    # Expired windows are dropped as new ones open; a session with none is not charged.
+    assert "stalesid123" not in runner.grace
+    runner.count_completion("zzzzzzzzzzz")
+    assert "zzzzzzzzzzz" not in runner.grace
+
+
+async def test_a_turn_detached_before_its_prompt_was_sent_is_closed_not_waited_on() -> None:
+    agent = Agent()
+    repo = FakeRepo([_running()])
+    runlog = RunLog()
+    first = await _booted(_runner(agent, repo, runlog=runlog))
+    sent = asyncio.Event()
+    original_send = RelaySocket.send
+
+    async def stall_prompt(self: RelaySocket, message: str | bytes) -> None:
+        if b"session/prompt" in (message if isinstance(message, bytes) else message.encode()):
+            sent.set()
+            await asyncio.sleep(30)
+        await original_send(self, message)
+
+    RelaySocket.send = stall_prompt  # type: ignore[method-assign]
+    try:
+        old_run, live = await first.start_turn(OWNER, CHAT, "x", max_live=2)
+        await asyncio.wait_for(sent.wait(), 5)
+        await asyncio.gather(*first.detach_all(), return_exceptions=True)
+    finally:
+        RelaySocket.send = original_send  # type: ignore[method-assign]
+    assert agent.prompt is None
+    row = repo.rows[SID]
+    assert row.turn_start_seq is not None
+    # Opened with the after-window only: no budget was granted before the prompt.
+    assert row.turn_open_until is not None
+    assert row.turn_open_until <= datetime.now(UTC) + rn.GRACE
+
+    connects = len(agent.connects)
+    second = _runner(agent, repo, runlog=runlog)
+    await second.boot()
+    await _until(lambda: not second.pending)
+    assert len(agent.connects) == connects and second.turns == {}
+    assert runlog.runs[old_run]["stop_reason"] == "interrupted"
+    assert repo.rows[SID].turn_start_seq is None
+
+
+async def test_a_reattached_turn_keeps_only_the_minutes_it_had_left() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    repo = FakeRepo([_running()])
+    runlog = RunLog()
+    first = await _booted(_runner(agent, repo, runlog=runlog))
+    _, live = await first.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    await asyncio.gather(*first.detach_all(), return_exceptions=True)
+    # As if most of the hour had passed before the restart.
+    repo.rows[SID] = replace(repo.rows[SID], turn_open_until=_later(minutes=5))
+    second = _runner(agent, repo, runlog=runlog)
+    await second.boot()
+    await _until(lambda: SID in second.turns)
+    assert 280 < second.turns[SID].max_seconds <= 300
+    second.turns[SID].live.cancel()
+    await _finish(second.turns[SID].live)

@@ -16,11 +16,13 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   supervisor reports one) and `reattach` (a restarted api has not reattached the session's
   live turn yet). A refusal that will not clear by itself (code mode holding the box, a
   non-pooled model, a turn past its budget or its grace) is a plain error the owner sees.
-- **A turn's budget** (C3): the runner counts the turn's completions and refuses one past
-  `coder_turn_max_completions` (403, never held), and gets each completion's usage for the
-  live context meter. Every in-flight completion is tracked per session
-  (`CoderRegistry.streams`), so a turn's close aborts its upstream from the api side, and
-  `GET /coder/llm/inflight` tells an update how many are still streaming.
+- **A turn's budget** (C3): the runner counts the turn's completions (each charged when the
+  model starts answering it, so a held `busy` retry costs nothing and an abandoned stream
+  still counts) and refuses one past `coder_turn_max_completions` (403, never held), and gets
+  each completion's usage for the live context meter. Every in-flight completion is tracked
+  per session (`CoderRegistry.streams`), so a turn's close aborts its upstream from the api
+  side, and `GET /coder/llm/inflight` tells an update (from inside the api container:
+  loopback only) how many are still streaming.
 - **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
   the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
   prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
@@ -33,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
 import logging
 from collections.abc import Awaitable, Callable
@@ -164,9 +167,22 @@ async def list_models(request: Request) -> JSONResponse:
 @router.get("/coder/llm/inflight")
 async def inflight(request: Request) -> JSONResponse:
     """How many Coder completions are streaming: an update's model unload waits (bounded)
-    for none (`jbrain.cli local-llm-unload`). A count only, and Caddy 404s this path from
-    outside like the rest of `/api/coder/llm*`."""
+    for none (`jbrain.cli local-llm-unload --wait-for-coder`). A count only, answered to a
+    loopback peer alone: the update runs that CLI inside the api container (`compose
+    exec`), so no other container, a sandbox's gateway included, can watch Coder's
+    traffic through it. Anyone else gets a 404, as Caddy gives the outside."""
+    if not loopback(request.client.host if request.client else None):
+        raise HTTPException(status_code=404)
     return JSONResponse({"streams": registry(request).inflight})
+
+
+def loopback(host: str | None) -> bool:
+    """The TCP peer is this container itself. uvicorn takes forwarded headers only from
+    127.0.0.1, so a peer elsewhere cannot claim loopback."""
+    try:
+        return host is not None and ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 @router.post("/coder/llm/v1/chat/completions")
@@ -478,6 +494,11 @@ class CoderCompletion(Response):
             else:
                 queue.put_nowait(_Head(status, "application/json", body[:_ERROR_CAP]))
             return
+        # Charged now, as the model starts answering: a `busy` the gateway retries never
+        # reaches here, and one the sandbox abandons mid-stream is charged all the same.
+        runner = getattr(self._state, "coder_runner", None)
+        if runner is not None:
+            runner.count_completion(self._session.sid)
         if not self._checked.stream:
             body = b""
             async for chunk in upstream.aiter_raw():

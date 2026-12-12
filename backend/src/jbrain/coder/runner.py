@@ -13,8 +13,9 @@ from now on (`FROM_NOW`); make sure OpenCode has the session's ACP session (init
 `session/resume` when advertised, else `session/load` with its replay consumed outside the
 turn under the turn's caps and 60 s, else a fresh `session/new` whose first prompt carries a
 summary of the last turns); record the relay sequence the turn starts after
-(`turn_start_seq`) and `turn_open_until`; send `session/prompt` under the deterministic id
-`prompt-<start seq>`; translate every update into chat events (`acp_translate`). The turn ends
+(`turn_start_seq`) with only the after-window open; send `session/prompt` under the
+deterministic id `prompt-<start seq>`, and only then grant the turn its minutes in
+`turn_open_until`; translate every update into chat events (`acp_translate`). The turn ends
 on the prompt's answer, an owner Stop (ACP `session/cancel`, and the session's in-flight
 completions aborted from the api side), a cap (20,000 frames, 48 MiB raw, 8 MiB translated),
 the budget (completions, and minutes not held for an update), or the agent going away.
@@ -26,8 +27,9 @@ the lifespan shutdown detaches Coder turns (`CoderTurn.detach`: the local task s
 `session/cancel`, no run close, `turn_open_until` untouched), and at start `boot` finds every
 session with a live turn, answers its completions `503 X-Coder-Hold: reattach` until it is
 back, reconnects from `turn_start_seq` into a fresh accumulator under a new run id (the old
-run closed as `resumed`), and waits for the same `prompt-<start seq>` answer. If the sandbox
-is gone, the turn closes as `interrupted` with what was replayed.
+run closed as `resumed`), and waits for the same `prompt-<start seq>` answer, with only the
+minutes the row says are left. A turn with none left (its prompt never sent, or its minutes
+spent) is closed as `interrupted` without reconnecting, as is one whose sandbox is gone.
 """
 
 from __future__ import annotations
@@ -59,6 +61,7 @@ from jbrain.coder.acp_client import (
 )
 from jbrain.coder.acp_translate import Translator, TurnCapExceeded
 from jbrain.coder.sessions import RELAY_HEADER, CoderDeps, SandboxRow, gateway_base, owner_ctx
+from jbrain.db.session import SessionContext
 from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import JCODE_ROLE
 
@@ -67,8 +70,10 @@ log = logging.getLogger(__name__)
 RUN_KIND: Final = "coder"
 PROMPT_VERSION: Final = "coder-1"
 WORKDIR: Final = "/home/coder/work"
-# OpenCode's after-turn title call still gets completions this long.
+# OpenCode's after-turn title call still gets completions this long, and at most this many:
+# the window is bounded in memory whether or not the row's close was written.
 GRACE: Final = timedelta(minutes=2)
+GRACE_COMPLETIONS: Final = 4
 LOAD_TIMEOUT_S: Final = 60.0
 RPC_TIMEOUT_S: Final = 60.0
 CANCEL_WAIT_S: Final = 30.0
@@ -135,6 +140,14 @@ class Holds:
 
 
 @dataclass
+class _Grace:
+    """A closed turn's after-window: until when (monotonic), and completions left."""
+
+    deadline: float
+    left: int
+
+
+@dataclass
 class _Turn:
     sid: str
     session_id: str
@@ -178,8 +191,14 @@ class CoderRunner:
         self.turns: dict[str, _Turn] = {}
         # Sessions with a live turn the runner has not reattached to yet.
         self.pending: set[str] = set()
-        # sid -> (agent generation, ACP session id) this process initialized.
-        self.agents: dict[str, tuple[object, str]] = {}
+        # sid -> ((relay secret generation, relay boot, agent generation), ACP session id)
+        # this process initialized. The agent generation restarts at 1 with the relay, so
+        # it is only meaningful beside the relay's per-process `boot` nonce.
+        self.agents: dict[str, tuple[tuple[object, ...], str]] = {}
+        # Sessions whose turn is being started: claimed with no await after the checks, so
+        # two owner messages arriving together cannot both start one.
+        self.opening: set[str] = set()
+        self.grace: dict[str, _Grace] = {}
         self.background: set[asyncio.Task[Any]] = set()
         # Runs opened but not yet registered as turns, which the sweep must not close.
         self.starting: set[str] = set()
@@ -198,21 +217,49 @@ class CoderRunner:
         return None
 
     def admit_completion(self, sid: str) -> str | None:
-        """None to admit a completion; else why the turn's budget refuses it (and the
-        turn is ended). A completion is counted once it has run (`on_usage`), never when
-        it is asked for: a `busy` refusal the gateway retries for minutes costs nothing."""
+        """None to admit a completion; else why the turn's budget, or its after-window,
+        refuses it (a turn past its budget is ended). Asking costs nothing: a completion is
+        counted once the model has started answering it (`count_completion`), so a `busy`
+        refusal the gateway retries for minutes is never charged."""
         turn = self.turns.get(sid)
-        if turn is None or turn.completions < turn.max_completions:
-            return None
-        self._end(turn, "turn_budget")
-        return "this turn has used its completion budget"
+        if turn is not None:
+            if turn.completions < turn.max_completions:
+                return None
+            self._end(turn, "turn_budget")
+            return "this turn has used its completion budget"
+        now = time.monotonic()
+        grace = self.grace.get(sid)
+        if grace is None:
+            # An after-window this process did not open (it began before a restart): the
+            # same allowance, from now.
+            grace = self._open_grace(sid, now)
+        if now >= grace.deadline or grace.left <= 0:
+            return "this turn is over"
+        return None
+
+    def _open_grace(self, sid: str, now: float) -> _Grace:
+        for old in [k for k, g in self.grace.items() if g.deadline <= now]:
+            del self.grace[old]
+        grace = self.grace[sid] = _Grace(now + GRACE.total_seconds(), GRACE_COMPLETIONS)
+        return grace
+
+    def count_completion(self, sid: str) -> None:
+        """The model began answering one of the session's completions: charge the turn, or
+        the after-window. Counted then, not when the completion ends, so one the sandbox
+        abandons mid-stream is charged too."""
+        turn = self.turns.get(sid)
+        if turn is not None:
+            turn.completions += 1
+            return
+        grace = self.grace.get(sid)
+        if grace is not None:
+            grace.left -= 1
 
     def on_usage(self, sid: str, usage: dict[str, Any]) -> None:
-        """One completion of the turn ran: count it, and show its fill on the meter."""
+        """One completion of the turn ran: show its fill on the meter."""
         turn = self.turns.get(sid)
         if turn is None:
             return
-        turn.completions += 1
         # `coder-small` (titles, summaries) is left off the context meter.
         if usage.get("small"):
             return
@@ -246,15 +293,25 @@ class CoderRunner:
             raise TurnRefused(404, "this chat has no Coder session")
         if row.state != "running" or row.gateway_ip is None:
             raise TurnRefused(409, f"the Coder session is {row.state}; start it again first")
-        if any(
+        if row.sid in self.opening or any(
             getattr(lt, "session_id", None) == session_id and not lt.done
             for lt in self.live_turns.values()
         ):
             raise TurnRefused(409, "a turn is already running for this session")
         if not self.booted or row.sid in self.pending:
             raise TurnRefused(409, "the session's last turn is still being reattached")
-        if self.live_coder_turns() >= max_live:
+        if self.live_coder_turns() + len(self.opening) >= max_live:
             raise TurnRefused(429, "too many Coder turns running; try again shortly")
+        # No await between the checks above and this claim.
+        self.opening.add(row.sid)
+        try:
+            return await self._open(ctx, row, session_id, message)
+        finally:
+            self.opening.discard(row.sid)
+
+    async def _open(
+        self, ctx: SessionContext, row: SandboxRow, session_id: str, message: str
+    ) -> tuple[str, CoderTurn]:
         limits = await self.deps.limits()
         run_id = await self.runlog.start(
             ctx, session_id=session_id, prompt_version=PROMPT_VERSION, kind=RUN_KIND
@@ -284,6 +341,7 @@ class CoderRunner:
     def _register(self, turn: _Turn, driver: Awaitable[None]) -> None:
         live = turn.live
         self.turns[turn.sid] = turn
+        self.grace.pop(turn.sid, None)
         self.starting.discard(turn.run_id)
         live.task = asyncio.ensure_future(driver)
         self.live_turns[turn.run_id] = live
@@ -351,9 +409,11 @@ class CoderRunner:
                 note = await self._ensure_session(conn, turn, row, hello)
                 conn.count()
                 start_seq = max(conn.last_seq, int(hello.get("next", 1)) - 1)
-                until = datetime.now(UTC) + timedelta(seconds=turn.max_seconds) + GRACE
+                # Opened with no budget (the after-window alone) until the prompt is sent:
+                # a later process that finds no budget left knows there is nothing to wait
+                # for, whether the prompt was never sent or the minutes ran out.
                 if not await self.deps.repo.open_turn(
-                    ctx, row.sid, start_seq=start_seq, until=until
+                    ctx, row.sid, start_seq=start_seq, until=datetime.now(UTC) + GRACE
                 ):
                     raise AgentGone("the session stopped")
                 text = message
@@ -373,6 +433,8 @@ class CoderRunner:
                         },
                     }
                 )
+                until = datetime.now(UTC) + timedelta(seconds=turn.max_seconds) + GRACE
+                await self.deps.repo.set_turn_open_until(ctx, row.sid, until)
             stop_reason = await self._await_end(turn, conn, prompt_id, prompt)
             status = "done" if stop_reason in ("end_turn", "max_tokens", "refusal") else "error"
         except asyncio.CancelledError:
@@ -390,6 +452,9 @@ class CoderRunner:
             stop_reason = "error"
         finally:
             if not detached:
+                if stop_reason in ("interrupted", "error"):
+                    # Whatever the agent holds is in doubt: initialize again next turn.
+                    self.agents.pop(turn.sid, None)
                 await self._close(turn, translator, acc, stop_reason, status)
             if conn is not None:
                 await conn.close()
@@ -473,7 +538,11 @@ class CoderRunner:
         status: str,
     ) -> None:
         ctx = owner_ctx(turn.owner_id)
-        self.deps.registry.abort_streams(turn.sid)
+        if status != "done":
+            self.deps.registry.abort_streams(turn.sid)
+        # A normal end leaves its streams (OpenCode's title call) to finish inside the
+        # after-window, which is bounded here in memory, whatever the row's close does.
+        self._open_grace(turn.sid, time.monotonic())
         self._emit(turn, [*translator.interrupted(), DoneEvent(stop_reason=stop_reason)])
         with contextlib.suppress(Exception):
             await self.transcript.record_answer(
@@ -493,8 +562,10 @@ class CoderRunner:
                 step_count=len(translator.calls),
                 cost_tokens=0,
             )
-        with contextlib.suppress(Exception):
+        try:
             await self.deps.repo.close_turn(ctx, turn.sid, datetime.now(UTC) + GRACE)
+        except Exception:  # noqa: BLE001 — the after-window is bounded in memory anyway
+            log.warning("coder.close_turn_failed sid=%s", turn.sid, exc_info=True)
         turn.live.finish()
 
     # --- the ACP session ---------------------------------------------------------------
@@ -504,7 +575,7 @@ class CoderRunner:
     ) -> str | None:
         """Make the agent hold the session's ACP session; the summary to prefix the
         prompt with when the old one could not be restored, else None."""
-        generation = hello.get("agent")
+        generation = (row.relay_generation, hello.get("boot"), hello.get("agent"))
         known = self.agents.get(row.sid)
         if known is not None and row.acp_session_id and known == (generation, row.acp_session_id):
             turn.acp_id = row.acp_session_id
@@ -524,7 +595,8 @@ class CoderRunner:
                     restored = True
                 elif caps.get("loadSession") is True:
                     restored = await self._load(conn, params)
-            except AcpError as exc:
+            except (AcpError, TimeoutError) as exc:
+                # An unanswered resume falls back like a refused one: load, else new.
                 log.info("coder.acp_restore_failed sid=%s reason=%r", row.sid, exc)
         note = None
         if not restored:
@@ -609,16 +681,29 @@ class CoderRunner:
         ctx = owner_ctx(row.owner_id)
         try:
             assert row.session_id is not None and row.turn_start_seq is not None
+            # The minutes the turn has left are what its window says: granted when the
+            # prompt was sent, kept moving only while an update held it.
+            left = (
+                (row.turn_open_until - GRACE - datetime.now(UTC)).total_seconds()
+                if row.turn_open_until is not None
+                else 0.0
+            )
             for old_run, session_id in await self.runlog.open_runs(ctx, kind=RUN_KIND):
                 if session_id == row.session_id:
                     await self.runlog.finish(
                         ctx,
                         old_run,
-                        status="done",
-                        stop_reason="resumed",
+                        status="done" if left > 0 else "error",
+                        stop_reason="resumed" if left > 0 else "interrupted",
                         step_count=0,
                         cost_tokens=0,
                     )
+            if left <= 0:
+                # No prompt was sent, or the turn's minutes are spent: nothing to wait for.
+                log.info("coder.reattach_nothing_left sid=%s", row.sid)
+                self.deps.registry.abort_streams(row.sid)
+                await self.deps.repo.close_turn(ctx, row.sid, datetime.now(UTC))
+                return
             limits = await self.deps.limits()
             run_id = await self.runlog.start(
                 ctx, session_id=row.session_id, prompt_version=PROMPT_VERSION, kind=RUN_KIND
@@ -632,7 +717,7 @@ class CoderRunner:
                 live=live,
                 model=row.model,
                 max_completions=limits.turn_max_completions,
-                max_seconds=limits.turn_max_minutes * 60.0,
+                max_seconds=min(left, limits.turn_max_minutes * 60.0),
                 acp_id=row.acp_session_id,
             )
             self._register(
@@ -670,8 +755,9 @@ class CoderRunner:
 
     async def sweep(self) -> int:
         """Close every Coder run that thinks it is live but has no turn here: its sandbox is
-        gone, or its reattach failed. Nothing is closed while a reattach is pending."""
-        if self.pending:
+        gone, or its reattach failed. Nothing is closed before `boot` has looked for live
+        turns, nor while a reattach is pending."""
+        if not self.booted or self.pending:
             return 0
         live_runs = {t.run_id for t in self.turns.values()} | self.starting
         closed = 0

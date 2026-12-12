@@ -729,6 +729,7 @@ class _Runner:
         self.hold = hold
         self.refuse = refuse
         self.admitted: list[str] = []
+        self.counted: list[str] = []
         self.usage: list[tuple[str, dict[str, Any]]] = []
 
     def hold_reason(self, sid: str) -> str | None:
@@ -737,6 +738,9 @@ class _Runner:
     def admit_completion(self, sid: str) -> str | None:
         self.admitted.append(sid)
         return self.refuse
+
+    def count_completion(self, sid: str) -> None:
+        self.counted.append(sid)
 
     def on_usage(self, sid: str, usage: dict[str, Any]) -> None:
         self.usage.append((sid, usage))
@@ -768,9 +772,43 @@ def test_a_session_s_usage_reaches_the_runner() -> None:
     runner = _Runner()
     app.state.coder_runner = runner
     assert _client(app).post(URL, json=_body(), headers=SESSION_AUTH).status_code == 200
-    assert runner.admitted == ["sessionsid1"]
+    assert runner.admitted == ["sessionsid1"] and runner.counted == ["sessionsid1"]
     assert runner.usage[0][0] == "sessionsid1"
     assert runner.usage[0][1]["prompt_tokens"] == 70
+
+
+def test_a_completion_the_model_server_answers_busy_is_not_charged() -> None:
+    app, _ = _session_app()
+    app.state.jcode_llm_client_factory = Upstream([b"{}"], status=503).factory
+    runner = _Runner()
+    app.state.coder_runner = runner
+    r = _client(app).post(URL, json=_body(), headers=SESSION_AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
+    assert runner.admitted == ["sessionsid1"] and runner.counted == []
+
+
+async def test_an_abandoned_stream_is_charged_when_it_started() -> None:
+    # The sandbox leaving mid-stream never reaches the usage at the end; the charge was
+    # taken as the model began answering.
+    app, _ = _session_app()
+    up = Upstream([b'data: {"choices":[]}\n\n'])
+    up.hang = asyncio.Event()
+    app.state.jcode_llm_client_factory = up.factory
+    runner = _Runner()
+    app.state.coder_runner = runner
+    transport = httpx.ASGITransport(app=app, client=GW)
+    async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
+        request = asyncio.create_task(
+            client.post(URL, json=_body(stream=True), headers=SESSION_AUTH, timeout=10)
+        )
+        for _ in range(200):
+            if runner.counted:
+                break
+            await asyncio.sleep(0.01)
+        request.cancel()
+        with contextlib.suppress(BaseException):
+            await request
+    assert runner.counted == ["sessionsid1"] and runner.usage == []
 
 
 def test_the_smoke_is_never_held_or_budgeted() -> None:
@@ -781,13 +819,38 @@ def test_the_smoke_is_never_held_or_budgeted() -> None:
     assert runner.admitted == []
 
 
+@pytest.mark.parametrize(
+    ("host", "ok"),
+    [
+        ("127.0.0.1", True),
+        ("::1", True),
+        ("10.230.0.40", False),
+        ("172.18.0.5", False),
+        ("testclient", False),
+    ],
+)
+def test_the_in_flight_count_answers_loopback_only(host: str, ok: bool) -> None:
+    app, _, _ = _app()
+    r = TestClient(app, client=(host, 1)).get("/api/coder/llm/inflight")
+    assert (r.status_code == 200) is ok, r.text
+    assert not llm_route.loopback(None)
+
+
 async def test_in_flight_streams_are_counted_and_abortable() -> None:
     app, _, up = _app(upstream=Upstream([b'data: {"choices":[]}\n\n']))
     up.hang = asyncio.Event()
     reg = app.state.coder_registry
     transport = httpx.ASGITransport(app=app, client=GW)
-    async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
-        assert (await client.get("/api/coder/llm/inflight")).json() == {"streams": 0}
+    local = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 1)), base_url="http://api"
+    )
+    async with (
+        httpx.AsyncClient(transport=transport, base_url="http://api") as client,
+        local,
+    ):
+        # Only the api itself reads the count; a gateway peer is told nothing is there.
+        assert (await client.get("/api/coder/llm/inflight")).status_code == 404
+        assert (await local.get("/api/coder/llm/inflight")).json() == {"streams": 0}
         request = asyncio.create_task(
             client.post(URL, json=_body(stream=True), headers=AUTH, timeout=10)
         )
@@ -795,7 +858,7 @@ async def test_in_flight_streams_are_counted_and_abortable() -> None:
             if reg.inflight:
                 break
             await asyncio.sleep(0.01)
-        assert (await client.get("/api/coder/llm/inflight")).json() == {"streams": 1}
+        assert (await local.get("/api/coder/llm/inflight")).json() == {"streams": 1}
         # A turn's close aborts its completions from the api side.
         assert reg.abort_streams("abcdefghijk") == 1
         with contextlib.suppress(Exception):

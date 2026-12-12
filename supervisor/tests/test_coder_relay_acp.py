@@ -229,7 +229,10 @@ def test_parse_after(opcode: int, data: bytes, ok: int | None) -> None:
 
 async def test_lines_are_numbered_echoed_and_replayed(server: Any) -> None:
     client, hello = await connect(server.port)
+    boot = hello.pop("boot")
     assert hello == {"relay": "hello", "first": 1, "next": 2, "agent": 1}
+    # A nonce per relay process: the agent generation restarts at 1 with the relay.
+    assert boot == server.agent.boot and len(boot) == 16
     started = await client.lines(1)
     assert started[0][:2] == (1, relay.KIND_RELAY)
     assert started[0][2]["relay"] == "started"
@@ -537,3 +540,89 @@ async def test_preview_with_nothing_listening_is_502(server: Any) -> None:
     port, _ = preview_port(listening=False)
     out = await raw(server.port, f"GET /preview/{port}/ HTTP/1.1\r\n\r\n".encode())
     assert out.startswith(b"HTTP/1.1 502 ")
+
+
+async def test_each_relay_process_names_itself(tmp_path: Path) -> None:
+    first = relay.Relay(make_config(tmp_path))
+    second = relay.Relay(make_config(tmp_path))
+    assert first.agent.boot != second.agent.boot
+
+
+async def test_two_clients_at_once_start_one_agent(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The running check and the claim share no await: one child, one generation.
+    spawned: list[Any] = []
+    original = asyncio.create_subprocess_exec
+
+    async def slow_spawn(*a: Any, **kw: Any) -> Any:
+        await asyncio.sleep(0.05)
+        proc = await original(*a, **kw)
+        spawned.append(proc)
+        return proc
+
+    agent = server.agent
+    monkeypatch.setattr(relay.asyncio, "create_subprocess_exec", slow_spawn)
+    await asyncio.gather(agent.ensure(), agent.ensure(), agent.ensure())
+    assert len(spawned) == 1 and agent.generation == 1 and agent.running
+
+
+async def test_a_start_survives_its_client_being_cancelled(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A client dropped while its spawn returns must not leave an orphan child behind
+    # for a second start to duplicate: the start is shielded and shared.
+    spawned: list[Any] = []
+    original = asyncio.create_subprocess_exec
+
+    async def spawn_then_wait(*a: Any, **kw: Any) -> Any:
+        proc = await original(*a, **kw)
+        spawned.append(proc)
+        await asyncio.sleep(0.1)
+        return proc
+
+    agent = server.agent
+    monkeypatch.setattr(relay.asyncio, "create_subprocess_exec", spawn_then_wait)
+    first = asyncio.create_task(agent.ensure())
+    while not spawned:
+        await asyncio.sleep(0.005)
+    first.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    await agent.ensure()
+    assert len(spawned) == 1 and agent.generation == 1 and agent.running
+
+
+async def test_the_newest_client_wins_in_connect_order(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first client's start is slow; the second, connecting after it, must still win.
+    gate = asyncio.Event()
+    original = server.agent.ensure
+    calls = 0
+
+    async def ensure() -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await gate.wait()
+        await original()
+
+    monkeypatch.setattr(server.agent, "ensure", ensure)
+    reader, writer = await asyncio.open_connection("127.0.0.1", server.port)
+    writer.write(
+        b"GET /relay HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        b"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + KEY.encode() + b"\r\n\r\n"
+    )
+    await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    first = Client(reader, writer)
+    first.send(b'{"after": 0}')
+    while calls < 1:
+        await asyncio.sleep(0.005)
+    second, _ = await connect(server.port, after=0)
+    gate.set()
+    # The first, overtaken while starting, is dropped without a hello.
+    assert await asyncio.wait_for(first.reader.read(), 5) == b""
+    second.send(b'"hi"')
+    await second.until(lambda o: "echo" in o)
+    second.writer.close()
