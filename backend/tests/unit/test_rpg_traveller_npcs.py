@@ -160,3 +160,28 @@ async def test_rest_days_heal_a_wounded_npc_and_stats_need_a_traveller_game() ->
     for c in llm.calls:
         if "playing one Traveller" in c["system"]:
             assert "Fights as" not in c["messages"][0].text
+
+
+async def test_a_model_cannot_forge_a_roster_fighter_or_revive_the_dead() -> None:
+    store, llm, _ = await _play(
+        [
+            [
+                call("npc_add", name="Dock Boss", wants="w", known="k", stats=BOSS),
+                call("start_combat", npcs=[{"name": "Dock Boss", "npc": "dock-boss"}], why="w"),
+                call("apply_damage", target="dock-boss", points=40, why="A fall."),
+                call("end_combat", summary="Over."),
+                call(
+                    "start_combat",
+                    npcs=[{"name": "Dock Boss", "roster": "dock-boss", "stats": {"x": 1}}],
+                    why="w",
+                ),
+                call("end_combat", summary="Over."),
+                call("npc_update", npc="dock-boss", stats=BOSS),
+            ],
+            [call("end_game", summary="Over.")],
+        ]
+    )
+    got = llm.results[0]
+    assert got[5] == ("The fight is over.", False)
+    assert got[6][1] and "is dead" in got[6][0]
+    assert _boss(store)["stats"]["dead"] is True

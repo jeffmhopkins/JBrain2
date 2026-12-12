@@ -56,7 +56,8 @@ wounds the roster holds; one without stats, a dead one, or one named twice is re
 `end_combat` writes each roster NPC's characteristics and death back to the roster and says how
 each went home. `npc_update`'s `rest_days` heals a wounded roster NPC by the book's natural
 healing (p79) on the engine's dice; setting `stats` again is for a new or book-given block, and
-the prompt says never to use it to heal. The referee's roster line shows *Fights as (hidden)*;
+it is refused on a hurt or dead NPC, so it can never heal or revive. Only the runner sets a
+fighter's roster stats, so a model cannot forge a roster fighter. The referee's roster line shows *Fights as (hidden)*;
 no player sheet does. A game that ends mid-fight, without `end_combat`, leaves the roster as it
 was before the fight.
 

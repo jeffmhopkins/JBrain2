@@ -1699,9 +1699,17 @@ class RpgRunner:
     async def _roster_fighters(self, ctx: SessionContext, info: _Ctx, npcs: Any) -> Any:
         """A fight's entries that name a roster NPC (`npc`) come in with that NPC's stats and
         wounds as the roster holds them (`TRAVELLER_TABLE_MEMORY_PLAN.md` §1)."""
-        if not isinstance(npcs, list) or not any(
-            isinstance(n, dict) and n.get("npc") for n in npcs
-        ):
+        if not isinstance(npcs, list):
+            return npcs
+        # Only the runner sets `stats` and `roster`: a model's entry carrying them would forge a
+        # roster fighter whose write-back revives the dead or heals by fiat.
+        npcs = [
+            {k: v for k, v in n.items() if k not in ("stats", "roster")}
+            if isinstance(n, dict)
+            else n
+            for n in npcs
+        ]
+        if not any(isinstance(n, dict) and n.get("npc") for n in npcs):
             return npcs
         rows = await self._gm_npc_rows(ctx, info)
         out = []
@@ -1753,6 +1761,12 @@ class RpgRunner:
         said = ""
         name = str(body.get("name") or body.get("npc") or "")
         if isinstance(a.get("stats"), dict):
+            held = body.get("stats")
+            if isinstance(held, dict) and (held.get("dead") or held.get("condition") != "fit"):
+                # Fresh numbers are for a new or book-given block, never a cure or a revival.
+                raise TableError(
+                    f"{name} is {held.get('condition') or 'hurt'}; heal them with rest_days."
+                )
             body["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
             said = "stats"
         if a.get("rest_days") is not None:

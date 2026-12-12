@@ -268,7 +268,9 @@ def npc_roster(notes: Iterable[NoteRow], *, gm: bool) -> str:
             stats = hidden.get("stats")
             if isinstance(stats, dict) and stats.get("upp"):
                 # A Traveller roster NPC's fighting numbers, as the engine last left them.
-                weapon = f", {safe(stats['weapon'])}" if stats.get("weapon") else ""
+                raw = stats.get("weapon")
+                said = fenced(raw, guest=guest, pack=pack) if guest or pack else safe(raw)
+                weapon = f", {said}" if raw else ""
                 line += (
                     f" Fights as (hidden): UPP {safe(stats['upp'])},"
                     f" {safe(stats.get('condition'))}, armour {int(stats.get('armour') or 0)},"
