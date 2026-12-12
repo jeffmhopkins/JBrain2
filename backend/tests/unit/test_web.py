@@ -4370,3 +4370,53 @@ async def test_tavily_cache_expires_after_the_ttl() -> None:
     now["t"] = 150.0
     await fetcher.tavily("https://x.example/p")  # past TTL → re-fetched
     assert calls["n"] == 2
+
+
+# --- a nested-gzip body (httpx would decode the whole stack per chunk) -------------------
+
+
+class _Streamed(httpx.AsyncBaseTransport):
+    """Hands the body over unread, as a real server's stream would be."""
+
+    def __init__(self, body: bytes, encoding: str) -> None:
+        self.body, self.encoding = body, encoding
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        headers = {"content-type": "text/html", "content-encoding": self.encoding}
+        return httpx.Response(
+            200, headers=headers, stream=httpx.ByteStream(self.body), request=request
+        )
+
+
+def _gzip(data: bytes, layers: int) -> bytes:
+    import gzip
+
+    for _ in range(layers):
+        data = gzip.compress(data)
+    return data
+
+
+async def test_a_stacked_encoding_is_refused_before_it_inflates() -> None:
+    bomb = _gzip(b"\0" * 50_000_000, 3)
+    assert len(bomb) < 10_000
+    fetcher = WebFetcher(transport=_Streamed(bomb, "gzip, gzip, gzip"))
+    with pytest.raises(WebFetchError, match="encoding"):
+        await fetcher.fetch_bytes("https://cdn.example/x", max_bytes=1000)
+
+
+async def test_one_gzip_layer_is_decoded_only_up_to_the_cap() -> None:
+    fetcher = WebFetcher(transport=_Streamed(_gzip(b"a" * 50_000_000, 1), "gzip"))
+    _, body = await fetcher.fetch_bytes("https://cdn.example/x", max_bytes=1000)
+    assert body == b"a" * 1000
+
+
+async def test_a_small_gzip_body_is_read_whole() -> None:
+    fetcher = WebFetcher(transport=_Streamed(_gzip(b"<p>hi</p>", 1), "gzip"))
+    _, body = await fetcher.fetch_bytes("https://cdn.example/x")
+    assert body == b"<p>hi</p>"
+
+
+async def test_a_body_that_does_not_decode_is_a_fetch_error() -> None:
+    fetcher = WebFetcher(transport=_Streamed(b"not gzip at all", "gzip"))
+    with pytest.raises(WebFetchError, match="decode"):
+        await fetcher.fetch_bytes("https://cdn.example/x")
