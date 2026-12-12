@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2◻️ C2b◻️ C3◻️ C4◻️ C6◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -730,7 +730,8 @@ builds?) before anything else is built. No model, no egress, no gateway.
 
 ### C2 — sandbox lifecycle
 
-*In progress (2026-12-07): built as one wave across the supervisor (sessions, budget,
+*Shipped (2026-12-12; checked on the box: create cloned, stop kept the disk, delete left
+nothing). Built as one wave across the supervisor (sessions, budget,
 limits, disks), the gateway's `coder_core` listener, `coder-relay`, the api (migration,
 routes, sweep, persona, debug routes) and deploy (`coder_secrets`, the reset, the build
 label).*
@@ -785,13 +786,17 @@ label).*
 
 ### C2b — per-session network modes
 
-*In progress (2026-12-12): built as one wave across `coder-egress` (a rendered `modes.conf`
+*Shipped (2026-12-12; checked on the box from inside a sandbox: Off refused GitHub, PyPI and
+example.com and its fetch tool failed; Code reached GitHub and PyPI and refused example.com;
+Web reached all three; an Off create cloned and started; widening and narrowing applied at
+once. Not yet run: a narrowing that cuts a download in flight, two live sessions in different
+modes probed side by side, and a reused gateway address). Built as one wave across `coder-egress` (a rendered `modes.conf`
 included inside the gate, written by `coder.egress_acl`'s `modes` list), the supervisor
 (`coder_netmode`: the table the api pushes, re-rendered from docker's live gateways and
 pushed before each gateway starts), the gateway (`POST /egress/cut`), the image (OpenCode's
 plugin installed at build and seeded by the relay), and the api (migration, PATCH and debug
-twin, the Code host list setting, the MCP refusals, the sweep's re-push). Awaiting the
-on-box sign-off; the PWA control is C4. A supervisor that restarts holds no table, but
+twin, the Code host list setting, the MCP refusals, the sweep's re-push). The PWA control
+is C4. A supervisor that restarts holds no table, but
 `coder-egress` keeps the last `modes.conf` it took on the `coder_egress_acl` volume (`init`
 keeps it), so each session keeps its last mode until the next push. That is the api's (a
 create pushes first, as do a PATCH and every sweep, whether or not the sweep's supervisor
@@ -867,8 +872,11 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
 
 ### C3 — the bridge
 
-*In progress (2026-12-12): built as one wave, awaiting the on-box sign-off; the PWA screen is
-C4. Where it lives: the relay's ACP bridge (`/relay`: the client's first message is
+*Shipped (2026-12-12; checked on the box: a debug turn read the cloned repo and answered,
+with its tool calls translated. The first try failed in `session/new` because the sandbox
+sent OpenCode's own loopback calls to the proxy; `NO_PROXY` now covers loopback, and an
+interrupted turn's result names its reason). The PWA screen is C4. Where it lives: the
+relay's ACP bridge (`/relay`: the client's first message is
 `{"after": N}`, N a relay sequence or -1 for "from now"; the relay answers a `hello` naming
 its first and next sequence and the agent's generation, then binary frames of an 8-byte
 sequence and a 1-byte kind before each line; the newest client wins) and preview proxy
