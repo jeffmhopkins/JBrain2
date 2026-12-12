@@ -4,6 +4,7 @@ in the job; and `coder.read` / `coder.write` advertised in `whoami`."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -181,3 +182,121 @@ def test_patch_changes_the_mode_and_cuts_on_a_narrowing(
         "/api/debug/coder/sessions/zzzzzzzzzzz", json={"network_mode": "off"}, headers=_auth(key)
     )
     assert missing.status_code == 404
+
+
+# --- C3: a debug turn and a preview probe ----------------------------------------------
+
+
+class _Runner:
+    def __init__(self, refuse: Exception | None = None) -> None:
+        self.refuse = refuse
+        self.calls: list[tuple[str, str, str]] = []
+
+    async def start_turn(self, owner: str, session_id: str, message: str, *, max_live: int):  # noqa: ANN201
+        from jbrain.coder.runner import CoderTurn
+
+        self.calls.append((owner, session_id, message))
+        if self.refuse is not None:
+            raise self.refuse
+        live = CoderTurn(session_id, SID)
+
+        async def drive() -> None:
+            live.emit(b'data: {"type":"text_delta","text":"ok"}\n\n')
+            live.emit(b'data: {"type":"done","stop_reason":"end_turn"}\n\n')
+            live.finish()
+
+        live.task = asyncio.ensure_future(drive())
+        return "run-1", live
+
+    def detach_all(self) -> list[Any]:
+        return []
+
+
+def test_a_debug_turn_is_a_job_with_the_translated_events(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    client, key, _, _ = wired
+    runner = _Runner()
+    _state(client).coder_runner = runner
+    r = client.post(
+        f"/api/debug/coder/sessions/{SID}/turn", json={"message": "hi"}, headers=_auth(key)
+    )
+    assert r.status_code == 202
+    result = _poll(client, key, r.json()["job_id"])["result"]
+    assert result["run_id"] == "run-1" and result["stop_reason"] == "end_turn"
+    assert result["events"][0] == {"type": "text_delta", "text": "ok"}
+    assert result["events_total"] == 2
+    assert runner.calls == [(OWNER, "11111111-1111-1111-1111-111111111111", "hi")]
+
+
+def test_debug_turn_refusals(wired: tuple[TestClient, str, Sup, Any]) -> None:
+    from jbrain.coder.runner import TurnRefused
+
+    client, key, _, _ = wired
+    url = f"/api/debug/coder/sessions/{SID}/turn"
+    assert client.post(url, json={"message": "hi"}, headers=_auth(key)).status_code == 503
+    _state(client).coder_runner = _Runner(TurnRefused(409, "a turn is already running"))
+    r = client.post(url, json={"message": "hi"}, headers=_auth(key))
+    assert r.status_code == 409 and "already" in r.json()["detail"]
+    missing = client.post(
+        "/api/debug/coder/sessions/zzzzzzzzzzz/turn", json={"message": "hi"}, headers=_auth(key)
+    )
+    assert missing.status_code == 404
+    assert client.post(url, json={"message": ""}, headers=_auth(key)).status_code == 422
+
+
+def test_a_preview_probe_goes_through_the_gateway(
+    wired: tuple[TestClient, str, Sup, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _, deps = wired
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, headers={"content-type": "text/html"}, content=b"<h1>vite</h1>")
+
+    deps.repo.rows[SID] = replace(deps.repo.rows[SID], gateway_ip="10.230.0.40")
+    monkeypatch.setattr(
+        deps,
+        "gateway_client",
+        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(handler), **kw),
+    )
+    r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "sid": SID,
+        "port": 5173,
+        "status": 200,
+        "content_type": "text/html",
+        "bytes": 13,
+        "head": "<h1>vite</h1>",
+    }
+    assert str(seen[0].url) == "http://10.230.0.40:8090/preview/5173/"
+    assert seen[0].headers["x-coder-relay"]
+
+
+def test_preview_probe_refusals(
+    wired: tuple[TestClient, str, Sup, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, key, _, deps = wired
+    deps.repo.rows[SID] = replace(deps.repo.rows[SID], gateway_ip="10.230.0.40")
+    assert (
+        client.get(f"/api/debug/coder/sessions/{SID}/preview/8080", headers=_auth(key)).status_code
+        == 422
+    )
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no", request=request)
+
+    monkeypatch.setattr(
+        deps,
+        "gateway_client",
+        lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(down), **kw),
+    )
+    r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
+    assert r.status_code == 502
+    missing = client.get("/api/debug/coder/sessions/zzzzzzzzzzz/preview/5173", headers=_auth(key))
+    assert missing.status_code == 404
+    deps.repo.rows[SID] = replace(deps.repo.rows[SID], state="stopped")
+    r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
+    assert r.status_code == 409
