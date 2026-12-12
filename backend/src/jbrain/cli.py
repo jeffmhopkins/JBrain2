@@ -46,7 +46,9 @@ async def _rotate() -> None:
         await engine.dispose()
 
 
-CODER_INFLIGHT_URL = "http://api:8000/api/coder/llm/inflight"
+# Loopback: the api answers the count to itself only, and the update runs this CLI inside the
+# api container (`docker compose exec`, deploy/local-engine.sh).
+CODER_INFLIGHT_URL = "http://127.0.0.1:8000/api/coder/llm/inflight"
 CODER_WAIT_S = 300.0
 CODER_POLL_S = 5.0
 

@@ -175,6 +175,21 @@ local_engine_release() {
   return 0
 }
 
+# The update's first release, while the api is still up with Coder admission closed: wait
+# (bounded, in the CLI) for Coder completions in flight before unloading. The CLI runs INSIDE
+# the running api (`exec`), because the api answers its in-flight count on loopback only —
+# no other container can read it. The running api can be the OLD image, whose CLI has no
+# --wait-for-coder (argparse exits 2), and `exec` fails outright when the api is down: on any
+# failure the plain unload runs from a one-off container, as it did before the wait existed.
+local_engine_unload_for_update() {
+  _le_rc=0
+  docker compose exec -T api python -m jbrain.cli local-llm-unload --wait-for-coder \
+    || _le_rc=$?
+  [ "$_le_rc" -eq 0 ] && return 0
+  local_engine_say "Coder-aware unload unavailable (exit $_le_rc); unloading without the wait"
+  docker compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload
+}
+
 # Record the engine that is actually up as the EFFECTIVE engine, for the api, with $2 (when
 # set) the reason it is not the selected one — the engine card shows it. Best-effort: an
 # unreachable DB leaves the last value, and the next start writes it again.

@@ -341,6 +341,11 @@ async def test_an_api_that_does_not_answer_is_not_waited_on() -> None:
     assert await cli.wait_for_coder_streams("http://coder-inflight.invalid/x") == 0
 
 
+def test_the_coder_wait_asks_the_api_it_runs_in() -> None:
+    # The count answers loopback only; the update runs this CLI inside the api container.
+    assert httpx.URL(cli.CODER_INFLIGHT_URL).host == "127.0.0.1"
+
+
 def test_unload_with_the_coder_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     waited: list[bool] = []
 
