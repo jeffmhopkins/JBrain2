@@ -1,6 +1,6 @@
 # Traveller: a referee that remembers the table
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** M1✅ M2✅ M3✅ M4✅ M5✅ M6◻️
+> **Status:** Shipped 2026-12 · migrations 0290–0291 · **Superseded-by:** —
 
 The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
 masters and rules engines, to find holes and better paradigms, with one rule above all: **the
@@ -202,6 +202,29 @@ speaks). A flag goes to the run log for the owner and back to the referee as one
 note in the same turn, under the existing round cap; the second miss is logged and play goes on,
 so a wrong flag never stalls the table.
 
+**M6 as built.** `traveller/narration_check.py` is the rule-based pass; no model call. When a
+referee turn ends, it reads what the turn said (each round's words tidied and cut as the table keeps them,
+the whole check at 6,000 characters, so a looping model costs it nothing), with anything in
+quotation marks left out as someone's words, and flags: a credit sum (`Cr500`, `500 credits`,
+`MCr2`) with no successful `credits`, `ship`, `cargo`, `trade` or `upkeep` call; a damage
+figure (`6 points of damage`, `takes 6 hits`) with no `attack`, `apply_damage`, `ship_attack`
+or `space_round`; a span of time that has passed ("three days later") with no `pass_time`,
+`travel`, `jump`, `study`, `heal` or `npc_update`; and a roster NPC recorded dead (M1) named
+as the speaker. A figure that appears in this turn's tool results or in the transcript since the
+referee last spoke (the rolls its turn narrates) counts as backed, and a credit sum the
+referee's sheet writes as money backs a credit figure (never a damage one);
+digits glued to a name (a seat `s2`) back nothing. The first flag in a turn goes back to the
+referee as one correction message, worded so that "it was only talk, go on" is the default,
+under the round cap and never on its last round; after a round that said nothing, the note
+follows the tool results alone, since providers refuse an empty assistant message. After a note only
+the words said since count, so a flag the referee rightly took as talk is not a miss,
+unless a call it then tried was refused. Any flag
+still standing when the turn ends (a second miss, or a turn that handed the spotlight on) is
+logged once as `rpg.narration_unbacked` for the owner's debug log, with a dead NPC never named
+there, and play goes on. Two parts of §6 were left out: the fact contradiction (reading a
+fact's meaning against prose is not a rule-based job), and the shared run-log entry with the
+term bound, which the mechanics work has not built yet. Both are carried in `ROADMAP.md`.
+
 ## 7. Timed effects (later, after the remaining combat mechanics land)
 
 Traveller has many short-lived states: aiming lost on moving, reactions taken this round, diving
@@ -225,7 +248,7 @@ notes, so none is expected.
 | **M3** ✅ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
 | **M4** ✅ | Story layers (§4): the campaign's folds and the in-game cap. |
 | **M5** ✅ | NPC memory (§5): `remembers`, the newest three per NPC on the GM roster, feeding named DMs. After the encounters work's reaction roll lands. |
-| **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
+| **M6** ✅ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
 
 The order is by what the owner's next games hit: M1 the next fight, M2 and M3 the drift and
 repeats Death Station showed, M4 and M5 once Singularity runs for weeks.
