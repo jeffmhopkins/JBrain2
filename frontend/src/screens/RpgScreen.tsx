@@ -33,6 +33,7 @@ import { IntakeView } from "../rpg/IntakeView";
 import { SeatSetup } from "../rpg/SeatSetup";
 import { errorText } from "../rpg/bits";
 import { gameBadge, ownerPending, ownerSeat, seatName, title } from "../rpg/game";
+import { TravellerShop } from "../rpg/traveller/Gear";
 import { TravellerCreate } from "../rpg/traveller/TravellerCreate";
 import { TravellerSheet } from "../rpg/traveller/TravellerSheet";
 import "./rpg.css";
@@ -46,6 +47,7 @@ type View =
   | { at: "traveller-new" }
   | { at: "traveller"; id: number }
   | { at: "traveller-sheet"; id: number }
+  | { at: "traveller-shop"; id: number }
   | { at: "setup"; campaign: RpgCampaign; plot: RpgPlot | null };
 
 export function RpgScreen() {
@@ -94,9 +96,12 @@ export function RpgScreen() {
         <TravellerSheet
           id={view.id}
           onLifepath={() => push({ at: "traveller", id: view.id })}
+          onShop={() => push({ at: "traveller-shop", id: view.id })}
           onClose={pop}
         />
       );
+    case "traveller-shop":
+      return <TravellerShop key={view.id} id={view.id} onClose={pop} />;
     case "intake":
       return (
         <IntakeView onSaved={(c) => replace(view, { at: "character", id: c.id })} onClose={pop} />
@@ -131,6 +136,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const [rail, setRail] = useState<string | null>(null);
   const [railSeq, setRailSeq] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
+  const [shopping, setShopping] = useState(false);
   const [creating, setCreatingState] = useState(false);
   // Which opening of the new-campaign sheet is up (0 for none), so a save that lands after
   // the sheet was dismissed, or dismissed and opened again, doesn't jump into its campaign.
@@ -207,6 +213,14 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const shown = campaigns.filter((c) => !!c.archived === showArchived);
   const archivedCount = campaigns.filter((c) => c.archived).length;
   const settingName = (id: string) => settings.find((s) => s.id === id)?.name ?? id;
+
+  // Finished, living Travellers: who the outfitting shop can serve.
+  const shoppers = characters.filter((ch) => {
+    const path = (ch.sheet as unknown as { lifepath?: { step?: string } }).lifepath;
+    return (
+      ch.ruleset === "traveller" && path?.step === "done" && !(ch.sheet as { dead?: boolean }).dead
+    );
+  });
 
   return (
     <main className="screen-body rpg-screen">
@@ -388,6 +402,30 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
       <button type="button" className="rpg-btn" onClick={() => onOpen({ at: "traveller-new" })}>
         New Traveller
       </button>
+      {shoppers.length > 0 && (
+        <button type="button" className="rpg-btn" onClick={() => setShopping(true)}>
+          Outfitting shop
+        </button>
+      )}
+      {shopping && (
+        <Sheet title="Who goes shopping?" onClose={() => setShopping(false)}>
+          <div className="rpg-form">
+            {shoppers.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                className="rpg-btn"
+                onClick={() => {
+                  setShopping(false);
+                  onOpen({ at: "traveller-shop", id: ch.id });
+                }}
+              >
+                {ch.name}
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
       <ImportCharacter
         onImported={(ch) => {
           void load();

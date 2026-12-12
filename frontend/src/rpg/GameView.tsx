@@ -44,6 +44,7 @@ import {
   title,
 } from "./game";
 import { rollReading, stakesReading } from "./rules";
+import { GameShopSheet } from "./traveller/Gear";
 import { ShipSheet, WorldsSheet, travellerShip } from "./traveller/ShipWorld";
 import {
   CombatTracker,
@@ -357,7 +358,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
       )}
 
       {isTraveller(game) && (
-        <TravellerShipStrip game={game} personas={personas} terms={terms} pack={gamePack(game)} />
+        <TravellerShipStrip
+          game={game}
+          personas={personas}
+          terms={terms}
+          pack={gamePack(game)}
+          onShopped={() => void load()}
+        />
       )}
 
       <div className="rpg-stream">
@@ -558,13 +565,16 @@ function TravellerShipStrip({
   personas,
   terms,
   pack,
+  onShopped,
 }: {
   game: RpgGame;
   personas: RpgPersona[];
   terms: Terms;
   pack: string | undefined;
+  onShopped: () => void;
 }) {
-  const [open, setOpen] = useState<"ship" | "worlds" | null>(null);
+  const [open, setOpen] = useState<"ship" | "worlds" | "shop" | null>(null);
+  const trip = game.state.shop;
   const ship = travellerShip(game.state.ship);
   const worlds = game.state.worlds ?? [];
   const crew = crewSeats(game).map((s) => ({
@@ -588,6 +598,20 @@ function TravellerShipStrip({
       <button type="button" className="rpg-chip" onClick={() => setOpen("worlds")}>
         Worlds{worlds.length ? ` (${worlds.length})` : ""}
       </button>
+      {trip && (
+        <button type="button" className="rpg-chip on" onClick={() => setOpen("shop")}>
+          Shop open · TL{trip.tl}
+        </button>
+      )}
+      {open === "shop" && (
+        <GameShopSheet
+          game={game}
+          personas={personas}
+          pack={pack}
+          onClose={() => setOpen(null)}
+          onBought={onShopped}
+        />
+      )}
       {open === "ship" && ship && (
         <ShipSheet ship={ship} crew={crew} terms={terms} onClose={() => setOpen(null)} />
       )}

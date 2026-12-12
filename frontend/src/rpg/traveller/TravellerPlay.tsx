@@ -626,6 +626,26 @@ export function travellerChangeText(
         by >= 0 ? `gains Cr${by.toLocaleString("en")}` : `spends Cr${(-by).toLocaleString("en")}`;
       return `${who} ${moved}${why}; now Cr${now}`;
     }
+    case "gear": {
+      const qty = Number(d.qty ?? 1);
+      const item = `${qty > 1 ? `${qty} × ` : ""}${String(d.item ?? "something")}`;
+      const verb: Record<string, string> = {
+        gain: "gains",
+        buy: "buys",
+        lose: "loses",
+        sell: "sells",
+      };
+      if (d.change === "note") return `${who}'s ${String(d.item ?? "")}: ${String(d.why ?? "")}`;
+      const money =
+        typeof d.cost === "number"
+          ? ` for Cr${d.cost.toLocaleString("en")}; now Cr${Number(d.credits ?? 0).toLocaleString("en")}`
+          : why;
+      return `${who} ${verb[String(d.change)] ?? "changes"} ${item}${money}`;
+    }
+    case "shop":
+      return d.open
+        ? `A shop opens at ${String(d.place ?? "the port")}, up to TL${String(d.tl ?? "?")}`
+        : "The shop closes";
     case "heal": {
       const healed = Object.entries((d.healed as Record<string, number>) ?? {})
         .map(([k, v]) => `${v} ${k}`)

@@ -150,6 +150,13 @@ class HandIn(BaseModel):
     persona: str = Field(max_length=64)
 
 
+class ShopIn(BaseModel):
+    seat: str = Field(pattern=r"^s[1-4]$")
+    change: Literal["buy", "sell"]
+    what: str = Field(min_length=1, max_length=120)
+    qty: int = Field(default=1, ge=1, le=999)
+
+
 class EndIn(BaseModel):
     summary: str = Field(default="", max_length=4000)
 
@@ -391,6 +398,17 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         note(request, f"say {game}")
         await _guard(_runner(request).say(ctx, game, body.pending_id, body.text))
         return StatusOut(status="accepted")
+
+    @r.post("/games/{game}/shop")
+    async def shop(
+        request: Request, ctx: Annotated[SessionContext, Depends(who)], game: Id, body: ShopIn
+    ) -> dict[str, Any]:
+        """A buy or sale on the shopping trip the referee opened, for one of the crew: it goes
+        on their gear log and into the story, and never takes the turn."""
+        note(request, f"shop {game}")
+        return await _guard(
+            _runner(request).shop(ctx, game, body.seat, body.change, body.what, body.qty)
+        )
 
     @r.post("/games/{game}/talk", status_code=202)
     async def talk(

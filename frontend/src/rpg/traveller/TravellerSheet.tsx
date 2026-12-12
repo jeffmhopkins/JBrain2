@@ -14,6 +14,7 @@ import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
 import { Portrait } from "../CharacterView";
 import { errorText } from "../bits";
+import { GearEditor } from "./Gear";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -603,10 +604,13 @@ function TravellerPortrait({
 export function TravellerSheet({
   id,
   onLifepath,
+  onShop,
   onClose,
 }: {
   id: number;
   onLifepath: () => void;
+  /** The outfitting shop, for this Traveller. */
+  onShop?: () => void;
   onClose: () => void;
 }) {
   useBackLayer(onClose);
@@ -648,6 +652,9 @@ export function TravellerSheet({
       <button type="button" className="rpg-btn pri" onClick={onLifepath}>
         {made ? "Group steps and history" : "Carry on making this Traveller"}
       </button>
+      {view.step === "done" && (
+        <GearEditor key={`gear-${view.id}`} view={view} onSaved={setView} onShop={onShop} />
+      )}
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
       {made ? (
         <>

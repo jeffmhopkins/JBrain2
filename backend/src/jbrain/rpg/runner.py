@@ -1124,6 +1124,21 @@ class RpgRunner:
                         a.get("amount"),  # type: ignore[arg-type]
                         str(a.get("why", "")),
                     ), False
+                case "gear":
+                    return table.gear(
+                        str(a.get("seat", "")),
+                        str(a.get("change", "")),
+                        str(a.get("item", "")),
+                        str(a.get("why", "")),
+                        qty=a.get("qty") or 1,
+                        cost=a.get("cost"),
+                    ), False
+                case "shop":
+                    if a.get("open") is True:
+                        return table.open_shop(
+                            a.get("tl"), str(a.get("place") or ""), str(a.get("why") or "")
+                        ), False
+                    return table.close_shop(), False
                 case "pass_time":
                     return table.pass_time(
                         a.get("amount"),  # type: ignore[arg-type]
@@ -1986,6 +2001,27 @@ class RpgRunner:
             return got
 
         return await self._owner_act(ctx, game, act, guest_seat, guest_link)
+
+    async def shop(
+        self, ctx: SessionContext, game: int, seat: str, change: str, what: str, qty: int
+    ) -> dict[str, Any]:
+        """The owner buys or sells for one of the crew on the shopping trip the referee opened.
+        Not an answer to the pending decision, so the turn order is left as it is: the game is
+        saved with its status unchanged and nothing is spawned."""
+        async with self._held(game):
+            row, table = await self._load(ctx, game)
+            if not isinstance(table, TravellerTable):
+                raise GameError("Only a Traveller game has a shop.")
+            if row.status not in ("waiting", "playing", "paused"):
+                raise GameError(f"The game is {row.status}.")
+            sheet = table.seat(seat).get("sheet") or {}
+            library = self._rules()
+            pack = await library.get(ctx, str(sheet.get("pack") or "")) if library else None
+            table.rules = pack
+            sent = len(table.transcript)
+            entry = table.shop(seat, change, what, qty)
+            await self._save(ctx, game, table, row.status, sent=sent, campaign_id=row.campaign_id)
+        return entry
 
     async def end(self, ctx: SessionContext, game: int, summary: str = "") -> None:
         await self._cancel(game)

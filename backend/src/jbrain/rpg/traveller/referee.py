@@ -30,6 +30,8 @@ REFEREE_TOOLS: Final = (
     "end_combat",
     "heal",
     "credits",
+    "gear",
+    "shop",
     "pass_time",
     "ship",
     "world",
@@ -217,6 +219,7 @@ def referee_sheet(
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
+        + _shop_line(state)
         + f"\nFight: {combat_text(state, gm=True)}\n"
         f"NPCs:\n{npc_roster(notes, gm=True)}\n"
         "Your hidden notes:\n"
@@ -230,6 +233,16 @@ def referee_sheet(
             if _all_down(state)
             else ""
         )
+    )
+
+
+def _shop_line(state: dict[str, Any]) -> str:
+    trip = state.get("shop")
+    if not isinstance(trip, dict):
+        return ""
+    return (
+        f"\nShopping: the shop at {safe(trip.get('place'))} is open, up to TL{trip.get('tl')}."
+        " The players buy on their own screens; close it (shop, open false) when they move on."
     )
 
 

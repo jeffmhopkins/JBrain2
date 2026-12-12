@@ -5305,6 +5305,8 @@ export interface RpgGameState {
   combat?: TravellerCombat | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  /** A shopping trip the referee opened: the crew buys up to this tech level, here. */
+  shop?: { tl: number; place: string; opened: string } | null;
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
 }
@@ -5351,7 +5353,9 @@ export type RpgEntry =
         | "combat"
         | "look"
         | "time"
-        | "world";
+        | "world"
+        | "gear"
+        | "shop";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
@@ -5609,6 +5613,47 @@ export interface TravellerRoll {
   picked: number[];
 }
 
+/** One change to a Traveller's gear: started with, gained, bought, lost, sold, or a note. */
+export interface TravellerGearEntry {
+  change: "start" | "gain" | "buy" | "lose" | "sell" | "note";
+  item: string;
+  qty: number;
+  /** creation, play (the referee or a trip in a game), shop (between games), sheet (by hand). */
+  where: "creation" | "play" | "shop" | "sheet";
+  why: string;
+  /** When, as ISO time; null for what they had before the log began. */
+  at: string | null;
+  cost?: number;
+  credits?: number;
+  gear?: string;
+  place?: string;
+}
+
+export interface TravellerHeld {
+  name: string;
+  qty: number;
+  /** The pack's gear id where a buy named one. */
+  gear: string | null;
+  /** The latest note on it, or else why it came. */
+  note: string;
+}
+
+export interface TravellerInventory {
+  held: TravellerHeld[];
+  log: TravellerGearEntry[];
+}
+
+/** A piece of the rules pack's gear on the shop's shelves (`inventory.shelf`), with its page. */
+export interface TravellerShopGear extends TravellerGear {
+  pages: string;
+}
+
+export type TravellerGearChange =
+  | { change: "buy"; item: string; qty?: number; tl?: number | null }
+  | { change: "sell"; item: string; qty?: number }
+  | { change: "gain" | "lose"; item: string; qty?: number; why: string }
+  | { change: "note"; item: string; why: string };
+
 /** A Traveller in the making (`rpg/traveller/creation.py` `view`). */
 /** A roll as the term guide states it: the characteristic used, the DM it brings and the
  *  chance of making it (null when the pack's characteristic is not one this sheet has). */
@@ -5666,6 +5711,8 @@ export interface TravellerView {
   personality?: string | null;
   /** How play changed their look, as the referee marked it (a torn shirt, a bandage). */
   marks?: string | null;
+  /** Their gear as a history (`rpg/traveller/inventory.py`): what they carry, and the log. */
+  inventory?: TravellerInventory;
   check: {
     roll: string;
     target: number;
@@ -9863,6 +9910,38 @@ export const api = {
       jsonInit("PUT", { text }),
     );
     return (await response.json()) as TravellerView;
+  },
+
+  /** A change to a Traveller's gear between games: the shop's buys and sales, or the owner's
+   *  own edits and notes. Every one lands on their gear log. */
+  async travellerGear(id: number, change: TravellerGearChange): Promise<TravellerView> {
+    const response = await request(
+      `/api/rpg/traveller/characters/${id}/gear`,
+      jsonInit("POST", change),
+    );
+    return (await response.json()) as TravellerView;
+  },
+
+  /** The shop's shelves: the pack's priced gear, up to `tl` when a trip sets one. */
+  async travellerShelf(pack: string, tl?: number | null): Promise<TravellerShopGear[]> {
+    const q = tl === undefined || tl === null ? "" : `?tl=${tl}`;
+    const path = `/api/rpg/rules/${encodeURIComponent(pack)}/gear${q}`;
+    return (await (await request(path)).json()) as TravellerShopGear[];
+  },
+
+  /** A buy or sale on the shopping trip the referee opened in a game. */
+  async rpgShop(
+    game: number,
+    seat: string,
+    change: "buy" | "sell",
+    what: string,
+    qty = 1,
+  ): Promise<TravellerGearEntry> {
+    const response = await request(
+      `/api/rpg/games/${game}/shop`,
+      jsonInit("POST", { seat, change, what, qty }),
+    );
+    return (await response.json()) as TravellerGearEntry;
   },
 
   async travellerCancel(id: number): Promise<TravellerView> {

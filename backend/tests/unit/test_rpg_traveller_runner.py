@@ -647,3 +647,67 @@ async def test_the_chapter_is_pinned_from_a_plot_title_and_not_before_one_is_fou
     await r2.start(CTX, number)
     await settle(r2)
     assert "source" not in store.games_[number]["state"]
+
+
+@dataclass
+class GearRules:
+    async def get(self, ctx: Any, pack_id: str) -> p.RulesPack | None:
+        gear = [
+            {"id": "dart_pistol", "name": "Dart Pistol", "tl": 7, "cost": 300},
+            {"id": "arc_lance", "name": "Arc Lance", "tl": 13, "cost": 9000},
+        ]
+        return (
+            p.parse_rules_pack(pack_text(weapons=gear)) if pack_id == "starwright_rules" else None
+        )
+
+
+async def test_the_referee_opens_a_shop_and_the_owner_buys_without_taking_the_turn() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Concourse", text="Stalls."),
+                call("shop", open=True, tl=8, place="Highport"),
+                call("gear", seat="s1", change="gain", item="Map", why="Free at the desk"),
+                call("gear", seat="s1", change="lose", item="Laser", why="x"),
+                call("spotlight", seat="s2"),
+            ],
+            [call("shop", open=False), call("end_game", summary="Kitted out.")],
+        ]
+    )
+    r = RpgRunner(
+        router=llm,
+        store=store,  # type: ignore[arg-type]
+        settings={"far_lanes": parse_setting(yaml.safe_dump(SETTING), private=True)},
+        rules=lambda: GearRules(),
+        books=lambda: Books(),
+        now=lambda: AT,
+    )
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "waiting" and g["state"]["shop"]["tl"] == 8
+    pending = g["state"]["pending"]
+    entry = await r.shop(CTX, number, "s2", "buy", "weapons:dart_pistol", 1)
+    assert entry["credits"] == 700 and entry["place"] == "Highport"
+    g = store.games_[number]
+    assert g["status"] == "waiting" and g["state"]["pending"] == pending
+    assert g["transcript"][-1]["kind"] == "gear"
+    with pytest.raises(Exception, match="up to TL8"):
+        await r.shop(CTX, number, "s2", "buy", "weapons:arc_lance", 1)
+    await r.move(CTX, number, pending["id"], "Done shopping.")
+    await settle(r)
+    gear = [e for e in store.games_[number]["transcript"] if e.get("kind") == "gear"]
+    assert [(e["seat"], e["detail"]["item"]) for e in gear] == [
+        ("s1", "Map"),
+        ("s2", "Dart Pistol"),
+    ]
+    saved = dict(store.saved_sheets)
+    assert saved[2]["lifepath"]["items"] == ["Vacc suit", "Dart Pistol"]
+    assert [e["change"] for e in saved[2]["inventory"]] == ["start", "buy"]
+    assert saved[1]["inventory"][-1]["item"] == "Map"
+    with pytest.raises(GameError, match="done"):
+        await r.shop(CTX, number, "s2", "buy", "weapons:dart_pistol", 1)

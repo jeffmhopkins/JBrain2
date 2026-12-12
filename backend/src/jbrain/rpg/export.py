@@ -38,6 +38,7 @@ from jbrain.rpg.engine import (
 from jbrain.rpg.intake import NAME_MAX, clean_story
 from jbrain.rpg.setting import RULESETS
 from jbrain.rpg.store import CharacterRow
+from jbrain.rpg.traveller import inventory
 from jbrain.rpg.traveller.careers import Rules
 from jbrain.rpg.traveller.characteristics import NAMES
 from jbrain.rpg.traveller.creation import ACTIONS, ARGS_CHARS_MAX, SIDES, public
@@ -246,7 +247,38 @@ def _traveller_md(sheet: Mapping[str, Any]) -> list[str]:
         out.append("")
     if sheet.get("marks"):
         out += ["## Marked in play", "", str(sheet["marks"]), ""]
+    out += _gear_md(sheet)
     out += _terms_md(path)
+    return out
+
+
+_GEAR_VERBS: Final = {
+    "start": "Started with",
+    "gain": "Gained",
+    "buy": "Bought",
+    "lose": "Lost",
+    "sell": "Sold",
+    "note": "Noted",
+}
+
+
+def _gear_md(sheet: Mapping[str, Any]) -> list[str]:
+    """The gear log, oldest first: what came and went, when, where and why."""
+    try:
+        log = inventory.log_of(sheet)
+    except (TypeError, ValueError, AttributeError):
+        return []
+    if not log:
+        return []
+    out = ["## Gear log", ""]
+    for e in log:
+        when = str(e.get("at") or "")[:10] or "before play"
+        qty = f"{e['qty']} × " if int(e.get("qty") or 1) > 1 and e.get("change") != "note" else ""
+        money = f", Cr{e['cost']:,}" if isinstance(e.get("cost"), int) else ""
+        why = f": {e['why']}" if e.get("why") else ""
+        verb = _GEAR_VERBS.get(str(e.get("change")), str(e.get("change")))
+        out.append(f"- {when} · {verb} {qty}{e.get('item')}{money}{why}")
+    out.append("")
     return out
 
 
@@ -476,6 +508,9 @@ def traveller_sheet(sheet: Mapping[str, Any], rules: Rules) -> dict[str, Any]:
     marks = sheet.get("marks")
     if isinstance(marks, str) and marks.strip():
         out["marks"] = " ".join(marks.split())[:LOOK_MARK_MAX]
+    log = inventory.clean(sheet.get("inventory"))
+    if log:
+        out["inventory"] = log
     if sheet.get("dead") is True:
         out["dead"] = True
     if path.step is Step.DEAD:

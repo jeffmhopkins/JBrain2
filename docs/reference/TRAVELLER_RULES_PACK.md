@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-12 — each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-12 — priced gear stocks the outfitting shop; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -94,6 +94,11 @@ benefit_items:
   - {id: yacht, name: Yacht}         # a plain item: kept by name
   - {id: courier_ship, name: Courier Ship, spacecraft: courier}   # its ⓘ shows that ship
 ```
+
+Every priced entry of `weapons`, `armour` and `equipment` (an integer `cost` in Cr and `tl`) is
+also on the outfitting shop's shelves (`inventory.shelf`, `GET /rules/{pack}/gear?tl=`), listed by
+section and `category` with its `kg`, `damage`, `range`, `protection`, `traits`, `summary` and
+`pages`; an entry without a price is not for sale (`../plans/TRAVELLER_PLAN.md` §5, the gear log).
 
 Every item on a sheet opens an ⓘ built from what the pack says of it (`creation.item_term`):
 its `spacecraft` entry (by the item's `spacecraft` link or its own name) and its `weapons`,

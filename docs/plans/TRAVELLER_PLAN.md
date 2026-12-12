@@ -271,6 +271,26 @@ adventure. Readings taken:
   the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
   rolls first, and then the main check chains from theirs. Until then the engine had the chain
   table and nothing called it.
+- **Gear as a history, and the outfitting shop** (owner, 2026-12-12; `rpg/traveller/inventory.py`).
+  Every item a Traveller gains, buys, sells or loses is an entry on `sheet["inventory"]` with
+  when, where (creation, play, shop, or by hand on the sheet), why, and for money the cost and
+  the credits left; what they carry is read from that log, and `lifepath.items` is rewritten from
+  it on every change, so the sheet, the crew lines and the export read as before. Whatever
+  creation adds or removes on its own is squared into the log as a creation entry. A `note`
+  entry is a comment on something carried ("From Jeff, for a job well done"); what they carry
+  shows the latest note, or else why it came. The referee records gear as it happens with the
+  `gear` tool (a buy or sale with no cost is at the pack's list price, half back on a sale, the
+  shop's own reading where the book leaves second-hand prices to the referee) and opens a
+  **shopping trip** with `shop` (`state["shop"]`: the world's TL and the place): the owner then
+  buys and sells for any of the crew from the game's *Shop open* chip
+  (`POST /rpg/games/{id}/shop`), never above that TL, each buy a transcript line, the turn
+  untouched. Between games the **outfitting shop** (the hub's *Outfitting shop*, or the
+  Traveller sheet's gear card) sells the pack's priced `weapons`, `armour` and `equipment`
+  (`GET /rules/{pack}/gear?tl=`), listed by section and category with TL, price, weight and the
+  weapon or armour numbers, at a TL the owner picks; the sheet's gear card adds, removes and
+  comments on anything by hand (`POST /rpg/traveller/characters/{id}/gear`). A seated Traveller
+  changes gear only through the game. The JSON backup carries the log; the Markdown sheet
+  prints it.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 

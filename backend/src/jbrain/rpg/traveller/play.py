@@ -29,7 +29,7 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.table import StalePendingError, Table, TableError
-from jbrain.rpg.traveller import checks, healing
+from jbrain.rpg.traveller import checks, healing, inventory
 from jbrain.rpg.traveller import combat as fight
 from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import ship as ship_rules
@@ -870,6 +870,102 @@ class TravellerTable(Table):
         )
         return f"{self._name(seat)} has Cr{now:,}."
 
+    def gear(
+        self,
+        seat: str,
+        change: str,
+        item: str,
+        why: str,
+        *,
+        qty: Any = 1,
+        cost: Any = None,
+    ) -> str:
+        """Something a Traveller gains, buys, sells or loses in play, onto their gear log. A buy
+        or sale with no cost given is at the pack's list price (half back on a sale)."""
+        self._crew_seat(seat)
+        sheet = self._sheet(seat)
+        if change in ("buy", "sell") and cost is None:
+            found = self._priced(item)
+            if found is None:
+                raise TableError(f"Give the cost: the rules list no price for {item!r}.")
+            each = found.cost if change == "buy" else found.cost // inventory.SELL_SHARE
+            cost = each * (qty if isinstance(qty, int) and not isinstance(qty, bool) else 1)
+        try:
+            entry = inventory.record(
+                sheet,
+                str(change),
+                str(item),
+                why=str(why),
+                where="play",
+                at=self.now(),
+                qty=qty,
+                cost=cost,
+                place=self._shop_place(),
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._change("gear", seat, _gear_detail(entry))
+        return f"{self._name(seat)}: {_gear_words(entry)}."
+
+    def _priced(self, item: str) -> Any:
+        if self.rules is None:
+            return None
+        return inventory.catalogue(self.rules).get(item) or inventory.by_name(self.rules, item)
+
+    def _shop_place(self) -> str:
+        trip = self.state.get("shop")
+        return str(trip.get("place") or "") if isinstance(trip, dict) else ""
+
+    def open_shop(self, tl: Any, place: str, why: str = "") -> str:
+        """A shopping trip: the owner may outfit the crew from the rules' gear list, up to the
+        world's tech level, until the referee closes it (owner, 2026-12-12)."""
+        if isinstance(tl, bool) or not isinstance(tl, int) or not 0 <= tl <= inventory.TL_MAX:
+            raise TableError(f"tl is the world's tech level, 0 to {inventory.TL_MAX}.")
+        where = _one_line(place, inventory.PLACE_MAX)
+        if not where:
+            raise TableError("Say where the crew is shopping.")
+        self.state["shop"] = {"tl": tl, "place": where, "opened": self.now().isoformat()}
+        said = {"open": True, "tl": tl, "place": where, "why": _one_line(why, 300)}
+        self._change("shop", None, said)
+        return (
+            f"The shop at {where} is open, up to TL{tl}. The players outfit their Travellers"
+            " on their own screens; each purchase shows in the story. Close it with shop"
+            " open false when the crew moves on."
+        )
+
+    def close_shop(self) -> str:
+        trip = self.state.get("shop")
+        if not isinstance(trip, dict):
+            return "No shop is open."
+        self.state["shop"] = None
+        self._change("shop", None, {"open": False, "place": trip.get("place", "")})
+        return "The shop is closed."
+
+    def shop(self, seat: str, change: str, what: str, qty: int) -> dict[str, Any]:
+        """A purchase or sale on the open shopping trip, made from the owner's screen."""
+        trip = self.state.get("shop")
+        if not isinstance(trip, dict):
+            raise TableError("No shop is open in this game; ask the referee to take you shopping.")
+        if self.rules is None:
+            raise TableError("The rules pack isn't on the box, so the shop has nothing to sell.")
+        self._crew_seat(seat)
+        try:
+            entry = inventory.trade(
+                self._sheet(seat),
+                self.rules,
+                change,
+                what,
+                qty,
+                where="play",
+                at=self.now(),
+                tl=int(trip["tl"]),
+                place=str(trip.get("place") or ""),
+            )
+        except RuleError as exc:
+            raise TableError(str(exc)) from None
+        self._change("gear", seat, _gear_detail(entry))
+        return entry
+
     def ship_change(
         self,
         why: str,
@@ -941,6 +1037,22 @@ class TravellerTable(Table):
 
 
 LOOK_MARK_MAX: Final = 300
+
+
+def _gear_detail(entry: dict[str, Any]) -> dict[str, Any]:
+    keys = ("change", "item", "qty", "cost", "credits", "why", "place")
+    return {k: entry[k] for k in keys if k in entry}
+
+
+def _gear_words(entry: dict[str, Any]) -> str:
+    if entry["change"] == inventory.NOTE:
+        return f"{entry['item']} is noted: {entry['why'] or '(cleared)'}"
+    verb = {"gain": "gains", "buy": "buys", "lose": "loses", "sell": "sells"}[entry["change"]]
+    qty = f"{entry['qty']} × " if entry["qty"] > 1 else ""
+    money = ""
+    if "cost" in entry:
+        money = f" for Cr{entry['cost']:,}, leaving Cr{entry['credits']:,}"
+    return f"{verb} {qty}{entry['item']}{money}"
 
 
 def _one_line(text: Any, limit: int) -> str:
