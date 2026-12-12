@@ -226,6 +226,25 @@ class NotFoundError(LookupError):
     """No such game for this caller (the routes' 404)."""
 
 
+def _jump_call(table: TravellerTable, a: dict[str, Any]) -> str:
+    """The referee's `jump` tool, one step of the trip per call."""
+    step = str(a.get("step", "")).strip().lower()
+    why = str(a.get("why", ""))
+    if step == "plot":
+        return table.plot_jump(str(a.get("seat", "")), str(a.get("to", "")), a.get("parsecs"), why)
+    if step == "engage":
+        return table.engage_jump(
+            str(a.get("seat", "")),
+            why,
+            inside_limit=a.get("inside_limit"),
+            unrefined=a.get("unrefined_fuel"),
+            overdue_months=a.get("maintenance_overdue") or 0,
+        )
+    if step == "arrive":
+        return table.arrive(why, str(a.get("where") or ""))
+    raise TableError("step is plot, engage or arrive.")
+
+
 def _guest_tagged(body: dict[str, Any], guest: bool) -> dict[str, Any]:
     """A note the GM writes at a table with a guest, marked so: a stranger may have talked the
     GM into it, and it outlives the game, so later prompts read it fenced as a player's words
@@ -1165,6 +1184,18 @@ class RpgRunner:
                         hull=a.get("hull"),
                         account=a.get("account"),
                         where=None if a.get("where") is None else str(a.get("where")),
+                    ), False
+                case "jump":
+                    return _jump_call(table, a), False
+                case "travel":
+                    return table.transit(
+                        a.get("distance"),
+                        str(a.get("unit", "")),
+                        str(a.get("where", "")),
+                        str(a.get("why", "")),
+                        thrust=a.get("thrust"),
+                        size=a.get("size"),
+                        diameter_km=a.get("diameter_km"),
                     ), False
                 case "appearance":
                     return table.mark_look(str(a.get("seat", "")), str(a.get("text", ""))), False

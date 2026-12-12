@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet, world card, jump and in-system travel built; space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -309,6 +309,36 @@ A guest seat at a Traveller game gets the same cards and the fight tracker (its 
 fight's reason stay home, while its armour and attack DM show, as they do to every player, in
 the rolls themselves) and opens its own Traveller sheet.
 
+**Travel as built (T5, 2026-12-12).** The rules are `rpg/traveller/travel.py`; the table's side is
+`TravellerTable.plot_jump`, `engage_jump`, `arrive` and `transit`, and the referee reaches them
+through two tools, `jump` (one step a call: `plot`, `engage`, `arrive`) and `travel`.
+
+- A jump is two checks and a week. `plot` asks the astrogator for an Easy Astrogation check (EDU,
+  DM-1 per parsec); a success holds the plot in the game's `jump` state, a failure is plotted
+  again. `engage` asks the engineer for an Easy Engineer (j-drive) check (EDU) with the plot's
+  Effect chained in, DM-4 inside the 100-diameter limit, DM-2 on unrefined fuel and DM-1 a month
+  of overdue maintenance, each named by the referee. Pass or fail the ship jumps: the drive
+  burns a tenth of the hull's tonnage per parsec (whole tons, rounded up), the engine rolls
+  148+6D hours, and the ship is *In jump space*. A jump past the drive's rating or the fuel in the
+  tanks is refused before any roll.
+- The week in jump is play: scenes aboard, `pass_time` for quiet days. `arrive` runs the clock on to
+  the rolled breakout (time already passed counts) and puts the ship *Out of jump at* its
+  destination. A failed `engage` is a misjump, read by its Effect as the book does (checked
+  against the owner's corpus, 2026-12-12): -1 arrives 1D days late (the engine adds the days to
+  the jump), -2 arrives 1D × 100 diameters from the world (the engine rolls it and says so in
+  the ship's whereabouts), and anything worse is the referee's: `look_up_rules misjump`, then
+  `where` at `arrive`, which refuses that misjump without one. A game that ends mid-jump hands
+  the next a ship *In jump space* with no trip; the state sheet says so, `travel` and a new
+  plot are refused, and `arrive` with `where` brings it out, with no clock to run.
+- `travel` is a transit within a system: accelerate to the midpoint, turn over, brake, so time is
+  2 × √(distance ÷ acceleration) with 1G as 10 m/s², which reproduces the book's transit
+  table (1,000 km at 1G in 633 seconds, 1 AU in 68 hours). Distance is km, AU, or a world's
+  diameters (its UWP size digit × 1,600 km, or a gas giant's `diameter_km`), so "out to the
+  100-diameter limit" is `100 diameters`. The time goes on the clock and the ship's `where`
+  moves.
+- The referee's state sheet shows the trip in hand: a held plot with its Effect, or the time to
+  breakout and, after a misjump, that the referee owes the book's answer.
+
 ## 6. The PWA
 
 The binding mocks come first, in wave T4. The owner picked direction B of `docs/mocks/traveller/` (2026-12-09): a coach card on every step, an ⓘ on every term. Expected screens:
@@ -353,7 +383,7 @@ campaign corpus.
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign) and the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. Left: travel (jump, fuel, the 100-diameter limit, time in jump), space combat in play, ship upkeep, and trade, passengers and freight. |
+| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign), the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit), and travel (the `jump` and `travel` tools: the jump's two checks, its fuel, the 100-diameter limit, the week in jump, misjumps, and in-system transit times; §5 "Travel as built"). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. Left: space combat in play, ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional

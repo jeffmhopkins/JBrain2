@@ -17,7 +17,14 @@ from typing import Any, Final
 from jbrain.rpg.sheet import note_text, npc_roster, pack_text, safe, seat_name
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
-from jbrain.rpg.traveller.play import body_of, combat_text, condition, elapsed, traveller_line
+from jbrain.rpg.traveller.play import (
+    JUMP_SPACE,
+    body_of,
+    combat_text,
+    condition,
+    elapsed,
+    traveller_line,
+)
 
 REFEREE_TOOLS: Final = (
     "frame_scene",
@@ -32,6 +39,8 @@ REFEREE_TOOLS: Final = (
     "credits",
     "pass_time",
     "ship",
+    "jump",
+    "travel",
     "world",
     "appearance",
     "look_up_rules",
@@ -218,6 +227,7 @@ def referee_sheet(
         " (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
+        + (f"\nJump: {jump_line(state)}" if state.get("jump") or _adrift(ship) else "")
         + (f"\nWorlds the crew has seen: {worlds_line(state)}" if state.get("worlds") else "")
         + f"\nFight: {combat_text(state, gm=True)}\n"
         f"NPCs:\n{npc_roster(notes, gm=True)}\n"
@@ -357,3 +367,41 @@ def worlds_line(state: dict[str, Any]) -> str:
     return "; ".join(
         f"{safe(w.get('name'))} {safe(w.get('uwp'))}" for w in (state.get("worlds") or [])[-30:]
     )
+
+
+def _adrift(ship: Mapping[str, Any]) -> bool:
+    return ship.get("where") == JUMP_SPACE
+
+
+def jump_line(state: dict[str, Any]) -> str:
+    """The trip in hand, for the referee: a held plot, or the week in jump and how it ends."""
+    trip = state.get("jump") or {}
+    if not trip:
+        return (
+            "the ship began this game in jump space, its trip left in the last one: jump arrive"
+            " with where when the story brings it out."
+        )
+    to = safe(trip.get("to"))
+    if trip.get("stage") == "plotted":
+        return (
+            f"plotted to {to} ({trip.get('parsecs')} parsecs, plot Effect"
+            f" {int(trip.get('plot_effect', 0)):+d}); engage when the engineer fires the drive."
+        )
+    due = int(trip.get("start", 0)) + int(trip.get("hours", 0)) * 3_600
+    left = max(0, due - int((state.get("time") or {}).get("seconds", 0)))
+    head = f"in jump space bound for {to}, breakout in {elapsed(left)}"
+    effect = int(trip.get("effect", 0))
+    if trip.get("kind") == "late":
+        late = trip.get("late_days")
+        head += f". The drive misjumped (Effect {effect:+d}): they come out {late} day(s) late"
+    elif trip.get("kind") == "off":
+        head += (
+            f". The drive misjumped (Effect {effect:+d}): they come out"
+            f" {trip.get('off_diameters')} diameters from the world"
+        )
+    elif trip.get("misjump"):
+        head += (
+            f". The drive misjumped badly (Effect {effect:+d}): look_up_rules misjump, and at"
+            " arrive say where it puts them"
+        )
+    return head + "."
