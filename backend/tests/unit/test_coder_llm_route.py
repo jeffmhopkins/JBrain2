@@ -10,6 +10,7 @@ fields never reach the sandbox. Upstream, tokenizer and pool reads are faked; no
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -310,7 +311,7 @@ def test_non_data_and_unparsable_sse_lines_pass_unchanged() -> None:
 
 
 def test_the_executor_effort_is_applied(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(llm_route, "_engine_level", lambda *a: "low")
+    monkeypatch.setattr(llm_route, "engine_level", lambda *a: "low")
     app, _, up = _app()
     _client(app).post(URL, json=_body(reasoning_effort="high"), headers=AUTH)
     sent = up.sent[0]
@@ -718,3 +719,90 @@ def test_the_gate_carries_the_row_s_network_mode_onto_the_session() -> None:
     rows.pop(0)
     client.get(MODELS, headers=SESSION_AUTH)
     assert (session.network_mode, session.extra_hosts) == ("off", ())
+
+
+# --- C3: the runner's holds and budget, usage, and in-flight streams ----------------------
+
+
+class _Runner:
+    def __init__(self, hold: str | None = None, refuse: str | None = None) -> None:
+        self.hold = hold
+        self.refuse = refuse
+        self.admitted: list[str] = []
+        self.usage: list[tuple[str, dict[str, Any]]] = []
+
+    def hold_reason(self, sid: str) -> str | None:
+        return self.hold
+
+    def admit_completion(self, sid: str) -> str | None:
+        self.admitted.append(sid)
+        return self.refuse
+
+    def on_usage(self, sid: str, usage: dict[str, Any]) -> None:
+        self.usage.append((sid, usage))
+
+
+@pytest.mark.parametrize("reason", ["update", "reattach"])
+def test_a_held_session_s_completion_is_503_marked(reason: str) -> None:
+    app, _ = _session_app()
+    runner = _Runner(hold=reason)
+    app.state.coder_runner = runner
+    r = _client(app).post(URL, json=_body(), headers=SESSION_AUTH)
+    assert r.status_code == 503 and r.headers["x-coder-hold"] == reason
+    # A held completion is not charged to the turn's budget.
+    assert runner.admitted == []
+
+
+def test_a_completion_past_the_turn_s_budget_is_refused_never_held() -> None:
+    app, _ = _session_app()
+    app.state.coder_runner = _Runner(refuse="this turn has used its completion budget")
+    r = _client(app).post(URL, json=_body(), headers=SESSION_AUTH)
+    assert r.status_code == 403 and "x-coder-hold" not in r.headers
+    assert "budget" in r.json()["detail"]
+
+
+def test_a_session_s_usage_reaches_the_runner() -> None:
+    body = {"choices": [], "usage": {"prompt_tokens": 70, "completion_tokens": 2}}
+    app, _ = _session_app()
+    app.state.jcode_llm_client_factory = Upstream([json.dumps(body).encode()]).factory
+    runner = _Runner()
+    app.state.coder_runner = runner
+    assert _client(app).post(URL, json=_body(), headers=SESSION_AUTH).status_code == 200
+    assert runner.admitted == ["sessionsid1"]
+    assert runner.usage[0][0] == "sessionsid1"
+    assert runner.usage[0][1]["prompt_tokens"] == 70
+
+
+def test_the_smoke_is_never_held_or_budgeted() -> None:
+    app, _, _ = _app()
+    runner = _Runner(hold="update", refuse="no")
+    app.state.coder_runner = runner
+    assert _client(app).post(URL, json=_body(), headers=AUTH).status_code == 200
+    assert runner.admitted == []
+
+
+async def test_in_flight_streams_are_counted_and_abortable() -> None:
+    app, _, up = _app(upstream=Upstream([b'data: {"choices":[]}\n\n']))
+    up.hang = asyncio.Event()
+    reg = app.state.coder_registry
+    transport = httpx.ASGITransport(app=app, client=GW)
+    async with httpx.AsyncClient(transport=transport, base_url="http://api") as client:
+        assert (await client.get("/api/coder/llm/inflight")).json() == {"streams": 0}
+        request = asyncio.create_task(
+            client.post(URL, json=_body(stream=True), headers=AUTH, timeout=10)
+        )
+        for _ in range(200):
+            if reg.inflight:
+                break
+            await asyncio.sleep(0.01)
+        assert (await client.get("/api/coder/llm/inflight")).json() == {"streams": 1}
+        # A turn's close aborts its completions from the api side.
+        assert reg.abort_streams("abcdefghijk") == 1
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(request, 5)
+        for _ in range(200):
+            if not reg.inflight:
+                break
+            await asyncio.sleep(0.01)
+        assert reg.inflight == 0 and reg.streams == {}
+    assert not app.state.jcode_llm_swap_lock.locked()

@@ -11,10 +11,16 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   when the client leaves before the first chunk), and is released when the UPSTREAM ends:
   the producer reads llama-server at full speed into a capped buffer whatever the reader
   does, so a slow or stalled sandbox can never set how long the box's models are held.
-- **Every transient refusal is `503 X-Coder-Hold: busy`** (the hold that
-  retries it is C3; in C1 OpenCode sees the 503 and the smoke counts it); a
-  refusal that will not clear by itself (code mode holding the box, a non-pooled model) is a
-  plain error the owner sees.
+- **Every transient refusal is `503 X-Coder-Hold: busy`**, which the gateway holds and
+  retries (C3), as it does `update` (the box is updating: admission closes the moment the
+  supervisor reports one) and `reattach` (a restarted api has not reattached the session's
+  live turn yet). A refusal that will not clear by itself (code mode holding the box, a
+  non-pooled model, a turn past its budget or its grace) is a plain error the owner sees.
+- **A turn's budget** (C3): the runner counts the turn's completions and refuses one past
+  `coder_turn_max_completions` (403, never held), and gets each completion's usage for the
+  live context meter. Every in-flight completion is tracked per session
+  (`CoderRegistry.streams`), so a turn's close aborts its upstream from the api side, and
+  `GET /coder/llm/inflight` tells an update how many are still streaming.
 - **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
   the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
   prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
@@ -39,7 +45,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
-from jbrain.api.jcode_llm import _apply_level, _engine_efforts, _engine_level
 from jbrain.coder import netmode
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
@@ -55,6 +60,7 @@ from jbrain.coder.request_check import (
     recorded_tools,
 )
 from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm.code_proxy import apply_level, engine_efforts, engine_level
 from jbrain.llm.drain import LocalAdmissionClosedError
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import context_length_exceeded, strip_client_overrides
@@ -116,6 +122,18 @@ async def gate(request: Request, *, turn: bool = False) -> CoderSession:
         raise HTTPException(status_code=401, detail="unauthorized")
     if turn and (row.turn_open_until is None or row.turn_open_until <= datetime.now(UTC)):
         raise HTTPException(status_code=403, detail="this Coder session has no open turn")
+    if turn:
+        runner = getattr(request.app.state, "coder_runner", None)
+        reason = runner.hold_reason(row.sid) if runner is not None else None
+        if reason is not None:
+            raise HTTPException(
+                status_code=503,
+                detail=f"held: {reason}",
+                headers={HOLD_HEADER: reason},
+            )
+        refusal = runner.admit_completion(row.sid) if runner is not None else None
+        if refusal is not None:
+            raise HTTPException(status_code=403, detail=refusal)
     session = reg.session_for(row.sid, row.model)
     # Read off the row on every call, so a mode change reaches the next tool call.
     session.network_mode = row.network_mode
@@ -141,6 +159,14 @@ async def list_models(request: Request) -> JSONResponse:
         for name in (session.model, SMALL_ALIAS)
     ]
     return JSONResponse({"object": "list", "data": data})
+
+
+@router.get("/coder/llm/inflight")
+async def inflight(request: Request) -> JSONResponse:
+    """How many Coder completions are streaming: an update's model unload waits (bounded)
+    for none (`jbrain.cli local-llm-unload`). A count only, and Caddy 404s this path from
+    outside like the rest of `/api/coder/llm*`."""
+    return JSONResponse({"streams": registry(request).inflight})
 
 
 @router.post("/coder/llm/v1/chat/completions")
@@ -255,6 +281,9 @@ class CoderCompletion(Response):
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         queue: asyncio.Queue[_Head | bytes | None] = asyncio.Queue()
         producer = asyncio.create_task(self._produce(queue))
+        streams = registry(self._request)
+        streams.track_stream(self._session.sid, producer)
+        producer.add_done_callback(lambda t: streams.untrack_stream(self._session.sid, t))
 
         left = False
 
@@ -378,9 +407,9 @@ class CoderCompletion(Response):
             raise Refused(
                 409, f"the box now serves {admitted}, not this session's {model}", code="engine"
             )
-        level = _engine_level(await _engine_efforts(self._request), JCODE_EXECUTOR_TASK, model)
+        level = engine_level(await engine_efforts(self._request), JCODE_EXECUTOR_TASK, model)
         if level is not None:
-            _apply_level(payload, level)
+            apply_level(payload, level)
         strip_client_overrides(payload)
         tokenizer: Tokenizer | None = getattr(self._state, "coder_tokenizer", None)
         try:
@@ -481,3 +510,6 @@ class CoderCompletion(Response):
     def _record(self, usage: dict[str, Any]) -> None:
         if len(self._session.stats.usage) < MAX_USAGE_ROWS:
             self._session.stats.usage.append(usage)
+        runner = getattr(self._state, "coder_runner", None)
+        if runner is not None:
+            runner.on_usage(self._session.sid, usage)

@@ -32,7 +32,7 @@ import asyncio
 import contextlib
 import json
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -44,9 +44,11 @@ from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.ingest.imageprep import pdf_page_images
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm.code_proxy import apply_level as _apply_level
+from jbrain.llm.code_proxy import engine_efforts as _engine_efforts
+from jbrain.llm.code_proxy import engine_level as _engine_level
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
-from jbrain.llm.openai_compat import apply_local_reasoning
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
     error_bytes,
@@ -55,7 +57,7 @@ from jbrain.llm.openai_slot_fit import (
     pool_busy,
 )
 from jbrain.llm.residency import ResidencyError
-from jbrain.llm.router import CODE_TIER, JCODE_EXECUTOR_TASK, JCODE_PLANNER_TASK
+from jbrain.llm.router import JCODE_EXECUTOR_TASK, JCODE_PLANNER_TASK
 from jbrain.llm.slot_roles import JCODE_ROLE, SlotCapError
 from jbrain.settings_store import JCODE_PLANNER_SAME
 from jbrain.vision import OcrServiceError
@@ -169,46 +171,6 @@ async def _role_task(request: Request, requested: str) -> str:
     if planner_served and requested == planner_served and planner_served != executor_served:
         return JCODE_PLANNER_TASK
     return JCODE_EXECUTOR_TASK
-
-
-async def _engine_efforts(request: Request) -> EngineEfforts | None:
-    """The owner's per-engine levels (the router's own TTL cache), or None when unwired."""
-    cache = getattr(request.app.state, "engine_efforts", None)
-    if cache is None:
-        return None
-    try:
-        return await cache.get()
-    except Exception:  # noqa: BLE001 — a settings hiccup keeps grok's own level
-        return None
-
-
-def _engine_level(efforts: EngineEfforts | None, task: str, served: str) -> str | None:
-    """The owner's level for `task` on the engine `served` runs on — the role's row, else the
-    "code" tier's — or None: a Standard model, or no row, and the request goes as grok sent it."""
-    engine = local_catalog.engine_of(served)
-    if efforts is None or engine == engines.STANDARD:
-        return None
-    level, _scope = efforts.resolve(engine, task, CODE_TIER)
-    return level
-
-
-def _apply_level(payload: dict[str, Any], level: str) -> None:
-    """Put the owner's level on the request in place of any grok sent, encoded the way the
-    adapter encodes a local call's (`apply_local_reasoning`). The owner's level wins: it was
-    set for this engine's model, where grok's is a level it sends every model it talks to —
-    so every reasoning field the client may have set is cleared first, or a leftover would
-    contradict the one applied."""
-    payload.pop("reasoning_effort", None)
-    payload.pop("reasoning", None)
-    kwargs = payload.get("chat_template_kwargs")
-    if isinstance(kwargs, dict):
-        kwargs.pop("enable_thinking", None)
-        kwargs.pop("reasoning_effort", None)
-        if not kwargs:
-            payload.pop("chat_template_kwargs")
-    elif kwargs is not None:
-        payload.pop("chat_template_kwargs")
-    apply_local_reasoning(payload, level)
 
 
 # Short, unique `/model` handles for the sandbox's grok CLI, keyed by served name. grok's
