@@ -6,8 +6,8 @@
 import { useEffect, useState } from "react";
 import { type TravellerShip, type TravellerTerm, type TravellerWorld, api } from "../../api/client";
 import { Sheet } from "../../components/Sheet";
-import type { Terms } from "./TravellerPlay";
 import { title } from "../game";
+import type { Terms } from "./TravellerPlay";
 import { TermInfo } from "./bits";
 
 const FIELDS: { id: string; name: string; names: string[] }[] = [
