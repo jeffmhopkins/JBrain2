@@ -55,6 +55,11 @@ LIVE_STATES: Final = ("creating", "running")
 GATEWAY_PORT: Final = 8090
 RELAY_HEADER: Final = "X-Coder-Relay"
 CLONE_TIMEOUT_S: Final = 900
+# The sandbox is created and the clone sent at once, but gVisor takes a moment to start the
+# relay (measured on the box: the first create's clone met "relay unreachable"). Until it
+# listens nothing has run, so the call is retried this many times, a second apart.
+READY_TRIES: Final = 60
+READY_POLL_S: Final = 1.0
 WORKDIR: Final = "/home/coder/work"
 TAIL_CAP: Final = 16 * 1024
 # The longest test turn window the debug create may open (C2 has no turns of its own).
@@ -538,6 +543,17 @@ async def _teardown(deps: CoderDeps, sid: str, instance: str | None) -> None:
         await deps.ledger.discharge(instance)
 
 
+def _detail(resp: httpx.Response) -> str:
+    """An error answer's detail: the gateway's own, or the relay's (sandbox text, so
+    untrusted like the clone's tails, and capped)."""
+    try:
+        data = resp.json()
+    except ValueError:
+        return ""
+    detail = data.get("detail") if isinstance(data, dict) else None
+    return detail[:200] if isinstance(detail, str) else ""
+
+
 async def run_clone(
     deps: CoderDeps, base: str, secret: str, repo_url: str, branch: str
 ) -> dict[str, Any]:
@@ -545,13 +561,30 @@ async def run_clone(
     call is reported as the clone's result."""
     argv = ["git", "clone", "--depth", "50", "--branch", branch, repo_url, WORKDIR]
     body = {"argv": argv, "timeout_s": CLONE_TIMEOUT_S}
-    try:
-        async with deps.gateway_client(timeout=CLONE_TIMEOUT_S + 60) as client:
-            resp = await client.post(f"{base}/relay/cmd", json=body, headers={RELAY_HEADER: secret})
-    except httpx.HTTPError as exc:
-        return {"exit_code": None, "error": f"relay unreachable: {type(exc).__name__}"}
+    failure: dict[str, Any] = {}
+    async with deps.gateway_client(timeout=CLONE_TIMEOUT_S + 60) as client:
+        for attempt in range(READY_TRIES):
+            if attempt:
+                await asyncio.sleep(READY_POLL_S)
+            try:
+                resp = await client.post(
+                    f"{base}/relay/cmd", json=body, headers={RELAY_HEADER: secret}
+                )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                failure = {"exit_code": None, "error": f"relay unreachable: {type(exc).__name__}"}
+                continue
+            except httpx.HTTPError as exc:
+                return {"exit_code": None, "error": f"relay unreachable: {type(exc).__name__}"}
+            if resp.status_code == 502 and _detail(resp) == "relay unreachable":
+                failure = {"exit_code": None, "error": "relay answered 502: relay unreachable"}
+                continue
+            break
+        else:
+            return failure
     if resp.status_code != 200:
-        return {"exit_code": None, "error": f"relay answered {resp.status_code}"}
+        detail = _detail(resp)
+        suffix = f": {detail}" if detail else ""
+        return {"exit_code": None, "error": f"relay answered {resp.status_code}{suffix}"}
     try:
         data = resp.json()
     except ValueError:

@@ -546,14 +546,66 @@ async def test_a_failed_clone_stops_the_session() -> None:
     [
         (httpx.ConnectError("no"), "relay unreachable: ConnectError"),
         (httpx.Response(401), "relay answered 401"),
+        (
+            httpx.Response(502, json={"detail": "api unreachable"}),
+            "relay answered 502: api unreachable",
+        ),
         (httpx.Response(200, text="not json"), "relay answered a malformed result"),
         (httpx.Response(200, json={"exit_code": "0"}), "relay answered a malformed result"),
     ],
 )
-async def test_run_clone_reports_every_failure(reply: Any, error: str) -> None:
+async def test_run_clone_reports_every_failure(
+    monkeypatch: pytest.MonkeyPatch, reply: Any, error: str
+) -> None:
+    monkeypatch.setattr(cs, "READY_POLL_S", 0)
     deps = make_deps(gateway=Gateway(reply))
     out = await cs.run_clone(deps, f"http://{GW_IP}:8090", "s" * 43, URL, "main")
     assert out == {"exit_code": None, "error": error}
+
+
+class Flaky(Gateway):
+    """The relay not yet listening for the first `misses` calls."""
+
+    def __init__(self, misses: int, miss: httpx.Response | Exception) -> None:
+        super().__init__()
+        self.misses, self.miss = misses, miss
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if len(self.seen) < self.misses:
+            self.seen.append(request)
+            if isinstance(self.miss, Exception):
+                raise self.miss
+            return self.miss
+        return super().handler(request)
+
+
+UNREACHABLE = httpx.Response(502, json={"detail": "relay unreachable"})
+
+
+@pytest.mark.parametrize("miss", [UNREACHABLE, httpx.ConnectError("refused")])
+async def test_the_clone_waits_for_a_starting_relay(
+    monkeypatch: pytest.MonkeyPatch, miss: Any
+) -> None:
+    monkeypatch.setattr(cs, "READY_POLL_S", 0)
+    gw = Flaky(3, miss)
+    out = await cs.run_clone(make_deps(gateway=gw), f"http://{GW_IP}:8090", "s" * 43, URL, "main")
+    assert out["exit_code"] == 0 and len(gw.seen) == 4
+
+
+@pytest.mark.parametrize(
+    ("miss", "error"),
+    [
+        (UNREACHABLE, "relay answered 502: relay unreachable"),
+        (httpx.ConnectError("refused"), "relay unreachable: ConnectError"),
+    ],
+)
+async def test_a_relay_that_never_starts_gives_up(
+    monkeypatch: pytest.MonkeyPatch, miss: Any, error: str
+) -> None:
+    monkeypatch.setattr(cs, "READY_POLL_S", 0)
+    gw = Flaky(10_000, miss)
+    out = await cs.run_clone(make_deps(gateway=gw), f"http://{GW_IP}:8090", "s" * 43, URL, "main")
+    assert out == {"exit_code": None, "error": error} and len(gw.seen) == cs.READY_TRIES
 
 
 # --- stop / delete -----------------------------------------------------------------------------
