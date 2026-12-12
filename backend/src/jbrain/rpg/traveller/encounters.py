@@ -43,7 +43,7 @@ def encounter_table(pack: RulesPack, name: str) -> DiceTable:
     if not key and len(tables) == 1:
         return tables[0]
     listed = "; ".join(f"{t.id} ({t.name})" for t in tables)
-    lead = f"There is no encounter table {name!r}. " if key else "Name the table. "
+    lead = f"There is no encounter table {name[:60]!r}. " if key else "Name the table. "
     raise RuleError(f"{lead}The encounter tables are: {listed}.")
 
 

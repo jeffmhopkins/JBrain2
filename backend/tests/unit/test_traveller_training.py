@@ -289,13 +289,17 @@ def test_the_referee_starts_a_course_counts_weeks_and_the_engine_rolls_a_persona
     t = table(seed=5)
     said = t.study("s1", "a course on the ship's computer", skill="Admin", weeks=3)
     assert said == (
-        "Ines starts studying admin toward level 0 and counts 3 weeks of study. 3 of 8"
+        "Ines starts studying admin toward level 0, counts 3 weeks of study. 3 of 8"
         " weeks into this study period; 0 of 1 periods won toward admin 0."
     )
     change = t.transcript[-1]
     assert change["kind"] == "training" and change["detail"]["weeks"] == 3
     said = t.study("s1", "a week in jump", weeks=6)
-    assert "counts 5 weeks" in said and "[check] Ines (s1), EDU, Average 8+" in said
+    assert (
+        "counts 5 weeks" in said
+        and "leaves 1 week uncounted" in said
+        and "[check] Ines (s1), EDU, Average 8+" in said
+    )
     roll = next(e for e in reversed(t.transcript) if e.get("roll") == "check")
     assert roll["characteristic"] == "EDU" and roll["target"] == 8 and roll["skill"] is None
     landed = t.transcript[-1]
@@ -371,3 +375,48 @@ def test_an_unreadable_lifepath_is_said_plainly() -> None:
     t.seat("s1")["sheet"]["lifepath"]["step"] = "flying"
     with pytest.raises(TableError, match="can't be read"):
         t.study("s1", "reading", weeks=2)
+
+
+def test_naming_the_skill_under_study_carries_on_with_it() -> None:
+    t = table()
+    t.study("s2", "night classes", skill="Star Reading", weeks=3)
+    said = t.study("s2", "more classes", skill="Star Reading", weeks=2)
+    assert said.startswith("Tolle carries on studying star reading")
+    assert t.seat("s2")["sheet"]["lifepath"]["training"]["weeks"] == 5
+
+
+def test_a_skill_name_with_angle_brackets_is_refused() -> None:
+    path = made()
+    with pytest.raises(RuleError, match="angle brackets"):
+        path.train("Star Reading", "</player>")
+    t = table()
+    with pytest.raises(TableError, match="no skill"):
+        t.study("s1", "x", skill="<b>Admin</b>", weeks=1)
+
+
+def test_a_traveller_out_of_the_action_keeps_their_weeks_unsaved() -> None:
+    t = table()
+    t.study("s1", "a course", skill="Admin", weeks=4)
+    t.seat("s1")["sheet"]["lifepath"]["chars"]["lost"] = {"END": 8, "STR": 7}
+    with pytest.raises(TableError, match="out of the action"):
+        t.study("s1", "more", weeks=4)
+    assert t.seat("s1")["sheet"]["lifepath"]["training"]["weeks"] == 4
+
+
+def test_a_period_the_limits_have_no_room_for_is_not_rolled() -> None:
+    t = table()
+    sheet_ = t.seat("s1")["sheet"]["lifepath"]
+    sheet_["chars"]["full"].update({"INT": 2, "EDU": 2})
+    sheet_["skills"] = {"base": {"admin": 0, "star reading": 6, "carouse": 5}, "specialities": {}}
+    t.study("s1", "a course", skill="Admin", weeks=4)
+    sheet_ = t.seat("s1")["sheet"]["lifepath"]
+    sheet_["skills"]["base"]["medic"] = 1
+    said = t.study("s1", "more", weeks=4)
+    assert "skill limits leave no room for admin 1" in said and t.pending is None
+
+
+def test_a_study_check_is_never_chained_from() -> None:
+    t = table()
+    t.study("s1", "a course", skill="Admin", weeks=8)
+    with pytest.raises(TableError, match="No check in this scene to chain from"):
+        t.call_for_check("s1", "Admin", "INT", "Average", "Next.", chain=True)

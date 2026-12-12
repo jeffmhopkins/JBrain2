@@ -305,6 +305,9 @@ describe("a Traveller game's transcript", () => {
     expect(g({ ...course, level: 2, needed: 2, periods: 1, period: "won" })).toBe(
       "Quorra passes a study period in admin (1 of 2)",
     );
+    expect(g({ ...course, periods: 1, period: "won", raised: false })).toBe(
+      "Quorra finishes studying admin, but the skill limits leave no room for it",
+    );
     expect(g({ ...course, periods: 1, period: "won", raised: true })).toBe(
       "Quorra reaches admin 1 by study",
     );

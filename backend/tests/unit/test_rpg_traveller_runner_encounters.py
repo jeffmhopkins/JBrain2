@@ -66,7 +66,11 @@ async def test_the_referee_rolls_an_encounter_a_reaction_and_a_study() -> None:
     assert not failed and said.startswith("Dock Encounters (p130), D66 [")
     assert "<book>" in said and "only you know it" in said
     note = next(n for n in store.notes_ if n.kind == "note")
-    assert note.visibility == "gm" and note.body["text"].startswith("Random encounter, Dock")
+    assert (
+        note.visibility == "gm"
+        and note.body["from_pack"]
+        and note.body["text"].startswith("Random encounter, Dock")
+    )
     logged = [n.body for n in store.notes_ if n.kind == "roll_log"]
     assert any(b.get("roll") == "encounter" for b in logged)
     assert results[2][0].startswith("[reaction] Clerk toward Ines (s1), Reaction Table")

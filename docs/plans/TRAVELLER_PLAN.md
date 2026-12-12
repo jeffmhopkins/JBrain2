@@ -278,7 +278,10 @@ adventure. Readings taken:
   typed) and rolls the check with the owner's dice; the sheet says what is being studied. At the
   table the referee's `study` tool names the skill the player chose and the weeks truly spent
   studying, and the engine calls the period's check through `call_for_check` (the owner's picks
-  or the box's dice), so the course and the new level go home with the Traveller. Readings: the
+  or the box's dice), so the course and the new level go home with the Traveller. Naming the skill already under
+  study carries on with it; weeks past a period's end are said to be uncounted; a period the
+  skill limits would leave no room for is not rolled; and a study check is never a step a
+  later check chains from. Readings: the
   check is EDU alone; choosing another skill drops the course under way; training keeps the
   lifelong 3 x (INT + EDU) limit (p16) but not creation's level-4 cap; a speciality is named to
   train past 0. The rule's numbers were read from secondary sources, not the book itself, so

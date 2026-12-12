@@ -395,7 +395,7 @@ class TravellerTable(Table):
         for e in reversed(self.transcript):
             if e.get("t") == "scene":
                 break
-            if e.get("t") != "roll" or e.get("roll") != "check":
+            if e.get("t") != "roll" or e.get("roll") != "check" or e.get("study"):
                 continue
             who = self._name(str(e.get("seat", "")))
             what = e.get("skill") or e.get("characteristic") or "check"
@@ -431,6 +431,9 @@ class TravellerTable(Table):
             "why": pending.get("why", ""),
             "picked_by": by,
         }
+        if pending.get("study"):
+            # A study period's check is no step of a task: nothing chains from it.
+            entry["study"] = True
         attack = pending.get("attack")
         if attack:
             entry["target_id"] = attack["target"]
@@ -978,12 +981,16 @@ class TravellerTable(Table):
             raise TableError("This Traveller's study check is waiting; let it land first.")
         path = self._path(seat)
         said: list[str] = []
+        spare = 0
         try:
             if skill:
-                planned = path.train(str(skill)[:SKILL_MAX])
-                said.append(f"starts studying {planned['skill']} toward level {planned['level']}")
+                was = (path.training or {}).get("skill")
+                planned = path.train(_one_line(skill, SKILL_MAX))
+                verb = "carries on studying" if was == planned["skill"] else "starts studying"
+                said.append(f"{verb} {planned['skill']} toward level {planned['level']}")
             if weeks:
                 used = path.study(weeks)
+                spare = int(weeks) - used
                 said.append(f"counts {used} week{'' if used == 1 else 's'} of study")
         except RuleError as exc:
             raise TableError(str(exc)) from None
@@ -993,11 +1000,25 @@ class TravellerTable(Table):
         name = self._name(seat)
         if course is None:
             raise TableError(f"{name} is not studying anything.")
+        due = training.due(course)
+        if due and self.out(seat):
+            # Refused before anything is saved, so the same call works once they are up.
+            raise TableError(f"{name} is out of the action; their study check waits.")
+        if spare:
+            said.append(
+                f"leaves {spare} week{'' if spare == 1 else 's'} uncounted until the period's"
+                " check is made"
+            )
         if said:
             self._put_path(seat, path)
             self._change("training", seat, {**_course(course), "why": said_why})
-        head = f"{name} {' and '.join(said)}." if said else ""
-        if training.due(course):
+        head = f"{name} {', '.join(said)}." if said else ""
+        if due and path.limits_block(course):
+            return (
+                f"{head} The study period is complete, but the skill limits leave no room for"
+                f" {course['skill']} {course['level']}: the player may study another skill."
+            ).strip()
+        if due:
             if self.pending is not None and self.pending["type"] == "roll":
                 return (
                     f"{head} The study period is complete; once the waiting roll lands, call"
@@ -1072,6 +1093,10 @@ class TravellerTable(Table):
             got = encounters.roll_on(found, encounters.throw(found, self.rng), extra)
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        # The pack's words go into every later prompt: one line that can't open or close a tag.
+        got["table_name"] = _one_line(got["table_name"], 120)
+        if got["result"] is not None:
+            got["result"] = _one_line(got["result"], 600)
         entry: dict[str, Any] = {
             "t": "roll",
             "roll": "reaction",

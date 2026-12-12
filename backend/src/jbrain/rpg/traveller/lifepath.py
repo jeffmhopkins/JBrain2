@@ -1745,6 +1745,9 @@ class Lifepath:
     def train(self, skill: str, speciality: str | None = None) -> dict[str, Any]:
         """Start studying a skill. A course already under way is dropped with its progress."""
         self._trainable()
+        if any(c in f"{skill}{speciality or ''}" for c in "<>"):
+            # The name is saved on the sheet and read into every later prompt.
+            raise RuleError("A skill's name has no angle brackets.")
         base, spec = _split(skill)
         key = fold(base)
         if not key:
@@ -1761,6 +1764,9 @@ class Lifepath:
             self.skills, self._body(), key, canon, specialised=self._takes_speciality(key)
         )
         dropped = self.training
+        if dropped and dropped.get("skill") == planned["skill"]:
+            # Naming the skill already under study carries on with it, never starts over.
+            return dict(dropped)
         self.training = planned
         parts: dict[str, Any] = {"skill": planned["skill"], "level": planned["level"]}
         if dropped:
@@ -1787,7 +1793,7 @@ class Lifepath:
         state = training.current(self.training)
         if not training.due(state):
             raise RuleError(f"A study period is {training.PERIOD_WEEKS} weeks; it is not over.")
-        if self._limits_block(state):
+        if self.limits_block(state):
             raise RuleError("The skill limits leave no room for this level now.")
         body = self._body()
         char = training.CHARACTERISTIC
@@ -1797,7 +1803,7 @@ class Lifepath:
         self.study_result(result.succeeded)
         return result.succeeded
 
-    def _limits_block(self, state: Mapping[str, Any]) -> bool:
+    def limits_block(self, state: Mapping[str, Any]) -> bool:
         """Whether one more won period would finish a level the limits have no room for."""
         last = int(state.get("periods") or 0) + 1 >= int(state.get("needed") or 1)
         return last and int(state["level"]) > 0 and training.room(self.skills, self._body()) < 1
@@ -1810,7 +1816,7 @@ class Lifepath:
         state = training.current(self.training)
         if rolled is not None:
             self._note("study check", skill=state["skill"], **rolled)
-        blocked = self._limits_block(state)
+        blocked = self.limits_block(state)
         self.training, finished = training.settle(state, succeeded)
         if not finished:
             return False

@@ -1197,7 +1197,8 @@ class RpgRunner:
             ctx,
             info.campaign_id,
             kind="note",
-            body=_guest_tagged({"text": line[:2000]}, table.had_guest),
+            # The row is the pack's words: read back fenced as data, never as the referee's own.
+            body=_guest_tagged({"text": line[:2000], "from_pack": True}, table.had_guest),
             game=game,
         )
         return (

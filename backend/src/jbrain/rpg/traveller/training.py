@@ -109,9 +109,9 @@ def due(state: Any) -> bool:
 
 
 def add_weeks(state: Any, weeks: Any) -> tuple[dict[str, Any], int]:
-    """Count weeks of study toward the period under way. Weeks past its end wait for the check:
-    a period is judged before the next begins. Returns the new state and the weeks that
-    counted."""
+    """Count weeks of study toward the period under way. Weeks past its end don't count: a
+    period is judged before the next begins, so the caller says how many were left over.
+    Returns the new state and the weeks that counted."""
     if isinstance(weeks, bool) or not isinstance(weeks, int) or not 1 <= weeks <= WEEKS_MAX:
         raise RuleError(f"Weeks of study are a whole number from 1 to {WEEKS_MAX}.")
     got = current(state)

@@ -695,6 +695,8 @@ export function travellerChangeText(
       const skill = String(d.skill ?? "a skill");
       if (d.raised) return `${who} reaches ${skill} ${String(d.level)} by study`;
       if (d.period === "lost") return `${who} learns nothing this study period in ${skill}`;
+      if (d.period === "won" && Number(d.periods) >= Number(d.needed))
+        return `${who} finishes studying ${skill}, but the skill limits leave no room for it`;
       if (d.period === "won")
         return `${who} passes a study period in ${skill} (${String(d.periods)} of ${String(d.needed)})`;
       return `${who} studies ${skill}: ${String(d.weeks)} of 8 weeks${why}`;
