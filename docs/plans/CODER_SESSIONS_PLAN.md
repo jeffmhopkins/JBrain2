@@ -867,6 +867,56 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
 
 ### C3 — the bridge
 
+*In progress (2026-12-12): built as one wave, awaiting the on-box sign-off; the PWA screen is
+C4. Where it lives: the relay's ACP bridge (`/relay`: the client's first message is
+`{"after": N}`, N a relay sequence or -1 for "from now"; the relay answers a `hello` naming
+its first and next sequence and the agent's generation, then binary frames of an 8-byte
+sequence and a 1-byte kind before each line; the newest client wins) and preview proxy
+(`/preview/<port>/…`, GET/HEAD/POST, 1 MiB bodies, no chunked uploads; preview WebSockets
+are C4's) in `deploy/coder/relay`; the gateway's holds, `/relay` caps (two sockets, 8 MiB
+frames, byte and frame rates) and `/preview` in `deploy/coder/gateway`; the ACP client
+(`jbrain.coder.acp_client`), translator (`acp_translate`) and runner (`runner`), the `/chat`
+hand-off, the model route's holds, budget and in-flight count, the MCP tools
+(`web_tools`), and the debug turn and preview probe in the api. The proxy core both code
+routes share is `jbrain/llm/code_proxy.py`. Decisions this wave took where the plan was
+open, and what it does differently:*
+
+- *The turn's budget is two owner settings, `coder_turn_max_completions` (200) and
+  `coder_turn_max_minutes` (60, time held for an update not counted); past either the turn is
+  cancelled over ACP and its completions aborted from the api side.*
+- *A turn's prompt request id is `prompt-<turn_start_seq>`, so a reattached runner waits for
+  the same answer the first process asked for. The owner's message is stored when the turn
+  starts (the process that ends it may be a later one), the answer when it ends.*
+- *The update hold is the supervisor's `GET /update/status` polled every 5 s; until `boot`
+  has looked for live turns, every session completion is held `reattach`.*
+- *A turn on a stopped session is refused (409, "start it again first"); starting the
+  sandbox from a turn is C4's.*
+- *"Resumed with a summary" reaches the PWA as a text note at the head of the answer.*
+- *A diff reaches the PWA as a `tool_view` with view `diff` (`path`, unified `diff` text,
+  `added`, `removed`, `truncated`, or `too_large` and a `note`); the plan is a new `plan`
+  event and a relabelled tool call a new `tool_call_patch` event. The frontend's types know
+  them; C4 renders them.*
+- *`web_fetch` is a small fetcher of its own (`web_tools.CoderFetcher`) rather than a flag on
+  jerv's `WebFetcher`, reusing only its pure text helpers: it has no PDF branch to disable
+  and no other tier to forget. Its transport is an `httpx` proxy transport to
+  `coder-egress:3128`, and coder-egress now admits the api through the gate while `open`
+  (`coder-acl` writes the api's address into the gate with the gateways'), after every
+  refusal; while the gate is shut the api still reaches only the lookup, by SNI too.
+  Extraction runs in a worker thread under a 10 s budget, at most two at once: a thread past
+  its budget keeps its slot until it ends, so a third fetch is refused rather than queued.*
+- *`web_search` and `web_fetch` are each capped 100 a day per session and 300 a day across
+  Coder, in memory (an api restart forgets the counts).*
+- *The update's inline unload waits for Coder completions only when asked
+  (`local-llm-unload --wait-for-coder`, used by the update's pooled-engine release while the
+  api is up), so an engine switch's bounded unload is never spent waiting.*
+- *Not done as written: the "runner refactor first" did not extract jerv's turn driver from
+  the `/chat` handler. The shared machinery (`_LiveTurn`, the run bus, the run log, the
+  transcript) was already outside it, and the Coder runner is built on that alone, so jerv's
+  handler is untouched and keeps the wall and speech calls; the test that a Coder turn with
+  `brain_llm_stream` on emits no brain events runs a real runner through `/chat`. C1's
+  recorded ACP frames are not in the repository, so the translator's tests use fixtures
+  written from the ACP schema.*
+
 - The rest of `coder-relay` (§3 step 6: the ACP bridge, the replay buffer, the preview
   proxy) and of the gateway (§3 step 5: holds, queues, caps), each tested in CI against a
   fake agent process, the gateway's allowlist, traversal refusals and header scrubbing at
