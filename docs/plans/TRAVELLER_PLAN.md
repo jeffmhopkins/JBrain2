@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3◐(referee, checks, combat, healing, book reading built) T4✅ T5◐(ship sheet and world card built; travel, space combat and trade left) T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
@@ -281,6 +281,21 @@ adventure. Readings taken:
   The Traveller seat prompt (v5) lets a seat say up to two lines in 40 words, talk to a
   crewmate by name and invent small things about its own Traveller. A crewmate who is spoken
   to answers before the referee goes on (see `SCIFI_RPG_PLAN.md` §4).
+- Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
+  points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
+  roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs
+  the patient 3 plus the size of the failure, a point at a time off the highest of STR, DEX
+  and END, the referee's choice the book leaves open). The patient may name the
+  characteristics first aid restores first; the rest is shared evenly. `medical care`
+  (a crew doctor's Medic, or `doctor_medic` for one outside the crew) and `rest` run day by day
+  on the engine's dice, heal INT and EDU a point a day beside them, stop once nothing is left
+  to heal, and move the clock by the days used; rest leaves a patient who needs surgery worse
+  each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
+  check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
+  comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
+  0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
+  it); first aid is once per injury, until new damage; care, rest and waking wait for a
+  fight to end, and days of care or rest clear stun too.
 - The term bound is the prompt's for now; flagging an unlisted term in the run log is still to
   come, as are the ship and world (T5).
 
@@ -342,7 +357,7 @@ campaign corpus.
 | **T2** ✅ | Character creation (§4) in the engine and its owner API, with owner-picked dice. |
 | **T3** ◐ | Play (§5): the referee prompt, its tools, lookups, the term bound, *Ask*, persona seats. Built: all but the term bound's run-log flag (see §5 "T3 as built"). |
 | **T4** ✅ | The PWA (§6), mocks first. Built: the lifepath wizard (coach card per step, ⓘ per term, owner-picked dice, an event's worded checks, medical care at the end) and the character sheet (`frontend/src/rpg/traveller/`), and the play screens (check, attack and damage cards, the owner's roll before he makes it, the combat tracker; see §5 "T4 play screens as built"). The ship sheet and world card shipped with T5's first step. |
-| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign) and the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Left: travel (jump, fuel, the 100-diameter limit, time in jump), space combat, ship upkeep, and trade, passengers and freight. |
+| **T5** ◐ | Ships and the wider game. Built: the ship sheet (stats from the setting and the pack's spacecraft; fuel, hull, account and whereabouts moved by the referee's `ship` tool and carried by the campaign) and the world card (the referee's `world` tool records a world the crew has seen; the pack's `uwp` section decodes each digit). The row under the seats shows the scene and the time in play, and the ship and Worlds chips only when there is a ship or a world seen. Space combat's rules (`space.py`: range bands and the Thrust to cross them, initiative, evasion, hull damage, critical hits by location and Severity) and the ship's armour, sensors and weapons. Left: travel (jump, fuel, the 100-diameter limit, time in jump), space combat in play, ship upkeep, and trade, passengers and freight. |
 | **T6** ◐ | Off-repo: the rules pack, corpora and campaign packs built from the owner's books and loaded on his box, Death Station first, then Singularity; then play, and fix what play finds. Loaded so far: the rules pack, `death_station` and `singularity` (settings and GM-only corpora; Singularity's later chapters are titled only "Act One, part 3" and so on, since the owner's screens list every plot). |
 
 T0–T2 come first and can be played as character creation alone. Psionics is an optional

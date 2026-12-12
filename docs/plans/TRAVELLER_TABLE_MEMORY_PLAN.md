@@ -1,0 +1,161 @@
+# Traveller: a referee that remembers the table
+
+> **Status:** Scheduled · **Last verified:** 2026-12-12 · **Waves:** M1◻️ M2◻️ M3◻️ M4◻️ M5◻️ M6◻️
+
+The owner asked for a comparison of Jerv's Traveller game with open-source tabletops, AI game
+masters and rules engines, to find holes and better paradigms, with one rule above all: **the
+Traveller rules always win** (owner, 2026-12-12). The comparison looked at Foundry VTT's
+Traveller-family system (twodsix), Talemate, AiChatTrpg, ChatRPG v2 (arXiv 2502.19519), Avrae
+and the FIREBALL dataset built from its logs (arXiv 2305.01528), Iron Vault, and recent work on
+keeping an LLM game master consistent (PAYADOR, arXiv 2504.07304; Orchestrated Reality, arXiv
+2606.16014). He then asked for a plan to build what it found (2026-12-12).
+
+What it found: our dice and rules are already ahead of every AI game master looked at. The model
+never rolls, the owner picks his own dice, and every roll shows its DMs. The holes are in what the
+game **remembers** between turns, scenes and games. A human referee carries those things in their
+head and in their notes; ours keeps them only in a long transcript, or not at all. Every wave
+below adds bookkeeping a real referee keeps, never a rule of its own: where a rule applies, it is
+the book's (`TRAVELLER_PLAN.md` §3).
+
+## 0. Owned elsewhere, not in this plan
+
+Parallel work already covers part of the comparison, so this plan leaves it out:
+
+- **Dodge, parry, aim, cover, fire modes and opposed checks** (the engine has them in
+  `traveller/combat.py` and `checks.py`; play does not call them): the remaining-mechanics work,
+  with healing by the book and the term bound's run-log flag (`TRAVELLER_PLAN.md` §5).
+- **Encounter and reaction rolls, and training**: the training and encounters work.
+- **Items, ammunition and the shop**: the inventory work. Facts (M2) never hold items.
+- **Ship crew positions** (twodsix's ship positions): space combat. **Traveller Map** as a check
+  on a UWP: jump and travel.
+- **Per-character campaign logs**: the character-log work. M4's story layers read them when they
+  exist, and never duplicate them.
+
+## 1. Persistent NPCs (M1)
+
+**The hole.** `start_combat` builds each NPC from the referee's arguments, and `end_combat`
+discards them: a guard shot and fled comes back unhurt, with whatever numbers the model picks
+next time. The roster (`npc_add`, `npc_update`) is prose only. In twodsix an NPC is a persistent
+actor with a sheet; ChatRPG v2's users reported combat that "drifted" until an archivist agent
+wrote changes back to stored characters.
+
+**The change.** A roster entry gains an optional GM-only stat block: the six characteristics
+(unnamed ones 7, as today), skills, armour, weapon and attack DM, and the adventure's numbers when
+the book gives them. `npc_add` and `npc_update` take it; `start_combat` accepts `npc` keys beside
+inline NPCs and reads their current characteristics, damage included; `end_combat` writes each
+named NPC's damage and condition (unconscious, dead, fled) back to the roster. An NPC heals by the
+same p78–79 rules a Traveller does, through `pass_time` and `heal`, so a wounded NPC is still
+wounded a day later and mended a fortnight on. An inline NPC with no key stays throwaway, as now.
+The table never sees the stat block; it sees what it sees today, in the rolls.
+
+## 2. Standing facts (M2)
+
+**The hole.** The sheet carries the crew, the fight, the ship and the worlds. Everything else
+that is true right now (the lab door is sealed, one Traveller is in the airlock, the station
+master agreed Cr2,000) lives only in a transcript of up to 320,000 characters and in free
+`gm_note`s. PAYADOR found that LLM game masters quietly change the world to please players;
+FIREBALL found that real state in the prompt makes narration measurably better; Talemate keeps
+*tracked states* (where someone is, the time of day) in context and replaces stale answers.
+
+**The change.** A `fact` tool: a short key, a value of one line, and `table` or `gm` visibility.
+Setting a key replaces its value, and an empty value retires it. The referee sheet shows the
+current facts as *Standing facts*, newest first, under a size cap; the table's own sheet and the
+play screen's row under the seats show the `table` ones. The prompt's "trust the sheet over your
+memory" then has something to point at, and its "a price, a payment, a time or a promise only
+changes when a person in the story changes it" becomes a fact the referee records when it is
+said. Facts are per game; a fact the referee marks `keep` carries to the campaign with the
+game's write-back, as the ship and the worlds do. A fact written at a table with a guest
+carries `from_guest_table` and reads fenced wherever it is read back, as roster writes do.
+
+## 3. Where we are in the adventure (M3)
+
+**The hole.** The referee chooses which section to `read_book` every turn, and nothing records
+which sections have been run, what the crew has found, or what comes next in the book's order.
+The prompt says to play the book "in its order", but the order lives in the model's memory: the
+Death Station game framed the same room twice. AiChatTrpg loads module sections by the current
+scene; Iron Vault keeps progress on the page.
+
+**The change.** The game records every `read_book` section, and a GM-only `adventure` tool marks
+a section `done` and a clue `found` (one line, which Traveller found it). The referee sheet gains
+*In the book*: sections run, the section in play, the next in the chapter's order, and the clues
+the crew holds. A later game in the same chapter starts from where the last one stopped, carried
+by the campaign. All of it is behind the spoiler wall: section names reach only the referee's
+sheet, never the table, a seat, a guest or *Ask*, as `TRAVELLER_PLAN.md` §1 requires; a clue
+reaches the table only as play reveals it, through narration or a `table` fact. A clue
+recorded at a table with a guest carries `from_guest_table` into the campaign and reads fenced.
+
+## 4. The whole story, at falling detail (M4)
+
+**The hole.** In a game, `summary_so_far` grows by up to 1,500 characters a scene with no limit.
+Across games, the brief carries the last `STORY_SO_FAR` summaries and drops the rest. Singularity
+runs three acts after Death Station, so by Act Three the referee has lost how it started.
+Talemate keeps a *layered history*: old summaries folded into coarser ones, so the whole story
+stays in context at falling detail.
+
+**The change.** When the campaign's summaries pass the brief's count, the oldest are folded into
+one *Earlier* summary through the LLM adapter (`DEVELOPMENT.md`'s non-negotiable 1), and that
+fold is folded again as it grows, so the brief carries one or two old layers plus the recent
+games. A fold that includes any summary tagged `from_guest_table` is tagged the same, so it still
+reads fenced. A summary never carries a GM-only note: the fold reads only what the summaries already
+hold. In a game, `summary_so_far` past a size cap is folded the same way. The recap screen keeps
+every game's own summary; only the brief reads the layers. The fold runs after a game ends, off
+the turn's critical path, and a failed fold leaves the summaries as they were.
+
+## 5. NPCs remember the crew (M5)
+
+**The hole.** An NPC entry records what the crew knows of them and what they want, and nothing of
+what they have seen of the crew: who lied to them, who paid, who drew a gun. A human referee
+carries that from scene to scene, and Traveller's own social checks turn on it. Generative
+Agents (arXiv 2304.03442) keep a memory stream per agent; Talemate's *character perspectives*
+give each character only what they perceived.
+
+**The change.** A roster entry gains a GM-only `remembers` list: a line each, stamped with the
+game and scene, written by `npc_update`. Each line carries its own guest tag, so one line
+from a guest table reads fenced without marking the rest of the entry as a guest's. The referee sheet shows the newest few for each NPC in
+the scene. The referee turns them into the DMs it already sets on Persuade, Deception, Carouse
+and Streetwise, and on the reaction roll the encounters work adds, each named on the roll as
+every DM is (`"remembers the bribe" +1`). No embeddings: a campaign's cast is small, and the
+lines ride with their NPC.
+
+## 6. Checking narration against the state (M6)
+
+**The hole.** "Narration never changes the numbers" is the prompt's alone. A narration can say
+"you take 6 damage" or "he hands over Cr500" with no tool call behind it, and nothing notices.
+Orchestrated Reality checks each turn's changes before they apply; Talemate's editor revises a
+turn after it is written.
+
+**The change.** A rule-based pass after each referee turn, with no model call, beside the term
+bound's flag that the remaining-mechanics work builds (and sharing its run-log entry). It flags
+a credit amount, damage figure or span of time in the narration that no tool call in the same
+turn backs, and a fact or NPC condition the narration contradicts (an NPC M1 recorded dead who
+speaks). A flag goes to the run log for the owner and back to the referee as one correction
+note in the same turn, under the existing round cap; the second miss is logged and play goes on,
+so a wrong flag never stalls the table.
+
+## 7. Timed effects (later, after the remaining combat mechanics land)
+
+Traveller has many short-lived states: aiming lost on moving, reactions taken this round, diving
+for cover, stun that clears after an hour's rest, Fast and Slow Drug, Combat Drug, fatigue. Avrae
+ticks each effect down at its owner's turn; Foundry's Active Effects carry durations. Once the
+remaining-mechanics work has wired reactions and aiming, one `effects` list per seat and NPC (a
+name, its DMs, its end in rounds or game time), ticked by `next_round` and `pass_time`, could
+replace each one-off path. This is a note for that point, not a wave yet.
+
+## 8. Waves
+
+Each wave is one PR, engine and tools with their tests (invented fixtures only; no book text),
+the referee prompt's lines, the sheet, and this doc's status. Every new table, if any, gets its
+RLS isolation test; all of the above fits the existing game state, campaign state and campaign
+notes, so none is expected.
+
+| Wave | Scope |
+|---|---|
+| **M1** ◻️ | Persistent NPCs (§1): the roster's stat block, `start_combat` by key, `end_combat`'s write-back, NPC healing by the rules. After healing by the book lands, which it builds on. |
+| **M2** ◻️ | Standing facts (§2): the `fact` tool, the sheets, `keep` to the campaign. |
+| **M3** ◻️ | The adventure record (§3): sections read and done, clues found, *In the book* on the referee sheet, carried by the campaign. |
+| **M4** ◻️ | Story layers (§4): the campaign's folds and the in-game cap. |
+| **M5** ◻️ | NPC memory (§5): `remembers`, on the sheet for NPCs in the scene, feeding named DMs. After the encounters work's reaction roll lands. |
+| **M6** ◻️ | The post-turn check (§6), beside the term bound's flag. Last, since it reads M1's and M2's state. |
+
+The order is by what the owner's next games hit: M1 the next fight, M2 and M3 the drift and
+repeats Death Station showed, M4 and M5 once Singularity runs for weeks.

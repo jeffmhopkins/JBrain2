@@ -381,7 +381,7 @@ def test_attack_refuses_nonsense() -> None:
         t.attack("a", "s1", "3D", "Why.")
 
 
-def test_damage_stun_healing_and_rest() -> None:
+def test_damage_and_stun_rest() -> None:
     t = table()
     t.apply_damage("s1", 5, "A fall down the shaft.")
     assert t.body("s1").current("END") == 3
@@ -394,18 +394,20 @@ def test_damage_stun_healing_and_rest() -> None:
         t.apply_damage("nobody", 2, "Why.")
     t.apply_damage("s1", 2, "A stunner.", stun=True)
     assert t.body("s1").stunned == 2
-    said = t.heal("s1", "First aid", points=3, rest=True)
-    assert "UPP now" in said and t.body("s1").current("END") == 8 - 5 + 3
+    said = t.heal("s1", "stun", "A sit-down in the galley.")
+    assert "2 stun" in said and t.body("s1").current("END") == 3 and t.body("s1").stunned == 0
+    assert t.state["time"]["seconds"] == 3600
     heals = [e for e in t.transcript if e.get("kind") == "heal"]
-    assert heals[-1]["detail"]["healed"] == {"END (stun)": 2, "END": 3}
-    with pytest.raises(TableError, match="1 to 60"):
-        t.heal("s1", "Why", points=99)
-    t.heal("s1", "Rest", points=2)
-    with pytest.raises(TableError, match="nothing that heals"):
-        t.heal("s1", "Rest", points=1)
+    assert heals[-1]["detail"]["healed"] == {"END (stun)": 2}
+    with pytest.raises(TableError, match="no stun"):
+        t.heal("s1", "stun", "Again.")
+    with pytest.raises(TableError, match="method is one of"):
+        t.heal("s1", "prayer", "Why.")
+    with pytest.raises(TableError, match="Say what heals"):
+        t.heal("s1", "stun", " ")
     t.seat("s1")["sheet"]["dead"] = True
     with pytest.raises(TableError, match="dead"):
-        t.heal("s1", "Why", points=1)
+        t.heal("s1", "rest", "Why")
 
 
 def test_credits_and_time() -> None:
