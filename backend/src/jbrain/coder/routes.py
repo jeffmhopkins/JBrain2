@@ -263,6 +263,12 @@ async def put_settings(request: Request, owner: OwnerDep, body: SettingsBody) ->
             await coder_sessions.apply_code_hosts(deps, ctx, old_hosts)
         except coder_sup.CoderSupervisorError as exc:
             await store.set_coder_code_hosts(ctx, old_hosts)
+            # The refused push may have half-landed (coder-egress took it, the answer was
+            # lost): bring the lists back in line with the restored list, best effort.
+            try:
+                await coder_sessions.push_modes(deps)
+            except coder_sup.CoderSupervisorError:
+                log.warning("coder: re-pushing modes after a refused host list failed")
             raise HTTPException(
                 status_code=503, detail=f"the Code host list was not applied ({exc.detail})"
             ) from None

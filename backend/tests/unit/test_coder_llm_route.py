@@ -705,6 +705,7 @@ def test_the_gate_carries_the_row_s_network_mode_onto_the_session() -> None:
             turn_open_until=None,
             network_mode=mode,
             extra_hosts=hosts,
+            repo_url="https://gitlab.example.com/a/b.git",
         )
 
     app.state.coder_token_lookup = lookup
@@ -712,6 +713,7 @@ def test_the_gate_carries_the_row_s_network_mode_onto_the_session() -> None:
     assert client.get(MODELS, headers=SESSION_AUTH).status_code == 200
     session = app.state.coder_registry.session_for("sessionsid1", MODEL)
     assert (session.network_mode, session.extra_hosts) == ("code", ("docs.example.org",))
+    assert session.repo_host == "gitlab.example.com"
     # A change on the row reaches the next call.
     rows.pop(0)
     client.get(MODELS, headers=SESSION_AUTH)

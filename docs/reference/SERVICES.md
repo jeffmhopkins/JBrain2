@@ -145,8 +145,11 @@ privileged host helper.
 (`supervisor/src/supervisor/coder_netmode.py`), which renders it against docker's live
 gateways (a stale address dropped, a smoke given its own list) into `coder-egress`'s
 `modes.conf` through `coder-acl.sh modes`, before each new gateway starts and on every sweep.
-A narrowing change asks the session's gateway to end its open `:3128` tunnels
-(`POST /egress/cut` on `coder_core`, behind the relay secret). The api refuses the MCP
+A Code session's list also carries its repo URL's host, and an Off session is rendered as
+Code with that host alone while its create's clone runs, then cut back. A narrowing change
+asks the session's gateway to end its open `:3128` tunnels and refuse new ones for 5 s while
+Squid reloads (`POST /egress/cut` on `coder_core`, behind the relay secret); the api cuts
+once more after that hold. The api refuses the MCP
 `web_fetch` and `web_search` per mode. OpenCode's `@opencode-ai/plugin` is installed into the
 image at build and seeded by `coder-relay`, so a session in Off starts.
 

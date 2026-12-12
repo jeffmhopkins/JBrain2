@@ -111,13 +111,20 @@ def test_is_narrowing(
 
 
 def test_the_supervisor_s_table_from_the_rows() -> None:
+    gl = "gitlab.example.com"
     rows = [
-        ("aaaaaaaaaaa", "web", ("ignored.io",)),
-        ("bbbbbbbbbbb", "code", ("docs.example.org",)),
-        ("ccccccccccc", "off", ()),
+        ("aaaaaaaaaaa", "web", ("ignored.io",), gl, True),
+        ("bbbbbbbbbbb", "code", ("docs.example.org",), None, False),
+        ("ccccccccccc", "off", (), gl, False),
         # A stored mode or host list that no longer validates never widens the row.
-        ("ddddddddddd", "open", ()),
-        ("eeeeeeeeeee", "code", ("*.evil.com",)),
+        ("ddddddddddd", "open", (), gl, False),
+        ("eeeeeeeeeee", "code", ("*.evil.com",), None, False),
+        # The repo's host: always in Code, and in Off only while the clone runs, as a Code
+        # list of that one host.
+        ("fffffffffff", "code", (), gl, False),
+        ("ggggggggggg", "off", (), gl, True),
+        ("hhhhhhhhhhh", "off", (), None, True),
+        ("iiiiiiiiiii", "off", (), "1.2.3.4", True),
     ]
     assert nm.egress_table(rows, ("github.com",)) == [
         {"sid": "aaaaaaaaaaa", "mode": "web"},
@@ -125,11 +132,50 @@ def test_the_supervisor_s_table_from_the_rows() -> None:
         {"sid": "ccccccccccc", "mode": "off"},
         {"sid": "ddddddddddd", "mode": "off"},
         {"sid": "eeeeeeeeeee", "mode": "code", "hosts": ["github.com"]},
+        {"sid": "fffffffffff", "mode": "code", "hosts": ["github.com", gl]},
+        {"sid": "ggggggggggg", "mode": "code", "hosts": [gl]},
+        {"sid": "hhhhhhhhhhh", "mode": "off"},
+        {"sid": "iiiiiiiiiii", "mode": "off"},
     ]
 
 
-def test_session_hosts_join_the_owner_s_and_the_session_s() -> None:
-    assert nm.session_hosts(("github.com",), (".github.com", "x.io")) == (".github.com", "x.io")
+def test_a_code_list_that_cannot_be_held_falls_back_to_the_repo_s_host() -> None:
+    owner = tuple(f"o{i}.example.com" for i in range(90))
+    assert nm.effective_reach("code", owner, (), "git.example.net") == (
+        "code",
+        ("git.example.net",),
+    )
+    assert nm.effective_reach("code", owner, (), None) == ("code", ())
+    # The whole list at its bounds, the repo's host included, still fits.
+    owner = tuple(f"o{i}.example.com" for i in range(nm.MAX_CODE_HOSTS))
+    extra = tuple(f"h{i}.example.org" for i in range(nm.MAX_EXTRA_HOSTS))
+    _, hosts = nm.effective_reach("code", owner, extra, "git.example.net")
+    assert len(hosts) == nm.MAX_SESSION_HOSTS
+
+
+def test_an_off_session_s_clone_is_a_narrowing_once_it_returns() -> None:
+    gl = "gitlab.example.com"
+    during = nm.effective_reach("off", ("github.com",), (), gl, cloning=True)
+    after = nm.effective_reach("off", ("github.com",), (), gl)
+    assert nm.is_narrowing(*during, *after)
+    during = nm.effective_reach("code", ("github.com",), (), gl, cloning=True)
+    after = nm.effective_reach("code", ("github.com",), (), gl)
+    assert not nm.is_narrowing(*during, *after)
+
+
+@pytest.mark.parametrize(
+    ("url", "host"),
+    [
+        ("https://github.com/a/b.git", "github.com"),
+        ("https://GitLab.Example.com:443/a", "gitlab.example.com"),
+        ("https://127.0.0.1/a", None),
+        ("https://localhost/a", None),
+        (None, None),
+        ("https://[::1/a", None),
+    ],
+)
+def test_repo_host(url: object, host: str | None) -> None:
+    assert nm.repo_host(url) == host
 
 
 HOSTS = ("github.com", ".example.org")
@@ -149,14 +195,38 @@ HOSTS = ("github.com", ".example.org")
         ("code", "web_fetch", {"url": "HTTPS://GITHUB.COM/"}, None),
         ("code", "web_fetch", {"url": "https://evil.com/"}, "not on its host list"),
         ("code", "web_fetch", {"url": "https://github.com.evil.com/"}, "not on its host"),
-        ("code", "web_fetch", {"url": "https://1.1.1.1/"}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": "https://[::1]/"}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": "https://[::1/"}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": "ftp://github.com/"}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": "https:///x"}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": 5}, "needs an http(s) URL"),
-        ("code", "web_fetch", {"url": "https://github.com/" + "x" * 5000}, "needs an"),
-        ("code", "web_fetch", "junk", "needs an http(s) URL"),
+        ("code", "web_fetch", {"url": "https://1.1.1.1/"}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": "https://[::1]/"}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": "https://[::1/"}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": "ftp://github.com/"}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": "https:///x"}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": 5}, "plain http(s) URL"),
+        ("code", "web_fetch", {"url": "https://github.com/" + "x" * 5000}, "plain http(s)"),
+        ("code", "web_fetch", "junk", "plain http(s) URL"),
+        # Parser-confusion bypasses: urlsplit reads github.com, a browser reads evil.com.
+        ("code", "web_fetch", {"url": "http://evil.com\\@github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "http://evil.com\\.github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "http://evil.com\\.example.org/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://evil.com@github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://u:p@github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://@github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": " https://github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com/ x"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com/\tx"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com\x00.evil.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com/\x7f"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com:8443/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com:99999/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com:x/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://git_hub.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://localhost/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "javascript://github.com/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://github.com:443/x"}, None),
+        ("code", "web_fetch", {"url": "http://github.com:80/x"}, None),
+        ("code", "web_fetch", {"url": "https://github.com./x"}, None),
+        # A suffix matches on a label boundary only.
+        ("code", "web_fetch", {"url": "https://evilexample.org/"}, "not on its host list"),
+        ("code", "web_fetch", {"url": "https://example.org/"}, None),
         ("code", "other_tool", {}, None),
         ("off", None, {}, None),
     ],

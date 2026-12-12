@@ -21,8 +21,9 @@ create in flight (an api restart stranded it) is `lost`, and its containers are 
 `disks: null` in the list is unknown, never empty. At most 5 removals a sweep. A failed
 list, or an empty one while rows say running, touches nothing.
 
-**Network modes (C2b).** A sweep that finishes its pass ends by re-pushing coder-egress's
-per-mode lists, rebuilt from the rows.
+**Network modes (C2b).** Every sweep ends by re-pushing coder-egress's per-mode lists,
+rebuilt from the rows, even one whose supervisor list failed or touched nothing: the push
+needs only the rows.
 """
 
 from __future__ import annotations
@@ -104,6 +105,18 @@ async def sweep_sessions(
     deps: coder_sessions.CoderDeps, *, now: datetime | None = None
 ) -> dict[str, list[str]]:
     """What it did, by kind of action (sids)."""
+    try:
+        return await _sweep_pass(deps, now)
+    finally:
+        # Rebuilt from the rows as they are now (C2b): a line a failed stop left, or lists a
+        # coder-egress restart lost, do not outlive one sweep.
+        try:
+            await coder_sessions.push_modes(deps)
+        except Exception:  # noqa: BLE001 — the next sweep, or the next create, pushes again
+            log.warning("coder sweep: pushing the network modes failed", exc_info=True)
+
+
+async def _sweep_pass(deps: coder_sessions.CoderDeps, now: datetime | None) -> dict[str, list[str]]:
     done: dict[str, list[str]] = {
         "lost": [],
         "stopped": [],
@@ -199,12 +212,6 @@ async def sweep_sessions(
             log.warning("coder sweep: stopping orphan %s failed", sid, exc_info=True)
         else:
             done["orphans"].append(sid)
-    # Rebuilt from the rows as they are now (C2b): a mode the supervisor lost in a restart,
-    # or a line a failed stop left, does not outlive one sweep.
-    try:
-        await coder_sessions.push_modes(deps)
-    except Exception:  # noqa: BLE001 — the next sweep, or the next create, pushes again
-        log.warning("coder sweep: pushing the network modes failed", exc_info=True)
     return done
 
 

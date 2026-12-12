@@ -147,15 +147,23 @@ def test_code_uses_the_owner_s_list_from_the_coder_wiring() -> None:
     assert "not on its host list" in _call(client, "web_fetch", url="https://pypi.org/")
 
 
-def test_a_list_too_long_to_hold_refuses_every_fetch() -> None:
-    extra = tuple(f"h{i}.example.org" for i in range(16))
-    client, _ = _client(mode="code", extra=extra)
+def test_a_list_too_long_to_hold_falls_back_to_the_repo_s_host() -> None:
+    client, session = _client(mode="code")
+    session.repo_host = "gitlab.example.com"
 
     async def hosts() -> tuple[str, ...]:
-        return tuple(f"o{i}.example.com" for i in range(70))
+        return tuple(f"o{i}.example.com" for i in range(90))
 
     client.app.state.coder_deps = SimpleNamespace(code_hosts=hosts)  # type: ignore[attr-defined]
     assert "not on its host list" in _call(client, "web_fetch", url="https://o1.example.com/")
+    assert _call(client, "web_fetch", url="https://gitlab.example.com/a") == mcp_route.NOT_YET
+
+
+def test_code_fetches_from_the_repo_s_host() -> None:
+    client, session = _client(mode="code")
+    assert "not on its host list" in _call(client, "web_fetch", url="https://git.example.net/")
+    session.repo_host = "git.example.net"
+    assert _call(client, "web_fetch", url="https://git.example.net/x") == mcp_route.NOT_YET
 
 
 def test_web_and_other_methods_are_untouched_by_the_mode() -> None:

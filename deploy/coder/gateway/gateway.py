@@ -19,8 +19,9 @@ library only, and it trusts nothing the sandbox sends:
   never forwarded; the sandbox never sees it). `POST /relay/cmd` goes to the relay's
   one-shot `/cmd`; `GET /pty` is a WebSocket relayed frame by frame with a frame cap,
   a per-session byte rate and a socket cap, so those hold even if the api's regress.
-  `POST /egress/cut` closes every open `:3128` connection: coder-egress takes a narrowed
-  network mode (C2b) only for new connections, so the api cuts the tunnels already open.
+  `POST /egress/cut` closes every open `:3128` connection and refuses new ones for
+  CUT_HOLD_S: coder-egress takes a narrowed network mode (C2b) only for new connections,
+  and only once its reload is live, so the api cuts the tunnels already open (twice).
   `/relay` and `/preview/<port>` are C3's.
 """
 
@@ -52,6 +53,10 @@ PROXY_PORT = 3128
 CORE_PORT = 8090
 RELAY_PORT = 7000
 RELAY_HEADER = "x-coder-relay"
+# After a cut, new :3128 connections are refused this long: coder-egress's `squid -k
+# reconfigure` returns before the narrowed lists are live, and a CONNECT checked in
+# between would pass under the old ones and stay open. The api cuts again once it ends.
+CUT_HOLD_S = 5.0
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 # (method, sandbox path) -> (api path, lane). Exact keys: anything else is refused.
@@ -446,6 +451,8 @@ class Gateway:
         # The tasks serving open :3128 connections, so a cut can end every one.
         self._proxy_tasks: set[asyncio.Task[None]] = set()
         self._cut_tasks: set[asyncio.Task[None]] = set()
+        self.cut_hold_s = CUT_HOLD_S
+        self._proxy_hold_until = 0.0
         self.upload = Throttle(lim.upload_rate, lim.upload_burst)
         self.core_conns = 0
         self.pty_sockets = 0
@@ -791,8 +798,9 @@ class Gateway:
             await self._pty(reader, request, writer)
 
     def cut_proxy(self) -> int:
-        """End every open :3128 connection; how many. New ones meet coder-egress's
-        current lists."""
+        """End every open :3128 connection and hold new ones off for `cut_hold_s`; how
+        many were ended. After the hold, new ones meet coder-egress's current lists."""
+        self._proxy_hold_until = asyncio.get_running_loop().time() + self.cut_hold_s
         tasks = list(self._proxy_tasks)
         for task in tasks:
             self._cut_tasks.add(task)
@@ -958,6 +966,12 @@ class Gateway:
     async def _serve_proxy(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
+        if asyncio.get_running_loop().time() < self._proxy_hold_until:
+            with contextlib.suppress(ConnectionError):
+                writer.write(error_response(503, "egress is being narrowed"))
+                await writer.drain()
+            await _close(writer)
+            return
         if self.proxy_conns >= self.limits.proxy_conns:
             with contextlib.suppress(ConnectionError):
                 writer.write(error_response(503, "proxy connection cap"))

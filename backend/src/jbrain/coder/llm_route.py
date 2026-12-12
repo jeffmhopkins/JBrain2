@@ -40,6 +40,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 from jbrain.api.jcode_llm import _apply_level, _engine_efforts, _engine_level
+from jbrain.coder import netmode
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
     LLM_BODY_CAP,
@@ -119,6 +120,7 @@ async def gate(request: Request, *, turn: bool = False) -> CoderSession:
     # Read off the row on every call, so a mode change reaches the next tool call.
     session.network_mode = row.network_mode
     session.extra_hosts = tuple(row.extra_hosts)
+    session.repo_host = netmode.repo_host(row.repo_url)
     return session
 
 

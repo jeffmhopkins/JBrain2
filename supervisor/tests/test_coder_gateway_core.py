@@ -629,6 +629,7 @@ async def test_a_cut_ends_every_open_tunnel_and_the_proxy_serves_on(
     rig: CoreRig,
 ) -> None:
     await rig.start()
+    rig.gateway.cut_hold_s = 0.3
     egress, conns = await _tunnels(rig, 2)
     response = await exchange(rig.port, cut())
     assert status(response) == 200
@@ -637,11 +638,22 @@ async def test_a_cut_ends_every_open_tunnel_and_the_proxy_serves_on(
         assert await read_all(reader) == b""
         writer.close()
     await until(lambda: rig.gateway.proxy_conns == 0)
-    # Nothing open: nothing to cut, and a new tunnel still works.
+    # Nothing open: nothing to cut. While the hold runs (coder-egress's reload may not
+    # be live yet) a new tunnel is refused before it reaches coder-egress; after it, it
+    # works.
     assert (await exchange(rig.port, cut())).endswith(b'{"cut": 0}')
+    held = await exchange(
+        rig.gateway.ports[1], b"CONNECT github.com:443 HTTP/1.1\r\n\r\n"
+    )
+    assert status(held) == 503 and b"egress is being narrowed" in held
+    await asyncio.sleep(0.35)
     _, more = await _tunnels(rig, 1)
     more[0][1].close()
     await egress.stop()
+
+
+def test_the_hold_after_a_cut_outlasts_a_reload() -> None:
+    assert gw.CUT_HOLD_S >= 5
 
 
 async def test_a_cancel_that_is_not_a_cut_still_cancels(rig: CoreRig) -> None:

@@ -240,6 +240,7 @@ class FakeRepo:
                 last_owner_activity_at=r.last_owner_activity_at,
                 network_mode=r.network_mode,
                 extra_hosts=r.extra_hosts,
+                repo_url=r.repo_url,
             )
             for r in self.rows.values()
             if r.state != "deleted"
@@ -345,14 +346,25 @@ class Keys:
 class Gateway:
     """The gateway's `/relay/cmd`, scripted."""
 
-    def __init__(self, reply: httpx.Response | Exception | None = None) -> None:
+    def __init__(
+        self,
+        reply: httpx.Response | Exception | None = None,
+        cut: httpx.Response | None = None,
+    ) -> None:
         self.reply = reply or httpx.Response(
             200, json={"exit_code": 0, "stdout_tail": "ok", "stderr_tail": "x" * 20000}
         )
+        # `/egress/cut`'s own answer, when it is not `reply`.
+        self.cut = cut
         self.seen: list[httpx.Request] = []
+
+    def cuts(self) -> list[httpx.Request]:
+        return [r for r in self.seen if r.url.path == "/egress/cut"]
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request)
+        if self.cut is not None and request.url.path == "/egress/cut":
+            return self.cut
         if isinstance(self.reply, Exception):
             raise self.reply
         return self.reply
@@ -388,6 +400,7 @@ def make_deps(
         engine=active,
         public_address=kw.get("address", Address()),  # type: ignore[arg-type]
         gateway_client=(gateway or Gateway()).factory,
+        recut_after_s=0,
     )
 
 
@@ -458,8 +471,15 @@ async def test_launch_reserves_creates_and_clones_in_order() -> None:
     out = await cs.launch(deps, CTX, prepared)
     assert res.reserved == [(f"coder:{sid}", 6.25)]
     paths = [r.url.path for r in sup.seen]
-    # The modes are pushed before the create: the supervisor lists the new gateway from them.
-    assert paths == ["/coder/limits", "/coder/egress_modes", "/coder/session"]
+    # The modes are pushed before the create (the supervisor lists the new gateway from
+    # them), and again once the clone has returned, without its allowance.
+    assert paths == [
+        "/coder/limits",
+        "/coder/egress_modes",
+        "/coder/session",
+        "/coder/egress_modes",
+    ]
+    assert deps.cloning == set()
     modes = json.loads(sup.seen[1].read())["sessions"]
     assert [(e["sid"], e["mode"]) for e in modes] == [(sid, "code")]
     body = json.loads(sup.seen[2].read())
@@ -1001,9 +1021,12 @@ async def test_narrowing_a_running_session_pushes_then_cuts_its_tunnels() -> Non
     assert (row.network_mode, cut) == ("code", 3)
     (push,) = sup.calls("POST", "/coder/egress_modes")
     assert json.loads(push.content)["sessions"][0]["mode"] == "code"
-    (req,) = gw.seen
-    assert str(req.url) == f"http://{GW_IP}:8090/egress/cut"
-    assert req.headers[cs.RELAY_HEADER] == relay_secret(KEY, "abcdefghijk", 0)
+    # A second cut once the gateway's hold on new tunnels has run out (Squid's reload).
+    await _settle(deps)
+    assert len(gw.seen) == 2
+    for req in gw.seen:
+        assert str(req.url) == f"http://{GW_IP}:8090/egress/cut"
+        assert req.headers[cs.RELAY_HEADER] == relay_secret(KEY, "abcdefghijk", 0)
 
 
 async def test_widening_pushes_and_cuts_nothing() -> None:
@@ -1138,12 +1161,6 @@ async def test_push_modes_sends_only_live_rows() -> None:
     assert ".example.org" in sessions[1]["hosts"]
 
 
-def test_whole_hosts_of_a_list_too_long_is_empty() -> None:
-    owner = tuple(f"o{i}.example.com" for i in range(70))
-    extra = tuple(f"h{i}.example.org" for i in range(16))
-    assert cs._whole_hosts(owner, extra) == ()
-
-
 async def test_the_supervisor_client_reads_listed() -> None:
     sup = Sup()
     client = sup.client()
@@ -1154,3 +1171,161 @@ async def test_the_supervisor_client_reads_listed() -> None:
     with pytest.raises(coder_sup.CoderSupervisorError) as info:
         await coder_sup.egress_modes(client, "sek", [])
     assert info.value.status == 422
+
+
+async def _settle(deps: cs.CoderDeps) -> None:
+    """Let a narrowing's background second cuts run."""
+    await asyncio.gather(*deps.background)
+
+
+GITLAB = "https://gitlab.example.com/acme/app.git"
+
+
+async def test_an_off_create_clones_through_its_repo_s_host_then_ends_off_with_a_cut() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway(cut=httpx.Response(200, json={"cut": 1}))
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None, network_mode="off"
+    )
+    out = await cs.launch(deps, CTX, prepared)
+    sid = prepared.row.sid
+    assert out["clone"]["exit_code"] == 0 and repo.rows[sid].state == "running"
+    during, after = (
+        json.loads(r.content)["sessions"] for r in sup.calls("POST", "/coder/egress_modes")
+    )
+    # While the clone runs: a Code list of the repo's host alone. Then Off, and the tunnels
+    # the clone opened are cut (twice: once at once, once after the gateway's hold).
+    assert during == [{"sid": sid, "mode": "code", "hosts": ["gitlab.example.com"]}]
+    assert after == [{"sid": sid, "mode": "off"}]
+    await _settle(deps)
+    assert len(gw.cuts()) == 2 and deps.cloning == set()
+
+
+async def test_a_code_create_for_a_host_off_the_list_clones_and_keeps_it() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway()
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await cs.prepare(deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None)
+    await cs.launch(deps, CTX, prepared)
+    pushes = [
+        json.loads(r.content)["sessions"][0] for r in sup.calls("POST", "/coder/egress_modes")
+    ]
+    # The repo's host stays on a Code list for the session's later fetches: no narrowing.
+    assert all(p["mode"] == "code" and "gitlab.example.com" in p["hosts"] for p in pushes)
+    assert len(pushes) == 2 and gw.cuts() == []
+
+
+async def test_a_failed_clone_still_takes_the_allowance_away() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway(httpx.Response(200, json={"exit_code": 128}))
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None, network_mode="off"
+    )
+    await cs.launch(deps, CTX, prepared)
+    assert repo.rows[prepared.row.sid].stopped_reason == "clone failed"
+    last = sup.calls("POST", "/coder/egress_modes")[-1]
+    assert json.loads(last.content)["sessions"] == [{"sid": prepared.row.sid, "mode": "off"}]
+    assert deps.cloning == set()
+
+
+async def test_an_allowance_that_cannot_be_taken_away_stops_the_session() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway()
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None, network_mode="off"
+    )
+    real = gw.handler
+
+    def refuse_after_clone(request: httpx.Request) -> httpx.Response:
+        sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+        return real(request)
+
+    gw.handler = refuse_after_clone  # type: ignore[method-assign]
+    out = await cs.launch(deps, CTX, prepared)
+    row = repo.rows[prepared.row.sid]
+    assert out["clone"]["exit_code"] == 0 and row.state == "stopped"
+    assert row.stopped_reason is not None and "network mode" in row.stopped_reason
+    assert gw.cuts() == []
+
+
+async def test_a_code_create_whose_re_push_fails_runs_on() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway()
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await _prepared(deps)
+    real = gw.handler
+
+    def refuse_after_clone(request: httpx.Request) -> httpx.Response:
+        sup.modes = httpx.Response(503, json={"detail": "coder-egress refused the modes"})
+        return real(request)
+
+    gw.handler = refuse_after_clone  # type: ignore[method-assign]
+    await cs.launch(deps, CTX, prepared)
+    # Nothing to take away from Code: the sweep's next push heals the lists.
+    assert repo.rows[prepared.row.sid].state == "running"
+
+
+async def test_a_launch_that_fails_before_the_clone_drops_the_allowance() -> None:
+    sup = Sup()
+    sup.create = httpx.Response(409, json={"detail": "live cap", "code": "live_cap"})
+    deps = make_deps(sup)
+    with pytest.raises(cs.CoderRefused):
+        await cs.launch(deps, CTX, await _prepared(deps))
+    assert deps.cloning == set()
+
+
+async def test_a_session_stopped_during_its_clone_is_not_cut() -> None:
+    sup, repo = Sup(), FakeRepo()
+    gw = Gateway()
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None, network_mode="off"
+    )
+    real = gw.handler
+
+    def stopped_meanwhile(request: httpx.Request) -> httpx.Response:
+        repo.rows[prepared.row.sid] = replace(repo.rows[prepared.row.sid], state="stopped")
+        return real(request)
+
+    gw.handler = stopped_meanwhile  # type: ignore[method-assign]
+    await cs.launch(deps, CTX, prepared)
+    assert gw.cuts() == [] and deps.cloning == set()
+
+
+async def test_switching_to_off_during_the_clone_keeps_the_allowance_until_it_returns() -> None:
+    sup, gw = Sup(), Gateway(httpx.Response(200, json={"cut": 0}))
+    repo = FakeRepo([replace(_live(mode="code"), repo_url=GITLAB)])
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    deps.cloning.add("abcdefghijk")
+    await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    (push,) = sup.calls("POST", "/coder/egress_modes")
+    assert json.loads(push.content)["sessions"][0] == {
+        "sid": "abcdefghijk",
+        "mode": "code",
+        "hosts": ["gitlab.example.com"],
+    }
+
+
+async def test_narrowing_a_creating_session_with_a_gateway_cuts_it() -> None:
+    gw = Gateway(httpx.Response(200, json={"cut": 2}))
+    repo = FakeRepo([replace(_live("creating"), gateway_ip=GW_IP)])
+    deps = make_deps(repo=repo, gateway=gw)
+    _, cut = await cs.set_network(deps, CTX, "abcdefghijk", network_mode="off")
+    assert cut == 2
+
+
+async def test_a_narrowed_code_list_cuts_a_creating_session_too() -> None:
+    gw = Gateway(httpx.Response(200, json={"cut": 1}))
+    rows = [replace(_live("creating", mode="code"), gateway_ip=GW_IP)]
+
+    async def hosts() -> tuple[str, ...]:
+        return ("github.com",)
+
+    deps = make_deps(repo=FakeRepo(rows), gateway=gw)
+    deps.code_hosts = hosts
+    assert await cs.apply_code_hosts(deps, CTX, ("github.com", "pypi.org")) == ["abcdefghijk"]
+    await _settle(deps)
+    assert len(gw.cuts()) == 2

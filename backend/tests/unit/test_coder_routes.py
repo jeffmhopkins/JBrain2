@@ -9,13 +9,14 @@ import time
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from jbrain.api.deps import owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.coder import netmode, routes
-from jbrain.settings_store import CoderSettings
+from jbrain.settings_store import CoderSettings, SqlSettingsStore
 from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Sup, _row, make_deps
 
 
@@ -247,3 +248,24 @@ def test_a_code_list_the_supervisor_refuses_is_put_back() -> None:
     r = client.put("/api/coder/settings", json={"code_hosts": ["github.com"]})
     assert r.status_code == 503 and "not applied" in r.json()["detail"]
     assert store.code_hosts[-1] == netmode.DEFAULT_CODE_HOSTS
+    # Pushed with the change, then once more from the restored list.
+    assert len(sup.calls("POST", "/coder/egress_modes")) == 2
+
+
+async def test_a_stored_code_list_that_no_longer_validates_reads_empty(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    stored: list[object] = [None]
+
+    async def get(self: Any, ctx: Any, key: str, default: object) -> object:
+        return stored[0]
+
+    monkeypatch.setattr(SqlSettingsStore, "get", get)
+    store = SqlSettingsStore(None)  # type: ignore[arg-type]
+    assert await store.coder_code_hosts(None) == netmode.DEFAULT_CODE_HOSTS  # type: ignore[arg-type]
+    for junk in (["*.evil.com"], "github.com", 5):
+        stored[0] = junk
+        assert await store.coder_code_hosts(None) == ()  # type: ignore[arg-type]
+    assert "reading it as empty" in caplog.text
+    stored[0] = ["GitHub.com"]
+    assert await store.coder_code_hosts(None) == ("github.com",)  # type: ignore[arg-type]

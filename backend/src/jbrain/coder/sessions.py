@@ -188,6 +188,7 @@ class TokenRow:
     turn_open_until: datetime | None
     network_mode: str = netmode.DEFAULT_MODE
     extra_hosts: tuple[str, ...] = ()
+    repo_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class SweepRow:
     last_owner_activity_at: datetime
     network_mode: str = netmode.DEFAULT_MODE
     extra_hosts: tuple[str, ...] = ()
+    repo_url: str | None = None
 
 
 _COLUMNS: Final = (
@@ -383,7 +385,8 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "SELECT sid, owner_id::text AS owner_id, model, state, turn_open_until,"
-                        " network_mode, extra_hosts FROM app.coder_session_by_token_hash(:h)"
+                        " network_mode, extra_hosts, repo_url"
+                        " FROM app.coder_session_by_token_hash(:h)"
                     ),
                     {"h": digest},
                 )
@@ -397,7 +400,7 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "SELECT sid, owner_id::text AS owner_id, state, model, created_at,"
-                        " started_at, last_owner_activity_at, network_mode, extra_hosts"
+                        " started_at, last_owner_activity_at, network_mode, extra_hosts, repo_url"
                         " FROM app.coder_sweep_rows()"
                     )
                 )
@@ -432,6 +435,13 @@ class CoderDeps:
     # Reading the rows and pushing coder-egress's lists from them is one critical section,
     # so an older read never lands after a newer one.
     egress_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Sessions whose clone is in flight (held under egress_lock): an Off session reaches its
+    # repo's host until the clone returns. In memory, since a clone does not outlive the api.
+    cloning: set[str] = field(default_factory=set)
+    # A narrowing's second cut, after the gateway's hold on new tunnels (CUT_HOLD_S) has run
+    # out: what Squid's reload took longer than the push to apply is cut then.
+    recut_after_s: float = 6.0
+    background: set[asyncio.Task[None]] = field(default_factory=set)
 
 
 async def resolve_model(deps: CoderDeps, requested: str | None) -> str:
@@ -459,7 +469,17 @@ async def push_limits(deps: CoderDeps) -> CoderSettings:
 async def _push_modes_locked(deps: CoderDeps) -> None:
     rows = [r for r in await deps.repo.sweep_rows() if r.state in LIVE_STATES]
     table = netmode.egress_table(
-        [(r.sid, r.network_mode, r.extra_hosts) for r in rows], await deps.code_hosts()
+        [
+            (
+                r.sid,
+                r.network_mode,
+                r.extra_hosts,
+                netmode.repo_host(r.repo_url),
+                r.sid in deps.cloning,
+            )
+            for r in rows
+        ],
+        await deps.code_hosts(),
     )
     await coder_sup.egress_modes(deps.supervisor, deps.token, table)
 
@@ -548,6 +568,10 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
     sid = row.sid
     instance: str | None = None
     built = False
+    # The repo's host is reachable from the first push on, whatever the mode, until the
+    # clone has returned (`_end_clone`).
+    async with deps.egress_lock:
+        deps.cloning.add(sid)
     try:
         async with deps.registry.holding(sid):
             # A stop that landed before this launch took the lock: build nothing (no
@@ -592,12 +616,46 @@ async def launch(deps: CoderDeps, ctx: SessionContext, prepared: Prepared) -> di
                 # already revoked, so take down what was built and clone nothing.
                 await _teardown(deps, sid, instance)
                 raise CoderRefused(409, "the session was stopped while it was being created")
+    except BaseException:
+        async with deps.egress_lock:
+            deps.cloning.discard(sid)
+        raise
     finally:
         deps.registry.drop_sid_lock(sid)
-    clone = await run_clone(deps, base, secret, row.repo_url, row.branch)
+    try:
+        clone = await run_clone(deps, base, secret, row.repo_url, row.branch)
+    finally:
+        await _end_clone(deps, ctx, sid)
     if clone.get("exit_code") != 0:
         await stop(deps, ctx, sid, reason="clone failed")
     return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": clone}
+
+
+async def _end_clone(deps: CoderDeps, ctx: SessionContext, sid: str) -> None:
+    """Take the clone's allowance away: re-push without it and, when that narrowed the
+    session (Off), cut what the gateway has open. A push that fails while it narrows stops
+    the session rather than leave the allowance listed."""
+    async with deps.egress_lock:
+        deps.cloning.discard(sid)
+        row = await deps.repo.get(ctx, sid)
+        narrowed = False
+        if row is not None and row.state in LIVE_STATES:
+            code_hosts = await deps.code_hosts()
+            narrowed = netmode.is_narrowing(
+                *_reach(row, code_hosts, cloning=True), *_reach(row, code_hosts, cloning=False)
+            )
+        try:
+            await _push_modes_locked(deps)
+            pushed = True
+        except coder_sup.CoderSupervisorError:
+            log.warning("coder: re-pushing modes after %s's clone failed", sid, exc_info=True)
+            pushed = False
+    if row is None or not narrowed:
+        return
+    if not pushed:
+        await stop(deps, ctx, sid, reason="the network mode could not be applied after the clone")
+        return
+    await narrow_cut(deps, row)
 
 
 async def _fail(
@@ -805,6 +863,39 @@ async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
     return cut
 
 
+async def narrow_cut(deps: CoderDeps, row: SandboxRow) -> int | None:
+    """A narrowing's cuts. `squid -k reconfigure` returns before the new lists are live, so a
+    CONNECT checked in between passes under the old ones: the gateway refuses new tunnels for
+    a hold after each cut, and a second cut once that hold has run out ends what got through
+    a reload slower than it (in the background; logged). The first cut's count; None when
+    the gateway did not answer, or has no address yet (nothing to dial)."""
+    if row.gateway_ip is None:
+        return None
+    cut = await cut_tunnels(deps, row)
+
+    async def again() -> None:
+        await asyncio.sleep(deps.recut_after_s)
+        late = await cut_tunnels(deps, row)
+        log.info("coder: second cut for %s ended %s tunnels", row.sid, late)
+
+    task = asyncio.create_task(again())
+    deps.background.add(task)
+    task.add_done_callback(deps.background.discard)
+    return cut
+
+
+def _reach(
+    row: SandboxRow, code_hosts: tuple[str, ...], *, cloning: bool
+) -> tuple[str, tuple[str, ...]]:
+    return netmode.effective_reach(
+        row.network_mode,
+        code_hosts,
+        row.extra_hosts,
+        netmode.repo_host(row.repo_url),
+        cloning=cloning,
+    )
+
+
 async def set_network(
     deps: CoderDeps,
     ctx: SessionContext,
@@ -841,46 +932,36 @@ async def set_network(
                 log.warning("coder: re-pushing modes after a failed change failed", exc_info=True)
             raise CoderRefused(503, f"the network change was not applied ({exc.detail})") from None
         code_hosts = await deps.code_hosts()
+        cloning = sid in deps.cloning
         narrowed = netmode.is_narrowing(
-            row.network_mode,
-            _whole_hosts(code_hosts, row.extra_hosts),
-            mode,
-            _whole_hosts(code_hosts, hosts),
+            *_reach(row, code_hosts, cloning=cloning),
+            *_reach(updated, code_hosts, cloning=cloning),
         )
-    if not narrowed or updated.state != "running":
+    if not narrowed or updated.state not in LIVE_STATES:
         return updated, None
-    return updated, await cut_tunnels(deps, updated)
-
-
-def _whole_hosts(code_hosts: tuple[str, ...], extra: tuple[str, ...]) -> tuple[str, ...]:
-    try:
-        return netmode.session_hosts(code_hosts, extra)
-    except netmode.HostsError:
-        return ()
+    return updated, await narrow_cut(deps, updated)
 
 
 async def apply_code_hosts(
     deps: CoderDeps, ctx: SessionContext, old_hosts: tuple[str, ...]
 ) -> list[str]:
     """After the owner's Code list changed: push the lists, then cut the open tunnels of
-    every running Code session the change narrowed. The sids cut."""
+    every live Code session the change narrowed. The sids cut."""
     async with deps.egress_lock:
         await _push_modes_locked(deps)
         new_hosts = await deps.code_hosts()
         rows = [
             r
             for r in await deps.repo.list(ctx)
-            if r.state == "running"
+            if r.state in LIVE_STATES
             and r.network_mode == "code"
             and netmode.is_narrowing(
-                "code",
-                _whole_hosts(old_hosts, r.extra_hosts),
-                "code",
-                _whole_hosts(new_hosts, r.extra_hosts),
+                *_reach(r, old_hosts, cloning=r.sid in deps.cloning),
+                *_reach(r, new_hosts, cloning=r.sid in deps.cloning),
             )
         ]
     cut: list[str] = []
     for row in rows:
-        if await cut_tunnels(deps, row) is not None:
+        if await narrow_cut(deps, row) is not None:
             cut.append(row.sid)
     return cut

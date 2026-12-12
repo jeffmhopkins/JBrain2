@@ -92,6 +92,8 @@ class CoderSession:
     # call. Off unless set, so a session whose mode was never read reaches nothing.
     network_mode: str = "off"
     extra_hosts: tuple[str, ...] = ()
+    # The repo's host, on a Code session's list for its fetches.
+    repo_host: str | None = None
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

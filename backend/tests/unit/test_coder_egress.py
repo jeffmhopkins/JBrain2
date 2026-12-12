@@ -586,6 +586,8 @@ def test_init_keeps_the_modes(acl: _Acl) -> None:
         "10.230.0.33 web\n10.230.0.33 off\n",
         "10.230.0.33 code " + " ".join(f"h{i}.io" for i in range(97)) + "\n",
         "10.230.0.33 code " + ".".join(["a" * 60] * 300) + ".com\n",
+        "10.230.0.33 code " + ".".join(["a" * 60] * 5) + ".com\n",
+        "10.230.0.33 code github.com " + "x" * 40000 + ".com\n",
         "".join(f"10.230.0.{32 + i} web\n" for i in range(32)) + "10.230.0.33 web\n",
     ],
 )
@@ -605,6 +607,18 @@ def test_modes_squid_rejects_are_rolled_back(acl: _Acl) -> None:
     assert result.returncode == 1
     assert acl.read("modes.conf") == rendered
     assert not list(acl.dir.glob("*.old")) and not list(acl.dir.glob("*.in"))
+
+
+def test_the_longest_line_the_supervisor_renders_is_taken(acl: _Acl) -> None:
+    # 96 hosts of 253 characters (supervisor.coder_netmode's MAX_HOSTS and MAX_HOST_CHARS).
+    label, tail = "a" * 63, "b" * 61
+    hosts = [f"{i:03d}{label[3:]}.{label}.{label}.{tail}" for i in range(96)]
+    assert all(len(h) == 253 for h in hosts)
+    line = "10.230.0.63 code " + " ".join(hosts)
+    result = acl.run("set", "modes", stdin=line + "\n")
+    assert result.returncode == 0, result.stderr
+    assert acl.read("modes.conf").count("dstdomain") == 96
+    assert acl.run("set", "modes", stdin=line + " x" + tail + ".io\n").returncode == 2
 
 
 def test_a_full_set_of_gateways_is_taken(acl: _Acl) -> None:

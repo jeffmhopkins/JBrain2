@@ -69,6 +69,8 @@ async def test_a_failed_list_touches_nothing_even_when_limits_fail() -> None:
     sup.listing = httpx.ConnectError("down")
     done = await bookkeeping.sweep_sessions(deps, now=NOW)
     assert all(v == [] for v in done.values()) and repo.events == []
+    # The modes are re-pushed all the same: they need only the rows.
+    assert len(sup.calls("POST", "/coder/egress_modes")) == 1
 
 
 async def test_an_empty_list_while_rows_say_running_touches_nothing() -> None:
@@ -77,6 +79,8 @@ async def test_an_empty_list_while_rows_say_running_touches_nothing() -> None:
     done = await bookkeeping.sweep_sessions(deps, now=NOW)
     assert all(v == [] for v in done.values()) and repo.events == []
     assert sup.calls("DELETE") == []
+    (push,) = sup.calls("POST", "/coder/egress_modes")
+    assert [e["sid"] for e in json.loads(push.content)["sessions"]] == ["aaaaaaaaaaa"]
 
 
 async def test_an_exited_or_vanished_sandbox_is_lost() -> None:

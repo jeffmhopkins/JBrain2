@@ -9,8 +9,9 @@ CHECK holds it to what the api and the supervisor also enforce: at most 16 entri
 lowercase host name or leading-dot suffix of at least two labels with an alphabetic last
 label (never an address, never a wildcard), no NULLs.
 
-The two SECURITY DEFINER lookups (0280) return the new columns: the MCP route reads the mode
-off the token's row, and the sweep rebuilds coder-egress's lists from every row.
+The two SECURITY DEFINER lookups (0280) return the new columns and the repo URL (whose host
+a session always reaches in Code, for its fetches): the MCP route reads the mode off the
+token's row, and the sweep rebuilds coder-egress's lists from every row.
 
 Revision ID: 0292
 Revises: 0291
@@ -28,8 +29,8 @@ _HOST = r"\.?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
 
 
 def _functions(with_modes: bool) -> None:
-    extra_cols = ", network_mode text, extra_hosts text[]" if with_modes else ""
-    extra_sel = ", c.network_mode, c.extra_hosts" if with_modes else ""
+    extra_cols = ", network_mode text, extra_hosts text[], repo_url text" if with_modes else ""
+    extra_sel = ", c.network_mode, c.extra_hosts, c.repo_url" if with_modes else ""
     op.execute("DROP FUNCTION IF EXISTS app.coder_session_by_token_hash(bytea)")
     op.execute("DROP FUNCTION IF EXISTS app.coder_sweep_rows()")
     # Only a running session's token resolves (0280).

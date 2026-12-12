@@ -11,6 +11,8 @@ whole table.
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,6 +24,7 @@ from supervisor.coder_docker import ExecResult
 from supervisor.coder_netmode import (
     EGRESS_MODES_ARGV,
     MAX_ENTRIES,
+    MAX_HOST_CHARS,
     MAX_HOSTS,
     CoreGateway,
     EgressModes,
@@ -261,6 +264,22 @@ def test_a_failed_push_is_a_modes_error(
         EgressModes(ops).set_table({SID: ModeEntry("web")})
 
 
+def test_a_refused_table_is_not_kept(ops: ModesOps) -> None:
+    modes = EgressModes(ops)
+    ops.gateways = [_gw(SID, "10.230.0.33")]
+    modes.set_table({SID: ModeEntry("off")})
+    ops.execs[EGRESS_MODES_ARGV] = [
+        ExecResult(1, b"squid rejected", False),
+        ExecResult(0, b"", False),
+    ]
+    with pytest.raises(ModesError):
+        modes.set_table({SID: ModeEntry("web")})
+    # The next push (a gateway start's, or a retry) renders from the table coder-egress
+    # last took, never the refused one.
+    modes.push()
+    assert ops.pushed()[-1] == "10.230.0.33 off\n"
+
+
 def test_a_starting_gateway_is_listed_before_it_starts_and_until_docker_has_it(
     ops: ModesOps,
 ) -> None:
@@ -362,3 +381,26 @@ def test_the_route_answers_503_when_egress_fails_or_is_not_configured(
     status, body = _post(_client(ops), [{"sid": SID, "mode": "web"}])
     assert status == 503 and "refused the modes" in str(body)
     assert _post(_client(ops, configured=False), [])[0] == 503
+
+
+# --- coder-acl's bounds ------------------------------------------------------------
+
+
+def _script_int(name: str) -> int:
+    script = Path(__file__).resolve().parents[2] / "deploy/coder-egress/coder-acl.sh"
+    (value,) = re.findall(rf"^{name}=(\d+)$", script.read_text(), re.MULTILINE)
+    return int(value)
+
+
+def test_the_longest_line_the_supervisor_renders_fits_coder_acl_s_cap() -> None:
+    # MAX_HOSTS distinct hosts of the longest length, none covering another.
+    label = "a" * 63
+    tail = "b" * (MAX_HOST_CHARS - 3 * 64)
+    hosts = [f"{i:03d}{label[3:]}.{label}.{label}.{tail}" for i in range(MAX_HOSTS)]
+    assert all(len(h) == MAX_HOST_CHARS and valid_host(h) for h in hosts)
+    entry = parse_entry("code", hosts)
+    assert len(entry.hosts) == MAX_HOSTS
+    body = render([_gw(SID, "10.230.0.63")], {SID: entry})
+    longest = max(len(line) for line in body.decode().splitlines())
+    assert longest <= _script_int("MAX_LINE_CHARS")
+    assert _script_int("MAX_HOSTS") >= MAX_HOSTS

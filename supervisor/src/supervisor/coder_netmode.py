@@ -45,7 +45,9 @@ SMOKE_MODE = "smoke"
 # alphabetic, so never an address and never a wildcard. coder-acl matches the same.
 HOST_RE = re.compile(r"\.?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 MAX_HOST_CHARS = 253
-# A Code session's list: the owner's Setting (at most 64) plus its own (at most 16).
+# A Code session's list: the owner's Setting (at most 64), its own (at most 16) and
+# its repo's host. coder-acl's line cap holds the longest line this allows (a test
+# reads it from the script).
 MAX_HOSTS = 96
 # Rows the api may name: every session not stopped, far above the live cap.
 MAX_ENTRIES = 64
@@ -169,23 +171,26 @@ class EgressModes:
 
     def set_table(self, entries: Mapping[str, ModeEntry]) -> int:
         """Replace the table (the api's rows, whole) and push; how many gateways the
-        pushed lines name."""
+        pushed lines name. The table is kept only once coder-egress took it: a refused
+        one must not reach the next gateway start's push."""
         if len(entries) > MAX_ENTRIES:
             raise ValueError(f"more than {MAX_ENTRIES} sessions")
         if not all(valid_sid(sid) for sid in entries):
             raise ValueError("bad sid")
+        table = dict(entries)
         with self._lock:
-            self._table = dict(entries)
-            return self._push_locked()
+            listed = self._push_locked(table)
+            self._table = table
+            return listed
 
     def push(self) -> int:
         with self._lock:
-            return self._push_locked()
+            return self._push_locked(self._table)
 
-    def _push_locked(self) -> int:
+    def _push_locked(self, table: Mapping[str, ModeEntry]) -> int:
         try:
             gateways = [*self._docker.core_gateways(), *self._pending.values()]
-            body = render(gateways, self._table)
+            body = render(gateways, table)
             result = self._docker.egress_exec(EGRESS_MODES_ARGV, body, EXEC_TIMEOUT_S)
         except Exception as exc:
             raise ModesError(
@@ -206,7 +211,7 @@ class EgressModes:
         with self._lock:
             self._pending[sid] = CoreGateway(sid, kind, ip)
             try:
-                self._push_locked()
+                self._push_locked(self._table)
             except ModesError:
                 self._pending.pop(sid, None)
                 raise

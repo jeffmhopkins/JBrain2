@@ -32,10 +32,13 @@ GW_IP='10\.230\.0\.(3[2-9]|[45][0-9]|6[0-3])'
 # alphabetic, so never an address.
 HOST='\.?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}'
 # Bounds the api and supervisor hold too: the gateways' range, the hosts a Code session's
-# list may carry, the length of one line.
+# list may carry, the length of one line. The longest line the supervisor renders is
+# "10.230.0.63 code" and 96 hosts of 253 characters, each after a space: 24400 characters;
+# the cap sits above it (supervisor/tests/test_coder_netmode.py reads it from here).
 MAX_MODE_LINES=32
 MAX_HOSTS=96
-MAX_LINE_CHARS=16384
+MAX_HOST_CHARS=253
+MAX_LINE_CHARS=32768
 
 refuse() {
   echo "coder-acl: $1" >&2
@@ -165,6 +168,12 @@ set_modes() {
   # The hosts were matched as lowercase names and dots only, so word splitting is safe;
   # globbing is off all the same.
   set -f
+  # HOST bounds each label, not the name: a DNS name is at most 253 characters.
+  while read -r _ip _mode _hosts; do
+    for _h in $_hosts; do
+      [ "${#_h}" -le "$MAX_HOST_CHARS" ] || refuse "a host is too long"
+    done
+  done < "$_in"
   {
     echo "# Rendered by coder-acl from the supervisor's mode lines; do not edit."
     while read -r _ip _mode _hosts; do

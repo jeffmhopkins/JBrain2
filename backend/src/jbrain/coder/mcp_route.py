@@ -73,10 +73,10 @@ async def mode_refusal(
     arguments = params.get("arguments") if isinstance(params, dict) else None
     hosts: tuple[str, ...] = ()
     if session.network_mode == "code":
-        try:
-            hosts = netmode.session_hosts(await _code_hosts(request), session.extra_hosts)
-        except netmode.HostsError:
-            hosts = ()
+        # The same list coder-egress holds the session's own traffic to.
+        _, hosts = netmode.effective_reach(
+            "code", await _code_hosts(request), session.extra_hosts, session.repo_host
+        )
     why = netmode.mcp_refusal(session.network_mode, tool, arguments, hosts)
     return None if why is None else _tool_error(message["id"], why)
 

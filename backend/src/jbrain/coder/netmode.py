@@ -12,11 +12,15 @@ Hosts reach a Squid config, so they are matched whole: a lowercase host name or 
 leading-dot suffix of at least two labels, the last alphabetic. Never an address, never a
 wildcard, bounded in number and length. `canonical_hosts` also drops what a listed suffix
 covers, since Squid refuses a list naming both.
+
+**The repo's host.** A session's clone (and its later fetches) go through coder-egress, so the
+repo URL's host is part of what a session reaches: always in Code (`effective_reach`), and in
+Off only while its clone runs, rendered as a Code list of that one host so the supervisor and
+coder-acl need no mode of their own for it. Web reaches it anyway.
 """
 
 from __future__ import annotations
 
-import ipaddress
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Final
@@ -45,8 +49,9 @@ HOST_RE: Final = re.compile(r"\.?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z
 MAX_HOST_CHARS: Final = 253
 MAX_EXTRA_HOSTS: Final = 16
 MAX_CODE_HOSTS: Final = 64
-# One session's whole list, what the supervisor and coder-acl accept.
-MAX_SESSION_HOSTS: Final = MAX_CODE_HOSTS + MAX_EXTRA_HOSTS
+# One session's whole list (the owner's, its own and its repo's host), within the 96 the
+# supervisor and coder-acl accept.
+MAX_SESSION_HOSTS: Final = MAX_CODE_HOSTS + MAX_EXTRA_HOSTS + 1
 
 _FETCH_TOOL: Final = "web_fetch"
 _SEARCH_TOOL: Final = "web_search"
@@ -61,7 +66,11 @@ FETCH_REFUSAL: Final = (
     "This Coder session's network is Code: {host} is not on its host list. The owner can add"
     " it to the session's hosts or switch the session to Web."
 )
-BAD_URL_REFUSAL: Final = "web_fetch needs an http(s) URL with a host name."
+BAD_URL_REFUSAL: Final = (
+    "web_fetch needs a plain http(s) URL with a host name: no credentials, no port but 80 or"
+    " 443, no backslash, space or control character."
+)
+_URL_PORTS: Final = (None, 80, 443)
 
 
 class HostsError(ValueError):
@@ -107,20 +116,16 @@ def validate_mode(mode: object) -> str:
 
 def host_allowed(host: str, hosts: Iterable[str]) -> bool:
     """Squid's dstdomain match: an exact name, or anything under a `.suffix` (the suffix's
-    own name included)."""
+    own name included), matched on a label boundary."""
     host = host.lower().rstrip(".")
     for entry in hosts:
         if entry.startswith("."):
-            if host == entry[1:] or host.endswith(entry):
+            label = entry[1:]
+            if host == label or host.endswith("." + label):
                 return True
         elif host == entry:
             return True
     return False
-
-
-def session_hosts(code_hosts: Iterable[str], extra_hosts: Iterable[str]) -> tuple[str, ...]:
-    """A Code session's whole list: the owner's Setting plus its own."""
-    return canonical_hosts([*code_hosts, *extra_hosts], limit=MAX_SESSION_HOSTS)
 
 
 def is_narrowing(
@@ -143,39 +148,82 @@ def _entry_covered(entry: str, hosts: Sequence[str]) -> bool:
     return host_allowed(entry, hosts)
 
 
-def egress_table(
-    rows: Iterable[tuple[str, str, Sequence[str]]], code_hosts: Sequence[str]
-) -> list[dict[str, object]]:
-    """The supervisor's `coder.egress_modes` body from (sid, mode, extra_hosts) rows. A row
-    whose stored hosts no longer validate gets the owner's list alone, never more."""
-    out: list[dict[str, object]] = []
-    for sid, mode, extra in rows:
-        entry: dict[str, object] = {"sid": sid, "mode": mode if mode in MODES else "off"}
-        if entry["mode"] == "code":
+def repo_host(repo_url: object) -> str | None:
+    """The host of a (validated) repo URL, when it is a plain host name."""
+    if not isinstance(repo_url, str):
+        return None
+    try:
+        host = urlsplit(repo_url).hostname
+    except ValueError:
+        return None
+    return host if valid_host(host) else None
+
+
+def effective_reach(
+    mode: str,
+    code_hosts: Sequence[str],
+    extra_hosts: Sequence[str],
+    repo: str | None,
+    *,
+    cloning: bool = False,
+) -> tuple[str, tuple[str, ...]]:
+    """What coder-egress lets a session reach, as (mode, whole Code list). Code is the
+    owner's list, the session's own and the repo's host; Off is Code with the repo's host
+    alone while the clone runs (`cloning`), else nothing. An unknown mode is Off; a row whose
+    own hosts no longer validate gets the owner's list and the repo's host, and one whose
+    owner's list does not either gets the repo's host alone: never more."""
+    mode = mode if mode in MODES else "off"
+    repos = [repo] if repo is not None and valid_host(repo) else []
+    if mode == "web":
+        return "web", ()
+    if mode == "code":
+        for hosts in ([*code_hosts, *extra_hosts, *repos], [*code_hosts, *repos]):
             try:
-                hosts = session_hosts(code_hosts, extra)
+                return "code", canonical_hosts(hosts, limit=MAX_SESSION_HOSTS)
             except HostsError:
-                hosts = canonical_hosts(code_hosts, limit=MAX_SESSION_HOSTS)
+                continue
+        return "code", tuple(repos)
+    if cloning and repos:
+        return "code", tuple(repos)
+    return "off", ()
+
+
+def egress_table(
+    rows: Iterable[tuple[str, str, Sequence[str], str | None, bool]], code_hosts: Sequence[str]
+) -> list[dict[str, object]]:
+    """The supervisor's `coder.egress_modes` body from (sid, mode, extra_hosts, repo host,
+    cloning) rows, each rendered as its `effective_reach`."""
+    out: list[dict[str, object]] = []
+    for sid, mode, extra, repo, cloning in rows:
+        reach, hosts = effective_reach(mode, code_hosts, extra, repo, cloning=cloning)
+        entry: dict[str, object] = {"sid": sid, "mode": reach}
+        if reach == "code":
             entry["hosts"] = list(hosts)
         out.append(entry)
     return out
 
 
+def _plain(url: str) -> bool:
+    # A backslash, space or control character is read differently by different URL parsers
+    # (`http://evil.com\@github.com/` is github.com to urlsplit, evil.com to a browser).
+    return not any(c == "\\" or c.isspace() or ord(c) < 0x20 or ord(c) == 0x7F for c in url)
+
+
 def _url_host(url: object) -> str | None:
-    if not isinstance(url, str) or len(url) > 4096:
+    if not isinstance(url, str) or len(url) > 4096 or not _plain(url):
         return None
     try:
-        parts = urlsplit(url.strip())
+        parts = urlsplit(url)
         host = parts.hostname
+        port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("http", "https") or not host:
+    if parts.scheme.lower() not in ("http", "https") or not host or "@" in parts.netloc:
         return None
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return host.lower().rstrip(".")
-    return None
+    if port not in _URL_PORTS:
+        return None
+    host = host.rstrip(".")
+    return host if valid_host(host) else None
 
 
 def mcp_refusal(mode: str, tool: object, arguments: object, hosts: Sequence[str]) -> str | None:

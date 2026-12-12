@@ -8,6 +8,7 @@ the OcrPipeline reads it per job and the Settings screen round-trips it.
 """
 
 import json
+import logging
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -30,6 +31,8 @@ from jbrain.llm.engine_effort import SCOPES as ENGINE_EFFORT_SCOPES
 from jbrain.llm.engine_effort import EngineEfforts, RowKey
 from jbrain.llm.engine_effort import invalidate_cached as invalidate_engine_effort_cache
 from jbrain.sdr.roles import GAIN_CHOICES, GENERAL, UPCONVERTER_MAX_HZ, Radio
+
+_log = logging.getLogger(__name__)
 
 # The owner's home subnet as a CIDR (docs/plans/OWNER_TUNNEL_PLAN.md §3.5): phone enrollment
 # is refused from any client address outside it. Absent = no address rule, only the LAN site
@@ -541,7 +544,8 @@ class CoderSettings:
 
 # The owner's Code host list (CODER_SESSIONS_PLAN C2b): what a session in network mode Code
 # may reach besides its own hosts. Unset is the default list (jbrain.coder.netmode). A stored
-# value that no longer validates reads as the default too: it reaches coder-egress's config.
+# value that no longer validates reads as an empty list (logged), never the default, which may
+# be wider than what the owner chose: it reaches coder-egress's config.
 CODER_CODE_HOSTS_KEY = "coder_code_hosts"
 
 
@@ -1511,12 +1515,17 @@ class SqlSettingsStore:
 
     async def coder_code_hosts(self, ctx: SessionContext) -> tuple[str, ...]:
         raw = await self.get(ctx, CODER_CODE_HOSTS_KEY, None)
-        if not isinstance(raw, list):
+        if raw is None:
             return netmode.DEFAULT_CODE_HOSTS
         try:
+            if not isinstance(raw, list):
+                raise netmode.HostsError("not a list")
             return netmode.canonical_hosts(raw, limit=netmode.MAX_CODE_HOSTS)
-        except netmode.HostsError:
-            return netmode.DEFAULT_CODE_HOSTS
+        except netmode.HostsError as exc:
+            _log.warning(
+                "the stored Coder Code host list is invalid (%s); reading it as empty", exc
+            )
+            return ()
 
     async def set_coder_code_hosts(self, ctx: SessionContext, hosts: tuple[str, ...]) -> None:
         """Validated by the caller (jbrain.coder.netmode.canonical_hosts)."""

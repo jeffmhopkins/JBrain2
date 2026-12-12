@@ -217,6 +217,8 @@ async def test_network_mode_and_hosts_roundtrip_and_reach_both_lookups(
     assert (found.network_mode, found.extra_hosts) == ("off", (".example.org", "x.io"))
     (swept,) = [r for r in await repo.sweep_rows() if r.sid == "netmode0001"]
     assert (swept.network_mode, swept.extra_hosts) == ("off", (".example.org", "x.io"))
+    # Both lookups carry the repo URL: its host is on a Code session's list.
+    assert found.repo_url == swept.repo_url == URL
 
     await repo.insert(
         ctx,
@@ -290,6 +292,7 @@ async def test_the_owner_s_code_host_list_roundtrips(maker: async_sessionmaker) 
     assert await store.coder_code_hosts(ctx) == netmode.DEFAULT_CODE_HOSTS
     await store.set_coder_code_hosts(ctx, (".pypi.org", "github.com"))
     assert await store.coder_code_hosts(ctx) == (".pypi.org", "github.com")
+    # A stored value that no longer validates reads narrow (empty), never as the default.
     for junk in (["*.evil.com"], "github.com", 5):
         await store.upsert(ctx, "coder_code_hosts", junk)
-        assert await store.coder_code_hosts(ctx) == netmode.DEFAULT_CODE_HOSTS
+        assert await store.coder_code_hosts(ctx) == ()
