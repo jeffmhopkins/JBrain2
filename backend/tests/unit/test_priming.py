@@ -161,6 +161,8 @@ async def test_the_rules_persona_primes_with_its_chat_tools_and_rulebook() -> No
     from jbrain.agent.rpgtools import traveller_rules_prompt
 
     assert "traveller_rules" in DISK_PRIMED_PERSONAS
+    # A misspelt entry would quietly prime the default persona: every one must be a real one.
+    assert all(name in AGENTS for name in DISK_PRIMED_PERSONAS)
     reg = _RecordingRegistry([])
     system, _tools, _hidden = await prime_inputs(
         cast(ToolRegistry, reg), "gpt-oss-120b", "traveller_rules"

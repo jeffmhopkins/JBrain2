@@ -205,7 +205,12 @@ over every slot.
   from cold, which on a book that fits Qwen4's window is minutes. This file holds the owner's
   rulebook text, on the box's own disk beside the conversation files. A book that can't be read
   skips the persona for that tick rather than saving the fallback line; a re-uploaded book or
-  another window is a new identity and is primed again.
+  another window is a new identity and is primed again. Known gap: the superseded file stays,
+  and as a role prefix it outlives every conversation file under the store's byte budget, so a
+  few book versions could crowd saved chats out first; rare (a book is uploaded once), and the
+  fix belongs in `_prune_to_budget`'s order. Persona primes that fail are retried up to
+  `PERSONA_PRIME_TRIES` times per identity per api start, since the rulebook's long prefill is
+  the likeliest to hit the call timeout once.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
   file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,

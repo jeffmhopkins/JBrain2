@@ -46,6 +46,9 @@ JERV = "jerv"
 # re-read the whole book, minutes on a book that fits the window (owner, 2026-12-12). Its file
 # holds the owner's rulebook text, on the box's own disk beside the chats' files.
 DISK_PRIMED_PERSONAS: tuple[str, ...] = ("archivist", TRAVELLER_RULES_AGENT)
+# Of those, the ones whose prompt only `PersonaPrompt` can build: with no hook wired the keeper
+# skips them, since the bare profile prompt would save a file no chat ever matches.
+RUNTIME_PROMPT_PERSONAS: frozenset[str] = frozenset({TRAVELLER_RULES_AGENT})
 
 PersonaPrompt = Callable[[str, str], Awaitable[str | None]]
 """(agent, its profile prompt) -> the system prompt a chat turn of it sends, or None when it

@@ -1213,8 +1213,8 @@ class RpgRunner:
         hit = found[0][1]
         body = hit.text[:BOOK_READ_MAX]
         tail = (
-            f"\n[Cut at {BOOK_READ_MAX:,} of {len(hit.text):,} characters; look_up_rules a"
-            " narrower term for the rest.]"
+            f"\n[Cut at {BOOK_READ_MAX:,} of {len(hit.text):,} characters: the rest is not"
+            " shown; a lookup's snippets find a later passage.]"
             if len(hit.text) > BOOK_READ_MAX
             else ""
         )

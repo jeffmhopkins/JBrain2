@@ -53,6 +53,7 @@ import structlog
 
 from jbrain.agent.priming import (
     DISK_PRIMED_PERSONAS,
+    RUNTIME_PROMPT_PERSONAS,
     PersonaPrompt,
     jerv_prime_inputs,
     prime_inputs,
@@ -90,6 +91,8 @@ DISK_RESTORED_ROLES: tuple[SlotRole, ...] = (SlotRole.SCHEDULED,)
 # next chat needs, while this one is a ~minute of background prefill sharing the GPU for a chat
 # that may never come. Ten idle minutes says the owner has stepped away.
 PERSONA_PRIME_QUIET_S = 600.0
+# A persona prime that fails is tried this many times per identity per api start.
+PERSONA_PRIME_TRIES = 3
 
 
 class WarmKeeper:
@@ -172,6 +175,7 @@ class WarmKeeper:
         # for its disk file (`_tend_personas`), whatever came of it: one background prefill
         # per identity per api life, never a retry loop against a save that keeps failing.
         self._persona_tried: set[tuple[str, str]] = set()
+        self._persona_failures: dict[tuple[str, str], int] = {}
         if kv_prefix is not None:
             # A chat claiming jerv's warm slot leaves jerv to re-warm: tick now.
             kv_prefix.add_rewarm_listener(self._on_rewarm_due)
@@ -510,13 +514,15 @@ class WarmKeeper:
         chat restores its prefix instead of re-reading it (~a minute for the archivist's
         persona and Gmail tools). Only once jerv is warm, the chat quiet
         `PERSONA_PRIME_QUIET_S` and no jerv slot busy. At most one per tick, once per
-        identity."""
+        identity (a failed prime up to `PERSONA_PRIME_TRIES` times)."""
         store = self._kv_prefix
         if store is None or store.warm_slot(served, WARM_ROLE) is None:
             return
         if store.chat_quiet_s(served) < PERSONA_PRIME_QUIET_S:
             return
         for agent in DISK_PRIMED_PERSONAS:
+            if self._persona_prompt is None and agent in RUNTIME_PROMPT_PERSONAS:
+                continue
             try:
                 system, tools, _hidden = await prime_inputs(self._registry, served, agent)
                 if self._persona_prompt is not None:
@@ -547,7 +553,14 @@ class WarmKeeper:
                 return  # a call got there first; the next quiet tick tries again
             finally:
                 store.release_prime(served, slot)
-            self._persona_tried.add((served, fingerprint))
+            # A failed prime is tried again on a later tick, a few times: the rulebook's is a
+            # long prefill, likelier than most to hit the call timeout once.
+            key = (served, fingerprint)
+            if turn is None:
+                self._persona_failures[key] = self._persona_failures.get(key, 0) + 1
+                if self._persona_failures[key] < PERSONA_PRIME_TRIES:
+                    return
+            self._persona_tried.add(key)
             if turn is not None and generation == self._generation:
                 try:
                     # Not jerv's warm slot: the slot goes back to free once saved.

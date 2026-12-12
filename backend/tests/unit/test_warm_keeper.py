@@ -932,12 +932,10 @@ async def test_a_settled_pool_primes_the_archivists_prefix_once_into_a_free_slot
     assert ("save", SlotRole.INTERACTIVE) in store.roles
     assert store.save_kwargs == [{"slot": 9, "warm": False}], "the slot goes back to free"
     assert store.released == [9]
-    # Once per identity per api life, whatever the save made of it: the next tick primes the
-    # next persona, and the one after primes nobody.
+    # Once per identity per api life, whatever the save made of it; and the rules persona,
+    # whose prompt needs the rulebook, is never primed bare when no prompt hook is wired.
     assert await keeper.reconcile_once() is True
-    assert [c["system"] for c in router.converses][1] == AGENTS["traveller_rules"].prompt
-    assert await keeper.reconcile_once() is True
-    assert len(router.converses) == 2
+    assert len(router.converses) == 1
 
 
 async def test_a_persona_whose_prefix_is_on_disk_is_not_primed() -> None:
@@ -972,6 +970,15 @@ async def test_the_rules_persona_is_primed_with_the_prompt_its_chats_send() -> N
         "RULEBOOK " + AGENTS["traveller_rules"].prompt
     ]
     assert store.save_kwargs == [{"slot": 4, "warm": False}]
+
+
+async def test_a_failed_persona_prime_is_tried_again_a_few_times() -> None:
+    keeper, router, store = await _settled_pool()
+    router.fail = True
+    for _ in range(warm_keeper.PERSONA_PRIME_TRIES + 2):
+        assert await keeper.reconcile_once() is True
+    assert len(router.pinned) == warm_keeper.PERSONA_PRIME_TRIES
+    assert store.save_kwargs == []
 
 
 async def test_a_persona_prompt_that_raises_skips_that_persona_only() -> None:
