@@ -8,8 +8,9 @@
 # It builds its own copy of coder_core (internal, 10.230.0.0/24, gateways from .32/27) and
 # coder_out, with a FRESH ACL volume, and checks: the volume starts in deny; a gateway
 # address is refused everything while denied; the api address reaches only the
-# public-address lookup, whatever the state; and once opened, the owner's names, IP
-# literals, an owner SNI and the cache manager are still refused while a public site works.
+# public-address lookup while denied; and once opened, the owner's names, IP literals, an
+# owner SNI and the cache manager are still refused while a public site works, for a
+# gateway and for the api (Coder's web_fetch, C3).
 # Then the network modes (C2b): a Web gateway reaches any public site, a Code gateway only
 # its own hosts (by name and by SNI), an Off gateway and one in no list nothing.
 # CODER_FENCE_CA, if set, is a CA bundle path on the host for a TLS-intercepting network.
@@ -99,7 +100,7 @@ code=$(via "$GW_IP" https://github.com/)
 reached "$GW_IP" "github.com:443" && bad "deny: gateway reached github ($code)" \
   || ok "deny: gateway CONNECT refused"
 
-# --- The api reaches only the lookup, in either state ------------------------------------
+# --- While denied, the api reaches only the lookup -----------------------------------------
 check_api() {
   local code
   code=$(via "$API_IP" https://cloudflare.com/cdn-cgi/trace)
@@ -161,7 +162,20 @@ case "$line" in
   *" 403 "*) ok "open: cache_object refused" ;;
   *) bad "open: cache_object got: ${line:-nothing}" ;;
 esac
-check_api open
+# The api once open (Coder's web_fetch leaves from it, C3): a public site, never the owner's.
+code=$(via "$API_IP" https://cloudflare.com/cdn-cgi/trace)
+[ "$code" = 200 ] && ok "open: api lookup works" || bad "open: api lookup got $code"
+code=$(via "$API_IP" https://github.com/)
+[ "$code" = 200 ] && ok "open: api reaches github" || bad "open: api github got $code"
+code=$(via "$API_IP" http://www.example.org/)
+[ "$code" = 403 ] && ok "open: api owner name refused" || bad "open: api owner name got $code"
+via "$API_IP" --connect-to www.example.org:443:github.com:443 https://www.example.org/ >/dev/null
+reached "$API_IP" "sni=www.example.org" && bad "open: api owner SNI reached" \
+  || ok "open: api owner SNI refused"
+code=$(via "$API_IP" http://1.1.1.1/)
+[ "$code" = 403 ] && ok "open: api IP literal refused" || bad "open: api IP literal got $code"
+code=$(via "$API_IP" http://api:8000/)
+[ "$code" = 403 ] && ok "open: api compose name refused" || bad "open: api compose name got $code"
 
 # --- Modes ---------------------------------------------------------------------------------
 code=$(via "$CODE_IP" https://github.com/)
@@ -191,6 +205,10 @@ before=$(reach_count "$CODE_IP" "github.com:443")
 via "$CODE_IP" https://github.com/ >/dev/null
 [ "$(reach_count "$CODE_IP" "github.com:443")" = "$before" ] \
   && ok "deny: a Code gateway is refused" || bad "deny: a Code gateway reached github"
+before=$(reach_count "$API_IP" "github.com:443")
+via "$API_IP" https://github.com/ >/dev/null
+[ "$(reach_count "$API_IP" "github.com:443")" = "$before" ] \
+  && ok "deny: the api is refused again" || bad "deny: the api reached github"
 printf 'open\n' | acl state || bad "state write failed"
 printf '%s web\n' "$GW_IP" | acl modes || bad "modes write failed"
 sleep 1

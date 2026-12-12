@@ -23,6 +23,8 @@ SQUID="${CODER_SQUID:-squid}"
 PID_FILE="${CODER_PID_FILE:-/run/squid/squid.pid}"
 # The gateways' address range (compose's coder_core ip_range), admitted while `open`.
 OPEN_SRC="10.230.0.32/27"
+# The api, admitted with them: Coder's `web_fetch` leaves through here too (C3).
+API_SRC="10.230.0.3/32"
 # The gate file while denied: an address no packet carries, so the ACL never matches.
 DENY_SRC="255.255.255.255/32"
 MAX_LINES=64
@@ -48,11 +50,12 @@ refuse() {
 # The gate Squid reads, from `state`: anything but exactly `open` denies.
 derive_gate() {
   if [ "$(cat "$ACL_DIR/state" 2>/dev/null)" = open ]; then
-    _src="$OPEN_SRC"
+    _src="$OPEN_SRC $API_SRC"
   else
     _src="$DENY_SRC"
   fi
-  printf '%s\n' "$_src" > "$GATE_FILE.new" && mv "$GATE_FILE.new" "$GATE_FILE"
+  # shellcheck disable=SC2086 # one address per line
+  printf '%s\n' $_src > "$GATE_FILE.new" && mv "$GATE_FILE.new" "$GATE_FILE"
 }
 
 init() {
