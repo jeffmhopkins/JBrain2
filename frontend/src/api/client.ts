@@ -5273,6 +5273,54 @@ export interface TravellerShip {
   maintenance?: number;
   account?: number;
   where?: string;
+  staterooms?: number;
+  low_berths?: number;
+  /** Freight, mail and speculative goods aboard. */
+  hold?: TravellerLot[];
+  passengers?: TravellerPassengers[];
+  /** Crew hired for pay, beside the Travellers. */
+  crew_hired?: { name: string; role: string; salary: number }[];
+  /** The last month's running costs, by item, with their `total`. */
+  last_month?: Record<string, number>;
+}
+
+/** A lot in the ship's hold: goods bought on speculation, or freight or mail to deliver. */
+export interface TravellerLot {
+  id: string;
+  kind: "goods" | "mail" | "major" | "minor" | "incidental";
+  name: string;
+  tons: number;
+  from?: string;
+  /** Goods: what the crew paid for the lot. */
+  cost?: number;
+  /** Freight and mail: where it goes and what it pays on delivery. */
+  to?: string;
+  pay?: number;
+}
+
+export interface TravellerPassengers {
+  id: string;
+  kind: "high" | "middle" | "basic" | "low";
+  count: number;
+  to: string;
+  fare: number;
+}
+
+/** What is on offer at the world the crew is at: passage, freight, mail and goods. */
+export interface TravellerMarket {
+  world: string;
+  offers: {
+    id: string;
+    kind: string;
+    count?: number;
+    tons?: number;
+    to?: string;
+    fare?: number;
+    pay?: number;
+    name?: string;
+    price?: number;
+    illegal?: boolean;
+  }[];
 }
 
 /** A world the table has seen, by its UWP ("B564745-8"). */
@@ -5281,6 +5329,9 @@ export interface TravellerWorld {
   uwp: string;
   note: string;
   at: string;
+  /** Its trade codes: the book's, or what its UWP earns. */
+  codes?: string[];
+  zone?: "green" | "amber" | "red";
 }
 
 export interface TravellerCombat {
@@ -5305,6 +5356,7 @@ export interface RpgGameState {
   combat?: TravellerCombat | null;
   time?: { seconds: number };
   worlds?: TravellerWorld[];
+  market?: TravellerMarket;
   /** The runner's own bookkeeping; the PWA does not read it. */
   table?: unknown;
 }
@@ -5351,7 +5403,10 @@ export type RpgEntry =
         | "combat"
         | "look"
         | "time"
-        | "world";
+        | "world"
+        | "cargo"
+        | "trade"
+        | "upkeep";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;

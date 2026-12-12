@@ -897,11 +897,16 @@ class TravellerTable(Table):
         self._change("ship", None, {**applied, "why": _one_line(why, 300)})
         return f"{_one_line(found['name'], 80)}: {', '.join(said)}."
 
-    def see_world(self, name: str, uwp: str, note: str = "") -> str:
-        """The table has seen a world: its UWP goes on the world card from now on."""
+    def see_world(
+        self, name: str, uwp: str, note: str = "", *, codes: Any = None, zone: Any = None
+    ) -> str:
+        """The table has seen a world: its UWP goes on the world card from now on, with its
+        trade codes (the book's, else what the UWP earns) and its travel zone."""
         worlds = self.state.setdefault("worlds", [])
         try:
-            got = ship_rules.see_world(worlds, name, uwp, note, at=self.now().isoformat())
+            got = ship_rules.see_world(
+                worlds, name, uwp, note, at=self.now().isoformat(), codes=codes, zone=zone
+            )
         except RuleError as exc:
             raise TableError(str(exc)) from None
         self._change(
@@ -909,7 +914,11 @@ class TravellerTable(Table):
             None,
             {"name": _one_line(got["name"], 80), "uwp": got["uwp"], "new": bool(got.get("new"))},
         )
-        return f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list."
+        codes = " ".join(got.get("codes") or []) or "no trade codes"
+        return (
+            f"{_one_line(got['name'], 80)} ({got['uwp']}) is on the crew's world list: {codes},"
+            f" {got.get('zone', 'green')} zone."
+        )
 
     def mark_look(self, seat: str, text: str) -> str:
         """How play has changed a Traveller's look, kept on their sheet so it goes home with

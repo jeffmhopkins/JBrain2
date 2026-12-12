@@ -76,8 +76,8 @@ from jbrain.rpg.table import (
     taken_back,
     tidy,
 )
+from jbrain.rpg.traveller import business, referee
 from jbrain.rpg.traveller import play as traveller
-from jbrain.rpg.traveller import referee
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import BookError
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
@@ -643,6 +643,9 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
+            for key in ("hold", "passengers", "crew_hired", "last_month"):
+                if key in held:
+                    ship[key] = held[key]
         return ship
 
     async def _traveller_ctx(
@@ -1142,8 +1145,18 @@ class RpgRunner:
                     return table.mark_look(str(a.get("seat", "")), str(a.get("text", ""))), False
                 case "world":
                     return table.see_world(
-                        str(a.get("name", "")), str(a.get("uwp", "")), str(a.get("note") or "")
+                        str(a.get("name", "")),
+                        str(a.get("uwp", "")),
+                        str(a.get("note") or ""),
+                        codes=a.get("codes"),
+                        zone=a.get("zone"),
                     ), False
+                case "cargo":
+                    return business.cargo(table, a), False
+                case "trade":
+                    return business.speculate(table, a), False
+                case "upkeep":
+                    return business.upkeep(table, a), False
                 case "look_up_rules":
                     return await self._look_up_rules(ctx, info, str(a.get("query", ""))), False
                 case "read_book":

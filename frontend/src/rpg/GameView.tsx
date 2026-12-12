@@ -616,7 +616,13 @@ export function TravellerShipStrip({
         </button>
       )}
       {open === "ship" && ship && (
-        <ShipSheet ship={ship} crew={crew} terms={terms} onClose={() => setOpen(null)} />
+        <ShipSheet
+          ship={ship}
+          crew={crew}
+          terms={terms}
+          market={game.state.market}
+          onClose={() => setOpen(null)}
+        />
       )}
       {open === "worlds" && (
         <WorldsSheet worlds={worlds} pack={pack} terms={terms} onClose={() => setOpen(null)} />

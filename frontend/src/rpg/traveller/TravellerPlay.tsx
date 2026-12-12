@@ -652,6 +652,35 @@ export function travellerChangeText(
       if (typeof d.where === "string") parts.push(d.where ? `now ${d.where}` : "leaves port");
       return `The ship ${parts.join(", ") || "changes"}${why}`;
     }
+    case "cargo": {
+      if (Array.isArray(d.delivered))
+        return `Delivered: ${(d.delivered as string[]).join("; ")}; Cr${Number(
+          d.paid ?? 0,
+        ).toLocaleString("en")} to the ship${why}`;
+      if (Array.isArray(d.took))
+        return `Taken aboard: ${(d.took as string[]).length} offer(s)${why}`;
+      return `${who} looks for passengers and freight to ${String(d.to ?? "?")}: ${Number(
+        d.found ?? 0,
+      )} offer(s)${why}`;
+    }
+    case "trade": {
+      const cr = (n: unknown) => `Cr${Math.abs(Number(n ?? 0)).toLocaleString("en")}`;
+      if (typeof d.bought === "string")
+        return `The ship buys ${String(d.tons)} t of ${d.bought} for ${cr(d.account)}${why}`;
+      if (typeof d.sold === "string")
+        return `The ship sells ${String(d.tons)} t of ${d.sold} for ${cr(d.account)}${why}`;
+      if (typeof d.quoted === "string")
+        return `A buyer offers ${cr(d.price)}/t for ${d.quoted}${why}`;
+      return `${who} finds a supplier at ${String(d.at ?? "?")}: ${Number(d.found ?? 0)} good(s)${why}`;
+    }
+    case "upkeep": {
+      if (typeof d.hired === "string")
+        return `${d.hired} joins the crew as ${String(d.role ?? "crew")}${why}`;
+      if (typeof d.dismissed === "string") return `${d.dismissed} leaves the crew${why}`;
+      return `The ship pays its month: Cr${Math.abs(Number(d.account ?? 0)).toLocaleString(
+        "en",
+      )}${why}`;
+    }
     case "look": {
       const marks = typeof d.marks === "string" ? d.marks : "";
       return marks ? `${who} now: ${marks}` : `${who} looks themselves again`;

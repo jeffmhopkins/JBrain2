@@ -1,6 +1,6 @@
 # Traveller rules pack and book corpus: the formats
 
-> **Status:** Living · **Last verified:** 2026-12-12 — each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
+> **Status:** Living · **Last verified:** 2026-12-12 — the ship runs as a business (running costs, passengers, freight, mail and speculative trade) from typed pack tables; each appearance draft starts from a random look; a Traveller has a personality an AI seat plays them from; a Traveller shows an uploaded portrait on its sheet and seats; the finished sheet can rewrite the history; a term note's draft knows whether stay-or-leave is still open; an event's automatic promotion can be taken as the commission; a table roll can offer a set row or the lowest of several; every item on a sheet has an ⓘ; a draft can rewrite the owner's own words; a check's result clause is its own step, and failing a check made to avoid injury rolls one
 
 How the owner's private Traveller data is shaped and loaded (`../plans/TRAVELLER_PLAN.md` §2,
 wave T0). The data itself is the owner's own extraction from books he bought, so **none of it
@@ -215,6 +215,83 @@ uwp:
 ```
 
 A field with no entry shows its digit and name only. `GET /api/rpg/rules/{id}/uwp` serves them.
+
+## Ship business (running costs, passengers, freight, mail, trade)
+
+`rpg/traveller/trade.py` (the rules) and `rpg/traveller/business.py` (the referee's `cargo`,
+`trade` and `upkeep` tools). Every number comes from the pack below; code holds only the
+procedure. A table the pack leaves out refuses the step that needs it by name ("The rules pack
+has no passage_rates table"), so a partly typed pack plays what it can. All values invented:
+
+```yaml
+tables:                                    # dice tables, read by the total rolled
+  - id: passenger_traffic                  # 2D + the search check's Effect + traffic_dms
+    name: Passenger Traffic
+    pages: "90"
+    dice: 2D
+    rows:
+      - {roll: "1-", text: "None.", passengers: "0"}      # how many passengers, as dice
+      - {roll: "2-6", text: "Few.", passengers: "1D"}
+      - {roll: "7+", text: "Many.", passengers: "3D"}
+  - id: freight_traffic                    # the same, per lot size; `lots` is how many lots
+    rows: [{roll: "4+", text: "Some.", lots: "1D"}, ...]
+  - id: modified_price                     # 3D + Broker + trade-code DMs
+    rows: [{roll: "6-12", text: "Fair.", purchase: 100, sale: 100}, ...]   # percents
+
+reference_tables:
+  - id: passage_rates                      # a row per jump distance, 1 to 6 parsecs
+    name: Passage
+    rows: [{parsecs: 1, high: 9000, middle: 5000, basic: 2000, low: 500, freight: 800}]
+  - id: traffic_dms                        # every DM on a traffic roll, one row each
+    name: Traffic DMs
+    rows:
+      # `applies`: passage classes (high middle basic low), lot sizes (major minor
+      # incidental), mail, or the groups `passengers` / `freight`.
+      - {id: big_port, applies: [passengers, freight], field: starport, codes: [A], dm: 2}
+      - {id: crowded, applies: [passengers], field: population, min: 8, dm: 3}   # eHex values
+      - {id: dear_berth, applies: [high], dm: -4}                    # no condition: always
+      - {id: far, applies: [passengers, freight], per_parsec: -1}     # x (parsecs - 1)
+      - {id: service, applies: [passengers], skill: Steward}          # the crew's best level
+      - {id: danger, applies: [passengers], zone: amber, dm: 1}
+      - {id: trade_world, applies: [freight], code: In, dm: 1}        # a trade code
+      - {id: busy_mail, applies: [mail], freight_dm_min: 2, dm: 1}     # by the freight DM
+      # A world condition reads the origin; add `world: destination` or `world: both`.
+  - id: freight_lots                       # each lot size's tonnage, as dice
+    rows: [{kind: major, tons: "1D x 10"}, {kind: minor, tons: "1D x 5"}, {kind: incidental, tons: "1D"}]
+  - id: mail_rules                         # one row; optional, no mail without it
+    rows: [{target: 12, containers: "1D", tons: 5, pay: 20000, armed_dm: 2}]
+  - id: running_costs                      # monthly life support
+    rows: [{id: person, monthly: 1000}, {id: low_berth, monthly: 100}, {id: stateroom, monthly: 500}]
+  - id: crew_salaries                      # a hire's pay by role, unless agreed otherwise
+    rows: [{role: Pilot, monthly: 6000}, {role: Steward, monthly: 2000}]
+
+trade:                                     # the trade goods; an entry with no price is skipped
+  - id: grain
+    name: Grain
+    availability: [Ag]                     # trade codes, or [All] for a common good
+    tons: "1D x 10"                        # what one supplier has
+    base_price: 500                        # Cr per ton
+    purchase: {Ag: 3}                      # purchase DMs by trade code
+    sale: {In: 2}                          # sale DMs by trade code
+    illegal: false                         # optional
+```
+
+**How play runs it.** The world card's worlds carry `codes` (the book's, given to the `world`
+tool, else derived from the UWP by the core rules' classifications) and `zone`. `cargo look`
+needs the searcher's Broker, Carouse or Streetwise check in the same scene (its Effect is the
+DM; one check serves one search), then rolls each passage class and lot size and, where the
+pack has it, mail. `trade goods` lists what a supplier at that world has (the common goods and
+those its codes make), each lot's tonnage and its price per ton rolled on 3D + the dealer's
+Broker DM + the world's best purchase DM - its best sale DM. `trade quote` rolls a buyer's
+price the other way round, at another world than the lot was bought at. A market found at a
+world and a quote stand for a week of game time, so nothing is re-rolled by asking again.
+`cargo take` loads whole lots (all or none, within the hold and the free low berths),
+`trade buy` pays from the ship's account (never past it), `cargo deliver` pays fares, freight
+and mail on arrival, and `upkeep month` bills the payment, maintenance, life support (every
+Traveller, hired hand and passenger aboard, low passengers at the low rate, plus staterooms)
+and salaries; the account may go negative. A setting or spacecraft entry may give
+`staterooms` and `low_berths` beside the other stats. The ship's `hold`, `passengers`,
+`crew_hired` and `last_month` go back to the campaign with it; the game's `market` does not.
 
 ## The book corpus (one JSON per book)
 
