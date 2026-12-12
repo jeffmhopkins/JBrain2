@@ -224,6 +224,9 @@ HOSTS = ("github.com", ".example.org")
         ("code", "web_fetch", {"url": "https://github.com:443/x"}, None),
         ("code", "web_fetch", {"url": "http://github.com:80/x"}, None),
         ("code", "web_fetch", {"url": "https://github.com./x"}, None),
+        ("code", "web_fetch", {"url": "https://github.com../x"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "https://.example.org/"}, "plain http(s)"),
+        ("code", "web_fetch", {"url": "http://[v1.x.example.org]/"}, "plain http(s)"),
         # A suffix matches on a label boundary only.
         ("code", "web_fetch", {"url": "https://evilexample.org/"}, "not on its host list"),
         ("code", "web_fetch", {"url": "https://example.org/"}, None),

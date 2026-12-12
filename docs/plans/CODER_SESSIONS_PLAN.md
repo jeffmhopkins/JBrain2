@@ -845,9 +845,11 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
   reconfigure` returns before the new lists are live, so a `CONNECT` checked in between passes
   under the old ones. The cut therefore also has the gateway refuse new `:3128` connections
   for 5 s, and the api cuts again about 6 s later (in the background, logged). The residual is
-  a reload slower than that window: a tunnel opened after the second cut under the old lists
-  lives until `client_lifetime`. Every narrowing cuts, whether the session is running or
-  still creating.
+  a reload slower than that window (about 11 s, the first hold, the second cut and its hold):
+  a tunnel opened under the old lists after that lives until `client_lifetime`. Every
+  narrowing cuts, whether the session is running or still creating, once its gateway has an
+  address (before that there is nothing open to cut, and the pushed lists already narrow).
+  Narrowing a session while its clone runs can end the clone, which then stops the session.
 - **What Code mode is not**: a fence against data leaving. GitHub serves arbitrary content,
   and the registries sit on shared CDNs where an SNI check can be fronted, so Code narrows
   reach; only **Off** contains data. §6's residuals say so per mode.

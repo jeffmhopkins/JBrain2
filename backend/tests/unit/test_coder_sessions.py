@@ -1202,6 +1202,47 @@ async def test_an_off_create_clones_through_its_repo_s_host_then_ends_off_with_a
     assert len(gw.cuts()) == 2 and deps.cloning == set()
 
 
+async def test_an_unreadable_row_after_the_clone_still_takes_the_allowance_away() -> None:
+    sup, repo = Sup(), FakeRepo()
+    deps = make_deps(sup, repo=repo)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=GITLAB, branch="main", model=None, network_mode="off"
+    )
+    sid = prepared.row.sid
+    deps.cloning.add(sid)
+
+    async def broken(ctx: SessionContext, sid_: str) -> cs.SandboxRow | None:
+        raise RuntimeError("db down")
+
+    repo.get = broken  # type: ignore[method-assign]
+    await cs._end_clone(deps, CTX, sid)
+    assert deps.cloning == set() and sup.calls("POST", "/coder/egress_modes")
+
+
+async def test_a_failed_second_cut_is_only_logged() -> None:
+    sup, repo = Sup(), FakeRepo([replace(_row("running"), gateway_ip=GW_IP)])
+    gw = Gateway(cut=httpx.Response(200, json={"cut": 0}))
+    deps = make_deps(sup, repo=repo, gateway=gw)
+    row = next(iter(repo.rows.values()))
+    calls: list[int] = []
+    real = cs.cut_tunnels
+
+    async def flaky(deps_: cs.CoderDeps, row_: cs.SandboxRow) -> int | None:
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("boom")
+        return await real(deps_, row_)
+
+    cs_cut = cs.cut_tunnels
+    cs.cut_tunnels = flaky  # type: ignore[assignment]
+    try:
+        assert await cs.narrow_cut(deps, row) == 0
+        await _settle(deps)
+    finally:
+        cs.cut_tunnels = cs_cut  # type: ignore[assignment]
+    assert len(calls) == 2 and deps.background == set()
+
+
 async def test_a_code_create_for_a_host_off_the_list_clones_and_keeps_it() -> None:
     sup, repo = Sup(), FakeRepo()
     gw = Gateway()

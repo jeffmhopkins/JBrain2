@@ -218,11 +218,14 @@ def _url_host(url: object) -> str | None:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme.lower() not in ("http", "https") or not host or "@" in parts.netloc:
+    if parts.scheme.lower() not in ("http", "https") or not host:
         return None
-    if port not in _URL_PORTS:
+    # No userinfo, and no bracketed literal (IPv6, or urlsplit's IPvFuture pass-through).
+    if "@" in parts.netloc or "[" in parts.netloc or port not in _URL_PORTS:
         return None
-    host = host.rstrip(".")
+    host = host.removesuffix(".")
+    if host.startswith("."):
+        return None
     return host if valid_host(host) else None
 
 

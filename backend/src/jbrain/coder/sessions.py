@@ -637,13 +637,17 @@ async def _end_clone(deps: CoderDeps, ctx: SessionContext, sid: str) -> None:
     the session rather than leave the allowance listed."""
     async with deps.egress_lock:
         deps.cloning.discard(sid)
-        row = await deps.repo.get(ctx, sid)
         narrowed = False
-        if row is not None and row.state in LIVE_STATES:
-            code_hosts = await deps.code_hosts()
-            narrowed = netmode.is_narrowing(
-                *_reach(row, code_hosts, cloning=True), *_reach(row, code_hosts, cloning=False)
-            )
+        try:
+            row = await deps.repo.get(ctx, sid)
+            if row is not None and row.state in LIVE_STATES:
+                code_hosts = await deps.code_hosts()
+                narrowed = netmode.is_narrowing(
+                    *_reach(row, code_hosts, cloning=True), *_reach(row, code_hosts, cloning=False)
+                )
+        except Exception:  # noqa: BLE001 — the push below must still take the allowance away
+            log.warning("coder: reading %s after its clone failed", sid, exc_info=True)
+            row = None
         try:
             await _push_modes_locked(deps)
             pushed = True
@@ -874,8 +878,12 @@ async def narrow_cut(deps: CoderDeps, row: SandboxRow) -> int | None:
     cut = await cut_tunnels(deps, row)
 
     async def again() -> None:
-        await asyncio.sleep(deps.recut_after_s)
-        late = await cut_tunnels(deps, row)
+        try:
+            await asyncio.sleep(deps.recut_after_s)
+            late = await cut_tunnels(deps, row)
+        except Exception:  # noqa: BLE001 — best effort; client_lifetime is the backstop
+            log.warning("coder: second cut for %s failed", row.sid, exc_info=True)
+            return
         log.info("coder: second cut for %s ended %s tunnels", row.sid, late)
 
     task = asyncio.create_task(again())
