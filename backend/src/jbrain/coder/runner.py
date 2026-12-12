@@ -117,6 +117,10 @@ def context_window(model: str) -> int:
     return pool.cap(JCODE_ROLE) if pool is not None else local_catalog.context_window(model)
 
 
+# The most of an interruption's reason a turn keeps (a stderr tail plus its framing).
+REASON_CHARS = 1000
+
+
 class CoderTurn(_LiveTurn):
     """A Coder turn's live broker: as jerv's, plus `detach` for the api's shutdown."""
 
@@ -452,11 +456,11 @@ class CoderRunner:
             raise
         except (AcpError, OSError, websockets.WebSocketException) as exc:
             log.warning("coder.turn_interrupted sid=%s reason=%r", turn.sid, exc)
-            live.reason = f"{type(exc).__name__}: {exc}"
+            live.reason = f"{type(exc).__name__}: {exc}"[:REASON_CHARS]
             stop_reason = "interrupted"
         except Exception as exc:  # noqa: BLE001 — the turn closes with an error, never hangs
             log.warning("coder.turn_failed sid=%s", turn.sid, exc_info=True)
-            live.reason = f"{type(exc).__name__}: {exc}"
+            live.reason = f"{type(exc).__name__}: {exc}"[:REASON_CHARS]
             stop_reason = "error"
         finally:
             if not detached:

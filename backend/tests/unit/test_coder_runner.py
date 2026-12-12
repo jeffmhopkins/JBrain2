@@ -628,6 +628,7 @@ async def test_an_unexpected_failure_closes_the_turn_as_an_error() -> None:
     _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
     await _finish(live)
     assert _events(live) == [{"type": "done", "stop_reason": "error"}]
+    assert live.reason == "RuntimeError: bug"
 
 
 # --- what the model route asks -----------------------------------------------------------

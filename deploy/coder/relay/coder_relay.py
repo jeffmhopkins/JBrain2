@@ -491,7 +491,6 @@ class Agent:
         self.proc: asyncio.subprocess.Process | None = None
         self.pump: asyncio.Task[None] | None = None
         self.err_pump: asyncio.Task[None] | None = None
-        self.err_tail = bytearray()
         self.write_lock = asyncio.Lock()
         # Bumped per start, so a client can tell this agent from one it initialized
         # before (whose ACP state is gone). It restarts at 1 with the relay, so the
@@ -527,14 +526,22 @@ class Agent:
             stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
-        self.err_tail = bytearray()
-        self.err_pump = asyncio.create_task(self._drain_err(self.proc))
+        if self.err_pump is not None:
+            # A grandchild of the last agent may still hold its stderr open.
+            self.err_pump.cancel()
+        tail = bytearray()
+        self.err_pump = asyncio.create_task(self._drain_err(self.proc, tail))
         self.generation += 1
         started = relay_event(event="started", generation=self.generation)
         self.buffer.append(KIND_RELAY, started)
-        self.pump = asyncio.create_task(self._pump(self.proc))
+        self.pump = asyncio.create_task(self._pump(self.proc, self.err_pump, tail))
 
-    async def _pump(self, proc: asyncio.subprocess.Process) -> None:
+    async def _pump(
+        self,
+        proc: asyncio.subprocess.Process,
+        err_pump: asyncio.Task[None],
+        err_tail: bytearray,
+    ) -> None:
         assert proc.stdout is not None
         limit = self.config.line_limit
         pending = bytearray()
@@ -556,23 +563,24 @@ class Agent:
                 skipping = True
                 pending.clear()
         code = await proc.wait()
-        if self.err_pump is not None:
-            # A grandchild still holding stderr open must not hold up the exit event.
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(self.err_pump), ERR_DRAIN_S)
-        tail = bytes(self.err_tail).decode(errors="replace")
+        # A grandchild still holding stderr open must not hold up the exit event, and
+        # `wait` never raises the drain's own failure.
+        await asyncio.wait({err_pump}, timeout=ERR_DRAIN_S)
+        tail = bytes(err_tail).decode(errors="replace")
         self.buffer.append(KIND_RELAY, relay_event(event="exit", code=code, stderr=tail))
 
-    async def _drain_err(self, proc: asyncio.subprocess.Process) -> None:
+    async def _drain_err(self, proc: asyncio.subprocess.Process, tail: bytearray) -> None:
         """Keep the agent's stderr flowing to the container log, and its last
         `ERR_TAIL_BYTES` for the exit event: why an agent died is otherwise readable only
         on the host."""
         assert proc.stderr is not None
         while chunk := await proc.stderr.read(READ_CHUNK):
-            sys.stderr.buffer.write(chunk)
-            sys.stderr.flush()
-            self.err_tail += chunk
-            del self.err_tail[:-ERR_TAIL_BYTES]
+            tail += chunk
+            del tail[:-ERR_TAIL_BYTES]
+            # A broken log must not stop the reading: an unread stderr blocks the agent.
+            with contextlib.suppress(OSError, ValueError):
+                sys.stderr.buffer.write(chunk)
+                sys.stderr.flush()
 
     async def write(self, line: bytes) -> None:
         proc = self.proc
@@ -588,6 +596,8 @@ class Agent:
                 os.killpg(self.proc.pid, signal.SIGKILL)
         if self.pump is not None:
             await asyncio.gather(self.pump, return_exceptions=True)
+        if self.err_pump is not None:
+            self.err_pump.cancel()
 
 
 def preview_target(target: str) -> tuple[int, str]:
