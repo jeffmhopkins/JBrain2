@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 from jbrain.agent import rpgtools
 from jbrain.api import agent as agent_api
@@ -59,44 +59,67 @@ def test_a_long_record_reads_in_windows_from_either_end() -> None:
     assert "characters 0-" in rpgtools.window(body, True, label="log", tool="t")
 
 
+class _Books:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.bodies: list[bool] = []
+        self.chars = 3_500
+
+    async def books(self, ctx: SessionContext) -> list[BookRow]:
+        if self.fail:
+            raise RuntimeError("db down")
+        then = datetime(2026, 12, 1, tzinfo=UTC)
+        return [
+            BookRow("starwright", "S", "rules", 2, self.chars, then),
+            BookRow("adventure", "A", "gm", 9, 9_000_000, then),
+        ]
+
+    async def whole(self, ctx: SessionContext, *, bodies: bool = True) -> list[Book]:
+        self.bodies.append(bodies)
+        book = _book(3_500)
+        if bodies:
+            return [book]
+        return [replace(book, sections=tuple(replace(x, text="") for x in book.sections))]
+
+
+def _request(rules: Any) -> Any:
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(rpg_rules_prompt=rules)))
+
+
 async def test_the_chat_turn_degrades_to_the_search_tools() -> None:
-    def request(books: Any) -> Any:
-        return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(rpg_books=books)))
-
-    class Books:
-        def __init__(self, fail: bool) -> None:
-            self.fail = fail
-            self.bodies: list[bool] = []
-
-        async def books(self, ctx: SessionContext) -> list[BookRow]:
-            if self.fail:
-                raise RuntimeError("db down")
-            now = datetime.now(UTC)
-            return [
-                BookRow("starwright", "S", "rules", 2, 3_500, now),
-                BookRow("adventure", "A", "gm", 9, 9_000_000, now),
-            ]
-
-        async def whole(self, ctx: SessionContext, *, bodies: bool = True) -> list[Book]:
-            self.bodies.append(bodies)
-            book = _book(3_500)
-            if bodies:
-                return [book]
-            return [replace(book, sections=tuple(replace(x, text="") for x in book.sections))]
-
     # Sized from the listing, the GM's book never counted: a window with room reads it whole,
     # and one without never pulls the text, yet still states the book's real size.
-    fits = Books(False)
-    got = await agent_api._traveller_rules_block(request(fits), OWNER, 200_000)
+    fits = _Books()
+    got = await agent_api._traveller_rules_block(
+        _request(rpgtools.RulesPrompt(cast(Any, fits))), OWNER, 200_000
+    )
     assert "The rulebook, whole" in got
     assert fits.bodies == [True]
-    tight = Books(False)
-    got = await agent_api._traveller_rules_block(request(tight), OWNER, 1_000)
+    tight = _Books()
+    got = await agent_api._traveller_rules_block(
+        _request(rpgtools.RulesPrompt(cast(Any, tight))), OWNER, 1_000
+    )
     assert "The rulebook, by its contents" in got
     assert "about 1,000 tokens" in got
     assert tight.bodies == [False]
-    failed = await agent_api._traveller_rules_block(request(Books(True)), OWNER, 200_000)
+    failed = await agent_api._traveller_rules_block(
+        _request(rpgtools.RulesPrompt(cast(Any, _Books(True)))), OWNER, 200_000
+    )
     assert failed == agent_api.TRAVELLER_RULES_FALLBACK
-    assert await agent_api._traveller_rules_block(request(None), OWNER, 200_000) == (
+    assert await agent_api._traveller_rules_block(_request(None), OWNER, 200_000) == (
         agent_api.TRAVELLER_RULES_FALLBACK
     )
+
+
+async def test_the_block_is_read_once_until_the_books_or_the_window_change() -> None:
+    books = _Books()
+    rules = rpgtools.RulesPrompt(cast(Any, books))
+    first = await rules.block(OWNER, 200_000)
+    assert await rules.block(OWNER, 200_000) == first
+    assert books.bodies == [True], "the whole text is not pulled again for the same books"
+    await rules.block(OWNER, 1_000)
+    assert books.bodies == [True, False]
+    books.chars = 4_000  # a book re-uploaded
+    await rules.block(OWNER, 1_000)
+    assert books.bodies == [True, False, False]
+    assert rpgtools.traveller_rules_prompt("P", "B") == "P\n\nB"
