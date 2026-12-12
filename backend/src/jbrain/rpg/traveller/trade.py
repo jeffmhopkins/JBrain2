@@ -42,10 +42,11 @@ NAME_MAX: Final = 80
 CREDITS_MAX: Final = 1_000_000_000
 TONS_MAX: Final = 1_000_000
 COUNT_MAX: Final = 10_000
+SKILL_LEVEL_MAX: Final = 6
 # A market found at a world stands for a week of game time: the book's search takes days, so a
 # second search sooner would only be a free re-roll of the same traffic or prices.
 MARKET_SECONDS: Final = 7 * 86_400
-# A supplier or buyer whose price was turned down won't deal again for a month (the book).
+# p210: each earlier supplier (or buyer) search on a world in the same month is DM-1 to the next.
 DEAL_SECONDS: Final = 28 * 86_400
 UWP_FIELDS: Final = (
     "starport",
@@ -98,8 +99,10 @@ def _in(v: int, *spans: tuple[int, int]) -> bool:
 
 
 def trade_codes(uwp: str) -> list[str]:
-    """The trade classifications a UWP earns, as the core rules define them from the world's
-    numbers. A book that prints a world's codes overrides these (`world` takes `codes`)."""
+    """The trade classifications a UWP earns from the world's numbers. De, Lo, Lt, Ni and Wa
+    follow the 2022 update's thresholds rather than the 2020 printing's p228 table, which
+    read literally makes an empty world Lo, Lt and Ni (TRAVELLER_RULINGS.md). A book that
+    prints a world's codes overrides these (`world` takes `codes`)."""
     raw = uwp_values(uwp)
     s, a, h, p, g, law = (
         ehex(raw[k])
@@ -262,13 +265,14 @@ _WORDS: Final = (
     ),
     (re.compile(r"\barmed\b", re.I), lambda m: {"armed": True}),
     (re.compile(r"social standing", re.I), lambda m: {"soc": True}),
+    (re.compile(r"naval or scout rank", re.I), lambda m: {"rank": True}),
 )
 
 
 def _condition(row: Mapping[str, Any]) -> dict[str, Any]:
     """What a DM row asks of a search, typed or read from its words. A row the engine can't
-    read (a Naval or Scout rank) is skipped: the referee adds it to the check if it applies."""
-    if any(k in row for k in (*_TYPED, "armed", "soc")):
+    read is skipped: the referee adds it to the check if it applies."""
+    if any(k in row for k in (*_TYPED, "armed", "soc", "rank")):
         return dict(row)
     text = str(row.get("text") or row.get("name") or "")
     for pattern, make in _WORDS:
@@ -308,6 +312,7 @@ def traffic_dms(
     freight_dm: int | None = None,
     armed: bool = False,
     soc_dm: int = 0,
+    rank: int = 0,
 ) -> list[DM]:
     """The DMs on one traffic roll at `world`: `kind` is a passage (high, ...), a lot size
     (major, ...), `freight` for the freight DMs every lot shares, or `mail`. The search
@@ -332,6 +337,8 @@ def traffic_dms(
             dm = (skill_levels or {}).get(str(cond["skill"]).casefold(), 0)
         elif cond.get("soc"):
             dm = soc_dm
+        elif cond.get("rank"):
+            dm = rank
         elif cond.get("armed"):
             if not armed:
                 continue
@@ -424,6 +431,7 @@ def find_traffic(
     skill_levels: Mapping[str, int] | None = None,
     armed: bool = False,
     soc_dm: int = 0,
+    rank: int = 0,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Who and what wants passage from `origin` to `dest`: each passage class and freight lot
     size rolled on the pack's traffic tables, then mail. Returns the offers and a line per
@@ -484,7 +492,7 @@ def find_traffic(
                         "pay": tons * rate["freight"],
                     }
                 )
-    mail = _mail(pack, origin, freight_dm, rng, armed=armed, soc_dm=soc_dm)
+    mail = _mail(pack, origin, freight_dm, rng, armed=armed, soc_dm=soc_dm, rank=rank)
     if mail is not None:
         offer, line = mail
         said.append(line)
@@ -501,6 +509,7 @@ def _mail(
     *,
     armed: bool,
     soc_dm: int,
+    rank: int = 0,
 ) -> tuple[dict[str, Any] | None, str] | None:
     """Mail, where the pack has its rule: the freight DM's band and the mail DMs on 2D against
     the pack's target, then so many containers, each a fixed tonnage and pay."""
@@ -519,7 +528,9 @@ def _mail(
     if target is None or tons is None or pay is None or count is None:
         raise RuleError("The rules pack's mail table needs target, containers, tons and pay.")
     dms = (
-        traffic_dms(pack, "mail", world, freight_dm=freight_dm, armed=armed, soc_dm=soc_dm)
+        traffic_dms(
+            pack, "mail", world, freight_dm=freight_dm, armed=armed, soc_dm=soc_dm, rank=rank
+        )
         if isinstance(rows, list) and rows
         else []
     )
@@ -553,14 +564,19 @@ class Good:
         return "All" in self.availability
 
 
+def _dm_key(raw: Any) -> str:
+    # A zone DM (p212-213's "Amber Zone +2") is matched against the world's zone, so it keeps
+    # its whole word; a trade code is two letters.
+    word = str(raw).strip().split()[0] if str(raw).strip() else ""
+    if word.lower() in ("amber", "red"):
+        return word.capitalize()
+    return str(raw)[:2].capitalize()
+
+
 def _dms_map(raw: Any) -> dict[str, int]:
     if not isinstance(raw, Mapping):
         return {}
-    return {
-        str(k)[:2].capitalize(): v
-        for k, v in raw.items()
-        if isinstance(v, int) and not isinstance(v, bool)
-    }
+    return {_dm_key(k): v for k, v in raw.items() if isinstance(v, int) and not isinstance(v, bool)}
 
 
 def goods(pack: RulesPack | None) -> list[Good]:
@@ -615,6 +631,40 @@ def _best(dms: Mapping[str, int], codes: Iterable[str]) -> tuple[str, int] | Non
     return max(held, key=lambda x: x[1]) if held else None
 
 
+def _deal_codes(world: World) -> tuple[str, ...]:
+    """What a good's DMs are matched against: the world's trade codes and its travel zone."""
+    return (*world.codes, world.zone.capitalize()) if world.zone != "green" else world.codes
+
+
+LAW_LEVELS: Final = "law_level"
+
+
+def ban_level(pack: RulesPack | None, item: Good) -> int | None:
+    """The Law Level a good is banned at, where the book gives one. The law table bans only
+    weapons and armor, so only a weapons good has one: p211's own example reads "any weapons"
+    against the Military weapons row."""
+    if "weapon" not in f"{item.id} {item.name}".lower():
+        return None
+    table = pack.table(LAW_LEVELS) if pack is not None else None
+    for row in table.rows if table is not None else ():
+        words = f"{row.text} {row.fields.get('weapons_banned') or ''}".lower()
+        if "military weapons" in words and row.low is not None:
+            return row.low
+    return None
+
+
+def law_sale_dm(pack: RulesPack | None, item: Good, world: World) -> DM | None:
+    """p211: a locally banned good's Sale DM is the world's Law Level less the level it is
+    banned at; None where the world doesn't ban it."""
+    ban = ban_level(pack, item)
+    if ban is None:
+        return None
+    law = level(world.value("law"))
+    if law <= ban:
+        return None
+    return DM(f"banned at Law {ban}, here Law {law}", law - ban)
+
+
 def price(
     pack: RulesPack | None,
     item: Good,
@@ -631,9 +681,15 @@ def price(
     table = _dice_table(pack, "modified_price")
     mine, theirs = (item.sale, item.purchase) if selling else (item.purchase, item.sale)
     dms = [broker, *extra]
-    if (up := _best(mine, world.codes)) is not None:
+    codes = _deal_codes(world)
+    up = _best(mine, codes)
+    # Universally and locally illegal at once: p211 takes whichever Sale DM is higher.
+    smuggled = law_sale_dm(pack, item, world) if selling else None
+    if smuggled is not None and (up is None or smuggled.value > up[1]):
+        dms.append(smuggled)
+    elif up is not None:
         dms.append(DM(f"{up[0]} {'sale' if selling else 'purchase'}", up[1]))
-    if (down := _best(theirs, world.codes)) is not None:
+    if (down := _best(theirs, codes)) is not None:
         dms.append(DM(f"{down[0]} {'purchase' if selling else 'sale'}", -down[1]))
     faces = d.throw(3, rng)
     total = sum(faces) + sum(p.value for p in dms)
@@ -716,9 +772,10 @@ def hold_tons(ship: Mapping[str, Any]) -> int:
 
 
 def room(ship: Mapping[str, Any]) -> int | None:
-    """Tons free in the hold, or None for a ship whose sheet gives no cargo capacity."""
+    """Tons free in the hold, after the cargo and the room passengers take there, or None for
+    a ship whose sheet gives no cargo capacity."""
     cap = ship.get("cargo")
-    return None if not isinstance(cap, int) else cap - hold_tons(ship)
+    return None if not isinstance(cap, int) else cap - hold_tons(ship) - passenger_space(ship)[1]
 
 
 def low_berths_free(ship: Mapping[str, Any]) -> int | None:
@@ -731,18 +788,75 @@ def low_berths_free(ship: Mapping[str, Any]) -> int | None:
     return cap - used
 
 
-def staterooms_free(ship: Mapping[str, Any]) -> int | None:
-    """Staterooms left for passengers: the sheet's count less one per hired hand and per
-    passenger already aboard. A generous bound (the Travellers' own cabins and who doubles up
-    are the referee's call), but it stops a ship boarding more fares than it has rooms."""
-    cap = ship.get("staterooms")
-    if not isinstance(cap, int):
-        return None
-    hired = len(ship.get("crew_hired") or [])
-    aboard = sum(
-        int(p.get("count") or 0) for p in ship.get("passengers") or [] if p.get("kind") != "low"
+# p149 and p206: four basic passengers share a stateroom, or each takes 2 t of spare room; a
+# high passenger brings a ton of baggage.
+BASIC_PER_STATEROOM: Final = 4
+BASIC_TONS: Final = 2
+HIGH_BAGGAGE_TONS: Final = 1
+# p149: a Steward level per ten high and per hundred middle; Steward 0 serves ten middle.
+HIGH_PER_STEWARD: Final = 10
+MIDDLE_PER_STEWARD: Final = 100
+MIDDLE_PER_STEWARD_0: Final = 10
+
+
+def _aboard(ship: Mapping[str, Any], kind: str) -> int:
+    return sum(
+        int(p.get("count") or 0) for p in ship.get("passengers") or [] if p.get("kind") == kind
     )
-    return cap - hired - aboard
+
+
+def _passenger_rooms(ship: Mapping[str, Any]) -> int | None:
+    """Staterooms the sheet leaves for passengers: its count less one per hired hand. A
+    generous bound (the Travellers' own cabins are the referee's call), but it stops a ship
+    boarding more fares than it has rooms."""
+    cap = ship.get("staterooms")
+    return cap - len(ship.get("crew_hired") or []) if isinstance(cap, int) else None
+
+
+def passenger_space(ship: Mapping[str, Any]) -> tuple[int, int]:
+    """The staterooms and hold tons the passengers aboard take. High and middle passengers
+    each take a stateroom first; basic ones crowd four to a room left over, and the rest
+    bunk in the hold."""
+    high, middle, basic = (_aboard(ship, k) for k in ("high", "middle", "basic"))
+    cap = _passenger_rooms(ship)
+    rooms = high + middle
+    shared = basic if cap is None else min(basic, max(0, cap - rooms) * BASIC_PER_STATEROOM)
+    rooms += -(-shared // BASIC_PER_STATEROOM)
+    return rooms, high * HIGH_BAGGAGE_TONS + (basic - shared) * BASIC_TONS
+
+
+def staterooms_free(ship: Mapping[str, Any]) -> int | None:
+    """Staterooms no passenger has yet, crowded basic passengers included."""
+    cap = _passenger_rooms(ship)
+    return None if cap is None else cap - passenger_space(ship)[0]
+
+
+def steward_need(high: int, middle: int) -> int:
+    return -(-high // HIGH_PER_STEWARD) + -(-middle // MIDDLE_PER_STEWARD)
+
+
+def _check_berths(ship: Mapping[str, Any], stewards: tuple[int, bool] | None) -> None:
+    """Refuse a passenger list the ship can't carry: more baggage and bunks than the hold, or
+    more service than its stewards' levels give (`stewards` is the crew's Steward levels
+    summed, and whether anyone has the skill at all; None skips the check)."""
+    high, middle = _aboard(ship, "high"), _aboard(ship, "middle")
+    free = room(ship)
+    if free is not None and free < 0:
+        raise RuleError(
+            "The hold can't take them: each high passenger brings a ton of baggage, and each"
+            f" basic passenger past four to a free stateroom takes {BASIC_TONS} t."
+        )
+    if stewards is None:
+        return
+    levels, any_steward = stewards
+    need = steward_need(high, middle)
+    if need <= levels or (high == 0 and middle <= MIDDLE_PER_STEWARD_0 and any_steward):
+        return
+    raise RuleError(
+        f"{high} high and {middle} middle passenger(s) need {need} level(s) of Steward (one per"
+        f" {HIGH_PER_STEWARD} high, one per {MIDDLE_PER_STEWARD} middle; Steward 0 serves"
+        f" {MIDDLE_PER_STEWARD_0} middle); the crew has {levels}. Hire a steward (upkeep hire)."
+    )
 
 
 def _lot_id(ship: Mapping[str, Any]) -> str:
@@ -754,7 +868,12 @@ def _lot_id(ship: Mapping[str, Any]) -> str:
 
 
 def take(
-    ship: dict[str, Any], offer: Mapping[str, Any], *, tons: int | None = None, origin: str
+    ship: dict[str, Any],
+    offer: Mapping[str, Any],
+    *,
+    tons: int | None = None,
+    origin: str,
+    stewards: tuple[int, bool] | None = None,
 ) -> dict[str, Any]:
     """Load an offer: passengers aboard, a freight lot or mail into the hold, or goods bought
     (`tons` of them, at most what is offered). Returns what went aboard. Goods are paid for
@@ -767,8 +886,6 @@ def take(
         count = int(offer["count"])
         if kind == "low" and (berths := low_berths_free(ship)) is not None and count > berths:
             raise RuleError(f"Only {berths} low berth(s) are free.")
-        if kind != "low" and (rooms := staterooms_free(ship)) is not None and count > rooms:
-            raise RuleError(f"Only {max(0, rooms)} stateroom(s) are free for passengers.")
         made = {
             "id": _lot_id(ship),
             "kind": kind,
@@ -777,6 +894,13 @@ def take(
             "fare": int(offer["fare"]),
             "from": origin,
         }
+        cap = _passenger_rooms(ship)
+        if kind in ("high", "middle") and cap is not None:
+            taken = _aboard(ship, "high") + _aboard(ship, "middle")
+            if taken + count > cap:
+                raise RuleError(f"Only {max(0, cap - taken)} stateroom(s) are free for passengers.")
+        if kind != "low":
+            _check_berths({**ship, "passengers": [*(ship.get("passengers") or []), made]}, stewards)
         ship.setdefault("passengers", []).append(made)
         return made
     if len(ship.get("hold") or []) >= HOLD_MAX:
@@ -814,9 +938,13 @@ def take(
     return made
 
 
-def deliver(ship: dict[str, Any], world: str) -> tuple[int, list[str]]:
+def deliver(ship: dict[str, Any], world: str, *, late_cut: int = 0) -> tuple[int, list[str]]:
     """Everything bound for `world` leaves the ship and its pay comes due: the passengers'
-    fares and the freight and mail pay. Returns the credits and a line per item."""
+    fares and the freight and mail pay, each freight lot's cut by `late_cut` percent when it
+    arrives late (p208: 1D+4 x 10%, rolled by the caller). Returns the credits and a line per
+    item."""
+    if not 0 <= late_cut <= 100:
+        raise RuleError("late_cut is a percentage, 0 to 100.")
     key = world.casefold()
     paid = 0
     said: list[str] = []
@@ -830,8 +958,13 @@ def deliver(ship: dict[str, Any], world: str) -> tuple[int, list[str]]:
             keep_p.append(p)
     for lot in ship.get("hold") or []:
         if lot.get("kind") != "goods" and str(lot.get("to", "")).casefold() == key:
-            paid += int(lot["pay"])
-            said.append(f"{lot['name']} ({lot['tons']} t) Cr{int(lot['pay']):,}")
+            due = int(lot["pay"])
+            late = ""
+            if late_cut and lot.get("kind") in FREIGHT:
+                due = due * (100 - late_cut) // 100
+                late = f", {late_cut}% off for lateness"
+            paid += due
+            said.append(f"{lot['name']} ({lot['tons']} t) Cr{due:,}{late}")
         else:
             keep_h.append(lot)
     if not said:
@@ -864,18 +997,71 @@ def running(pack: RulesPack | None) -> tuple[dict[str, int], dict[str, int]]:
     return rates, salaries
 
 
+FACILITIES: Final = "starport_facilities"
+FUEL_KINDS: Final = ("refined", "unrefined")
+
+
+def fuel_prices(pack: RulesPack | None) -> dict[str, int]:
+    """Credits a ton of refined and of unrefined fuel, from the running cost table's Fuel row:
+    typed (`refined`, `unrefined`) or as the book words it ("Cr500 per refined ton, ...")."""
+    for row in _rows(pack, RUNNING):
+        text = " ".join(str(row.get("text") or row.get("id") or "").split()).lower()
+        if not text.startswith("fuel"):
+            continue
+        got = {k: v for k in FUEL_KINDS if (v := _int(row.get(k))) is not None}
+        words = str(row.get("monthly", row.get("monthly_cost")) or "")
+        for amount, kind in re.findall(r"Cr\s?([\d,]+) per (refined|unrefined) ton", words, re.I):
+            got.setdefault(kind.lower(), int(amount.replace(",", "")))
+        if len(got) == len(FUEL_KINDS):
+            return got
+    raise RuleError(f"The rules pack's {RUNNING} has no fuel prices, so fuel can't be sold.")
+
+
+def _port_row(pack: RulesPack | None, port: str) -> Mapping[str, Any]:
+    for row in _rows(pack, FACILITIES):
+        if str(row.get("roll") or row.get("class") or "").strip().upper() == port.upper():
+            return row
+    raise RuleError(f"The rules pack's {FACILITIES} has no class {port} starport.")
+
+
+def port_fuel(pack: RulesPack | None, port: str) -> str | None:
+    """The fuel a class of starport sells: refined, unrefined, or None."""
+    words = str(_port_row(pack, port).get("fuel") or "").strip().lower()
+    return next((k for k in ("unrefined", "refined") if words.startswith(k)), None)
+
+
+def berthing_cost(pack: RulesPack | None, port: str, rng: random.Random) -> tuple[int, str]:
+    """A class of starport's berthing fee, rolled from its row ("1D x Cr500"); 0 where it is
+    free. Returns the credits and the roll in words."""
+    words = str(_port_row(pack, port).get("berthing_cost") or "").strip()
+    m = re.match(r"(\d*D\d*)\s*[x×*]\s*Cr\s?([\d,]+)", words, re.I)
+    if m is None:
+        if _credits(words) is not None:
+            return int(_credits(words) or 0), words
+        return 0, "free"
+    got = d.roll(d.parse(m[1]), rng)
+    each = int(m[2].replace(",", ""))
+    return got.total * each, f"{m[1]} {list(got.dice)} x Cr{each:,}"
+
+
 def salary(pack: RulesPack | None, role: str) -> int | None:
     return running(pack)[1].get(" ".join(str(role).split()).casefold())
 
 
-def month(pack: RulesPack | None, ship: Mapping[str, Any], travellers: int) -> dict[str, int]:
+def month(
+    pack: RulesPack | None,
+    ship: Mapping[str, Any],
+    travellers: int,
+    *,
+    maintenance: bool = True,
+) -> dict[str, int]:
     """A month's running costs, by item: the mortgage payment and maintenance from the ship's
-    sheet, life support (every stateroom, and everyone aboard not in a low berth; each
-    occupied low berth at its own rate) and the hired crew's pay."""
+    sheet (unless the crew skip it), life support (every stateroom, and everyone aboard not in
+    a low berth; each occupied low berth at its own rate) and the hired crew's pay."""
     out: dict[str, int] = {}
     if isinstance(ship.get("payment"), int) and ship["payment"]:
         out["payment"] = int(ship["payment"])
-    if isinstance(ship.get("maintenance"), int) and ship["maintenance"]:
+    if maintenance and isinstance(ship.get("maintenance"), int) and ship["maintenance"]:
         out["maintenance"] = int(ship["maintenance"])
     rates = running(pack)[0]
     hired = ship.get("crew_hired") or []
@@ -953,13 +1139,14 @@ def clean_business(raw: Mapping[str, Any], out: dict[str, Any]) -> None:
     hired = []
     for c in raw.get("crew_hired") or [] if isinstance(raw.get("crew_hired"), list) else []:
         if isinstance(c, Mapping) and _text(c.get("name")):
-            hired.append(
-                {
-                    "name": _text(c.get("name")),
-                    "role": _text(c.get("role")),
-                    "salary": _count(c.get("salary"), CREDITS_MAX) or 0,
-                }
-            )
+            hand = {
+                "name": _text(c.get("name")),
+                "role": _text(c.get("role")),
+                "salary": _count(c.get("salary"), CREDITS_MAX) or 0,
+            }
+            if (lvl := _count(c.get("level"), SKILL_LEVEL_MAX)) is not None:
+                hand["level"] = lvl
+            hired.append(hand)
     # A missing or repeated id gets a fresh one, so a lot is never sold for another.
     seen: set[str] = set()
     for item in (*hold, *passengers):

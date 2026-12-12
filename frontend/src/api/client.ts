@@ -5334,9 +5334,13 @@ export interface TravellerShip {
   hull_now?: number;
   fuel?: number;
   fuel_now?: number;
+  /** Tons of the fuel aboard that are unrefined (DM-2 on the jump that burns them). */
+  fuel_unrefined?: number;
   cargo?: number;
   payment?: number;
   maintenance?: number;
+  /** Months of maintenance skipped and not yet caught up. */
+  maintenance_skipped?: number;
   account?: number;
   where?: string;
   armour?: number;
@@ -5352,7 +5356,7 @@ export interface TravellerShip {
   hold?: TravellerLot[];
   passengers?: TravellerPassengers[];
   /** Crew hired for pay, beside the Travellers. */
-  crew_hired?: { name: string; role: string; salary: number }[];
+  crew_hired?: { name: string; role: string; salary: number; level?: number }[];
   /** The last month's running costs, by item, with their `total`. */
   last_month?: Record<string, number>;
 }

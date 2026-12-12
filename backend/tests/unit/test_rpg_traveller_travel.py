@@ -304,3 +304,15 @@ def test_misjump_kinds_follow_the_effect() -> None:
         "lost",
         "lost",
     ]
+
+
+def test_the_ships_unrefined_fuel_and_skipped_maintenance_apply_themselves() -> None:
+    # The ship's own record carries the DM-2 and DM-1 a month (p148) without the referee.
+    t = crew(fuel_unrefined=10, maintenance_skipped=2)
+    t.state["jump"] = {"stage": "plotted", "to": "Vey", "parsecs": 1, "plot_effect": 0}
+    t.engage_jump("s1", "Fire the drive.")
+    fired = last(t, "check")
+    assert {"source": "unrefined fuel", "value": -2} in fired["dms"]
+    assert {"source": "maintenance 2 months overdue", "value": -2} in fired["dms"]
+    assert t.state["ship"]["fuel_now"] == 21 and "fuel_unrefined" in t.state["ship"]
+    assert t.state["ship"]["fuel_unrefined"] == 0

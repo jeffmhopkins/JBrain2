@@ -26,10 +26,10 @@ params:
       description: engage only. True if the ship is still inside a world's 100-diameter limit.
     unrefined_fuel:
       type: boolean
-      description: engage only. True if the tanks hold unrefined fuel (skimmed or taken raw).
+      description: engage only. True if the tanks hold unrefined fuel the ship's record misses; fuel taken with upkeep refuel is counted by itself.
     maintenance_overdue:
       type: integer
-      description: engage only. Months the jump drive is behind on maintenance; 0 if none.
+      description: engage only. Months the drive is behind on maintenance; the engine takes the larger of this and the months upkeep recorded as skipped, so leave it 0 unless the ship missed maintenance the engine never saw.
     where:
       type: string
       description: >-
