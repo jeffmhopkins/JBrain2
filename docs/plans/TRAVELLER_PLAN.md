@@ -299,7 +299,7 @@ a station (captain, pilot, gunner on a weapon, engineer, sensors), given by the 
 by best skill. Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
 capital ships) + Thrust, plus the captain's Tactics (naval) Effect, rolled by the engine. Each
 round the referee applies each pilot's Thrust (close, open, or held to evade), each gunner's
-shot (Gunner, Average, with the range, sensor-lock +2, evasion and damage DMs; a crew gunner's
+shot (Gunner, Average, with the range and laser DMs, a sensor lock's boon, evasion and damage DMs; a crew gunner's
 roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig).
 A hit is dice + Effect − armour off the hull; Effect 6+ and every tenth of the hull lost roll a
 critical by location and Severity, whose effects the engine applies (Thrust, armour, a weapon,

@@ -37,7 +37,6 @@ DM_MAX: Final = 10
 HULL_MAX: Final = 100_000
 THRUST_MAX: Final = 9
 ARMOUR_MAX: Final = 100
-LOCK_DM: Final = 2
 # Rows past which an entry would be a wall of text on a phone.
 TEXT_MAX: Final = 300
 _ID = re.compile(r"[^a-z0-9]+")
@@ -139,7 +138,7 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
         adds["weapons"] = _rule(sp.weapons, extra["weapons"])
     if "sensors" not in sheet and extra.get("sensors"):
         _rule(sp.sensors_dm, str(extra["sensors"]))
-        adds["sensors"] = fold(str(extra["sensors"])).removesuffix(" grade")
+        adds["sensors"] = sp.grade_name(str(extra["sensors"]))
     have = {**sheet, **adds}
     for key in ("hull", "thrust"):
         if key not in have:
@@ -198,7 +197,7 @@ def _their_ship(raw: Any, taken: set[str]) -> dict[str, Any]:
     }
     if raw.get("sensors"):
         _rule(sp.sensors_dm, str(raw["sensors"]))
-        out["sensors"] = fold(str(raw["sensors"])).removesuffix(" grade")
+        out["sensors"] = sp.grade_name(str(raw["sensors"]))
     out["crew"] = {
         "pilot": _whole(raw.get("pilot", 1), f"{name}'s pilot", 0, SKILL_MAX),
         "gunner": _whole(raw.get("gunner", 1), f"{name}'s gunner DM", SKILL_MIN, DM_MAX),
@@ -546,8 +545,11 @@ def attack(
     near = sp.range_dm(at)
     if near is not None:
         extra.insert(0, near)
-    if other["id"] in ship.get("locks", []):
-        extra.append(DM("sensor lock", LOCK_DM))
+    # A sensor lock gives every attack on its target a boon (p161).
+    boon = other["id"] in ship.get("locks", [])
+    gun_dm = sp.weapon_dm(gun)
+    if gun_dm is not None:
+        extra.append(gun_dm)
     if _crits(ship).get("computer") and "computer" not in (ship.get("repaired") or []):
         extra.append(DM("damaged computer", -2))
     evading = int(other.get("evade", 0)) > 0
@@ -580,6 +582,7 @@ def attack(
                 Difficulty.AVERAGE,
                 f"{label} at {other['name']}: {_text(why)}",
                 dms=extra,
+                boon=boon,
                 bane=bane,
                 space=info,
             )
@@ -591,9 +594,10 @@ def attack(
     _spend(gun, other, evading)
     parts = [DM(f"{ship['name']}'s gunner", int(ship["crew"]["gunner"])), *extra]
     got = checks.check(
-        d.throw(checks.dice_needed(bane=bane), table.rng),
+        d.throw(checks.dice_needed(boon=boon, bane=bane), table.rng),
         [p for p in parts if p.value],
         Difficulty.AVERAGE,
+        boon=boon,
         bane=bane,
     )
     entry = {
@@ -790,7 +794,10 @@ def _apply(table: TravellerTable, ship: dict[str, Any], step: sp.Step) -> list[s
         said.append(f"{rolled.total} more to the hull.")
         said += _hull(table, ship, rolled.total)
     if step.hull_critical and not ship.get("out"):
-        said += _critical_at(table, ship, "hull", 1)
+        # "Hull Severity increased by +1" or "+1D": the hull's critical rises that much.
+        rise = d.roll(step.hull_critical, table.rng).total if step.hull_critical != "1" else 1
+        sev = min(sp.SEVERITY_MAX, sp.held(_crits(ship), "hull") + rise)
+        said += _critical_at(table, ship, "hull", max(1, sev))
     return said
 
 
@@ -819,7 +826,9 @@ def _crew_hurt(table: TravellerTable, step: sp.Step) -> list[str]:
     if step.crew_hit == "one":
         hurt = [table.rng.choice(aboard)]
     elif step.crew_hit == "1D":
-        hurt = table.rng.sample(aboard, min(len(aboard), d.roll("1D", table.rng).total))
+        pool = list(aboard)
+        table.rng.shuffle(pool)
+        hurt = pool[: d.roll("1D", table.rng).total]
     else:
         hurt = aboard
     for seat in hurt:

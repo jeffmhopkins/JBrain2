@@ -177,9 +177,11 @@ each a whole number, and a `class`: a `spacecraft` entry's id in the rules pack,
 `tons`, `jump`, `thrust`, `hull`, `fuel`, `cargo`, `payment`, `maintenance` and `armour` fill
 any the setting leaves out. A stat neither gives has no tile on the ship sheet. A space fight
 (`traveller/space.py`) also reads the ship's `sensors` (its suite's grade: basic, civilian,
-military, improved or advanced) and its `weapons`, each `{name, damage, range, mount}`: damage
-dice, the longest range band (`any` for a missile) and the mount (turret by default, which
-decides the Gunner speciality). The setting's are checked strictly; a spacecraft entry's that
+military, improved or advanced, also read as a stat block writes it, "Civilian Grade (DM-2)")
+and its `weapons`, each `{name, damage, range, mount, dm}`: damage dice, the longest range band
+(`any` for a missile), the mount (turret by default, which decides the Gunner speciality) and
+an attack DM where it is not a beam laser's +4 or a pulse laser's +2. A spacecraft entry's
+`armour_value` stands in for an `armour` given in words. The setting's are checked strictly; a spacecraft entry's that
 don't read in that shape are passed over. Any other key is refused.
 
 ```yaml

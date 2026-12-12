@@ -261,10 +261,11 @@ def test_a_crew_gunner_fires_with_range_lock_and_evasion_dms() -> None:
     shot = next(e for e in reversed(t.transcript) if e.get("roll") == "attack")
     assert shot["seat"] == "s2" and shot["target_name"] == "Corsair"
     dms = {d["source"]: d["value"] for d in shot["dms"]}
-    assert dms["short range"] == 1 and dms["sensor lock"] == 2
+    assert dms["short range"] == 1 and dms["Pulse laser"] == 2 and shot["boon"]
     assert dms["target evading"] == -1 and dms["Gunner (turret) 2"] == 2
     assert them["evade"] == 1
     assert said.startswith(shot["outcome"].split()[0].capitalize()) or "Tolle" in said
+    them.pop("out", None)
     with pytest.raises(TableError, match="already fired"):
         sx.attack(t, "ship", "pulse laser", "corsair", "again")
 

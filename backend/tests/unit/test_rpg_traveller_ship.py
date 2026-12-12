@@ -322,3 +322,9 @@ def test_a_setting_s_ship_is_checked_when_it_loads() -> None:
     ):
         with pytest.raises(SettingError, match=match):
             parse_setting(yaml.safe_dump({**base, "ship": ship}))
+
+
+def test_a_pack_s_stat_block_armour_and_sensor_grade_are_read() -> None:
+    craft = {**CRAFT, "armour": "Crystaliron, Armour 2", "armour_value": 2}
+    got = sh.spec({"name": "K"}, {**craft, "sensors": "Civilian Grade (DM-2)"})
+    assert got["armour"] == 2 and got["sensors"] == "civilian"

@@ -43,5 +43,5 @@ params:
   - why
 ---
 The actions step. sensor_lock: Electronics (sensors), Average, with the sensors' grade DM; a
-lock gives +2 to every attack on that ship. repair: Mechanic, Average, at DM minus the damage's
+lock gives every attack on that ship a boon. repair: Mechanic, Average, at DM minus the damage's
 Severity; it sets that critical's lasting effects aside until the fight ends.

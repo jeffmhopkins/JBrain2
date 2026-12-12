@@ -41,8 +41,9 @@ params:
   - why
 ---
 The attack step: one weapon fires, once a round. A Gunner check, Average (8+), with the
-range DM (+1 Short, -2 Long, -4 Very Long, -6 Distant), +2 on a target the ship's sensors hold
-locked, and minus the target pilot's skill if it holds Thrust to evade. A hit deals the
+range DM (+1 Short, -2 Long, -4 Very Long, -6 Distant), the weapon's own (+4 a beam laser, +2 a
+pulse laser), a boon on a target the ship's sensors hold locked, and minus the target pilot's
+skill if it holds Thrust to evade. A hit deals the
 weapon's dice plus the Effect, less armour, to the hull; Effect 6+ is a critical hit, and every
 tenth of the hull lost is another. The engine does all of it; a crew gunner who picks their own
 dice is asked to roll, which ends your turn.

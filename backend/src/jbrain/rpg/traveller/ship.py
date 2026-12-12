@@ -69,9 +69,9 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
     for key, top in STATS.items():
         if raw.get(key) is not None:
             out[key] = _whole(raw[key], key, top)
-        elif craft and craft.get(key) is not None:
+        elif craft and _craft_value(craft, key) is not None:
             try:
-                out[key] = _whole(craft[key], key, top)
+                out[key] = _whole(_craft_value(craft, key), key, top)
             except RuleError:
                 # Armour is new to the sheet, so a pack written before it may hold it in words
                 # ("4 (crystaliron)"): that tile is left out rather than lose the whole entry.
@@ -81,6 +81,13 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
     _combat(out, raw, craft or {})
     return out
+
+
+def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
+    # A spacecraft entry gives its armour in words ("Crystaliron, Armour 2") beside the number.
+    if key == "armour" and not isinstance(craft.get("armour"), int):
+        return craft.get("armour_value")
+    return craft.get(key)
 
 
 def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
@@ -101,7 +108,7 @@ def _grade(value: Any) -> str:
     if not str(value).strip():
         raise RuleError("sensors is a grade: basic, civilian, military, improved or advanced.")
     space.sensors_dm(str(value))
-    return fold(str(value)).removesuffix(" grade")
+    return space.grade_name(str(value))
 
 
 def new_ship(base: Mapping[str, Any]) -> dict[str, Any]:
