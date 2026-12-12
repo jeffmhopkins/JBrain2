@@ -8,12 +8,20 @@ notification, handed to the runner) and `session/request_permission` (answered `
 logged, since the config already allows everything and one arriving means a config gap).
 Every other request is refused with JSON-RPC's method-not-found; any other notification is
 dropped. Each frame is checked before it is parsed: the WebSocket's `max_size` refuses one
-over 8 MiB, a frame must carry the relay's 9-byte header, a line over 1 MiB is parsed off the
-event loop, and only a JSON-RPC 2.0 object is acted on.
+over 8 MiB and its `max_queue` holds at most `MAX_QUEUE` (2) unread, so a flood buffers at
+most ~16 MiB; a frame must carry the relay's 9-byte header; a line with more than
+`MAX_CONTAINERS` (65,536) JSON objects and arrays is dropped unparsed (a dense 8 MiB line of
+`{}` would otherwise become millions of dicts: a diff's text is strings, which cost what they
+weigh, so real updates stay far below it); a line over 1 MiB is parsed off the event loop;
+and only a JSON-RPC 2.0 object is acted on. The relay's hello must come within
+`HELLO_TIMEOUT_S`, and a text frame after it (the relay's `gap` note, at most 4 KiB) counts
+toward the caps like any frame.
 
 The relay numbers every line; the client keeps the last sequence it read (`last_seq`) and
 counts frames and bytes while `counting`, so the runner can hold a turn (or a `session/load`
-replay) to its caps: past either, `cap_hit` is set and no further update is dispatched.
+replay) to its caps: past either, `cap_hit` is set and no further update is dispatched, while
+answers to requests and the relay's own events still are, so a cancel after a cap is answered
+rather than waited out.
 """
 
 from __future__ import annotations
@@ -31,7 +39,12 @@ log = logging.getLogger(__name__)
 LINE_CAP: Final = 8 * 1024 * 1024
 FRAME_CAP: Final = LINE_CAP + 16
 OFF_LOOP: Final = 1024 * 1024
-MAX_QUEUE: Final = 16
+MAX_QUEUE: Final = 2
+MAX_CONTAINERS: Final = 65_536
+TEXT_CAP: Final = 4096
+HELLO_TIMEOUT_S: Final = 30.0
+# Past a cap, the longest agent line still parsed: an answer to a request is small.
+ANSWER_CAP: Final = 64 * 1024
 KIND_AGENT, KIND_RELAY = 0, 1
 FROM_NOW: Final = -1
 TURN_MAX_FRAMES: Final = 20_000
@@ -74,14 +87,26 @@ def parse_frame(data: bytes) -> tuple[int, int, bytes] | None:
     return seq, kind, data[_HEAD.size :]
 
 
+def _containers(line: bytes | str) -> int:
+    """An upper bound on the objects and arrays a line would parse into (brackets inside
+    strings count too), at C speed."""
+    if isinstance(line, str):
+        return line.count("{") + line.count("[")
+    return line.count(b"{") + line.count(b"[")
+
+
 async def decode(line: bytes | str) -> dict[str, Any] | None:
-    """A JSON object, or None; a long line is parsed in a worker thread."""
+    """A JSON object, or None; a long line is parsed in a worker thread, and one that would
+    build too many containers (or nest past the parser's depth) is not parsed at all."""
+    if _containers(line) > MAX_CONTAINERS:
+        log.warning("coder.acp_line_too_dense size=%d", len(line))
+        return None
     try:
         if len(line) > OFF_LOOP:
             value = await asyncio.to_thread(json.loads, line)
         else:
             value = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 
@@ -131,7 +156,11 @@ class AcpConnection:
     async def start(self, after: int = FROM_NOW) -> dict[str, Any]:
         """Send where to resume from, read the relay's hello, start reading."""
         await self._socket.send(json.dumps({"after": after}))
-        hello = await decode(await self._socket.recv())
+        try:
+            first = await asyncio.wait_for(self._socket.recv(), HELLO_TIMEOUT_S)
+        except TimeoutError:
+            raise AgentGone("the relay did not say hello in time") from None
+        hello = await decode(first)
         if hello is None or hello.get("relay") != "hello":
             raise AgentGone("the relay did not say hello")
         self.hello = hello
@@ -149,8 +178,9 @@ class AcpConnection:
         try:
             while True:
                 message = await self._socket.recv()
+                self._charge(len(message))
                 if isinstance(message, str):
-                    event = await decode(message)
+                    event = await decode(message) if len(message) <= TEXT_CAP else None
                     if event is not None and self._on_relay is not None:
                         self._on_relay(event)
                     continue
@@ -160,12 +190,7 @@ class AcpConnection:
                     continue
                 seq, kind, line = frame
                 self.last_seq = max(self.last_seq, seq)
-                if self.counting:
-                    self.frames += 1
-                    self.bytes += len(line)
-                    if self.frames > self.max_frames or self.bytes > self.max_bytes:
-                        self.cap_hit.set()
-                if self.cap_hit.is_set():
+                if self.cap_hit.is_set() and kind == KIND_AGENT and len(line) > ANSWER_CAP:
                     continue
                 if kind == KIND_RELAY:
                     await self._relay_event(line)
@@ -174,12 +199,22 @@ class AcpConnection:
                 if msg is None or msg.get("jsonrpc") != "2.0":
                     log.info("coder.acp_not_jsonrpc seq=%d", seq)
                     continue
+                if self.cap_hit.is_set() and "method" in msg:
+                    # Past a cap only answers are taken: no update, no agent request.
+                    continue
                 await self._dispatch(msg, seq)
         except Exception as exc:  # noqa: BLE001 — any read failure ends the connection
             log.info("coder.acp_closed reason=%r", exc)
         finally:
             self.closed.set()
             self._fail_pending(AgentGone("the relay connection closed"))
+
+    def _charge(self, size: int) -> None:
+        if self.counting:
+            self.frames += 1
+            self.bytes += size
+            if self.frames > self.max_frames or self.bytes > self.max_bytes:
+                self.cap_hit.set()
 
     async def _relay_event(self, line: bytes) -> None:
         event = await decode(line)

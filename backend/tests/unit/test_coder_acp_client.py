@@ -288,3 +288,71 @@ async def test_an_answer_to_a_settled_future_is_dropped() -> None:
     await _settle()
     assert not conn.closed.is_set()
     await conn.close()
+
+
+async def test_past_a_cap_answers_and_the_exit_still_arrive() -> None:
+    # A cancel after a cap must be answered, not waited out, and an exit must fail it.
+    conn, sock, updates, relays = await _open(max_frames=1)
+    conn.count()
+    update = {"jsonrpc": "2.0", "method": "session/update", "params": {"n": 1}}
+    sock.push(frame(1, update))
+    sock.push(frame(2, update))
+    await _settle()
+    assert conn.cap_hit.is_set() and len(updates) == 1
+    fut = conn.expect("prompt-1")
+    sock.push(frame(3, update))
+    sock.push(frame(4, {"jsonrpc": "2.0", "id": 7, "method": "session/request_permission"}))
+    sock.push(frame(5, {"jsonrpc": "2.0", "id": "prompt-1", "result": {"stopReason": "x"}}))
+    assert await asyncio.wait_for(conn.wait("prompt-1", fut), 1) == {"stopReason": "x"}
+    # No update and no agent request past the cap: nothing was answered for id 7.
+    assert len(updates) == 1 and conn.permission_requests == 0
+    # A long agent line past a cap is not even parsed; the relay's exit still lands.
+    other = conn.expect("prompt-2")
+    sock.push(frame(6, {"jsonrpc": "2.0", "id": "prompt-2", "pad": "p" * ac.ANSWER_CAP}))
+    sock.push(frame(7, {"relay": "exit", "code": 0}, ac.KIND_RELAY))
+    with pytest.raises(AgentGone, match="exited"):
+        await asyncio.wait_for(conn.wait("prompt-2", other), 1)
+    assert relays[-1] == {"relay": "exit", "code": 0}
+    await conn.close()
+
+
+async def test_text_frames_count_toward_the_caps() -> None:
+    conn, sock, _, relays = await _open(max_frames=3)
+    conn.count()
+    for _ in range(4):
+        sock.push(json.dumps({"relay": "gap", "first": 2}))
+    await _settle()
+    assert conn.cap_hit.is_set() and conn.frames == 4
+    # One over the text cap is counted but never parsed.
+    sock.push(json.dumps({"relay": "gap", "pad": "p" * ac.TEXT_CAP}))
+    await _settle()
+    assert conn.frames == 5 and len(relays) == 4
+    await conn.close()
+
+
+async def test_a_relay_that_never_says_hello_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ac, "HELLO_TIMEOUT_S", 0.05)
+
+    class Silent(FakeSocket):
+        async def send(self, message: str | bytes) -> None:
+            self.sent.append(json.loads(message))
+
+    async def on_update(_p: dict[str, Any], _s: int) -> None: ...
+
+    conn = AcpConnection(Silent(), on_update=on_update)
+    with pytest.raises(AgentGone, match="in time"):
+        await conn.start()
+
+
+async def test_a_dense_or_deep_line_is_not_parsed() -> None:
+    dense = "[" + ",".join(["{}"] * (ac.MAX_CONTAINERS + 1)) + "]"
+    assert await ac.decode(dense) is None
+    assert await ac.decode(dense.encode()) is None
+    deep = '{"a":' * 50_000 + "1" + "}" * 50_000
+    assert ac.MAX_CONTAINERS >= 50_000 and await ac.decode(deep) is None
+    assert await ac.decode('{"ok": [1, {"x": 2}]}') == {"ok": [1, {"x": 2}]}
+
+
+def test_the_socket_queue_is_small() -> None:
+    # At most this many 8 MiB frames wait unread in the WebSocket's buffer.
+    assert ac.MAX_QUEUE <= 4
