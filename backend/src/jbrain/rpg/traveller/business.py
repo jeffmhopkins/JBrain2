@@ -491,6 +491,8 @@ def _quote(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], wh
 def _sell(table: TravellerTable, ship: dict[str, Any], a: Mapping[str, Any], why: str) -> str:
     world = _world(table, a.get("world"))
     lot = _lot(ship, a.get("lot"))
+    if str(lot.get("from", "")).casefold() == world.name.casefold():
+        raise TableError("Cargo is sold at another world than the one it was bought at.")
     m = _market(table)
     # The buyer's price at this world, a week at most old: a price got elsewhere sells nothing.
     quote = m["quotes"].get(f"{world.name.casefold()}|{lot.get('good')}")

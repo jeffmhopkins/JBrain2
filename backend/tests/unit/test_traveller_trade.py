@@ -850,6 +850,11 @@ def test_splitting_a_purchase_into_lots_buys_no_extra_price_rolls() -> None:
         business.speculate(
             t, {"action": "quote", "seat": "s1", "world": "Forge", "lot": second, "why": "x"}
         )
+    # Goods bought where a buyer quoted can't be sold straight back to them.
+    t.state["ship"]["hold"].append({**t.state["ship"]["hold"][0], "id": "c9", "from": "Forge"})
+    with pytest.raises(TableError, match="another world"):
+        business.speculate(t, {"action": "sell", "world": "Forge", "lot": "c9", "why": "x"})
+    t.state["ship"]["hold"].pop()
     # The one price serves both lots of the good.
     business.speculate(t, {"action": "sell", "world": "Forge", "lot": first, "why": "x"})
     business.speculate(t, {"action": "sell", "world": "Forge", "lot": second, "why": "x"})

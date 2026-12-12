@@ -364,7 +364,7 @@ def _clamped_row(table: Any, total: int) -> Any:
     if row is not None:
         return row
     ends = sorted(table.rows, key=lambda r: r.low if r.low is not None else -(10**6))
-    if total < (ends[0].low or 0):
+    if ends[0].low is not None and total < ends[0].low:
         return ends[0]
     if ends[-1].high is not None and total > ends[-1].high:
         return ends[-1]
