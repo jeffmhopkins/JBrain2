@@ -44,6 +44,7 @@ REFEREE_TOOLS: Final = (
     "travel",
     "world",
     "fact",
+    "adventure",
     "appearance",
     "look_up_rules",
     "read_book",
@@ -202,6 +203,7 @@ def referee_sheet(
     books: Sequence[str],
     sections: Sequence[str],
     stories: Mapping[str, Mapping[str, Any]] | None = None,
+    adventure: str = "",
 ) -> str:
     hidden = [n for n in notes if n.kind == "note"]
     owed = ", ".join(seat_name(state, s) for s in state["table"].get("round", [])) or "nobody"
@@ -221,11 +223,12 @@ def referee_sheet(
         "THE STATE SHEET (code keeps these numbers; trust them over memory)\n"
         f"Game: {kind} game, campaign stage {stage}, session {sessions or 1}.{_plot(brief)}\n"
         f"{book_line}\n"
-        f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
+        + (f"{adventure}\n" if adventure else "")
+        + f"Scene {state['scene'].get('number', 0)}: {safe(state['scene'].get('title'))}\n"
         f"Time since the game began: {elapsed((state.get('time') or {}).get('seconds', 0))}.\n"
         # The book's party size is a guess at the table's: the model read "the four of you"
         # from a pack's opening to a crew of two, so the real count is stated outright.
-        + f"The crew: {_count(len(crew))}, whatever number the book assumes"
+         + f"The crew: {_count(len(crew))}, whatever number the book assumes"
         " (UPP is STR DEX END INT EDU SOC):\n"
         + "\n".join(crew)
         + (f"\nTheir ship: {ship_line(ship)}" if ship.get("name") else "")
