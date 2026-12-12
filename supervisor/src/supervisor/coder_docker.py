@@ -68,6 +68,7 @@ from supervisor.coder_host import (
     require_sid,
     sandbox_name,
 )
+from supervisor.coder_netmode import CoreGateway
 from supervisor.gateway import (
     CODER_IMAGE,
     CODER_KIND_LABEL,
@@ -307,6 +308,28 @@ class CoderDockerOps:
             if isinstance(c, dict) and c.get("IPv4Address")
         ]
 
+    def core_gateways(self) -> list[CoreGateway]:
+        """Every labelled gateway with an address on coder_core now, by sid and kind:
+        what the egress mode lines are rebuilt from (an exited one holds no address)."""
+        out: list[CoreGateway] = []
+        for c in self._client.containers.list(all=True, filters={"label": CODER_LABEL}):
+            labels = c.labels or {}
+            if labels.get(CODER_ROLE_LABEL) != "gw":
+                continue
+            networks = ((c.attrs or {}).get("NetworkSettings") or {}).get(
+                "Networks"
+            ) or {}
+            ip = (networks.get(self.core_network) or {}).get("IPAddress")
+            if isinstance(ip, str) and ip:
+                out.append(
+                    CoreGateway(
+                        sid=str(labels.get(CODER_LABEL, "")),
+                        kind=str(labels.get(CODER_KIND_LABEL, "")),
+                        ip=ip,
+                    )
+                )
+        return out
+
     def create_network(
         self, sid: str, net: SessionNet, kind: str = CODER_SMOKE_KIND
     ) -> None:
@@ -385,9 +408,9 @@ class CoderDockerOps:
         build: str | None = None,
     ) -> str:
         """Create and start `jbc-<sid>-gw` on `jbc<sid>` (fixed address) and on
-        coder_core, and return the latter. A session's gateway (relay secret given)
-        gets the fixed coder_core address its relay listener binds; the smoke's takes
-        one from the gateways' range."""
+        coder_core at `core_ip`, and return the latter. The address is picked and its
+        network mode pushed to coder-egress before this runs (C2b); a session's gateway
+        (relay secret given) also binds its relay listener there."""
         require_sid(sid)
         if not SECRET_RE.fullmatch(model_token):
             raise ValueError("bad model token")
@@ -399,12 +422,14 @@ class CoderDockerOps:
             "CODER_LISTEN_IP": net.gateway,
         }
         kind = CODER_SMOKE_KIND
+        if core_ip is not None and (
+            ipaddress.ip_address(core_ip) not in CODER_CORE_GW_RANGE
+        ):
+            raise ValueError("bad coder_core address")
         if relay_secret is not None:
             if not SECRET_RE.fullmatch(relay_secret):
                 raise ValueError("bad relay secret")
-            if core_ip is None or ipaddress.ip_address(core_ip) not in (
-                CODER_CORE_GW_RANGE
-            ):
+            if core_ip is None:
                 raise ValueError("bad coder_core address")
             kind = CODER_SESSION_KIND
             environment |= {
