@@ -10,8 +10,16 @@ stealing. What it does hold is shape: the one command it will run is the create-
 control path cannot be grown into a remote shell by a malformed request — the shell is
 `/pty`, which is the owner's terminal and exists on purpose.
 
-C2 endpoints: `POST /cmd` (the clone), `GET /pty` (a WebSocket onto `bash -l` on a
-pty), `GET /health`. C3 adds the ACP bridge and the preview proxy.
+Endpoints: `POST /cmd` (the clone), `GET /pty` (a WebSocket onto `bash -l` on a pty),
+`GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
+
+The ACP bridge keeps one long-lived `opencode acp` child whatever the api does: every
+line it writes is numbered and kept in a replay buffer (the last 128 MiB, more than
+twice a turn's 48 MiB raw cap), so an api that restarts mid-turn reconnects and replays
+the whole turn from the sequence it started at. Lines over 8 MiB (an ACP diff carries
+whole files, far past asyncio's 64 KiB default) are dropped and marked. One `/relay`
+client at a time: a new one replaces the old, which is how a restarted api takes over
+from a socket the old process left half-open.
 
 Standard library only: the sandbox image carries no pip packages, so the WebSocket
 server framing (RFC 6455) is implemented here, minimal and with a 1 MiB message cap.
@@ -55,6 +63,35 @@ READ_CHUNK = 64 * 1024
 MAX_WINSIZE = 1000
 HUP_GRACE_S = 2.0
 
+# The ACP bridge. A relay frame is 8 bytes of sequence, 1 of kind, then the line.
+ACP_LINE_LIMIT = 8 * 1024 * 1024
+REPLAY_BYTES = 128 * 1024 * 1024
+RELAY_FRAME_CAP = ACP_LINE_LIMIT + 16
+KIND_AGENT, KIND_RELAY = 0, 1
+FIRST_MESSAGE_TIMEOUT_S = 30.0
+# The preview proxy: the dev servers' port pool (as jcode's), a request body cap, and
+# the same per-response cap the gateway holds.
+PREVIEW_PORTS = range(5173, 5200)
+PREVIEW_BODY = 1024 * 1024
+PREVIEW_RESPONSE_CAP = 32 * 1024 * 1024
+PREVIEW_CONNECT_TIMEOUT_S = 10.0
+_PREVIEW = re.compile(r"/preview/([0-9]{4})(/[\x21-\x7e]*)?")
+_PREVIEW_METHODS = frozenset({"GET", "HEAD", "POST"})
+_HOP_BY_HOP = frozenset(
+    {
+        "host",
+        "connection",
+        "keep-alive",
+        "content-length",
+        "transfer-encoding",
+        "te",
+        "trailer",
+        "upgrade",
+        "proxy-connection",
+        "expect",
+    }
+)
+
 _BRANCH = re.compile(r"[A-Za-z0-9._/-]{1,200}")
 _URL_CHARS = re.compile(r"[\x21-\x7e]{1,2048}")
 _WS_GUID = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -63,11 +100,13 @@ REASONS = {
     101: "Switching Protocols",
     200: "OK",
     400: "Bad Request",
+    403: "Forbidden",
     404: "Not Found",
     405: "Method Not Allowed",
     409: "Conflict",
     413: "Content Too Large",
     500: "Internal Server Error",
+    502: "Bad Gateway",
 }
 
 OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
@@ -83,6 +122,10 @@ class Config:
     git: str = "/usr/bin/git"
     shell: tuple[str, ...] = ("bash", "-l")
     opencode_deps: str = "/opt/coder/opencode-deps"
+    acp: tuple[str, ...] = ("opencode", "acp")
+    replay_bytes: int = REPLAY_BYTES
+    line_limit: int = ACP_LINE_LIMIT
+    preview_hosts: tuple[str, ...] = ("127.0.0.1", "::1")
 
 
 class HttpError(Exception):
@@ -246,7 +289,9 @@ def ws_frame(opcode: int, payload: bytes) -> bytes:
     return head + payload
 
 
-async def ws_read_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]:
+async def ws_read_frame(
+    reader: asyncio.StreamReader, cap: int = FRAME_CAP
+) -> tuple[bool, int, bytes]:
     b0, b1 = await reader.readexactly(2)
     fin, opcode, masked, n = bool(b0 & 0x80), b0 & 0x0F, bool(b1 & 0x80), b1 & 0x7F
     # Clients MUST mask (RFC 6455 §5.1); RSV bits mean an extension nobody negotiated.
@@ -259,7 +304,7 @@ async def ws_read_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]
     elif n == 127:
         (n,) = struct.unpack("!Q", await reader.readexactly(8))
     # Checked before a byte of payload is read: the length is the peer's claim.
-    if n > FRAME_CAP:
+    if n > cap:
         raise WsClose(1009)
     mask = await reader.readexactly(4)
     data = bytearray(await reader.readexactly(n))
@@ -269,12 +314,12 @@ async def ws_read_frame(reader: asyncio.StreamReader) -> tuple[bool, int, bytes]
 
 
 async def ws_read_message(
-    reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    reader: asyncio.StreamReader, writer: asyncio.StreamWriter, cap: int = FRAME_CAP
 ) -> tuple[int, bytes]:
     """One whole data message (pings answered on the way), or (OP_CLOSE, b"")."""
     opcode, parts, size = 0, [], 0
     while True:
-        fin, op, data = await ws_read_frame(reader)
+        fin, op, data = await ws_read_frame(reader, cap)
         if op == OP_CLOSE:
             return OP_CLOSE, b""
         if op == OP_PING:
@@ -286,7 +331,7 @@ async def ws_read_message(
             raise WsClose(1002)
         opcode = opcode or op
         size += len(data)
-        if size > FRAME_CAP:
+        if size > cap:
             raise WsClose(1009)
         parts.append(data)
         if fin:
@@ -345,12 +390,189 @@ def _controlling_tty() -> None:  # pragma: no cover - runs in the forked child
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
+def websocket_key(headers: dict[str, str]) -> str:
+    """The client's key of a valid RFC 6455 upgrade, or HttpError(400)."""
+    key = headers.get("sec-websocket-key", "")
+    try:
+        key_ok = len(base64.b64decode(key, validate=True)) == 16
+    except ValueError:
+        key_ok = False
+    if (
+        headers.get("upgrade", "").lower() != "websocket"
+        or "upgrade" not in headers.get("connection", "").lower()
+        or headers.get("sec-websocket-version") != "13"
+        or not key_ok
+    ):
+        raise HttpError(400, "not a websocket upgrade")
+    return key
+
+
+def switching(key: str) -> bytes:
+    return (
+        b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
+        b"Connection: Upgrade\r\nSec-WebSocket-Accept: "
+        + ws_accept(key).encode()
+        + b"\r\n\r\n"
+    )
+
+
+def parse_after(opcode: int, data: bytes) -> int:
+    """A `/relay` client's first message, `{"after": <seq>}`: the last line it has, or
+    -1 for "from now on" (a new turn wants nothing that came before it)."""
+    try:
+        body = json.loads(data) if opcode == OP_TEXT else None
+    except ValueError:
+        body = None
+    after = body.get("after") if isinstance(body, dict) and len(body) == 1 else None
+    if type(after) is not int or after < -1:
+        raise WsClose(1008)
+    return after
+
+
+class ReplayBuffer:
+    """The agent's lines, numbered from 1, keeping the newest `cap` bytes. A sequence
+    number is never reused, so a client's `after` names one exact point in the stream.
+
+    A list with a moving head rather than a deque, so `since` slices in O(answer)
+    instead of walking from the front on every wake of every client."""
+
+    def __init__(self, cap: int) -> None:
+        self.cap = cap
+        self._entries: list[tuple[int, int, bytes]] = []
+        self._head = 0
+        self.size = 0
+        self.next_seq = 1
+        self.changed = asyncio.Event()
+
+    @property
+    def first_seq(self) -> int:
+        return self.next_seq - (len(self._entries) - self._head)
+
+    def append(self, kind: int, data: bytes) -> int:
+        seq = self.next_seq
+        self.next_seq += 1
+        self._entries.append((seq, kind, data))
+        self.size += len(data)
+        # The newest entry always stays, even alone over the cap: it is under the line
+        # limit, and a client must be able to read what was just written.
+        while self.size > self.cap and len(self._entries) - self._head > 1:
+            self.size -= len(self._entries[self._head][2])
+            self._head += 1
+        if self._head > 1024 and self._head * 2 > len(self._entries):
+            del self._entries[: self._head]
+            self._head = 0
+        self.changed.set()
+        self.changed = asyncio.Event()
+        return seq
+
+    def since(self, after: int) -> list[tuple[int, int, bytes]]:
+        start = self._head + max(after + 1 - self.first_seq, 0)
+        return self._entries[start:]
+
+
+def relay_event(**fields: object) -> bytes:
+    return json.dumps({"relay": fields.pop("event"), **fields}).encode()
+
+
+class Agent:
+    """The long-lived `opencode acp` child: started on the first `/relay` client, kept
+    whether or not anyone listens, its stdout read continuously into the replay buffer
+    so it never blocks on a client that went away. When it exits the buffer says so and
+    the next client starts a fresh one (its ACP sessions live on the session disk)."""
+
+    def __init__(self, config: Config) -> None:
+        self.config = config
+        self.buffer = ReplayBuffer(config.replay_bytes)
+        self.proc: asyncio.subprocess.Process | None = None
+        self.pump: asyncio.Task[None] | None = None
+        self.write_lock = asyncio.Lock()
+        # Bumped per start, so a client can tell this agent from one it initialized
+        # before (whose ACP state is gone).
+        self.generation = 0
+
+    @property
+    def running(self) -> bool:
+        return self.pump is not None and not self.pump.done()
+
+    async def ensure(self) -> None:
+        if self.running:
+            return
+        cwd = self.config.work_dir
+        if not os.path.isdir(cwd):
+            cwd = self.config.home
+        self.proc = await asyncio.create_subprocess_exec(
+            *self.config.acp,
+            cwd=cwd,
+            env=dict(os.environ, HOME=self.config.home),
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            start_new_session=True,
+        )
+        self.generation += 1
+        started = relay_event(event="started", generation=self.generation)
+        self.buffer.append(KIND_RELAY, started)
+        self.pump = asyncio.create_task(self._pump(self.proc))
+
+    async def _pump(self, proc: asyncio.subprocess.Process) -> None:
+        assert proc.stdout is not None
+        limit = self.config.line_limit
+        pending = bytearray()
+        skipping = False
+        while chunk := await proc.stdout.read(READ_CHUNK):
+            pending += chunk
+            while (end := pending.find(b"\n")) >= 0:
+                line = bytes(pending[:end])
+                del pending[: end + 1]
+                if skipping:
+                    skipping = False
+                elif len(line) > limit:
+                    self.buffer.append(KIND_RELAY, relay_event(event="oversize"))
+                elif line.strip():
+                    self.buffer.append(KIND_AGENT, line)
+            if len(pending) > limit:
+                if not skipping:
+                    self.buffer.append(KIND_RELAY, relay_event(event="oversize"))
+                skipping = True
+                pending.clear()
+        code = await proc.wait()
+        self.buffer.append(KIND_RELAY, relay_event(event="exit", code=code))
+
+    async def write(self, line: bytes) -> None:
+        proc = self.proc
+        if proc is None or proc.stdin is None or not self.running:
+            raise ConnectionError("the agent is not running")
+        async with self.write_lock:
+            proc.stdin.write(line + b"\n")
+            await proc.stdin.drain()
+
+    async def stop(self) -> None:
+        if self.proc is not None and self.running:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(self.proc.pid, signal.SIGKILL)
+        if self.pump is not None:
+            await asyncio.gather(self.pump, return_exceptions=True)
+
+
+def preview_target(target: str) -> tuple[int, str]:
+    """(port, upstream path) of a `/preview/<port>/...` target, or HttpError."""
+    match = _PREVIEW.fullmatch(target)
+    if match is None:
+        raise HttpError(404, "not found")
+    port = int(match.group(1))
+    if port not in PREVIEW_PORTS:
+        raise HttpError(403, "port outside the preview range")
+    return port, match.group(2) or "/"
+
+
 class Relay:
     def __init__(self, config: Config) -> None:
         self.config = config
         self.server: asyncio.Server | None = None
         self.cmd_busy = False
         self.clients: set[asyncio.StreamWriter] = set()
+        self.agent = Agent(config)
+        # The one `/relay` client's task, replaced (cancelled) by the next client.
+        self.acp_task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self.server = await asyncio.start_server(
@@ -370,6 +592,7 @@ class Relay:
         for writer in self.clients:
             writer.close()
         await self.server.wait_closed()
+        await self.agent.stop()
 
     async def handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -401,7 +624,10 @@ class Relay:
         self, raw: bytes, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         method, target, headers = parse_head(raw)
-        routes = {"/health": "GET", "/cmd": "POST", "/pty": "GET"}
+        if target.startswith("/preview/"):
+            await self.preview(method, target, headers, reader, writer)
+            return
+        routes = {"/health": "GET", "/cmd": "POST", "/pty": "GET", "/relay": "GET"}
         if target not in routes:
             raise HttpError(404, "not found")
         if method != routes[target]:
@@ -410,6 +636,8 @@ class Relay:
             writer.write(response(200, {"ok": True}))
         elif target == "/cmd":
             writer.write(await self.cmd(reader, headers))
+        elif target == "/relay":
+            await self.acp(reader, writer, headers)
         else:
             await self.pty(reader, writer, headers)
 
@@ -442,18 +670,7 @@ class Relay:
         writer: asyncio.StreamWriter,
         headers: dict[str, str],
     ) -> None:
-        key = headers.get("sec-websocket-key", "")
-        try:
-            key_ok = len(base64.b64decode(key, validate=True)) == 16
-        except ValueError:
-            key_ok = False
-        if (
-            headers.get("upgrade", "").lower() != "websocket"
-            or "upgrade" not in headers.get("connection", "").lower()
-            or headers.get("sec-websocket-version") != "13"
-            or not key_ok
-        ):
-            raise HttpError(400, "not a websocket upgrade")
+        key = websocket_key(headers)
         master, slave = os.openpty()
         try:
             cwd = self.config.work_dir
@@ -476,12 +693,7 @@ class Relay:
         finally:
             os.close(slave)
         os.set_blocking(master, False)
-        writer.write(
-            b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-            b"Connection: Upgrade\r\nSec-WebSocket-Accept: "
-            + ws_accept(key).encode()
-            + b"\r\n\r\n"
-        )
+        writer.write(switching(key))
         try:
             await self._bridge(proc, master, reader, writer)
         finally:
@@ -531,6 +743,155 @@ class Relay:
             # Either side ending ends the session: a dropped socket, a dead shell (EIO)
             # and a protocol close all mean the same thing here.
             await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- the ACP bridge -----------------------------------------------------------
+
+    async def acp(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        headers: dict[str, str],
+    ) -> None:
+        writer.write(switching(websocket_key(headers)))
+        await writer.drain()
+        try:
+            opcode, data = await asyncio.wait_for(
+                ws_read_message(reader, writer), FIRST_MESSAGE_TIMEOUT_S
+            )
+            after = parse_after(opcode, data)
+        except WsClose as exc:
+            writer.write(ws_frame(OP_CLOSE, struct.pack("!H", exc.code)))
+            return
+        except TimeoutError:
+            writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1008)))
+            return
+        try:
+            await self.agent.ensure()
+        except OSError as exc:
+            log.error("opencode acp failed to start: %s", exc)
+            writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1011)))
+            return
+        task = asyncio.current_task()
+        previous, self.acp_task = self.acp_task, task
+        if previous is not None:
+            previous.cancel()
+        try:
+            await self._acp_bridge(after, reader, writer)
+        finally:
+            if self.acp_task is task:
+                self.acp_task = None
+
+    async def _acp_bridge(
+        self, after: int, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        buffer = self.agent.buffer
+        hello = relay_event(
+            event="hello",
+            first=buffer.first_seq,
+            next=buffer.next_seq,
+            agent=self.agent.generation,
+        )
+        writer.write(ws_frame(OP_TEXT, hello))
+        if after == -1:
+            after = buffer.next_seq - 1
+
+        async def to_client() -> None:
+            last = after
+            while True:
+                changed = buffer.changed
+                if last + 1 < buffer.first_seq:
+                    gap = relay_event(event="gap", first=buffer.first_seq)
+                    writer.write(ws_frame(OP_TEXT, gap))
+                for seq, kind, data in buffer.since(last):
+                    head = struct.pack("!QB", seq, kind)
+                    writer.write(ws_frame(OP_BINARY, head + data))
+                    last = seq
+                    await writer.drain()
+                if buffer.changed is changed:
+                    await changed.wait()
+
+        async def from_client() -> None:
+            try:
+                while True:
+                    opcode, data = await ws_read_message(
+                        reader, writer, self.config.line_limit
+                    )
+                    if opcode == OP_CLOSE:
+                        writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1000)))
+                        return
+                    # One JSON-RPC message per line: an embedded newline would be two.
+                    if b"\n" in data or not data.strip():
+                        raise WsClose(1007)
+                    try:
+                        await self.agent.write(data)
+                    except ConnectionError:
+                        raise WsClose(1011) from None
+            except WsClose as exc:
+                writer.write(ws_frame(OP_CLOSE, struct.pack("!H", exc.code)))
+
+        tasks = [asyncio.create_task(to_client()), asyncio.create_task(from_client())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- the preview proxy --------------------------------------------------------
+
+    async def preview(
+        self,
+        method: str,
+        target: str,
+        headers: dict[str, str],
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        port, path = preview_target(target)
+        if method not in _PREVIEW_METHODS:
+            raise HttpError(405, "method not allowed")
+        length = headers.get("content-length", "0")
+        if "transfer-encoding" in headers or not length.isdigit():
+            raise HttpError(400, "a preview body needs a content-length")
+        if int(length) > PREVIEW_BODY:
+            raise HttpError(413, "body too large")
+        body = await reader.readexactly(int(length))
+        up_reader, up_writer = await self._dial_preview(port)
+        try:
+            lines = [
+                f"{method} {path} HTTP/1.1",
+                f"Host: localhost:{port}",
+                "Connection: close",
+            ]
+            lines += [f"{k}: {v}" for k, v in headers.items() if k not in _HOP_BY_HOP]
+            if body or method == "POST":
+                lines.append(f"Content-Length: {len(body)}")
+            head = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+            up_writer.write(head + body)
+            await up_writer.drain()
+            sent = 0
+            while chunk := await up_reader.read(READ_CHUNK):
+                sent += len(chunk)
+                if sent > PREVIEW_RESPONSE_CAP:
+                    log.warning("preview response over its cap on port %d", port)
+                    break
+                writer.write(chunk)
+                await writer.drain()
+        finally:
+            up_writer.close()
+
+    async def _dial_preview(
+        self, port: int
+    ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        # A default `npm run dev` listens on loopback only, under either family.
+        for host in self.config.preview_hosts:
+            try:
+                return await asyncio.wait_for(
+                    asyncio.open_connection(host, port), PREVIEW_CONNECT_TIMEOUT_S
+                )
+            except (OSError, TimeoutError):
+                continue
+        raise HttpError(502, "nothing listens on that port")
 
 
 def seed_opencode_deps(config: Config) -> bool:

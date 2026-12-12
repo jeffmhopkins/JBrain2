@@ -254,7 +254,12 @@ def test_half_a_core_config_refuses_to_start(name: str) -> None:
     [
         ("POST", "/relay/cmd", "cmd"),
         ("GET", "/pty", "pty"),
+        ("GET", "/relay", "relay"),
         ("POST", "/egress/cut", "cut"),
+        ("GET", "/preview/5173", "preview"),
+        ("GET", "/preview/5173/index.html", "preview"),
+        ("HEAD", "/preview/5199/src/main.ts?import&t=1", "preview"),
+        ("POST", "/preview/5180/api/form", "preview"),
     ],
 )
 def test_core_routes(method: str, target: str, expected: str) -> None:
@@ -264,10 +269,20 @@ def test_core_routes(method: str, target: str, expected: str) -> None:
 @pytest.mark.parametrize(
     ("method", "target", "code"),
     [
-        ("GET", "/relay", 404),
-        ("POST", "/relay", 404),
-        ("GET", "/preview/5173", 404),
-        ("GET", "/preview/5173/index.html", 404),
+        ("POST", "/relay", 405),
+        ("GET", "/preview/5172/", 404),
+        ("GET", "/preview/5200/", 404),
+        ("GET", "/preview/80/", 400),
+        ("GET", "/preview/51730/", 400),
+        ("GET", "/preview5173/", 404),
+        ("DELETE", "/preview/5173/", 405),
+        ("GET", "/preview/5173/a/../../pty", 400),
+        ("GET", "/preview/5173/./x", 400),
+        ("GET", "/preview/5173/%2e%2e/x", 400),
+        ("GET", "/preview/5173/a%2Fb", 400),
+        ("GET", "/preview/5173/a\\b", 400),
+        ("GET", "/preview/5173/x#frag", 400),
+        ("GET", "/preview/5173/a\x00b", 400),
         ("GET", "/relay/cmd", 405),
         ("POST", "/pty", 405),
         ("GET", "/egress/cut", 405),
@@ -360,14 +375,6 @@ async def test_a_missing_or_wrong_secret_is_401_and_never_forwarded(
     response = await exchange(rig.port, request_bytes(secret))
     assert status(response) == 401
     assert rig.relay.heads == [] and rig.relay.seen == []
-
-
-async def test_c3_paths_answer_404_with_the_secret(rig: CoreRig) -> None:
-    await rig.start()
-    for path in ("/relay", "/preview/5173"):
-        head = f"GET {path} HTTP/1.1\r\nX-Coder-Relay: {RELAY}\r\n\r\n"
-        assert status(await exchange(rig.port, head.encode())) == 404
-    assert rig.relay.heads == []
 
 
 async def test_cmd_is_forwarded_to_the_relay_without_the_secret(rig: CoreRig) -> None:
