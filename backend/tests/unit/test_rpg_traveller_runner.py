@@ -13,11 +13,12 @@ import pytest
 import yaml
 
 from jbrain.llm.types import LlmTurn, ToolCall
-from jbrain.rpg.runner import GameError, RpgRunner
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
 from jbrain.rpg.traveller.books import BookRow, Hit, Section
+from jbrain.rpg.tuning import Tuning
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
@@ -548,6 +549,45 @@ async def test_the_owner_asks_and_hears_the_table_sheet() -> None:
     assert (await r.ask(CTX, number, "How long is a fold?")).text == "A fold takes a week."
     seen = llm.calls[0]["messages"][0].text
     assert "THE TABLE" in seen and "The Travellers:" in seen and "beacon" not in seen
+    # A Traveller table is told the Traveller rules, never the dice-pool game's.
+    system = llm.calls[0]["system"]
+    assert "2D" in system and "Average 8+" in system and "DM-3" in system
+    assert "boon" in system and "marginal failure" in system
+    for fitd in ("position", "stress out", "Stress runs", "Resisting:", "keep the highest"):
+        assert fitd not in system.replace("position or effect", "")
+
+
+async def test_a_traveller_ask_prompt_override_applies_only_to_traveller_games() -> None:
+    store = TStore()
+    world(store)
+
+    @dataclass
+    class Asker(Referee):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            self.calls.append(kw)
+            return turn("Roll two dice.")
+
+    llm = Asker([])
+    r = make(llm, store)
+    body = "You answer Traveller rules questions from the tuned prompt, briefly."
+    store.tuned = Tuning({"traveller_ask": body, "ask": "The dice-pool game's tuned ask."}, {})
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    await r.ask(CTX, number, "How does a check work?")
+    assert llm.calls[0]["system"].startswith(body)
+
+
+def test_the_referee_prompt_plays_checks_and_dogfights_by_the_book() -> None:
+    text = " ".join(DEFAULT_PROMPTS["referee"].render().split())
+    # p56: checks only in danger, difficulty, time pressure or when it matters.
+    assert "Most actions need no check" in text and "time pressure" in text
+    # p59: Effect -1 and 0 are marginal; p61: circumstances are a boon or bane, not a DM.
+    assert "marginal failure" in text and "marginal success" in text
+    assert "never one you make up" in text and '"remembers the bribe", "value"' not in text
+    # p162: Close and Adjacent are six-second rounds.
+    assert "six seconds, not six minutes" in text and "Close or Adjacent" in text
+    # p86 and p145: how often encounters come up.
+    assert "every six hours" in text and "once a day" in text
+    assert "2022 Core Rulebook" not in text and "2020 printing" in text
 
 
 async def test_a_game_with_no_chapter_in_a_scoped_pack_reads_nothing_whole() -> None:

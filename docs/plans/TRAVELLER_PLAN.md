@@ -3,7 +3,7 @@
 > **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
-*Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
+*Traveller Core Rulebook* (2020 printing, with the 2022 update's errata) on 2026-12-09, and wants to **play it as written**:
 "How it's intended with its rule set and character generation and all that. Not a bastardized
 shortened version." He wants to be able to say he plays Traveller and understands it. So this
 is not a conversion onto the dice-pool game of `SCIFI_RPG_PLAN.md`. It is a second ruleset
@@ -202,7 +202,8 @@ knew nothing of Traveller, driving the real screens):
 - **The chapter in play.** The brief carries the chapter's hidden notes and its section list.
   The referee reads the section for the scene at hand rather than holding the whole book.
 - **Ask the referee.** It answers rules questions from the rulebook corpus with page
-  references. It answers world questions from what the table has seen, never from the
+  references. A Traveller game's ask uses its own prompt (`rpg/traveller_ask.prompt`, tuned
+  live as `traveller_ask`), never the dice-pool game's `ask.prompt`. It answers world questions from what the table has seen, never from the
   campaign's pages.
 
 **T3 as built** (`rpg/traveller/play.py`, `rpg/traveller/referee.py`, `rpg/referee.prompt`,
@@ -334,7 +335,7 @@ adventure. Readings taken:
   pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
   `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
   never on the table, so the players meet it only through the story; `reaction` rolls a
-  person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
+  person's reaction in the open, with the referee's DMs, as a transcript card. The Core Rulebook
   has no NPC reaction table (it settles attitude with checks; only animals have a reaction
   rule, p85), and the owner's pack has none; without one in the pack the tool
   sends the referee to a social `call_for_check`.

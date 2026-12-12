@@ -163,7 +163,7 @@ every unmarked table whose id or name ends "encounters" read as one (so "Starpor
 Encounters" is one and "Encounter Distance" is not). The reaction table is the
 one marked `use: reaction`, else an unmarked one with the id `reaction` or named "Reaction",
 "Reactions" or "NPC Reaction(s)" (a trailing "Table" ignored). A total past a closed table's ends
-reads its nearest row. The 2022 Core Rulebook settles reactions with checks, not a table, so a
+reads its nearest row. The Core Rulebook settles reactions with checks, not a table, so a
 pack may carry none: the tool then sends the referee to `call_for_check` with a social skill.
 
 ### Lookups the engine and referee use

@@ -236,6 +236,14 @@ const RULES = {
       "The ringed seat has the spotlight: it's their turn to act. Under each AI player's character is its stress out of 9.",
     ],
   },
+  // A Traveller table has no stress and no jobs: its seats say only what is true there.
+  travellerSeats: {
+    title: "The table",
+    body: [
+      "Each seat is a Traveller. The referee runs the world and the adventure and never rolls for the crew: every check, attack and damage roll is the engine's, on dice you see. An AI persona plays any seat you haven't taken, and you can take a seat or give it back any time.",
+      "The ringed seat has the spotlight: it's their turn to act.",
+    ],
+  },
   threads: {
     title: "Threads",
     body: [

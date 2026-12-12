@@ -178,25 +178,28 @@ export function CampaignView({
             )
           )}
         </div>
-        <div className="rpg-stage-row">
-          <div className="seg-row rpg-mini" role="radiogroup" aria-label="Stage">
-            {STAGES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
-                role="radio"
-                aria-checked={c.stage === s}
-                className={`seg${c.stage === s ? " seg-on" : ""}`}
-                disabled={s !== next || busy}
-                onClick={() => setMoving(s)}
-              >
-                {title(s)}
-              </button>
-            ))}
+        {/* Stages pick the dice-pool game's jobs; a Traveller campaign follows its adventure. */}
+        {!traveller && (
+          <div className="rpg-stage-row">
+            <div className="seg-row rpg-mini" role="radiogroup" aria-label="Stage">
+              {STAGES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
+                  role="radio"
+                  aria-checked={c.stage === s}
+                  className={`seg${c.stage === s ? " seg-on" : ""}`}
+                  disabled={s !== next || busy}
+                  onClick={() => setMoving(s)}
+                >
+                  {title(s)}
+                </button>
+              ))}
+            </div>
+            <RulesInfo topic="stage" />
           </div>
-          <RulesInfo topic="stage" />
-        </div>
+        )}
       </section>
 
       {c.threads.length > 0 && (
