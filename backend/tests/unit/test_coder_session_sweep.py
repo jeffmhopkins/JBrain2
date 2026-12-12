@@ -168,21 +168,27 @@ async def test_at_most_five_removals_a_sweep() -> None:
 async def test_a_stale_create_is_lost_and_a_live_one_skipped() -> None:
     old = NOW - timedelta(minutes=30)
     rows = [
-        _sweep_row("aaaaaaaaaaa", "creating", created_at=old),
-        _sweep_row("bbbbbbbbbbb", "creating"),
+        # A first create has no `started_at` until it runs.
+        _sweep_row("aaaaaaaaaaa", "creating", created_at=old, started_at=None),
+        _sweep_row("bbbbbbbbbbb", "creating", started_at=None),
         _sweep_row("ccccccccccc", "deleting"),
         # Stranded by an api restart with its containers up: still lost, still stopped.
-        _sweep_row("ddddddddddd", "creating", created_at=old),
+        _sweep_row("ddddddddddd", "creating", created_at=old, started_at=None),
         # A launch is building it (its lock is held): never touched, however old.
-        _sweep_row("eeeeeeeeeee", "creating", created_at=old),
+        _sweep_row("eeeeeeeeeee", "creating", created_at=old, started_at=None),
+        # A stopped session started again: its timeout runs from the start, not the create.
+        _sweep_row("fffffffffff", "creating", created_at=old - timedelta(days=3)),
+        _sweep_row("ggggggggggg", "creating", created_at=old - timedelta(days=3), started_at=old),
     ]
     reg = CoderRegistry()
     containers = [_c("xxxxxxxxxxx"), _c("ddddddddddd"), _c("ddddddddddd", role="gw")]
     deps, sup, repo = _setup(rows, containers, registry=reg)
     async with reg.sid_lock("ccccccccccc"), reg.sid_lock("eeeeeeeeeee"):
         done = await bookkeeping.sweep_sessions(deps, now=NOW)
-    assert done["lost"] == ["aaaaaaaaaaa", "ddddddddddd"] and done["deleted"] == []
+    assert done["lost"] == ["aaaaaaaaaaa", "ddddddddddd", "ggggggggggg"]
+    assert done["deleted"] == []
     assert repo.rows["bbbbbbbbbbb"].state == "creating"
+    assert repo.rows["fffffffffff"].state == "creating"
     assert repo.rows["eeeeeeeeeee"].state == "creating"
     assert repo.hashes["ddddddddddd"] is None and repo.rows["ddddddddddd"].relay_generation == 1
     stops = [r.url.path for r in sup.calls("POST", "/stop")]
@@ -193,7 +199,8 @@ async def test_a_stale_create_is_lost_and_a_live_one_skipped() -> None:
 
 async def test_a_stale_create_whose_teardown_fails_is_still_lost() -> None:
     old = NOW - timedelta(minutes=30)
-    deps, sup, repo = _setup([_sweep_row("aaaaaaaaaaa", "creating", created_at=old)], [])
+    stale = _sweep_row("aaaaaaaaaaa", "creating", created_at=old, started_at=None)
+    deps, sup, repo = _setup([stale], [])
     sup.stop = httpx.Response(502, json={"detail": "x"})
     done = await bookkeeping.sweep_sessions(deps, now=NOW)
     assert done["lost"] == ["aaaaaaaaaaa"] and repo.rows["aaaaaaaaaaa"].state == "lost"

@@ -3,7 +3,8 @@
 
 Create answers once every fast refusal has passed and the rows exist (202, state
 `creating`); the reservation, the sandbox and the clone run in a background task the owner
-follows on `GET /{sid}`. The settings route applies the memory budget and the limits to the
+follows on `GET /{sid}`. Start does the same for a stopped session, on its disk and with no
+clone. The settings route applies the memory budget and the limits to the
 supervisor BEFORE it saves them (limits, then the budget), so a value the supervisor refuses
 is never stored.
 """
@@ -66,13 +67,15 @@ class NetworkBody(BaseModel):
     extra_hosts: HostList | None = Field(default=None, max_length=netmode.MAX_EXTRA_HOSTS)
 
 
-def spawn_launch(request: Request, deps: CoderDeps, prepared: coder_sessions.Prepared) -> None:
+def spawn_launch(
+    request: Request, deps: CoderDeps, prepared: coder_sessions.Prepared, *, clone: bool = True
+) -> None:
     tasks: set[asyncio.Task[Any]] = request.app.state.__dict__.setdefault("coder_launches", set())
     ctx = owner_ctx(prepared.row.owner_id)
 
     async def run() -> None:
         try:
-            await coder_sessions.launch(deps, ctx, prepared)
+            await coder_sessions.launch(deps, ctx, prepared, clone=clone)
         except Exception:  # noqa: BLE001 — the row records why; the owner reads it there
             log.warning("coder launch failed sid=%s", prepared.row.sid, exc_info=True)
 
@@ -101,10 +104,19 @@ async def create_session(request: Request, owner: OwnerDep, body: CreateBody) ->
     return prepared.row.public()
 
 
+def _hold(request: Request, sid: str) -> dict[str, str] | None:
+    """Why the session's live turn is held, from the runner's memory (no I/O)."""
+    runner = getattr(request.app.state, "coder_runner", None)
+    return runner.hold(sid) if runner is not None else None
+
+
 @router.get("/coder/sessions")
 async def list_sessions(request: Request, owner: OwnerDep) -> list[dict[str, Any]]:
     deps = deps_of(request)
-    return [row.public() for row in await deps.repo.list(owner_ctx(owner.id))]
+    return [
+        {**row.public(), "hold": _hold(request, row.sid)}
+        for row in await deps.repo.list(owner_ctx(owner.id))
+    ]
 
 
 def _sid(sid: str) -> str:
@@ -115,8 +127,10 @@ def _sid(sid: str) -> str:
 
 @router.get("/coder/sessions/{sid}")
 async def get_session(request: Request, owner: OwnerDep, sid: str) -> dict[str, Any]:
-    """The row, and the supervisor's live view (state, disk use, whether the build is
-    current) when it answers; `live` is null when it does not."""
+    """The row, the supervisor's live view (state, disk use, whether the build is current)
+    when it answers (`live` is null when it does not), and `hold`: why the live turn's
+    completions are held right now (`update`, `busy` or `reattach`) and since when, or
+    null."""
     deps = deps_of(request)
     row = await deps.repo.get(owner_ctx(owner.id), _sid(sid))
     if row is None:
@@ -127,7 +141,7 @@ async def get_session(request: Request, owner: OwnerDep, sid: str) -> dict[str, 
             live = await coder_sup.session_status(deps.supervisor, deps.token, sid)
         except coder_sup.CoderSupervisorError:
             live = None
-    return {**row.public(), "live": live}
+    return {**row.public(), "live": live, "hold": _hold(request, row.sid)}
 
 
 @router.patch("/coder/sessions/{sid}")
@@ -149,6 +163,21 @@ async def set_network(
     except CoderRefused as exc:
         raise refused(exc) from None
     return {**row.public(), "tunnels_cut": cut}
+
+
+@router.post("/coder/sessions/{sid}/start", status_code=202)
+async def start_session(request: Request, owner: OwnerDep, sid: str) -> dict[str, Any]:
+    """Start a stopped session again on its disk, with fresh secrets: 202 once the fast
+    refusals pass (state `creating`), then the sandbox is built in the background, without
+    a clone. 409 for a session in any other state, or whose model the pooled engine no
+    longer serves."""
+    deps = deps_of(request)
+    try:
+        prepared = await coder_sessions.prepare_start(deps, owner_ctx(owner.id), _sid(sid))
+    except CoderRefused as exc:
+        raise refused(exc) from None
+    spawn_launch(request, deps, prepared, clone=False)
+    return prepared.row.public()
 
 
 @router.post("/coder/sessions/{sid}/stop")

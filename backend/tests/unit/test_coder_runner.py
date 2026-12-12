@@ -492,6 +492,14 @@ async def test_start_refusals() -> None:
     with pytest.raises(TurnRefused) as info:
         await stopped.start_turn(OWNER, CHAT, "x", max_live=2)
     assert info.value.status == 409 and "stopped" in info.value.detail
+    # It points at the start action.
+    assert f"/api/coder/sessions/{SID}/start" in info.value.detail
+    for state, words in (("creating", "still starting"), ("lost", "lost")):
+        other_state = _runner(agent, FakeRepo([_row(state, sid=SID)]))
+        await other_state.boot()
+        with pytest.raises(TurnRefused) as info:
+            await other_state.start_turn(OWNER, CHAT, "x", max_live=2)
+        assert info.value.status == 409 and words in info.value.detail
 
 
 # --- stop, caps and budgets --------------------------------------------------------------
@@ -697,6 +705,55 @@ async def test_holds() -> None:
     assert runner.hold_reason(SID) == "reattach"
     runner.holds.update = True
     assert runner.hold_reason(SID) == "update"
+
+
+async def test_the_owner_sees_why_a_live_turn_is_held_and_since_when(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    # No live turn: nothing is held, whatever the box is doing.
+    runner.holds.update = True
+    assert runner.hold(SID) is None
+    runner.holds.update = False
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: SID in runner.turns)
+    assert runner.hold(SID) is None
+    # `busy` is what the model route answered: held from the first of a run of them.
+    runner.note_busy(SID)
+    first = runner.hold(SID)
+    assert first is not None and first["reason"] == "busy"
+    runner.note_busy(SID)
+    assert runner.hold(SID) == first
+    # A completion the model began answering ends it.
+    runner.count_completion(SID)
+    assert runner.hold(SID) is None
+    # A busy the gateway stopped retrying is over.
+    runner.note_busy(SID)
+    monkeypatch.setattr(rn, "BUSY_FRESH_S", -1.0)
+    assert runner.hold(SID) is None
+    monkeypatch.setattr(rn, "BUSY_FRESH_S", 15.0)
+    # An update outranks it, from when it was first seen, kept while it lasts.
+    before = datetime.now(UTC)
+    runner.holds.update = True
+    update = runner.hold(SID)
+    assert update is not None and update["reason"] == "update"
+    assert datetime.fromisoformat(update["since"]) >= before
+    runner.holds.update = True
+    assert runner.hold(SID) == update
+    runner.holds.update = False
+    assert runner.holds.update_since is None
+    live.cancel()
+    await _finish(live)
+    assert runner.hold(SID) is None
+
+
+async def test_a_pending_reattach_is_a_hold_from_boot() -> None:
+    runner = await _booted(_runner(Agent()))
+    runner.pending.add(SID)
+    held = runner.hold(SID)
+    assert held is not None and held["reason"] == "reattach"
+    assert runner.booted_at is not None and held["since"] == runner.booted_at.isoformat()
 
 
 async def test_the_update_watch_keeps_what_it_knew_on_a_failed_read() -> None:
