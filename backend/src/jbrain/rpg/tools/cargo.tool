@@ -13,7 +13,7 @@ params:
       description: For look, the Traveller who searched; their Broker, Carouse or Streetwise check this scene gives the DM.
     world:
       type: string
-      description: For look, the world the ship is at; for deliver, the world it has reached. One on the world card.
+      description: The world the ship is at (look and take) or has reached (deliver), on the world card.
     to:
       type: string
       description: For look, the destination world, on the world card.

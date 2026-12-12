@@ -621,6 +621,7 @@ export function TravellerShipStrip({
           crew={crew}
           terms={terms}
           market={game.state.market}
+          now={game.state.time?.seconds}
           onClose={() => setOpen(null)}
         />
       )}

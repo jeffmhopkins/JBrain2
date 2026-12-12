@@ -13,7 +13,7 @@ params:
       description: For goods and quote, the Traveller doing the dealing; their Broker skill moves the price.
     world:
       type: string
-      description: For goods and quote, the world the ship is at, on the world card.
+      description: The world the ship is at, on the world card; an offer is bought and a lot sold only where it was found or quoted.
     offer:
       type: string
       description: For buy, the offer id, such as o4.
@@ -30,8 +30,10 @@ params:
   - action
   - why
 ---
-Speculative trade with the ship's account. goods finds a supplier at a world: the engine lists
-the goods its trade codes make, each with tons and a price per ton it rolled. buy loads the
-players' choice and pays for it. At another world, quote asks a buyer's price for a lot (once
-per lot per world), and sell takes it or the players carry the lot on. Never state a price the
-engine did not give.
+Speculative trade with the ship's account. First call_for_check the dealer's Broker (Average,
+8+; Streetwise for a black market supplier, Admin online; add the starport's DM): goods then
+finds a supplier at that world and lists its goods, each with tons and a price per ton the
+engine rolled; a failed check finds none. buy loads the players' choice and pays for it. At
+another world, the same check then quote finds a buyer and their price for a lot (once a month
+per lot and world), and sell takes it there or the players carry the lot on. Never state a
+price the engine did not give.

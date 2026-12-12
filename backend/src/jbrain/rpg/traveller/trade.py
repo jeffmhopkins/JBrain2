@@ -45,6 +45,8 @@ COUNT_MAX: Final = 10_000
 # A market found at a world stands for a week of game time: the book's search takes days, so a
 # second search sooner would only be a free re-roll of the same traffic or prices.
 MARKET_SECONDS: Final = 7 * 86_400
+# A supplier or buyer whose price was turned down won't deal again for a month (the book).
+DEAL_SECONDS: Final = 28 * 86_400
 UWP_FIELDS: Final = (
     "starport",
     "size",
@@ -147,10 +149,24 @@ def zone_of(raw: Any) -> str:
 
 # ---------- the pack's tables ----------
 
+# The tables' ids in the rules pack. Their rows are the owner's extraction of the book: each DM
+# row is typed (`applies`, `field`, `min`, ...) or worded as the book words it ("Starport A",
+# "World Population 6-7"), and the words are read by the patterns below.
+FARES: Final = "passage_and_freight_costs"
+PASSENGER_DMS: Final = "passenger_traffic_dms"
+FREIGHT_DMS: Final = "freight_traffic_dms"
+LOT_SIZES: Final = "freight_lot_sizes"
+MAIL: Final = "mail"
+RUNNING: Final = "running_cost_summary"
+
+
+def _entry(pack: RulesPack | None, table_id: str) -> Mapping[str, Any] | None:
+    return pack.section("reference_tables").get(table_id) if pack is not None else None
+
 
 def _rows(pack: RulesPack | None, table_id: str) -> list[Mapping[str, Any]]:
     """A reference table's rows, or a refusal that names what the pack lacks."""
-    entry = pack.section("reference_tables").get(table_id) if pack is not None else None
+    entry = _entry(pack, table_id)
     rows = entry.get("rows") if entry is not None else None
     if not isinstance(rows, list) or not rows:
         raise RuleError(
@@ -163,14 +179,26 @@ def _int(v: Any) -> int | None:
     return v if isinstance(v, int) and not isinstance(v, bool) else None
 
 
+def _first(row: Mapping[str, Any], *keys: str) -> int | None:
+    """The first of `keys` the row gives as a whole number (`high` or the pack's `high_cr`)."""
+    return next((v for k in keys if (v := _int(row.get(k))) is not None), None)
+
+
+def _credits(text: Any) -> int | None:
+    m = re.search(r"Cr\s?([\d,]+)", str(text or ""))
+    return int(m.group(1).replace(",", "")) if m else None
+
+
 def fares(pack: RulesPack | None, parsecs: int) -> dict[str, int]:
     """The fare for each passage and the freight rate per ton, for a trip of so many parsecs."""
     if isinstance(parsecs, bool) or not isinstance(parsecs, int) or not 1 <= parsecs <= PARSECS_MAX:
         raise RuleError(f"parsecs is a whole number 1 to {PARSECS_MAX}.")
-    for row in _rows(pack, "passage_rates"):
+    for row in _rows(pack, FARES):
         if _int(row.get("parsecs")) == parsecs:
-            return {k: v for k in (*PASSAGES, "freight") if (v := _int(row.get(k))) is not None}
-    raise RuleError(f"The rules pack's passage_rates has no row for {parsecs} parsecs.")
+            got = {k: _first(row, k, f"{k}_cr") for k in PASSAGES}
+            got["freight"] = _first(row, "freight", "freight_per_ton_cr")
+            return {k: v for k, v in got.items() if v is not None}
+    raise RuleError(f"The rules pack's {FARES} has no row for {parsecs} parsecs.")
 
 
 @dataclass(frozen=True)
@@ -190,66 +218,130 @@ class World:
         return uwp_values(self.uwp)[field]
 
 
-def _row_holds(row: Mapping[str, Any], world: World) -> bool:
-    if row.get("zone") is not None and str(row["zone"]).lower() != world.zone:
+_TYPED: Final = ("applies", "field", "zone", "code", "skill", "freight_dm_min", "freight_dm_max")
+_WORDS: Final = (
+    (re.compile(r"effect of", re.I), lambda m: {"skip": True}),
+    (re.compile(r"steward", re.I), lambda m: {"skill": "steward"}),
+    (re.compile(r"rolling for (\w+)", re.I), lambda m: {"applies": [m[1].lower()]}),
+    (
+        re.compile(r"population (\d+)\s*-\s*(\d+)", re.I),
+        lambda m: {"field": "population", "min": int(m[1]), "max": int(m[2])},
+    ),
+    (
+        re.compile(r"population (\d+) or less", re.I),
+        lambda m: {"field": "population", "max": int(m[1])},
+    ),
+    (
+        re.compile(r"population (\d+) or more", re.I),
+        lambda m: {"field": "population", "min": int(m[1])},
+    ),
+    (
+        re.compile(r"starport (?:class )?([A-EX])\b", re.I),
+        lambda m: {"field": "starport", "codes": [m[1].upper()]},
+    ),
+    (
+        re.compile(r"(?:tech level|TL)(?: of)? (\d+) or less", re.I),
+        lambda m: {"field": "tech", "max": int(m[1])},
+    ),
+    (
+        re.compile(r"(?:tech level|TL)(?: of)? (\d+) or more", re.I),
+        lambda m: {"field": "tech", "min": int(m[1])},
+    ),
+    (re.compile(r"(amber|red) zone", re.I), lambda m: {"zone": m[1].lower()}),
+    (
+        re.compile(r"freight traffic DM ([+-]?\d+) or less", re.I),
+        lambda m: {"freight_dm_max": int(m[1])},
+    ),
+    (
+        re.compile(r"freight traffic DM ([+-]?\d+) to ([+-]?\d+)", re.I),
+        lambda m: {"freight_dm_min": int(m[1]), "freight_dm_max": int(m[2])},
+    ),
+    (
+        re.compile(r"freight traffic DM ([+-]?\d+) or more", re.I),
+        lambda m: {"freight_dm_min": int(m[1])},
+    ),
+    (re.compile(r"\barmed\b", re.I), lambda m: {"armed": True}),
+    (re.compile(r"social standing", re.I), lambda m: {"soc": True}),
+)
+
+
+def _condition(row: Mapping[str, Any]) -> dict[str, Any]:
+    """What a DM row asks of a search, typed or read from its words. A row the engine can't
+    read (a Naval or Scout rank) is skipped: the referee adds it to the check if it applies."""
+    if any(k in row for k in (*_TYPED, "armed", "soc")):
+        return dict(row)
+    text = str(row.get("text") or row.get("name") or "")
+    for pattern, make in _WORDS:
+        m = pattern.search(text)
+        if m:
+            return {**make(m), "dm": row.get("dm")}
+    return {"skip": True}
+
+
+def _holds(cond: Mapping[str, Any], world: World) -> bool:
+    if cond.get("zone") is not None and str(cond["zone"]).lower() != world.zone:
         return False
-    if row.get("code") is not None and str(row["code"])[:2].capitalize() not in world.codes:
+    if cond.get("code") is not None and str(cond["code"])[:2].capitalize() not in world.codes:
         return False
-    field = row.get("field")
+    field = cond.get("field")
     if field is None:
         return True
     if field not in UWP_FIELDS:
         return False
     code = world.value(str(field))
-    codes = row.get("codes")
+    codes = cond.get("codes")
     if isinstance(codes, list):
         return code.upper() in {str(c).upper() for c in codes}
     if field == "starport":
         return False
     v = level(code)
-    low, high = _int(row.get("min")), _int(row.get("max"))
+    low, high = _int(cond.get("min")), _int(cond.get("max"))
     return (low is None or v >= low) and (high is None or v <= high)
 
 
 def traffic_dms(
     pack: RulesPack | None,
     kind: str,
-    origin: World,
-    dest: World,
-    parsecs: int,
+    world: World,
+    *,
     skill_levels: Mapping[str, int] | None = None,
     freight_dm: int | None = None,
+    armed: bool = False,
+    soc_dm: int = 0,
 ) -> list[DM]:
-    """The pack's `traffic_dms` that apply to one search: `kind` is a passage (high, …), a
-    freight lot size (major, …) or mail; a row naming `passengers` or `freight` applies to
-    every kind of that group. A world row reads the origin unless it says `world`."""
-    group = "passengers" if kind in PASSAGES else "freight" if kind in FREIGHT else kind
+    """The DMs on one traffic roll at `world`: `kind` is a passage (high, ...), a lot size
+    (major, ...), `freight` for the freight DMs every lot shares, or `mail`. The search
+    check's Effect is the caller's to add."""
+    if kind in PASSAGES:
+        table, group = PASSENGER_DMS, "passengers"
+    elif kind in (*FREIGHT, "freight"):
+        table, group = FREIGHT_DMS, "freight"
+    else:
+        table, group = MAIL, "mail"
     out: list[DM] = []
-    for row in _rows(pack, "traffic_dms"):
-        applies = row.get("applies")
-        names = {str(a) for a in applies} if isinstance(applies, list) else set()
-        if not names & {kind, group}:
+    for row in _rows(pack, table):
+        cond = _condition(row)
+        if cond.get("skip"):
             continue
-        dm = _int(row.get("dm")) or 0
-        label = safe_text(row.get("name") or row.get("id") or "traffic", 60)
-        if row.get("skill"):
-            dm = (skill_levels or {}).get(str(row["skill"]).casefold(), 0)
-        elif _int(row.get("per_parsec")) is not None:
-            dm = int(row["per_parsec"]) * max(0, parsecs - 1)
-        elif row.get("freight_dm_min") is not None or row.get("freight_dm_max") is not None:
-            low, high = _int(row.get("freight_dm_min")), _int(row.get("freight_dm_max"))
+        applies = cond.get("applies")
+        if isinstance(applies, list) and not {str(a).lower() for a in applies} & {kind, group}:
+            continue
+        dm = _int(cond.get("dm")) or 0
+        label = safe_text(row.get("text") or row.get("name") or row.get("id") or "traffic", 60)
+        if cond.get("skill"):
+            dm = (skill_levels or {}).get(str(cond["skill"]).casefold(), 0)
+        elif cond.get("soc"):
+            dm = soc_dm
+        elif cond.get("armed"):
+            if not armed:
+                continue
+        elif "freight_dm_min" in cond or "freight_dm_max" in cond:
+            low, high = _int(cond.get("freight_dm_min")), _int(cond.get("freight_dm_max"))
             if freight_dm is None or (low is not None and freight_dm < low):
                 continue
             if high is not None and freight_dm > high:
                 continue
-        else:
-            which = str(row.get("world") or "origin")
-            worlds = (
-                [origin, dest] if which == "both" else [dest if which == "destination" else origin]
-            )
-            for w in worlds:
-                if _row_holds(row, w) and dm:
-                    out.append(DM(f"{label} ({w.name})" if which == "both" else label, dm))
+        elif not _holds(cond, world):
             continue
         if dm:
             out.append(DM(label, dm))
@@ -311,6 +403,10 @@ def _offer_id(prefix: str, taken: set[str]) -> str:
     return f"{prefix}{n}"
 
 
+def _lot_sizes(pack: RulesPack | None) -> dict[str, Any]:
+    return {str(r.get("kind") or r.get("roll") or "").lower(): r for r in _rows(pack, LOT_SIZES)}
+
+
 def find_traffic(
     pack: RulesPack | None,
     origin: World,
@@ -319,16 +415,19 @@ def find_traffic(
     effect: DM | None,
     rng: random.Random,
     *,
+    freight_effect: DM | None = None,
     skill_levels: Mapping[str, int] | None = None,
     armed: bool = False,
+    soc_dm: int = 0,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Who and what wants passage from `origin` to `dest`: each passage class and freight lot
     size rolled on the pack's traffic tables, then mail. Returns the offers and a line per
-    roll for the log. `effect` is the Traveller's search check (its Effect as a DM)."""
+    roll for the log. `effect` is the searcher's check for passengers; `freight_effect` the
+    same check where its skill also serves freight (Broker or Streetwise, not Carouse)."""
     rate = fares(pack, parsecs)
     passenger_table = _dice_table(pack, "passenger_traffic")
     freight_table = _dice_table(pack, "freight_traffic")
-    lots = {str(r.get("kind")): r for r in _rows(pack, "freight_lots")}
+    lots = _lot_sizes(pack)
     offers: list[dict[str, Any]] = []
     said: list[str] = []
     taken: set[str] = set()
@@ -336,7 +435,8 @@ def find_traffic(
     for kind in PASSAGES:
         if kind not in rate:
             continue
-        got = _roll(2, [*base, *traffic_dms(pack, kind, origin, dest, parsecs, skill_levels)], rng)
+        dms = traffic_dms(pack, kind, origin, skill_levels=skill_levels)
+        got = _roll(2, [*base, *dms], rng)
         expr = _expr(
             _clamped_row(passenger_table, got.total).fields.get("passengers"), "passengers"
         )
@@ -352,20 +452,23 @@ def find_traffic(
                     "fare": rate[kind],
                 }
             )
+    cargo_base = [freight_effect] if freight_effect is not None else []
     # Mail reads the freight traffic DM before any lot size's own (a major lot's penalty).
-    general = traffic_dms(pack, "freight", origin, dest, parsecs, skill_levels)
-    freight_dm = sum(p.value for p in [*base, *general])
+    general = traffic_dms(pack, "freight", origin, skill_levels=skill_levels)
+    freight_dm = sum(p.value for p in [*cargo_base, *general])
     if "freight" in rate:
         for kind in FREIGHT:
             size = _expr((lots.get(kind) or {}).get("tons"), f"{kind} lot size")
             if size is None:
                 continue
-            dms = [*base, *traffic_dms(pack, kind, origin, dest, parsecs, skill_levels)]
-            got = _roll(2, dms, rng)
+            dms = traffic_dms(pack, kind, origin, skill_levels=skill_levels)
+            got = _roll(2, [*cargo_base, *dms], rng)
             expr = _expr(_clamped_row(freight_table, got.total).fields.get("lots"), "lots")
             count = d.roll(expr, rng).total if expr is not None else 0
+            # One place is kept for mail, so a busy port's freight never crowds it out.
+            count = max(0, min(count, OFFERS_MAX - 1 - len(offers)))
             said.append(f"{kind} freight: {got.words()}: {count} lot(s)")
-            for _ in range(min(count, OFFERS_MAX)):
+            for _ in range(count):
                 tons = max(1, min(TONS_MAX, d.roll(size, rng).total))
                 offers.append(
                     {
@@ -376,9 +479,7 @@ def find_traffic(
                         "pay": tons * rate["freight"],
                     }
                 )
-    mail = _mail(
-        pack, origin, dest, parsecs, freight_dm, rng, armed=armed, skill_levels=skill_levels
-    )
+    mail = _mail(pack, origin, freight_dm, rng, armed=armed, soc_dm=soc_dm)
     if mail is not None:
         offer, line = mail
         said.append(line)
@@ -389,29 +490,30 @@ def find_traffic(
 
 def _mail(
     pack: RulesPack | None,
-    origin: World,
-    dest: World,
-    parsecs: int,
+    world: World,
     freight_dm: int,
     rng: random.Random,
     *,
     armed: bool,
-    skill_levels: Mapping[str, int] | None,
+    soc_dm: int,
 ) -> tuple[dict[str, Any] | None, str] | None:
     """Mail, where the pack has its rule: the freight DM's band and the mail DMs on 2D against
     the pack's target, then so many containers, each a fixed tonnage and pay."""
-    entry = pack.section("reference_tables").get("mail_rules") if pack is not None else None
-    rows = (entry or {}).get("rows")
-    rule = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], Mapping) else None
-    if rule is None:
+    entry = _entry(pack, MAIL)
+    if entry is None:
         return None
-    target, tons, pay = (_int(rule.get(k)) for k in ("target", "tons", "pay"))
+    rows = entry.get("rows")
+    first = rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], Mapping) else {}
+    rule = {**first, **entry}
+    target = _first(rule, "target")
+    if target is None and (m := re.match(r"\s*(\d+)", str(rule.get("target") or ""))):
+        target = int(m.group(1))
+    tons = _first(rule, "tons", "tons_per_container")
+    pay = _first(rule, "pay", "pay_per_container_cr")
     count = _expr(rule.get("containers"), "mail containers")
     if target is None or tons is None or pay is None or count is None:
-        raise RuleError("The rules pack's mail_rules row needs target, containers, tons and pay.")
-    dms = traffic_dms(pack, "mail", origin, dest, parsecs, skill_levels, freight_dm=freight_dm)
-    if armed and (armed_dm := _int(rule.get("armed_dm"))):
-        dms.append(DM("armed ship", armed_dm))
+        raise RuleError("The rules pack's mail table needs target, containers, tons and pay.")
+    dms = traffic_dms(pack, "mail", world, freight_dm=freight_dm, armed=armed, soc_dm=soc_dm)
     got = _roll(2, dms, rng)
     if got.total < target:
         return None, f"mail: {got.words()}, needing {target}+: none"
@@ -435,6 +537,7 @@ class Good:
     purchase: Mapping[str, int]
     sale: Mapping[str, int]
     illegal: bool = False
+    roll: str = ""
 
     @property
     def common(self) -> bool:
@@ -453,10 +556,10 @@ def _dms_map(raw: Any) -> dict[str, int]:
 
 def goods(pack: RulesPack | None) -> list[Good]:
     """The pack's trade goods: each `trade` entry with a base price and a tonnage. An entry
-    without them is a glossary-style note, not a good, and is passed over."""
+    without them (Exotics, whose price the referee sets) is passed over."""
     out: list[Good] = []
     for gid, e in (pack.section("trade") if pack is not None else {}).items():
-        price = _int(e.get("base_price"))
+        price = _first(e, "base_price", "base_price_cr")
         try:
             tons = d.parse(str(e.get("tons") or ""))
         except RuleError:
@@ -475,9 +578,10 @@ def goods(pack: RulesPack | None) -> list[Good]:
                 availability=codes,
                 tons=tons,
                 base_price=price,
-                purchase=_dms_map(e.get("purchase")),
-                sale=_dms_map(e.get("sale")),
+                purchase=_dms_map(e.get("purchase", e.get("purchase_dm"))),
+                sale=_dms_map(e.get("sale", e.get("sale_dm"))),
                 illegal=e.get("illegal") is True,
+                roll=str(e.get("roll") or e.get("d66") or ""),
             )
         )
     if not out:
@@ -485,6 +589,12 @@ def goods(pack: RulesPack | None) -> list[Good]:
             "The rules pack lists no trade goods with prices, so the engine can't run trade yet."
         )
     return out
+
+
+def require_prices(pack: RulesPack | None) -> None:
+    """Refuse, before any check is spent, a deal the pack can't price."""
+    goods(pack)
+    _dice_table(pack, "modified_price")
 
 
 def good(pack: RulesPack | None, good_id: str) -> Good | None:
@@ -519,7 +629,8 @@ def price(
     faces = d.throw(3, rng)
     total = sum(faces) + sum(p.value for p in dms)
     row = _clamped_row(table, total)
-    pct = _int(row.fields.get("sale" if selling else "purchase"))
+    side = "sale" if selling else "purchase"
+    pct = _first(row.fields, side, f"{side}_pct")
     if pct is None:
         raise RuleError("The rules pack's modified_price rows need purchase and sale percents.")
     per_ton = max(1, item.base_price * pct // 100)
@@ -527,9 +638,14 @@ def price(
     return per_ton, f"3D {list(faces)}{', ' + parts if parts else ''} = {total}: {pct}%"
 
 
-def available(pack: RulesPack | None, world: World) -> list[Good]:
-    """Goods a supplier at this world has: the common ones and those its codes make."""
-    return [g for g in goods(pack) if g.common or set(g.availability) & set(world.codes)]
+def available(pack: RulesPack | None, world: World, *, black_market: bool = False) -> list[Good]:
+    """Goods a supplier at this world has for certain: the common ones and those its codes
+    make; illegal ones only from a black market supplier."""
+    return [
+        g
+        for g in goods(pack)
+        if (g.common or set(g.availability) & set(world.codes)) and (black_market or not g.illegal)
+    ]
 
 
 def find_goods(
@@ -538,13 +654,35 @@ def find_goods(
     broker: DM,
     rng: random.Random,
     *,
+    black_market: bool = False,
     extra: Sequence[DM] = (),
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    offers: list[dict[str, Any]] = []
+    """A supplier's goods: those `available` names, then 1D more rolled on D66 by each good's
+    `roll` (an illegal good's only for a black market supplier; a repeat adds more of it).
+    Each lot's tons are rolled and its price per ton set by `price`."""
+    every = goods(pack)
+    sure = available(pack, world, black_market=black_market)
+    by_roll = {g.roll: g for g in every if g.roll}
+    lots: dict[str, int] = {}
     said: list[str] = []
+    for g in sure:
+        lots[g.id] = max(1, min(TONS_MAX, d.roll(g.tons, rng).total))
+    extra_rolls = d.throw(1, rng)[0]
+    for _ in range(extra_rolls):
+        faces = d.throw(2, rng)
+        key = f"{faces[0]}{faces[1]}"
+        g = by_roll.get(key)
+        if g is None or (g.illegal and not black_market):
+            said.append(f"random good {key}: none")
+            continue
+        more = max(1, d.roll(g.tons, rng).total)
+        lots[g.id] = min(TONS_MAX, lots.get(g.id, 0) + more)
+        said.append(f"random good {key}: {g.name}")
+    offers: list[dict[str, Any]] = []
     taken: set[str] = set()
-    for g in available(pack, world):
-        tons = max(1, min(TONS_MAX, d.roll(g.tons, rng).total))
+    named = {g.id: g for g in every}
+    for gid, tons in lots.items():
+        g = named[gid]
         per_ton, words = price(pack, g, world, broker, rng, selling=False, extra=extra)
         said.append(f"{g.name}: {tons} t at Cr{per_ton:,}/t ({words})")
         offers.append(
@@ -677,23 +815,44 @@ def deliver(ship: dict[str, Any], world: str) -> tuple[int, list[str]]:
     return paid, said
 
 
+def running(pack: RulesPack | None) -> tuple[dict[str, int], dict[str, int]]:
+    """Life support rates (`person`, `low_berth`, `stateroom`) and salaries by role, from the
+    pack's running cost table: typed (`id` or `role` with `monthly`) or as the book words it
+    ("Salary: Pilot", "Cr1000 per stateroom, ... Cr100 per low berth")."""
+    rates: dict[str, int] = {}
+    salaries: dict[str, int] = {}
+    for row in _rows(pack, RUNNING):
+        text = " ".join(str(row.get("text") or "").split())
+        cost = row.get("monthly", row.get("monthly_cost"))
+        if row.get("role") or text.lower().startswith("salary"):
+            role = str(row.get("role") or text.split(":", 1)[-1]).strip().casefold()
+            pay = _int(cost) if _int(cost) is not None else _credits(cost)
+            if role and pay is not None:
+                salaries[role] = pay
+        elif row.get("id") in ("person", "low_berth", "stateroom") and _int(cost) is not None:
+            rates[str(row["id"])] = int(cost)
+        elif "life support" in text.lower():
+            for amount, what in re.findall(r"Cr\s?([\d,]+) per ([a-z ]+?)(?:,|$)", str(cost)):
+                key = {"person": "person", "low berth": "low_berth", "stateroom": "stateroom"}
+                if what.strip() in key:
+                    rates[key[what.strip()]] = int(amount.replace(",", ""))
+    return rates, salaries
+
+
 def salary(pack: RulesPack | None, role: str) -> int | None:
-    key = " ".join(str(role).split()).casefold()
-    for row in _rows(pack, "crew_salaries"):
-        if " ".join(str(row.get("role") or "").split()).casefold() == key:
-            return _int(row.get("monthly"))
-    return None
+    return running(pack)[1].get(" ".join(str(role).split()).casefold())
 
 
 def month(pack: RulesPack | None, ship: Mapping[str, Any], travellers: int) -> dict[str, int]:
     """A month's running costs, by item: the mortgage payment and maintenance from the ship's
-    sheet, life support for everyone aboard at the pack's rates, and the hired crew's pay."""
+    sheet, life support (every stateroom, and everyone aboard not in a low berth; each
+    occupied low berth at its own rate) and the hired crew's pay."""
     out: dict[str, int] = {}
     if isinstance(ship.get("payment"), int) and ship["payment"]:
         out["payment"] = int(ship["payment"])
     if isinstance(ship.get("maintenance"), int) and ship["maintenance"]:
         out["maintenance"] = int(ship["maintenance"])
-    rates = {str(r.get("id")): _int(r.get("monthly")) for r in _rows(pack, "running_costs")}
+    rates = running(pack)[0]
     hired = ship.get("crew_hired") or []
     aboard = travellers + len(hired)
     low = 0

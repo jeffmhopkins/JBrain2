@@ -89,6 +89,8 @@ const TILE_TERMS: Record<string, string[]> = {
   cargo: ["cargo"],
 };
 
+const WEEK_SECONDS = 7 * 86_400;
+
 const BILL: Record<string, string> = {
   payment: "Payment",
   maintenance: "Maintenance",
@@ -151,6 +153,7 @@ export function ShipSheet({
   crew,
   terms,
   market,
+  now,
   onClose,
 }: {
   ship: TravellerShip;
@@ -159,6 +162,8 @@ export function ShipSheet({
   terms: Terms;
   /** What is on offer where the crew is, in a game. */
   market?: TravellerMarket | undefined;
+  /** The game's clock in seconds, which says which offers still stand. */
+  now?: number | undefined;
   onClose: () => void;
 }) {
   const tiles = shipTiles(ship);
@@ -170,7 +175,11 @@ export function ShipSheet({
   }));
   const bill = Object.entries(ship.last_month ?? {}).filter(([k]) => k !== "total");
   // The offers where the crew last looked; another world's wait until they are back there.
-  const here = (market?.offers ?? []).filter((o) => !o.at || o.at === market?.world);
+  const here = (market?.offers ?? []).filter(
+    (o) =>
+      (!o.at || o.at === market?.world) &&
+      (now === undefined || o.found === undefined || now - o.found < WEEK_SECONDS),
+  );
   return (
     <Sheet title={ship.name} onClose={onClose}>
       <div className="rpg-form">

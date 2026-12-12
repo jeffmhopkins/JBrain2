@@ -5322,6 +5322,8 @@ export interface TravellerMarket {
     illegal?: boolean;
     /** The world the offer stands at; each world keeps its own. */
     at?: string;
+    /** Game seconds when it was found; it stands a week. */
+    found?: number;
   }[];
 }
 

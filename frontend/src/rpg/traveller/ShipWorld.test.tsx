@@ -109,8 +109,10 @@ describe("the ship's business", () => {
           offers: [
             { id: "o1", kind: "low", count: 3, to: "Vey", fare: 500, at: "Orlan" },
             { id: "o2", kind: "low", count: 9, to: "Orlan", fare: 500, at: "Vey" },
+            { id: "o3", kind: "low", count: 7, to: "Vey", fare: 500, at: "Orlan", found: 0 },
           ],
         }}
+        now={8 * 86_400}
         onClose={vi.fn()}
       />,
     );
@@ -126,6 +128,7 @@ describe("the ship's business", () => {
     expect(screen.getByText("On offer at Orlan")).toBeInTheDocument();
     expect(screen.getByText("3 low passengers to Vey, Cr500 each")).toBeInTheDocument();
     expect(screen.queryByText(/9 low passengers/)).toBeNull();
+    expect(screen.queryByText(/7 low passengers/)).toBeNull();
   });
 
   it("puts each lot and offer in a line", () => {
