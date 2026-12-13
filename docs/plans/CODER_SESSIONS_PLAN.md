@@ -1316,6 +1316,21 @@ are the whole of C6; C6a's own list follows them.
   a peak of 310–400 MB for the desktop on one local page. The box's own numbers, and
   whether its gVisor allows the user namespace, are what the probe run records here.
 
+#### The chat after first use (2026-12-13)
+
+- **Long turns.** The ACP client's frame cap was 20,000, but a frame is one streamed token
+  as often as not, so 14 minutes of thinking ended two real turns as `truncated`, silently.
+  It is now 400,000 (the 48 MiB byte cap binds a flood), the translated cap is 32 MiB, and a
+  turn the api cuts (`truncated`, `turn_budget`) ends with a line in the chat saying so.
+- **Prose between tool calls.** OpenCode streams each stretch of prose with no break, so the
+  next ran on in the last one's paragraph or list item and every inline tool mark piled up
+  at its end; the translator starts a new paragraph after a tool call, and marks that land on
+  one spot merge into one ("Ran 23 commands").
+- **Commands** read as a terminal (a `$` line, the output under it, one block per run), and a
+  command's real exit status (`rawOutput.metadata.exit`) marks it failed, where ACP's
+  `completed` only says it ran. **The todo tool's** call reads "Updated the plan" with its
+  checklist, and a **plan line** over the composer keeps the newest plan in reach.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch, without screenshots reaching the model.*
