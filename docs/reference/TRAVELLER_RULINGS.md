@@ -1,6 +1,6 @@
 # Traveller rulings: where the code reads the book a particular way
 
-> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit
+> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit; re-checked against the page images for the character side the same day
 
 The 2026-12-12 audit checked every Traveller mechanic against the *Core Rulebook* (2020
 printing, errata applied). Where the book contradicts itself, leaves a gap, or where the
@@ -18,6 +18,10 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   commission roll uses it up, whether or not the commission is gained.
   The early commission a graduate rolls before the first term (p14-15) is not "in the same
   term" and does not bar that term's advancement.
+  The errata adds "Travellers can always roll for advancement, whatever the outcome of a
+  commission roll" at the foot of the section, which the 2020 printing prints right under the
+  bar. Read on its own it lifts the bar; the engine keeps the bar until the owner rules
+  otherwise, since the printing carries both sentences.
 - **Academy graduates' early commission (p15), A1.** Allowed only into the academy's own
   service. p15 repeats the university wording ("the first career chosen after university"),
   read as the academy's career, the only one it opens.
@@ -85,7 +89,7 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   aid until new damage. Its "within one minute of the injury" is the referee's call in the
   story; the engine does not time it.
 - **Medical bills (p108).** Care's "about Cr100 per month per TL" is charged by the day
-  (a thirtieth a day). A bill the patient cannot cover takes what they have and is reported as
+  (a thirtieth a day, rounded down as p5 rounds every division). A bill the patient cannot cover takes what they have and is reported as
   owed, rather than refusing treatment. The crew's own sickbay never bills.
 - **A skill check always has a characteristic (p57).** p57 allows a skill on its own
   (carousing at a party); the tools always take one, the closest fit.
@@ -117,6 +121,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   tracked; the referee applies them.
 - The armor-skill penalty (p94) is the worst one among the suits worn, on every check the
   Traveller makes in them, attacks included.
+- Range bands (p73) keep the book's "less than": a target at exactly twice the weapon's Range
+  is at Extreme range, and one at exactly four times is out of range.
 - Laser sight is +1 only while aiming, as p71's table has it; p128's "DM+1 under 50 meters"
   contradicts it.
 - Diving for cover (p73): it replaces the cover DM rather than adding to it, and its armor is

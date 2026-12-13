@@ -491,7 +491,9 @@ class TravellerTable(Table):
         worst: DM | None = None
         for g in self._worn(seat):
             need = fight.required_skill(g.stats.get("skill_required"))
-            got = fight.armour_skill_dm(need, skills.level(need[0]) if need else None)
+            held = skills.level(need[0]) if need else None
+            unskilled = skills.check_dm(need[0]) if need and held is None else fight.UNSKILLED_DM
+            got = fight.armour_skill_dm(need, held, unskilled=unskilled)
             if got is not None and (worst is None or got.value < worst.value):
                 worst = got
         return [worst] if worst is not None else []
