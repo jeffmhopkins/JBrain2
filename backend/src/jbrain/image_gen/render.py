@@ -31,8 +31,9 @@ import contextlib
 import math
 import secrets
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -182,6 +183,24 @@ def _png_dims(data: bytes) -> tuple[int, int] | None:
 def _free_gb(read_memory: MemoryReader) -> float | None:
     mem = read_memory()
     return None if mem is None else round(mem[0] - mem[1], 1)
+
+
+async def _to_completion(coro: Coroutine[Any, Any, None]) -> None:
+    """Await `coro` to the end even if this task is cancelled meanwhile, then re-raise the
+    cancel. Unlike a bare `shield`, the caller does not move on (and release its lock) while
+    the work is still running."""
+    task = asyncio.ensure_future(coro)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.done():
+                break
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    task.result()
 
 
 class ImageRenderService:
@@ -365,11 +384,10 @@ class ImageRenderService:
             self._cancel_idle()
             try:
                 stats = await self._admit(model)
-            except NoRoomError:
-                # A refused render must not strand a warm model with no timer, at exactly the
-                # moment memory is tight.
-                if self._warm is not None:
-                    self._arm_idle(await self._keep_warm_s())
+            except BaseException:
+                # A refused (or cancelled) admission must not strand a warm model with no timer,
+                # at exactly the moment memory is tight: put it back on the current setting.
+                await _to_completion(self._retime_warm())
                 raise
             started = time.monotonic()
             breached = asyncio.Event()
@@ -391,25 +409,14 @@ class ImageRenderService:
                 raise
             finally:
                 watcher.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await watcher
-                self._keep_changed = False
-                keep = await self._keep_warm_s() if succeeded and not breached.is_set() else 0
-                if keep != 0:
-                    # The load's page-cache copy goes now; the weights stay for the next one.
-                    await self._drop_cache(stats)
-                    self._warm = model
-                    self._arm_idle(keep)
-                    if self._keep_changed:
-                        await self._retime_warm()
-                else:
-                    # Shielded: a second cancel (a cancel scope, shutdown) landing mid-cleanup
-                    # must not skip the release and strand the model with no timer.
-                    await asyncio.shield(
-                        asyncio.ensure_future(
-                            self._abandon(stats, interrupt=not succeeded and not breached.is_set())
-                        )
+                # Run to completion, still holding the lock, whatever cancels this task: a skipped
+                # cleanup strands the model with no timer, and one that outlives the lock frees
+                # ComfyUI under the next render.
+                await _to_completion(
+                    self._settle(
+                        model, stats, succeeded=succeeded, breached=breached, watcher=watcher
                     )
+                )
                 stats.seconds = round(time.monotonic() - started, 1)
                 log.info(
                     "image_gen.render",
@@ -423,16 +430,52 @@ class ImageRenderService:
                     page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
                 )
 
+    async def _settle(
+        self,
+        model: ImageModel,
+        stats: RenderStats,
+        *,
+        succeeded: bool,
+        breached: asyncio.Event,
+        watcher: asyncio.Task[None],
+    ) -> None:
+        """Under the lock, after a render: keep it warm on the owner's setting, or let it go."""
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher
+        ok = succeeded and not breached.is_set()
+        self._keep_changed = False
+        keep = await self._keep_warm_s() if ok else 0
+        if keep != 0:
+            # The load's page-cache copy goes now; the weights stay for the next one.
+            await self._drop_cache(stats)
+            self._warm = model
+            self._arm_idle(keep)
+            if self._keep_changed:
+                await self._retime_warm()
+            return
+        if not succeeded and not breached.is_set():
+            # A cancelled or failed request must not leave its prompt running in ComfyUI under
+            # the next render's admission reading (the watchdog sends its own interrupt).
+            await self._interrupt_quietly()
+        await self._release(stats)
+
     async def apply_keep_warm(self) -> None:
         """Re-time a warm model after the owner changed the keep-warm setting: 0 frees it now,
         "never" stops its timer, anything else restarts the countdown from now. A render in
         flight re-reads the setting as it ends, so this returns at once rather than wait on it
         (a Settings change must not hang for the length of a render)."""
+        self._keep_changed = True
         if self._lock.locked():
-            self._keep_changed = True
             return
-        async with self._lock:
+        try:
+            # Free right now can still mean queued behind a woken waiter; never wait out a render.
+            await asyncio.wait_for(self._lock.acquire(), timeout=1.0)
+        except TimeoutError:
+            return
+        try:
             await self._retime_warm()
+        finally:
+            self._lock.release()
 
     async def _retime_warm(self) -> None:
         """Under the lock: put a warm model on the current keep-warm setting."""
@@ -445,13 +488,6 @@ class ImageRenderService:
             await self._release(None)
         else:
             self._arm_idle(keep)
-
-    async def _abandon(self, stats: RenderStats, *, interrupt: bool) -> None:
-        if interrupt:
-            # A cancelled or failed request must not leave its prompt running in ComfyUI under
-            # the next render's admission reading (the watchdog sends its own interrupt).
-            await self._interrupt_quietly()
-        await self._release(stats)
 
     async def _interrupt_quietly(self) -> None:
         try:

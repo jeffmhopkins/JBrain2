@@ -671,3 +671,67 @@ async def test_a_keep_warm_change_during_a_render_is_applied_after_it(
     svc_box.append(svc)
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
     assert gateway.frees == [(True, True)], "re-applied 0 after arming the stale 300"
+
+
+async def test_a_second_cancel_mid_cleanup_still_holds_the_lock_until_released(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Cancelled twice (a cancel scope, shutdown): the cleanup still finishes, and the next
+    render waits for it, so A's free never lands in the middle of B."""
+    events: list[str] = []
+    started = asyncio.Event()
+
+    class _Hangs(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            if not events:
+                events.append("A-start")
+                started.set()
+                await asyncio.Event().wait()
+            events.append("B-start")
+            return await super().generate(spec, on_progress)  # type: ignore[arg-type]
+
+    svc, _, _, gateway = _service(_Hangs(), _provision(tmp_path))
+
+    async def slow_interrupt() -> None:
+        events.append("interrupt")
+        await asyncio.sleep(0.05)
+
+    async def slow_free(*, unload_models: bool = True, free_memory: bool = True) -> None:
+        await asyncio.sleep(0.05)
+        events.append("free")
+
+    gateway.interrupt = slow_interrupt  # type: ignore[method-assign]
+    gateway.free = slow_free  # type: ignore[method-assign]
+    a = asyncio.create_task(svc.generate(_OWNER, prompt="a", aspect="square", resolution="tiny"))
+    await started.wait()
+    b = asyncio.create_task(svc.generate(_OWNER, prompt="b", aspect="square", resolution="tiny"))
+    await asyncio.sleep(0)
+    a.cancel()
+    await asyncio.sleep(0.01)
+    a.cancel()  # lands during the cleanup's interrupt
+    with pytest.raises(asyncio.CancelledError):
+        await a
+    await b
+    assert events.index("free") < events.index("B-start"), events
+
+
+async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The owner picks "unload right away" while a refused admission holds the lock: the
+    warm model is released, not left loaded with no timer."""
+    setting = [300.0]
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + 1.0)
+
+    async def load() -> float:
+        return setting[0]
+
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), read_memory=reads, keep_warm_loader=load
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == []
+    setting[0] = 0.0
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="y", aspect="square", resolution="tiny")
+    assert gateway.frees == [(True, True)]
