@@ -5,14 +5,17 @@ catalog models, what's provisioned on disk, and the real VRAM headroom it
 reports) and free its memory on demand. Owner-gated at the router — host memory
 control is never a capability-token action.
 
-Read-only on provisioning: downloading weights stays the deliberate
-scripts/comfyui-setup.sh step. The only runtime action here is `free` (unload),
-because ComfyUI loads a model on the generation that needs it, not on command.
+Provisioning: `POST /provision` runs the supervisor's image-provision one-shot (the
+catalog's weights synced, the ComfyUI image refreshed, the service brought up), the
+PWA's "Download image model", so a box never waits on an update for its image model
+(CLAUDE.md #10). `free` unloads, because ComfyUI loads a model on the generation that
+needs it, not on command.
 """
 
 from typing import Annotated, cast
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -29,6 +32,8 @@ from jbrain.settings_store import (
 
 # The compose service name this surface controls (the `comfyui` profile service).
 COMFYUI_SERVICE = "comfyui"
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/settings/image", dependencies=[Depends(owner_only)])
 
@@ -177,6 +182,14 @@ async def toggle_service(request: Request, settings: Settings, action: str) -> S
     )
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail="comfyui service is not provisioned")
+    if action == "start" and resp.status_code >= 500:
+        # A plain container start fails when an update recreated the compose network under
+        # a stopped container ("network … not found"), and no button could recover it. The
+        # image-provision one-shot ends in a forced `compose up`, which recreates it; the
+        # Settings poll shows it reachable once it is up.
+        log.warning("comfyui.start_failed", status=resp.status_code, body=resp.text[:500])
+        await start_provision(request, settings)
+        return ServiceActionOut(service=COMFYUI_SERVICE, action=action)
     resp.raise_for_status()
     # Stopped or restarted, ComfyUI holds nothing: the next render must budget a cold load,
     # not the warm remainder.
@@ -219,6 +232,48 @@ async def set_keep_warm(request: Request, principal: OwnerDep, body: KeepWarmIn)
     if render is not None:
         await render.apply_keep_warm()
     return KeepWarmOut(seconds=body.seconds)
+
+
+async def start_provision(request: Request, settings: Settings) -> dict[str, object]:
+    """Start the image-provision one-shot. 409 when image hosting is off (there is no
+    service to provision) or another one-shot (an update, an LLM download) is running."""
+    if not _enabled(settings):
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    resp = await _supervisor(request).post("/image-provision", headers=_sup_headers(settings))
+    if resp.status_code == 409:
+        # The supervisor says which: an update or download, an engine switch, a cleanup.
+        try:
+            detail = str(resp.json().get("detail") or "")
+        except ValueError:
+            detail = ""
+        raise HTTPException(status_code=409, detail=detail or "another operation is running")
+    resp.raise_for_status()
+    # The weights and the container are about to change under it: the next render loads cold.
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        render.mark_cold()
+    return cast(dict[str, object], resp.json())
+
+
+async def provision_status(request: Request, settings: Settings) -> dict[str, object]:
+    """The image-provision one-shot's {state, exit_code, log_tail}."""
+    resp = await _supervisor(request).get(
+        "/image-provision/status", params={"tail": 80}, headers=_sup_headers(settings)
+    )
+    resp.raise_for_status()
+    return cast(dict[str, object], resp.json())
+
+
+@router.post("/provision", status_code=202)
+async def provision_image_model(request: Request, settings: SettingsDep) -> dict[str, object]:
+    """Download the catalog's image model onto the box and start ComfyUI."""
+    return await start_provision(request, settings)
+
+
+@router.get("/provision/status")
+async def image_provision_status(request: Request, settings: SettingsDep) -> dict[str, object]:
+    """The download's state (none / running / exited) and its log tail."""
+    return await provision_status(request, settings)
 
 
 @router.post("/service/start", status_code=202)

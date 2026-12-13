@@ -270,3 +270,121 @@ def test_a_junk_stored_keep_warm_reads_as_the_default(
     for junk in (-5, True, "never", 10**9):
         app.state.settings_store = FakeSettingsStore(values={"image_keep_warm_s": junk})
         assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": 300}
+
+
+def _install_provisioner(
+    app: FastAPI, status_code: int, seen: list[tuple[str, str]], body: dict[str, Any]
+) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        return httpx.Response(status_code, json=body)
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+
+
+def test_download_image_model_runs_the_supervisor_oneshot(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The Settings "Download image model": the image-provision one-shot, and its status."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+    _install_provisioner(app, 202, seen, {"oneshot": "jbrain-image-provision-1"})
+    render = _FakeRender()
+    app.state.image_render = render
+    resp = test_client.post("/api/settings/image/provision")
+    assert resp.status_code == 202 and resp.json()["oneshot"] == "jbrain-image-provision-1"
+    assert seen == [("POST", "/image-provision")]
+    # The weights and container change under the render core: the next render loads cold.
+    assert render.cold == 1
+    _install_provisioner(app, 200, seen, {"state": "running", "exit_code": None, "log_tail": "x"})
+    status = test_client.get("/api/settings/image/provision/status")
+    assert status.status_code == 200 and status.json()["state"] == "running"
+    assert seen[-1] == ("GET", "/image-provision/status")
+
+
+def test_download_image_model_409s(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    # Hosting off: nothing to provision, and the supervisor is never asked.
+    seen: list[tuple[str, str]] = []
+    _install_provisioner(app, 202, seen, {})
+    assert test_client.post("/api/settings/image/provision").status_code == 409
+    assert seen == []
+    # Another one-shot (an update, an LLM download) holds the guard.
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    _install_provisioner(app, 409, seen, {"detail": "another one-shot is running"})
+    resp = test_client.post("/api/settings/image/provision")
+    # The supervisor's own reason is passed through, so the owner sees which job holds it.
+    assert resp.status_code == 409 and resp.json()["detail"] == "another one-shot is running"
+
+
+def test_download_image_model_is_the_owners() -> None:
+    app = create_app(_settings())
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        assert anon.post("/api/settings/image/provision").status_code == 401
+        assert anon.get("/api/settings/image/provision/status").status_code == 401
+
+
+def test_a_start_that_fails_recreates_through_the_provision_oneshot(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """An update can recreate the compose network under a stopped comfyui container, and a
+    plain start then fails for good. Start falls back to the one-shot that ends in
+    `compose up`, which recreates it."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        if req.url.path == "/start":
+            return httpx.Response(500, text="network not found")
+        return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+    resp = test_client.post("/api/settings/image/service/start")
+    assert resp.status_code == 202 and resp.json() == {"service": "comfyui", "action": "start"}
+    assert seen == [("POST", "/start"), ("POST", "/image-provision")]
+
+
+def _install_failing_start(
+    app: FastAPI, seen: list[tuple[str, str]], provision: httpx.Response
+) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        if req.url.path in ("/start", "/stop"):
+            return httpx.Response(500, text="network not found")
+        return provision
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+
+
+def test_the_start_fallback_passes_a_busy_supervisor_through(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+    busy = httpx.Response(409, json={"detail": "an update is running"})
+    _install_failing_start(app, seen, busy)
+    resp = test_client.post("/api/settings/image/service/start")
+    assert resp.status_code == 409 and resp.json()["detail"] == "an update is running"
+
+
+def test_a_stop_that_fails_does_not_fall_back(client: tuple[TestClient, FastAPI]) -> None:
+    """Only Start recovers through the one-shot: a forced recreate would START the service
+    the owner asked to stop."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True)))
+    seen: list[tuple[str, str]] = []
+    _install_failing_start(app, seen, httpx.Response(202, json={}))
+    with pytest.raises(httpx.HTTPStatusError):
+        test_client.post("/api/settings/image/service/stop")
+    assert seen == [("POST", "/stop")]

@@ -128,7 +128,16 @@ def test_restart_all_skips_engines_the_guard_refuses(
 
 
 @pytest.mark.parametrize(
-    "kind", ["update", "refresh", "rebuild", "provision", "perplexity", "export"]
+    "kind",
+    [
+        "update",
+        "refresh",
+        "rebuild",
+        "provision",
+        "image-provision",
+        "perplexity",
+        "export",
+    ],
 )
 def test_start_refuses_an_engine_while_any_oneshot_runs(
     client: TestClient, gateway: FakeGateway, kind: str

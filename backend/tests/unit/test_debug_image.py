@@ -168,3 +168,23 @@ async def test_service_toggle_proxies_to_the_supervisor(action: str) -> None:
     out = await debug_image.image_service(action, request, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
     assert out == {"service": "comfyui", "action": action}
     assert [path for path, _ in seen] == [f"/{action}"]
+
+
+async def test_provision_from_a_token_proxies_the_oneshot() -> None:
+    seen: list[str] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
+
+    supervisor = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(supervisor_client=supervisor)),
+        state=SimpleNamespace(),
+    )
+    out = await debug_image.image_provision(request, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
+    assert out == {"oneshot": "jbrain-image-provision-1"}
+    await debug_image.image_provision_state(request, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
+    assert seen == ["/image-provision", "/image-provision/status"]

@@ -1550,6 +1550,193 @@ describe("LLMSettingsScreen", () => {
     await waitFor(() => expect(keep.value).toBe("-1"));
   });
 
+  it("downloads a missing image model from Settings and starts ComfyUI", async () => {
+    // No terminal on the box (CLAUDE.md #10): the image model must never wait on an update.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const model = (id: string, kind: string, disk: number | null) => ({
+      id,
+      label: `FLUX.2 [klein] 4B · ${kind}`,
+      kind,
+      enabled: disk != null,
+      recommended: true,
+      size_gb: 16,
+      disk_gb: disk,
+      vram_gb: 17,
+      note: "",
+    });
+    let img = {
+      enabled: true,
+      reachable: false,
+      models: [
+        model("flux2-klein-4b", "generate", null),
+        model("flux2-klein-4b-edit", "edit", null),
+      ],
+      memory: null,
+    };
+    const calls: string[] = [];
+    let provision = { state: "none", exit_code: null as number | null, log_tail: "" };
+    const resp = (o: unknown, status = 200) =>
+      new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image" && method === "GET") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status") return resp(provision);
+        if (path === "/api/settings/image/provision" && method === "POST") {
+          calls.push("provision");
+          provision = { state: "exited", exit_code: 0, log_tail: "[image-models] done\n" };
+          img = {
+            ...img,
+            reachable: true,
+            models: [
+              model("flux2-klein-4b", "generate", 16.2),
+              model("flux2-klein-4b-edit", "edit", 16.2),
+            ],
+          };
+          return resp({ oneshot: "jbrain-image-provision-1" }, 202);
+        }
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    const button = await screen.findByRole("button", { name: "Download image model" });
+    expect(screen.getByText(/About 16 GB, once/)).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(calls).toEqual(["provision"]));
+    // Done: the settings re-read shows the model in and ComfyUI up, and the row goes away.
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Download image model" })).toBeNull(),
+    );
+    const section = screen.getByText("Image · ComfyUI").closest(".onbox-svc") as HTMLElement;
+    expect(within(section).getByText("running")).toBeInTheDocument();
+  });
+
+  it("follows a running image download through the parent's re-renders to its failure", async () => {
+    // The parent polls its settings every 4 s with a fresh callback; the download's own 5 s
+    // poll must survive that, or a failure never shows and Retry is never offered. A model
+    // with one file in (disk_gb set) is still missing until every file is.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const s = initialSettings();
+      s.local_hosting_enabled = true;
+      s.host_memory = { total_gb: 128, used_gb: 0 };
+      const img = {
+        enabled: true,
+        reachable: false,
+        models: [
+          {
+            id: "flux2-klein-4b",
+            label: "FLUX.2 [klein] 4B · generate",
+            kind: "generate",
+            enabled: false,
+            recommended: true,
+            size_gb: 16,
+            disk_gb: 7.8,
+            vram_gb: 17,
+            note: "",
+          },
+        ],
+        memory: null,
+      };
+      let provision = { state: "none", exit_code: null as number | null, log_tail: "" };
+      const resp = (o: unknown, status = 200) =>
+        new Response(JSON.stringify(o), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input, init) => {
+          const path = String(input);
+          const method = (init?.method ?? "GET").toUpperCase();
+          if (path === "/api/ops/llm-usage") return resp(USAGE);
+          if (path === "/api/settings/llm") return resp(s);
+          if (path === "/api/settings/image" && method === "GET") return resp(img);
+          if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+          if (path === "/api/settings/image/provision/status") return resp(provision);
+          if (path === "/api/settings/image/provision" && method === "POST") {
+            provision = {
+              state: "running",
+              exit_code: null,
+              log_tail: "[image-models] downloading flux-2-klein-4b\n",
+            };
+            return resp({ oneshot: "jbrain-image-provision-1" }, 202);
+          }
+          throw new Error(`Unexpected fetch: ${path}`);
+        }),
+      );
+      render(<LLMSettingsScreen />);
+      fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+      fireEvent.click(await screen.findByRole("button", { name: "Download image model" }));
+      expect(
+        await screen.findByText("[image-models] downloading flux-2-klein-4b"),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Downloading…" })).toBeDisabled();
+      provision = { state: "exited", exit_code: 1, log_tail: "[image-models] NOT ENOUGH DISK\n" };
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(await screen.findByRole("button", { name: "Retry download" })).toBeEnabled();
+      expect(
+        screen.getByText(/The download stopped: \[image-models\] NOT ENOUGH DISK/),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when another job holds the download guard", async () => {
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 128, used_gb: 0 };
+    const img = {
+      enabled: true,
+      reachable: false,
+      models: [
+        {
+          id: "flux2-klein-4b",
+          label: "FLUX.2 [klein] 4B · generate",
+          kind: "generate",
+          enabled: false,
+          recommended: true,
+          size_gb: 16,
+          disk_gb: null,
+          vram_gb: 17,
+          note: "",
+        },
+      ],
+      memory: null,
+    };
+    const resp = (o: unknown, status = 200) =>
+      new Response(JSON.stringify(o), { status, headers: { "Content-Type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input, init) => {
+        const path = String(input);
+        const method = (init?.method ?? "GET").toUpperCase();
+        if (path === "/api/ops/llm-usage") return resp(USAGE);
+        if (path === "/api/settings/llm") return resp(s);
+        if (path === "/api/settings/image" && method === "GET") return resp(img);
+        if (path === "/api/settings/image/keep-warm") return resp({ seconds: 300 });
+        if (path === "/api/settings/image/provision/status")
+          return resp({ state: "none", exit_code: null, log_tail: "" });
+        if (path === "/api/settings/image/provision" && method === "POST")
+          return resp({ detail: "another one-shot is running" }, 409);
+        throw new Error(`Unexpected fetch: ${path}`);
+      }),
+    );
+    render(<LLMSettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: /Image models/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download image model" }));
+    expect(await screen.findByText(/another one-shot is running\. Try again/)).toBeInTheDocument();
+  });
+
   it("renders the shared meter, two sections, and omnibox tabs", async () => {
     const s = initialSettings();
     s.local_hosting_enabled = true;

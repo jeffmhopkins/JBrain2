@@ -3481,6 +3481,24 @@ a.devices-primary {
   text-align: left;
   flex: 1;
 }
+.llm-img-download {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.llm-img-download-note {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.llm-img-download-note.bad {
+  color: var(--rose);
+}
 .llm-img-meta {
   margin-left: auto;
   font-size: var(--fs-micro);

@@ -20,7 +20,12 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from jbrain.api.deps import DebugDep, SettingsDep
-from jbrain.api.image_settings import COMFYUI_SERVICE, toggle_service
+from jbrain.api.image_settings import (
+    COMFYUI_SERVICE,
+    provision_status,
+    start_provision,
+    toggle_service,
+)
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
@@ -120,6 +125,24 @@ async def image_service(
     request.state.debug_detail = f"image service {action}"
     await toggle_service(request, settings, action)
     return {"service": COMFYUI_SERVICE, "action": action}
+
+
+@router.post("/provision", status_code=202)
+async def image_provision(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, object]:
+    """Download the image model and start ComfyUI: the Settings "Download image model", from a
+    token. Poll `GET /provision/status`; the first download is ~16 GB."""
+    request.state.debug_detail = "image provision"
+    return await start_provision(request, settings)
+
+
+@router.get("/provision/status")
+async def image_provision_state(
+    request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, object]:
+    request.state.debug_detail = "image provision status"
+    return await provision_status(request, settings)
 
 
 @router.post("/probe")

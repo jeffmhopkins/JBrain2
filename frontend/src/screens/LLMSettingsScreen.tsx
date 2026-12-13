@@ -11,6 +11,7 @@ import type {
   LoadPlan,
   LocalModelInfo,
   ReasoningEffort,
+  UpdateStatus,
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
@@ -614,6 +615,12 @@ export function LLMSettingsScreen() {
       .then(setImage)
       .catch(() => {});
   }
+  function refreshImage() {
+    api
+      .getImageSettings()
+      .then(setImage)
+      .catch(() => {});
+  }
   function stopImageService() {
     api
       .stopImageService()
@@ -866,6 +873,7 @@ export function LLMSettingsScreen() {
         onFreeImage={freeImage}
         onStartImageService={startImageService}
         onStopImageService={stopImageService}
+        onImageRefresh={refreshImage}
       />
 
       {engineEfforts.map(([engine, info]) => (
@@ -1998,6 +2006,7 @@ function OnBoxModelsCard({
   onFreeImage,
   onStartImageService,
   onStopImageService,
+  onImageRefresh,
 }: {
   llmOpen: boolean;
   imgOpen: boolean;
@@ -2041,6 +2050,7 @@ function OnBoxModelsCard({
   onFreeImage: () => void;
   onStartImageService: () => void;
   onStopImageService: () => void;
+  onImageRefresh: () => void;
 }) {
   // "Available" is the router's swap roster (effective-available, m.available); "resident"
   // is loaded now. `enabled` (provisioned-on-box) still drives the Catalog install rows.
@@ -2446,6 +2456,7 @@ function OnBoxModelsCard({
             onFree={onFreeImage}
             onStart={onStartImageService}
             onStop={onStopImageService}
+            onRefresh={onImageRefresh}
           />
           <OmniTabs
             label="Image models"
@@ -3063,20 +3074,108 @@ function KeepWarmRow() {
   );
 }
 
+// The last meaningful line of a one-shot's log, for a one-line progress readout.
+function lastLine(tail: string): string {
+  const lines = tail.split("\n").filter((l) => l.trim() !== "");
+  return (lines.at(-1) ?? "").trim();
+}
+
+// Download the image model on demand (the supervisor's image-provision one-shot): the
+// catalog's weights synced, then ComfyUI started. Shown while any catalog model is missing,
+// so a box never waits on an Ops → Update for its image model. Attaches to a download
+// already running (another tab, or the debug API) instead of starting a second.
+function ImageDownloadRow({ onDone }: { onDone: () => void }) {
+  const [status, setStatus] = useState<UpdateStatus | null>(null);
+  const [error, setError] = useState("");
+  const running = status?.state === "running";
+  // The parent re-renders on its own 4 s settings poll with a fresh callback each time; a
+  // ref keeps that from restarting (and so starving) this poll's interval.
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  useEffect(() => {
+    let live = true;
+    api
+      .imageProvisionStatus()
+      .then((s) => live && setStatus(s))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setInterval(() => {
+      api
+        .imageProvisionStatus()
+        .then((s) => {
+          setStatus(s);
+          if (s.state !== "running") doneRef.current();
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [running]);
+  const start = () => {
+    setError("");
+    let refused = "";
+    api
+      .provisionImageModel()
+      .catch((e: unknown) => {
+        refused =
+          e instanceof ApiError && e.status === 409
+            ? `${e.message || "Another operation is running"}. Try again when it finishes.`
+            : e instanceof Error
+              ? e.message
+              : String(e);
+      })
+      .then(() => api.imageProvisionStatus())
+      .then((s) => {
+        setStatus(s);
+        // A 409 from this same download running elsewhere just attaches to it; any other
+        // holder (an update, an LLM download, an engine switch) is said out loud.
+        if (refused && s.state !== "running") setError(refused);
+        // A download with nothing to fetch can finish before the first poll.
+        else if (!refused && s.state === "exited") doneRef.current();
+      })
+      .catch(() => {});
+  };
+  const failed = status?.state === "exited" && status.exit_code !== 0;
+  return (
+    <div className="llm-img-download">
+      <button type="button" className="llm-local-btn load" disabled={running} onClick={start}>
+        {running ? "Downloading…" : failed ? "Retry download" : "Download image model"}
+      </button>
+      <span className="llm-img-download-note">
+        {running
+          ? lastLine(status.log_tail) || "Starting…"
+          : failed
+            ? `The download stopped: ${lastLine(status.log_tail)}`
+            : "About 16 GB, once. ComfyUI starts when it is in."}
+      </span>
+      {error && <span className="llm-img-download-note bad">{error}</span>}
+    </div>
+  );
+}
+
 // The image section's service control row: ComfyUI's reachability status plus its
-// Start / Stop / Free controls and the keep-warm picker. The catalog rows render below
-// it; Ops → Update downloads the weights (deploy/image-models-sync.sh).
+// Start / Stop / Free controls, the keep-warm picker, and Download while the catalog's
+// model is missing. The catalog rows render below it.
 function ImageServiceRow({
   image,
   onFree,
   onStart,
   onStop,
+  onRefresh,
 }: {
   image: ImageSettings;
   onFree: () => void;
   onStart: () => void;
   onStop: () => void;
+  onRefresh: () => void;
 }) {
+  // `enabled` is "every file on disk"; disk_gb is set by the first file alone, which would
+  // hide this row halfway through a download.
+  const missing = image.enabled && image.models.some((m) => !m.enabled);
   const state = image.reachable ? "running" : image.enabled ? "stopped" : "off";
   return (
     <div className={`onbox-svc llm-img llm-img-${state}`}>
@@ -3100,6 +3199,7 @@ function ImageServiceRow({
           ) : null}
         </div>
       </div>
+      {missing && <ImageDownloadRow onDone={onRefresh} />}
       {image.enabled && <KeepWarmRow />}
     </div>
   );

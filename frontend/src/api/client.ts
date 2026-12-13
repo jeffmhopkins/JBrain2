@@ -7347,6 +7347,17 @@ export const api = {
     await request("/api/settings/image/service/start", { method: "POST" });
   },
 
+  /** Download the catalog's image model onto the box and start ComfyUI (a supervisor
+   * one-shot). Throws ApiError(409) while another one-shot runs. */
+  async provisionImageModel(): Promise<void> {
+    await request("/api/settings/image/provision", { method: "POST" });
+  },
+
+  async imageProvisionStatus(): Promise<UpdateStatus> {
+    const response = await request("/api/settings/image/provision/status");
+    return (await response.json()) as UpdateStatus;
+  },
+
   /** Stop the ComfyUI service via the supervisor (frees its memory by halting it). */
   async stopImageService(): Promise<void> {
     await request("/api/settings/image/service/stop", { method: "POST" });

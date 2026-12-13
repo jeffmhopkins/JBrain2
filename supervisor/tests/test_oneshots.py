@@ -88,6 +88,43 @@ def test_provision_excludes_others(client: TestClient, gateway) -> None:  # type
     assert client.post("/provision", headers=AUTH).status_code == 409
 
 
+def test_image_provision_requires_token(client: TestClient) -> None:
+    assert client.post("/image-provision").status_code == 401
+    assert client.get("/image-provision/status").status_code == 401
+
+
+def test_image_provision_is_its_own_guarded_oneshot(
+    client: TestClient, gateway
+) -> None:  # type: ignore[no-untyped-def]
+    """The PWA's "Download image model": its own status, and the same one-shot guard as
+    the LLM download, so it never races an update over the weights or .env."""
+    resp = client.post("/image-provision", headers=AUTH)
+    assert resp.status_code == 202
+    assert resp.json()["oneshot"].startswith("jbrain-image-provision-")
+    running = client.get("/image-provision/status", headers=AUTH).json()
+    assert running["state"] == "running"
+    assert client.get("/provision/status", headers=AUTH).json()["state"] == "none"
+    assert client.post("/image-provision", headers=AUTH).status_code == 409
+    assert client.post("/update", headers=AUTH).status_code == 409
+    gateway.oneshot_running = None
+    gateway.updater_running = True
+    assert client.post("/image-provision", headers=AUTH).status_code == 409
+
+
+def test_image_provision_syncs_then_starts_comfyui() -> None:
+    """The command: the weight sync first (best-effort, so its failure still starts
+    the service), then a forced recreate, which is what rebuilds a container left on a
+    network an update removed. Never a pull: the image is a floating tag, and moving it
+    under a working box has no smoke test and no rollback."""
+    from supervisor.gateway import IMAGE_PROVISION_COMMAND
+
+    assert IMAGE_PROVISION_COMMAND.split("; ") == [
+        "sh src/deploy/image-models-sync.sh",
+        "exec docker compose --profile comfyui up -d --force-recreate comfyui",
+    ]
+    assert "pull" not in IMAGE_PROVISION_COMMAND
+
+
 def test_oneshots_and_update_exclude_each_other(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]
     assert client.post("/export", headers=AUTH).status_code == 202
     assert client.post("/export", headers=AUTH).status_code == 409
