@@ -10,8 +10,8 @@ stealing. What it does hold is shape: the one command it will run is the create-
 control path cannot be grown into a remote shell by a malformed request — the shell is
 `/pty`, which is the owner's terminal and exists on purpose.
 
-Endpoints: `POST /cmd` (the clone), `GET /pty` (a WebSocket onto `bash -l` on a pty),
-`GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
+Endpoints: `POST /cmd` (the clone, or `git init` for a session with no repo), `GET /pty`
+(a WebSocket onto `bash -l` on a pty), `GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
 
 The ACP bridge keeps one long-lived `opencode acp` child whatever the api does: every
 line it writes is numbered and kept in a replay buffer (the last 128 MiB, more than
@@ -186,7 +186,8 @@ def valid_https_url(url: str) -> bool:
 
 
 def validate_cmd(body: object, config: Config) -> tuple[list[str], str, int]:
-    """The C2 command surface: exactly the create-time clone -> (argv, cwd, timeout)."""
+    """The C2 command surface: exactly the create-time clone, or for a session with no
+    repo the create-time `git init` of an empty work dir -> (argv, cwd, timeout)."""
     if not isinstance(body, dict):
         raise HttpError(400, "body must be an object")
     extra = set(body) - {"argv", "cwd", "timeout_s"}
@@ -195,13 +196,16 @@ def validate_cmd(body: object, config: Config) -> tuple[list[str], str, int]:
     argv = body.get("argv")
     if not isinstance(argv, list) or not all(isinstance(a, str) for a in argv):
         raise HttpError(400, "argv must be a list of strings")
-    if len(argv) != 8 or argv[:5] != ["git", "clone", "--depth", "50", "--branch"]:
-        raise HttpError(400, "argv is not the clone command")
-    branch, url, dest = argv[5], argv[6], argv[7]
+    if len(argv) == 6 and argv[:4] == ["git", "init", "-q", "-b"]:
+        branch, dest = argv[4], argv[5]
+    elif len(argv) == 8 and argv[:5] == ["git", "clone", "--depth", "50", "--branch"]:
+        branch, url, dest = argv[5], argv[6], argv[7]
+        if not valid_https_url(url):
+            raise HttpError(400, "bad repo url")
+    else:
+        raise HttpError(400, "argv is not the clone or init command")
     if not _BRANCH.fullmatch(branch) or branch.startswith("-"):
         raise HttpError(400, "bad branch")
-    if not valid_https_url(url):
-        raise HttpError(400, "bad repo url")
     if dest != config.work_dir:
         raise HttpError(400, "bad destination")
     cwd = body.get("cwd", config.home)

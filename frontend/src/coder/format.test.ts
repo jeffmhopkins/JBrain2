@@ -35,6 +35,7 @@ describe("coder format", () => {
   it("names a repo by owner/name", () => {
     expect(repoLabel("https://github.com/acme/widgets.git")).toBe("acme/widgets");
     expect(repoLabel("https://codeberg.org/a/b/")).toBe("a/b");
+    expect(repoLabel("")).toBe("Empty workspace");
   });
 
   it("takes a bare host path or an https URL, and refuses any other scheme", () => {
@@ -79,6 +80,7 @@ describe("coder format", () => {
 
   it("tells a first clone from a restart, and shows why a session stopped", () => {
     expect(rowDetail(row({ state: "creating" }))).toBe("Cloning…");
+    expect(rowDetail(row({ state: "creating", repo_url: "" }))).toBe("Setting up…");
     expect(rowDetail(row({ state: "creating", started_at: "2026-12-12T10:00:00Z" }))).toBe(
       "Starting on its disk…",
     );

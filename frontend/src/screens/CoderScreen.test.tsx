@@ -103,6 +103,25 @@ describe("CoderScreen (list)", () => {
     expect(screen.getByText("starting")).toBeInTheDocument();
   });
 
+  it("starts a session with no repo, as an empty workspace", async () => {
+    vi.spyOn(api, "coderSessions").mockResolvedValue([]);
+    const create = vi
+      .spyOn(api, "coderCreate")
+      .mockResolvedValue(row({ sid: "new", state: "creating", repo_url: "" }));
+    render(<CoderScreen onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByText("+ New session"));
+    fireEvent.click(screen.getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        repo_url: "",
+        branch: "main",
+        network_mode: "code",
+        extra_hosts: [],
+      }),
+    );
+    expect(await screen.findByText("Empty workspace")).toBeInTheDocument();
+  });
+
   it("refuses a non-https repo before asking the api", async () => {
     vi.spyOn(api, "coderSessions").mockResolvedValue([]);
     const create = vi.spyOn(api, "coderCreate");
