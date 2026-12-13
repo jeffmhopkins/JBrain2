@@ -234,7 +234,7 @@ existing had to move at once:
   keep polling and still render.
 - Reapproval is checked against `approved_snapshot` (the title plus each task's id and
   title, taken when the owner taps Approve), not against the previous write. Any new task,
-  any retitled task, open or closed, or a renamed plan sends the plan back for approval. A
+  any retitled task, open or closed, or a renamed plan sends the plan back for approval. The
   owner's own edit of an approved plan becomes its snapshot. A
   plan approved before snapshots existed is checked against its previous write, and
   reopening a closed task also counts there. Task titles, results and the plan title are
