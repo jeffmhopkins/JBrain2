@@ -305,8 +305,8 @@ existing had to move at once:
   one `browse` passed through on the way to the page it ended on.
 - `save_report(question, markdown, sources, retention_days?)` refuses a source nobody read, a
   `[^n]` that names no source, a source never cited, no sources or no markers (code and
-  `[^n]:` definition lines don't count as citations), and a link written into the body to a
-  page nobody read, naming each.
+  `[^n]:` definition lines don't count as citations), and a link the PWA would render live
+  (`[text](target)` or `【target】`, any scheme or case) to a page nobody read, naming each.
   It files through `persist_report` under tool `plan_report`, so it dedups per question and
   sits beside a `deep_research` report on the same question for the comparison, and shows
   the same report card captioned "research plan".

@@ -40,12 +40,12 @@ MAX_QUESTION_CHARS = 500
 _MARKER = re.compile(r"\[\^(\d+)\]|【\^?(\d+)】")
 # What never counts as a citation: code, and footnote definition lines (`[^1]: url`), which
 # would otherwise "cite" every source without a single claim carrying a marker.
-_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_CODE = re.compile(r"^[ \t]*```.*?(?:^[ \t]*```[^\n]*$|\Z)|`[^`\n]*`", re.MULTILINE | re.DOTALL)
 _FOOTNOTE_DEF = re.compile(r"^\s*\[\^\d+\]:.*$", re.MULTILINE)
-# Links written into the body: `[text](url)` and `<https://…>` autolinks, and bare URLs.
-_LINK = re.compile(
-    r"\]\(\s*<?(https?://[^)\s>]+)|<(https?://[^>\s]+)>|(?<![(<\w])(https?://[^\s)<>\]]+)"
-)
+# What the PWA's renderer turns into a live link: `[text](target)` and `【target】`. The target
+# runs to the first space or the closing parenthesis, allowing one balanced `(...)` inside it
+# (a Wikipedia title). Bare URLs and `<url>` render as plain text, so they are not links.
+_LINK = re.compile(r"\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?|【\s*([^】\s]+)\s*】")
 
 
 def _key(url: str) -> str:
@@ -69,9 +69,16 @@ def markers(markdown: str) -> list[int]:
 
 
 def body_links(markdown: str) -> list[str]:
-    """Every URL the report body links to or prints, outside code."""
+    """Every link target the report body would render live, outside code. A `【n】` citation
+    marker is not a link."""
     text = _CODE.sub("", markdown)
-    return [next(g for g in m if g).rstrip(".,;:") for m in _LINK.findall(text)]
+    out: list[str] = []
+    for paren, bracket in _LINK.findall(text):
+        target = paren or bracket
+        if re.fullmatch(r"\^?\d+", target):
+            continue
+        out.append(target)
+    return out
 
 
 def check_citations(

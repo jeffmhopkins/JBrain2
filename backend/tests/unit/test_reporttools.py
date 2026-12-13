@@ -182,3 +182,23 @@ async def test_a_clean_report_is_filed_under_its_own_tool(monkeypatch: pytest.Mo
     assert saved["tool"] == "plan_report" and saved["session_id"] == "s1"
     assert saved["retention_days"] == 7
     assert [s["title"] for s in saved["sources"]] == ["Old", "New"]
+
+
+def test_live_link_forms_are_all_checked() -> None:
+    body = (
+        "A.[^1] [x](HTTPS://evil.example) [y](https:evil.example) 【https://evil.example/z】"
+        " Fences use ``` marks.\n\nSee [w](https://hidden.example).\n\nClose with ``` too."
+    )
+    problems, _ = check_citations(body, ["https://example.com/a"], READ)
+    text = " ".join(problems)
+    for bad in ("HTTPS://evil.example", "https:evil.example", "evil.example/z", "hidden.example"):
+        assert bad in text
+
+
+def test_read_pages_written_as_links_or_text_pass() -> None:
+    body = (
+        "A.[^1] [Page A](HTTPS://Example.com/a) 【https://example.com/a】 **https://x.example/y**"
+        "\n\n```\n[code](https://in-code.example)\n```"
+    )
+    problems, _ = check_citations(body, ["https://example.com/a"], READ)
+    assert problems == []
