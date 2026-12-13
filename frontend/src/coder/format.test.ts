@@ -35,6 +35,7 @@ describe("coder format", () => {
   it("names a repo by owner/name", () => {
     expect(repoLabel("https://github.com/acme/widgets.git")).toBe("acme/widgets");
     expect(repoLabel("https://codeberg.org/a/b/")).toBe("a/b");
+    expect(repoLabel("")).toBe("Empty workspace");
   });
 
   it("takes a bare host path or an https URL, and refuses any other scheme", () => {

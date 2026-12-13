@@ -84,7 +84,9 @@ container.
    `https://` with **no username, password, query or fragment** (tested); v1 clones
    **public repos only**, because a credential pasted into the URL would sit in the hostile
    sandbox's `.git/config` and could leave through egress. Private repos need their own
-   design in which no credential enters the sandbox (§9). The api writes the
+   design in which no credential enters the sandbox (§9). The repo is optional: with
+   none, the session's work dir is `git init`ed on the branch (the relay's only other
+   one-shot command) and no repo host is ever opened. The api writes the
    chat row (`agent = "coder"`) and a `coder_sandboxes` row with a fresh sandbox id `sid`
    (11 random characters from `[a-z0-9]`, its own column, unrelated to the chat's UUID),
    mints the session's two secrets, and asks the supervisor to create the sandbox. The

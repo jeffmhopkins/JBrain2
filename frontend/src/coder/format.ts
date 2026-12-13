@@ -21,6 +21,8 @@ export function networkLabel(mode: NetworkMode): string {
 /** "acme/widgets" from "https://github.com/acme/widgets.git": the host is the same few
  * code hosts every time, and the owner/name pair is what tells two sessions apart. */
 export function repoLabel(url: string): string {
+  // A session started with no repo works in an empty, freshly initialized folder.
+  if (!url) return "Empty workspace";
   const bare = url
     .replace(/^https?:\/\//, "")
     .replace(/\.git$/, "")

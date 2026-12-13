@@ -80,6 +80,19 @@ def test_create_answers_202_and_launches_in_the_background() -> None:
         assert client.get("/api/coder/sessions").json()[0]["sid"] == sid
 
 
+def test_create_with_no_repo_starts_an_empty_workspace() -> None:
+    client, deps, _ = _app(Sup())
+    with client:
+        r = client.post("/api/coder/sessions", json={})
+        assert r.status_code == 202 and r.json()["repo_url"] == ""
+        sid = r.json()["sid"]
+        for _ in range(200):
+            if deps.repo.rows[sid].state == "running":
+                break
+            time.sleep(0.02)
+        assert deps.repo.rows[sid].state == "running"
+
+
 def test_a_failed_launch_is_recorded_on_the_row() -> None:
     sup = Sup()
     sup.create = httpx.Response(503, json={"detail": "images missing", "code": "images"})
