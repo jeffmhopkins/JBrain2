@@ -24,6 +24,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { FileIcon, ImageIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
+import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
@@ -421,69 +422,74 @@ export function AgentTranscript({
           ref={attachChat}
           onScroll={onChatScroll}
         >
-          {fb.messages.map((m, i) =>
-            overview && m.role === "assistant" && m.views.every((v) => v.view === "diff") ? (
-              <CoderOverviewTurn
-                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                key={i}
-                message={m}
-                prior={priors[i] ?? []}
-              />
-            ) : (
-              <Bubble
-                // Transcript is append-only; the positional key is stable.
-                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                key={i}
-                message={m}
-                // A turn that ended on `ask_owner` carries its question block. It is LIVE
-                // only while it is the last turn — a reply after it is what settles the
-                // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-                // its answers back out of that reply's own Q/A rendering, so nothing the
-                // owner answered lives only in a component.
-                ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-                noteDomainCode={threadDomain}
-                onOpenNote={onOpenNote}
-                onOpenEntity={onOpenEntity}
-                onOpenProposal={(id) => {
-                  fb.setOpenProposal(id);
-                  fb.setPanel("proposals");
-                }}
-                onProposalEnacted={onProposalEnacted}
-                onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-                onDeferredComplete={(msg) => {
-                  void fb.send(msg, { deferredOutcome: true });
-                }}
-                onPlanChanged={fb.reloadSessions}
-                chatBusy={fb.busy}
-                onStop={fb.stop}
-                onOpenSession={fb.requestOpen}
-                // The positional key doubles as the read-aloud turn key (append-only,
-                // so it stays put for the turn's lifetime).
-                audio={
-                  readAloud
-                    ? {
-                        playing: readAloud.playing === String(i),
-                        autoPlay: readAloud.autoPlay,
-                        onToggle: () => readAloud.onToggle(String(i), m.text),
-                        onToggleAuto: readAloud.onToggleAuto,
-                      }
-                    : undefined
-                }
-                // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-                // turn — the deep-research report — can play its own text under its own key.
-                readAloud={
-                  readAloud
-                    ? {
-                        playing: readAloud.playing,
-                        onToggle: readAloud.onToggle,
-                        playSections: readAloud.playSections,
-                        progress: readAloud.progress,
-                      }
-                    : undefined
-                }
-              />
-            ),
-          )}
+          {fb.messages.map((m, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+            <CoderAskContext.Provider key={i} value={askState(fb, i)}>
+              {overview &&
+              m.role === "assistant" &&
+              m.views.every((v) => v.view === "diff" || v.view === "coder_ask") ? (
+                <CoderOverviewTurn
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                  key={i}
+                  message={m}
+                  prior={priors[i] ?? []}
+                />
+              ) : (
+                <Bubble
+                  // Transcript is append-only; the positional key is stable.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                  key={i}
+                  message={m}
+                  // A turn that ended on `ask_owner` carries its question block. It is LIVE
+                  // only while it is the last turn — a reply after it is what settles the
+                  // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
+                  // its answers back out of that reply's own Q/A rendering, so nothing the
+                  // owner answered lives only in a component.
+                  ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
+                  noteDomainCode={threadDomain}
+                  onOpenNote={onOpenNote}
+                  onOpenEntity={onOpenEntity}
+                  onOpenProposal={(id) => {
+                    fb.setOpenProposal(id);
+                    fb.setPanel("proposals");
+                  }}
+                  onProposalEnacted={onProposalEnacted}
+                  onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
+                  onDeferredComplete={(msg) => {
+                    void fb.send(msg, { deferredOutcome: true });
+                  }}
+                  onPlanChanged={fb.reloadSessions}
+                  chatBusy={fb.busy}
+                  onStop={fb.stop}
+                  onOpenSession={fb.requestOpen}
+                  // The positional key doubles as the read-aloud turn key (append-only,
+                  // so it stays put for the turn's lifetime).
+                  audio={
+                    readAloud
+                      ? {
+                          playing: readAloud.playing === String(i),
+                          autoPlay: readAloud.autoPlay,
+                          onToggle: () => readAloud.onToggle(String(i), m.text),
+                          onToggleAuto: readAloud.onToggleAuto,
+                        }
+                      : undefined
+                  }
+                  // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                  // turn — the deep-research report — can play its own text under its own key.
+                  readAloud={
+                    readAloud
+                      ? {
+                          playing: readAloud.playing,
+                          onToggle: readAloud.onToggle,
+                          playSections: readAloud.playSections,
+                          progress: readAloud.progress,
+                        }
+                      : undefined
+                  }
+                />
+              )}
+            </CoderAskContext.Provider>
+          ))}
           {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
         </main>
       ) : (
@@ -2706,6 +2712,19 @@ function StepRow({
 // row per call with a "result" rung and the arguments behind a toggle.
 const TERM_LINES = 14;
 
+/** What an ask card in turn `i` may do: answer only while it is the chat's last turn and
+ * nothing runs; the owner's next message, once there is one, is its answer. */
+function askState(fb: FullBrain, i: number): CoderAskState | null {
+  const m = fb.messages[i];
+  if (!m || m.role !== "assistant" || !m.views.some((v) => v.view === "coder_ask")) return null;
+  const next = fb.messages[i + 1];
+  return {
+    live: i === fb.messages.length - 1 && !fb.busy,
+    answer: next?.role === "user" ? next.text : undefined,
+    send: (text) => void fb.send(text),
+  };
+}
+
 /** The plan each turn began with: the newest one an earlier turn wrote. One pass, with a
  * settled turn's own reading cached on its message, since this reruns on every token. */
 function coderPriors(messages: readonly TranscriptMessage[]): (readonly PlanEntry[])[] {
@@ -2873,6 +2892,12 @@ function CoderOverviewTurn({
           />
         </div>
       )}
+      {message.views
+        .filter((v) => v.view === "coder_ask")
+        .map((v, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
+          <ToolView key={`ask-${i}`} payload={v} />
+        ))}
     </>
   );
 }

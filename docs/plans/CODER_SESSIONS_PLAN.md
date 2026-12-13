@@ -1362,6 +1362,13 @@ terminal.
   Detail, the ordinary chat, is one toggle away and remembered per session. The attribution
   is the client's (`coderTasks`: a step belongs to the item the latest todo call before it
   marked in progress), and `AGENTS.md` asks the agent to keep that list current.
+- **The agent can ask.** The jbrain MCP server's `ask` tool (OpenCode's `jbrain_ask`)
+  takes a question, two to four options and the one the agent recommends
+  (`jbrain.coder.ask` checks them; a malformed call is refused with why, in every network
+  mode, since nothing leaves the box) and tells the agent to end its turn. The translator
+  re-checks the call's own input and, once it completes, emits a `coder_ask` view: a card
+  whose tap sends the option as the owner's next message (the composer still takes a typed
+  answer). Only the chat's last turn can be answered; an answered card reads back the reply.
 - **The chat follows the reveal.** Growth inside the conversation with no new message (the
   paced reveal of text already received, a code block laying out) now re-pins the view
   while the reader is at the foot, and any move up lets go, even inside the foot's slack.
