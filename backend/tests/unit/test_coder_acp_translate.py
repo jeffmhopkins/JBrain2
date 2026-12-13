@@ -466,3 +466,38 @@ async def test_a_write_that_carried_its_own_diff_is_not_shown_twice() -> None:
     done["content"].append(diff)
     out = await t.feed(done)
     assert [type(e) for e in out] == [ToolViewEvent, ToolResultEvent]
+
+
+async def test_a_nesting_bomb_in_a_todo_answer_is_skipped_not_raised() -> None:
+    t = Translator()
+    await t.feed(_call("t1", "todowrite"))
+    out = await t.feed(_done("t1", "[" * 5000))
+    assert [type(e) for e in out] == [ToolResultEvent]
+    assert t.skipped["plan"] == 1
+
+
+async def test_kept_inputs_are_bounded_checked_and_dropped_on_a_cut() -> None:
+    t = Translator()
+    huge = [{"content": "y" * 10_000, "extra": list(range(100))}] * 500
+    await t.feed(_call("t1", "todowrite", rawInput={"todos": huge}))
+    plan = t.inputs["t1"]["plan"][0]
+    assert isinstance(plan, PlanEvent) and len(plan.entries) == tr.MAX_PLAN_ENTRIES
+    assert len(plan.entries[0].content) == tr.MAX_PLAN_TEXT
+    for i in range(tr.MAX_KEPT_INPUTS + 3):
+        await t.feed(_call(f"w{i}", "write", rawInput={"filePath": "a", "content": "a"}))
+    assert len(t.inputs) == tr.MAX_KEPT_INPUTS and t.skipped["kept_inputs"] == 4
+    t.interrupted()
+    assert t.inputs == {}
+
+
+async def test_a_write_whose_diff_came_earlier_is_not_shown_again() -> None:
+    t = Translator()
+    await t.feed(_call("w1", "write", rawInput={"filePath": "a", "content": "new\n"}))
+    early = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "w1",
+        "status": "in_progress",
+        "content": [{"type": "diff", "path": "a", "oldText": "old\n", "newText": "new\n"}],
+    }
+    assert [type(e) for e in await t.feed(early)] == [ToolViewEvent]
+    assert [type(e) for e in await t.feed(_done("w1"))] == [ToolResultEvent]
