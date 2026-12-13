@@ -366,6 +366,110 @@ async def test_cmd_start_failure(tmp_path: Path) -> None:
         await r.close()
 
 
+# --- /upload -------------------------------------------------------------------------
+
+
+def _name(name: str) -> str:
+    return base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+
+
+async def post_upload(
+    port: int, data: bytes, name: str | None, extra: bytes = b""
+) -> tuple[int, dict[str, Any]]:
+    head = b"POST /upload HTTP/1.1\r\nContent-Length: %d\r\n" % len(data)
+    if name is not None:
+        head += b"X-Upload-Name: " + _name(name).encode() + b"\r\n"
+    return await raw_request(port, head + extra + b"\r\n" + data)
+
+
+async def test_upload_writes_a_new_file_each_time(server: Any) -> None:
+    home = Path(server.config.home)
+    status, body = await post_upload(server.port, b"one", "notes.txt")
+    assert (status, body) == (
+        200,
+        {"path": str(home / "uploads" / "notes.txt"), "bytes": 3},
+    )
+    status, body = await post_upload(server.port, b"two", "notes.txt")
+    assert body["path"] == str(home / "uploads" / "notes (2).txt")
+    status, body = await post_upload(server.port, b"", "Makefile")
+    assert body["path"] == str(home / "uploads" / "Makefile")
+    status, body = await post_upload(server.port, b"x", "Makefile")
+    assert body["path"] == str(home / "uploads" / "Makefile (2)")
+    assert (home / "uploads" / "notes.txt").read_bytes() == b"one"
+    assert (home / "uploads" / "notes (2).txt").read_bytes() == b"two"
+
+
+async def test_upload_never_writes_through_a_link(server: Any, tmp_path: Path) -> None:
+    uploads = Path(server.config.home) / "uploads"
+    uploads.mkdir()
+    target = tmp_path / "outside"
+    (uploads / "a.txt").symlink_to(target)
+    _, body = await post_upload(server.port, b"x", "a.txt")
+    assert body["path"] == str(uploads / "a (2).txt")
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    ("given", "named"),
+    [
+        ("../../etc/passwd", "passwd"),
+        ("C:\\Users\\me\\shot.png", "shot.png"),
+        (".bashrc", "bashrc"),
+        ("-rf", "rf"),
+        ("ünïcode name;$(x).py", "_n_code name__(x).py"),
+        ("...", "attachment"),
+        ("", "attachment"),
+        ("a" * 200 + ".tar.gz", "a" * 117 + ".gz"),
+        ("b" * 200 + ".thisextensionistoolong", "b" * 120),
+    ],
+)
+def test_upload_names_stay_plain_and_inside(given: str, named: str) -> None:
+    assert relay.upload_name(_name(given)) == named
+
+
+def test_upload_name_that_is_not_base64() -> None:
+    assert relay.upload_name("%%%") == "attachment"
+    assert (
+        relay.upload_name(base64.urlsafe_b64encode(b"\xff\xfe").decode())
+        == "attachment"
+    )
+
+
+async def test_upload_refusals(server: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert (await raw_request(server.port, b"POST /upload HTTP/1.1\r\n\r\n"))[0] == 400
+    chunked = (
+        b"POST /upload HTTP/1.1\r\nTransfer-Encoding: chunked\r\n"
+        b"Content-Length: 1\r\n\r\nx"
+    )
+    assert (await raw_request(server.port, chunked))[0] == 400
+    monkeypatch.setattr(relay, "UPLOAD_LIMIT", 2)
+    assert (await post_upload(server.port, b"abc", "x"))[0] == 413
+    assert (await raw_request(server.port, b"GET /upload HTTP/1.1\r\n\r\n"))[0] == 405
+
+
+async def test_upload_without_a_name_and_a_full_disk(
+    server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, body = await post_upload(server.port, b"x", None)
+    assert body["path"].endswith("/uploads/attachment")
+
+    def full(*_a: Any, **_k: Any) -> Any:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(relay, "write_new", full)
+    assert await post_upload(server.port, b"x", "y") == (
+        507,
+        {"detail": "could not write the file: No space left on device"},
+    )
+
+
+def test_write_new_gives_up_after_many(tmp_path: Path) -> None:
+    for n in range(1, 1000):
+        (tmp_path / ("f" if n == 1 else f"f ({n})")).write_bytes(b"")
+    with pytest.raises(OSError, match="too many files"):
+        relay.write_new(str(tmp_path), "f", b"x")
+
+
 # --- WebSocket framing ---------------------------------------------------------------
 
 

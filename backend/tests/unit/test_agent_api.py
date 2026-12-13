@@ -217,6 +217,9 @@ class FakeChatAttachments:
     async def bind_to_turn(self, ctx, attachment_ids, turn_id):  # type: ignore[no-untyped-def]
         self.bound.append((tuple(ctx.domain_scopes), list(attachment_ids), turn_id))
 
+    async def session_read_context(self, owner_ctx, session_id):  # type: ignore[no-untyped-def]
+        return None if session_id == "gone" else owner_ctx
+
 
 def registry_with_tool(name, handler) -> ToolRegistry:  # type: ignore[no-untyped-def]
     spec = ToolSpec(name=name, version=1, params={"type": "object"}, permission="read")
@@ -364,9 +367,19 @@ class _FakeCoderRunner:
     def __init__(self, refuse: TurnRefused | None = None) -> None:
         self.refuse = refuse
         self.calls: list[tuple[str, str, str, int]] = []
+        self.attach: Any = None
 
-    async def start_turn(self, principal_id, session_id, message, *, max_live):  # noqa: ANN001
+    async def start_turn(  # noqa: ANN201
+        self,
+        principal_id,  # noqa: ANN001
+        session_id,  # noqa: ANN001
+        message,  # noqa: ANN001
+        *,
+        max_live,  # noqa: ANN001
+        attach=None,  # noqa: ANN001
+    ):
         self.calls.append((principal_id, session_id, message, max_live))
+        self.attach = attach
         if self.refuse is not None:
             raise self.refuse
         live = _LiveTurn(session_id)
@@ -453,15 +466,62 @@ def test_a_coder_turn_never_reaches_the_wall_display(
     assert calls == []
 
 
-def test_a_coder_turn_takes_no_attachments(
-    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+_ATT = "00000000-0000-0000-0000-0000000000a1"
+
+
+def test_a_coder_turn_hands_its_files_to_the_runner(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    chat_attachments.add(
+        AttachmentInfo(_ATT, "crash.log", "application/octet-stream", 4, "sha", "general")
+    )
+    runner = _FakeCoderRunner()
+    _coder_app(client, runner)
+    body = {"session_id": "sess-c", "message": "why?", "attachment_ids": [_ATT]}
+    assert client.post("/api/chat", json=body).status_code == 200
+    assert [c[1:] for c in runner.calls] == [("sess-c", "why?", 3)]
+    assert [i.filename for i in runner.attach.infos] == ["crash.log"]
+
+
+@pytest.mark.parametrize(
+    ("session_id", "ids", "code"),
+    [
+        ("sess-c", ["not-an-id"], 404),
+        ("sess-c", ["00000000-0000-0000-0000-0000000000ff"], 404),
+        ("sess-c", [f"00000000-0000-0000-0000-{n:012d}" for n in range(11)], 400),
+    ],
+)
+def test_a_coder_turn_refuses_files_it_cannot_read(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    session_id: str,
+    ids: list[str],
+    code: int,
 ) -> None:
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
     runner = _FakeCoderRunner()
     _coder_app(client, runner)
-    body = {"session_id": "sess-c", "message": "hi", "attachment_ids": ["a1"]}
-    assert client.post("/api/chat", json=body).status_code == 400
+    body = {"session_id": session_id, "message": "hi", "attachment_ids": ids}
+    assert client.post("/api/chat", json=body).status_code == code
+    assert runner.calls == []
+
+
+def test_a_coder_turn_whose_chat_vanished_takes_no_files(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("gone", "", "active", (), (), NOW, NOW, agent="coder"))
+    runner = _FakeCoderRunner()
+    _coder_app(client, runner)
+    body = {"session_id": "gone", "message": "hi", "attachment_ids": [_ATT]}
+    assert client.post("/api/chat", json=body).status_code == 404
     assert runner.calls == []
 
 

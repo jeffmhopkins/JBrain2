@@ -1435,6 +1435,22 @@ stdio MCP server in the image's config as `shell`, so the model gets `shell_star
   without a re-record), and `AGENTS.md` tells the agent when to use them.
 - **Not yet**: the chat shows these calls as generic sandbox steps, not as a terminal.
 
+#### Attachments (2026-12-13)
+
+The coder chat's composer has the paperclip. A file uploads like any chat attachment
+(`POST /api/sessions/{id}/attachments`), which for a Coder chat takes any type up to 25 MB
+and stores one it has no name for as `application/octet-stream`, so the download route never
+serves it as a page. When the turn is sure to start (after the runner's checks, under its
+claim), the api reads each file under the chat's firewall and writes it into the sandbox
+through the gateway's new `POST /relay/upload` (25 MB cap) to the relay's `/upload`, which
+writes `~/uploads/<name>`: the name arrives base64url, keeps only its last path part and a
+plain character set, never starts with a dot or a dash, and never replaces a file
+(`O_EXCL|O_NOFOLLOW`; a second `shot.png` is `shot (2).png`). The prompt gains a list of the
+paths, types and sizes; the recorded message keeps the owner's words with the files bound to
+it, so the chat shows them as chips. A file the sandbox does not take refuses the turn.
+**Not yet**: the model does not see an attached image (part 2: the coder route's image path
+for user-attached images, beyond the desktop's screenshots).
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model, and the PWA switch.*

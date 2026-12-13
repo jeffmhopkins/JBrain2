@@ -1742,3 +1742,43 @@ async def test_a_start_with_the_desktop_needs_a_model_that_can_see(
 def test_public_names_the_desktop() -> None:
     assert _row().public()["desktop"] is False
     assert replace(_row(), desktop=True).public()["desktop"] is True
+
+
+# --- chat attachments ----------------------------------------------------------------------------
+
+
+async def test_an_upload_goes_to_the_relay_with_its_name_and_the_secret() -> None:
+    gw = Gateway(httpx.Response(200, json={"path": "/home/coder/uploads/shot (2).png"}))
+    deps = make_deps(gateway=gw)
+    path = await cs.upload_file(deps, _live(), "shot.png", b"\x89PNG")
+    assert path == "/home/coder/uploads/shot (2).png"
+    (req,) = gw.seen
+    assert req.url.path == "/relay/upload" and req.content == b"\x89PNG"
+    assert req.headers[cs.UPLOAD_NAME_HEADER] == "c2hvdC5wbmc"
+    assert req.headers[cs.RELAY_HEADER]
+
+
+@pytest.mark.parametrize(
+    ("reply", "detail"),
+    [
+        (httpx.Response(507, json={"detail": "could not write the file: full"}), "full"),
+        (httpx.Response(413, content=b"nope"), "413"),
+        (httpx.Response(200, json=["x"]), "200"),
+        (httpx.Response(200, content=b"not json"), "200"),
+        (httpx.ConnectError("gone"), "did not answer (ConnectError)"),
+    ],
+)
+async def test_an_upload_the_sandbox_does_not_take_is_refused(reply: Any, detail: str) -> None:
+    deps = make_deps(gateway=Gateway(reply))
+    with pytest.raises(cs.CoderRefused) as exc:
+        await cs.upload_file(deps, _live(), "a.txt", b"x")
+    assert exc.value.status == 502 and detail in exc.value.detail
+
+
+async def test_an_upload_over_the_cap_never_leaves() -> None:
+    gw = Gateway()
+    deps = make_deps(gateway=gw)
+    with pytest.raises(cs.CoderRefused) as exc:
+        await cs.upload_file(deps, _live(), "big.bin", b"x" * (cs.UPLOAD_MAX_BYTES + 1))
+    assert exc.value.status == 413 and "big.bin is over 25 MB" in exc.value.detail
+    assert gw.seen == []

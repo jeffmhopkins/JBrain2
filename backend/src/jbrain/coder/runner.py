@@ -42,7 +42,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 import websockets
 
@@ -60,7 +60,14 @@ from jbrain.coder.acp_client import (
     Socket,
 )
 from jbrain.coder.acp_translate import Translator, TurnCapExceeded
-from jbrain.coder.sessions import RELAY_HEADER, CoderDeps, SandboxRow, gateway_base, owner_ctx
+from jbrain.coder.sessions import (
+    RELAY_HEADER,
+    CoderDeps,
+    CoderRefused,
+    SandboxRow,
+    gateway_base,
+    owner_ctx,
+)
 from jbrain.db.session import SessionContext
 from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import JCODE_ROLE
@@ -130,6 +137,14 @@ def context_window(model: str) -> int:
 
 # The most of an interruption's reason a turn keeps (a stderr tail plus its framing).
 REASON_CHARS = 1000
+
+
+class Attachments(Protocol):
+    """The owner's files for one turn (`jbrain.coder.attachments`)."""
+
+    async def upload(self, row: SandboxRow) -> str: ...
+
+    async def bind(self, turn_id: str) -> None: ...
 
 
 class CoderTurn(_LiveTurn):
@@ -359,10 +374,18 @@ class CoderRunner:
         )
 
     async def start_turn(
-        self, principal_id: str, session_id: str, message: str, *, max_live: int
+        self,
+        principal_id: str,
+        session_id: str,
+        message: str,
+        *,
+        max_live: int,
+        attach: Attachments | None = None,
     ) -> tuple[str, CoderTurn]:
         """Open a run and start driving one owner message. CoderRefused-like ValueError
-        texts are the caller's 409 details."""
+        texts are the caller's 409 details. `attach` puts the owner's files into the
+        sandbox once the turn is sure to start, and its note rides the prompt (not the
+        recorded message, which keeps the files as its attachments instead)."""
         ctx = owner_ctx(principal_id)
         row = await self.deps.repo.by_session(ctx, session_id)
         if row is None:
@@ -381,12 +404,25 @@ class CoderRunner:
         # No await between the checks above and this claim.
         self.opening.add(row.sid)
         try:
-            return await self._open(ctx, row, session_id, message)
+            try:
+                note = await attach.upload(row) if attach is not None else ""
+            except CoderRefused as exc:
+                raise TurnRefused(exc.status, exc.detail) from None
+            return await self._open(
+                ctx, row, session_id, message, prompt=message + note, attach=attach
+            )
         finally:
             self.opening.discard(row.sid)
 
     async def _open(
-        self, ctx: SessionContext, row: SandboxRow, session_id: str, message: str
+        self,
+        ctx: SessionContext,
+        row: SandboxRow,
+        session_id: str,
+        message: str,
+        *,
+        prompt: str,
+        attach: Attachments | None,
     ) -> tuple[str, CoderTurn]:
         limits = await self.deps.limits()
         run_id = await self.runlog.start(
@@ -408,10 +444,12 @@ class CoderRunner:
         with contextlib.suppress(Exception):
             await self.deps.repo.touch(ctx, row.sid)
         with contextlib.suppress(Exception):
-            await self.transcript.record_user(
+            turn_id = await self.transcript.record_user(
                 ctx, session_id=session_id, run_id=run_id, user_text=message
             )
-        self._register(turn, self._drive(turn, row, message=message))
+            if attach is not None:
+                await attach.bind(turn_id)
+        self._register(turn, self._drive(turn, row, message=prompt))
         return run_id, live
 
     def _register(self, turn: _Turn, driver: Awaitable[None]) -> None:

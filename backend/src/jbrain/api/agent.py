@@ -111,7 +111,10 @@ from jbrain.api.notes import ctx_for
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.settings import get_settings_store
 from jbrain.auth.service import PrincipalInfo
+from jbrain.coder.attachments import CoderAttachments
 from jbrain.coder.runner import TurnRefused
+from jbrain.coder.sessions import CoderRefused
+from jbrain.coder.sessions import owner_ctx as coder_owner_ctx
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo
 from jbrain.llm import (
@@ -1125,12 +1128,22 @@ async def _coder_chat(
     deps = getattr(request.app.state, "coder_deps", None)
     if runner is None or deps is None:
         raise HTTPException(status_code=503, detail="Coder sessions are not available here")
+    attach = None
     if body.attachment_ids:
-        raise HTTPException(status_code=400, detail="a Coder chat takes no attachments")
+        repo = get_turn_attachments(request)
+        ctx = await repo.session_read_context(coder_owner_ctx(principal_id), session_id)
+        if ctx is None:
+            raise HTTPException(status_code=404, detail="no such session")
+        try:
+            attach = await CoderAttachments.resolve(
+                deps, repo, get_blob_store(request), ctx, body.attachment_ids
+            )
+        except CoderRefused as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from None
     limits = await deps.limits()
     try:
         run_id, live = await runner.start_turn(
-            principal_id, session_id, body.message, max_live=limits.max_live
+            principal_id, session_id, body.message, max_live=limits.max_live, attach=attach
         )
     except TurnRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None

@@ -85,6 +85,13 @@ def cmd(body: bytes, *extra: str, secret: str | None = RELAY) -> bytes:
     return ("\r\n".join([*lines, *extra]) + "\r\n\r\n").encode() + body
 
 
+def upload(body: bytes, *extra: str, secret: str | None = RELAY) -> bytes:
+    lines = ["POST /relay/upload HTTP/1.1", "Host: gw", f"Content-Length: {len(body)}"]
+    if secret is not None:
+        lines.append(f"X-Coder-Relay: {secret}")
+    return ("\r\n".join([*lines, *extra]) + "\r\n\r\n").encode() + body
+
+
 def cut(secret: str | None = RELAY) -> bytes:
     lines = ["POST /egress/cut HTTP/1.1", "Host: gw", "Content-Length: 0"]
     if secret is not None:
@@ -269,6 +276,7 @@ def test_half_a_core_config_refuses_to_start(name: str) -> None:
     ("method", "target", "expected"),
     [
         ("POST", "/relay/cmd", "cmd"),
+        ("POST", "/relay/upload", "upload"),
         ("GET", "/pty", "pty"),
         ("GET", "/relay", "relay"),
         ("POST", "/egress/cut", "cut"),
@@ -300,6 +308,7 @@ def test_core_routes(method: str, target: str, expected: str) -> None:
         ("GET", "/preview/5173/x#frag", 400),
         ("GET", "/preview/5173/a\x00b", 400),
         ("GET", "/relay/cmd", 405),
+        ("GET", "/relay/upload", 405),
         ("POST", "/pty", 405),
         ("GET", "/egress/cut", 405),
         ("POST", "/egress", 404),
@@ -376,13 +385,14 @@ async def test_no_core_listener_without_its_config() -> None:
     "request_bytes",
     [
         lambda s: cmd(b"{}", secret=s),
+        lambda s: upload(b"x", secret=s),
         lambda s: upgrade(secret=s),
         lambda s: cut(secret=s),
         lambda s: (
             f"GET /relay HTTP/1.1\r\n{f'X-Coder-Relay: {s}' if s else 'A: b'}\r\n\r\n"
         ).encode(),
     ],
-    ids=["cmd", "pty", "cut", "c3-path"],
+    ids=["cmd", "upload", "pty", "cut", "c3-path"],
 )
 async def test_a_missing_or_wrong_secret_is_401_and_never_forwarded(
     rig: CoreRig, secret: str | None, request_bytes: Any
@@ -391,6 +401,26 @@ async def test_a_missing_or_wrong_secret_is_401_and_never_forwarded(
     response = await exchange(rig.port, request_bytes(secret))
     assert status(response) == 401
     assert rig.relay.heads == [] and rig.relay.seen == []
+
+
+async def test_an_upload_reaches_the_relay_with_its_name(rig: CoreRig) -> None:
+    await rig.start()
+    rig.relay.handler = rig.relay.answer_ok
+    body = b"\x89PNG" + b"\x00" * 2000
+    response = await exchange(rig.port, upload(body, "X-Upload-Name: c2hvdC5wbmc"))
+    assert status(response) == 200 and response.endswith(b"ok")
+    head, got = rig.relay.seen[0]
+    assert got == body
+    assert head.startswith(b"POST /upload HTTP/1.1\r\n")
+    assert b"X-Upload-Name: c2hvdC5wbmc\r\n" in head
+    assert RELAY.encode() not in head
+
+
+async def test_an_upload_over_the_cap_is_refused_unread(rig: CoreRig) -> None:
+    await rig.start(upload_body=10)
+    response = await exchange(rig.port, upload(b"x" * 11))
+    assert status(response) == 413
+    assert rig.relay.seen == []
 
 
 async def test_cmd_is_forwarded_to_the_relay_without_the_secret(rig: CoreRig) -> None:

@@ -26,6 +26,7 @@ The clone's output is untrusted sandbox text (Invariant 11): returned as data, n
 from __future__ import annotations
 
 import asyncio
+import base64
 import ipaddress
 import logging
 import re
@@ -1080,6 +1081,41 @@ async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
         log.warning("coder: the gateway of %s did not cut its tunnels", row.sid)
         return None
     return cut
+
+
+# --- chat attachments -------------------------------------------------------------------------
+
+# A file the owner attaches in a Coder chat: the gateway and the relay hold the same cap.
+UPLOAD_MAX_BYTES: Final = 25 * 1024 * 1024
+UPLOAD_NAME_HEADER: Final = "X-Upload-Name"
+
+
+async def upload_file(deps: CoderDeps, row: SandboxRow, filename: str, data: bytes) -> str:
+    """Write one attached file into the session's `~/uploads` through its gateway and
+    relay; the path the relay chose (it never overwrites, so a second `shot.png` becomes
+    `shot (2).png`). The relay cleans the name; it travels base64url so any name fits a
+    header. CoderRefused when the file is too big or the sandbox did not take it."""
+    if len(data) > UPLOAD_MAX_BYTES:
+        raise CoderRefused(413, f"{filename} is over {UPLOAD_MAX_BYTES // (1024 * 1024)} MB")
+    base = gateway_base(row.gateway_ip)
+    secret = deps.relay_key.secret(row.sid, row.relay_generation)
+    name = base64.urlsafe_b64encode(filename.encode()[:1024]).decode().rstrip("=")
+    headers = {RELAY_HEADER: secret, UPLOAD_NAME_HEADER: name}
+    try:
+        async with deps.gateway_client(timeout=httpx.Timeout(60.0, connect=5.0)) as client:
+            resp = await client.post(f"{base}/relay/upload", content=data, headers=headers)
+    except httpx.HTTPError as exc:
+        raise CoderRefused(502, f"the sandbox did not answer ({type(exc).__name__})") from None
+    try:
+        path = resp.json().get("path") if resp.status_code == 200 else None
+    except (ValueError, AttributeError):
+        path = None
+    if not isinstance(path, str):
+        detail = _detail(resp)
+        raise CoderRefused(
+            502, f"the sandbox did not take {filename}: {detail or resp.status_code}"
+        )
+    return path
 
 
 PREVIEW_HEAD: Final = 2048
