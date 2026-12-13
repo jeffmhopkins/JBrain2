@@ -1,6 +1,6 @@
 # Proposed (not scheduled)
 
-> **Status:** Living · **Last verified:** 2026-10-12
+> **Status:** Living · **Last verified:** 2026-12-13
 
 Forward-looking design specs **dropped in for the record but not on the
 roadmap** — the icebox: ideas worth keeping shaped, kept out of the active-plan
@@ -41,6 +41,15 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   love repetition so a one-way ladder fights them, the hatch must wait for the child rather
   than fire on a timer, and quiet hours cut luminance. Cheapest first slice: the egg alone,
   no hatching.
+
+- `JERV_PLANS_AND_TASKS_PLAN.md` — replace Jerv's ten plan, sub-agent and research tools with
+  **one structured plan of tasks and sub-tasks** worked in Jerv's own 1M context: `plan`,
+  `task_note`, an `ask` card, and `save_report` with citations checked against what the session
+  read. Deep research and deepest become research plans, presets become plan templates,
+  sub-agents shrink to a `worker` flag on one task, and one keep-going rule hands off to a
+  fresh context seeded by the plan instead of summarizing. Coder stays separate by owner
+  decision; only its Overview and question-card look is borrowed. The pipeline is deleted only
+  after a week's A/B on `daily_news` and `candidate_profile`.
 
 - `JERV_CONTEXT_BUDGET_PLAN.md` — rebalance what a jerv turn spends its context on
   (44 tools ≈ 28.7k tokens of schema per turn, nothing carried across sessions). W1 fixes the
