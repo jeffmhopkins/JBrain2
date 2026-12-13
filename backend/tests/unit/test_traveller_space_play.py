@@ -651,6 +651,7 @@ def test_a_refused_shot_spends_nothing() -> None:
     with pytest.raises(TableError, match="out of the action"):
         sx.attack(t, "ship", 0, "corsair", "x", gunner="s2")
     t.rules = crew_rules()
+    t.state["space"]["stations"]["s1"] = {"station": "gunner"}
     with pytest.raises(TableError, match="no skill"):
         sx.attack(t, "ship", 0, "corsair", "x", gunner="s1")
     assert them["evade"] == 2 and "fired" not in t.state["space"]["ships"][0]["weapons"][0]

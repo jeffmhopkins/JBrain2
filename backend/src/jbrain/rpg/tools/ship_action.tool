@@ -1,6 +1,6 @@
 ---
 name: ship_action
-version: 4
+version: 5
 permission: read
 params:
   type: object
@@ -12,11 +12,12 @@ params:
       type: string
       description: 'sensor_lock, repair, point_defence, disperse_sand, jam_missiles,
         break_lock, jam_comms, reload, board, dogfight, dock, overload_drive,
-        overload_plant, leadership, aid_gunners, offline_system or online_system.'
+        overload_plant, leadership, aid_gunners, offline_system, online_system or reassign.'
     target:
       type: string
       description: 'sensor_lock, jam_comms, board, dogfight, dock: the other ship. break_lock: the ship
-        holding the lock. point_defence, jam_missiles: the salvo id. disperse_sand,
+        holding the lock. point_defence, jam_missiles: the salvo id. reassign: the new station
+        (captain, pilot, gunner, engineer, sensors or marine; "gunner: pulse laser"). disperse_sand,
         optional: the ship whose laser it meets, or a boarding id to sand the boarders as they
         cross.'
     weapon:
@@ -62,7 +63,7 @@ params:
     seat:
       type: string
       description: 'For the crew''s ship, optional: who does it, if not the one at that
-        station.'
+        station; they must hold that station. reassign: who changes duty.'
     why:
       type: string
       description: One sentence the players see.
@@ -86,25 +87,32 @@ params:
 ---
 The actions step, and the gunners' and sensor operators' reactions. sensor_lock: Electronics
 (sensors), Average, with the sensors' grade DM; a lock gives every attack on that ship a boon.
-repair: Mechanic, Average, at DM minus the damage's Severity; it sets that critical's lasting
-effects aside until the fight ends. Reactions: point_defence (a turret laser against a salvo
+repair (the engineer): Engineer, Average, INT or EDU, at DM minus the damage's Severity and
+DM+1 for each earlier round spent on that critical (a new hit there starts it over); it sets
+that critical's effects aside (lost Thrust, a disabled or baned weapon, the sensor, computer
+and pilot DMs, a disabled jump drive) for 1D hours, but not hull damage, lost armor or cargo,
+or anything destroyed. Reactions: point_defence (a turret laser against a salvo
 about to strike this ship, Gunner, Average, Effect = missiles downed; the laser can't fire this
 round); disperse_sand (a sandcaster, before an enemy laser fires on the crew, Gunner, Average,
 one canister: 1D + Effect armor against that shot; the engine puts up sand for your ships by
 itself); jam_missiles (Electronics (sensors), Difficult, Effect = missiles from one salvo aimed
-at this ship sent astray, once a round each salvo). break_lock and jam_comms are opposed
+at this ship, or at one of its side within Close range, sent astray, once a round each salvo). break_lock and jam_comms are opposed
 Electronics (sensors) and (comms) against the other ship's operator. reload refills a missile
 rack (12) or sandcaster (20); it makes no attack that round. board sends boarders across at
 Adjacent range; the engine settles it after 2D rounds.
 Close in: dogfight (within Close, at the start of a round before attacks): opposed Pilot
 checks with tonnage DMs and the Thrust put in (the crew's from thrust, your ship's all it has
-left); the winner gets DM+2 on all its attacks this round and the loser DM-2, a ship of 100 tons
-or more DM-6 on all its attacks in a dogfight, and a draw keeps fixed mounts off. dock (a point
+left); the winner gets DM+2 on all its attacks this round and the loser DM-2, and a draw keeps
+fixed mounts off. A ship of 100 tons or more takes DM-6 on every attack at Close or Adjacent,
+dogfight called or not. dock (a point
 of Thrust at Adjacent): a Pilot check, or opposed with a bane on the docker when the other is
 unwilling; docked ships can board. The engineer: overload_drive (Thrust +1 next round) or
 overload_plant (+10% power next round, yours to rule on), Engineer, Difficult, DM-2 for each
 time before, a Severity 1 critical on Effect -6 or worse. The captain: leadership, whose
-Effect, even negative, is added to the ship's initiative next round.
+Effect, even negative, is added to the ship's initiative next round. reassign: a Traveller
+changes duty instead of acting, doing nothing else this round, at the new station from the
+next. A double or triple laser turret adds DM+1 or +2 to point defense; linked sandcasters add
++1 armor each past the first.
 Power, for a ship with a power figure: basic systems first, then the weapons online, then
 Thrust; a power plant critical cuts it, and a weapon the plant can't feed won't fire.
 offline_system / online_system (the engineer, Engineer (power), Average): the systems go off or

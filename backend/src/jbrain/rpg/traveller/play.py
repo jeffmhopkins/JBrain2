@@ -1735,8 +1735,9 @@ class TravellerTable(Table):
         trip = self._trip("plotted")
         ship = self._ship()
         self._jump_fuel(ship, int(trip["parsecs"]))
-        # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump.
-        hurt = space_play.jump_drive_severity(ship)
+        # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump,
+        # unless it is jury-rigged in the fight now.
+        hurt = space_play.jump_drive_severity(ship, self.state.get("space"))
         if hurt >= 2:
             raise TableError("The jump drive is out from a critical hit; repair it first.")
         if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):

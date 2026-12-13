@@ -17,13 +17,16 @@ Readings taken where the book leaves room or where this module had to fix a numb
 - A critical's one-off effects (Thrust lost, armor lost, a weapon hit, damage to the hull or
   the crew, the hull's own Severity rising) are those of the row its Severity reaches, landing
   as it does; its lasting effects (a DM on the pilot's or the sensor operator's checks, how far
-  the sensors still see) read the Severity it stands at now. A jury-rigged location (a Mechanic
-  check at DM minus its Severity) has no lasting effects until the fight ends.
+  the sensors still see, the power plant's output) read the Severity it stands at now. A
+  jury-rigged location (an Engineer check at DM minus its Severity) has none of its effects but
+  the hull damage and what was destroyed, for 1D hours of fight rounds or until the fight
+  ends.
 - A ship whose sheet names no sensors has basic ones.
 - The hull's Severity rising past 6 from a +1D stops at 6; only a hull already at 6 turns the
   rise into 6D more damage, as any location past Severity 6 does.
-- A power plant at Severity 4 or more ("no power") is kept as Thrust 0 alone: the referee
-  rules what else the ship can still do on the power it has left.
+- A power plant critical cuts the plant's output cumulatively (90%, 80%, 30%, then none) for a
+  ship whose Power is known; for one without, Severity 4 or more is kept as Thrust 0 alone and
+  the referee rules what else it can still do.
 - A missile salvo hit at Effect 0 deals its damage once: "multiplied by the Effect" read
   literally would make it a hit that does nothing. A Smart missile against a target whose TL
   nobody gave gets the trait's minimum, DM+1.
@@ -71,7 +74,7 @@ class Band(StrEnum):
 
 
 BANDS: Final = tuple(Band)
-# The Thrust a ship spends to leave a band, nearer or further (p166).
+# The Thrust a ship spends to leave a band, nearer or further (p156).
 THRUST_TO_MOVE: Final = {
     Band.ADJACENT: 1,
     Band.CLOSE: 1,
@@ -130,8 +133,8 @@ class Moved:
 
 def move(at: Band, progress: int, thrust: int, *, closer: bool) -> Moved:
     """Spend `thrust` toward the next band in or out. Thrust short of a whole band is kept as
-    `progress` for the next round (p166); turning back loses it, which the caller does by
-    passing 0. A ship can close no nearer than Adjacent, and one that opens past Distant
+    `progress` for the next round (p155); the caller nets Thrust the other way against it
+    first (p156). A ship can close no nearer than Adjacent, and one that opens past Distant
     escapes."""
     thrust = d.whole(thrust, "Thrust")
     progress = d.whole(progress, "Progress")
@@ -209,7 +212,7 @@ def initiative(
     faces: Sequence[int], pilot_dm: int, thrust: int, *, tactics_effect: int = 0
 ) -> Check:
     """2D plus the pilot's Pilot skill and the ship's Thrust, plus a captain's Tactics (naval)
-    Effect (p165). The check's total is the initiative."""
+    Effect (p155). The check's total is the initiative."""
     dms = [DM("Pilot", pilot_dm), DM("Thrust", thrust)]
     if tactics_effect:
         dms.append(DM("Tactics (naval)", tactics_effect))
@@ -218,7 +221,7 @@ def initiative(
 
 def evade_dm(pilot_level: int) -> DM | None:
     """Evasive action: a point of the target's unspent Thrust gives one attack DM minus its
-    pilot's Pilot skill (p171); an unskilled pilot only wastes it."""
+    pilot's Pilot skill (p160); an unskilled pilot only wastes it."""
     level = max(0, pilot_level)
     return DM("target evading", -level) if level else None
 
@@ -233,22 +236,31 @@ class Hit:
     armour: int
     points: int
     critical: bool
+    linked: int = 0
 
     @property
     def raw(self) -> int:
-        return max(0, self.rolled.total + self.effect)
+        return max(0, self.rolled.total + self.effect + self.linked)
 
 
-def hit(weapon_damage: str, faces: Sequence[int], attack: Check, armour: int) -> Hit:
-    """The hull points a hit takes: the weapon's dice plus the Effect, less armor."""
+def hit(
+    weapon_damage: str, faces: Sequence[int], attack: Check, armour: int, *, linked: int = 0
+) -> Hit:
+    """The hull points a hit takes: the weapon's dice plus the Effect and any linked weapons'
+    bonus (p158), less armor."""
     if not attack.succeeded:
         raise RuleError("A missed attack deals no damage.")
     if armour < 0:
         raise RuleError("Armor is never negative.")
     rolled = d.read(weapon_damage, faces)
-    points = max(0, rolled.total + attack.effect - armour)
+    points = max(0, rolled.total + attack.effect + linked - armour)
     return Hit(
-        rolled, attack.effect, armour, points, attack.effect >= CRITICAL_EFFECT and points > 0
+        rolled,
+        attack.effect,
+        armour,
+        points,
+        attack.effect >= CRITICAL_EFFECT and points > 0,
+        linked,
     )
 
 
@@ -257,14 +269,16 @@ def severity(points: int) -> int:
 
 
 def sustained(full: int, before: int, after: int) -> int:
-    """How many tenths of the full hull a hit crossed: each is a Severity 1 critical."""
+    """How many steps of 10% of the full hull, rounded up (p158), a hit crossed: each is a
+    Severity 1 critical."""
     if full <= 0:
         return 0
+    step = math.ceil(full / 10)
 
-    def tenths(now: int) -> int:
-        return (full - min(full, max(0, now))) * 10 // full
+    def steps(now: int) -> int:
+        return (full - min(full, max(0, now))) // step
 
-    return max(0, tenths(after) - tenths(before))
+    return max(0, steps(after) - steps(before))
 
 
 # ---------- critical hits ----------
@@ -487,8 +501,27 @@ def sensor_reach(crits: Mapping[str, Any], repaired: Sequence[str] = ()) -> Band
 
 
 def repair_dm(sev: int) -> DM:
-    """Jury-rigging a damaged system in the fight: Mechanic at DM minus its Severity."""
+    """Jury-rigging a damaged system in the fight (p161): Engineer at DM minus its Severity."""
     return DM(f"Severity {sev}", -sev)
+
+
+def repair_work_dm(rounds: int) -> DM | None:
+    """DM+1 for each earlier round spent on the same critical (p161)."""
+    return DM("rounds already worked", rounds) if rounds > 0 else None
+
+
+# What a jury-rig can't bring back (p161): hull damage and what was destroyed. A location here
+# is wholly that; one in `REPAIR_DESTROYED` is from that Severity on.
+REPAIR_NEVER: Final = ("hull", "armour", "cargo")
+REPAIR_DESTROYED: Final = {"j-drive": 3, "fuel": 4, "computer": 6}
+# 1D hours of six-minute rounds.
+REPAIR_HOUR_ROUNDS: Final = 60 // ROUND_MINUTES
+
+
+def repairable(loc: str, sev: int) -> bool:
+    if loc in REPAIR_NEVER:
+        return False
+    return sev < REPAIR_DESTROYED.get(loc, SEVERITY_MAX + 1)
 
 
 # ---------- a ship's weapons ----------
@@ -518,6 +551,9 @@ def weapon(raw: Any) -> dict[str, Any]:
         raise RuleError("A ship weapon needs a name.")
     kind = _kind(raw.get("kind"), name)
     out: dict[str, Any] = {"name": name}
+    count = _count(raw, name)
+    if count > 1:
+        out["count"] = count
     if kind == "sand":
         # A sandcaster deals no damage of its own (p158's "Special"): it only adds armor.
         out.update(damage="", range=ANY_RANGE, mount=_mount(raw), kind=kind)
@@ -549,6 +585,102 @@ def weapon(raw: Any) -> dict[str, Any]:
         if not -6 <= value <= 6:
             raise RuleError(f"{name}'s dm is -6 to +6.")
         out["dm"] = value
+    return out
+
+
+# A double or triple turret holds two or three weapons (p158).
+TURRET_MAX: Final = 3
+
+
+def _count(raw: Mapping[str, Any], name: str) -> int:
+    if raw.get("count") in (None, ""):
+        return 1
+    count = d.whole(raw["count"], f"{name}'s count")
+    if not 1 <= count <= TURRET_MAX:
+        raise RuleError(f"{name}'s count is the weapons in one turret, 1 to {TURRET_MAX}.")
+    if count > 1 and fold(str(raw.get("mount") or "turret")) != "turret":
+        raise RuleError(f"Only a turret holds more than one weapon; {name} is not in one.")
+    return count
+
+
+def linked(gun: Mapping[str, Any]) -> int:
+    """The weapons past the first in a double or triple turret, fired as one (p158)."""
+    return max(0, int(gun.get("count") or 1) - 1)
+
+
+def linked_damage(gun: Mapping[str, Any]) -> int:
+    """+1 a damage die for each linked weapon past the first (p158): a triple pulse laser deals
+    2D+4. Missiles fly one by one and get none."""
+    if weapon_kind(gun) != "gun" or not gun.get("damage"):
+        return 0
+    return linked(gun) * d.parse(str(gun["damage"])).count
+
+
+def point_defence_dm(gun: Mapping[str, Any]) -> DM | None:
+    """A double laser turret gives DM+1 on point defense, a triple DM+2 (p160)."""
+    extra = linked(gun)
+    return DM(f"{gun['count']} linked lasers", extra) if extra else None
+
+
+# A pack's spacecraft entry writes its weapons in words: "Two Triple Turrets (Pulse Lasers)",
+# "Double Turret (Missile Racks)", "Fixed Mount (Pulse Laser)".
+_PACK_MOUNT: Final = re.compile(
+    r"^(?:(?P<many>one|two|three|four|five|six|seven|eight|\d+)\s+)?"
+    r"(?:(?P<size>single|double|triple)\s+turrets?|(?P<fixed>fixed\s+mounts?))"
+    r"(?:\s*x\s*(?P<times>\d+))?(?:\s*\((?P<what>[^)]*)\))?\s*$"
+)
+_NUMBERS: Final = {
+    w: i + 1 for i, w in enumerate(("one", "two", "three", "four", "five", "six", "seven", "eight"))
+}
+_SIZES: Final = {"single": 1, "double": 2, "triple": 3}
+
+
+def pack_weapons(raw: Any, catalog: Mapping[str, Mapping[str, Any]] | None) -> list[dict[str, Any]]:
+    """A pack spacecraft entry's weapons, each a string naming its mounts and what is in them,
+    with each weapon's damage and range from the pack's own ship weapons in `catalog`. A mount
+    with no weapons listed is passed over; a weapon the catalog doesn't hold is refused."""
+    if not isinstance(raw, list):
+        raise RuleError("A ship's weapons are a list.")
+    if not all(isinstance(x, str) for x in raw):
+        return weapons(raw)
+    arms = {
+        fold(str(e.get("name") or "")): e
+        for e in (catalog or {}).values()
+        if isinstance(e, Mapping) and fold(str(e.get("category") or "")) == "spacecraft"
+    }
+    out: list[dict[str, Any]] = []
+    for text in raw:
+        found = _PACK_MOUNT.match(fold(text))
+        if not found:
+            raise RuleError(f"{text!r} is not a mount this engine reads.")
+        what = (found["what"] or "").strip()
+        if not what or what.startswith("no weapon"):
+            continue
+        entry = arms.get(what) or arms.get(what.removesuffix("s"))
+        if entry is None:
+            raise RuleError(f"The pack has no ship weapon {what!r}.")
+        many = found["many"] or found["times"] or "1"
+        mounts = int(many) if many.isdigit() else _NUMBERS[many]
+        size = 1 if found["fixed"] else _SIZES[str(found["size"])]
+        label = str(entry["name"])
+        for n in range(mounts):
+            mount = "fixed" if found["fixed"] else "turret"
+            name = label if size == 1 else f"{('', '', 'Double', 'Triple')[size]} {label}"
+            if mounts > 1:
+                name = f"{name} {n + 1}"
+            out.append(
+                weapon(
+                    {
+                        "name": name,
+                        "damage": entry.get("damage"),
+                        "range": entry.get("range"),
+                        "mount": mount,
+                        "count": size,
+                    }
+                )
+            )
+    if len(out) > WEAPONS_MAX:
+        raise RuleError(f"A ship has at most {WEAPONS_MAX} weapons here; group the rest.")
     return out
 
 
@@ -844,8 +976,9 @@ def thrust_power(tons: int) -> int:
 
 
 def weapon_power(gun: Mapping[str, Any]) -> int:
+    """Each weapon in a turret draws its own, and the turret 1 more."""
     name = fold(str(gun.get("name") or ""))
-    draw = next((v for k, v in WEAPON_POWER.items() if k in name), 0)
+    draw = next((v for k, v in WEAPON_POWER.items() if k in name), 0) * int(gun.get("count") or 1)
     return draw + (TURRET_POWER if gun.get("mount", "turret") == "turret" else 0)
 
 
