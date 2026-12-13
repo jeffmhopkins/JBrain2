@@ -4,8 +4,10 @@ it, and the config overlay handed to the agent."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib.util
 import json
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -269,3 +271,141 @@ def test_main_reads_the_desktop_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODER_DESKTOP", "yes")
     assert relay.main() == 0
     assert seen == [relay.Config(desktop=relay.DESKTOP_ARGV), relay.Config()]
+
+
+# --- /vnc -----------------------------------------------------------------------------
+
+KEY = base64.b64encode(b"v" * 16).decode()
+UPGRADE = (
+    "GET /vnc HTTP/1.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+    f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {KEY}\r\n\r\n"
+).encode()
+
+
+def masked(opcode: int, payload: bytes) -> bytes:
+    mask = b"\x01\x02\x03\x04"
+    head = struct.pack("!BB", 0x80 | opcode, 0x80 | len(payload))
+    return head + mask + bytes(b ^ mask[i & 3] for i, b in enumerate(payload))
+
+
+async def read_frame(reader: asyncio.StreamReader) -> tuple[int, bytes]:
+    b0, b1 = await asyncio.wait_for(reader.readexactly(2), 5)
+    n = b1 & 0x7F
+    if n == 126:
+        (n,) = struct.unpack("!H", await reader.readexactly(2))
+    return b0 & 0x0F, await reader.readexactly(n)
+
+
+class FakeVnc:
+    """A VNC server that greets, then echoes what it is sent back reversed."""
+
+    def __init__(self) -> None:
+        self.server: asyncio.Server | None = None
+        self.received = b""
+
+    async def start(self) -> tuple[str, int]:
+        self.server = await asyncio.start_server(self.serve, "127.0.0.1", 0)
+        return "127.0.0.1", self.server.sockets[0].getsockname()[1]
+
+    async def serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        writer.write(b"RFB 003.008\n")
+        while data := await reader.read(1024):
+            self.received += data
+            if data == b"bye":
+                break
+            writer.write(data[::-1])
+        writer.close()
+
+
+async def desktop_relay(tmp_path: Path, vnc: tuple[str, int]) -> Any:
+    launcher = script(tmp_path, "launcher.py", "import time\ntime.sleep(60)")
+    r = relay.Relay(config(tmp_path, desktop=launcher))
+    r.vnc_addr = vnc
+    await r.start()
+    return r
+
+
+async def upgrade(
+    port: int,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, bytes]:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(UPGRADE)
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    return reader, writer, head
+
+
+async def test_vnc_is_not_found_without_the_desktop(tmp_path: Path) -> None:
+    r = relay.Relay(config(tmp_path))
+    await r.start()
+    try:
+        _, writer, head = await upgrade(r.port)
+        assert head.startswith(b"HTTP/1.1 404 ")
+        writer.close()
+    finally:
+        await r.close()
+
+
+async def test_vnc_carries_bytes_both_ways(tmp_path: Path) -> None:
+    fake = FakeVnc()
+    r = await desktop_relay(tmp_path, await fake.start())
+    try:
+        reader, writer, head = await upgrade(r.port)
+        assert head.startswith(b"HTTP/1.1 101 ")
+        assert relay.ws_accept(KEY).encode() in head
+        assert await read_frame(reader) == (2, b"RFB 003.008\n")
+        writer.write(masked(2, b"abc"))
+        assert await read_frame(reader) == (2, b"cba")
+        writer.write(masked(8, struct.pack("!H", 1000)))
+        assert await read_frame(reader) == (8, struct.pack("!H", 1000))
+        writer.close()
+    finally:
+        await r.close()
+        assert fake.server is not None
+        fake.server.close()
+
+
+async def test_vnc_refuses_a_text_frame(tmp_path: Path) -> None:
+    fake = FakeVnc()
+    r = await desktop_relay(tmp_path, await fake.start())
+    try:
+        reader, writer, _ = await upgrade(r.port)
+        await read_frame(reader)
+        writer.write(masked(1, b"text"))
+        assert await read_frame(reader) == (8, struct.pack("!H", 1003))
+        writer.close()
+    finally:
+        await r.close()
+        assert fake.server is not None
+        fake.server.close()
+    assert fake.received == b""
+
+
+async def test_vnc_ends_when_the_server_does(tmp_path: Path) -> None:
+    fake = FakeVnc()
+    r = await desktop_relay(tmp_path, await fake.start())
+    try:
+        reader, writer, _ = await upgrade(r.port)
+        await read_frame(reader)
+        writer.write(masked(2, b"bye"))
+        assert await read_frame(reader) == (8, struct.pack("!H", 1000))
+        writer.close()
+    finally:
+        await r.close()
+        assert fake.server is not None
+        fake.server.close()
+
+
+async def test_vnc_is_a_502_while_nothing_listens(tmp_path: Path) -> None:
+    probe = await asyncio.start_server(lambda r, w: None, "127.0.0.1", 0)
+    free = probe.sockets[0].getsockname()[1]
+    probe.close()
+    await probe.wait_closed()
+    r = await desktop_relay(tmp_path, ("127.0.0.1", free))
+    try:
+        _, writer, head = await upgrade(r.port)
+        assert head.startswith(b"HTTP/1.1 502 ")
+        writer.close()
+    finally:
+        await r.close()

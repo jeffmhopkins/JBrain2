@@ -8959,6 +8959,14 @@ export const api = {
     return (await request(path, init)).json();
   },
 
+  /** A one-time ticket for the desktop viewer's socket (C6b): the viewer's frame is opaque
+   * and cookieless, so this is what it signs in with. 409 unless running with the desktop. */
+  async coderVncTicket(sid: string): Promise<string> {
+    const path = `/api/coder/sessions/${encodeURIComponent(sid)}/vnc-ticket`;
+    const body: { ticket: string } = await (await request(path, { method: "POST" })).json();
+    return body.ticket;
+  },
+
   async coderStop(sid: string): Promise<CoderSession> {
     return (
       await request(`/api/coder/sessions/${encodeURIComponent(sid)}/stop`, { method: "POST" })

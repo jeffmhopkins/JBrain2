@@ -735,3 +735,31 @@
 .jcode-clipanel.coder-pane .coder-stopped {
   margin: auto 12px;
 }
+
+/* the Desktop tab (C6b) */
+.coder-desktop {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.coder-desktop-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.coder-desktop-status {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.coder-desktop-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: var(--bg);
+}

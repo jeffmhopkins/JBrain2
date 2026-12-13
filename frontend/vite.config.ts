@@ -21,8 +21,10 @@ const BUILD_TIME = new Date().toISOString();
 
 export default defineConfig({
   // Entries built into one /srv/www: the owner app (index.html), the member
-  // dashboard (dash.html, served at /dash inside the forked app's WebView), and
-  // the owner debug console (debug-console.html, a token-authed standalone page).
+  // dashboard (dash.html, served at /dash inside the forked app's WebView), the
+  // owner debug console (debug-console.html, a token-authed standalone page), and
+  // the Coder desktop viewer (coder-vnc.html, framed with an opaque origin; Caddy
+  // serves it under a `sandbox` CSP and lets that origin load the shared assets).
   // Assets are shared and hash-named, so all pick up a new deploy.
   build: {
     rollupOptions: {
@@ -30,6 +32,7 @@ export default defineConfig({
         main: "index.html",
         dash: "dash.html",
         "debug-console": "debug-console.html",
+        "coder-vnc": "coder-vnc.html",
       },
     },
   },

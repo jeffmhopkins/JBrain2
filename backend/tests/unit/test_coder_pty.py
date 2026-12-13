@@ -190,7 +190,7 @@ async def test_the_first_touch_lands_on_a_freshly_booted_host(
     repo = FakeRepo([_row("running")])
     deps = make_deps(repo=repo)
     monkeypatch.setattr(pty_bridge.time, "monotonic", lambda: 1.0)
-    toucher = pty_bridge._Toucher(deps, OWNER, SID)
+    toucher = pty_bridge.Toucher(deps, OWNER, SID)
     await toucher()
     await toucher()
     assert repo.touched == [SID]
@@ -256,7 +256,7 @@ def test_a_fifth_terminal_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
 
 async def test_activity_is_written_at_most_every_few_minutes() -> None:
     repo = FakeRepo([_row("running")])
-    toucher = pty_bridge._Toucher(make_deps(repo=repo), OWNER, SID)
+    toucher = pty_bridge.Toucher(make_deps(repo=repo), OWNER, SID)
     await toucher()
     await toucher()
     assert repo.touched == [SID]
@@ -265,4 +265,4 @@ async def test_activity_is_written_at_most_every_few_minutes() -> None:
         async def touch(self, ctx: Any, sid: str) -> None:
             raise RuntimeError("db down")
 
-    await pty_bridge._Toucher(make_deps(repo=Broken()), OWNER, SID)()
+    await pty_bridge.Toucher(make_deps(repo=Broken()), OWNER, SID)()
