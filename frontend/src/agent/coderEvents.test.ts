@@ -125,6 +125,15 @@ describe("Coder turns from storage", () => {
     expect(m.tools[0]?.diffs?.map((d) => d.data.path)).toEqual(["a.py", "b.py"]);
     expect(m.plan).toBeUndefined();
   });
+
+  it("still reads a turn stored before, whose last diff sat in `view`", () => {
+    const turn: TranscriptTurn = {
+      role: "assistant",
+      content: "done",
+      tools: [{ id: "e1", name: "coder.edit", ok: true, sources: [], view: diff("c.py", 1, 0) }],
+    };
+    expect(fromTurn(turn).tools[0]?.diffs?.map((d) => d.data.path)).toEqual(["c.py"]);
+  });
 });
 
 describe("Coder step labels", () => {

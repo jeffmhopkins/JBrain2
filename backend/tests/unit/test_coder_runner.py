@@ -306,7 +306,6 @@ async def test_a_turn_runs_from_connect_to_close() -> None:
     assert (
         transcript.users == ["fix the bug"] and transcript.answers[0]["assistant_text"] == "Done."
     )
-    assert "plan" in transcript.answers[0]  # the turn's plan (none here) goes with it
     # The relay through the session's gateway, with its relay secret.
     assert agent.connects == [(f"ws://{GW}:8090/relay", Keys().secret(SID, 0))]
     assert agent.methods() == ["initialize", "session/new", "session/prompt"]
@@ -1147,3 +1146,18 @@ async def test_a_reattached_turn_keeps_only_the_minutes_it_had_left() -> None:
     assert 280 < second.turns[SID].max_seconds <= 300
     second.turns[SID].live.cancel()
     await _finish(second.turns[SID].live)
+
+
+async def test_the_turns_plan_is_stored_with_its_answer() -> None:
+    def planned(agent: Agent, msg: dict[str, Any]) -> None:
+        agent.notify(update("plan", entries=[{"content": "fix", "status": "completed"}]))
+        agent.notify(chunk("Done."))
+        agent.reply(msg["id"], {"stopReason": "end_turn"})
+
+    transcript = Transcript()
+    runner = await _booted(_runner(Agent(on_prompt=planned), transcript=transcript))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _finish(live)
+    assert transcript.answers[0]["plan"] == [
+        {"content": "fix", "status": "completed", "priority": "medium"}
+    ]

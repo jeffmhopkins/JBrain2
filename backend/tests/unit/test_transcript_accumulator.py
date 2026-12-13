@@ -283,3 +283,14 @@ def test_the_latest_plan_is_kept_for_the_stored_turn() -> None:
     acc.feed(PlanEvent(entries=[PlanEntry(content="read")]))
     acc.feed(PlanEvent(entries=[PlanEntry(content="read", status="completed")]))
     assert acc.plan == [{"content": "read", "status": "completed", "priority": "medium"}]
+
+
+def test_the_snapshot_carries_the_diffs_and_plan_as_stored() -> None:
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="e1", name="coder.edit", arguments={}))
+    acc.feed(_diff("a.py", 1))
+    acc.feed(PlanEvent(entries=[PlanEntry(content="read")]))
+    snap = acc.render_snapshot()
+    acc.feed(_diff("b.py", 2))
+    assert [d["data"]["path"] for d in snap["tools"][0]["diffs"]] == ["a.py"]
+    assert snap["plan"] == acc.plan
