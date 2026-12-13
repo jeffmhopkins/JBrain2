@@ -3,89 +3,110 @@
 > **Status:** Proposed · **Last verified:** 2026-12-13 · **Waves:** P1◻️ P2◻️ P3◻️ P4◻️
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
-and sub-tasks**, worked in the agent's own context, shown by **one renderer**, and kept
-moving by **one keep-going rule**. Deep research stops being a separate pipeline and becomes
+and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
+**one keep-going rule**. Open-ended deep research stops being a separate pipeline and becomes
 a kind of plan whose last task saves a report.
 
-**Coder stays separate.** The owner ruled on 2026-12-13 that coding is done only in the Coder
-agent view, so nothing here is served to Coder or shares code with it. This plan borrows
-Coder's UI ideas (the Overview card and the question card) for Jerv and nothing else. Jerv
-keeps its own computation tools (`calculate`, `run_python`).
+The owner raised this on 2026-12-13. His view: with a 1M context window, Jerv's tools for
+plans, sub-researchers and deep research are in contention for usefulness, plans and tasks
+look like the better shape, and Jerv's tools feel clunky next to the newer Coder work. He
+chose to have it written up before anything is built.
 
-The owner raised it on 2026-12-13: with a 1M context window, Jerv's tools for plans,
-sub-researchers and deep research are in contention for usefulness, plans and tasks look
-like the better shape, and Jerv's tools feel clunky next to the newer Coder work. He chose
-to have this written up before anything is built.
+**Coder stays separate.** The owner ruled on 2026-12-13 that coding happens only in the
+Coder agent view. Nothing here is served to Coder or shares code with it. This plan borrows
+the look of Coder's Overview and question card for Jerv, and nothing else. Jerv keeps its own
+computation tools (`calculate`, `run_python`).
+
+Paths below are relative to `docs/`.
 
 ## 1. What exists today
 
-Jerv carries ten tools for this job:
+Jerv carries ten tools for this job, all in `JERV_TOOLS` (`backend/src/jbrain/agent/agents.py`):
 
 | Tool | What it does |
 |---|---|
-| `read_plan`, `write_plan` | One Markdown plan per chat (`agent_session_plans.body`), rewritten whole on every write. Steps are `- [ ]` lines found by regex (`models/plan.py`). Status is `not_approved → approved → in_work`; only the owner sets `approved`. |
-| `write_plan_result` | Appends a step's synthesis to a separate `results` scratchpad and ticks the next box. |
-| `spawn_subagent` | A fan of sandboxed children (research, review or summarize personas), as a flat `tasks` list or up to two `waves` with `feed` edges and template-bound briefs. |
-| `deep_research` | A bounded pipeline (`agent/deep_research.py`, about 3,400 lines): plan sub-questions, fan research children, judge coverage, one gap round, write, critique, revise. `mode: deepest` loops the gap round. Presets pin the outline (`research_presets.py`: `candidate_profile`, `daily_news`, …). |
-| `deep_produce` | The same engine with a caller-chosen `output_kind`. W2 gave it to the curator with a health seed. |
-| `deepest_research` | Enqueue-and-return background run with a two-tier fan (`decompose_research` at depth 1), up to three hours. |
+| `read_plan`, `write_plan` | Plans in `agent_session_plans`. A chat can hold many plans, each with its own `plan_id`. The latest-created is active, and older inline cards stay bound to their own row (`models/plan.py`). The body is Markdown, rewritten whole on every write, and steps are `- [ ]` lines found by regex. Status runs `not_approved → approved → in_work`; only the owner sets `approved`. `pause="await_owner"` stops the loop for a question. Per-step timing exists (`step_started_at`). |
+| `write_plan_result` | Appends a step's synthesis to a `results` scratchpad (heading optional, no step key) and ticks the next box. |
+| `spawn_subagent` | A fan of sandboxed children with research, review or summarize personas. Either a flat `tasks` list, or up to two `waves` with `feed` edges and template-bound briefs. |
+| `deep_research` | A bounded pipeline (`agent/deep_research.py`, about 3,400 lines): plan sub-questions, fan out research children, judge coverage, one gap round, write, critique, revise. `mode: deepest` loops the gap round. `sources` can be `web`, `library`, `library_first` or `reports`. Presets (`agent/presets/*.preset`) pin the outline. Reports are deduplicated by `question_hash` and can expire (`retention_days`). |
+| `deep_produce` | The same engine with a caller-chosen `output_kind`. In W2 the curator received it through `extra_tools`, with a health seed that writes no `research_reports` row. |
+| `deepest_research` | Starts a background run and returns at once. The run has a two-tier fan (`decompose_research` at depth 1), lasts up to three hours, and uses `deepest_run.py`, `deepest_lane.py`, `deepest_progress.py` and the `DEEPEST_RUN_TOOLS` ceiling. |
 | `research_report`, `show_research_report`, `remove_research_report` | The saved-report library and its card. |
 
-They render as five unrelated surfaces: the `plan_card` (inline only on the drafting turn),
-the composer plan pill and `PlanSheet`, `SubagentFan`, `DeepResearchProgress`, and
-`DeepestRunCard`. A long plan runs on through `agent/continuation.py`: a fresh, capped turn
-every 60 s while unchecked boxes remain, at most 20 hops.
+Not every preset uses the fan. `daily_news` runs on the lean `briefing` engine
+(`agent/daily_briefing.py`): a fixed gather by news beat, one writer call with no tools, then
+a completeness check (`plans/DAILY_NEWS_V2_PLAN.md`). The owner runs it from a scheduled Task.
+`tasks/runner.py` lets a headless Task seed a fan only when its title contains "news".
 
-Coder (`plans/CODER_SESSIONS_PLAN.md`) shows what a better plan looks like. OpenCode's
-`todowrite` becomes a plan card and a plan line over the composer (PRs 2159, 2161, 2165), long turns run on, and
-the owner picked a design on 2026-12-13 (the Coder thread's Overview/Detail mock):
-**Overview** shows the plan as tasks with sub-tasks, each with a one-line result and time, and
-the agent's prose as short lines between them. Each task zooms open in place to its own
-commands and diffs. A **Detail** toggle shows every step. A **question card** offers one
-question with 2–4 options, one recommended, and pauses the turn.
+All this machinery renders as six unrelated views:
+- the `plan_card` (in `frontend/src/agent/views/registry.tsx`, shown inline only on the turn that drafted the plan)
+- the composer plan pill with its `PlanSheet`
+- `SubagentFan`
+- the `subagent_synthesis` view
+- `DeepResearchProgress`
+- `DeepestRunCard`
 
-## 2. Why the machinery no longer pays
+A long plan keeps going through `agent/continuation.py`: a fresh, capped turn every 60 s
+while unchecked boxes remain, at most 20 hops, and only after the owner approves the plan.
 
-- **The fan never bought speed on the box.** `tree.py` records that a local route runs the
-  fan serially, each child getting the whole device. A sub-agent spends the same tokens Jerv
-  would, and then loses detail in its summary.
-- **The fan's real job was a clean context**, sized for Jerv's ~32k primed prefix. At 1M,
-  the agent can hold every source it read.
-- **The cost is real**: ten tools of schema on every turn (`proposed/JERV_CONTEXT_BUDGET_PLAN.md`
-  counts the schema load), a page of prose on which research rung to pick, a pipeline Jerv
-  calls once and cannot steer, and five progress views.
-- **The plan is the weak part, and it is the part worth keeping.** One Markdown blob with no
-  sub-tasks, a separate scratchpad, owner-only planning and a pill once approved, against
-  Coder's structured Overview.
+Coder (`plans/CODER_SESSIONS_PLAN.md`) shows what a better plan looks like. The owner picked
+a design on 2026-12-13, the Coder thread's Overview/Detail mock:
+- **Overview** shows the plan as tasks with sub-tasks. Each task has a one-line result and its time, with the agent's prose as short lines between tasks.
+- Each task zooms open in place to its own steps.
+- A **question card** offers one question with 2–4 options, one recommended, and pauses the turn.
 
-Two things still need care at 1M, and the design answers both: **prefill time and quality
-fall off on a very long context** (§5, the hand-off), and **untrusted web text** (§7).
+## 2. What still pays, and what doesn't
+
+- **The fan buys no speed on the box.** On a local route, `spawn.py` runs children one at a
+  time, each with the whole device (up to 4 at once only on a cloud route). Locally, a
+  sub-agent spends the tokens Jerv would have spent, then loses detail in its summary.
+- **The fan's real job was a clean context**, sized for Jerv's ~32k primed prefix. Jerv now
+  gets far more: 1M on Qwen4 and 262k on Flash-Next (`llm/slot_roles.py`).
+- **A big window is not free.** Qwen4's 1M comes out of a 2M KV pool that other roles
+  share, so one Jerv chat near 1M takes half the pool. Prefill time and answer quality also
+  fall off long before the cap. On a cloud route, every long turn costs money. §5 answers
+  this with a hand-off tied to the model's live window.
+- **The machinery costs a lot.** Ten tools of schema on every turn
+  (`proposed/JERV_CONTEXT_BUDGET_PLAN.md`), a page of prose on which research rung to pick,
+  a pipeline Jerv calls once and cannot steer, and six progress views.
+- **The plan is the weak part, and it is worth keeping.** It already has approval, pause and
+  step timing. What it lacks:
+  - sub-tasks, a per-task result and notes tied to their task
+  - a card that stays in view after approval
+  - a real question card in place of a prose question behind `pause`
+- **The lean engines still pay.** The `briefing` engine works because it is deterministic,
+  so it stays.
 
 ## 3. Decisions
 
 | Verdict | What |
 |---|---|
-| **Keep** | The report library and report card; the presets, as plan templates; scheduled Tasks; Jerv's web tools. |
-| **Merge** | `read_plan` + `write_plan` + `write_plan_result` → `plan` + `task_note`. `deep_research` (both modes) + `deepest_research` → a research plan ending in `save_report`. Jerv gets an `ask` card modelled on Coder's question card. |
-| **Shrink** | `spawn_subagent` → a `worker: true` flag on one task, for bulky reading that should not sit in context. Flat, one persona, no waves or feeds. |
-| **Drop** | `decompose_research` and the two-tier tree, `waves`/`feed`/template-bound briefs, the review and summarize personas, the separate results scratchpad, the deep-research pipeline, `SubagentFan`, `DeepResearchProgress`, `DeepestRunCard`, and deep_produce's unbuilt W3. |
-| **Change** | Jerv may plan any multi-step job on its own. Approval is needed only when a plan uses side-effecting tools or runs in the background. |
+| **Keep** | The report library and its card; the `briefing` engine behind `daily_news`; scheduled Tasks; Jerv's web, library and computation tools. |
+| **Merge** | `read_plan` + `write_plan` + `write_plan_result` → `plan` + `task_note`. `deep_research` (all modes and sources) + `deepest_research` → a research plan ending in `save_report`. The fan presets → plan templates. Jerv's prose question → an `ask` card. |
+| **Shrink** | `spawn_subagent` → a `worker: true` flag on one task, for bulky reading that should not sit in context. Flat, research persona only, no waves or feeds. |
+| **Drop** | `decompose_research` and the two-tier tree; `waves`, `feed` and template-bound briefs; the review and summarize personas; the separate results scratchpad; the deep-research pipeline and the deepest modules; the live progress views (read-only renderers stay for old chats, §8 P4); deep_produce's unbuilt W3. |
+| **Approval** | Unchanged in spirit. Jerv may draft and work a plan inside the current turn without asking. Any plan that keeps going past the turn, or runs in the background, waits for Approve. A rewrite that adds tasks to an approved plan drops it back to draft. |
 
-Jerv's tool count for this job goes from ten to seven (`plan`, `task_note`, `ask`,
-`save_report`, and the three library tools), and the three research rungs become one.
+For this job Jerv goes from ten tools to eight:
+- `plan`, `task_note`, `ask` and `save_report`
+- the three library tools
+- a small `news_briefing` tool that runs the briefing engine for the news Task
+
+The three research rungs become one.
 
 ## 4. The model and tools
 
 ### Model
 
-An evolution of `agent_session_plans`, still keyed by Jerv chat. Owner-only RLS as today,
-with the isolation test the new columns need.
+An evolution of `agent_session_plans`. It keeps `plan_id`, many plans per chat and the
+latest-active rule, and stays owner-only under RLS. The new columns get their own isolation
+test.
 
 ```
-Plan  { id, session_id, title,
+Plan  { plan_id, session_id, title,
         status: draft | approved | working | waiting | done | stopped,
-        needs_approval: bool, background: bool, template: str | null,
-        tasks: [Task] }
+        background: bool, template: str | null,
+        tasks: [Task], sources: [FetchedSource] }
 Task  { id: "t1" | "t1.2", title,
         status: todo | active | done | blocked | skipped,
         result: str | null,        -- one line, shown in Overview
@@ -93,110 +114,147 @@ Task  { id: "t1" | "t1.2", title,
         worker: bool,
         started_at, finished_at,
         subtasks: [Task] }         -- one level deep
+FetchedSource { url, final_url, title, fetched_at }   -- what web_fetch actually returned
 ```
 
-Steps the agent runs while a task is `active` belong to that task. That is how Overview gets
-each line's time and how zooming a task finds its fetches, searches and tool cards, the
-same rule Coder's mock uses.
+Steps Jerv runs while a task is `active` belong to that task. That gives Overview each
+line's time, and lets a zoomed-open task show its own searches, fetches and tool cards.
 
 ### Tools
 
-- **`plan(title, tasks)`**: writes the whole task list, `todowrite`-style, each task with its
-  status and one-line result. Whole-list writes are what small models do reliably, and they
-  carry no op-specific parameter (the `scratch_write` lesson of 2026-08-28).
-- **`task_note(task_id, note)`**: appends substance to one task: findings with their sources,
-  a comparison, a draft. Kept out of `plan` so a rewrite never re-sends long text.
-- **`ask(question, options, recommended)`**: one question, 2–4 options each with a label and a
-  line of consequence, one recommended. The turn ends, the plan goes `waiting`, and the
-  answer starts the next turn. On a note thread it renders as today's `QuestionBlock`;
-  `ask_owner`'s batched shape stays for the ingest personas.
-- **`save_report(title, markdown)`**: a research plan's last task. Files the report in the
-  library and renders the report card. Each `[^n]` must cite a URL the session actually read
-  (`url_provenance` `SeenSites`), or it is refused with the bad citations named.
+- **`plan(title, tasks)`** writes the whole task list, each task with its status and
+  one-line result. Small models handle whole-list writes reliably, and the tool has no
+  parameter that applies to only one operation (the `scratch_write` lesson of 2026-08-28).
+- **`task_note(task_id, note)`** appends substance to one task: cited findings, a
+  comparison, a draft. It is a separate tool so that a plan rewrite never re-sends long text.
+- **`ask(question, options, recommended)`** asks one question with 2–4 options, each a label
+  plus one line on what happens if picked, one recommended. The turn ends and the plan goes
+  `waiting`. A tap or a typed reply starts the next turn. This is a new component in Coder's
+  card style. `QuestionBlock` stays as it is for the ingest personas: by design it batches
+  questions and cannot start a turn, so it is the wrong shape for this.
+- **`save_report(title, markdown)`** is the last task of a research plan. It files the report
+  in the library and renders the report card, keeping today's `question_hash` dedup and
+  `retention_days` expiry. Each `[^n]` must cite a URL in the plan's `sources` ledger, or the
+  call is refused with the bad citations named. The ledger is new: `SeenSites` (`agent/url_provenance.py`)
+  records domains seen anywhere, not URLs actually read, so it cannot do this check. The
+  ledger lives on the plan, so it survives the §5 hand-off.
 
 ## 5. One keep-going rule
 
-A rewrite of `continuation.py`, for Jerv only:
+A rewrite of `continuation.py`:
 
-- **Continue** while the plan is `working` with open tasks and no `ask` pending. Each hop is
-  a discrete, capped, recorded turn, as today. That keeps the "no unbounded autonomous loop"
-  invariant.
-- **Stop** when the tasks are done, the owner sends anything, `ask` fires, or a cap is hit:
-  hops, tokens, or wall clock. Background plans get a larger owner-set ceiling.
-- **Window**: the 60 s pause shortens while the owner is watching, and Stop / Continue now
+- **Continue** while an approved plan is `working` with open tasks and no pending `ask`.
+  Each hop is a discrete, capped, recorded turn, as today, which keeps the "no unbounded
+  autonomous loop" invariant.
+- **Stop** when:
+  - the tasks are done
+  - the owner sends anything
+  - `ask` fires
+  - a cap is hit: hops, tokens or wall clock
+
+  Background plans get a larger ceiling, set by the owner and shown at Approve.
+- **The pause between hops** gets shorter while the owner is watching. Stop and Continue now
   stay on the status line.
-- **Background**: `background: true` runs with no client attached and pushes a notification
-  on `ask` and on `done`. This is all that is left of `deepest_research`.
-- **Hand-off instead of summary**: past a context threshold (measured in P2; a starting
-  guess is a few hundred k, below where prefill and quality fall off), the next hop starts a
-  fresh context seeded with the plan, its task results and its notes. The plan is the
-  compaction, so the fabrication-prone summarize-in-place that `proposed/CONTEXT_COMPACTION_PLAN.md`
-  §0 rejected never runs.
+- **Background:** `background: true` runs with no client attached and sends a push
+  notification on `ask` and on `done`. This is all that remains of `deepest_research`.
+- **Hand-off instead of summary:** past a share of the model's live window, the next hop
+  starts a fresh context. The share is measured in P2, and the window is read from the slot,
+  not assumed. The fresh context is seeded with the plan, its task results and notes, and
+  its sources ledger. The plan is the compaction, so the fabrication-prone summarize-in-place
+  that `proposed/CONTEXT_COMPACTION_PLAN.md` §0 rejected never runs.
 
 ## 6. Research as a plan
 
 A research request becomes a plan Jerv writes: one task per angle, then a write-up task.
-Jerv works each angle with its own web tools, writes cited findings as `task_note`s, and ends
-with `save_report`. It can steer between angles, ask, and add a task when a gap appears,
-none of which the pipeline allowed.
+Jerv works each angle with its own tools:
+- the web tools, or `external_video`/`research_report` for what used to be the `library`, `library_first` and `reports` sources
+- cited findings go into `task_note`s
+- it ends with `save_report`
 
-A preset becomes a **template**: fixed tasks, a fixed report outline and its variables,
-started with `plan(template=…, variables=…)`. `daily_news` keeps its scheduled run through
-the workflow scheduler, and `compare_candidates` keeps reading only the library.
-`candidate_profile_v2`'s public-records pre-gather becomes the template's first task.
+Between angles Jerv can steer, ask, and add a task when a gap appears. The pipeline allowed
+none of these.
 
-The deep-research critic pass becomes a template task too ("check every claim against its
-source"). Whether it keeps its own fresh-context reviewer is decided by the P3 A/B.
+A fan preset becomes a **template**: fixed tasks, a fixed report outline and variables,
+started with `plan(template=…, variables=…)`.
+- `candidate_profile_v2`'s deterministic public-records pre-gather becomes the template's first task. It is a `public_records` call, not a model choice.
+- `compare_candidates` keeps reading only the library.
+- `daily_news` is not a template. It stays on the `briefing` engine behind `news_briefing`, and the owner's news Task prompt changes from `deep_research` to `news_briefing` in P3.
+
+The critic pass becomes a template task ("check every claim against its source"). P3's A/B
+decides whether it keeps a fresh-context reviewer.
 
 ## 7. Security
 
-- **No new surface from reading web text inline.** Jerv already reads raw pages through
-  `web_fetch`. Today's children wrap their summaries as data, and a `worker` task keeps that
-  quarantined-summary path for bulk reading.
+- **Approval stays the gate on autonomy.** Today a plan never auto-continues until the
+  owner approves it, and that holds here (§3). An in-turn plan is only a view of work Jerv is
+  already doing under the turn's caps. A tool's side-effect flag cannot be the gate: it is
+  missing on `web_fetch`, `browse`, `panel_notify` and `sdr_listen`, and a task does not
+  declare its tools in advance.
+- **Re-injected plan text is untrusted data.** Today `_plan_blocks` re-injects plan text and
+  results inside trusted framing, and a body rewrite never demotes an approved plan
+  (`proposed/JERV_CONTEXT_BUDGET_PLAN.md`). Research notes carry more web text than that, and
+  they seed the hand-off. So in P1, every task title, result and note is re-injected inside
+  the `briefs.py` untrusted-data sentinel. Adding a task to an approved plan demotes it to
+  draft.
+- **Reading web text inline adds no new surface.** Jerv already reads raw pages through
+  `web_fetch`. A `worker` task keeps the quarantined-summary path for bulk reading.
 - **A surface goes away.** The two-tier tree and its brief-laundering bound
   (`MAX_SUBFAN_PER_TASK_AGENT`) are deleted with `decompose_research`.
-- **Citations are checked**, not trusted: `save_report` refuses a source the session never
-  read.
-- **Approval stays for anything with effects.** A plan whose tasks call side-effecting tools,
-  or that runs in the background, starts `draft` and waits for the owner's Approve.
-- **Domain firewalls are unchanged.** A plan is conversation-local, owner-only data, as
-  today. A curator plan reads only what the curator's session scope allows (§9).
+- **Citations are checked against the ledger**, not trusted.
+- **Domain firewalls are unchanged.** A plan is conversation-local, owner-only data. A
+  health-seeded curator run must never write to the `external`-domain report library (W2's
+  zero-row rule). §9 keeps that open until it is settled.
 
-P1, P2 and P4 touch security paths and get the second, security-only review agent
+P1, P2 and P4 touch security paths, so each also gets the security-only review agent
 (`reference/PROCESS.md` "Review").
 
 ## 8. Waves
 
-**P1 — the shared plan for Jerv.** The model and migration (existing Markdown plans become
-one-task-per-checkbox, read-only), `plan`, `task_note`, `ask`, and the Overview card with
-per-task zoom, replacing `read_plan`/`write_plan`/`write_plan_result`, the `plan_card` and the
-`PlanSheet`. Jerv may plan unprompted; approval follows §3. The card borrows the look of Coder's mock but
-is Jerv's own component. Tests: RLS isolation on the new columns, plan-write validation, the
-old-plan migration, the renderer.
+**P1: the new plan.**
+- The model and migration:
+  - each existing plan keeps its `plan_id`
+  - checkboxes become tasks
+  - the unkeyed `results` entries move to a plan-level note, since mapping them onto tasks would lose information
+  - pending continuations and `awaiting_owner` flags are carried over
+- `plan`, `task_note` and `ask`, plus the Overview card with per-task zoom, which replaces the `plan_card`, the pill's `PlanSheet` and the plan endpoints (`api/plans.py`) in place
+- The untrusted-data sentinel on re-injection, and demotion on added tasks
+- Tests: RLS isolation on the new columns, plan-write validation, the migration (several plans per chat, a pending continuation), the sentinel, and the renderer
 
-**P2 — one keep-going rule.** The module in §5 replaces `continuation.py`: background flag,
-push on `ask`/`done`, and the context hand-off. Measure prefill time and answer quality at
-100k, 300k and 600k on the box's interactive model to set the threshold. The numbers go in
-this plan.
+**P2: one keep-going rule.**
+- The module in §5 replaces `continuation.py`, including `tasks/runner.py`'s `root_tree` opt-in for plan hops.
+- Background flag, push on `ask`/`done`, and the hand-off.
+- Measure prefill time and answer quality at 25%, 50% and 75% of the window, on Qwen4 and Flash-Next, to set the hand-off share. The numbers go in this plan.
 
-**P3 — research as a plan.** `save_report` with citation checks, the templates for every
-preset, and the research guidance in Jerv's prompt. **A/B** `daily_news` and
-`candidate_profile` against today's pipeline for a week, on report quality, citations that
-check out, wall clock and tokens. The pipeline stays until P3 passes.
+**P3: research as a plan.**
+- The sources ledger and `save_report` with citation checks, dedup and expiry.
+- Templates for `candidate_profile`, `candidate_profile_v2` and `compare_candidates`.
+- `news_briefing`, and the news Task moved onto it.
+- Jerv's research guidance in its prompt.
+- An A/B against the pipeline on `candidate_profile` and a set of open questions, over a week. It compares report quality, citations that check out, wall clock and tokens. The pipeline stays until P3 passes.
 
-**P4 — delete.** The deep-research pipeline, `deepest_*`, `decompose_research`, `deep_produce`
-(after §9's curator answer), `spawn_subagent`'s waves, feeds and extra personas (what is left
-becomes the `worker` flag), and the three old progress views. `DEEP_RESEARCH_TOOL_PLAN`,
-`DEEP_PRODUCE_PLAN`, `DEEP_RESEARCH_SCRATCHPAD_PLAN` and `proposed/DEEP_RESEARCH_MODULE_SPLIT_PLAN`
-are archived as Superseded by this plan.
+**P4: delete.**
+- Remove:
+  - the deep-research pipeline
+  - `deepest_research`, `deepest_run`, `deepest_lane`, `deepest_progress` and `DEEPEST_RUN_TOOLS`
+  - `decompose_research`
+  - `deep_produce`, after §9's curator answer
+  - `spawn_subagent`'s waves, feeds and extra personas
+  - the four library and report research personas
+  - the re-dispatch guard and panel labels keyed on the old tools (`api/agent.py`, `api/panel_labels.py`)
+- What survives of the spawn machinery: `spawn.py`, `TreeState` and child sessions, trimmed to the one-level `worker` flag. The Runs screen keeps showing workers.
+- Old chats keep read-only renderers for `plan_card`, `SubagentFan`, `subagent_synthesis`, `DeepResearchProgress` and the deepest card, so reopening them still works.
+- Library rows keep their `tool` values.
+- Archived as Superseded by this plan: `plans/DEEP_RESEARCH_TOOL_PLAN.md`, `plans/DEEP_PRODUCE_PLAN.md`, `plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`, `plans/REPORT_PRESET_PLAN.md` (its fan half), `proposed/DEEP_RESEARCH_MODULE_SPLIT_PLAN.md`. `plans/DAILY_NEWS_V2_PLAN.md` stays: its engine is kept.
+- The Living docs that describe these tools are corrected in the same PR: `reference/ASSISTANT.md`, `reference/DESIGN.md`, `reference/SERVICES.md`.
 
 ## 9. Open questions
 
-1. **The curator's `deep_produce`.** W2 shipped a health-seeded produce for the curator. Does
-   the curator get `plan` + `save_report` under its own scope, or does a small seeded-produce
-   path survive P4?
-2. **Approval default**: is "side effects or background" the right line, or should every
-   plan over some number of tasks wait for Approve?
-3. **The hand-off threshold** per model, from P2's measurements.
-4. **The critic**: a template task in the same context, or a fresh-context worker, after the
-   P3 A/B?
+1. **The curator's `deep_produce`.** W2 shipped a health-seeded produce for the curator. One
+   option: the curator gets `plan` plus a report sink that writes into its own domain, never
+   the `external` library. The other: a small seeded-produce path survives P4. Either way,
+   W2's zero-row rule holds.
+2. **The hand-off share** for each model, from P2's measurements.
+3. **The critic:** a template task in the same context, or a fresh-context worker? Decided
+   after the P3 A/B.
+4. **In-turn plans:** should an unapproved plan that Jerv drafts and works within one turn
+   show its card at all, or only once it asks to continue past the turn?
