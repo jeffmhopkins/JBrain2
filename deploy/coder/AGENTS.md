@@ -54,3 +54,9 @@ machine. Knowing its shape saves you from guessing at it:
   owner can switch it.
 - **The bash tool's `timeout` is in milliseconds** (600000 is ten minutes). Long builds
   and installs need a large one.
+- **Anything that keeps running goes in the background** with `shell_start`, never in
+  bash: a dev server, a file watcher, `npm run dev`, a REPL, a log you want to follow.
+  Give it a `name`, then `shell_read` it (with `wait` for it to print), `shell_send` it
+  input, and `shell_stop` it when done. It survives across turns, so check `shell_list`
+  before starting a second copy. Use bash for commands that finish, including a server's
+  one-off `curl`.
