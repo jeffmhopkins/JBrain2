@@ -69,6 +69,7 @@ from jbrain.agent.memory import MemoryService
 from jbrain.agent.memorytools import build_memory_handlers
 from jbrain.agent.mergetools import build_merge_handlers
 from jbrain.agent.metricstools import build_metrics_handlers
+from jbrain.agent.news_briefing import NewsBriefingRef, NewsBriefingService
 from jbrain.agent.paneltools import OPTIONAL_PANEL_TOOL
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.prefstools import build_owner_prefs_handlers
@@ -1270,6 +1271,7 @@ def build_registry(
     # service (which needs the very registry being built), so it is wired below once both
     # exist (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md).
     deep_research_ref = DeepResearchRef()
+    news_briefing_ref = NewsBriefingRef()
     # The deep_produce verb shares the same DeepResearchService (one engine, two verbs);
     # late-bound below alongside deep_research (DEEP_PRODUCE_PLAN.md, W1).
     deep_produce_ref = DeepProduceRef()
@@ -1464,6 +1466,7 @@ def build_registry(
             # (curator's tools=None never absorbs it), wired below once the spawn
             # service exists (deep research runs its fans through it).
             "deep_research": deep_research_ref,
+            "news_briefing": news_briefing_ref,
             # The deep-produce verb — the same engine as deep_research, jerv-only +
             # NEVER_DEFAULT, wired to the shared service below (DEEP_PRODUCE_PLAN.md, W1).
             "deep_produce": deep_produce_ref,
@@ -1528,6 +1531,9 @@ def build_registry(
             courtlistener=courtlistener,
             nppes=nppes,
             federal_register=federal_register,
+        )
+        news_briefing_ref.service = NewsBriefingService(
+            router=router, maker=maker, feeds=feeds, searxng=searxng, fetcher=fetcher
         )
         # deep_produce is the same engine, a different verb: share the one service instance.
         deep_produce_ref.service = deep_research_ref.service

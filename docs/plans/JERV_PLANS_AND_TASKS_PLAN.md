@@ -312,8 +312,14 @@ existing had to move at once:
   the same report card captioned "research plan".
 - Jerv's prompt (`agent-jerv-v66`) describes research as a plan and keeps `deep_research` the
   default, using a plan when the owner asks for one or the question needs steering.
-- Not yet: a library report as a citable source, templates for the candidate presets,
-  `news_briefing`, and the A/B.
+- `news_briefing` (`agent/news_briefing.py`) is the briefing engine's own tool. The run, its
+  save, its framing and its Gather / Read / Write phases moved there from `deep_research.py`,
+  which now delegates `preset=daily_news` to it. It needs no sub-agent tree, so a scheduled task
+  runs it without the `news` title opt-in. Its rows are stored under tool `news_briefing`, so a
+  day's two briefings sit side by side while both paths exist. The owner's news Task prompt is
+  owner data, so the owner points it at `news_briefing` from the Tasks screen.
+- Not yet: a library report as a citable source, templates for the candidate presets, and the
+  A/B.
 
 **P3: research as a plan.**
 - The sources ledger and `save_report` with citation checks, dedup and expiry.

@@ -2795,7 +2795,9 @@ def test_date_variables_are_owner_local_and_time_of_day() -> None:
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
-    from jbrain.agent.deep_research import _now_str, _owner_zone, _today_str
+    from jbrain.agent.research_presets import now_str as _now_str
+    from jbrain.agent.research_presets import owner_zone as _owner_zone
+    from jbrain.agent.research_presets import today_str as _today_str
 
     evening = datetime(2026, 8, 10, 20, 30, tzinfo=ZoneInfo("America/New_York"))
     assert _today_str(evening) == "Monday, August 10, 2026"
