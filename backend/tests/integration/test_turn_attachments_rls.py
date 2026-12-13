@@ -325,6 +325,40 @@ async def test_bind_to_turn_and_transcript_replay(
     assert turns[1].attachments == []
 
 
+async def test_a_bound_attachment_is_never_rebound_and_reads_its_chat(
+    repo: TurnAttachmentRepo, sessions: AgentSessionRepo, maker: async_sessionmaker
+) -> None:
+    # A Coder turn checks a file's chat and binding before it sends it anywhere, and the
+    # bind itself never moves a file off the message it is already on.
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    general = read_context(pid, ("general",))
+    session_id = await _session(sessions, owner, ("general",))
+    att = await repo.add(
+        general,
+        session_id,
+        sha256="ab" * 32,
+        filename="log.txt",
+        media_type="text/plain",
+        size_bytes=4,
+        domain_code="general",
+    )
+    fresh = await repo.get(general, att.id)
+    assert fresh is not None and fresh.session_id == session_id and fresh.turn_id is None
+    transcript = AgentTranscript(maker, repo)
+    turns = [
+        await transcript.record_exchange(
+            owner, session_id=session_id, run_id=None, user_text=t, assistant_text="ok", tools=[]
+        )
+        for t in ("one", "two")
+    ]
+    first, second = turns
+    await repo.bind_to_turn(general, [att.id], first)
+    await repo.bind_to_turn(general, [att.id], second)
+    bound = await repo.get(general, att.id)
+    assert bound is not None and bound.turn_id == first
+
+
 async def test_turn_cannot_reference_an_out_of_scope_attachment(
     repo: TurnAttachmentRepo, sessions: AgentSessionRepo, maker: async_sessionmaker
 ) -> None:

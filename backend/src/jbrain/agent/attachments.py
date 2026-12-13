@@ -117,6 +117,11 @@ class AttachmentInfo:
     domain_code: str
     has_extracts: bool = False
     has_description: bool = False
+    # Which chat the file was uploaded into, and the message it is bound to (None until
+    # that message is recorded): RLS scopes a read by domain, not by chat, so a caller
+    # that must keep a file to its own chat checks these.
+    session_id: str | None = None
+    turn_id: str | None = None
 
 
 def _info(a: TurnAttachment) -> AttachmentInfo:
@@ -129,6 +134,8 @@ def _info(a: TurnAttachment) -> AttachmentInfo:
         domain_code=a.domain_code,
         has_extracts=a.has_extracts,
         has_description=a.has_description,
+        session_id=str(a.session_id),
+        turn_id=str(a.turn_id) if a.turn_id is not None else None,
     )
 
 
@@ -315,5 +322,8 @@ class TurnAttachmentRepo:
             await session.execute(
                 update(TurnAttachment)
                 .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
+                # Never re-bind: a file already on a message stays there, so a stale id
+                # sent again cannot move it off the message it belongs to.
+                .where(TurnAttachment.turn_id.is_(None))
                 .values(turn_id=uuid.UUID(turn_id))
             )

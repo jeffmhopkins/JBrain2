@@ -28,7 +28,7 @@ class FakeAgentSessions:
 
     sessions: dict[str, AgentSessionInfo] = field(default_factory=dict)
 
-    def add(self, scopes: tuple[str, ...]) -> str:
+    def add(self, scopes: tuple[str, ...], agent: str = "curator") -> str:
         sid = str(uuid.uuid4())
         self.sessions[sid] = AgentSessionInfo(
             id=sid,
@@ -38,6 +38,7 @@ class FakeAgentSessions:
             subject_ids=(),
             created_at=datetime.now(UTC),
             last_active_at=datetime.now(UTC),
+            agent=agent,
         )
         return sid
 
@@ -308,6 +309,44 @@ def test_upload_rejects_disallowed_media_type(
     )
     assert resp.status_code == 415
     assert repo.added == []  # nothing was written
+
+
+def test_a_coder_chat_takes_any_file_but_stores_an_unknown_type_as_bytes(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    # A Coder chat's files go into its sandbox for the agent's own tools, so a zip or a
+    # source file is fine; a type with no conversion is never served as itself.
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="coder")
+    resp = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("page.html", b"<script>", "text/html")},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["media_type"] == "application/octet-stream"
+    resp = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("shot.png", b"\x89PNG", "image/png")},
+    )
+    assert resp.json()["media_type"] == "image/png"
+    assert len(repo.added) == 2
+
+
+def test_a_coder_chat_file_is_capped_at_the_sandbox_upload_size(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    monkeypatch.setattr(chat_attachments, "UPLOAD_MAX_BYTES", 4)
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="coder")
+    resp = c.post(
+        f"/api/sessions/{sid}/attachments",
+        files={"file": ("big.bin", b"12345", "application/zip")},
+    )
+    assert resp.status_code == 413
+    assert repo.added == []
 
 
 def test_upload_accepts_an_allowlisted_type(

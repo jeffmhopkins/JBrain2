@@ -54,6 +54,8 @@ machine. Knowing its shape saves you from guessing at it:
   owner can switch it.
 - **The bash tool's `timeout` is in milliseconds** (600000 is ten minutes). Long builds
   and installs need a large one.
+- **Files the owner attaches** are in `~/uploads`; the message names each path. Read
+  them from there.
 - **Anything that keeps running goes in the background** with `shell_start`, never in
   bash: a dev server, a file watcher, `npm run dev`, a REPL, a log you want to follow.
   Give it a `name`, then `shell_read` it (with `wait` for it to print), `shell_send` it
