@@ -22,6 +22,8 @@ from jbrain.api import rpg_characters
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
+from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.render import ModelNotInstalledError, NoRoomError
 from jbrain.llm.errors import LlmTransientError
 from jbrain.rpg.intake import IntakeRow, check_build
 from jbrain.rpg.portrait import PERSONA_KEY
@@ -152,6 +154,7 @@ OWNER_ROUTES = [
     ("delete", "/api/rpg/characters/1"),
     ("get", "/api/rpg/characters/1/portrait"),
     ("put", "/api/rpg/characters/1/portrait"),
+    ("post", "/api/rpg/characters/1/portrait/paint"),
     ("get", "/api/rpg/personas/jerv/portrait"),
     ("put", "/api/rpg/personas/jerv/portrait"),
     ("get", "/api/rpg/characters/1/export"),
@@ -537,3 +540,109 @@ def test_an_unwired_intake_says_so(tmp_path: Path) -> None:
     client, _, _, _ = _app(tmp_path)
     got = client.post("/api/rpg/intake", json={"setting": "kestrel_reach", "text": "x"})
     assert got.status_code == 503
+
+
+# ---------- painting a portrait on the box ----------
+
+
+class _Render:
+    """The shared render core's no-store path: records the ask, answers with a PNG or fails."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.asks: list[dict[str, Any]] = []
+
+    async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+        self.asks.append(kw)
+        if self.error:
+            raise self.error
+        out = io.BytesIO()
+        Image.new("RGB", (512, 512), (90, 60, 30)).save(out, format="PNG")
+        return out.getvalue(), None, None
+
+
+def _painting(tmp_path: Path, render: _Render | None) -> tuple[TestClient, _Rpg, FsBlobStore]:
+    client, rpg, _, blobs = _app(tmp_path)
+    cast_app: Any = client.app
+    cast_app.state.image_render = render
+    rpg.seed()
+    row = rpg.rows[1]
+    rpg.rows[1] = replace(row, story={**row.story, "look": "lean, grey-eyed, a flight jacket"})
+    return client, rpg, blobs
+
+
+def test_a_portrait_is_painted_from_the_characters_own_look(tmp_path: Path) -> None:
+    render = _Render()
+    client, rpg, _ = _painting(tmp_path, render)
+    look = rpg.rows[1].story["look"]
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == 200
+    key = rpg.rows[1].portrait_key
+    assert key and out.json()["portrait_url"] == f"/api/rpg/characters/1/portrait?v={key[:12]}"
+    # The cheap render: square at the 512 preset, never anything bigger.
+    ask = render.asks[0]
+    assert (ask["aspect"], ask["resolution"]) == ("square", "tiny")
+    assert "Rook" in ask["prompt"] and look in ask["prompt"] and "No text" in ask["prompt"]
+    served = client.get(out.json()["portrait_url"])
+    assert served.headers["content-type"] == "image/webp"
+
+
+def test_the_owners_words_replace_the_look(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    client.post("/api/rpg/characters/1/portrait/paint", json={"prompt": "a scarred pilot"})
+    assert "a scarred pilot" in render.asks[0]["prompt"]
+
+
+def test_nothing_to_paint_from_is_refused_before_rendering(tmp_path: Path) -> None:
+    render = _Render()
+    client, rpg, _ = _painting(tmp_path, render)
+    rpg.rows[1] = replace(rpg.rows[1], story={**rpg.rows[1].story, "look": ""})
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == 422 and "Describe" in out.json()["detail"]
+    assert render.asks == []
+
+
+def test_a_painted_portrait_replaces_and_releases_the_old_one(tmp_path: Path) -> None:
+    client, rpg, blobs = _painting(tmp_path, _Render())
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    old = rpg.rows[1].portrait_key
+    assert old
+    client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert rpg.rows[1].portrait_key != old
+    assert not blobs.path_for(old).exists()
+
+
+def test_painting_needs_an_owner_and_a_character(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    assert client.post("/api/rpg/characters/9/portrait/paint", json={}).status_code == 404
+    refused, rpg, _, _ = _app(tmp_path, owner=False)
+    rpg.seed()
+    assert refused.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == 401
+    assert render.asks == []
+
+
+def test_a_box_without_image_generation_says_so(tmp_path: Path) -> None:
+    client, rpg, _ = _painting(tmp_path, None)
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == 503 and "not set up" in out.json()["detail"]
+    assert rpg.rows[1].portrait_key is None
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (NoRoomError("Not enough memory beside the language model."), 503),
+        (ModelNotInstalledError("FLUX.2 [klein] is not installed."), 409),
+        (ImageGenInterrupted("stopped"), 409),
+        (ImageGenError("boom"), 502),
+    ],
+)
+def test_a_failed_render_keeps_the_old_portrait(
+    tmp_path: Path, error: Exception, status: int
+) -> None:
+    client, rpg, _ = _painting(tmp_path, _Render(error))
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == status
+    assert rpg.rows[1].portrait_key is None

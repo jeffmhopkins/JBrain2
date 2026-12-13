@@ -1572,6 +1572,24 @@ describe("TravellerSheet", () => {
     );
     expect(screen.getByRole("button", { name: "Change portrait" })).toBeInTheDocument();
   });
+  it("paints a portrait on the box and shows it, or says why it could not", async () => {
+    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
+    const paint = vi
+      .spyOn(api, "rpgPaintPortrait")
+      .mockRejectedValueOnce(new Error("Not enough memory beside the language model."))
+      .mockResolvedValueOnce("/p/7-painted.webp?v=2");
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Paint a portrait" }));
+    expect(await screen.findByText(/Not enough memory/)).toBeInTheDocument();
+    expect(screen.queryByRole("img")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Paint a portrait" }));
+    await waitFor(() => expect(paint).toHaveBeenCalledTimes(2));
+    expect(paint).toHaveBeenCalledWith(7);
+    expect(await screen.findByRole("img", { name: /portrait/ })).toHaveAttribute(
+      "src",
+      "/p/7-painted.webp?v=2",
+    );
+  });
   it("drafts and saves a finished Traveller's personality on the sheet", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
     const draft = vi.spyOn(api, "travellerPersonalityDraft").mockResolvedValue("Wry and wary.");

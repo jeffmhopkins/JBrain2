@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -104,7 +104,9 @@ the owner watches live, can pause, and can take over a seat mid-game.
 A character is the owner's, not a game's (owner, 2026-12-08: "characters need to be able to
 be reused for multiple games"). The **roster** (`app.rpg_characters`) holds each character's
 sheet (playbook, action dots, stress, trauma, harm, experience, abilities), its story (a
-look, a drive, a flaw, a voice, a short history) and a **portrait** the owner uploads. A
+look, a drive, a flaw, a voice, a short history) and a **portrait** the owner uploads, or has
+the box paint from the character's look (`POST /api/rpg/characters/{n}/portrait/paint`: FLUX.2
+[klein] at the 512 preset through the shared render core, stored exactly like an upload). A
 campaign enrolls characters from the roster; a game seats them. What happens in play is written
 back to the character, so it carries its advances, scars and history into the next game. A
 persona seat plays a roster character (the persona is who plays it, the character is who it

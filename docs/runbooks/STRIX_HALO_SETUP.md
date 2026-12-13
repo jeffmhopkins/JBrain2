@@ -1474,7 +1474,8 @@ app and `jbrain logs`, not `curl localhost:8080`.
 ---
 
 ## Image generation — ComfyUI + FLUX.2 [klein] 4B (optional, opt-in)
-Powers the **Images** launcher (`/api/images/generate`, `/api/images/edit`) and every caller
+Powers the **Images** launcher (`/api/images/generate`, `/api/images/edit`), jerv's
+`generate_image` / `edit_image`, the RPG's painted portraits, and every other caller
 of the shared render service (`jbrain.image_gen.render.ImageRenderService`): text→image and
 image→image (a source plus up to two reference images) through **FLUX.2 [klein] 4B**
 (Apache-2.0, `Comfy-Org/Flux-2-Klein-4B`), served by a **ROCm ComfyUI JBrain manages as a

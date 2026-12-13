@@ -5,6 +5,8 @@
   as a JSON backup or a Markdown sheet, and import a backup as a new character; upload and
   serve a character's portrait; and upload and serve a persona's, for the personas that play
   seats and the GM's chair.
+- `router` also paints a character's portrait with the box's image model (FLUX.2 [klein], the
+  shared render core: square, 512 px, beside the language model or refused, never evicting it).
 - `debug_router` — a debug token: reads, exports and imports the roster and runs the intake
   under `/api/debug/rpg`, so the intake prompt can be tuned and a headless game set up from a
   debug session (owner rule 10).
@@ -28,6 +30,8 @@ from pydantic import BaseModel, Field, StrictInt
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
+from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.render import ModelNotInstalledError, NoRoomError, RenderValidationError
 from jbrain.llm.errors import LlmError
 from jbrain.rpg import export
 from jbrain.rpg.engine import RuleError
@@ -57,6 +61,12 @@ debug_router = APIRouter(prefix="/debug/rpg")
 
 _DEBUG_OWNER = SessionContext(principal_id="debug-console", principal_kind="owner")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
+PAINT_PROMPT_MAX = 600
+# One house look for painted faces, so a crew painted on different days sits together.
+PAINT_STYLE = (
+    "Painterly science-fiction illustration, soft rim light, muted colors, plain dark"
+    " background, face centered and in focus."
+)
 # A versioned URL never changes its bytes, so the phone may keep it; a new upload is a new URL.
 _CACHE = "private, max-age=31536000, immutable"
 
@@ -120,6 +130,11 @@ class IntakeOut(BaseModel):
 
 class PortraitOut(BaseModel):
     portrait_url: str
+
+
+class PaintIn(BaseModel):
+    # Empty means "from the character's own appearance" (story.look).
+    prompt: str = Field(default="", max_length=PAINT_PROMPT_MAX)
 
 
 def _rpg(request: Request) -> SqlRpg:
@@ -559,6 +574,62 @@ async def persona_portrait_urls(request: Request, ctx: SessionContext) -> dict[s
         for name, key in (await _persona_portraits(request, ctx)).items()
         if _DIGEST.fullmatch(key)
     }
+
+
+def _paint_prompt(character: CharacterRow, asked: str) -> str:
+    """What the model is asked for: the owner's words, else the character's own appearance,
+    framed as a head-and-shoulders portrait with no text (klein draws lettering badly)."""
+    look = asked.strip()
+    if not look:
+        story_look = character.story.get("look")
+        look = story_look.strip() if isinstance(story_look, str) else ""
+    if not look:
+        raise HTTPException(
+            422, "Describe how they look first, or say what the portrait should show."
+        )
+    return (
+        f"Head-and-shoulders character portrait of {character.name}: {look}. "
+        f"{PAINT_STYLE} No text, no lettering, no border."
+    )
+
+
+@router.post("/characters/{number}/portrait/paint")
+async def paint_character_portrait(
+    request: Request, owner: OwnerDep, number: CharacterId, body: PaintIn
+) -> PortraitOut:
+    """Paint a portrait on the box, the cheap way: square at the 512 preset, a few seconds warm.
+    Stored exactly like an upload (512 px WebP in the portrait namespace), so nothing about
+    serving, export or release differs between a painted and an uploaded face."""
+    ctx = _owner(owner)
+    character = await _found(request, ctx, number)
+    render = getattr(request.app.state, "image_render", None)
+    if render is None:
+        raise HTTPException(503, "Image generation is not set up on this box.")
+    prompt = _paint_prompt(character, body.prompt)
+    try:
+        png, _spec, _stats = await render.render_generate(
+            prompt=prompt, aspect="square", resolution="tiny"
+        )
+    except (RenderValidationError, ModelNotInstalledError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ImageGenInterrupted as exc:
+        raise HTTPException(409, "The render was stopped.") from exc
+    except ImageGenError as exc:
+        raise HTTPException(502, "The image model did not respond.") from exc
+    try:
+        webp = await make_portrait(png)
+    except PortraitError as exc:
+        raise HTTPException(
+            502, "The image model returned something that is not a picture."
+        ) from exc
+    key = await _portraits(request).put(webp)
+    await _rpg(request).save_character(ctx, number, portrait_key=key)
+    if character.portrait_key != key:
+        await _release(request, ctx, character.portrait_key)
+    updated = await _found(request, ctx, number)
+    return PortraitOut(portrait_url=cast(str, portrait_url(updated)))
 
 
 @router.get("/personas/{name}/portrait")
