@@ -1,0 +1,23 @@
+# The sandbox you are working in
+
+You run inside a locked-down Linux sandbox (Debian trixie, gVisor) on the owner's own
+machine. Knowing its shape saves you from guessing at it:
+
+- **Your work** is in `/home/coder/work` (the repository, or an empty `git init`ed folder
+  when the session was started without one). Everything under `/home/coder` is the
+  session's own disk and survives a restart; keep toolchains and caches there
+  (`~/.cargo`, `~/.rustup`, `~/.local`, `~/.cache`).
+- **`/tmp`** is a 1 GB scratch space in memory, wiped at every restart. Programs can run
+  from it.
+- **You are not root, and the system is read-only.** `apt-get`, `sudo` and writing outside
+  `/home/coder` and `/tmp` all fail; install tools into your home instead (rustup,
+  `uv tool install`, `npm install --prefix ~/.local`, a release binary in `~/.local/bin`).
+- **Already installed:** git, curl, wget, gcc/g++, make, cmake, pkg-config, the libc and
+  OpenSSL headers, python3 with uv, Node.js with npm, ripgrep, jq, zip/unzip, xz, bzip2,
+  file, patch, less and procps.
+- **The network** goes through a proxy that the owner switches per session: Off (nothing
+  leaves), Code (the code hosts the owner allows) or Web (any public site). A refused
+  connection is that setting, not a fault to work around; say what you needed and the
+  owner can switch it.
+- **The bash tool's `timeout` is in milliseconds** (600000 is ten minutes). Long builds
+  and installs need a large one.

@@ -19,14 +19,15 @@
 # Node 26 is the Active LTS line (26.14.0, 2026-11-30); the digest is the multi-arch index.
 ARG BASE=node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389
 
-# --- OpenCode, fetched and checked in its own stage so curl never ships in the sandbox.
+# --- OpenCode, fetched and checked in its own stage (only its checked binary is copied).
 FROM ${BASE} AS opencode
 # The GitHub release asset for linux x64 (glibc, AVX2), v1.19.6 (2026-11-17), and its
 # SHA-256. x86_64 only: the box is x86_64, and an unpinned arch must fail, not fetch.
 ARG OPENCODE_VERSION=1.19.6
 ARG OPENCODE_SHA256=47734e08968b30cc22a0bffb6d9feeed76ad4aa743213a12122040392d09a057
-# curl alone is unpinned: it never reaches the final image, and what it fetches is checked
-# against the SHA-256 above, so its version cannot change what ships.
+# This stage's curl is unpinned: nothing of this stage but the checked binary reaches the
+# final image, and what it fetches is checked against the SHA-256 above, so its version
+# cannot change what ships.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates=20250419+deb13u1 curl \
  && rm -rf /var/lib/apt/lists/*
@@ -40,12 +41,38 @@ RUN test "$(uname -m)" = x86_64 \
 # --- the sandbox itself.
 FROM ${BASE}
 
+# The root is read-only and the agent is not root, so it cannot apt-get anything at run
+# time: what a coding session ordinarily reaches for is installed here. A C toolchain,
+# cmake and the libc and OpenSSL headers are what native builds need (a Rust crate's
+# `build.rs`, a Python wheel's sdist, node-gyp); curl and wget are how installers such as
+# rustup fetch themselves. None widens what leaves the box: every request still goes
+# through the gateway's proxy and the session's network mode, and python3 could already
+# fetch anything those can.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
+      build-essential=12.12 \
+      bzip2=1.0.8-6 \
       ca-certificates=20250419+deb13u1 \
+      cmake=3.31.6-2 \
+      curl=8.14.1-2+deb13u7 \
+      file=1:5.46-5 \
+      g++=4:14.2.0-1 \
+      gcc=4:14.2.0-1 \
       git=1:2.47.3-0+deb13u1 \
+      jq=1.7.1-6+deb13u4 \
+      less=668-1 \
+      libc6-dev=2.41-12+deb13u6 \
+      libssl-dev=3.5.10-1~deb13u1 \
+      make=4.4.1-2 \
+      patch=2.8-2+deb13u1 \
+      pkg-config=1.8.1-4 \
+      procps=2:4.0.4-9 \
       python3=3.13.5-1 \
       ripgrep=14.1.1-1+b4 \
+      unzip=6.0-29+deb13u1 \
+      wget=1.25.0-2 \
+      xz-utils=5.8.1-1+deb13u2 \
+      zip=3.0-15+deb13u1 \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af /uv /uvx /usr/local/bin/
@@ -60,6 +87,7 @@ COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
 COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
 COPY deploy/coder/relay/coder_relay.py /usr/local/bin/coder-relay
 COPY deploy/coder/opencode.json /opt/coder/opencode.json
+COPY deploy/coder/AGENTS.md /opt/coder/AGENTS.md
 COPY deploy/coder/fixture /opt/coder/fixture
 # `coder-relay --check` loads the relay, so a file that does not import fails the build,
 # not the first session.
