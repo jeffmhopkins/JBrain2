@@ -599,7 +599,7 @@ def test_nothing_to_paint_from_is_refused_before_rendering(tmp_path: Path) -> No
     client, rpg, _ = _painting(tmp_path, render)
     rpg.rows[1] = replace(rpg.rows[1], story={**rpg.rows[1].story, "look": ""})
     out = client.post("/api/rpg/characters/1/portrait/paint", json={})
-    assert out.status_code == 422 and "Describe" in out.json()["detail"]
+    assert out.status_code == 422 and "Appearance" in out.json()["detail"]
     assert render.asks == []
 
 
@@ -634,7 +634,7 @@ def test_a_box_without_image_generation_says_so(tmp_path: Path) -> None:
     ("error", "status"),
     [
         (NoRoomError("Not enough memory beside the language model."), 503),
-        (ModelNotInstalledError("FLUX.2 [klein] is not installed."), 409),
+        (ModelNotInstalledError("FLUX.2 [klein] is not installed."), 400),
         (ImageGenInterrupted("stopped"), 409),
         (ImageGenError("boom"), 502),
     ],
@@ -642,7 +642,70 @@ def test_a_box_without_image_generation_says_so(tmp_path: Path) -> None:
 def test_a_failed_render_keeps_the_old_portrait(
     tmp_path: Path, error: Exception, status: int
 ) -> None:
-    client, rpg, _ = _painting(tmp_path, _Render(error))
+    client, rpg, blobs = _painting(tmp_path, _Render(error))
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    old = rpg.rows[1].portrait_key
+    assert old
     out = client.post("/api/rpg/characters/1/portrait/paint", json={})
     assert out.status_code == status
+    assert rpg.rows[1].portrait_key == old and blobs.path_for(old).exists()
+
+
+def test_a_render_that_is_not_a_picture_is_a_502(tmp_path: Path) -> None:
+    render = _Render()
+
+    async def _junk(**kw: Any) -> tuple[bytes, Any, Any]:
+        return b"not a picture", None, None
+
+    render.render_generate = _junk  # type: ignore[method-assign]
+    client, rpg, _ = _painting(tmp_path, render)
+    assert client.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == 502
     assert rpg.rows[1].portrait_key is None
+
+
+def test_an_overlong_prompt_is_refused(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={"prompt": "x" * 601})
+    assert out.status_code == 422 and render.asks == []
+
+
+def test_an_upload_during_the_render_is_the_one_released(tmp_path: Path) -> None:
+    """The render can take minutes: what is on the row when it ENDS is what gets let go, so a
+    portrait uploaded meanwhile is not stranded in the namespace."""
+    client, rpg, blobs = _painting(tmp_path, None)
+    render = _Render()
+    inner = render.render_generate
+    mid: list[str] = []
+
+    async def _upload_meanwhile(**kw: Any) -> tuple[bytes, Any, Any]:
+        key = await blobs.put(b"mid-render upload")
+        rpg.rows[1] = replace(rpg.rows[1], portrait_key=key)
+        mid.append(key)
+        return await inner(**kw)
+
+    render.render_generate = _upload_meanwhile  # type: ignore[method-assign]
+    cast_app: Any = client.app
+    cast_app.state.image_render = render
+    assert client.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == 200
+    painted = rpg.rows[1].portrait_key
+    assert painted and painted != mid[0]
+    assert not blobs.path_for(mid[0]).exists()
+    assert blobs.path_for(painted).exists()
+
+
+def test_a_character_deleted_during_the_render_strands_nothing(tmp_path: Path) -> None:
+    client, rpg, blobs = _painting(tmp_path, None)
+    render = _Render()
+    inner = render.render_generate
+
+    async def _delete_meanwhile(**kw: Any) -> tuple[bytes, Any, Any]:
+        rpg.rows.pop(1)
+        return await inner(**kw)
+
+    render.render_generate = _delete_meanwhile  # type: ignore[method-assign]
+    cast_app: Any = client.app
+    cast_app.state.image_render = render
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == 404
+    assert not [p for p in tmp_path.rglob("*") if p.is_file()]

@@ -578,7 +578,17 @@ function TravellerPortrait({
     }
   };
   const upload = (f: File) => run("upload", () => api.rpgUploadPortrait(view.id, f));
-  const paint = () => run("paint", () => api.rpgPaintPortrait(view.id));
+  // A painted face is a fresh random render and replacing one lets the old file go, so an
+  // existing portrait takes a second tap (DESIGN.md: destructive actions confirm inline).
+  const [armed, setArmed] = useState(false);
+  const paint = () => {
+    if (view.portrait_url && !armed) {
+      setArmed(true);
+      return;
+    }
+    setArmed(false);
+    void run("paint", () => api.rpgPaintPortrait(view.id));
+  };
   return (
     <section className="rpg-hero">
       <Portrait c={{ name: view.name, portrait_url: view.portrait_url ?? null }} size="lg" />
@@ -594,13 +604,8 @@ function TravellerPortrait({
             ? "Change portrait"
             : "Upload a portrait"}
       </button>
-      <button
-        type="button"
-        className="rpg-btn sm"
-        disabled={busy !== ""}
-        onClick={() => void paint()}
-      >
-        {busy === "paint" ? "Painting…" : "Paint a portrait"}
+      <button type="button" className="rpg-btn sm" disabled={busy !== ""} onClick={paint}>
+        {busy === "paint" ? "Painting…" : armed ? "Tap again to replace" : "Paint a portrait"}
       </button>
       <input
         ref={file}

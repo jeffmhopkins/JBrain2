@@ -584,9 +584,7 @@ def _paint_prompt(character: CharacterRow, asked: str) -> str:
         story_look = character.story.get("look")
         look = story_look.strip() if isinstance(story_look, str) else ""
     if not look:
-        raise HTTPException(
-            422, "Describe how they look first, or say what the portrait should show."
-        )
+        raise HTTPException(422, "Write how they look (Appearance) first, then paint.")
     return (
         f"Head-and-shoulders character portrait of {character.name}: {look}. "
         f"{PAINT_STYLE} No text, no lettering, no border."
@@ -610,8 +608,11 @@ async def paint_character_portrait(
         png, _spec, _stats = await render.render_generate(
             prompt=prompt, aspect="square", resolution="tiny"
         )
+    # The same statuses as the Images launcher (api/images_render.py), so the PWA reads one
+    # error shape for every render; size and aspect are constants here, so a validation
+    # error can only mean a missing model.
     except (RenderValidationError, ModelNotInstalledError) as exc:
-        raise HTTPException(409, str(exc)) from exc
+        raise HTTPException(400, str(exc)) from exc
     except NoRoomError as exc:
         raise HTTPException(503, str(exc)) from exc
     except ImageGenInterrupted as exc:
@@ -624,10 +625,15 @@ async def paint_character_portrait(
         raise HTTPException(
             502, "The image model returned something that is not a picture."
         ) from exc
+    # The render can take minutes cold, so the row read before it is stale: an upload or a
+    # delete in between decides what is released, or a blob is stranded for good.
+    current = await _rpg(request).character(ctx, number)
     key = await _portraits(request).put(webp)
-    await _rpg(request).save_character(ctx, number, portrait_key=key)
-    if character.portrait_key != key:
-        await _release(request, ctx, character.portrait_key)
+    if current is None or not await _rpg(request).save_character(ctx, number, portrait_key=key):
+        await _release(request, ctx, key)
+        raise HTTPException(404, "That character was deleted while its portrait was painted.")
+    if current.portrait_key != key:
+        await _release(request, ctx, current.portrait_key)
     updated = await _found(request, ctx, number)
     return PortraitOut(portrait_url=cast(str, portrait_url(updated)))
 
