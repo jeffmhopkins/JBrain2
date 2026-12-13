@@ -7,8 +7,8 @@
 import "./coder.css";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { DesktopSwitch } from "../coder/DesktopSwitch";
 import {
-  DESKTOP_LINE,
   LIVE_STATES,
   MOVING_STATES,
   NETWORK_MODES,
@@ -356,7 +356,7 @@ function NewSessionSheet({
         </div>
         <div className="coder-field">
           <span className="coder-k">Network</span>
-          <div className="coder-seg" aria-label="Network">
+          <div className="coder-seg" role="group" aria-label="Network">
             {NETWORK_MODES.map((m) => (
               <button
                 key={m.id}
@@ -371,23 +371,7 @@ function NewSessionSheet({
           </div>
           <span className="coder-modeline">{modeLine}</span>
         </div>
-        <div className="coder-field">
-          <span className="coder-k">Desktop</span>
-          <div className="coder-seg" aria-label="Desktop">
-            {([false, true] as const).map((on) => (
-              <button
-                key={String(on)}
-                type="button"
-                aria-pressed={desktop === on}
-                className={desktop === on ? "on" : ""}
-                onClick={() => setDesktop(on)}
-              >
-                {on ? "On" : "Off"}
-              </button>
-            ))}
-          </div>
-          <span className="coder-modeline">{DESKTOP_LINE}</span>
-        </div>
+        <DesktopSwitch on={desktop} onChange={setDesktop} />
         <p className="coder-residual">⚠ Don't paste secrets here — the sandbox is untrusted.</p>
         {error && (
           <p className="coder-refusal" role="alert">

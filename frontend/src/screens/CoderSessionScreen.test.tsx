@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSession, ChatEvent, ChatRequest, TranscriptTurn } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -420,18 +420,76 @@ describe("CoderSessionScreen", () => {
     );
   });
 
-  it("starts a stopped session with the desktop switched", async () => {
+  it("starts a stopped session with the desktop switched, one switch for both panes", async () => {
     const start = vi
       .spyOn(api, "coderStart")
       .mockResolvedValue(row({ state: "creating", desktop: true }));
     render(
       <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
     );
-    const box = (await screen.findAllByRole("checkbox", { name: /With the desktop/ }))[0];
-    expect(box).not.toBeChecked();
-    fireEvent.click(box as HTMLElement);
-    fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
+    const chat = (await screen.findAllByRole("group", { name: "Desktop" }))[0] as HTMLElement;
+    expect(within(chat).getByRole("button", { name: "Off" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(chat).getByRole("button", { name: "On" }));
+    // The terminal's copy of the panel shows the same choice.
+    fireEvent.click(screen.getByRole("tab", { name: /Terminal/ }));
+    const term = screen.getAllByRole("group", { name: "Desktop" }).at(-1) as HTMLElement;
+    expect(within(term).getByRole("button", { name: "On" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Start again" }).at(-1) as HTMLElement);
     await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: true }));
+  });
+
+  it("names no desktop when the switch is put back as it was", async () => {
+    const start = vi.spyOn(api, "coderStart").mockResolvedValue(row({ state: "creating" }));
+    render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    const chat = (await screen.findAllByRole("group", { name: "Desktop" }))[0] as HTMLElement;
+    fireEvent.click(within(chat).getByRole("button", { name: "On" }));
+    fireEvent.click(within(chat).getByRole("button", { name: "Off" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: undefined }));
+  });
+
+  it("leaves a restart refused after its stop on the stopped row, with why", async () => {
+    vi.spyOn(api, "coderStop").mockResolvedValue(row({ state: "stopped" }));
+    vi.spyOn(api, "coderStart").mockRejectedValue(
+      new ApiError(409, "the desktop needs a model that can see images, and m cannot"),
+    );
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart with the desktop/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Stopped, but not started again: the desktop needs a model that can see images",
+    );
+    expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
+    // The switch keeps what was asked, so Start again can retry it or be switched off.
+    const chat = screen.getAllByRole("group", { name: "Desktop" })[0] as HTMLElement;
+    expect(within(chat).getByRole("button", { name: "On" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("disables Stop and Restart while a restart is under way", async () => {
+    let finish: (r: CoderSession) => void = () => undefined;
+    const stop = vi
+      .spyOn(api, "coderStop")
+      .mockReturnValue(new Promise<CoderSession>((r) => (finish = r)));
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart with the desktop/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: /Stop/ })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: /Restart/ })).toBeDisabled();
+    expect(stop).toHaveBeenCalledTimes(1);
+    vi.spyOn(api, "coderStart").mockResolvedValue(row({ state: "creating", desktop: true }));
+    await act(async () => finish(row({ state: "stopped" })));
   });
 
   it("restarts a running session with the desktop switched, from the ⋯ menu", async () => {
