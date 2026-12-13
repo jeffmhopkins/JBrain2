@@ -224,6 +224,7 @@ ING: dict[str, str] = {
     "Mapped": "Mapping",
     "Measured": "Measuring",
     "Named": "Naming",
+    "Noted": "Noting",
     "Observed": "Observing",
     "Posted": "Posting",
     "Produced": "Producing",

@@ -685,8 +685,9 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   result and server-stamped times; `task_note` appends a task's findings. Jerv may write and
   work a plan inside a turn unprompted, but the owner alone approves it (jerv can never
   self-approve — the anti-injection guard), and only an approved plan auto-continues across
-  turns. A rewrite that adds a task or rewords an open one sends an approved plan back to
-  draft (`needs_reapproval`). The approved task list is re-injected each turn as the
+  turns. A rewrite that strays from what the owner approved (a new task, any retitled task,
+  or a renamed plan, checked against `approved_snapshot`) sends an approved plan back to
+  draft (`needs_reapproval`); a blocked task is never worked by the loop. The approved task list is re-injected each turn as the
   sanctioned operating plan, its notes beneath it inside the `untrusted_external_data`
   boundary, and a bounded, owner-interruptible auto-continuation loop works one task per
   turn. Jerv also holds `ask_owner`: the turn ends on the question and the plan waits for

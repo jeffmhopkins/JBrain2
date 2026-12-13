@@ -13,7 +13,7 @@ correct its text before approving. All owner-only, RLS-scoped to `app.is_owner()
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from jbrain.agent.continuation import MAX_CONTINUATIONS
 from jbrain.api.deps import owner_only
@@ -78,7 +78,7 @@ class PlanOut(BaseModel):
 
 class EditIn(BaseModel):
     # The owner's corrected plan text (correct-in-place before approving).
-    body: str
+    body: str = Field(max_length=50_000)
 
 
 def _out(plan: AgentSessionPlan) -> PlanOut:

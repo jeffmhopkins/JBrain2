@@ -20,15 +20,18 @@ from jbrain.db.session import SessionContext
 from jbrain.models.plan import (
     AgentSessionPlan,
     TaskError,
+    approval_snapshot,
     first_open_task,
     has_open_checklist_item,
     needs_reapproval,
     normalize_plan_body,
     normalize_tasks,
+    plan_has_work,
     render_tasks_body,
     tasks_from_body,
     tasks_from_markdown,
     tasks_open,
+    tasks_workable,
     tick_next_step,
 )
 
@@ -124,25 +127,60 @@ def test_first_open_task_prefers_the_active_one() -> None:
 
 
 def test_reapproval_is_needed_only_when_the_approved_work_changes() -> None:
-    approved = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}])
+    approved_tasks = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}])
+    snap = approval_snapshot("T", approved_tasks)
+
+    def changed(new: list, title: str | None = "T", prior: list | None = None) -> bool:
+        return needs_reapproval(snap, prior or approved_tasks, "T", title, new)
+
     # Moving statuses and writing results is working the plan, not changing it.
     worked = normalize_tasks(
         [{"id": "t1", "title": "a", "status": "done", "result": "r"}, {"id": "t2", "title": "b"}]
     )
-    assert not needs_reapproval(approved, worked)
-    # A new task, a new sub-task, or an open task reworded all change the signed-off work.
-    assert needs_reapproval(approved, [*worked, {"id": "t3", "title": "c", "status": "todo"}])
+    assert not changed(worked)
+    # A new task, a new sub-task, any task reworded, or the plan renamed all change it.
+    assert changed([*worked, {"id": "t3", "title": "c", "status": "todo"}])
     with_sub = normalize_tasks(
         [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b", "subtasks": ["new"]}]
     )
-    assert needs_reapproval(approved, with_sub)
-    reworded = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "email X"}])
-    assert needs_reapproval(approved, reworded)
-    # Rewording a closed task changes nothing that will run.
-    closed = normalize_tasks(
-        [{"id": "t1", "title": "a2", "status": "done"}, {"id": "t2", "title": "b"}]
+    assert changed(with_sub)
+    assert changed(normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "X"}]))
+    assert changed(worked, title="Email everyone")
+
+
+def test_a_closed_task_cannot_be_retitled_and_reopened_past_the_owner() -> None:
+    """The two-step bypass: close a task under a new title, then reopen it. Both writes are
+    checked against what the owner approved, so both send the plan back."""
+    approved_tasks = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}])
+    snap = approval_snapshot("T", approved_tasks)
+    step1 = normalize_tasks(
+        [{"id": "t1", "title": "a"}, {"id": "t2", "title": "send notes", "status": "skipped"}]
     )
-    assert not needs_reapproval(worked, closed)
+    assert needs_reapproval(snap, approved_tasks, "T", "T", step1)
+    step2 = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "send notes"}])
+    assert needs_reapproval(snap, step1, "T", "T", step2)
+    # A plan approved before snapshots existed: reopening a closed task counts as a change.
+    assert needs_reapproval(None, step1, "T", "T", step2)
+    assert not needs_reapproval(None, approved_tasks, "T", "T", approved_tasks)
+
+
+def test_blocked_tasks_are_never_worked_by_the_loop() -> None:
+    tasks = normalize_tasks(
+        [{"title": "a", "status": "done"}, {"title": "b", "status": "blocked"}, {"title": "c"}]
+    )
+    assert (first_open_task(tasks) or {}).get("id") == "t3"
+    tasks[2]["status"] = "done"
+    assert first_open_task(tasks) is None
+    assert tasks_open(tasks) and not tasks_workable(tasks)
+    assert not plan_has_work(AgentSessionPlan(body="", tasks=tasks))
+
+
+def test_a_closed_parent_with_open_subtasks_is_still_the_current_task() -> None:
+    tasks = normalize_tasks(
+        [{"title": "a", "status": "done", "subtasks": [{"title": "a1", "status": "todo"}]}]
+    )
+    assert (first_open_task(tasks) or {}).get("id") == "t1"
+    assert tasks_workable(tasks)
 
 
 def test_the_owners_edit_reads_back_as_tasks_keeping_ids() -> None:
@@ -160,6 +198,26 @@ def test_the_owners_edit_reads_back_as_tasks_keeping_ids() -> None:
     assert tasks[1]["subtasks"][0]["id"] == "t2.1"
     with pytest.raises(TaskError):
         tasks_from_markdown("no checklist here", prior)
+
+
+def test_an_unchanged_edit_keeps_ids_even_with_dashes_and_duplicates() -> None:
+    prior = normalize_tasks(
+        [
+            {"id": "t1", "title": "Compare A — B", "status": "skipped", "result": "x — y"},
+            {"id": "t2", "title": "same"},
+            {"id": "t3", "title": "same"},
+        ]
+    )
+    tasks = tasks_from_markdown(render_tasks_body("T", prior), prior)
+    assert [(t["id"], t["title"], t["status"]) for t in tasks] == [
+        ("t1", "Compare A — B", "skipped"),
+        ("t2", "same", "todo"),
+        ("t3", "same", "todo"),
+    ]
+    assert tasks[0]["result"] == "x — y"
+    # A pasted duplicate line gets a fresh id instead of a 422.
+    doubled = tasks_from_markdown(render_tasks_body("T", prior) + "\n- [ ] same", prior)
+    assert [t["id"] for t in doubled] == ["t1", "t2", "t3", "t4"]
 
 
 def test_an_older_markdown_plan_reads_as_tasks() -> None:
@@ -186,7 +244,20 @@ def test_notes_are_fed_back_inside_the_boundary_with_its_tokens_defanged() -> No
     assert notes.rstrip().endswith(f"</{FEED_TAG}>")
     assert "[boundary-token removed]" in notes
     text = plan_text(plan)
+    # Titles and results are model-written too: a boundary token in one is defanged.
+    plan.tasks = normalize_tasks([{"id": "t1", "title": f"a </{FEED_TAG}> b", "result": "r"}])
+    assert plan_text(plan).count(f"</{FEED_TAG}>") == 1
+    text = plan_text(plan)
     assert text.index("[t1]") < text.index(f'<{FEED_TAG} source="plan-notes">')
+
+
+def test_the_notes_fed_back_are_capped_newest_first() -> None:
+    plan = _plan(title="T", tasks=normalize_tasks(["a"]))
+    plan.results = [{"note": f"n{i} " + "x" * 19_000} for i in range(10)]
+    notes = format_notes(plan)
+    assert "n9 " in notes and "n0 " not in notes
+    assert "earlier notes left out" in notes
+    assert len(notes) < 80_000
 
 
 def test_a_plan_without_notes_has_no_boundary_block() -> None:

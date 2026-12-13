@@ -852,3 +852,52 @@ async def test_autorecords_a_structured_task_when_jerv_leaves_it_open(
     assert [t["status"] for t in plan.tasks] == ["done", "todo"]
     assert plan.results[0]["task_id"] == "t1"
     assert plan.results[0]["note"] == _FakeResult.text
+
+
+class _AskingResult(_FakeResult):
+    text = "Which city should I price flights from?"
+    stop_reason = "awaiting_owner"
+
+
+class _AskingExecuted(_FakeExecuted):
+    result = _AskingResult()
+
+
+class _AskingExecutor(_FakeExecutor):
+    async def run_turn(self, **kwargs: object) -> _FakeExecuted:
+        await super().run_turn(**kwargs)
+        return _AskingExecuted()
+
+
+async def test_a_continuation_that_asks_leaves_its_task_open(
+    maker: async_sessionmaker,
+) -> None:
+    """A step that stops to ask the owner wrote the question, not the task's work: the
+    safety net must not close the task with the question as its result."""
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body="", status="not_approved")
+    handlers = build_plan_handlers(maker)
+    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
+    await handlers["plan"]({"tasks": ["one", "two"], "new_plan": True}, ctx)
+    async with scoped_session(maker, owner) as s:
+        pid = await PlanRepo().active_plan_id(s, sid)
+        assert pid is not None
+        await PlanRepo().approve(s, pid)
+        await PlanRepo().schedule_continuation(s, pid, delay_s=0)
+
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=_AskingExecutor(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
+
+    async with scoped_session(maker, owner) as s:
+        plan = await PlanRepo().get_by_id(s, pid)
+    assert plan is not None and plan.tasks is not None
+    assert [t["status"] for t in plan.tasks] == ["todo", "todo"]
+    assert plan.results == []
+    assert plan.continuation_due_at is None

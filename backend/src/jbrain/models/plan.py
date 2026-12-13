@@ -127,6 +127,10 @@ MAX_SUBTASKS = 15
 MAX_TASK_TITLE = 300
 MAX_TASK_RESULT = 300
 MAX_PLAN_TITLE = 200
+# One note: a task's distilled findings or draft, not a raw dump.
+MAX_NOTE_CHARS = 20_000
+# Notes per plan. Past it the plan is a dumping ground.
+MAX_NOTES = 200
 
 
 class TaskError(ValueError):
@@ -257,26 +261,48 @@ def tasks_from_body(body: str) -> list[dict[str, Any]]:
 
 def tasks_from_markdown(body: str, prior: list | None) -> list[dict[str, Any]]:
     """The owner's edited checklist read back as a task list: a top-level checkbox per task,
-    an indented one per sub-task, " — " before a one-line result. A line whose title matches
-    a prior task keeps that task's id (and so its notes and times); a new line gets a new id.
-    Raises `TaskError` when nothing in it is a task."""
-    by_title = {str(t.get("title")): t for t in _index(prior).values()}
-    used = set(_index(prior))
+    an indented one per sub-task, " — " before a one-line result. A line that matches a prior
+    task (its whole `title — result`, else its title) keeps that task's id, notes and times;
+    a new line, or a second line claiming the same task, gets a new id. Raises `TaskError`
+    when nothing in it is a task."""
+    known = list(_index(prior).values())
+    by_line: dict[str, list[Mapping[str, Any]]] = {}
+    by_title: dict[str, list[Mapping[str, Any]]] = {}
+    for t in known:
+        by_title.setdefault(str(t.get("title")), []).append(t)
+        res = f" — {t['result']}" if t.get("result") else ""
+        by_line.setdefault(f"{t.get('title')}{res}", []).append(t)
+    used = {str(t.get("id")) for t in known}
+    claimed: set[str] = set()
+
+    def unclaimed(candidates: list[Mapping[str, Any]] | None) -> Mapping[str, Any] | None:
+        return next((c for c in candidates or [] if str(c["id"]) not in claimed), None)
+
     out: list[dict[str, Any]] = []
     for line in (body or "").split("\n"):
         cb = re.match(r"^(\s*)[-*+]\s+\[([ xX])\]\s+(.*?)\s*$", line)
         if not cb:
             continue
-        title, _, result = cb.group(3).partition(" — ")
-        old = by_title.get(title.strip())
+        text = cb.group(3)
+        old = unclaimed(by_line.get(text))
+        if old is not None:
+            title, result = str(old["title"]), str(old.get("result") or "")
+        else:
+            title, _, result = (part.strip() for part in text.partition(" — "))
+            old = unclaimed(by_title.get(title))
         status = "done" if cb.group(2).lower() == "x" else "todo"
-        if old is not None and status == "todo" and old.get("status") in ("active", "blocked"):
-            status = str(old["status"])
-        item: dict[str, Any] = {"title": title.strip(), "status": status}
+        if old is not None:
+            kept = old.get("status")
+            if (status == "todo" and kept in ("active", "blocked")) or (
+                status == "done" and kept == "skipped"
+            ):
+                status = str(kept)
+        item: dict[str, Any] = {"title": title, "status": status}
         if old is not None:
             item["id"] = old["id"]
-        if result.strip():
-            item["result"] = result.strip()
+            claimed.add(str(old["id"]))
+        if result:
+            item["result"] = result
         if cb.group(1) and out:
             out[-1].setdefault("subtasks", []).append(item)
         else:
@@ -293,28 +319,86 @@ def tasks_from_markdown(body: str, prior: list | None) -> list[dict[str, Any]]:
     return normalize_tasks(out, prior)
 
 
-def needs_reapproval(old: list | None, new: list) -> bool:
+def approval_snapshot(title: str | None, tasks: list) -> dict[str, Any]:
+    """What the owner signed off when they tapped Approve: the plan's title and every task's
+    and sub-task's id and title. Later rewrites are checked against this, not the previous
+    write, so no sequence of small edits can walk the work away from what was approved."""
+    return {
+        "title": title,
+        "tasks": {tid: str(t.get("title")) for tid, t in _index(tasks).items()},
+    }
+
+
+def needs_reapproval(
+    approved: Mapping[str, Any] | None,
+    prior: list | None,
+    old_title: str | None,
+    new_title: str | None,
+    new: list,
+) -> bool:
     """Whether a rewrite of an APPROVED plan changes the work the owner signed off: a task or
-    sub-task the approved plan did not have, or an open one retitled. Ticking statuses and
-    writing results do not count. An approved plan is a sanctioned instruction, so text a web
-    page talked jerv into adding must go back past the owner before it runs on its own."""
-    before = _index(old)
+    sub-task they did not approve, any task retitled (open or closed), or the plan retitled.
+    Ticking statuses and writing results do not count. An approved plan is a sanctioned
+    instruction, so text a web page talked jerv into adding must go back past the owner
+    before it runs on its own. A plan approved before snapshots existed is checked against
+    its previous write instead, where reopening a closed task also counts, since a closed
+    task's title could have been changed unseen while it was closed."""
+    if approved is not None:
+        base = dict(approved.get("tasks") or {})
+        base_title = approved.get("title")
+    else:
+        base = {tid: str(t.get("title")) for tid, t in _index(prior).items()}
+        base_title = old_title
+    if new_title is not None and new_title != base_title:
+        return True
+    before = _index(prior)
     for t in new:
         for item in [t, *(t.get("subtasks") or [])]:
-            prior = before.get(item["id"])
-            if prior is None:
+            if base.get(item["id"]) != item["title"]:
                 return True
-            if item.get("status") not in _CLOSED and prior.get("title") != item["title"]:
+            was = before.get(item["id"])
+            if (
+                approved is None
+                and was is not None
+                and was.get("status") in _CLOSED
+                and item.get("status") not in _CLOSED
+            ):
                 return True
     return False
 
 
+_WORKABLE = frozenset({"todo", "active"})
+
+
+def tasks_workable(tasks: list | None) -> bool:
+    """Whether any task or sub-task is one jerv can work now (todo or active). A blocked task
+    is open but waits on something outside the plan, so it never arms a continuation."""
+    return any(
+        t.get("status") in _WORKABLE
+        or any(st.get("status") in _WORKABLE for st in t.get("subtasks") or [])
+        for t in tasks or []
+    )
+
+
+def plan_has_work(plan: AgentSessionPlan) -> bool:
+    """The continuation gate: workable tasks on a structured plan, else an unchecked box."""
+    return (
+        tasks_workable(plan.tasks) if plan.tasks is not None else has_open_checklist_item(plan.body)
+    )
+
+
 def first_open_task(tasks: list) -> dict[str, Any] | None:
-    """The task the plan is on: the first active one, else the first not closed."""
-    for want in ("active", None):
-        for t in tasks:
-            if (t.get("status") == want) if want else (t.get("status") not in _CLOSED):
-                return t
+    """The task the plan is on: the first active one, else the first todo, else the first
+    whose sub-tasks still have workable items. Blocked tasks are passed over."""
+    for t in tasks:
+        if t.get("status") == "active":
+            return t
+    for t in tasks:
+        if t.get("status") == "todo":
+            return t
+    for t in tasks:
+        if any(st.get("status") in _WORKABLE for st in t.get("subtasks") or []):
+            return t
     return None
 
 
@@ -341,6 +425,9 @@ class AgentSessionPlan(Base):
     # rendered from it (`render_tasks_body`); NULL is an older Markdown-only plan.
     title: Mapped[str | None] = mapped_column(Text, nullable=True)
     tasks: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # What the owner approved (`approval_snapshot`), set by `approve`; a rewrite that strays
+    # from it goes back for approval.
+    approved_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(Text, default="not_approved")
     # The append-only step-results scratchpad (migration 0157): a JSONB array of
     # `{heading?, note}` entries, one per recorded step, in append order (a structured
@@ -477,11 +564,21 @@ class PlanRepo:
         waiting for approval), and a leftover await-owner flag would block the very first
         continuation the approve endpoint arms next — `claim_due_continuations` skips
         awaiting-owner plans — leaving an approved plan that never starts. Returns None if the
-        plan is gone (the owner can't approve a plan that was never drafted)."""
+        plan is gone (the owner can't approve a plan that was never drafted). Snapshots the
+        work approved, which later rewrites are checked against (`needs_reapproval`)."""
+        plan = await self.get_by_id(session, plan_id)
+        if plan is None:
+            return None
+        tasks = plan.tasks if plan.tasks is not None else tasks_from_body(plan.body)
         stmt = (
             update(AgentSessionPlan)
             .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
-            .values(status="approved", awaiting_owner=False, updated_at=func.now())
+            .values(
+                status="approved",
+                awaiting_owner=False,
+                approved_snapshot=approval_snapshot(plan.title, tasks),
+                updated_at=func.now(),
+            )
             .returning(AgentSessionPlan)
             .execution_options(populate_existing=True)
         )
@@ -565,20 +662,28 @@ class PlanRepo:
         if current is None:
             return plan
         for st in current.get("subtasks") or []:
-            if st.get("status") not in _CLOSED:
+            if st.get("status") in _WORKABLE:
                 st["status"] = "done"
                 _stamp(st, st)
-        current["status"] = "done"
-        current.setdefault("result", _clip(note.strip().split("\n", 1)[0], MAX_TASK_RESULT))
-        _stamp(current, current)
-        entry = {"note": note, "task_id": current["id"], "at": datetime.now(UTC).isoformat()}
+        if current.get("status") in _WORKABLE:
+            current["status"] = "done"
+            current.setdefault("result", _clip(note.strip().split("\n", 1)[0], MAX_TASK_RESULT))
+            _stamp(current, current)
+        results = list(plan.results or [])
+        if len(results) < MAX_NOTES:
+            entry = {
+                "note": note[:MAX_NOTE_CHARS],
+                "task_id": current["id"],
+                "at": datetime.now(UTC).isoformat(),
+            }
+            results.append(entry)
         stmt = (
             update(AgentSessionPlan)
             .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
             .values(
                 tasks=tasks,
                 body=render_tasks_body(plan.title, tasks),
-                results=[*(plan.results or []), entry],
+                results=results,
                 status="in_work" if plan.status == "approved" else plan.status,
                 updated_at=func.now(),
             )

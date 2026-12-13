@@ -225,18 +225,34 @@ P1, P2 and P4 touch security paths, so each also gets the security-only review a
 
 **P1 as built (2026-12-13).** Narrower than the list below, on purpose, so nothing
 existing had to move at once:
-- The columns are `title` and `tasks` on `agent_session_plans` (migration 0296). No row is
-  converted: a plan with `tasks` null is a legacy Markdown plan and keeps working as before
-  (its `task_note` ticks the next box). `body` is rendered from `tasks`, so the pill's sheet,
-  old cards and `read_plan` keep reading it; old cards keep polling and still render.
+- The columns are `title`, `tasks` and `approved_snapshot` on `agent_session_plans`
+  (migration 0296). No row is converted by the migration: a plan with `tasks` null is a
+  legacy Markdown plan and keeps working (its `task_note` ticks the next box). If Jerv
+  calls `plan` on a legacy plan that still has open work, the plan is rewritten as tasks
+  from its checkboxes, and any prose in its body is dropped. `body` is rendered from
+  `tasks`, so the pill's sheet, old cards and `read_plan` keep reading it, and old cards
+  keep polling and still render.
+- Reapproval is checked against `approved_snapshot` (the title plus each task's id and
+  title, taken when the owner taps Approve), not against the previous write. Any new task,
+  any retitled task, open or closed, or a renamed plan sends the plan back for approval. A
+  plan approved before snapshots existed is checked against its previous write, and
+  reopening a closed task also counts there. Task titles, results and the plan title are
+  boundary-defanged before they are re-fed, and the notes fed back are capped, keeping the
+  newest.
+- A blocked task is open but never worked by the loop or closed by the safety net. The
+  safety net skips a turn that stopped on `ask_owner`.
 - Statuses stay `not_approved | approved | in_work`; `draft/working/waiting/done/stopped`
   wait for P2, where the keep-going rule needs them.
 - Notes reuse the `results` list, each entry tagged with a `task_id`; no per-task notes
   column yet. `worker`, `tools`, `background`, `template` and `sources` are not built.
-- `write_plan` and `write_plan_result` are gone; `read_plan` stays (v2) for the owner's
-  edits.
+- `write_plan` and `write_plan_result` are gone. Jerv's `read_plan` stays (v2); the owner
+  edits a plan through `api/plans.py`, which reads the edited checklist back as tasks.
 - `ask_owner` carries `recommended`, shown as a quiet badge. One-tap send and the per-task
   zoom into its own steps are not built (§9 Q4 still open).
+- A turn that works a draft shows one card per plan (the last write), not one per call.
+- Approve is not yet tied to the version the owner saw: a rewrite that lands between the
+  owner reading the card and tapping Approve is approved with it. P2 should send
+  `updated_at` with Approve and refuse a mismatch.
 
 **P1: the new plan.**
 - The model and migration:

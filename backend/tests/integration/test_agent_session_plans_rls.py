@@ -213,6 +213,32 @@ async def test_changing_the_work_of_an_approved_plan_sends_it_back(
     assert (await _active(maker, owner, sid)).status == "not_approved"
 
 
+async def test_closing_then_reopening_a_retitled_task_still_goes_back_to_the_owner(
+    maker: async_sessionmaker,
+) -> None:
+    """The two-step bypass: retitle a task while closing it, then reopen it. Each write is
+    checked against the approve-time snapshot, so neither slips past the owner, and a later
+    approve takes a new snapshot that the reworded work then matches."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}]}, ctx)
+    await _approve(maker, owner, sid)
+    plan = await _active(maker, owner, sid)
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
+
+    sneaky = {"id": "t2", "title": "send the notes out", "status": "skipped"}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, sneaky]}, ctx)
+    assert "back to awaiting their approval" in out
+    await _approve(maker, owner, sid)  # the owner saw the reworded task and approved it
+    reopened = {**sneaky, "status": "todo"}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, reopened]}, ctx)
+    assert "back to awaiting" not in out
+    assert (await _active(maker, owner, sid)).status == "approved"
+
+
 async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
     sid = await _new_chat(maker, owner)

@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 1
+version: 2
 permission: web
 side_effecting: true
 params:
@@ -67,13 +67,15 @@ examples:
 Write the plan for THIS conversation as tasks, and keep it current as you work. Use it for
 work with several real steps, so the owner can see where you are: mark the task you start
 `active`, mark it `done` with a one-line `result` when it is finished, and record its
-findings with `task_note`. Rewrite the list whenever you learn something that changes it,
-for example to add one task per item once an early task finds the list.
+findings with `task_note`. Rewrite the list whenever you learn something that changes it.
+If the items are not known until an early task finds them, say so in the plan before the
+owner approves it (for example "Profile each candidate found in t1"), so the work it covers
+is already approved; adding tasks later sends the plan back for approval.
 
 You may write and work a plan in this turn without asking. To have it keep going on its own
 across turns, the owner taps Approve on the plan card; you can never approve it yourself.
-Changing the work of an approved plan (a new task, or rewording an open one) sends it back
-for approval, so tell the owner what changed when that happens. If you need the owner's
+Changing the work of an approved plan (a new task, rewording any task, or renaming the
+plan) sends it back for approval, so tell the owner what changed when that happens. If you need the owner's
 answer before you can go on, ask with `ask_owner`.
 
 Keep tasks to concrete actions, a tool call or a deliverable. No ceremony tasks ("confirm",
