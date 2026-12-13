@@ -1,6 +1,6 @@
 # Traveller rulings: where the code reads the book a particular way
 
-> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit; re-checked against the page images for the character side the same day
+> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit; re-checked against the page images the same day (range band edges, care-bill rounding, JoaT on armor's skill penalty, Industrial's atmospheres, docking's difficulty, the capital-ship line, a good's codes by name)
 
 The 2026-12-12 audit checked every Traveller mechanic against the *Core Rulebook* (2020
 printing, errata applied). Where the book contradicts itself, leaves a gap, or where the
@@ -197,8 +197,13 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 - **Trade codes (p228).** De, Lo, Lt, Ni and Wa use the 2022 update's thresholds (De Atm 2-9 Hyd
   0; Lo Pop 1-3; Lt Pop 1+ TL5-; Ni Pop 4-6; Wa Atm 3-9 or D+ Hyd A), not the 2020 printing's
-  table, which read literally makes an empty world Lo, Lt and Ni. A book's printed codes still
-  override the derived ones (`world codes`).
+  table, which read literally makes an empty world Lo, Lt and Ni. Every other code is p228's as
+  printed (Industrial is Atm 0-2, 4, 7 or 9, Pop 9+). A book's printed codes still override the
+  derived ones (`world codes`). A good's availability and DMs may name codes as p212-213 do
+  ("High Tech", "Non-Industrial"); they are read as the codes those names stand for.
+- **The jump's chained plot (p148).** "Modified by the Effect of the original Astrogation check"
+  is read through p60's Task Chain table, since p148 calls the plot and the firing a task chain:
+  a plot at Effect 1-5 gives the engineer DM+1, 6+ DM+2, 0 nothing.
 - **Repeat searches (p210-211).** Supplier and buyer searches may be repeated, each at DM-1 per
   earlier search for one on that world in the last 28 days, failed ones included; supplier and
   buyer searches count separately. The starport's supplier DM (A +6, B +4, C +2) also applies to a
@@ -314,6 +319,11 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 - Big ships at Close (p162): DM-6 lands on every attack by a ship of 100 tons or more at Close or
   Adjacent, whether or not a dogfight was rolled. The winner's DM+2 and the loser's DM-2 still
   need a dogfight roll.
+- Docking (p156, p143): p156's combat docking asks only for "a successful Pilot check"; the
+  engine uses p143's Routine (6+) docking check, for the willing dock and for both sides of an
+  opposed one.
+- Small craft and capital ships (p142): under 100 tons flies on Pilot (small craft), more than
+  5,000 tons on Pilot (capital ships); a 5,000-ton hull is still a spacecraft.
 - Duties (p154, p161): a Traveller acts only from their station (a pilot may fire a fixed mount,
   and anyone with Gunner may reload). Reassignment refuses any action by that Traveller for the
   rest of the round, but does not check what they already did earlier in it.

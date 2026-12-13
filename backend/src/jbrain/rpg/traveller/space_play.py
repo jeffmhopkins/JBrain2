@@ -2342,11 +2342,16 @@ def _pilot_seat(table: TravellerTable, ask: _Ask) -> str:
 
 
 def _npc_pilot(
-    table: TravellerTable, theirs: Mapping[str, Any], label: str, raw: Any, *, bane: bool = False
+    table: TravellerTable,
+    theirs: Mapping[str, Any],
+    label: str,
+    raw: Any,
+    *,
+    bane: bool = False,
+    target: Difficulty = Difficulty.AVERAGE,
 ) -> Check:
     dms = [DM(str(x[0]), int(x[1])) for x in raw or []]
-    return _engine_check(table, theirs, "pilot", theirs["name"], label, Difficulty.AVERAGE,
-                         dms=dms, bane=bane)  # fmt: skip
+    return _engine_check(table, theirs, "pilot", theirs["name"], label, target, dms=dms, bane=bane)
 
 
 def _dogfought(table: TravellerTable, info: Mapping[str, Any], got: Check) -> str:
@@ -2407,9 +2412,9 @@ def _docked(table: TravellerTable, a: Mapping[str, Any], b: Mapping[str, Any]) -
 
 
 def _dock(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
-    """Docking (p156), a combat maneuver for a point of Thrust at Adjacent range: a Pilot
-    check, or, when the other ship doesn't want it, opposed Pilot checks with a bane on the
-    docking ship. Docked ships can board each other."""
+    """Docking (p156), a combat maneuver for a point of Thrust at Adjacent range: a Routine
+    Pilot check (p143), or, when the other ship doesn't want it, opposed Pilot checks with a
+    bane on the docking ship. Docked ships can board each other."""
     side = _sides(table, ship, ask)
     ours, theirs = side["ours"], side["theirs"]
     if _band(theirs) is not sp.Band.ADJACENT:
@@ -2433,14 +2438,14 @@ def _dock(table: TravellerTable, ship: dict[str, Any], ask: _Ask) -> str:
         "npc_dms": [[x.source, x.value] for x in npc_dms],
     }
     if not acting and ask.willing:
-        got = _npc_pilot(table, theirs, "dock", info["npc_dms"])
+        got = _npc_pilot(table, theirs, "dock", info["npc_dms"], target=sp.DOCK)
         return _docking(table, info, got, ours_rolled=False)
     got = _undo_on_refusal(
         lambda: table.call_for_check(
             _pilot_seat(table, ask),
             sp.pilot_skill(ours.get("tons")),
             "DEX",
-            Difficulty.AVERAGE,
+            sp.DOCK,
             f"{'dock with' if acting else 'keep clear of'} {theirs['name']}: {ask.why}",
             dms=[*_helm_dms(ours), *(ask.dms if acting else [])],
             bane=acting and not ask.willing,
@@ -2467,7 +2472,9 @@ def _docking(
     else:
         # The referee's pilot answers; the crew's roll is the docker's when they act, the
         # one keeping clear when the other ship acts (which docks with a bane).
-        them = _npc_pilot(table, theirs, "dock", info.get("npc_dms"), bane=not acting_ours)
+        them = _npc_pilot(
+            table, theirs, "dock", info.get("npc_dms"), bane=not acting_ours, target=sp.DOCK
+        )
         docker, clear = (got, them) if acting_ours else (them, got)
         done = docker.succeeded and docker.effect > clear.effect
     _log(table, {"event": "dock", "ship": info["actor"], "target": theirs["id"] if acting_ours

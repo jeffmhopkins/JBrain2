@@ -230,6 +230,10 @@ def test_trade_codes_follow_the_uwp() -> None:
     assert trade.trade_codes(PORT["uwp"]) == ["Hi", "Ht", "In"]
     assert "As" in trade.trade_codes("X000000-0") and "Va" in trade.trade_codes("X000000-0")
     assert trade.trade_codes("B8A9300-8")[:1] == ["Fl"]
+    # p228: Industrial is Atmosphere 0-2, 4, 7 or 9 only; an exotic or corrosive world is not.
+    assert "In" in trade.trade_codes("A8999A9-C")
+    for atm in "ABC":
+        assert "In" not in trade.trade_codes(f"A8{atm}9A99-C")
     assert trade.clean_codes("ag  Ni xx1 Ag") == ["Ag", "Ni", "Xx"]
     with pytest.raises(RuleError):
         trade.uwp_values("nonsense")
@@ -324,6 +328,38 @@ def test_goods_and_prices_follow_trade_codes() -> None:
         rules(), grain, port, DM("Broker", 6), random.Random(2), selling=True
     )
     assert per_ton in (430, 860) and "In sale +2" in words
+
+
+def test_a_good_s_codes_read_as_the_book_names_them() -> None:
+    """p212-213 write a good's codes as names: High Tech is Ht, not Hi (High Population)."""
+    assert [trade.code_of(x) for x in ("High Tech", "High-Tech", "High Pop", "Low Tech")] == [
+        "Ht",
+        "Ht",
+        "Hi",
+        "Lt",
+    ]
+    assert trade.code_of("Non-Industrial") == "Ni" and trade.code_of("Ice-Capped +1") == "Ic"
+    assert trade.code_of("Ni") == "Ni" and trade.code_of("In") == "In"
+    pack = copy.deepcopy(BUSINESS)
+    pack["trade"] = [
+        {
+            "id": "gizmos",
+            "name": "Gizmos",
+            "roll": "21",
+            "availability": ["Industrial", "High Tech"],
+            "tons": "1D",
+            "base_price_cr": 1000,
+            "purchase_dm": {"High Tech": 2},
+            "sale_dm": {"Non-Industrial": 3, "Low Tech": 1},
+        }
+    ]
+    loaded = p.parse_rules_pack(pack_text(**pack))
+    gizmos = trade.good(loaded, "gizmos")
+    assert gizmos is not None
+    assert gizmos.availability == ("In", "Ht")
+    assert gizmos.purchase == {"Ht": 2} and gizmos.sale == {"Ni": 3, "Lt": 1}
+    crowded = trade.World("Crowd", "A867977-7", ("Hi",))
+    assert gizmos not in trade.available(loaded, crowded)
 
 
 def test_a_saved_ship_keeps_its_business_within_bounds() -> None:

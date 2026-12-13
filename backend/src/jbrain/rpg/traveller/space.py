@@ -54,8 +54,9 @@ from jbrain.rpg.traveller.skills import fold
 ROUND_MINUTES: Final = 6
 CRITICAL_EFFECT: Final = 6
 SEVERITY_MAX: Final = 6
-# A starship of under 100 tons is a small craft; 5,000 tons or more is a capital ship (p142's
-# hull sizes), which decides the Pilot specialty its pilot rolls.
+# A starship of under 100 tons is a small craft; one of more than 5,000 tons is a capital ship
+# (p142, p226: a 5,000-ton hull is still a spacecraft), which decides the Pilot specialty its
+# pilot rolls.
 SMALL_CRAFT_TONS: Final = 100
 CAPITAL_TONS: Final = 5000
 
@@ -184,7 +185,7 @@ def station(text: str) -> Station:
 def pilot_skill(tons: int | None) -> str:
     if tons is not None and tons < SMALL_CRAFT_TONS:
         return "pilot (small craft)"
-    if tons is not None and tons >= CAPITAL_TONS:
+    if tons is not None and tons > CAPITAL_TONS:
         return "pilot (capital ships)"
     return "pilot (spacecraft)"
 
@@ -906,6 +907,8 @@ def boarding(margin: int) -> Boarded:
 
 # ---------- dogfights (p162-163) ----------
 
+# Docking is a Routine (6+) Pilot check (p143); p156's combat docking names no other.
+DOCK: Final = Difficulty.ROUTINE
 DOGFIGHT_WIN_DM: Final = 2
 # A ship of 100 tons or more is no knife-fighter: DM-6 on every attack it makes in a dogfight.
 DOGFIGHT_BIG_DM: Final = -6
