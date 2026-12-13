@@ -140,7 +140,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   );
   const speed = useWindowPoll<CallSpeed | null>(
     tab === "speed" ? range.seconds : 0,
-    (s) => api.opsVitalsSpeed(s, Math.min(range.buckets, 96)),
+    api.opsVitalsSpeed,
     null,
     Math.max(range.pollMs, 5000),
   );
@@ -215,7 +215,13 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
             <Roster roster={roster} range={momentLabel} onSelect={onSelectTurn} />
           </>
         ) : (
-          <SpeedSection speed={speed} rangeLabel={range.key} now={now} onOpen={open} />
+          <SpeedSection
+            speed={speed}
+            rangeLabel={range.key}
+            edges={columnGrid(range, now - vitalsClockOffset())}
+            now={now}
+            onOpen={open}
+          />
         )}
         <StreamHealth />
       </main>
@@ -258,6 +264,17 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
  *  each second); on the box's clock, so the colors and the call times line up with the ring's
  *  samples whatever the phone's clock says. Each column holds the GPU reading bucketed into
  *  it, split by the features' share of model-busy time. */
+/** The graph's column grid on the box's clock: whole steps, the last column holding now.
+ *  The Speed tab's charts take their left and right edges from it, so they line up. */
+export function columnGrid(
+  range: { seconds: number; buckets: number },
+  boxNow: number,
+): { startMs: number; stepMs: number; endMs: number } {
+  const stepMs = (range.seconds * 1000) / range.buckets;
+  const startMs = (Math.floor(boxNow / stepMs) - range.buckets + 1) * stepMs;
+  return { startMs, stepMs, endMs: startMs + range.buckets * stepMs };
+}
+
 export function buildColumns(
   range: { seconds: number; buckets: number; live: boolean },
   samples: VitalsSample[],
@@ -267,9 +284,8 @@ export function buildColumns(
   offsetMs = 0,
 ): { columns: StackedColumn[]; startMs: number; stepMs: number } {
   const n = range.buckets;
-  const stepMs = (range.seconds * 1000) / n;
   const boxNow = now - offsetMs;
-  const startMs = (Math.floor(boxNow / stepMs) - n + 1) * stepMs;
+  const { startMs, stepMs } = columnGrid(range, boxNow);
   // An attribution read for another range (still in flight after a switch) is not drawn.
   const grid =
     attribution !== null && Math.abs(attribution.step_ms - stepMs) < 1 ? attribution : null;
@@ -301,8 +317,10 @@ export function buildColumns(
     const busy = ACTIVITIES.map((a) => grid?.busy_s[a.key]?.[i - shift] ?? 0);
     const held = busy.reduce((x, y) => x + y, 0);
     // The colored part is the GPU reading times how much of the bucket some call held a
-    // model; what is left (a load, an image render) stays neutral.
-    const covered = gpu === null || held === 0 ? 0 : gpu * Math.min(1, held / stepS);
+    // model; what is left (a load, an image render) stays neutral. The column holding now
+    // has only lived its elapsed part, so it is measured against that, not a whole step.
+    const lived = Math.min(stepS, Math.max((boxNow - (startMs + i * stepMs)) / 1000, 1));
+    const covered = gpu === null || held === 0 ? 0 : gpu * Math.min(1, held / lived);
     return {
       gpu,
       peak: peak[i] ?? null,

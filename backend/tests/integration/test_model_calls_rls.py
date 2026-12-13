@@ -3,6 +3,7 @@ window read the vitals page polls holds: a call is listed while it runs, grouped
 a creature named by its persona, and a row a dead process left open reads as stale."""
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
@@ -223,7 +224,8 @@ async def test_a_described_call_settles_with_its_usage_and_speeds(
 
 
 async def test_attribution_splits_each_bucket_by_time_held(wired: async_sessionmaker) -> None:
-    now = datetime.now(tz=UTC)
+    # On a whole minute, so the grid's buckets are [-2m, -1m), [-1m, now), [now, +1m).
+    now = datetime.now(tz=UTC).replace(second=0, microsecond=0)
     async with scoped_session(wired, OWNER) as session:
         await session.execute(
             text(
@@ -243,11 +245,26 @@ async def test_attribution_splits_each_bucket_by_time_held(wired: async_sessionm
         )
     found = await model_calls.attribution(wired, OWNER, seconds=180, buckets=3, now=now)
     assert found["step_ms"] == 60_000
+    assert found["start_ms"] == int((now - timedelta(minutes=2)).timestamp() * 1000)
     chat = [round(v) for v in found["busy_s"]["chat"]]
     games = [round(v) for v in found["busy_s"]["games"]]
-    assert chat == [30, 60, 0]
-    assert games == [0, 0, 20]
+    assert chat == [60, 0, 0]
+    assert games == [0, 20, 0]
     assert sum(found["busy_s"]["jobs"]) == 0
+
+
+async def test_attribution_buckets_hold_still_between_reads(wired: async_sessionmaker) -> None:
+    """The page's columns changed shape as it polled: each read started its grid at now minus
+    the window, so every edge moved. Edges sit on whole steps of the clock now."""
+    now = datetime.now(tz=UTC).replace(second=0, microsecond=0)
+    first = await model_calls.attribution(
+        wired, OWNER, seconds=600, buckets=60, now=now + timedelta(seconds=3.2)
+    )
+    later = await model_calls.attribution(
+        wired, OWNER, seconds=600, buckets=60, now=now + timedelta(seconds=7.9)
+    )
+    assert first["start_ms"] == later["start_ms"]
+    assert first["start_ms"] % 10_000 == 0
 
 
 async def test_speed_reads_medians_per_model_and_names_the_slowest(
@@ -273,5 +290,30 @@ async def test_speed_reads_medians_per_model_and_names_the_slowest(
     # Every call read 4,000 uncached tokens in a second and wrote 100 a second.
     assert (qwen["prefill_tps"], qwen["decode_tps"]) == (4000.0, 100.0)
     assert qwen["cache_reuse"] == 0.2
-    assert len(qwen["series"]["decode"]) == 6
+    # One point per call, oldest first, at its own start time: no buckets to fragment.
+    assert [p["decode_tps"] for p in qwen["points"]] == [100.0] * 5
+    assert [p["at_ms"] for p in qwen["points"]] == sorted(p["at_ms"] for p in qwen["points"])
     assert len(found["slowest"]) == 5
+
+
+async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Migration 0299: the running count is kept as a trace, rescaled at the settle to the
+    server's own count so the estimate never ends in a jump that reads as a burst."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        for tokens in (10, 20, 30):
+            call.progress(tokens)
+            await asyncio.sleep(0.08)
+        call.usage(input_tokens=500, output_tokens=60)
+    await _settled()
+
+    (found,) = (await model_calls.window(wired, OWNER, seconds=60))["calls"]
+    trace = await model_calls.call_trace(wired, OWNER, uuid.UUID(found["id"]))
+    assert trace is not None
+    counts = [n for _ms, n in trace["points"]]
+    assert counts == sorted(counts)
+    assert counts[-1] == 60
+    assert counts[0] == 20
+    assert await model_calls.call_trace(wired, NON_OWNER, uuid.UUID(found["id"])) is None

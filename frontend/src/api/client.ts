@@ -342,19 +342,33 @@ export interface ModelSpeed {
   cache_reuse: number | null;
   input_tokens: number;
   output_tokens: number;
-  /** Per bucket, oldest first; null where the model ran nothing timeable. */
-  series: {
-    prefill: (number | null)[];
-    decode_lo: (number | null)[];
-    decode: (number | null)[];
-    decode_hi: (number | null)[];
-  } | null;
+  /** The window's newest timeable calls, oldest first, each at its start time. */
+  points: SpeedPoint[];
+}
+
+export interface SpeedPoint {
+  at_ms: number;
+  prefill_tps: number | null;
+  decode_tps: number | null;
+}
+
+/** One call's speed over its own duration (GET /api/ops/vitals/calls/{id}/trace). */
+export interface CallTrace {
+  started_ms: number;
+  first_token_ms: number | null;
+  ended_ms: number | null;
+  /** The engine's own prefill time, when it sent one. */
+  prompt_ms: number | null;
+  input_tokens: number | null;
+  cached_tokens: number | null;
+  /** [ms since the call started, output tokens so far], oldest first: every 2 s, coarser
+   *  on a long call (a few hundred pairs at most, evenly spaced). */
+  points: [number, number][];
 }
 
 /** Prefill and decode speed per model over a window (GET /api/ops/vitals/speed). */
 export interface CallSpeed {
   start_ms: number;
-  step_ms: number;
   models: ModelSpeed[];
   /** The slowest on-box calls by decode speed, slowest first. */
   slowest: ModelCall[];
@@ -8490,9 +8504,15 @@ export const api = {
   },
 
   /** Prefill and decode speed per model across the window. */
-  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
-    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
+  async opsVitalsSpeed(seconds: number): Promise<CallSpeed> {
+    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}`);
     return (await response.json()) as CallSpeed;
+  },
+
+  /** One call's output over its own duration, for its speed graph. */
+  async opsVitalsCallTrace(id: string): Promise<CallTrace> {
+    const response = await request(`/api/ops/vitals/calls/${encodeURIComponent(id)}/trace`);
+    return (await response.json()) as CallTrace;
   },
 
   /** One turn's step trail and raw output, for the vitals detail's level 2. Polled

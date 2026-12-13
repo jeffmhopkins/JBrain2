@@ -5,6 +5,7 @@ import type {
   BoxEvent,
   CallAttribution,
   CallSpeed,
+  CallTrace,
   LiveTurn,
   LiveTurns,
   ModelCall,
@@ -13,7 +14,7 @@ import type {
   VitalsRangeHistory,
 } from "../api/client";
 import { perSecond } from "../hostVitals";
-import { VitalsScreen, buildColumns, formatElapsed } from "./VitalsScreen";
+import { VitalsScreen, buildColumns, columnGrid, formatElapsed } from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
@@ -31,6 +32,7 @@ vi.mock("../api/client", async (importOriginal) => ({
     opsVitalsAttribution,
     opsVitalsRangeHistory,
     opsVitalsSpeed,
+    opsVitalsCallTrace,
     opsReportClientVitals,
   },
 }));
@@ -56,7 +58,12 @@ const opsVitalsRangeHistory = vi.hoisted(() =>
   vi.fn(async (_s: number): Promise<VitalsRangeHistory | null> => null),
 );
 const opsVitalsSpeed = vi.hoisted(() =>
-  vi.fn(async (_s: number, _b: number): Promise<CallSpeed | null> => null),
+  vi.fn(async (_s: number): Promise<CallSpeed | null> => null),
+);
+const opsVitalsCallTrace = vi.hoisted(() =>
+  vi.fn(async (_id: string): Promise<CallTrace> => {
+    throw new Error("no trace");
+  }),
 );
 const opsVitalsCalls = vi.hoisted(() => vi.fn(noCalls));
 const seedSpy = vi.hoisted(() => vi.fn());
@@ -1168,7 +1175,6 @@ describe("the Speed tab", () => {
   it("shows prefill and decode speed per model, and the slowest calls", async () => {
     opsVitalsSpeed.mockResolvedValue({
       start_ms: Date.now() - 900_000,
-      step_ms: 10_000,
       models: [
         {
           model: "qwen4-35b",
@@ -1180,12 +1186,10 @@ describe("the Speed tab", () => {
           cache_reuse: 0.91,
           input_tokens: 1_000_000,
           output_tokens: 50_000,
-          series: {
-            prefill: [400, 420, null],
-            decode_lo: [30, 31, null],
-            decode: [37, 38, null],
-            decode_hi: [42, 43, null],
-          },
+          points: [
+            { at_ms: Date.now() - 600_000, prefill_tps: 400, decode_tps: 37 },
+            { at_ms: Date.now() - 300_000, prefill_tps: null, decode_tps: 39 },
+          ],
         },
       ],
       slowest: [gm()],
@@ -1199,7 +1203,12 @@ describe("the Speed tab", () => {
     expect(screen.getAllByText("38 t/s").length).toBeGreaterThan(0);
     expect(screen.getByText("Slowest calls, last 15m")).toBeInTheDocument();
     expect(screen.getByText("Campaign GM")).toBeInTheDocument();
-    expect(opsVitalsSpeed).toHaveBeenCalledWith(900, 90);
+    expect(opsVitalsSpeed).toHaveBeenCalledWith(900);
+    // One dot per call that has the speed: two decode, one prefill (the other too small).
+    const decode = screen.getByRole("img", { name: "Decode, each call (dashed: median)" });
+    const prefill = screen.getByRole("img", { name: "Prefill, each call" });
+    expect(decode.querySelectorAll(".dot")).toHaveLength(2);
+    expect(prefill.querySelectorAll(".dot")).toHaveLength(1);
   });
 });
 
@@ -1245,6 +1254,37 @@ describe("buildColumns", () => {
     );
     expect(a.startMs).toBe(b.startMs);
     expect(b.columns[0]?.parts[1]).toBe(80);
+  });
+
+  it("colors the column holding now against the time it has lived, not a whole step", () => {
+    // Two minutes into a five-minute column, held throughout: all of it is colored.
+    const now = at + 120_000;
+    const current = {
+      start_ms: at - 300_000,
+      step_ms: 300_000,
+      busy_s: {
+        chat: [0, 0],
+        games: [0, 120],
+        coder: [0, 0],
+        jobs: [0, 0],
+      },
+    };
+    const { columns } = buildColumns(
+      range,
+      [],
+      { step_seconds: 30, samples: [{ at_ms: at + 60_000, gpu: 90, gpu_max: null }] },
+      current,
+      now,
+    );
+    expect(columns[1]?.parts[1]).toBe(90);
+  });
+
+  it("gives the Speed tab the graph's own edges", () => {
+    expect(columnGrid({ seconds: 600, buckets: 2 }, at + 1)).toEqual({
+      startMs: at - 300_000,
+      stepMs: 300_000,
+      endMs: at + 300_000,
+    });
   });
 
   it("does not draw another range's attribution onto this one's grid", () => {
@@ -1326,5 +1366,71 @@ describe("a turn opened from a call", () => {
     const backs = await screen.findAllByRole("button", { name: "Back" });
     fireEvent.click(backs.at(-1) as HTMLElement);
     expect(onSelectTurn).toHaveBeenLastCalledWith(`call:${chat.id}`);
+  });
+});
+
+describe("a call's speed graph", () => {
+  beforeEach(() => {
+    opsTurns.mockReset().mockResolvedValue(roster([]));
+    opsVitalsEvents.mockReset().mockResolvedValue([]);
+    opsVitalsCallTrace.mockReset();
+  });
+
+  it("draws decode speed across the call with the prefill stretch shaded", async () => {
+    const started = Date.now() - 20_000;
+    const done = call({
+      status: "ok",
+      started_ms: started,
+      first_token_ms: started + 4000,
+      ended_ms: started + 10_000,
+      prefill_tps: 900,
+      decode_tps: 40,
+    });
+    opsVitalsCalls.mockReset().mockResolvedValue(calls({ calls: [done] }));
+    opsVitalsCallTrace.mockResolvedValue({
+      started_ms: started,
+      first_token_ms: started + 4000,
+      ended_ms: started + 10_000,
+      prompt_ms: null,
+      input_tokens: 9000,
+      cached_tokens: 1000,
+      points: [
+        [6000, 80],
+        [8000, 120],
+        [10000, 240],
+      ],
+    });
+    render(<VitalsScreen selectedTurnId={`call:${done.id}`} onSelectTurn={vi.fn()} />);
+
+    const graph = await screen.findByRole("img", { name: "Decode speed over the call" });
+    expect(opsVitalsCallTrace).toHaveBeenCalledWith(done.id);
+    // 40, then 20, then 60 tokens a second: one stepped line, never broken apart.
+    const d = graph.querySelector(".ln")?.getAttribute("d") ?? "";
+    const m = /^M40,([\d.]+)H60V([\d.]+)H80V([\d.]+)H100$/.exec(d);
+    expect(m).not.toBeNull();
+    const [y40, y20, y60] = (m ?? []).slice(1).map(Number);
+    // Higher speed sits higher on the chart (smaller y).
+    expect(y60).toBeLessThan(y40 as number);
+    expect(y40).toBeLessThan(y20 as number);
+    expect(graph.querySelector(".prefill")?.getAttribute("width")).toBe("40");
+    expect(screen.getByText("prefill 4s · 900 t/s avg")).toBeInTheDocument();
+    expect(screen.getByText("top 60 t/s")).toBeInTheDocument();
+  });
+
+  it("says a running call is still reading rather than drawing nothing", async () => {
+    const reading = call({ started_ms: Date.now() - 3000 });
+    opsVitalsCalls.mockReset().mockResolvedValue(calls({ running: [reading] }));
+    opsVitalsCallTrace.mockResolvedValue({
+      started_ms: reading.started_ms,
+      first_token_ms: null,
+      ended_ms: null,
+      prompt_ms: null,
+      input_tokens: null,
+      cached_tokens: null,
+      points: [],
+    });
+    render(<VitalsScreen selectedTurnId={`call:${reading.id}`} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText(/Still reading the prompt/)).toBeInTheDocument();
   });
 });
