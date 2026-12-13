@@ -56,7 +56,10 @@ docker run --rm $TTY_FLAG --name "$CONTAINER" \
   -e SELECTED="$selected" -e FULL="$full" -e MANAGED="$MANAGED_SUBDIRS" \
   -v "$MODELS_DIR:/models" python:3.11-slim sh -c '
 set -eu
-python -I - <<'"'"'PY'"'"'
+# The bound lives HERE, on python, not around the caller: sh is PID 1 in this container and
+# ignores SIGTERM, so a timeout outside never stops a hung download (review, 2026-12-13).
+# Python exiting ends sh, which stops the container and every process left in it.
+timeout "${SYNC_TIMEOUT_S:-3600}" python -I - <<'"'"'PY'"'"'
 import json, os, shutil, subprocess, sys
 
 root = "/models"

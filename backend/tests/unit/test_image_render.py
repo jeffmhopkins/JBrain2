@@ -625,3 +625,49 @@ def test_tiny_wide_and_tall_round_halves_up_like_the_screen() -> None:
 
     assert _dims("wide", "tiny") == (512, 320)
     assert _dims("tall", "tiny") == (320, 512)
+
+
+async def test_a_refused_render_keeps_the_warm_model_on_its_timer(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Refusal cancels nothing it does not restore: the warm model still unloads on time."""
+    clock = _IdleClock(120.0)
+    model = catalog.get(GEN_MODEL)
+    assert model is not None
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + 1.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        idle_unload_s=120.0,
+        sleep=clock.sleep,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="y", aspect="square", resolution="tiny")
+    await _settle()
+    assert gateway.frees == []
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)], "the timer was re-armed and fired"
+
+
+async def test_a_keep_warm_change_during_a_render_is_applied_after_it(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The late window: the render has read the old keep-warm when the owner picks "unload
+    right away". Settings returns at once; the render re-applies the new value once armed."""
+    setting = [300.0]
+    svc_box: list[ImageRenderService] = []
+
+    async def load() -> float:
+        value = setting[0]
+        if value == 300.0:
+            setting[0] = 0.0
+            await svc_box[0].apply_keep_warm()  # lock held: flags it and returns
+        return value
+
+    svc, _, _, gateway = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=load)
+    svc_box.append(svc)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == [(True, True)], "re-applied 0 after arming the stale 300"

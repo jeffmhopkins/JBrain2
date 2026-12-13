@@ -762,7 +762,10 @@ def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> Non
     text = (DEPLOY / "update-inner.sh").read_text()
     sync = text.index("src/deploy/image-models-sync.sh")
     assert text.index('local_engine_start "$SELECTED_ENGINE"') < sync
-    assert "timeout 3600 sh src/deploy/image-models-sync.sh" in text
+    # Bounded INSIDE the container: sh is its PID 1 and ignores SIGTERM, so a timeout
+    # around the caller would wait out a hung download anyway.
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    assert 'timeout "${SYNC_TIMEOUT_S:-3600}" python -I -' in script
 
 
 def test_update_releases_models_and_removes_the_gateway_before_building() -> None:

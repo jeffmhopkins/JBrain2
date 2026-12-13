@@ -1149,11 +1149,12 @@ fi
 # download what it added — so an update that changes the image model needs no shell step
 # (CLAUDE.md #10). Runs from the updater container (the PWA's Update) as well as the host;
 # it used to be host-only, which meant a PWA update never pulled a new image model at all.
-# Best-effort: a sync failure is logged, never fatal. AFTER the LLM engine is back, and
-# bounded, because a first ~16 GB download (or a hung pip/hf) must never hold jerv offline.
+# Best-effort: a sync failure is logged, never fatal. AFTER the LLM engine is back, so a first
+# ~16 GB download never holds jerv offline; the sync bounds its own download (an hour,
+# inside its container, where a timeout can actually stop it).
 if grep -q '^COMFYUI_ENABLED=true' .env; then
   echo "[update] syncing on-box image models"
-  timeout 3600 sh src/deploy/image-models-sync.sh \
+  sh src/deploy/image-models-sync.sh \
     || echo "[update] image-model sync skipped or timed out (will retry next update)"
 fi
 
