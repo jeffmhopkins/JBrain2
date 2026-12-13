@@ -1036,7 +1036,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   matching its stored text against the client-supplied history; a turn that can't be matched
   falls back to the old tail injection so the image is never silently dropped. Excludes ids
   already attached this turn and honors the per-turn image budget; bounded by
-  `transcript_store.carry_image_cap` / `trim_carried`, an allowance of its own rather than what the turn's own attachments leave; images only (a re-injected PDF's
+  `transcript_store.carry_image_cap` / `trim_carried`, on the local route an allowance of its own rather than what the turn's own attachments leave (a cloud route keeps the shared 20-image ceiling: Anthropic refuses full-size photos past 20 a request); images only (a re-injected PDF's
   pages would be heavy). A tool *result* cannot carry an image back on the local stack — only a
   user message can (llama.cpp serializes tool messages as text) — so this anchor is the only
   native way to keep seeing a prior image; a `view_image`-style tool is not viable there.

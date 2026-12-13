@@ -104,6 +104,18 @@ class InlineVideos:
         self._gateway = gateway
         self._clipper = clipper
 
+    async def built_tokens(self, ctx: SessionContext, info: AttachmentInfo) -> int | None:
+        """The token charge of `info`'s already-built inline clip, or None when it has none.
+        Reads only the cached record, so a caller can budget every earlier clip without
+        fetching or transcoding any of them."""
+        try:
+            record = await self._repo.native_clip(ctx, info.id)
+        except Exception as exc:  # noqa: BLE001 - a chat turn must never fail on a clip
+            log.warning("inline_video.failed", attachment=info.id, error=repr(exc))
+            return None
+        tokens = (record or {}).get("tokens")
+        return tokens if (record or {}).get("clip_id") and isinstance(tokens, int) else None
+
     async def clip(
         self, ctx: SessionContext, info: AttachmentInfo, *, budget: int
     ) -> InlineClip | None:

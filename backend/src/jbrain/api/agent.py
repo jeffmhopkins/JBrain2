@@ -1623,13 +1623,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if can_see_images:
         already = set(body.attachment_ids)
         cap = carry_image_cap(context_window)
+        if not await _exact_replay(router, model_override):
+            # A cloud provider gets the old shared ceiling: Anthropic refuses any image over
+            # 2000 px once a request holds more than 20, and uploads go at full size.
+            live_count = len(live_anchor[2]) if live_anchor is not None else 0
+            cap = min(cap, max(0, MAX_IMAGES_PER_TURN - len(images) - live_count))
         recent = trim_carried(
             await get_agent_transcript(request).recent_image_turns(attachment_ctx, body.session_id),
             cap,
         )
-        # Its own budget, not what this turn's attachments left of MAX_IMAGES_PER_TURN: that
-        # varies turn to turn, and a carried image falling off it mid-history would force the
-        # full re-read that `trim_carried` exists to ration.
+        # On the local route its own budget, not what this turn's attachments left of
+        # MAX_IMAGES_PER_TURN: that varies turn to turn, and a carried image falling off it
+        # mid-history would force the full re-read that `trim_carried` exists to ration.
         image_budget = cap
         unanchored: list[AttachmentInfo] = []
         # The transcript stores the owner's raw message, but the PWA's history entry for
@@ -1708,7 +1713,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # turn cannot be matched is not carried — on the volatile tail it would be re-read
             # every turn; its id is still in the history text.
             video_floor = 0
-            matched: list[tuple[int, InlineClip]] = []
+            matched: list[tuple[int, AttachmentInfo, int]] = []
             for content_text, video_infos in await get_agent_transcript(request).recent_video_turns(
                 attachment_ctx, body.session_id
             ):
@@ -1719,19 +1724,23 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 for info in video_infos:
                     if info.id in already:
                         continue
-                    clip = await inline_videos.clip(
-                        attachment_ctx, info, budget=INLINE_VIDEO_BUDGET_TOKENS
-                    )
-                    if clip is not None:
-                        matched.append((claimed, clip))
+                    # Budgeted on the cached charge, so a long chat never fetches the clips the
+                    # cut would throw away; a clip never built at its own turn is not carried.
+                    tokens = await inline_videos.built_tokens(attachment_ctx, info)
+                    if tokens is not None:
+                        matched.append((claimed, info, tokens))
             # Halves, not quarters: one clip can be a quarter of the budget on its own, and
             # quarter chunks would then cut on nearly every new clip.
             cut = chunked_cut(
-                [clip.tokens for _, clip in matched], carry_video_budget(context_window), chunks=2
+                [tokens for _, _, tokens in matched], carry_video_budget(context_window), chunks=2
             )
             placed: dict[int, list[InlineClip]] = {}
-            for claimed, clip in matched[cut:]:
-                placed.setdefault(claimed, []).append(clip)
+            for claimed, info, _tokens in matched[cut:]:
+                clip = await inline_videos.clip(
+                    attachment_ctx, info, budget=INLINE_VIDEO_BUDGET_TOKENS
+                )
+                if clip is not None:
+                    placed.setdefault(claimed, []).append(clip)
             for claimed, clips in placed.items():
                 note, anchor_images, anchor_videos = anchored.get(claimed, ("", (), ()))
                 anchored[claimed] = (
