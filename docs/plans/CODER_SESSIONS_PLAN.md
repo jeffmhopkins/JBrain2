@@ -1355,6 +1355,13 @@ terminal.
   `preserve_thinking=true`; off, it strips the traces. A long session now fills its slot
   sooner (the chat router can drop replay to fit; the coder route answers
   `context_length` and OpenCode compacts).
+- **Overview and Detail** (owner's pick of `docs/mocks/coder-session/views.html`). The chat
+  opens on the Overview: each turn is its task card (the plan's items, `- ` items as
+  subtasks, each with the steps taken while it was `in_progress` and their failures, a *now*
+  line while live) and its prose, with no inline calls; a task opens in place to its steps.
+  Detail, the ordinary chat, is one toggle away and remembered per session. The attribution
+  is the client's (`coderTasks`: a step belongs to the item the latest todo call before it
+  marked in progress), and `AGENTS.md` asks the agent to keep that list current.
 - **The chat follows the reveal.** Growth inside the conversation with no new message (the
   paced reveal of text already received, a code block laying out) now re-pins the view
   while the reader is at the foot, and any move up lets go, even inside the foot's slack.
