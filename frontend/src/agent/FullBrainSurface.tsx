@@ -247,9 +247,15 @@ export function AgentTranscript({
   // returning to the bottom re-arms the follow. A few px of slack absorbs
   // sub-pixel rounding and the programmatic snap below (which lands ~0 here).
   const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
   function onChatScroll(): void {
     const el = chatRef.current;
-    if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+    if (!el) return;
+    // Any move up lets go, even inside the slack: the follow re-pins every frame while the
+    // reveal types, so a slow finger drag would otherwise never get clear of the foot.
+    const movedUp = el.scrollTop < lastTopRef.current - 1;
+    lastTopRef.current = el.scrollTop;
+    stickRef.current = !movedUp && el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
   }
 
   // A fresh session snaps to its newest turn regardless of where the last one
@@ -286,16 +292,37 @@ export function AgentTranscript({
   // callback ref runs at the moment the element itself appears, which is the only event
   // this observer actually cares about.
   const chatResizeRo = useRef<ResizeObserver | null>(null);
+  // The content can also grow with no new `messages`: the paced reveal keeps typing out
+  // text the stream already delivered, and a step or a code block opens or lays out late.
+  // Watching only the box's own size missed all of it, so a long code block arriving
+  // whole left the view behind while its reveal ran on (owner, 2026-12-13). Any change
+  // inside the box re-snaps, once per frame, while the reader is at the foot.
+  const chatMutations = useRef<MutationObserver | null>(null);
   const attachChat = useCallback((el: HTMLElement | null) => {
     chatRef.current = el;
     chatResizeRo.current?.disconnect();
     chatResizeRo.current = null;
+    chatMutations.current?.disconnect();
+    chatMutations.current = null;
     if (el && typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(() => {
         if (stickRef.current) el.scrollTop = el.scrollHeight;
       });
       ro.observe(el);
       chatResizeRo.current = ro;
+    }
+    if (el && typeof MutationObserver !== "undefined") {
+      let queued = false;
+      const mo = new MutationObserver(() => {
+        if (queued || !stickRef.current) return;
+        queued = true;
+        requestAnimationFrame(() => {
+          queued = false;
+          if (stickRef.current) el.scrollTop = el.scrollHeight;
+        });
+      });
+      mo.observe(el, { childList: true, subtree: true, characterData: true });
+      chatMutations.current = mo;
     }
   }, []);
 
