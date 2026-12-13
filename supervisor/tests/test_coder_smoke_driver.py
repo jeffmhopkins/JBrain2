@@ -839,6 +839,20 @@ def test_recorder_reads_the_pin_and_switches_from_the_dockerfile() -> None:
         recorder.dockerfile_pin("FROM x\n")
 
 
+def test_recorder_runs_the_shell_server_from_the_checkout() -> None:
+    config = json.loads(recorder.config_for("http://127.0.0.1:9"))
+    assert (
+        config["provider"]["jbrain"]["options"]["baseURL"]
+        == "http://127.0.0.1:9/llm/v1"
+    )
+    assert config["mcp"]["jbrain"]["url"] == "http://127.0.0.1:9/mcp"
+    assert config["mcp"]["shell"]["command"] == [
+        sys.executable,
+        str(recorder.SHELL_MCP),
+    ]
+    assert recorder.SHELL_MCP.is_file()
+
+
 def test_recorder_refuses_one_name_with_two_schemas() -> None:
     a = {"tools": [{"function": {"name": "t", "parameters": {"type": "object"}}}]}
     b = {"tools": [{"function": {"name": "t", "parameters": {"type": "string"}}}]}

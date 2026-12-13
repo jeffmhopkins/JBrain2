@@ -37175,3 +37175,68 @@ span.mc-map-world {
   color: var(--text-3);
   font-size: var(--fs-micro);
 }
+
+/* A structured plan's task rows (JERV_PLANS_AND_TASKS_PLAN.md P1): the Overview look, a
+   one-line result under each title and sub-tasks indented beneath their task. */
+.plan-task {
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+}
+.plan-task-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  width: 100%;
+  padding: 7px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.plan-task-head {
+  cursor: pointer;
+}
+.plan-task-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.plan-task-res {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.plan-task.sub {
+  padding-left: 22px;
+}
+.plan-task.sub .plan-box {
+  width: 13px;
+  height: 13px;
+  border-radius: 7px;
+}
+.plan-task.blocked .plan-box {
+  border-color: var(--amber);
+  color: var(--amber);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+}
+.plan-task.skipped .plan-box {
+  color: var(--bg);
+}
+.plan-task.done .plan-task-res {
+  text-decoration: none;
+}
+.plan-results-chevron.open {
+  transform: rotate(90deg);
+}
+.plan-task-note {
+  padding-left: 33px;
+}
+/* The option the agent recommends on its question card. */
+.fb-shell .fb-q-rec {
+  font-weight: 500;
+  color: var(--steel);
+}

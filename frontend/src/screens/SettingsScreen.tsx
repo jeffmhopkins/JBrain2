@@ -1117,12 +1117,13 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                   </label>
                   <label className="settings-field">
                     Pitch: {(brainPitch ?? 0) > 0 ? "+" : ""}
-                    {brainPitch ?? 0} semitones
+                    {(brainPitch ?? 0).toFixed(2)} semitones
+                    {/* Quarter-semitone steps: a whole semitone was too coarse to tune a voice by ear. */}
                     <input
                       type="range"
                       min={-12}
                       max={12}
-                      step={1}
+                      step={0.25}
                       value={brainPitch ?? 0}
                       aria-label="Pitch"
                       disabled={brainPitch === null}

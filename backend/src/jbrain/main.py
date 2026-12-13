@@ -215,6 +215,7 @@ from jbrain.coder import mcp_route as coder_mcp_route
 from jbrain.coder import pty_bridge as coder_pty
 from jbrain.coder import routes as coder_routes
 from jbrain.coder import supervisor as coder_sup
+from jbrain.coder import vnc_bridge as coder_vnc
 from jbrain.coder import web_tools
 from jbrain.coder.bookkeeping import run_sweeps, sweep_sessions
 from jbrain.coder.public_address import PublicAddress
@@ -2413,6 +2414,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The owner's Coder sessions (cookie-authed, owner-only) and their terminal socket.
     app.include_router(coder_routes.router, prefix="/api")
     app.include_router(coder_pty.router, prefix="/api")
+    app.include_router(coder_vnc.router, prefix="/api")
     app.include_router(jcode_share.router, prefix="/api")
     app.include_router(jcode_terminal.router, prefix="/api")
     # The host-mode web preview proxy (docs/archive/JCODE_PREVIEW_HOST_PLAN.md). NOT under /api:

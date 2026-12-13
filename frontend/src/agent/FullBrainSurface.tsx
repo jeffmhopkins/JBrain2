@@ -1201,12 +1201,28 @@ function Bubble({
     // one where the owner reads it and approves. That card (emitted while the plan was a
     // `not_approved` draft) stays put and, being live, reconciles to show the plan's current
     // state (Approved → Working → Complete) as its anchored record in the transcript. The
-    // plan_cards jerv emits on later CONTINUATION step turns (each `write_plan` tick, emitted
+    // plan_cards jerv emits on later CONTINUATION step turns (each `plan` tick, emitted
     // while `in_work`) are dropped — the working plan lives behind the composer pill's popover
     // and the status-line countdown, so those would only stack down the chat and crowd other
     // tool views. Keyed off the VIEW's own frozen payload status, so the decision is per-card
     // (which turn emitted it) rather than the single live session status.
     .filter((v) => v.view !== "plan_card" || v.data.status === "not_approved")
+    // jerv may work a draft inside one turn, each `plan` / `task_note` emitting the card
+    // again: show ONE card per plan, where it first appeared, carrying the latest write. Later
+    // copies are dropped (they always come after it, so no other view's position shifts).
+    .filter(
+      (v, i, all) =>
+        v.view !== "plan_card" ||
+        !all.some((w, j) => j < i && w.view === "plan_card" && w.data.plan_id === v.data.plan_id),
+    )
+    .map((v) => {
+      if (v.view !== "plan_card") return v;
+      let latest = v;
+      for (const w of message.views) {
+        if (w.view === "plan_card" && w.data.plan_id === v.data.plan_id) latest = w;
+      }
+      return latest;
+    })
     .map((v) => {
       if (v.view !== "generated_image") return v;
       const preview = imagePreviews[nextImagePreview++];

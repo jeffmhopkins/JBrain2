@@ -44,6 +44,8 @@ export interface AskCandidate {
   label: string;
   detail: string;
   value: string;
+  /** The asker's recommended option (`ask_owner`'s `recommended`), marked on its chip. */
+  recommended?: boolean;
 }
 
 /** One question of an open set, as `ask_owner` recorded it. */
@@ -130,6 +132,18 @@ export function parseCandidates(raw: string): AskCandidate[] {
   }));
 }
 
+/** Mark the candidate the asker recommends. The server keeps `recommended` only when it is
+ * one of the candidates, so a match on the label or the whole candidate is all it can be. */
+export function markRecommended(candidates: AskCandidate[], pick: string): AskCandidate[] {
+  const want = pick.toLowerCase();
+  if (!want) return candidates;
+  return candidates.map((c) =>
+    c.label.toLowerCase() === want || c.value.toLowerCase() === want
+      ? { ...c, recommended: true }
+      : c,
+  );
+}
+
 /** One row of a `questions` array as a field bag.
  *
  * A row sent as a BARE STRING is read as its question, which is what `asktools._asked`
@@ -174,7 +188,10 @@ export function askedQuestions(args: Record<string, unknown> | undefined): Asked
       id: oneLine(row.id) || `q${i + 1}`,
       question,
       blocks: oneLine(row.blocks),
-      candidates: parseCandidates(oneLine(row.candidates)),
+      candidates: markRecommended(
+        parseCandidates(oneLine(row.candidates)),
+        oneLine(row.recommended),
+      ),
     });
   });
   return asked;

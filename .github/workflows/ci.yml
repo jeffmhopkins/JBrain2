@@ -88,10 +88,12 @@ jobs:
               # uncovered change is a containment change.
               - 'deploy/pysandbox/**'
               # The Coder route's recorded tool sets: test_coder_opencode_tools.py hashes the
-              # image's OpenCode config and switches and the desktop's overlay and MCP server,
-              # so a PR touching only those must run it, or main goes red for the next one.
+              # image's OpenCode config and switches, the background-command server, and the
+              # desktop's overlay and MCP server, so a PR touching only those must run it, or
+              # main goes red for the next one.
               - 'deploy/coder/opencode.json'
               - 'deploy/Dockerfile.coder'
+              - 'deploy/coder/shell/**'
               - 'deploy/coder/desktop/**'
               # Its image and its compose service. test_pysandbox_server.py asserts on the
               # compose topology (the `sandbox` network is `internal: true` and holds
@@ -245,8 +247,8 @@ jobs:
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: uv run pyright
       # The Coder model route, its request checks, the MCP server and its web tools, the
-      # network modes' checks, and the ACP client, translator and its diff worker face a
-      # hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
+      # network modes' checks, the ACP client, translator and its diff worker, and the
+      # desktop viewer's ticket and socket face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
@@ -254,11 +256,13 @@ jobs:
           tests/unit/test_coder_secrets.py tests/unit/test_coder_pty.py
           tests/unit/test_coder_netmode.py tests/unit/test_coder_web_tools.py
           tests/unit/test_coder_acp_client.py tests/unit/test_coder_acp_translate.py
+          tests/unit/test_coder_vnc.py
           --cov=jbrain.coder.request_check --cov=jbrain.coder.llm_route
           --cov=jbrain.coder.mcp_route --cov=jbrain.coder.secrets
           --cov=jbrain.coder.pty_bridge --cov=jbrain.coder.netmode
           --cov=jbrain.coder.web_tools --cov=jbrain.coder.acp_client
           --cov=jbrain.coder.acp_translate --cov=jbrain.coder.diff_worker
+          --cov=jbrain.coder.vnc_bridge
           --cov-report=term-missing --cov-fail-under=100
       # The pysandbox sidecar's image, built (not pushed) as a PR gate — the same reasoning
       # the supervisor job records for Dockerfile.sdr. It belongs here rather than in
@@ -481,7 +485,8 @@ jobs:
       # the per-session gateway's request handling (deploy/coder/gateway, loaded by path like
       # deploy/sdr), are security paths: held at 100% line coverage. So are the desktop's
       # MCP server and launcher (deploy/coder/desktop; its probe is omitted in
-      # supervisor/pyproject.toml, which says why).
+      # supervisor/pyproject.toml, which says why), and the agent's background-command
+      # server (deploy/coder/shell: model output into a process it starts and signals).
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
@@ -489,7 +494,7 @@ jobs:
           --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
           --cov=supervisor.coder_desktop --cov=supervisor.coder_reencode
           --cov=../deploy/coder/desktop
-          --cov=../deploy/coder/relay
+          --cov=../deploy/coder/relay --cov=../deploy/coder/shell
           --cov-report=term-missing --cov-fail-under=100
       # The sdr sidecar's image, built (not pushed) as a PR gate. It belongs here rather
       # than in `images`, which is `if: github.event_name == 'push'` and so post-merge
