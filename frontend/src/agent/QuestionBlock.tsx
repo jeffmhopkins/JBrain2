@@ -51,7 +51,10 @@ function Candidate({
       disabled={frozen}
       onClick={onPick}
     >
-      <span className="fb-q-opt-name">{candidate.label}</span>
+      <span className="fb-q-opt-name">
+        {candidate.label}
+        {candidate.recommended && <span className="fb-q-rec"> · recommended</span>}
+      </span>
       {candidate.detail && <span className="fb-q-opt-detail">{candidate.detail}</span>}
     </button>
   );

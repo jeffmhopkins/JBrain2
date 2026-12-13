@@ -2783,14 +2783,33 @@ export interface ListOut {
 export interface PlanResult {
   heading?: string;
   note: string;
+  /** The task a structured plan's note belongs to; absent on a note about the whole plan. */
+  task_id?: string;
   /** Wall-clock seconds the step took (start of its turn → result recorded), when timed. */
   secs?: number;
+}
+
+export type PlanTaskStatus = "todo" | "active" | "done" | "blocked" | "skipped";
+
+/** One task of a structured plan, with one level of sub-tasks. Times are the server's. */
+export interface PlanTask {
+  id: string;
+  title: string;
+  status: PlanTaskStatus;
+  result?: string;
+  started_at?: string;
+  finished_at?: string;
+  subtasks?: PlanTask[];
 }
 
 export interface PlanOut {
   /** The plan's own identity — a card polls/mutates by it; many plans may share a session. */
   plan_id: string;
   session_id: string;
+  /** The structured plan (JERV_PLANS_AND_TASKS_PLAN.md P1); null on an older Markdown plan,
+   * which `body` alone describes. `body` is rendered from `tasks` when they are set. */
+  title?: string | null;
+  tasks?: PlanTask[] | null;
   body: string;
   status: string;
   updated_at: string;

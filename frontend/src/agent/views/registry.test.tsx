@@ -1059,6 +1059,58 @@ describe("ToolView registry", () => {
     expect(onPlanChanged).toHaveBeenCalled();
   });
 
+  it("renders a structured plan_card's tasks, sub-tasks, results and per-task notes", async () => {
+    const tasks = [
+      {
+        id: "t1",
+        title: "Find carry-ons",
+        status: "done" as const,
+        result: "5 found",
+        started_at: "2026-12-13T10:00:00Z",
+        finished_at: "2026-12-13T10:02:14Z",
+      },
+      {
+        id: "t2",
+        title: "Compare them",
+        status: "active" as const,
+        subtasks: [{ id: "t2.1", title: "Weight", status: "todo" as const }],
+      },
+    ];
+    const results = [
+      { task_id: "t1", note: "Cotopaxi, Peak Design" },
+      { note: "plan-wide caveat" },
+    ];
+    vi.spyOn(api, "getPlan").mockResolvedValue(
+      planOut({ status: "not_approved", title: "Carry-ons", tasks, results }),
+    );
+    const { getByText, getByRole, queryByText } = render(
+      <ToolView
+        payload={payload({
+          view: "plan_card",
+          data: {
+            plan_id: "p1",
+            session_id: "s1",
+            body: "",
+            title: "Carry-ons",
+            tasks,
+            results,
+            status: "not_approved",
+          },
+        })}
+      />,
+    );
+    expect(getByText("Carry-ons")).toBeInTheDocument();
+    expect(getByText("5 found")).toBeInTheDocument();
+    expect(getByText("2m 14s")).toBeInTheDocument();
+    expect(getByText("Weight")).toBeInTheDocument();
+    expect(getByText("1 of 2 tasks")).toBeInTheDocument();
+    // The plan-wide note stays in the results list; the task's note folds under its task.
+    expect(getByText("Step 1")).toBeInTheDocument();
+    expect(queryByText("Cotopaxi, Peak Design")).not.toBeInTheDocument();
+    fireEvent.click(getByRole("button", { name: /Find carry-ons/ }));
+    expect(getByText("Cotopaxi, Peak Design")).toBeInTheDocument();
+  });
+
   it("edits then approves a plan_card draft in place", async () => {
     vi.spyOn(api, "getPlan").mockResolvedValue(
       planOut({ status: "not_approved", body: PLAN_BODY }),
