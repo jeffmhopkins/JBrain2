@@ -1587,6 +1587,29 @@ describe("ToolView registry", () => {
     expect(queryByLabelText("Open Pricing session")).toBeNull();
   });
 
+  it("labels a report jerv filed from a research plan, without rounds or a grade", () => {
+    const { getByText, queryByText } = render(
+      <ToolView
+        payload={payload({
+          view: "deep_research_report",
+          data: {
+            question: "Which carry-ons are worth it?",
+            complexity: "plan",
+            report_md: "The Allpa leads.[^1]",
+            web_sources: [{ url: "https://example.com/a", title: "A" }],
+            sub_agents: 1,
+            rounds: 0,
+            children: [],
+          },
+        })}
+      />,
+    );
+    expect(getByText("research plan")).toBeInTheDocument();
+    expect(getByText("1 source")).toBeInTheDocument();
+    expect(queryByText("plan")).toBeNull();
+    expect(queryByText(/round/)).toBeNull();
+  });
+
   it("renders a deep_research_report with provenance chips, the report body, and a roster", () => {
     expect(isKnownView("deep_research_report")).toBe(true);
     const { getByText, getByLabelText, queryByText, container } = render(
