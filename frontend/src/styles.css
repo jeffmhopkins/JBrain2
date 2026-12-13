@@ -10951,7 +10951,7 @@ button.small {
   align-items: center;
   gap: calc(9px * var(--font-scale));
   width: 100%;
-  min-height: calc(32px * var(--font-scale));
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: transparent;

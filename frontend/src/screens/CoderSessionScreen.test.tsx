@@ -186,7 +186,9 @@ describe("CoderSessionScreen", () => {
     expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
     // Overview is the default; Detail shows every call inline, and is remembered.
-    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    const toggle = screen.getByRole("button", { name: "Detail" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
     expect(screen.getByRole("button", { name: "Detail" })).toHaveAttribute("aria-pressed", "true");
     expect(localStorage.getItem("coder.chatView.s1")).toBe("detail");
     expect(screen.getByText("in progress")).toBeInTheDocument();
@@ -235,7 +237,13 @@ describe("CoderSessionScreen", () => {
         tools: [
           { id: "w0", name: "coder.read", ok: true, args: { locations: ["x"] }, sources: [] },
           { id: "t1", name: "coder.other", ok: true, summary: todos("rust"), sources: [] },
-          { id: "x1", name: "coder.execute", ok: true, args: { title: "curl rustup" }, sources: [] },
+          {
+            id: "x1",
+            name: "coder.execute",
+            ok: true,
+            args: { title: "curl rustup" },
+            sources: [],
+          },
           { id: "t2", name: "coder.other", ok: true, summary: todos("build"), sources: [] },
           {
             id: "x2",

@@ -242,7 +242,7 @@ export function CoderSessionScreen({
             aria-pressed={view === "detail"}
             onClick={() => pickView(view === "detail" ? "overview" : "detail")}
           >
-            {view === "detail" ? "Detail" : "Overview"}
+            Detail
           </button>
         )}
       </div>

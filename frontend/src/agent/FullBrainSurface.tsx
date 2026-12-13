@@ -422,7 +422,7 @@ export function AgentTranscript({
           onScroll={onChatScroll}
         >
           {fb.messages.map((m, i) =>
-            overview && m.role === "assistant" ? (
+            overview && m.role === "assistant" && m.views.every((v) => v.view === "diff") ? (
               <CoderOverviewTurn
                 // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
                 key={i}
@@ -2708,20 +2708,16 @@ const TERM_LINES = 14;
 
 /** The plan each turn began with: the newest one an earlier turn wrote. One pass, with a
  * settled turn's own reading cached on its message, since this reruns on every token. */
-function coderPriors(messages: readonly TranscriptMessage[]): PlanEntry[][] {
-  const out: PlanEntry[][] = [];
-  let carry: PlanEntry[] = [];
+function coderPriors(messages: readonly TranscriptMessage[]): (readonly PlanEntry[])[] {
+  const out: (readonly PlanEntry[])[] = [];
+  // The raw entries, cached with their turn: the same array next time, so a later turn's
+  // cache entry (keyed on this prior) still hits while another turn streams.
+  let carry: readonly PlanEntry[] = [];
   for (const m of messages) {
     out.push(carry);
     if (m.role !== "assistant") continue;
-    const { tasks } = turnTasks(m, carry);
-    if (tasks.length > 0) {
-      carry = tasks.map((t) => ({
-        content: t.sub ? `- ${t.content}` : t.content,
-        status: t.status,
-        priority: "medium",
-      }));
-    }
+    const { entries } = turnTasks(m, carry);
+    if (entries.length > 0) carry = entries;
   }
   return out;
 }
@@ -2776,8 +2772,8 @@ function CoderTaskRow({ task, live }: { task: CoderTask; live: boolean }): React
       <button
         type="button"
         className="coder-ov-row"
-        aria-expanded={open}
         disabled={n === 0}
+        aria-expanded={n > 0 ? open : undefined}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="coder-plan-box" aria-hidden="true">
@@ -2861,9 +2857,20 @@ function CoderOverviewTurn({
           )}
         </section>
       )}
-      {hasText && (
+      {(hasText || message.reasoning !== "" || message.thinking) && (
         <div className="bubble ai">
-          <Markdown text={message.text} streaming={live} />
+          {hasText && <Markdown text={message.text} streaming={live} />}
+          {/* The thinking, the copy button and the turn's time, as Detail has them; the
+              steps are the task card's, so none ride here. */}
+          <ActivityLine
+            reasoning={message.reasoning}
+            thinking={message.thinking}
+            streaming={live}
+            answerLength={message.text.length}
+            tools={[]}
+            turnMs={live ? undefined : message.elapsedMs}
+            copyText={!live && hasText ? message.text : ""}
+          />
         </div>
       )}
     </>

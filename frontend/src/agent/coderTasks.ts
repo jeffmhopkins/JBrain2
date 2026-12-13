@@ -24,6 +24,8 @@ export interface CoderTurnTasks {
   loose: ToolStep[];
   /** The item in progress now, if any. */
   current: CoderTask | undefined;
+  /** The plan as the agent wrote it (subtask marks kept): the next turn's `prior`. */
+  entries: readonly PlanEntry[];
 }
 
 const SUB = /^\s*(?:[-*•]\s+|\s{2,})/;
@@ -69,5 +71,5 @@ export function coderTasks(
   });
   // An item renamed or dropped since its steps ran: its steps are still the turn's work.
   for (const steps of byItem.values()) loose.push(...steps);
-  return { tasks, loose, current: tasks.find((t) => t.status === "in_progress") };
+  return { tasks, loose, current: tasks.find((t) => t.status === "in_progress"), entries: final };
 }
