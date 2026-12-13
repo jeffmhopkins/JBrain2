@@ -91,6 +91,11 @@ COPY deploy/coder/AGENTS.md /opt/coder/AGENTS.md
 COPY deploy/coder/fixture /opt/coder/fixture
 # `coder-relay --check` loads the relay, so a file that does not import fails the build,
 # not the first session.
+# The owner's terminal is `bash -l`, and Debian's /etc/profile resets PATH for a login
+# shell; this puts the home toolchain directories back (the agent's own commands get them
+# from the ENV PATH below).
+RUN printf '%s\n' 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:$PATH"' \
+      > /etc/profile.d/coder-path.sh
 RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
  && coder-relay --check \
  && node /opt/coder/fixture/gen.mjs \
@@ -153,6 +158,11 @@ ENV HOME=/home/coder \
     XDG_STATE_HOME=/home/coder/.local/state \
     XDG_CACHE_HOME=/home/coder/.cache \
     TMPDIR=/tmp
+# Every command the agent runs is a fresh non-login shell, so a toolchain it installs in its
+# home (rustup's ~/.cargo/bin, `uv tool`'s ~/.local/bin, a release binary in ~/bin) is on
+# the PATH without sourcing a profile first. The first session re-sourced ~/.bashrc in
+# every command, and lost tools whenever it forgot.
+ENV PATH=/home/coder/.local/bin:/home/coder/.cargo/bin:/home/coder/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # The hash of the build inputs (deploy/coder-runtime.sh); the supervisor compares a
 # running session's label with the image's to tell a stale sandbox.

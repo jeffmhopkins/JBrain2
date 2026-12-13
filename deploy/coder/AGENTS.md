@@ -12,6 +12,11 @@ machine. Knowing its shape saves you from guessing at it:
 - **You are not root, and the system is read-only.** `apt-get`, `sudo` and writing outside
   `/home/coder` and `/tmp` all fail; install tools into your home instead (rustup,
   `uv tool install`, `npm install --prefix ~/.local`, a release binary in `~/.local/bin`).
+- **`~/.local/bin`, `~/.cargo/bin` and `~/bin` are already on the PATH** of every command,
+  so a tool installed there works at once, with no profile to source.
+- **There are no credentials here.** `git push`, `gh` and anything else that needs a login
+  will not work, by design: the owner takes your changes out of the session. Don't spend
+  steps trying to authenticate.
 - **Already installed:** git, curl, wget, gcc/g++, make, cmake, pkg-config, the libc and
   OpenSSL headers, python3 with uv, Node.js with npm, ripgrep, jq, zip/unzip, xz, bzip2,
   file, patch, less and procps.
