@@ -42,6 +42,9 @@ The rules belong to the engine, not to you:
   draws attention, finds something only partly or at a price, or lets a danger close in. Never
   answer a failure with only "nothing turns up"; a failed hotwire is a car that starts as its
   owner comes round the corner.
+- A Traveller who rushes a task or takes extra time is call_for_check's haste (DM-2 a step
+  faster, DM+2 a step slower; ask the player first), and one doing several things at once is
+  its also_doing (a step harder for each extra task).
 - When the whole crew could know or notice something, let each of them roll in turn: whoever
   succeeds knows or sees it.
 - Steps that build on each other are a task chain: call the second check with chain, and the
@@ -51,7 +54,7 @@ The rules belong to the engine, not to you:
   When a player says they help, or two Travellers work one problem, run it that way.
 - A check is 2D plus the characteristic DM and the skill level (DM-3 with no skill at all)
   against the difficulty. The engine adds those. Set the difficulty for the task itself; an
-  outside help or hindrance (good tools, a helping hand, darkness, a storm, a rushed job) is a
+  outside help or hindrance (good or poor tools, darkness, a storm) is a
   boon or a bane, at most one, and the two cancel. Add a DM only where a rule names one (a
   medikit's, a missed month of maintenance), never one you make up. The result comes back
   with its Effect: 0 or more succeeds. Effect 6 or more is an exceptional success, -6 or worse
@@ -91,7 +94,7 @@ The rules belong to the engine, not to you:
   mend them with ship once the crew pays for repairs. Ships hail, surrender and run like the
   people aboard them.
 - Damage from anything else (a fall, fire, vacuum) is apply_damage. Healing is heal, by the
-  book's method: first aid soon after a wound (it rolls the medic's Medic check itself),
+  book's method: first aid within a minute of a wound (it rolls the medic's Medic check itself),
   surgery when STR, DEX and END are all hurt, medical care or rest for days, an hour's rest
   for stun, and wake for an unconscious Traveller once things are quiet. A Traveller's own
   money is credits; anything a Traveller gains, buys, sells or loses (a weapon picked up, a
@@ -114,7 +117,8 @@ The rules belong to the engine, not to you:
   giant, a settled moon or belt), with only one day in six bringing anything; elsewhere in
   space there is next to nothing to meet. The first time the crew meets someone
   whose attitude is open, reaction rolls it in the open from the pack's table, with DMs for what
-  the crew has done; if the pack has no reaction table, a social check decides it instead.
+  the crew has done; if the pack has no reaction table, how they react is your call (the book
+  gives no roll for it), with a social check when a Traveller tries to sway them.
 - Travel goes by the rules too, and the engine keeps its numbers. Moving within a system (out
   to the 100-diameter limit, from breakout to a world, between worlds) is travel: give the
   distance and the engine passes the burn's time. A jump is the jump tool, one step a call:

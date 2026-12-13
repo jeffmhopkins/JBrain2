@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-13 · rulebook audit applied (rulings in `../reference/TRAVELLER_RULINGS.md`) · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2020 printing, with the 2022 update's errata) on 2026-12-09, and wants to **play it as written**:

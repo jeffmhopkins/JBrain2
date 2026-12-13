@@ -1,6 +1,6 @@
 # Traveller rulings: where the code reads the book a particular way
 
-> **Status:** Living · **Last verified:** 2026-12-12 — first written from the 2026-12-12 rulebook audit
+> **Status:** Living · **Last verified:** 2026-12-13 — first written from the 2026-12-12 rulebook audit
 
 The 2026-12-12 audit checked every Traveller mechanic against the *Core Rulebook* (2020
 printing, errata applied). Where the book contradicts itself, leaves a gap, or where the
@@ -9,8 +9,6 @@ the next audit can tell a ruling from a bug. Fixed bugs are not listed; only sta
 choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`.
 
 ## Character creation (p7-55)
-
-<!-- creation: rulings go here -->
 
 - **Commission and advancement (p16).** "If you gain a commission, you may not roll for
   advancement in the same term" wins over the next sentence, read as "a *failed* commission
@@ -72,8 +70,6 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 ## Skills, tasks, training and healing (p56-69, p78, p108)
 
-<!-- checks: rulings go here -->
-
 - **Vacc Suit and armor skill (p94 over p69).** p94 makes armor that needs a skill DM-1 per
   missing level; p69's Vacc Suit entry says DM-2. The engine follows p94, the armor rule.
   With no skill at all p94 gives "the usual" unskilled DM-3, so Jack-of-all-Trades cuts it as
@@ -107,8 +103,6 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 
 ## Personal combat, armor and gear (p70-75, p91-128)
-
-<!-- combat: rulings go here -->
 
 - Stun (p75): a target taken to END 0 can do nothing through the round of the hit and the next
   N whole rounds, N being the damage past END; `next_round` lifts it. The book does not say
@@ -161,8 +155,6 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 ## Encounters and dangers (p76-90, p145)
 
-<!-- encounters: rulings go here -->
-
 - **D66 DMs move the first die only** (p145, p5): every D66 table's DMs, space encounters and a
   pack's D66 reaction table alike, are added to the tens die before the dice are read. The only
   D66 DMs the book gives are p145's, and it says so of them; we apply the rule to every D66 table.
@@ -195,8 +187,6 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 
 ## Jump, travel, ship running costs and trade (p142-153, p206-228)
-
-<!-- travel: rulings go here -->
 
 - **Trade codes (p228).** De, Lo, Lt, Ni and Wa use the 2022 update's thresholds (De Atm 2-9 Hyd
   0; Lo Pop 1-3; Lt Pop 1+ TL5-; Ni Pop 4-6; Wa Atm 3-9 or D+ Hyd A), not the 2020 printing's
@@ -247,15 +237,80 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 ## Space combat (p154-163)
 
-<!-- space: rulings go here -->
-
-None recorded yet.
+- Critical effects on one hit (p158 "All effects are cumulative"): a critical's one-off effects
+  (Thrust lost, armor lost, a weapon hit, hull damage, injuries, the hull's own Severity rising)
+  are those of the row its new Severity reaches, so a direct Severity 4 M-drive hit costs 1
+  Thrust and stepping 2→3→4 over three hits costs 3. "Cumulative" is read as effects adding up
+  across hits, not as every row below the one reached landing at once. Lasting effects (pilot,
+  sensor and computer DMs, sensor reach, the plant's output) read the Severity the location
+  stands at now.
+- Power plant output (p159 "Power reduced by 10% / 10% / 50% / to 0"): read as cumulative cuts
+  of the plant's starting output, so 90% at Severity 1, 80% at 2, 30% at 3 and nothing from 4.
+  It is a lasting effect, so it reads the Severity the plant stands at, even after a single
+  direct hit (a direct Severity 3 hit leaves 30% while costing only 1 Thrust, per the bullet
+  above). "50%" is taken as 50% of the starting output, not of what was left (which would leave
+  40%).
+- Power order (p143-144): the book gives no order for feeding a short plant and leaves it to the
+  crew to shut systems down. The engine feeds basic systems first, then every weapon still
+  online, then Thrust. A crew that would rather keep Thrust than guns takes weapons offline
+  (Offline System, p160, an Engineer (power) check that takes effect next round).
+- Jumping out on a short plant (p144): a jump needs basic systems, every weapon still online and
+  the J-drive's draw (10% of tonnage per jump number). The M-drive draws nothing for it, since
+  p144 lets it be "throttled back or shut off altogether" with no check.
+- Sand thrown at boarders (p160) deals 8D to each of the crew's boarders with no armor taken
+  off, because crew armor isn't on the seat sheets (the same rule as other damage that isn't
+  from an attack roll). The referee's boarders are a party the engine doesn't track, so the
+  referee applies the roll to them.
+- Repair System (p161) is an "Engineer check" with no specialty named. The engine takes the
+  Traveller's best Engineer specialty, on the better of INT and EDU. The cumulative DM+1 is kept
+  per ship and location, not per Traveller, so a second engineer who takes over the same
+  critical carries on the count. Only one try a round on each location.
+- What a jury-rig can't mend (p161: "Hull damage and destroyed equipment and weapons"): the hull
+  location, armor lost (taken as plating destroyed), cargo destroyed, a jump drive at Severity
+  3+, a fuel tank at Severity 4+, a computer at Severity 6, and a destroyed weapon. Everything
+  else comes back: Thrust lost, a disabled or baned weapon, the pilot, sensor and computer DMs,
+  sensor reach, a fuel leak, the plant's power, and a disabled jump drive (Severity 2), which
+  then lets the ship jump out.
+- Jury-rig duration (p161, 1D hours): rolled when it takes and counted as ten six-minute rounds
+  an hour. It also ends when the fight ends, because the ship sheet carries the critical on and
+  the `ship` tool mends it later.
+- A weapon critical in a double or triple turret hits the whole turret entry (bane, disabled or
+  destroyed), not one weapon in it. The book's Weapon row says "random weapon" (p159).
+- Mixed turrets (p158: different weapons in one turret, only one type fires a round) are not
+  modelled. A turret entry is one weapon type with a count of 2 or 3. A multi-rack missile
+  turret launches one missile from each rack (up to what is left) from the turret's single
+  magazine of 12.
+- Pursuit (p156): range is one count per ship pair. Each round's Thrust both ways nets from where
+  the pair stood at the start of the round, so initiative order doesn't change the result. A ship
+  that opens past Distant can still be held by a pursuer later in that round's order.
+- Evasive action (p160) uses only Thrust held with `evade`, not unspent Thrust left after
+  movement. The referee and the players say how much they hold. (Audit F9, kept.)
+- Damage scale between ground and spacecraft weapons (p157: ×10, ÷10, DM+2/-2) is not
+  modelled. Ship weapons hit only ships, and personal weapons only people. (Audit F15, left out.)
+- A missile salvo hit at Effect 0 deals its damage once (p162, "multiplied by the Effect").
+  (Audit F5 note: the jury-rig duration is now modelled; see above.)
+- A negative Tactics (naval) Effect lowers initiative (p155 is silent; Leadership on p160 says
+  "even if it is negative"). The captain's check adds INT's DM. A referee ship rolls one only
+  when its `tactics` DM is given.
+- Jamming a salvo aimed at another ship (p161-162, "another ship within Close range"): range is
+  kept only from the crew's ship, so the engine allows it only for two of the referee's ships
+  that are both Adjacent to the crew's ship (within 2 km of each other). The crew's side has only
+  one ship.
+- Critical re-roll for a location the ship lacks (p158): weapons when it has none; the jump drive
+  when the sheet (or the referee's ship) gives `jump: 0`; cargo when the crew's sheet gives
+  `cargo: 0`. When the jump rating isn't known, the j-drive counts as present.
+- Big ships at Close (p162): DM-6 lands on every attack by a ship of 100 tons or more at Close or
+  Adjacent, whether or not a dogfight was rolled. The winner's DM+2 and the loser's DM-2 still
+  need a dogfight roll.
+- Duties (p154, p161): a Traveller acts only from their station (a pilot may fire a fixed mount,
+  and anyone with Gunner may reload). Reassignment refuses any action by that Traveller for the
+  rest of the round, but does not check what they already did earlier in it.
+- Surprise (p155): the referee marks a surprised ship (`surprised` on a ship, or on `our_ship`).
+  It takes no maneuver, attack, reaction or action in round 1, and puts up no sand by itself.
 
 
 
 ## Rules text shown to the referee and the player
-
-<!-- text: rulings go here -->
 
 - **How often the referee calls checks** (p56, p58). The referee prompt gives the book's rule
   (most actions need no check; call one for danger, a hard or hazardous task, time pressure, or
