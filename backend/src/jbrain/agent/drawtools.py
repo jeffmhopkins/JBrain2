@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import json
 import uuid
+from dataclasses import replace
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -42,6 +43,7 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.htmltools import inline_image_refs
 from jbrain.agent.loop import (
     CANVAS_CALL_BUDGET,
     CANVAS_LOOK_BUDGET,
@@ -51,7 +53,7 @@ from jbrain.agent.loop import (
 )
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.draw.compose import compose_png
-from jbrain.draw.scene import Background, Scene, SceneError, apply_ops
+from jbrain.draw.scene import Background, Element, Scene, SceneError, apply_ops
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
@@ -171,12 +173,34 @@ def build_canvas_handlers(
             return resolved
         return resolved[0]
 
+    async def _inline_blocks(ctx: ToolContext, scene: Scene) -> tuple[Scene, list[str]]:
+        """The scene with each html block's `jbrain-image:<id>` swapped for the picture's
+        bytes, for this render only: the saved scene keeps the short refs. A block whose
+        ref won't resolve is dropped from this render with a note, like a block that fails
+        to render, so the rest of the figure still draws."""
+        elements: list[Element] = []
+        notes: list[str] = []
+        for element in scene.elements:
+            if element.kind == "html" and "jbrain-image:" in element.html:
+                inlined = await inline_image_refs(
+                    element.html, ctx.session, maker=maker, images=images, blobs=blobs
+                )
+                if inlined.error:
+                    notes.append(f"{element.id} (html) did not render: {inlined.error}")
+                    element = replace(element, html="")
+                else:
+                    element = replace(element, html=inlined.html)
+            elements.append(element)
+        return replace(scene, elements=tuple(elements)), notes
+
     async def _render(ctx: ToolContext, scene: Scene) -> tuple[bytes, list[str]] | str:
         background = await _background_bytes(ctx, scene)
         if isinstance(background, str):
             return background
+        scene, inline_notes = await _inline_blocks(ctx, scene)
         try:
-            return await compose_png(scene, background, htmlrender)
+            png, notes = await compose_png(scene, background, htmlrender)
+            return png, [*inline_notes, *notes]
         except Exception as exc:  # noqa: BLE001 - a render failure is recoverable
             log.warning("canvas.render_failed", canvas=scene.canvas_id, error=str(exc))
             return f"That canvas could not be rendered: {exc}"

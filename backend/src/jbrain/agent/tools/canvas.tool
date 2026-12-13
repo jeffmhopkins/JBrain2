@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 5
+version: 6
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -25,7 +25,7 @@ params:
       description: Start a canvas ON TOP of an image the owner attached this chat (its id from the "[attached image ...]" line) — the way to box, circle, or label something in their photo or screenshot.
     on_image_id:
       type: string
-      description: Start a canvas on top of an image you made or grabbed earlier this chat (a grab_frame / fetch_image id).
+      description: Start a canvas on top of an image you made or grabbed earlier this chat (a generate_image / edit_image / grab_frame / fetch_image id) — e.g. a generated picture you label or annotate.
     ops:
       type: array
       description: The marks to lay down, applied in order. Give the WHOLE figure in one call, not one op per call. Each op is a flat object; fields an op doesn't use are ignored.
@@ -58,7 +58,7 @@ params:
             description: The words, for text / callout / label_box. A label, not a paragraph.
           html:
             type: string
-            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything."
+            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, render_html or fetch_image returned, at most 4 per block."
           tone:
             type: string
             description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. auto (default) is high contrast against what is underneath. Do NOT send hex."
@@ -109,7 +109,12 @@ rest still apply and you are told which failed and why.
 For anything wordy or styled — a wrapped paragraph, a list, a small table, a card with a
 heading — use `op: "html"` and write real HTML with inline CSS. It renders in a browser, so
 flexbox, rounded corners, shadows and translucency all work. It has no network access, so
-inline every style and never reference an external image, font, script or stylesheet.
+inline every style and never reference an external image, font, script or stylesheet. A
+picture from this chat is the exception: `<img src="jbrain-image:<image_id>">` places a
+`generate_image` / `edit_image` (or `render_html` / `fetch_image`) picture inside the block,
+sized and positioned by its CSS, so a blank sheet can hold a generated picture beside text or
+two pictures side by side. To put marks over ONE picture instead, open the canvas on it with
+`on_image_id`.
 
 **You cannot see the canvas.** Pass `look` to have the on-box vision model read it back to
 you — that is how you find *where* a thing is in the owner's photo before you box it, and how
