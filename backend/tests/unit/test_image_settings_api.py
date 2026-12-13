@@ -316,4 +316,13 @@ def test_download_image_model_409s(client: tuple[TestClient, FastAPI]) -> None:
     _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     _install_provisioner(app, 409, seen, {"detail": "another one-shot is running"})
     resp = test_client.post("/api/settings/image/provision")
-    assert resp.status_code == 409 and "another operation" in resp.json()["detail"]
+    # The supervisor's own reason is passed through, so the owner sees which job holds it.
+    assert resp.status_code == 409 and resp.json()["detail"] == "another one-shot is running"
+
+
+def test_download_image_model_is_the_owners() -> None:
+    app = create_app(_settings())
+    with TestClient(app) as anon:
+        app.state.auth_repo = FakeAuthRepo()
+        assert anon.post("/api/settings/image/provision").status_code == 401
+        assert anon.get("/api/settings/image/provision/status").status_code == 401

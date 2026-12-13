@@ -112,14 +112,16 @@ def test_image_provision_is_its_own_guarded_oneshot(
 
 
 def test_image_provision_syncs_then_starts_comfyui() -> None:
-    """The command: the weight sync first (its failure stops the chain), a bounded,
-    best-effort image pull, then the profile-gated service up."""
+    """The command: the weight sync first (its failure stops the chain), then the
+    profile-gated service up. Never a pull: the image is a floating tag, and moving it
+    under a working box has no smoke test and no rollback."""
     from supervisor.gateway import IMAGE_PROVISION_COMMAND
 
-    sync, rest = IMAGE_PROVISION_COMMAND.split(" && ", 1)
-    assert sync == "sh src/deploy/image-models-sync.sh"
-    assert "timeout 1800 docker compose --profile comfyui pull comfyui || true" in rest
-    assert rest.endswith("exec docker compose --profile comfyui up -d comfyui")
+    assert IMAGE_PROVISION_COMMAND.split(" && ") == [
+        "sh src/deploy/image-models-sync.sh",
+        "exec docker compose --profile comfyui up -d comfyui",
+    ]
+    assert "pull" not in IMAGE_PROVISION_COMMAND
 
 
 def test_oneshots_and_update_exclude_each_other(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]

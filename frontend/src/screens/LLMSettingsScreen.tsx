@@ -3088,6 +3088,10 @@ function ImageDownloadRow({ onDone }: { onDone: () => void }) {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const [error, setError] = useState("");
   const running = status?.state === "running";
+  // The parent re-renders on its own 4 s settings poll with a fresh callback each time; a
+  // ref keeps that from restarting (and so starving) this poll's interval.
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
   useEffect(() => {
     let live = true;
     api
@@ -3105,26 +3109,33 @@ function ImageDownloadRow({ onDone }: { onDone: () => void }) {
         .imageProvisionStatus()
         .then((s) => {
           setStatus(s);
-          if (s.state !== "running") onDone();
+          if (s.state !== "running") doneRef.current();
         })
         .catch(() => {});
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [running, onDone]);
+  }, [running]);
   const start = () => {
     setError("");
+    let refused = "";
     api
       .provisionImageModel()
       .catch((e: unknown) => {
-        // 409: another one-shot holds the guard; if it is this download, attach to it.
-        if (!(e instanceof ApiError && e.status === 409))
-          setError(e instanceof Error ? e.message : String(e));
+        refused =
+          e instanceof ApiError && e.status === 409
+            ? `${e.message || "Another operation is running"}. Try again when it finishes.`
+            : e instanceof Error
+              ? e.message
+              : String(e);
       })
       .then(() => api.imageProvisionStatus())
       .then((s) => {
         setStatus(s);
+        // A 409 from this same download running elsewhere just attaches to it; any other
+        // holder (an update, an LLM download, an engine switch) is said out loud.
+        if (refused && s.state !== "running") setError(refused);
         // A download with nothing to fetch can finish before the first poll.
-        if (s.state === "exited") onDone();
+        else if (!refused && s.state === "exited") doneRef.current();
       })
       .catch(() => {});
   };
@@ -3162,7 +3173,9 @@ function ImageServiceRow({
   onStop: () => void;
   onRefresh: () => void;
 }) {
-  const missing = image.enabled && image.models.some((m) => m.disk_gb == null);
+  // `enabled` is "every file on disk"; disk_gb is set by the first file alone, which would
+  // hide this row halfway through a download.
+  const missing = image.enabled && image.models.some((m) => !m.enabled);
   const state = image.reachable ? "running" : image.enabled ? "stopped" : "off";
   return (
     <div className={`onbox-svc llm-img llm-img-${state}`}>

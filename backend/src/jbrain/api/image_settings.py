@@ -230,7 +230,12 @@ async def start_provision(request: Request, settings: Settings) -> dict[str, obj
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     resp = await _supervisor(request).post("/image-provision", headers=_sup_headers(settings))
     if resp.status_code == 409:
-        raise HTTPException(status_code=409, detail="another operation is running")
+        # The supervisor says which: an update or download, an engine switch, a cleanup.
+        try:
+            detail = str(resp.json().get("detail") or "")
+        except ValueError:
+            detail = ""
+        raise HTTPException(status_code=409, detail=detail or "another operation is running")
     resp.raise_for_status()
     # The weights and the container are about to change under it: the next render loads cold.
     render = getattr(request.app.state, "image_render", None)
@@ -240,6 +245,7 @@ async def start_provision(request: Request, settings: Settings) -> dict[str, obj
 
 
 async def provision_status(request: Request, settings: Settings) -> dict[str, object]:
+    """The image-provision one-shot's {state, exit_code, log_tail}."""
     resp = await _supervisor(request).get(
         "/image-provision/status", params={"tail": 80}, headers=_sup_headers(settings)
     )

@@ -1497,8 +1497,9 @@ everything is PWA-operable:
 
 - **Settings → Image models → Download image model** fetches them on demand. The row shows
   while a catalog model is missing; it runs the supervisor's `image-provision` one-shot
-  (`deploy/image-models-sync.sh`, then a bounded `docker compose pull` of the ComfyUI image,
-  then the `comfyui` service up) with the last log line as progress. The debug twin is
+  (`deploy/image-models-sync.sh`, then the `comfyui` service up; it never pulls the floating
+  ComfyUI image tag) with the last log line as progress. A download cut off by the sync's
+  one-hour bound resumes on Retry, from its staging folder. The debug twin is
   `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
   It exists because the first update after a catalog change runs the updater script it
   STARTED with, from before the pull, so that update never syncs the new model.
