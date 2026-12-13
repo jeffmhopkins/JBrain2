@@ -6,6 +6,7 @@ from supervisor.app import create_app
 from supervisor.coder import CoderProbes
 from supervisor.coder_desktop import DesktopProbeDocker, DesktopProbes
 from supervisor.coder_docker import CoderDockerOps
+from supervisor.coder_reencode import CoderReencoder, ReencodeDockerOps
 from supervisor.coder_session import CoderSessions
 from supervisor.coder_smoke import CoderSmokes
 from supervisor.config import Settings
@@ -47,4 +48,5 @@ app = create_app(
         reserved_gb=desktop.reserved_gb,
     ),
     desktop=desktop,
+    reencoder=CoderReencoder(ReencodeDockerOps(client)),
 )

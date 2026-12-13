@@ -953,3 +953,191 @@ def test_apply_replay_honors_the_owner_toggle_and_the_template_gate() -> None:
     assert "chat_template_kwargs" not in off
     # A template that cannot render a replayed trace never gets one, toggle on or not.
     assert "reasoning_content" not in stripped(EngineEfforts(), "qwen3.5-4b")["messages"][1]
+
+
+# --- C6b: a desktop session's screenshots ----------------------------------------------------
+
+SHOT = b"\x89PNG\r\n\x1a\nsandbox-bytes"
+CLEAN = b"\x89PNG\r\n\x1a\nsupervisor-bytes"
+
+
+def _shot_body(*shots: bytes) -> dict[str, Any]:
+    import base64
+
+    parts: list[dict[str, Any]] = [{"type": "text", "text": "Attached media from tool result:"}]
+    for shot in shots:
+        url = "data:image/png;base64," + base64.b64encode(shot).decode()
+        parts.append({"type": "image_url", "image_url": {"url": url}})
+    return _body(messages=[{"role": "user", "content": "look"}, {"role": "user", "content": parts}])
+
+
+def _desktop_app(
+    answer: bytes | Exception = CLEAN,
+) -> tuple[FastAPI, CoderSession, Upstream, list[bytes], list[dict[str, Any]]]:
+    app, session, up = _app()
+    session.desktop = True
+    seen: list[bytes] = []
+    counted: list[dict[str, Any]] = []
+
+    async def reencode(png: bytes) -> bytes:
+        seen.append(png)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async def tokenizer(model: str, payload: dict[str, Any]) -> int:
+        counted.append(payload)
+        return 1000
+
+    app.state.coder_reencode = reencode
+    app.state.coder_tokenizer = tokenizer
+    return app, session, up, seen, counted
+
+
+def _sent_parts(up: Upstream) -> list[dict[str, Any]]:
+    return up.sent[-1]["messages"][1]["content"]
+
+
+def test_a_screenshot_reaches_the_model_only_as_the_supervisor_s_png() -> None:
+    import base64
+
+    app, session, up, seen, counted = _desktop_app()
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 200 and seen == [SHOT]
+    url = _sent_parts(up)[1]["image_url"]["url"]
+    assert url == "data:image/png;base64," + base64.b64encode(CLEAN).decode()
+    # The template and tokenizer get a marker in its place, and the image its ceiling.
+    assert counted[0]["messages"][1]["content"][1] == {"type": "text", "text": "[image]"}
+    assert "image_url" not in json.dumps(counted)
+    assert session.stats.image_refusals == 0
+
+
+def test_each_image_is_sized_at_its_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(local_catalog, "VISION_MAX_IMAGE_TOKENS", 10**9)
+    app, _, up, _, _ = _desktop_app()
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "context_length"
+    assert up.sent == []
+
+
+def test_each_screenshot_is_reencoded_once() -> None:
+    app, session, up, seen, _ = _desktop_app()
+    client = _client(app)
+    assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
+    assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
+    assert seen == [SHOT] and len(up.sent) == 2
+
+
+def test_the_cache_keeps_the_newest(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_route, "SCREENSHOT_CACHE", 2)
+    app, session, _, seen, _ = _desktop_app()
+    client = _client(app)
+    for i in range(3):
+        client.post(URL, json=_shot_body(SHOT + bytes([i])), headers=AUTH)
+    assert len(session.screenshots) == 2
+    client.post(URL, json=_shot_body(SHOT + b"\x00"), headers=AUTH)
+    assert len(seen) == 4
+
+
+def test_a_refused_screenshot_becomes_text_and_is_counted() -> None:
+    from jbrain.coder.supervisor import CoderSupervisorError
+
+    app, session, up, _, _ = _desktop_app(CoderSupervisorError(422, "supervisor: not a PNG"))
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 200
+    assert _sent_parts(up)[1] == {"type": "text", "text": "[a screenshot left out: not a PNG]"}
+    assert session.stats.image_refusals == 1
+
+
+@pytest.mark.parametrize("status", [503, 504])
+def test_a_busy_or_unreachable_decoder_holds_the_call(status: int) -> None:
+    from jbrain.coder.supervisor import CoderSupervisorError
+
+    app, session, up, _, _ = _desktop_app(CoderSupervisorError(status, "supervisor: busy"))
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 503 and r.headers[llm_route.HOLD_HEADER] == "busy"
+    assert r.json()["error"]["code"] == "busy" and up.sent == []
+    assert session.stats.busy == 1
+
+
+def test_an_unwired_decoder_holds_the_call() -> None:
+    app, _, up, _, _ = _desktop_app()
+    del app.state.coder_reencode
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 503 and up.sent == []
+
+
+def test_a_model_without_vision_never_sees_or_decodes_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_catalog, "supports_vision", lambda served: False)
+    app, session, up, seen, _ = _desktop_app()
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 200 and seen == []
+    assert "cannot see images" in _sent_parts(up)[1]["text"]
+    assert session.stats.image_refusals == 1
+
+
+def test_other_images_are_counted_as_refusals() -> None:
+    app, session, up, seen, _ = _desktop_app()
+    body = _shot_body()
+    body["messages"][1]["content"].append(
+        {"type": "image_url", "image_url": {"url": "http://192.168.1.1/x.png"}}
+    )
+    r = _client(app).post(URL, json=body, headers=AUTH)
+    assert r.status_code == 200 and seen == [] and session.stats.image_refusals == 1
+
+
+def test_the_default_decoder_is_the_supervisor() -> None:
+    from jbrain.coder import supervisor as coder_sup
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, content=CLEAN, headers={"content-type": "image/png"})
+
+    app, _, up, _, _ = _desktop_app()
+    del app.state.coder_reencode
+    sup = httpx.AsyncClient(base_url="http://sup", transport=httpx.MockTransport(handler))
+    app.state.coder_deps = SimpleNamespace(supervisor=sup, token="sup-token")
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 200 and calls[0].content == SHOT
+    assert calls[0].url.path == "/coder/reencode"
+    assert calls[0].headers["authorization"] == "Bearer sup-token"
+    assert coder_sup.REENCODE_TIMEOUT_S == 60.0
+
+
+@pytest.mark.parametrize(
+    "response,status",
+    [
+        (httpx.Response(200, content=b"x", headers={"content-type": "text/plain"}), 502),
+        (httpx.Response(413, json={"detail": "too big"}), 422),
+        (httpx.Response(422, json={"detail": "not a PNG"}), 422),
+        (httpx.Response(503, json={"detail": "busy"}), 503),
+        (httpx.Response(500, text="boom"), 502),
+    ],
+)
+async def test_the_supervisor_client_maps_its_answers(
+    response: httpx.Response, status: int
+) -> None:
+    from jbrain.coder import supervisor as coder_sup
+
+    client = httpx.AsyncClient(
+        base_url="http://sup", transport=httpx.MockTransport(lambda r: response)
+    )
+    with pytest.raises(coder_sup.CoderSupervisorError) as info:
+        await coder_sup.reencode(client, "t", SHOT)
+    assert info.value.status == status
+
+
+async def test_an_unreachable_supervisor_is_504() -> None:
+    from jbrain.coder import supervisor as coder_sup
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    client = httpx.AsyncClient(base_url="http://sup", transport=httpx.MockTransport(down))
+    with pytest.raises(coder_sup.CoderSupervisorError) as info:
+        await coder_sup.reencode(client, "t", SHOT)
+    assert info.value.status == 504

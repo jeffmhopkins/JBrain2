@@ -277,7 +277,14 @@ container.
      content part but `text` is refused** in v1. An `http(s)` image URL would be fetched by
      llama-server itself from an unfenced network, bypassing `coder-egress`, and even an
      inline image would feed hostile bytes to the image decoder in a model server that sits
-     on `internal` beside `db`;
+     on `internal` beside `db`. **The one exception (C6b)**: a desktop session's
+     screenshots. In a desktop session a user message may carry an inline
+     `data:image/png;base64,` part (at most 4 MiB); every other image part there becomes a
+     line of text saying it was left out, and only the newest four screenshots are kept.
+     Each is decoded by the supervisor (`POST /coder/reencode`) in a throwaway gVisor
+     container with no network, from the desktop image's stdlib decoder, and only the PNG
+     the supervisor then writes from the pixels reaches llama-server, so its decoder never
+     sees a byte the sandbox wrote;
    - a per-turn budget (`CODER_TURN_MAX_COMPLETIONS`, default 200; `CODER_TURN_MAX_MINUTES`,
      default 60, counted on time not held for `update` or `reattach`, so a turn waiting out
      an update is not cancelled for it; `busy` holds **do** count, so a sandbox cannot keep
@@ -1389,7 +1396,7 @@ The agent spent whole turns rebuilding libraries from source because it could no
 
 #### C6b — progress
 
-*In progress. Part 1 built (2026-12-13): the switch, without screenshots reaching the model.*
+*In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model.*
 
 - **The switch**: `desktop` on `app.coder_sandboxes` (migration 0295, off by default, read
   by the token lookup too), set at create (`POST /api/coder/sessions` and the debug route)
@@ -1419,11 +1426,28 @@ The agent spent whole turns rebuilding libraries from source because it could no
 - **Known edges**: the owner's smallest coder memory budget (7 GB) holds a plain session
   but never a desktop one (7.25 GB); a desktop session whose sandbox container is gone
   while its gateway runs is counted at the plain 6.25 GB until the sweep removes it.
-- **Still to come in C6b**: images through the coder route (the vision check, PNG only,
-  the throwaway re-encode, `modalities.input` gaining `image` for desktop sessions; until
-  then OpenCode keeps a screenshot from the model, which sees only the tool's text), the
-  relay's `/vnc` and the gateway's proxy, the viewer's own host, the PWA control, and the
-  on-box sign-off.
+- **Screenshots reach the model** (part 2, 2026-12-13). The desktop overlay sets the
+  session model's `modalities.input` to text and image (`coder-small` stays text-only, and
+  `attachment` stays false, so `read` still attaches nothing); OpenCode then puts a
+  screenshot in a user message after the tool result as an inline `image_url` part,
+  checked against the pinned build off the box. The coder route keeps those, in a desktop
+  session only, and only inline PNGs of at most 4 MiB, the newest four per request (older
+  ones and any other image become a line of text, so a stray image never wedges a
+  session's history). Each goes to the supervisor's `POST /coder/reencode`
+  (`supervisor/src/supervisor/coder_reencode.py`, at 100%): the IHDR read at fixed
+  offsets (at most 1920×1200), then `coder-png-decode` (`deploy/coder/desktop/png_decode.py`,
+  stdlib, 8-bit RGB or RGBA, no interlace, bounded inflate) in a throwaway runsc container
+  from the desktop image (no network, no capabilities, one core, 512 MB, 16 pids, in the
+  coder slice, killed at 30 s, two at once), the PNG passed in by `put_archive` and the
+  pixels printed as base64; the supervisor checks their exact length and writes its own
+  unfiltered PNG. The api keeps each answer by the source's SHA-256 (16 per session),
+  since OpenCode resends the history every call. A refused screenshot becomes text (and
+  counts in `image_refusals`); a busy or missing decoder holds the call as `busy`. The
+  prompt is sized with each image at `VISION_MAX_IMAGE_TOKENS`, and the desktop is refused
+  at create and start while the session's model has no vision. The vision projector is
+  already in every vision model's resident fit, so the ledger needs no new charge.
+- **Still to come in C6b**: the relay's `/vnc` and the gateway's proxy, the viewer's own
+  host, the PWA control, and the on-box sign-off.
 
 ### C5 — retire jcode
 
@@ -1476,7 +1500,7 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 | Secrets | The sandbox holds none. The model token lives in the gateway and only as a hash in the db. The relay secret lives in the gateway and is re-derived by the api from a key in the api-only `coder_secrets` volume; the db holds only its generation. Both are per session and revoked on stop and delete. |
 | The owner's browser, via Preview | Off by default; reachable only with the owner's partitioned cookie on the preview origin; the api's own CSP (no off-origin fetches, images or form posts) with service workers refused and site storage cleared on toggle; no referrer, no modals, popups or downloads; rewritten `Origin`/`Host`; streamed, capped responses; a persistent untrusted banner. |
 | The api process and sidecars | The runner advertises no file-system or terminal capability and refuses every agent-to-client method but two; frames are validated and capped; the MCP `web_fetch` takes no PDFs or other binary types, and there is no OCR tool, so no sandbox-written document or image is parsed by the api or a shared sidecar. |
-| Model servers | The coder route passes text content only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. |
+| Model servers | The coder route passes text content only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. A desktop session's screenshots (C6b) are the one image path: inline PNGs only, decoded in a throwaway, network-less gVisor container, and re-written by the supervisor from the bare pixels, so what llama-server decodes is the supervisor's own file. |
 
 **Residuals, accepted and stated to the owner in the new-session sheet:** gVisor is not a VM,
 so a Sentry escape is a host compromise. In network mode **Web** the sandbox can reach any

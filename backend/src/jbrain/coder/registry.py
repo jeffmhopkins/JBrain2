@@ -18,6 +18,7 @@ import hashlib
 import re
 import secrets
 import string
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -96,6 +97,9 @@ class CoderSession:
     repo_host: str | None = None
     # The desktop (C6b), read off the row like the mode: its tools are allowed only then.
     desktop: bool = False
+    # Re-encoded screenshots by their source's SHA-256 (C6b): OpenCode resends the whole
+    # history on every call, and each screenshot is re-encoded once. Newest last, capped.
+    screenshots: OrderedDict[str, str] = field(default_factory=OrderedDict)
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

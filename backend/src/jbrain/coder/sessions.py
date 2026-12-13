@@ -570,6 +570,15 @@ async def resolve_model(deps: CoderDeps, requested: str | None) -> str:
     return sole.served_model
 
 
+def check_vision(served: str, desktop: bool) -> None:
+    """The desktop's screenshots are the agent's eyes (C6b): refused, with the reason,
+    for a model that cannot see them."""
+    if desktop and not local_catalog.supports_vision(served):
+        raise CoderRefused(
+            409, f"the desktop needs a model that can see images, and {served} cannot"
+        )
+
+
 async def push_limits(deps: CoderDeps) -> CoderSettings:
     limits = await deps.limits()
     await coder_sup.set_limits(
@@ -651,6 +660,7 @@ async def prepare(
     if deps.residency is None or deps.ledger is None:
         raise CoderRefused(503, "Coder needs the on-box model ledger")
     served = await resolve_model(deps, model)
+    check_vision(served, desktop)
     limits = await deps.limits()
     async with deps.create_lock:
         live = [r for r in await deps.repo.list(ctx) if r.state in LIVE_STATES]
@@ -710,6 +720,7 @@ async def prepare_start(
                 f"this session runs {row.model} but the pooled engine serves {served} now;"
                 " switch the engine back, or start a new session",
             )
+        check_vision(served, row.desktop if desktop is None else desktop)
         live = [r for r in await deps.repo.list(ctx) if r.state in LIVE_STATES]
         other = next((r for r in live if r.model != served), None)
         if other is not None:
