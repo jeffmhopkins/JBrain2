@@ -902,7 +902,7 @@ def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
     assert kw["entrypoint"] == ["/usr/local/bin/coder-relay"] and kw["command"] == []
     assert kw["runtime"] == "runsc" and kw["user"] == "coder"
     assert kw["read_only"] is True
-    assert kw["tmpfs"] == {"/tmp": "size=1g,mode=1777"}
+    assert kw["tmpfs"] == {"/tmp": "size=1g,mode=1777,exec"}
     env = kw["environment"]
     assert env == {
         "HTTP_PROXY": "http://gw:3128",

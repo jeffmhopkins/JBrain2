@@ -1316,6 +1316,22 @@ are the whole of C6; C6a's own list follows them.
   a peak of 310–400 MB for the desktop on one local page. The box's own numbers, and
   whether its gVisor allows the user namespace, are what the probe run records here.
 
+#### Sandbox toolchain and the agent's guide (2026-12-13, after first use)
+
+The first real session (a Rust repo) found the sandbox too bare: no curl, no C compiler,
+and `/tmp` mounted `noexec` (Docker's default for a tmpfs), so rustup could not run what it
+unpacked. The image now ships the usual build kit, pinned like the rest (curl, wget,
+build-essential, cmake, pkg-config, the libc and OpenSSL headers, zip/unzip, xz, bzip2, jq,
+file, patch, less, procps, and Xvfb for tests that need a display); none of it widens egress, which is still the gateway's proxy
+and the session's mode, and python3 could already fetch anything curl can. The session's
+`/tmp` is mounted `exec`: the disk at `/home/coder` already runs whatever the agent
+writes. `deploy/coder/AGENTS.md`, loaded through `opencode.json`'s `instructions`, tells
+the agent the sandbox's shape (not root, read-only system, where to install, no
+credentials, the network modes, the bash tool's timeout in milliseconds) so it stops probing
+for it, and to work a job through to the end rather than stop to ask "shall I proceed?".
+The home toolchain directories are on the PATH of every command and of the owner's
+terminal.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch, without screenshots reaching the model.*
