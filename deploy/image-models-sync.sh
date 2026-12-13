@@ -33,7 +33,16 @@ MANAGED_SUBDIRS="diffusion_models text_encoders vae loras checkpoints"
 # Every docker step outside the download container is bounded too: the update no longer wraps
 # this script in a timeout (it could not stop the container), so a stalled registry or api
 # start must not hold the PWA's Update open forever.
-catalog() { timeout 300 docker compose run --rm --no-deps -T api python "$@"; }
+catalog() {
+  rc=0
+  timeout 300 docker compose run --rm --no-deps -T api python "$@" || rc=$?
+  if [ "$rc" -eq 124 ] || [ "$rc" -eq 143 ]; then
+    # A killed `compose run` leaves its daemon-owned container behind (`--rm` never fires),
+    # and the next one queues behind it: the same sweep update-inner.sh's run_bounded does.
+    docker ps -aq --filter "name=jbrain-api-run-" | xargs -r docker rm -f >/dev/null 2>&1 || true
+  fi
+  return "$rc"
+}
 
 if [ "$#" -eq 0 ]; then
   ids="$(catalog -c "from jbrain.image_gen import catalog; print(' '.join(catalog.recommended_ids()))")"
@@ -49,7 +58,11 @@ full="$(catalog -m jbrain.image_gen.catalog)"
 [ -n "$selected" ] && [ -n "$full" ] || { say "empty catalog manifest — aborting"; exit 1; }
 
 mkdir -p "$MODELS_DIR"
-timeout 900 docker pull -q python:3.11-slim >/dev/null || { say "could not pull python:3.11-slim — skipping"; exit 1; }
+# Refreshed when the registry answers, but a cached image is enough: a Docker Hub outage must
+# not skip a sync that has everything it needs.
+timeout 900 docker pull -q python:3.11-slim >/dev/null 2>&1 \
+  || docker image inspect python:3.11-slim >/dev/null 2>&1 \
+  || { say "could not pull python:3.11-slim and none is cached — skipping"; exit 1; }
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 trap 'docker rm -f "$CONTAINER" >/dev/null 2>&1 || true' EXIT INT TERM
 

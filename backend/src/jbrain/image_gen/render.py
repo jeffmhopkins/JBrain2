@@ -195,8 +195,8 @@ async def _to_completion(coro: Coroutine[Any, Any, None]) -> None:
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
-            if task.done():
-                break
+            # Recorded even when the task finished in the same tick: the cancel is the
+            # caller's, and swallowing it would let a timed-out request carry on.
             cancelled = True
     if cancelled:
         raise asyncio.CancelledError
@@ -440,8 +440,12 @@ class ImageRenderService:
         watcher: asyncio.Task[None],
     ) -> None:
         """Under the lock, after a render: keep it warm on the owner's setting, or let it go."""
-        with contextlib.suppress(asyncio.CancelledError):
+        try:
             await watcher
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # a dead watchdog must not skip the keep-warm/release below
+            log.warning("image_gen.watchdog_failed", exc_info=True)
         ok = succeeded and not breached.is_set()
         self._keep_changed = False
         keep = await self._keep_warm_s() if ok else 0
@@ -479,15 +483,19 @@ class ImageRenderService:
 
     async def _retime_warm(self) -> None:
         """Under the lock: put a warm model on the current keep-warm setting."""
-        self._keep_changed = False
-        if self._warm is None:
-            return
-        self._cancel_idle()
-        keep = await self._keep_warm_s()
-        if keep == 0:
-            await self._release(None)
-        else:
-            self._arm_idle(keep)
+        while True:
+            self._keep_changed = False
+            if self._warm is None:
+                return
+            self._cancel_idle()
+            keep = await self._keep_warm_s()
+            if keep == 0:
+                await self._release(None)
+            else:
+                self._arm_idle(keep)
+            # A change saved during the read above found the lock held and only flagged it.
+            if not self._keep_changed:
+                return
 
     async def _interrupt_quietly(self) -> None:
         try:

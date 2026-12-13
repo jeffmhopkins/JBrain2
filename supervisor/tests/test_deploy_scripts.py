@@ -767,7 +767,7 @@ def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> Non
     script = (DEPLOY / "image-models-sync.sh").read_text()
     assert "timeout 3600 python -I -" in script
     # ...and every docker step outside it is bounded on the caller's side.
-    assert "catalog() { timeout 300 docker compose run" in script
+    assert "timeout 300 docker compose run" in script
     assert "timeout 900 docker pull" in script and "--pull never" in script
 
 

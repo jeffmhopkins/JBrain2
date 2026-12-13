@@ -735,3 +735,17 @@ async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
     with pytest.raises(NoRoomError):
         await svc.generate(_OWNER, prompt="y", aspect="square", resolution="tiny")
     assert gateway.frees == [(True, True)]
+
+
+async def test_to_completion_keeps_a_cancel_that_lands_as_the_work_finishes() -> None:
+    """A request cancelled in the very tick its cleanup ends is still cancelled."""
+    from jbrain.image_gen.render import _to_completion
+
+    caller = asyncio.current_task()
+    assert caller is not None
+
+    async def work() -> None:
+        caller.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await _to_completion(work())
