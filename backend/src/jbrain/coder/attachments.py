@@ -7,8 +7,10 @@ and relay. The agent is told where they are in a note after the owner's words; t
 recorded message keeps only those words, with the files bound to it as its attachments,
 so the chat shows them as chips the way a jerv chat does.
 
-Every file is read under the session's narrowed firewall (`TurnAttachmentRepo.get`), so
-an id from another chat reads as missing and is refused rather than sent.
+Every file is read under the session's narrowed firewall (`TurnAttachmentRepo.get`), and
+must also have been uploaded into this chat and not yet be bound to a message: RLS scopes
+by domain, not by chat, so a `general` file from another chat would otherwise reach this
+sandbox and be moved off the message it belongs to.
 """
 
 from __future__ import annotations
@@ -60,6 +62,7 @@ class CoderAttachments:
         repo: TurnAttachmentRepo,
         blobs: BlobStore,
         ctx: SessionContext,
+        session_id: str,
         ids: Sequence[str],
     ) -> CoderAttachments:
         if len(ids) > MAX_ATTACHMENTS_PER_TURN:
@@ -71,7 +74,7 @@ class CoderAttachments:
             except ValueError:
                 raise CoderRefused(404, "an attached file is not in this chat") from None
             info = await repo.get(ctx, attachment_id)
-            if info is None:
+            if info is None or info.session_id != session_id or info.turn_id is not None:
                 raise CoderRefused(404, "an attached file is not in this chat")
             infos.append(info)
         return cls(deps, repo, blobs, ctx, infos)
@@ -81,7 +84,10 @@ class CoderAttachments:
         arrive refuses the whole turn, so the agent never reads a list naming a file
         that is not there."""
         for info in self.infos:
-            data = await self.blobs.get(info.sha256)
+            try:
+                data = await self.blobs.get(info.sha256)
+            except OSError:
+                raise CoderRefused(410, f"{info.filename} is no longer stored") from None
             path = await upload_file(self.deps, row, info.filename, data)
             self.placed.append((path, info))
         return note(self.placed) if self.placed else ""

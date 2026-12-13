@@ -1136,7 +1136,7 @@ async def _coder_chat(
             raise HTTPException(status_code=404, detail="no such session")
         try:
             attach = await CoderAttachments.resolve(
-                deps, repo, get_blob_store(request), ctx, body.attachment_ids
+                deps, repo, get_blob_store(request), ctx, session_id, body.attachment_ids
             )
         except CoderRefused as exc:
             raise HTTPException(status_code=exc.status, detail=exc.detail) from None

@@ -117,6 +117,11 @@ class AttachmentInfo:
     domain_code: str
     has_extracts: bool = False
     has_description: bool = False
+    # Which chat the file was uploaded into, and the message it is bound to (None until
+    # that message is recorded): RLS scopes a read by domain, not by chat, so a caller
+    # that must keep a file to its own chat checks these.
+    session_id: str | None = None
+    turn_id: str | None = None
 
 
 def _info(a: TurnAttachment) -> AttachmentInfo:
@@ -129,6 +134,8 @@ def _info(a: TurnAttachment) -> AttachmentInfo:
         domain_code=a.domain_code,
         has_extracts=a.has_extracts,
         has_description=a.has_description,
+        session_id=str(a.session_id),
+        turn_id=str(a.turn_id) if a.turn_id is not None else None,
     )
 
 

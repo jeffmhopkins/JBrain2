@@ -478,7 +478,9 @@ def test_a_coder_turn_hands_its_files_to_the_runner(
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
     chat_attachments.add(
-        AttachmentInfo(_ATT, "crash.log", "application/octet-stream", 4, "sha", "general")
+        AttachmentInfo(
+            _ATT, "crash.log", "application/octet-stream", 4, "sha", "general", session_id="sess-c"
+        )
     )
     runner = _FakeCoderRunner()
     _coder_app(client, runner)

@@ -16,8 +16,27 @@ CTX = SessionContext(principal_id="o", domain_scopes=("general",))
 ROW: Any = object()
 
 
-def _info(n: int, name: str, media: str = "text/plain", size: int = 10) -> AttachmentInfo:
-    return AttachmentInfo(f"00000000-0000-0000-0000-{n:012d}", name, media, size, f"sha{n}", "g")
+CHAT = "chat-1"
+
+
+def _info(
+    n: int,
+    name: str,
+    media: str = "text/plain",
+    size: int = 10,
+    session_id: str = CHAT,
+    turn_id: str | None = None,
+) -> AttachmentInfo:
+    return AttachmentInfo(
+        f"00000000-0000-0000-0000-{n:012d}",
+        name,
+        media,
+        size,
+        f"sha{n}",
+        "g",
+        session_id=session_id,
+        turn_id=turn_id,
+    )
 
 
 class Repo:
@@ -34,6 +53,8 @@ class Repo:
 
 class Blobs:
     async def get(self, sha: str) -> bytes:
+        if sha == "gone":
+            raise FileNotFoundError(sha)
         return sha.encode()
 
 
@@ -43,6 +64,7 @@ async def _resolve(repo: Repo, ids: list[str]) -> ca.CoderAttachments:
         repo,  # type: ignore[arg-type]
         Blobs(),  # type: ignore[arg-type]
         CTX,
+        CHAT,
         ids,
     )
 
@@ -91,6 +113,32 @@ async def test_unknown_or_too_many_files_are_refused(ids: list[str], status: int
     with pytest.raises(CoderRefused) as exc:
         await _resolve(Repo(), ids)
     assert exc.value.status == status
+
+
+async def test_a_file_from_another_chat_or_an_earlier_message_is_refused() -> None:
+    # RLS scopes by domain, not by chat: the chat and the binding are checked here.
+    other = _info(1, "theirs.txt", session_id="chat-2")
+    bound = _info(2, "old.txt", turn_id="t0")
+    for info in (other, bound):
+        with pytest.raises(CoderRefused) as exc:
+            await _resolve(Repo(info), [info.id])
+        assert exc.value.status == 404
+
+
+async def test_a_file_no_longer_stored_refuses_the_turn() -> None:
+    info = AttachmentInfo(
+        "00000000-0000-0000-0000-000000000001",
+        "a.txt",
+        "text/plain",
+        1,
+        "gone",
+        "g",
+        session_id=CHAT,
+    )
+    attach = await _resolve(Repo(info), [info.id])
+    with pytest.raises(CoderRefused) as exc:
+        await attach.upload(ROW)
+    assert exc.value.status == 410 and "a.txt is no longer stored" in exc.value.detail
 
 
 async def test_a_file_the_sandbox_refuses_refuses_the_turn(

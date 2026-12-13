@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ipaddress
+import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -1088,33 +1089,53 @@ async def cut_tunnels(deps: CoderDeps, row: SandboxRow) -> int | None:
 # A file the owner attaches in a Coder chat: the gateway and the relay hold the same cap.
 UPLOAD_MAX_BYTES: Final = 25 * 1024 * 1024
 UPLOAD_NAME_HEADER: Final = "X-Upload-Name"
+UPLOAD_ANSWER_CAP: Final = 4096
+UPLOAD_DEADLINE_S: Final = 120.0
+# What the relay writes: `~/uploads/` and a name from its own plain character set.
+UPLOAD_PATH_RE: Final = re.compile(r"/home/coder/uploads/[A-Za-z0-9._ ()+-]{1,130}")
 
 
 async def upload_file(deps: CoderDeps, row: SandboxRow, filename: str, data: bytes) -> str:
     """Write one attached file into the session's `~/uploads` through its gateway and
     relay; the path the relay chose (it never overwrites, so a second `shot.png` becomes
     `shot (2).png`). The relay cleans the name; it travels base64url so any name fits a
-    header. CoderRefused when the file is too big or the sandbox did not take it."""
+    header. CoderRefused when the file is too big or the sandbox did not take it.
+
+    The answer is sandbox-written: read raw and capped (never inflated by httpx), under
+    one deadline for the whole call (httpx's timeout is per read, which a relay dribbling
+    bytes would never trip while the turn's claim waits), and its path is accepted only
+    in the shape the relay writes."""
     if len(data) > UPLOAD_MAX_BYTES:
         raise CoderRefused(413, f"{filename} is over {UPLOAD_MAX_BYTES // (1024 * 1024)} MB")
     base = gateway_base(row.gateway_ip)
     secret = deps.relay_key.secret(row.sid, row.relay_generation)
-    name = base64.urlsafe_b64encode(filename.encode()[:1024]).decode().rstrip("=")
-    headers = {RELAY_HEADER: secret, UPLOAD_NAME_HEADER: name}
+    # Cut on a character boundary, so the relay can still decode the name.
+    raw_name = filename.encode()[:1024].decode("utf-8", "ignore").encode()
+    name = base64.urlsafe_b64encode(raw_name).decode().rstrip("=")
+    headers = {RELAY_HEADER: secret, UPLOAD_NAME_HEADER: name, "Accept-Encoding": "identity"}
+
+    async def post() -> tuple[int, bytes]:
+        async with (
+            deps.gateway_client(timeout=httpx.Timeout(60.0, connect=5.0)) as client,
+            client.stream("POST", f"{base}/relay/upload", content=data, headers=headers) as resp,
+        ):
+            return resp.status_code, await web_tools.read_capped(resp, UPLOAD_ANSWER_CAP)
+
     try:
-        async with deps.gateway_client(timeout=httpx.Timeout(60.0, connect=5.0)) as client:
-            resp = await client.post(f"{base}/relay/upload", content=data, headers=headers)
-    except httpx.HTTPError as exc:
+        status, body = await asyncio.wait_for(post(), UPLOAD_DEADLINE_S)
+    except TimeoutError:
+        raise CoderRefused(504, f"the sandbox took too long to take {filename}") from None
+    except (httpx.HTTPError, web_tools.ToolError) as exc:
         raise CoderRefused(502, f"the sandbox did not answer ({type(exc).__name__})") from None
     try:
-        path = resp.json().get("path") if resp.status_code == 200 else None
-    except (ValueError, AttributeError):
-        path = None
-    if not isinstance(path, str):
-        detail = _detail(resp)
-        raise CoderRefused(
-            502, f"the sandbox did not take {filename}: {detail or resp.status_code}"
-        )
+        answer = json.loads(body)
+    except ValueError:
+        answer = None
+    path = answer.get("path") if isinstance(answer, dict) else None
+    if status != 200 or not isinstance(path, str) or not UPLOAD_PATH_RE.fullmatch(path):
+        detail = answer.get("detail") if isinstance(answer, dict) else None
+        why = detail[:200] if isinstance(detail, str) and detail else str(status)
+        raise CoderRefused(502, f"the sandbox did not take {filename}: {why}")
     return path
 
 
