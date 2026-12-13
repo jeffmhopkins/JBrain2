@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type TravellerPending, type TravellerView, api } from "../../api/client";
 import { closeTopModalLayer } from "../../backLayers";
@@ -71,7 +72,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-// jsdom has no blob URLs; a preview only needs one to show.
+// jsdom has no blob URLs; a preview only needs one to show. Undone after each test.
 let blobUrls = 0;
 function stubBlobUrls(): void {
   Object.defineProperty(URL, "createObjectURL", {
@@ -80,6 +81,12 @@ function stubBlobUrls(): void {
   });
   Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
 }
+afterEach(() => {
+  // Unmount first: a preview revokes its URL as it goes.
+  cleanup();
+  Reflect.deleteProperty(URL, "createObjectURL");
+  Reflect.deleteProperty(URL, "revokeObjectURL");
+});
 
 describe("TravellerCreate", () => {
   it("opens a step with its coach card and the pack's own ⓘ, which folds away", async () => {
@@ -1624,6 +1631,51 @@ describe("TravellerSheet", () => {
     expect(
       screen.getByRole("button", { name: /Open .*'s portrait/ }).querySelector("img"),
     ).toHaveAttribute("src", "/p/7.webp?v=1");
+  });
+  it("drops a paint that lands after closing, and a reopened sheet shows it still painting", async () => {
+    stubBlobUrls();
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
+    );
+    let finish: (b: Blob) => void = () => {};
+    const paint = vi
+      .spyOn(api, "rpgPaintPortrait")
+      .mockImplementation(() => new Promise<Blob>((r) => (finish = r)));
+    // StrictMode's rehearsal unmount must not leave the sheet thinking it is closed.
+    render(
+      <StrictMode>
+        <TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Open .*'s portrait/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /Open .*'s portrait/ }));
+    expect(screen.getByRole("button", { name: "Painting…" })).toBeDisabled();
+    await act(async () => finish(new Blob(["late"], { type: "image/webp" })));
+    expect(screen.queryByRole("img", { name: /not kept yet/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    await act(async () => finish(new Blob(["fresh"], { type: "image/webp" })));
+    expect(await screen.findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    expect(paint).toHaveBeenCalledTimes(2);
+  });
+  it("asks for a second tap before discarding an unkept render", async () => {
+    stubBlobUrls();
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
+    );
+    vi.spyOn(api, "rpgPaintPortrait").mockResolvedValue(new Blob(["p"], { type: "image/webp" }));
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Open .*'s portrait/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to discard" }));
+    expect(within(screen.getByRole("dialog")).getByRole("img")).toHaveAttribute(
+      "src",
+      "/p/7.webp?v=1",
+    );
   });
   it("edits the stored face, then stacks a second edit on the unkept preview", async () => {
     stubBlobUrls();

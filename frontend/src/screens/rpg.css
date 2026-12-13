@@ -971,7 +971,7 @@
 .tv-head-row {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   padding-top: 8px;
 }
 .tv-avatar {
@@ -994,7 +994,7 @@
 .tv-pic {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .tv-pic-img {
   display: grid;

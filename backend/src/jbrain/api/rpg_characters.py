@@ -657,7 +657,8 @@ async def edit_character_portrait(
     else the stored portrait."""
     character = await _found(request, _owner(owner), number)
     render = _image_render(request)
-    if file is not None:
+    # An empty file part is no upload, as on the Images launcher (api/images_render.py).
+    if file is not None and file.filename:
         data = await file.read(MAX_UPLOAD_BYTES + 1)
         try:
             # Normalised like an upload, so the edit model only ever sees a sane ≤512 picture.

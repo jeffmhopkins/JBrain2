@@ -719,6 +719,26 @@ def test_an_edit_source_that_is_not_a_picture_is_refused(tmp_path: Path) -> None
     assert render.asks == []
 
 
+def test_an_oversize_edit_source_is_refused(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    big = b"\x89PNG\r\n\x1a\n" + b"0" * (8 * 1024 * 1024)
+    assert _edit(client, "add a hat", big).status_code == 413
+    assert render.asks == []
+
+
+def test_an_empty_file_part_edits_the_stored_portrait(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    out = client.post(
+        "/api/rpg/characters/1/portrait/edit",
+        data={"prompt": "add a hat"},
+        files={"file": ("", b"", "application/octet-stream")},
+    )
+    assert out.status_code == 200 and len(render.asks) == 1
+
+
 def test_nothing_to_edit_is_refused_before_rendering(tmp_path: Path) -> None:
     render = _Render()
     client, _, _ = _painting(tmp_path, render)
