@@ -5706,7 +5706,6 @@ export interface RpgVoiceContext {
 export type RpgEffortName = "gm" | "seat" | "ask" | "talk";
 export type RpgEffortLevel = "none" | "low" | "medium" | "high";
 
-/** Whether every game call's thinking is kept for the owner, and each kind of call's level. */
 /** A scene picture the box painted for a game (or is painting, or could not paint). It shows
  *  under transcript line `at`; `url` is set once it is ready. */
 export interface RpgPicture {
@@ -5727,6 +5726,7 @@ export interface RpgPictures {
   pictures: RpgPicture[];
 }
 
+/** Whether every game call's thinking is kept for the owner, and each kind of call's level. */
 export interface RpgThinking {
   show: boolean;
   efforts: Record<

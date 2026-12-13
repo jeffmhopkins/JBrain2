@@ -524,6 +524,10 @@ class RpgRunner:
         # The scene painter (rpg/pictures.py), read when needed: it exists only on a box that
         # can render, and a game without it simply plays without pictures.
         self._pictures = pictures
+        # The GM's picture asks this turn, started only once the turn's lines are saved: a
+        # turn cut off (a pause, an error) is thrown away, and a picture anchored to one of its
+        # lines would show under whatever line later took that place.
+        self._queued_pictures: dict[int, list[dict[str, Any]]] = {}
         self._rng = rng
         self._now = now
         self._slot = asyncio.Lock()
@@ -747,6 +751,7 @@ class RpgRunner:
             status=status,
             sessions=sessions,
         )
+        await self._start_pictures(ctx, game, len(table.transcript))
         events: list[dict[str, Any]] = [
             {"index": i, "entry": e} for i, e in enumerate(table.transcript) if i >= sent
         ]
@@ -783,6 +788,7 @@ class RpgRunner:
         self._tasks[game] = asyncio.create_task(self._run(ctx, game))
 
     async def _cancel(self, game: int) -> None:
+        self._queued_pictures.pop(game, None)
         talk = self._talks.get(game)
         if talk is not None and not talk.done():
             talk.cancel()
@@ -811,6 +817,8 @@ class RpgRunner:
                     await self._paused_on_error(ctx, game)
 
     async def _paused_on_error(self, ctx: SessionContext, game: int) -> None:
+        # The failed turn's lines are not saved, so neither are the pictures it asked for.
+        self._queued_pictures.pop(game, None)
         row, table = await self._load(ctx, game)
         if row.status == "done" or table.ended is not None:
             # Its end stands: only the write-back is owed, and `end` or a restart redoes it.
@@ -1430,8 +1438,7 @@ class RpgRunner:
         painter = self._pictures()
         if painter is None or not await painter.wanted(ctx, game):
             return
-        await painter.try_paint(
-            ctx,
+        self._queue_picture(
             game,
             at=len(table.transcript) - 1,
             source="scene",
@@ -1442,27 +1449,40 @@ class RpgRunner:
     async def _show_picture(
         self, ctx: SessionContext, game: int, table: Table, args: dict[str, Any]
     ) -> tuple[str, bool]:
-        """The GM's own `show_picture`: a big moment, painted under the newest line."""
+        """The GM's own `show_picture`: a big moment, painted under the newest line. Only an
+        empty ask is the GM's error; a picture that can't come now is said plainly, so the
+        referee's narration check never counts it as a refused change."""
         what = " ".join(str(args.get("what", "")).split())
         if not what:
             return "Say what the picture shows.", True
         painter = self._pictures()
         if painter is None or not await painter.wanted(ctx, game):
-            return "Pictures are off for this game; go on without one.", True
-        if painter.painting(game):
-            return "A picture is still being painted; go on without another.", True
+            return "Pictures are off for this game; go on without one.", False
+        if painter.painting(game) or self._queued_pictures.get(game):
+            return "A picture is already coming; go on without another.", False
         scene = table.state.get("scene") or {}
-        made = await painter.try_paint(
-            ctx,
+        self._queue_picture(
             game,
             at=max(0, len(table.transcript) - 1),
             source="moment",
             words=what,
             place=str(scene.get("title") or ""),
         )
-        if made is None:
-            return "No picture can be painted right now; go on without one.", True
         return _PAINTING, False
+
+    def _queue_picture(self, game: int, **request: Any) -> None:
+        self._queued_pictures.setdefault(game, []).append(request)
+
+    async def _start_pictures(self, ctx: SessionContext, game: int, saved: int) -> None:
+        """Start the pictures the GM asked for, now that their lines are saved. One paints at a
+        time, so a moment asked in the same turn as a scene is skipped by the painter."""
+        queued = self._queued_pictures.pop(game, [])
+        painter = self._pictures()
+        if painter is None:
+            return
+        for request in queued:
+            if request["at"] < saved:
+                await painter.try_paint(ctx, game, **request)
 
     async def _referee_call(
         self,
@@ -3206,6 +3226,9 @@ class RpgRunner:
         if painter is not None:
             await painter.cancel(game)
         async with self._lock(game):
+            if painter is not None:
+                # Again under the lock: an ask that started a picture since is stopped too.
+                await painter.cancel(game)
             # Read before the delete cascades the rows away, so their files go with them.
             keys = await self._store.picture_keys(ctx, game) if painter is not None else []
             gone = await self._store.delete_game(ctx, game)

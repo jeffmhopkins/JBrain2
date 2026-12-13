@@ -94,8 +94,10 @@ class Painter:
     def available(self) -> bool:
         return self.can
 
+    live: bool = True
+
     def painting(self, game: int) -> bool:
-        return True
+        return self.live
 
     async def paint(self, ctx: SessionContext, game: int, **kw: Any) -> int:
         if self.error is not None:
@@ -158,6 +160,12 @@ def test_the_list_carries_the_switch_and_urls_only_for_painted_pictures(tmp_path
     debug = TestClient(app_with(store, Painter(tmp_path)))
     assert debug.get("/api/debug/rpg/games/3/pictures").status_code == 200
     assert client.get("/api/rpg/games/4/pictures").status_code == 404
+    # A row painting with no render behind it reads as lost, so the screen stops waiting.
+    idle = Painter(tmp_path)
+    idle.live = False
+    lost = TestClient(app_with(store, idle)).get("/api/rpg/games/3/pictures").json()
+    assert not lost["painting"] and lost["pictures"][1]["status"] == "failed"
+    assert lost["pictures"][1]["reason"] == "The picture was lost."
 
 
 def test_the_switch_is_set_and_a_missing_game_is_a_404(tmp_path: Path) -> None:

@@ -193,7 +193,7 @@ async def test_cancel_marks_the_picture_failed_and_forget_drops_blobs() -> None:
     number = await p.paint(CTX, 2, at=0, source="scene", words="x")
     await asyncio.sleep(0)
     await p.shutdown()
-    assert store.rows[number]["status"] == "failed" and "closed" in store.rows[number]["reason"]
+    assert store.rows[number]["status"] == "failed" and "restarted" in store.rows[number]["reason"]
     await p.cancel(2)  # nothing left to cancel
     blobs.kept["k" * 64] = b"x"
     await p.forget(["k" * 64])
@@ -233,3 +233,28 @@ async def test_a_store_fault_starting_a_picture_never_reaches_the_game() -> None
     store.add_picture = broken  # type: ignore[method-assign]
     p = painter(FakeRender(), store, blobs)
     assert await p.try_paint(CTX, 1, at=0, source="scene", words="x") is None
+
+
+async def test_two_asks_at_once_start_one_picture() -> None:
+    store, blobs = FakeStore(), FakeBlobs()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    add = store.add_picture
+
+    async def slow(*a: Any, **kw: Any) -> int | None:
+        started.set()
+        await release.wait()
+        return await add(*a, **kw)
+
+    store.add_picture = slow  # type: ignore[method-assign]
+    p = painter(FakeRender(), store, blobs)
+    first = asyncio.create_task(p.paint(CTX, 1, at=0, source="scene", words="x"))
+    await started.wait()
+    # Mid-insert, the game already counts as painting.
+    assert p.painting(1)
+    with pytest.raises(PictureBusyError):
+        await p.paint(CTX, 1, at=0, source="asked", words="y")
+    release.set()
+    await first
+    await drain(p)
+    assert len(store.rows) == 1

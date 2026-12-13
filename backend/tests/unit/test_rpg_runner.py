@@ -1933,8 +1933,13 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
         [
             [
                 call("frame_scene", title="Dock nine", text="The airlock hisses open."),
-                call("show_picture", what="A hauler's broken spine drifting past the dock."),
+                # One picture a turn: the scene's is already coming.
+                call("show_picture", what="A second picture."),
                 call("spotlight", seat="s1"),
+            ],
+            [
+                call("show_picture", what="A hauler's broken spine drifting past the dock."),
+                call("spotlight", seat="s2"),
             ],
             [call("end_game", summary="done")],
         ]
@@ -1951,11 +1956,16 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
     assert transcript[scene["at"]]["text"].startswith("The airlock hisses open.")
     assert moment["source"] == "moment" and moment["place"] == "Dock nine"
     assert moment["words"].startswith("A hauler's broken spine")
+    assert moment["at"] > scene["at"]
     gm_calls = [c for c in llm.calls if "game master" in c["system"]]
     assert "show_picture" in [t.name for t in gm_calls[0]["tools"]]
-    results = [m for m in gm_calls[0]["messages"] if isinstance(m, ToolResultMessage)]
-    said = [x.content for m in results for x in m.results]
-    assert any("being painted" in s for s in said)
+
+    def said(n: int) -> list[str]:
+        results = [m for m in gm_calls[n]["messages"] if isinstance(m, ToolResultMessage)]
+        return [x.content for m in results for x in m.results if not x.is_error]
+
+    assert any("already coming" in s for s in said(0))
+    assert any("being painted" in s for s in said(1))
     await r.shutdown()
     assert painter.stopped
 
@@ -1982,11 +1992,12 @@ async def test_pictures_off_offers_no_picture_tool_and_paints_nothing() -> None:
     gm_calls = [c for c in llm.calls if "game master" in c["system"]]
     assert "show_picture" not in [t.name for t in gm_calls[0]["tools"]]
     results = [m for m in gm_calls[0]["messages"] if isinstance(m, ToolResultMessage)]
-    refused = [x for m in results for x in m.results if x.is_error]
-    assert any("Pictures are off" in x.content for x in refused)
+    # Not the GM's error: the referee's narration check must not count it as a refused change.
+    told = [x for m in results for x in m.results if "Pictures are off" in x.content]
+    assert told and not told[0].is_error
 
 
-async def test_a_picture_still_painting_or_an_empty_ask_is_refused_to_the_gm() -> None:
+async def test_a_picture_still_painting_or_an_empty_ask_is_told_to_the_gm() -> None:
     store = FakeStore()
     world(store)
     painter = FakePainter(busy=True)
@@ -1994,18 +2005,31 @@ async def test_a_picture_still_painting_or_an_empty_ask_is_refused_to_the_gm() -
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     _row, table = await r._load(CTX, number)
     said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "x"})  # type: ignore[arg-type]
-    assert error and "still being painted" in said
+    assert not error and "already coming" in said
     said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "  "})  # type: ignore[arg-type]
     assert error and "Say what" in said
-    painter.busy = False
-
-    async def none(*_: Any, **__: Any) -> None:
-        return None
-
-    painter.try_paint = none  # type: ignore[method-assign]
-    said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "x"})  # type: ignore[arg-type]
-    assert error and "No picture can be painted" in said
     assert painter.painted == []
+
+
+async def test_a_turn_cut_off_never_paints_what_it_asked_for() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, table = await r._load(CTX, number)
+    await r._gm_call(CTX, number, table, None, "show_picture", {"what": "A wreck."})  # type: ignore[arg-type]
+    await r._paused_on_error(CTX, number)
+    await r._gm_call(CTX, number, table, None, "show_picture", {"what": "A wreck."})  # type: ignore[arg-type]
+    await r.pause(CTX, number)
+    assert painter.painted == []
+    # Saved with its line, it paints.
+    _row, table = await r._load(CTX, number)
+    table.narrate("A wreck turns slowly past the port.")
+    await r._gm_call(CTX, number, table, None, "show_picture", {"what": "A wreck."})  # type: ignore[arg-type]
+    await r._save(CTX, number, table, "paused", sent=0, campaign_id=7)
+    assert [p["source"] for p in painter.painted] == ["moment"]
+    assert painter.painted[0]["at"] == len(table.transcript) - 1
 
 
 async def test_deleting_a_game_lets_go_of_its_pictures() -> None:
@@ -2021,7 +2045,7 @@ async def test_deleting_a_game_lets_go_of_its_pictures() -> None:
     r = painted_runner(FakeLlm([]), store, painter)
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     assert await r.delete(CTX, number)
-    assert painter.cancelled == [number] and painter.forgot == [["a" * 64]]
+    assert painter.cancelled == [number, number] and painter.forgot == [["a" * 64]]
     # A game already gone frees nothing.
     assert not await r.delete(CTX, number)
     assert painter.forgot == [["a" * 64]]

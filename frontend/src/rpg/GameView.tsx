@@ -480,14 +480,16 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
                 showThinking={thinkingCfg?.show ?? false}
               />
               {pics?.pictures
-                .filter((p) => p.at === i)
+                // A picture of words the DM took back is not the story any more.
+                .filter((p) => p.at === i && !taken.has(i))
                 .map((p) => (
                   <ScenePicture key={`pic-${p.id}`} picture={p} />
                 ))}
               {i === lastGm &&
                 pics?.available &&
                 game.status !== "done" &&
-                !pics.pictures.some((p) => p.at >= i) && (
+                // A failed picture leaves the ask, so the owner can try again.
+                !pics.pictures.some((p) => p.at >= i && p.status !== "failed") && (
                   <button
                     type="button"
                     className="rpg-pic-ask"

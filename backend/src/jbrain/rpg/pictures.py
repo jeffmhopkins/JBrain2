@@ -116,6 +116,11 @@ class ScenePainter:
         self._blobs = blobs
         self._render = render
         self._tasks: dict[int, asyncio.Task[None]] = {}
+        # Games whose picture is past the busy check but not yet a task: held from the check to
+        # the task's start, so a GM trigger and the owner's ask can't both get through.
+        self._starting: set[int] = set()
+        # Why a picture cut off now failed, for the row: a game closed, or the box stopping.
+        self._stop_reason = "The game was closed while its picture was painted."
 
     @property
     def blobs(self) -> BlobStore:
@@ -128,7 +133,7 @@ class ScenePainter:
 
     def painting(self, game: int) -> bool:
         task = self._tasks.get(game)
-        return task is not None and not task.done()
+        return game in self._starting or (task is not None and not task.done())
 
     async def wanted(self, ctx: SessionContext, game: int) -> bool:
         """Whether the GM should be offered pictures this turn: the box can paint and the
@@ -149,11 +154,15 @@ class ScenePainter:
             )
         if self.painting(game):
             raise PictureBusyError("A picture is still being painted; wait for it to land.")
-        prompt = picture_prompt(words, place=place)
-        number = await self._store.add_picture(ctx, game, at=at, source=source, prompt=prompt)
-        if number is None:
-            raise LookupError("There is no such game.")
-        self._tasks[game] = asyncio.create_task(self._work(ctx, game, number, prompt))
+        self._starting.add(game)
+        try:
+            prompt = picture_prompt(words, place=place)
+            number = await self._store.add_picture(ctx, game, at=at, source=source, prompt=prompt)
+            if number is None:
+                raise LookupError("There is no such game.")
+            self._tasks[game] = asyncio.create_task(self._work(ctx, game, number, prompt))
+        finally:
+            self._starting.discard(game)
         return number
 
     async def try_paint(
@@ -182,7 +191,7 @@ class ScenePainter:
             )
             key = await self._blobs.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
-            reason = "The game was closed while its picture was painted."
+            reason = self._stop_reason
             raise
         except Exception as exc:  # noqa: BLE001 — every failure is reported on the picture
             reason = _reason(exc)
@@ -222,5 +231,6 @@ class ScenePainter:
                 log.warning("rpg.picture_blob_kept", key=key[:12], exc_info=True)
 
     async def shutdown(self) -> None:
+        self._stop_reason = "The box restarted while this picture was painted."
         for game in list(self._tasks):
             await self.cancel(game)
