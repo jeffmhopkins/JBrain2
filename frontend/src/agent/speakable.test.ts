@@ -270,6 +270,41 @@ describe("speakable", () => {
     expect(speakable("approx. 5 items")).toBe("approximately five items.");
   });
 
+  it("reads St., Mt. and titles before a name as words, never as a sentence end", () => {
+    expect(speakable("We drove to Port St. John on Sunday")).toBe(
+      "We drove to Port Saint John on Sunday.",
+    );
+    expect(speakable("Visit St. Louis and Mt. Rainier with Gov. Ng")).toBe(
+      "Visit Saint Louis and Mount Rainier with Governor Ng.",
+    );
+    // A numbered address's St. is a street, and keeps a sentence end it carries.
+    expect(speakable("Meet at 4 Main St. in Cocoa")).toBe("Meet at four Main Street in Cocoa.");
+    expect(speakable("It's at 4 Main St. Next to the bank")).toBe(
+      "It's at four Main Street. Next to the bank.",
+    );
+    expect(speakable("I live on Main St. The house is red")).toBe(
+      "I live on Main Street. The house is red.",
+    );
+    // A year before a saint's name is no house number.
+    expect(speakable("The 1980 Mount St. Helens eruption")).toContain("Mount Saint Helens");
+    // A house number in the 1000s is still a house number.
+    expect(speakable("It is at 2000 Oak St. Turn left")).toContain("Oak Street. Turn left");
+    // "ft." and "Jr." end a sentence only before a capital; a title never does.
+    expect(chunkStream("It was 9 ft. Then we ", false).chunks).toHaveLength(1);
+    expect(chunkStream("It was 6 ft. tall and ", false).chunks).toEqual([]);
+    expect(chunkStream("King Jr. said ", false).chunks).toEqual([]);
+    expect(chunkStream("Rep. Smith said ", false).chunks).toEqual([]);
+    expect(chunkStream("We drove to Ft. Worth and back. ", false).chunks).toEqual([
+      "We drove to Fort Worth and back.",
+    ]);
+    expect(chunkStream("The board is 6 ft. long. ", false).chunks).toEqual([
+      "The board is six feet long.",
+    ]);
+    expect(speakable("On 17 March St. Patrick's Day is here")).toContain("March Saint Patrick's");
+    expect(chunkStream("We drove to Port St. John on Sunday", false).chunks).toEqual([]);
+    expect(chunkStream("King Jr. was born. ", false).chunks).toEqual(["King Junior was born."]);
+  });
+
   it("drops a name initial's period so it isn't read as a sentence end / split into a clip", () => {
     // The reported case: "E." made espeak pause AND the clip splitter cut "Taylor" onto a
     // separate render. Dropping the period fixes both — and the whole title stays ONE clip.

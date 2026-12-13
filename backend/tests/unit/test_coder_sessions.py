@@ -1710,6 +1710,35 @@ async def test_a_start_keeps_or_switches_the_desktop(
     assert repo.rows[sid].desktop is running
 
 
+async def test_the_desktop_needs_a_model_that_can_see(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cs.local_catalog, "supports_vision", lambda served: False)
+    sup, repo = Sup(), FakeRepo()
+    deps = make_deps(sup, repo=repo)
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.prepare(deps, CTX, OWNER, repo_url=URL, branch="main", model=None, desktop=True)
+    assert info.value.status == 409 and "see images" in str(info.value)
+    assert repo.rows == {}
+    plain = await cs.prepare(deps, CTX, OWNER, repo_url=URL, branch="main", model=None)
+    assert plain.row.desktop is False
+
+
+@pytest.mark.parametrize(
+    ("stored", "asked", "ok"), [(True, None, False), (False, True, False), (True, False, True)]
+)
+async def test_a_start_with_the_desktop_needs_a_model_that_can_see(
+    monkeypatch: pytest.MonkeyPatch, stored: bool, asked: bool | None, ok: bool
+) -> None:
+    monkeypatch.setattr(cs.local_catalog, "supports_vision", lambda served: False)
+    sid = "abcdefghijk"
+    deps = make_deps(Sup(), repo=FakeRepo([_stopped(sid, desktop=stored)]))
+    if ok:
+        assert (await cs.prepare_start(deps, CTX, sid, desktop=asked)).row.desktop is False
+        return
+    with pytest.raises(cs.CoderRefused) as info:
+        await cs.prepare_start(deps, CTX, sid, desktop=asked)
+    assert info.value.status == 409
+
+
 def test_public_names_the_desktop() -> None:
     assert _row().public()["desktop"] is False
     assert replace(_row(), desktop=True).public()["desktop"] is True

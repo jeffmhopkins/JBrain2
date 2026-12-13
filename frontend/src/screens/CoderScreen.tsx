@@ -7,6 +7,7 @@
 import "./coder.css";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { DesktopSwitch } from "../coder/DesktopSwitch";
 import {
   LIVE_STATES,
   MOVING_STATES,
@@ -271,6 +272,7 @@ function NewSessionSheet({
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("main");
   const [mode, setMode] = useState<NetworkMode>("code");
+  const [desktop, setDesktop] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const url = normalizeRepoUrl(repo);
@@ -290,6 +292,7 @@ function NewSessionSheet({
           branch: branch.trim() || "main",
           network_mode: mode,
           extra_hosts: [],
+          desktop,
         }),
       );
     } catch (err) {
@@ -368,6 +371,7 @@ function NewSessionSheet({
           </div>
           <span className="coder-modeline">{modeLine}</span>
         </div>
+        <DesktopSwitch on={desktop} onChange={setDesktop} />
         <p className="coder-residual">⚠ Don't paste secrets here — the sandbox is untrusted.</p>
         {error && (
           <p className="coder-refusal" role="alert">

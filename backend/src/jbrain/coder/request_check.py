@@ -8,7 +8,10 @@ A security path, held to 100% coverage: the sandbox is hostile, and llama-server
 - only the OpenAI chat-completion fields pass; llama-server extras (`grammar`,
   `json_schema`, `lora`, `n_probs`, ...) are dropped, and so is every unknown message key;
 - message content is text only — an image part would be fetched or decoded by the model
-  server, off the egress fence;
+  server, off the egress fence — except a desktop session's screenshots (C6b): an inline
+  PNG in a user message, under a size cap, is let through to be re-encoded by the
+  supervisor before llama-server sees it (`llm_route`), and only the newest few are kept;
+  any other image in a desktop session becomes a line of text saying it was left out;
 - tools are allowed by name AND canonical `parameters` schema, as recorded from the pinned
   OpenCode build (llama-server compiles each schema into a grammar, and bounds alone leave
   too many ways to blow that up); a desktop session's set adds the desktop's recorded
@@ -19,6 +22,8 @@ A security path, held to 100% coverage: the sandbox is hostile, and llama-server
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import ipaddress
 import json
 from collections.abc import Mapping
@@ -30,6 +35,8 @@ from typing import Any, Final
 from starlette.requests import Request
 
 LLM_BODY_CAP: Final = 8 * 1024 * 1024
+# A desktop session's history carries its screenshots (C6b); the gateway holds the same.
+DESKTOP_LLM_BODY_CAP: Final = 24 * 1024 * 1024
 MCP_BODY_CAP: Final = 256 * 1024
 MAX_TOOLS: Final = 64
 MAX_TOOLS_BYTES: Final = 256 * 1024
@@ -63,6 +70,15 @@ _FIELDS: Final = frozenset(
 _ROLES: Final = frozenset({"system", "user", "assistant", "tool"})
 _EFFORTS: Final = frozenset({"none", "minimal", "low", "medium", "high"})
 _TOOL_CHOICES: Final = frozenset({"auto", "none", "required"})
+# A desktop session's screenshots (C6b): an inline PNG, never a URL, at most the decoder's
+# input cap, and only the newest few in any one request (each costs the model up to
+# `local_catalog.VISION_MAX_IMAGE_TOKENS` of context; OpenCode resends the whole history).
+PNG_DATA_PREFIX: Final = "data:image/png;base64,"
+MAX_PNG_BYTES: Final = 4 * 1024 * 1024
+MAX_IMAGES: Final = 4
+_PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
+OLDER_IMAGE_TEXT: Final = "[an earlier screenshot, left out to save context]"
+OTHER_IMAGE_TEXT: Final = "[an image left out: only the desktop's PNG screenshots reach the model]"
 _MAX_STOPS: Final = 4
 _MAX_STOP_CHARS: Final = 256
 
@@ -182,12 +198,23 @@ def recorded_tools(path: Path = TOOLS_FILE) -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class Image:
+    """A screenshot still to be re-encoded: where its part sits, and its PNG bytes."""
+
+    message: int
+    part: int
+    png: bytes
+
+
+@dataclass(frozen=True)
 class Checked:
     """A request cleaned for llama-server, and what the caller still needs from it."""
 
     payload: dict[str, Any]
     stream: bool
     small: bool
+    images: tuple[Image, ...] = ()
+    left_out: int = 0
 
 
 def _number(value: object, name: str, high: float) -> float:
@@ -215,14 +242,54 @@ def _stop(value: object) -> str | list[str]:
     return value if isinstance(value, str) else list(items)
 
 
-def _content(value: object) -> str | list[dict[str, str]] | None:
+def _png(part: Mapping[str, Any]) -> bytes | None:
+    """The PNG of an inline `image_url` part, or None for any other image."""
+    image = part.get("image_url")
+    url = image.get("url") if isinstance(image, Mapping) else None
+    if not isinstance(url, str) or not url.startswith(PNG_DATA_PREFIX):
+        return None
+    if len(url) - len(PNG_DATA_PREFIX) > (MAX_PNG_BYTES + 2) // 3 * 4:
+        return None
+    try:
+        data = base64.b64decode(url[len(PNG_DATA_PREFIX) :], validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return data if data.startswith(_PNG_SIGNATURE) else None
+
+
+@dataclass
+class _Found:
+    """A desktop session's screenshots as they are read, and how many other images
+    became text."""
+
+    images: list[Image]
+    left_out: int = 0
+
+
+def _content(
+    value: object, found: _Found | None, at: int, *, keep: bool = True
+) -> str | list[dict[str, Any]] | None:
+    """`found` is None outside a desktop session, where any part but text is refused.
+    Inside one, a PNG part of a user message (`keep`) is noted there for re-encoding;
+    any other image part becomes a line of text, never a refusal, since OpenCode resends
+    the history and one refused part would refuse every later call."""
     if value is None or isinstance(value, str):
         return value
     if not isinstance(value, list):
         raise Refused(400, "message content must be a string or a list of parts")
-    parts: list[dict[str, str]] = []
+    parts: list[dict[str, Any]] = []
     for part in value:
-        if not isinstance(part, dict) or part.get("type") != "text":
+        kind = part.get("type") if isinstance(part, dict) else None
+        if found is not None and isinstance(part, dict) and kind == "image_url":
+            png = _png(part) if keep else None
+            if png is None:
+                found.left_out += 1
+                parts.append({"type": "text", "text": OTHER_IMAGE_TEXT})
+            else:
+                found.images.append(Image(at, len(parts), png))
+                parts.append({"type": "image_url", "image_url": {"url": ""}})
+            continue
+        if not isinstance(part, dict) or kind != "text":
             raise Refused(
                 400, "only text content parts are accepted", kind="image", code="unsupported_part"
             )
@@ -257,10 +324,15 @@ def _tool_calls(value: object) -> list[dict[str, Any]]:
     return calls
 
 
-def _message(value: object) -> dict[str, Any]:
+def _message(value: object, found: _Found | None, at: int) -> dict[str, Any]:
     if not isinstance(value, dict) or value.get("role") not in _ROLES:
         raise Refused(400, "each message needs a known role")
-    out: dict[str, Any] = {"role": value["role"], "content": _content(value.get("content"))}
+    # OpenCode puts a tool's screenshot in a user message right after the tool result.
+    keep = value["role"] == "user"
+    out: dict[str, Any] = {
+        "role": value["role"],
+        "content": _content(value.get("content"), found, at, keep=keep),
+    }
     if "tool_calls" in value and value["tool_calls"] is not None:
         out["tool_calls"] = _tool_calls(value["tool_calls"])
     for key in ("tool_call_id", "name", "reasoning_content"):
@@ -330,8 +402,23 @@ def _tool_choice(value: object, names: set[str]) -> str | dict[str, Any]:
     raise Refused(400, "unsupported `tool_choice`")
 
 
-def check_completion(payload: Mapping[str, Any], model: str, allowed: Mapping[str, str]) -> Checked:
-    """The request as llama-server will get it, for a session whose model is `model`."""
+def _keep_newest(messages: list[dict[str, Any]], images: list[Image]) -> list[Image]:
+    """The newest MAX_IMAGES screenshots; each older one becomes a line of text."""
+    for old in images[: max(0, len(images) - MAX_IMAGES)]:
+        messages[old.message]["content"][old.part] = {"type": "text", "text": OLDER_IMAGE_TEXT}
+    return images[-MAX_IMAGES:]
+
+
+def check_completion(
+    payload: Mapping[str, Any],
+    model: str,
+    allowed: Mapping[str, str],
+    *,
+    desktop: bool = False,
+) -> Checked:
+    """The request as llama-server will get it, for a session whose model is `model`.
+    A `desktop` session's screenshots come back in `images`, their parts left with an
+    empty URL for the caller to fill with the re-encoded PNG; never sent as they are."""
     requested = payload.get("model")
     if requested not in (model, SMALL_ALIAS):
         raise Refused(
@@ -340,7 +427,13 @@ def check_completion(payload: Mapping[str, Any], model: str, allowed: Mapping[st
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise Refused(400, "`messages` must be a non-empty list")
-    out: dict[str, Any] = {"model": model, "messages": [_message(m) for m in messages]}
+    found = _Found([]) if desktop else None
+    out: dict[str, Any] = {
+        "model": model,
+        "messages": [_message(m, found, i) for i, m in enumerate(messages)],
+    }
+    kept = _keep_newest(out["messages"], found.images) if found else []
+    left_out = found.left_out if found else 0
     stream = payload.get("stream") is True
     out["stream"] = stream
     if stream:
@@ -363,4 +456,4 @@ def check_completion(payload: Mapping[str, Any], model: str, allowed: Mapping[st
     if isinstance(effort, str) and effort in _EFFORTS:
         out["reasoning_effort"] = effort
     assert set(out) <= _FIELDS
-    return Checked(out, stream, requested == SMALL_ALIAS)
+    return Checked(out, stream, requested == SMALL_ALIAS, tuple(kept), left_out)

@@ -1,8 +1,27 @@
 {
+  "provider": {
+    "jbrain": {
+      "models": {
+        "{env:CODER_MODEL}": {
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        }
+      }
+    }
+  },
   "mcp": {
     "desktop": {
       "type": "local",
-      "command": ["/usr/local/bin/coder-desktop-mcp"],
+      "command": [
+        "/usr/local/bin/coder-desktop-mcp"
+      ],
       "enabled": true
     }
   }

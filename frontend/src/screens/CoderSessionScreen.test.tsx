@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSession, ChatEvent, ChatRequest, TranscriptTurn } from "../agent/types";
 import { ApiError, api } from "../api/client";
@@ -61,6 +61,7 @@ function row(over: Partial<CoderSession> = {}): CoderSession {
     last_owner_activity_at: now,
     started_at: now,
     stopped_reason: null,
+    desktop: false,
     hold: null,
     ...over,
   };
@@ -164,6 +165,7 @@ function deps() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   sockets.length = 0;
   vi.stubGlobal("WebSocket", FakeWS);
   // The composer's context meter reads the compaction levels.
@@ -184,6 +186,12 @@ describe("CoderSessionScreen", () => {
     );
     expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
+    // Overview is the default; Detail shows every call inline, and is remembered.
+    const toggle = screen.getByRole("button", { name: "Detail" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Detail" })).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("coder.chatView.s1")).toBe("detail");
     expect(screen.getByText("in progress")).toBeInTheDocument();
     // The plan line over the composer keeps it in reach once the card scrolls away.
     const line = screen.getByRole("button", { name: /^Plan/ });
@@ -213,6 +221,113 @@ describe("CoderSessionScreen", () => {
     fireEvent.click(screen.getByText("Edited a file"));
     expect(container.querySelector(".cdiff-ln.add")).toHaveTextContent("new");
     expect(container.querySelector(".cdiff-ln.del")).toHaveTextContent("old");
+  });
+
+  it("reads a turn as its tasks, each opening to the steps taken under it", async () => {
+    const todos = (now: string) =>
+      JSON.stringify([
+        { content: "Install rust", status: now === "rust" ? "in_progress" : "completed" },
+        { content: "- fetch rustup", status: "completed" },
+        { content: "Build it", status: now === "build" ? "in_progress" : "pending" },
+      ]);
+    const turns: TranscriptTurn[] = [
+      { role: "user", content: "build it", tools: [] },
+      {
+        role: "assistant",
+        content: "Built, but one test fails.",
+        tools: [
+          { id: "w0", name: "coder.read", ok: true, args: { locations: ["x"] }, sources: [] },
+          { id: "t1", name: "coder.other", ok: true, summary: todos("rust"), sources: [] },
+          {
+            id: "x1",
+            name: "coder.execute",
+            ok: true,
+            args: { title: "curl rustup" },
+            sources: [],
+          },
+          { id: "t2", name: "coder.other", ok: true, summary: todos("build"), sources: [] },
+          {
+            id: "x2",
+            name: "coder.execute",
+            ok: true,
+            args: { title: "cargo build" },
+            summary: "Compiling",
+            sources: [],
+          },
+          {
+            id: "x3",
+            name: "coder.execute",
+            ok: false,
+            args: { title: "cargo test" },
+            summary: "(exit 101)",
+            sources: [],
+          },
+        ],
+      },
+    ];
+    const d = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      getTranscript: vi.fn(async () => turns),
+    });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    const tasks = await screen.findByRole("region", { name: "Tasks" });
+    expect(tasks).toHaveTextContent("2 of 3 done");
+    const build = screen.getByRole("button", { name: /Build it/ });
+    expect(build).toHaveTextContent("2 steps");
+    expect(build).toHaveTextContent("1 failed");
+    expect(screen.getByRole("button", { name: /Install rust/ })).toHaveTextContent("1 step");
+    // A subtask sits under its task, its dash dropped.
+    expect(screen.getByText("fetch rustup").closest("li")).toHaveClass("sub");
+    // What ran before any task was in progress is one line of its own.
+    expect(screen.getByRole("button", { name: /Outside the tasks/ })).toHaveTextContent("1 step");
+    // No call is inline in the prose; tapping a task opens its steps in place.
+    expect(screen.queryByRole("log", { name: "Commands" })).toBeNull();
+    expect(screen.getByText("Built, but one test fails.")).toBeInTheDocument();
+    fireEvent.click(build);
+    fireEvent.click(screen.getByText("Ran 2 commands"));
+    expect(screen.getByRole("log", { name: "Commands" })).toHaveTextContent("$cargo test");
+  });
+
+  it("answers the agent's question with a tap, in either view", async () => {
+    const askView = {
+      view: "coder_ask",
+      surface: "inline" as const,
+      refs: [],
+      data: {
+        question: "Which storage?",
+        options: [
+          { label: "SQLite", description: "One file." },
+          { label: "Postgres", description: "" },
+        ],
+        recommended: 1,
+      },
+    };
+    const turns: TranscriptTurn[] = [
+      { role: "user", content: "add storage", tools: [] },
+      {
+        role: "assistant",
+        content: "I need one decision.",
+        tools: [{ id: "q1", name: "coder.other", ok: true, sources: [], view: askView }],
+      },
+    ];
+    const chat = vi.fn(async function* (_body: ChatRequest): AsyncGenerator<ChatEvent> {});
+    const d = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      getTranscript: vi.fn(async () => turns),
+      chat,
+    });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    const card = await screen.findByRole("region", { name: "Question" });
+    expect(card).toHaveTextContent("Which storage?");
+    expect(card).toHaveTextContent("Or type your own answer below.");
+    const pick = screen.getByRole("button", { name: /Postgres/ });
+    expect(pick).toHaveTextContent("Recommended");
+    fireEvent.click(pick);
+    await waitFor(() => expect(chat).toHaveBeenCalled());
+    expect(chat.mock.calls[0]?.[0]).toMatchObject({ session_id: "chat-1", message: "Postgres" });
+    // Answered: the card reads back the answer and takes no second tap.
+    await waitFor(() => expect(card).toHaveTextContent("You answered: Postgres"));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toBeDisabled();
   });
 
   it("uses the one omnibox without the home mode row, and sends a turn into this chat", async () => {
@@ -323,7 +438,8 @@ describe("CoderSessionScreen", () => {
     expect(container.querySelector(".omnibox")).toBeNull();
     expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
-    await waitFor(() => expect(start).toHaveBeenCalledWith("s1"));
+    // Left as it was, the desktop is not named: the session keeps what it had.
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: undefined }));
     expect((await screen.findAllByText(/Starting the sandbox/))[0]).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SESSION_POLL_MS + 10);
@@ -344,6 +460,104 @@ describe("CoderSessionScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "session s9 holds Qwen4; one model at a time",
     );
+  });
+
+  it("starts a stopped session with the desktop switched, one switch for both panes", async () => {
+    const start = vi
+      .spyOn(api, "coderStart")
+      .mockResolvedValue(row({ state: "creating", desktop: true }));
+    render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    const chat = (await screen.findAllByLabelText("Desktop"))[0] as HTMLElement;
+    expect(within(chat).getByRole("button", { name: "Off" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(chat).getByRole("button", { name: "On" }));
+    // The terminal's copy of the panel shows the same choice.
+    fireEvent.click(screen.getByRole("tab", { name: /Terminal/ }));
+    const term = screen.getAllByLabelText("Desktop").at(-1) as HTMLElement;
+    expect(within(term).getByRole("button", { name: "On" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Start again" }).at(-1) as HTMLElement);
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: true }));
+  });
+
+  it("names no desktop when the switch is put back as it was", async () => {
+    const start = vi.spyOn(api, "coderStart").mockResolvedValue(row({ state: "creating" }));
+    render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    const chat = (await screen.findAllByLabelText("Desktop"))[0] as HTMLElement;
+    fireEvent.click(within(chat).getByRole("button", { name: "On" }));
+    fireEvent.click(within(chat).getByRole("button", { name: "Off" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: undefined }));
+  });
+
+  it("leaves a restart refused after its stop on the stopped row, with why", async () => {
+    vi.spyOn(api, "coderStop").mockResolvedValue(row({ state: "stopped" }));
+    vi.spyOn(api, "coderStart").mockRejectedValue(
+      new ApiError(409, "the desktop needs a model that can see images, and m cannot"),
+    );
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart with the desktop/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Stopped, but not started again: the desktop needs a model that can see images",
+    );
+    expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
+    // The switch keeps what was asked, so Start again can retry it or be switched off.
+    const chat = screen.getAllByLabelText("Desktop")[0] as HTMLElement;
+    expect(within(chat).getByRole("button", { name: "On" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("disables Stop and Restart while a restart is under way", async () => {
+    let finish: (r: CoderSession) => void = () => undefined;
+    const pending = new Promise<CoderSession>((r) => {
+      finish = r;
+    });
+    const stop = vi.spyOn(api, "coderStop").mockReturnValue(pending);
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart with the desktop/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: /Stop/ })).toBeDisabled();
+    expect(screen.getByRole("menuitem", { name: /Restart/ })).toBeDisabled();
+    expect(stop).toHaveBeenCalledTimes(1);
+    vi.spyOn(api, "coderStart").mockResolvedValue(row({ state: "creating", desktop: true }));
+    await act(async () => finish(row({ state: "stopped" })));
+  });
+
+  it("restarts a running session with the desktop switched, from the ⋯ menu", async () => {
+    const stop = vi.spyOn(api, "coderStop").mockResolvedValue(row({ state: "stopped" }));
+    const start = vi
+      .spyOn(api, "coderStart")
+      .mockResolvedValue(row({ state: "creating", desktop: false }));
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart without the desktop/ }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: false }));
+    expect(stop).toHaveBeenCalledWith("s1");
+    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
+      start.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("offers no restart for a session that is not running", async () => {
+    render(
+      <CoderSessionScreen initial={row({ state: "creating" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: /Restart/ })).toBeNull();
   });
 
   it("stops from the ⋯ menu, where Download changes is not built yet", async () => {

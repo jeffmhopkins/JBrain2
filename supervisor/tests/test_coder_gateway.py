@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.util
+import json
 import socket
 import struct
 import sys
@@ -468,10 +469,6 @@ async def test_chunked_body_is_decoded_and_trailers_dropped(rig: Rig) -> None:
         (b"POST /mcp HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na", 400),
         (b"POST /mcp HTTP/1.1\r\nContent-Length: -1\r\n\r\n", 400),
         (b"POST /mcp HTTP/1.1\r\nContent-Length: 1025\r\n\r\n", 413),
-        (
-            b"POST /llm/v1/chat/completions HTTP/1.1\r\nContent-Length: 4097\r\n\r\n",
-            413,
-        ),
         (b"POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", 400),
         (b"POST /mcp HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naXY", 400),
         (
@@ -503,6 +500,35 @@ async def test_framing_and_caps_are_refused_before_the_api_sees_anything(
     response = await send(rig.http_port, raw)
     assert status(response) == code
     assert b"Connection: close" in response
+    assert rig.api.seen == []
+
+
+LLM = b"POST /llm/v1/chat/completions HTTP/1.1\r\n"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        # Read and dropped, so the client gets the answer while it sends.
+        LLM + b"Content-Length: 4097\r\n\r\n" + b"x" * 4097,
+        # The client gives up part way: answered all the same.
+        LLM + b"Content-Length: 5000\r\n\r\n" + b"x" * 10,
+        # Too large to drain: answered at once.
+        LLM + b"Content-Length: 16385\r\n\r\n",
+        # Chunked past the cap.
+        LLM + b"Transfer-Encoding: chunked\r\n\r\n1001\r\n" + b"x" * 4097,
+    ],
+)
+async def test_an_over_cap_completion_is_a_context_overflow(
+    rig: Rig, raw: bytes
+) -> None:
+    await rig.start(body_timeout_s=0.5)
+    response = await send(rig.http_port, raw, eof=True)
+    assert status(response) == 400
+    error = json.loads(response.split(b"\r\n\r\n", 1)[1])["error"]
+    # OpenAI's overflow shape: OpenCode compacts the history instead of resending it.
+    assert error["code"] == "context_length_exceeded"
+    assert error["message"] == gw.OVERFLOW_DETAIL
     assert rig.api.seen == []
 
 
