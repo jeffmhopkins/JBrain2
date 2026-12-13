@@ -727,6 +727,28 @@
   font-size: var(--fs-micro);
   line-height: 1.45;
 }
+.coder-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 360px;
+  text-align: left;
+  cursor: pointer;
+}
+.coder-check input {
+  margin-top: 2px;
+  accent-color: var(--accent);
+}
+.coder-check span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.coder-check small {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+}
 .jcode-clipanel.coder-pane .coder-stopped {
   margin: auto 12px;
 }

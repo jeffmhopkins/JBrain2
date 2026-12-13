@@ -61,6 +61,7 @@ function row(over: Partial<CoderSession> = {}): CoderSession {
     last_owner_activity_at: now,
     started_at: now,
     stopped_reason: null,
+    desktop: false,
     hold: null,
     ...over,
   };
@@ -395,7 +396,8 @@ describe("CoderSessionScreen", () => {
     expect(container.querySelector(".omnibox")).toBeNull();
     expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
-    await waitFor(() => expect(start).toHaveBeenCalledWith("s1"));
+    // Left as it was, the desktop is not named: the session keeps what it had.
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: undefined }));
     expect((await screen.findAllByText(/Starting the sandbox/))[0]).toBeInTheDocument();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SESSION_POLL_MS + 10);
@@ -416,6 +418,45 @@ describe("CoderSessionScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "session s9 holds Qwen4; one model at a time",
     );
+  });
+
+  it("starts a stopped session with the desktop switched", async () => {
+    const start = vi
+      .spyOn(api, "coderStart")
+      .mockResolvedValue(row({ state: "creating", desktop: true }));
+    render(
+      <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    const box = (await screen.findAllByRole("checkbox", { name: /With the desktop/ }))[0];
+    expect(box).not.toBeChecked();
+    fireEvent.click(box as HTMLElement);
+    fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: true }));
+  });
+
+  it("restarts a running session with the desktop switched, from the ⋯ menu", async () => {
+    const stop = vi.spyOn(api, "coderStop").mockResolvedValue(row({ state: "stopped" }));
+    const start = vi
+      .spyOn(api, "coderStart")
+      .mockResolvedValue(row({ state: "creating", desktop: false }));
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart without the desktop/ }));
+    await waitFor(() => expect(start).toHaveBeenCalledWith("s1", { desktop: false }));
+    expect(stop).toHaveBeenCalledWith("s1");
+    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(
+      start.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it("offers no restart for a session that is not running", async () => {
+    render(
+      <CoderSessionScreen initial={row({ state: "creating" })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByRole("menuitem", { name: /Restart/ })).toBeNull();
   });
 
   it("stops from the ⋯ menu, where Download changes is not built yet", async () => {

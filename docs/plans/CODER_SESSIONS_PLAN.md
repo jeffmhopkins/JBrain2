@@ -1404,7 +1404,7 @@ The agent spent whole turns rebuilding libraries from source because it could no
 
 #### C6b — progress
 
-*In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model.*
+*In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model, and the PWA switch.*
 
 - **The switch**: `desktop` on `app.coder_sandboxes` (migration 0295, off by default, read
   by the token lookup too), set at create (`POST /api/coder/sessions` and the debug route)
@@ -1464,8 +1464,14 @@ The agent spent whole turns rebuilding libraries from source because it could no
   `VISION_MAX_IMAGE_TOKENS`, and the desktop is refused at create and start while the
   session's model has no vision. The vision projector is already in every vision model's
   resident fit, so the ledger needs no new charge.
+- **The PWA switch** (2026-12-13): the new-session sheet has a Desktop Off/On control
+  beside Network (off by default); a stopped session's Start again carries a "With the
+  desktop" checkbox set to what it had (sent only when changed); and a running session's ⋯
+  menu offers "Restart with (or without) the desktop", which stops it and starts it again
+  on the same disk with the desktop switched. A refusal (no vision, the memory budget) is
+  shown as the api said it.
 - **Still to come in C6b**: the relay's `/vnc` and the gateway's proxy, the viewer's own
-  host, the PWA control, and the on-box sign-off.
+  host, and the on-box sign-off.
 
 ### C5 — retire jcode
 

@@ -17,6 +17,7 @@ import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
 import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import {
+  DESKTOP_LINE,
   MOVING_STATES,
   NETWORK_MODES,
   elapsed,
@@ -137,10 +138,21 @@ export function CoderSessionScreen({
     }
   }
 
-  const startAgain = () => {
+  const startAgain = (desktop?: boolean) => {
     setTermNote(null);
     setTermNonce((n) => n + 1);
-    void act(() => api.coderStart(row.sid));
+    void act(() => api.coderStart(row.sid, { desktop }));
+  };
+  // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
+  // onto the same disk.
+  const restartSwitchingDesktop = () => {
+    setMenu(false);
+    setTermNote(null);
+    setTermNonce((n) => n + 1);
+    void act(async () => {
+      await api.coderStop(row.sid);
+      return api.coderStart(row.sid, { desktop: !row.desktop });
+    });
   };
   const stop = () => {
     setMenu(false);
@@ -200,6 +212,9 @@ export function CoderSessionScreen({
           <SessionMenu
             canStop={row.state === "running" || row.state === "creating"}
             onStop={stop}
+            desktop={row.desktop}
+            canRestart={row.state === "running"}
+            onRestart={restartSwitchingDesktop}
             onDelete={() => {
               setMenu(false);
               setConfirmDelete(true);
@@ -439,8 +454,9 @@ function NotRunning({
 }: {
   row: CoderSession;
   acting: boolean;
-  onStart: () => void;
+  onStart: (desktop?: boolean) => void;
 }): ReactNode {
+  const [desktop, setDesktop] = useState(row.desktop);
   if (row.state === "creating") {
     return (
       <div className="coder-stopped">
@@ -477,7 +493,19 @@ function NotRunning({
         The clone and its changes are still here. Starting again boots a fresh sandbox on the same
         disk.
       </p>
-      <button type="button" className="coder-btn pri" disabled={acting} onClick={onStart}>
+      <label className="coder-check">
+        <input type="checkbox" checked={desktop} onChange={(e) => setDesktop(e.target.checked)} />
+        <span>
+          With the desktop
+          <small>{DESKTOP_LINE}</small>
+        </span>
+      </label>
+      <button
+        type="button"
+        className="coder-btn pri"
+        disabled={acting}
+        onClick={() => onStart(desktop === row.desktop ? undefined : desktop)}
+      >
         {acting ? "Starting…" : "Start again"}
       </button>
     </div>
@@ -487,11 +515,17 @@ function NotRunning({
 function SessionMenu({
   canStop,
   onStop,
+  desktop,
+  canRestart,
+  onRestart,
   onDelete,
   onDismiss,
 }: {
   canStop: boolean;
   onStop: () => void;
+  desktop: boolean;
+  canRestart: boolean;
+  onRestart: () => void;
   onDelete: () => void;
   onDismiss: () => void;
 }): ReactNode {
@@ -514,6 +548,12 @@ function SessionMenu({
           <button type="button" role="menuitem" onClick={onStop}>
             <span>Stop</span>
             <small>Ends the sandbox; the disk is kept</small>
+          </button>
+        )}
+        {canRestart && (
+          <button type="button" role="menuitem" onClick={onRestart}>
+            <span>{desktop ? "Restart without the desktop" : "Restart with the desktop"}</span>
+            <small>A fresh sandbox on the same disk; a running turn ends</small>
           </button>
         )}
         <hr />
