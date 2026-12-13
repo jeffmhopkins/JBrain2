@@ -179,11 +179,15 @@ def test_service_toggle_proxies_to_supervisor(
     _enable(app, _FakeGateway(GatewayStatus(reachable=True)))
     seen: list[tuple[str, Any]] = []
     _install_supervisor(app, 202, seen)
+    render = _FakeRender()
+    app.state.image_render = render
     resp = test_client.post(f"/api/settings/image/service/{action}")
     assert resp.status_code == 202
     assert resp.json() == {"service": "comfyui", "action": action}
     # Proxied to the matching supervisor command for the comfyui service.
     assert seen == [(f"/{action}", {"service": "comfyui"})]
+    # A stopped or restarted ComfyUI holds nothing: the next render budgets a cold load.
+    assert render.cold == 1
 
 
 def test_service_start_404_when_not_provisioned(client: tuple[TestClient, FastAPI]) -> None:
@@ -221,6 +225,10 @@ def test_interrupt_502_on_gateway_error(client: tuple[TestClient, FastAPI]) -> N
 class _FakeRender:
     def __init__(self) -> None:
         self.applied = 0
+        self.cold = 0
+
+    def mark_cold(self) -> None:
+        self.cold += 1
 
     async def apply_keep_warm(self) -> None:
         self.applied += 1

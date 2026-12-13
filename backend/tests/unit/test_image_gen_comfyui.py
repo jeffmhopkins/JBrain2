@@ -247,6 +247,23 @@ async def test_runtime_error_status_fails_fast_not_timeout() -> None:
         await _client(handle).generate(GEN)
 
 
+async def test_an_interrupted_run_on_the_polled_path_is_an_interrupt() -> None:
+    """The render service's floor watchdog interrupts ComfyUI; the plain (no progress) path
+    polls history, where an interrupt is an error status. It must read as an interrupt."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/prompt":
+            return httpx.Response(200, json={"prompt_id": "abc123"})
+        status = {
+            "status_str": "error",
+            "messages": [["execution_start", {}], ["execution_interrupted", {"node_id": "11"}]],
+        }
+        return httpx.Response(200, json={"abc123": {"status": status, "outputs": {}}})
+
+    with pytest.raises(ImageGenInterrupted):
+        await _client(handle).generate(GEN)
+
+
 async def test_empty_view_body_raises_image_gen_error() -> None:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/prompt":

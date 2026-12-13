@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 import secrets
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -41,7 +42,13 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.host_metrics import read_memory_gb
 from jbrain.image_gen import catalog, weights
 from jbrain.image_gen.catalog import ImageModel
-from jbrain.image_gen.comfyui import EditSpec, GenSpec, ImageGen, ImageGenInterrupted, OnProgress
+from jbrain.image_gen.comfyui import (
+    EditSpec,
+    GenSpec,
+    ImageGen,
+    ImageGenError,
+    OnProgress,
+)
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
 from jbrain.llm import gpu_guard, local_weights
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
@@ -130,9 +137,10 @@ class RenderStats:
 
 
 def _snap64(value: float) -> int:
-    """Round to the nearest multiple of 64 (>=64): divisible by FLUX.2's 16-px latent patch
-    with margin, and the grid every preset already sat on."""
-    return max(64, round(value / 64) * 64)
+    """Round to the nearest multiple of 64 (>=64), halves up: divisible by FLUX.2's 16-px
+    latent patch with margin. Halves up, not Python's half-to-even `round`, so the Images
+    screen's `Math.round` preview names the size this renders (tiny 9:16 is 320×512)."""
+    return max(64, math.floor(value / 64 + 0.5) * 64)
 
 
 def _dims(aspect: str | None, resolution: str | None) -> tuple[int, int] | None:
@@ -310,7 +318,7 @@ class ImageRenderService:
         co-load budget and records the edit row carrying the source sha."""
         model = self._require(EDIT_MODEL)
         if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
-            raise RenderValidationError("resolution must be one of: small, medium, large.")
+            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         spec = EditSpec(
             prompt=prompt,
             steps=model.steps,
@@ -361,7 +369,9 @@ class ImageRenderService:
                 async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
                     yield stats
                 succeeded = True
-            except ImageGenInterrupted as exc:
+            except ImageGenError as exc:
+                # Once the watchdog fired, whatever ComfyUI reports (an interrupt, or a node
+                # that died as memory ran out) is the floor stop, and is said as one.
                 if breached.is_set():
                     raise NoRoomError(
                         f"The render was stopped: free memory fell to {stats.min_free_gb:.1f} GB, "
@@ -380,6 +390,11 @@ class ImageRenderService:
                     self._warm = model
                     self._arm_idle(keep)
                 else:
+                    if not succeeded and not breached.is_set():
+                        # A cancelled or failed request must not leave its prompt running in
+                        # ComfyUI under the next render's admission reading (the watchdog has
+                        # already sent its own interrupt).
+                        await self._interrupt_quietly()
                     await self._release(stats)
                 stats.seconds = round(time.monotonic() - started, 1)
                 log.info(
@@ -396,7 +411,11 @@ class ImageRenderService:
 
     async def apply_keep_warm(self) -> None:
         """Re-time a warm model after the owner changed the keep-warm setting: 0 frees it now,
-        "never" stops its timer, anything else restarts the countdown from now."""
+        "never" stops its timer, anything else restarts the countdown from now. A render in
+        flight re-reads the setting as it ends, so this returns at once rather than wait on it
+        (a Settings change must not hang for the length of a render)."""
+        if self._lock.locked():
+            return
         async with self._lock:
             if self._warm is None:
                 return
@@ -406,6 +425,12 @@ class ImageRenderService:
                 await self._release(None)
             else:
                 self._arm_idle(keep)
+
+    async def _interrupt_quietly(self) -> None:
+        try:
+            await self._comfyui_gateway.interrupt()
+        except Exception:  # ComfyUI already gone or idle: nothing left running to stop
+            log.info("image_gen.interrupt_after_failure_failed", exc_info=True)
 
     async def _keep_warm_s(self) -> float:
         if self._keep_warm_loader is None:
@@ -437,11 +462,13 @@ class ImageRenderService:
     async def _admit(self, model: ImageModel) -> RenderStats:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
-        weights are still warm. Short of that, the image side's own holdings are given back
-        first — a warm model and any stale page-cache copy — and the reading is taken again."""
+        weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
+        and the reading taken again. A warm model is never unloaded here: unloading frees at most
+        its weights, which a cold render then needs back, so it could only lose the warm model
+        and still be refused."""
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model):
-            await self._release(None)
+            await self._drop_cache()
             free = _free_gb(self._read_memory)
         if free is None:
             # With no reading there is no way to keep the promise this module makes.
@@ -503,7 +530,7 @@ class ImageRenderService:
                 raise RenderValidationError(
                     "aspect must be one of: square, portrait, landscape, tall, wide."
                 )
-            raise RenderValidationError("resolution must be one of: small, medium, large.")
+            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         return dims
 
     async def _store(

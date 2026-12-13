@@ -178,6 +178,11 @@ async def toggle_service(request: Request, settings: Settings, action: str) -> S
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail="comfyui service is not provisioned")
     resp.raise_for_status()
+    # Stopped or restarted, ComfyUI holds nothing: the next render must budget a cold load,
+    # not the warm remainder.
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        render.mark_cold()
     return ServiceActionOut(service=COMFYUI_SERVICE, action=action)
 
 

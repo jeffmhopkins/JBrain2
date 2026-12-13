@@ -10,10 +10,12 @@ POSIX shell. Host-only scripts (restore.sh, install.sh) may stay bash.
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -685,6 +687,82 @@ def test_image_models_sync_prunes_before_it_downloads() -> None:
         "loras",
         "checkpoints",
     }, "keep in step with jbrain.image_gen.catalog.MODEL_SUBDIRS"
+
+
+def _sync_payload(root: Path) -> str:
+    """The python the sync runs in its container, pointed at a test dir."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    start = script.index("PY'\"'\"'\n") + len("PY'\"'\"'\n")
+    body = script[start : script.rindex("\nPY\n")]
+    return body.replace('root = "/models"', f"root = {str(root)!r}")
+
+
+def _run_sync(
+    root: Path, full: object, selected: object
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "FULL": json.dumps(full),
+        "SELECTED": json.dumps(selected),
+        "MANAGED": "diffusion_models text_encoders vae loras checkpoints",
+    }
+    return subprocess.run(
+        [sys.executable, "-I", "-c", _sync_payload(root)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+_KLEIN = {
+    "id": "flux2-klein-4b",
+    "size_gb": 16.2,
+    "files": [
+        {
+            "hf_repo": "r",
+            "repo_path": "split/vae/flux2-vae.safetensors",
+            "dest_subdir": "vae",
+        }
+    ],
+}
+
+
+def test_image_models_sync_never_prunes_on_an_empty_manifest(tmp_path: Path) -> None:
+    """A broken catalog read must never mean "retire everything" (a review finding)."""
+    (tmp_path / "vae").mkdir()
+    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+    weight.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [], [_KLEIN])
+
+    assert result.returncode == 1
+    assert weight.exists()
+
+
+def test_image_models_sync_prunes_only_retired_weights(tmp_path: Path) -> None:
+    for sub in ("vae", "checkpoints"):
+        (tmp_path / sub).mkdir()
+    kept = tmp_path / "vae" / "flux2-vae.safetensors"
+    retired = tmp_path / "checkpoints" / "dreamshaper.safetensors"
+    note = tmp_path / "checkpoints" / "README.txt"
+    for f in (kept, retired, note):
+        f.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert kept.exists() and note.exists() and not retired.exists()
+    assert "all weights present" in result.stdout
+
+
+def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
+    """A first ~16 GB download must never hold the LLM offline, nor hang forever."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    sync = text.index("src/deploy/image-models-sync.sh")
+    assert text.index('local_engine_start "$SELECTED_ENGINE"') < sync
+    assert "timeout 3600 sh src/deploy/image-models-sync.sh" in text
 
 
 def test_update_releases_models_and_removes_the_gateway_before_building() -> None:

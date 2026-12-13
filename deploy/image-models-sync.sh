@@ -65,6 +65,16 @@ keep = {}
 for model in json.loads(os.environ["FULL"]):
     for f in model["files"]:
         keep.setdefault(f["dest_subdir"], set()).add(os.path.basename(f["repo_path"]))
+selected = json.loads(os.environ["SELECTED"])
+# A manifest that names nothing, or a selection outside it, is a broken catalog read, never
+# "retire everything": refuse before the prune can touch a file.
+if not keep or not all(
+    os.path.basename(f["repo_path"]) in keep.get(f["dest_subdir"], set())
+    for m in selected
+    for f in m["files"]
+):
+    print("[image-models] catalog manifest looks wrong; not pruning or downloading", flush=True)
+    sys.exit(1)
 
 freed = 0
 for subdir in os.environ["MANAGED"].split():
@@ -84,18 +94,27 @@ if freed:
     print(f"[image-models] pruned {freed / 1024**3:.1f} GB", flush=True)
 
 wanted = []
-for model in json.loads(os.environ["SELECTED"]):
+missing_models = []
+for model in selected:
     for f in model["files"]:
         dest = os.path.join(root, f["dest_subdir"], os.path.basename(f["repo_path"]))
-        if not os.path.exists(dest) and dest not in [w[2] for w in wanted]:
-            wanted.append((f["hf_repo"], f["repo_path"], dest))
+        if not os.path.exists(dest):
+            if model not in missing_models:
+                missing_models.append(model)
+            if dest not in [w[2] for w in wanted]:
+                wanted.append((f["hf_repo"], f["repo_path"], dest))
 if not wanted:
     print("[image-models] all weights present", flush=True)
     sys.exit(0)
 
 # Refuse rather than fill the disk the database and the backups share: the next update
 # retries once there is room. Sized from the catalog estimate plus a margin for hf staging.
-need_gb = sum(m["size_gb"] for m in json.loads(os.environ["SELECTED"])) + 5
+# Counted once per distinct file set: generate and edit share the same three klein files, and
+# summing both would ask twice the disk and refuse forever on a box that has room.
+sets = {}
+for m in missing_models:
+    sets.setdefault(frozenset((f["dest_subdir"], f["repo_path"]) for f in m["files"]), m["size_gb"])
+need_gb = sum(sets.values()) + 5
 free_gb = shutil.disk_usage(root).free / 1024**3
 if free_gb < need_gb:
     print(f"[image-models] NOT ENOUGH DISK: need ~{need_gb:.0f} GB, {free_gb:.0f} GB free", flush=True)

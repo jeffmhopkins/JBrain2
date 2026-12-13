@@ -310,7 +310,8 @@ fi
 # (deploy/image-models-sync.sh). The backend's one image dependency, `websockets` (a client used to
 # stream ComfyUI's live generation progress + previews — docs/archive/IMAGE_GEN_LIVE_PLAN.md),
 # is a normal pyproject dep that `uv sync` above installs; nothing GPU-specific is
-# bootstrapped here. Empty JBRAIN_COMFYUI_URL (the default) disables the feature, so this is a no-op in dev/CI. Mentioned here per the dev-setup
+# bootstrapped here. Empty JBRAIN_COMFYUI_URL (the default) disables the feature, so this
+# is a no-op in dev/CI. Mentioned here per the dev-setup
 # single-source-of-truth rule (CLAUDE.md rule #8); see docs/runbooks/STRIX_HALO_SETUP.md
 # ("Image generation"), docs/archive/IMAGE_GEN_SERVICE_PLAN.md, and docs/archive/IMAGE_GEN_LIVE_PLAN.md.
 

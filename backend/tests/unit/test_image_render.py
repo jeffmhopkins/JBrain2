@@ -217,8 +217,8 @@ async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
     assert "14.0 GB free above the 6 GB floor" in message
     assert f"about {_COLOAD_GB:.0f} GB" in message and "Nothing was unloaded" in message
     assert fake.last_gen is None
-    # The one relief attempt before refusing gives back only the image side's own holdings.
-    assert gateway.frees == [(True, True)] and len(drops) == 1
+    # The one relief attempt drops only a stale page-cache copy; nothing is unloaded.
+    assert gateway.frees == [] and len(drops) == 1
 
 
 async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
@@ -579,3 +579,49 @@ async def test_changing_the_setting_retimes_a_warm_model(tmp_path: Path, drops: 
     setting[0] = 0.0
     await svc.apply_keep_warm()
     assert gateway.frees == [(True, True), (True, True)]
+
+
+async def test_a_cancelled_render_stops_comfyui_too(tmp_path: Path, drops: list[str]) -> None:
+    """A client that goes away cancels the request; its prompt must not keep running in
+    ComfyUI under the next render's admission reading."""
+
+    class _Hangs(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            await asyncio.Event().wait()
+            return b""
+
+    svc, _, _, gateway = _service(_Hangs(), _provision(tmp_path))
+    task = asyncio.create_task(svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny"))
+    await _settle()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert gateway.interrupts == 1 and gateway.frees == [(True, True)]
+
+
+async def test_a_keep_warm_change_mid_render_returns_at_once(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The render re-reads the setting as it ends, so Settings never waits on the lock."""
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            started.set()
+            await release.wait()
+            return await super().generate(spec, on_progress)  # type: ignore[arg-type]
+
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path))
+    task = asyncio.create_task(svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny"))
+    await started.wait()
+    await asyncio.wait_for(svc.apply_keep_warm(), timeout=1.0)
+    release.set()
+    await task
+
+
+def test_tiny_wide_and_tall_round_halves_up_like_the_screen() -> None:
+    """512 × 9/16 is 4.5 grid steps: the screen's Math.round says 320, so must the render."""
+    from jbrain.image_gen.render import _dims
+
+    assert _dims("wide", "tiny") == (512, 320)
+    assert _dims("tall", "tiny") == (320, 512)

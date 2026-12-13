@@ -1118,17 +1118,6 @@ sh src/deploy/local-models-sync.sh || echo "[update] local-model sync skipped (w
 # and exits 0 on any failure; the `||` is for a script that cannot even start.
 sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (will retry next update)"
 
-# On-box image generation: sync its models with the catalog — prune what the catalog retired,
-# download what it added — so an update that changes the image model needs no shell step
-# (CLAUDE.md #10). Runs from the updater container (the PWA's Update) as well as the host;
-# it used to be host-only, which meant a PWA update never pulled a new image model at all.
-# Best-effort: a sync failure is logged, never fatal.
-if grep -q '^COMFYUI_ENABLED=true' .env; then
-  echo "[update] syncing on-box image models"
-  sh src/deploy/image-models-sync.sh \
-    || echo "[update] image-model sync skipped (will retry next update)"
-fi
-
 # Bring the LLM gateway back up now the churn is over (it loads models on demand).
 # Only when it was up before this update: the model sync above restarts it when the
 # roster CHANGED, but the common no-op sync ("no models to sync") exits before its
@@ -1156,6 +1145,17 @@ if [ -n "$LOCAL_LLM_RUNNING" ]; then
   local_engine_start "$SELECTED_ENGINE" "$_fn_final" || true
 fi
 
+# On-box image generation: sync its models with the catalog — prune what the catalog retired,
+# download what it added — so an update that changes the image model needs no shell step
+# (CLAUDE.md #10). Runs from the updater container (the PWA's Update) as well as the host;
+# it used to be host-only, which meant a PWA update never pulled a new image model at all.
+# Best-effort: a sync failure is logged, never fatal. AFTER the LLM engine is back, and
+# bounded, because a first ~16 GB download (or a hung pip/hf) must never hold jerv offline.
+if grep -q '^COMFYUI_ENABLED=true' .env; then
+  echo "[update] syncing on-box image models"
+  timeout 3600 sh src/deploy/image-models-sync.sh \
+    || echo "[update] image-model sync skipped or timed out (will retry next update)"
+fi
 
 # Reclaim space, but never let a prune hiccup fail the whole update (set -e) after
 # the real work is done — a transient daemon error here once surfaced as a bogus

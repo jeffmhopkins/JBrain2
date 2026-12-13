@@ -3008,9 +3008,6 @@ function InstallRow({
   );
 }
 
-// The image section's service control row: ComfyUI's reachability status plus its
-// Start / Stop / Free controls. The catalog rows render below it in the card's tab
-// body; provisioning (the weight download) stays the on-box comfyui-setup.sh step.
 // How long the image model stays loaded after a render. "Never" is for an RPG
 // session's run of scene art: it holds ~16 GB until Free, Stop or a shorter time.
 const KEEP_WARM_CHOICES: Array<[number, string]> = [
@@ -3046,7 +3043,13 @@ function KeepWarmRow() {
           api
             .setImageKeepWarm(next)
             .then(setSeconds)
-            .catch(() => {});
+            // Show what is stored rather than a choice that may not have saved.
+            .catch(() =>
+              api
+                .getImageKeepWarm()
+                .then(setSeconds)
+                .catch(() => {}),
+            );
         }}
       >
         {!known && <option value={seconds}>{seconds} s</option>}
@@ -3060,6 +3063,9 @@ function KeepWarmRow() {
   );
 }
 
+// The image section's service control row: ComfyUI's reachability status plus its
+// Start / Stop / Free controls and the keep-warm picker. The catalog rows render below
+// it; Ops → Update downloads the weights (deploy/image-models-sync.sh).
 function ImageServiceRow({
   image,
   onFree,

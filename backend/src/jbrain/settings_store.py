@@ -497,9 +497,6 @@ LLM_KV_PREFIX_BUDGET_GB_MAX = 500
 LLM_KV_CONVERSATION_CACHE_KEY = "llm_kv_conversation_cache"
 LLM_KV_CONVERSATION_CACHE_DEFAULT = True
 
-# How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
-# it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
-# 2026-12-06). Warm role prefixes never time out. Applied live.
 # How long the image model stays loaded after a render before it frees itself, in seconds
 # (owner, 2026-12-13): 0 frees it at once, IMAGE_KEEP_WARM_FOREVER keeps it until something
 # frees it (an RPG session's scene art), anything else is a timer. Applied live.
@@ -508,6 +505,9 @@ IMAGE_KEEP_WARM_DEFAULT = 300
 IMAGE_KEEP_WARM_FOREVER = -1
 IMAGE_KEEP_WARM_MAX = 24 * 3600
 
+# How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
+# it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
+# 2026-12-06). Warm role prefixes never time out. Applied live.
 LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
 LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60

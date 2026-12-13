@@ -112,6 +112,16 @@ class ImageGenTimeout(ImageGenError):
     """Generation did not complete within the overall wait budget."""
 
 
+def _was_interrupted(status: dict[str, Any]) -> bool:
+    """Whether a history entry's error status is ComfyUI's `execution_interrupted`."""
+    messages = status.get("messages")
+    if not isinstance(messages, list):
+        return False
+    return any(
+        isinstance(m, list | tuple) and m and m[0] == "execution_interrupted" for m in messages
+    )
+
+
 class ImageGenInterrupted(ImageGenError):
     """The render was stopped (ComfyUI /interrupt) — the owner hit Stop. The tool
     turns this into a clean 'stopped, nothing saved' result, not a failure."""
@@ -425,6 +435,11 @@ class ComfyUiImageGen:
         # surface it now rather than polling out the whole timeout budget.
         status = entry.get("status")
         if isinstance(status, dict) and status.get("status_str") == "error":
+            # An interrupt (the owner's Stop, or the render service's floor watchdog) ends the
+            # run as an error too; it must surface as an interrupt on the polled path just as
+            # the WebSocket path reports it, or a floor stop reads as a model failure.
+            if _was_interrupted(status):
+                raise ImageGenInterrupted("the render was stopped")
             raise ImageGenError(f"ComfyUI run failed: {status!r}")
         outputs = entry.get("outputs")
         if not isinstance(outputs, dict):
