@@ -300,17 +300,19 @@ const ABBREVIATIONS = [
   // after it ("on Main St. The house…"), and a saint before a name ("Port St. John", "St.
   // Louis", "1980 Mount St. Helens"); left alone, its period reads as a sentence end mid-name.
   [
-    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape)\s)St\.(?=\s+[A-Z]|\s*$)/g,
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s+[A-Z]|\s*$)/g,
     "$1Street.",
   ],
   [
-    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape)\s)St\.(?=\s)/g,
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s)/g,
     "$1Street",
   ],
   [new RegExp(`\\bSt\\.(?=\\s+(?:${SENTENCE_OPENERS})\\b)`, "g"), "Street."],
   [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
   [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
   [/\bFt\.\s*(?=[A-Z])/g, "Fort "],
+  [/(\d\s*)ft\.(?=,?\s+[a-z])/g, "$1feet"],
+  [/(\d\s*)ft\./g, "$1feet."],
   [/\bGen\.\s*(?=[A-Z])/g, "General "],
   [/\bGov\.\s*(?=[A-Z])/g, "Governor "],
   [/\bSen\.\s*(?=[A-Z])/g, "Senator "],
@@ -680,7 +682,9 @@ function splitClips(norm) {
 const ABBREV_NO_BREAK =
   /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
 
-const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|jr)\.$/i;
+const FORT = /(?:^|[\s("'‘“])Ft\.$/;
+// Lowercase "ft." and "Jr." only: a capital "Ft." is a fort before its name ("Ft. Worth").
+const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|[Jj]r)\.$/;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
@@ -694,7 +698,8 @@ function intraLineSafe(line) {
   const re = /[.!?]["')\]]?\s/g;
   for (let m = re.exec(line); m !== null; m = re.exec(line)) {
     const t = m.index;
-    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(line.slice(0, t + 1)))) {
+    const upto = line.slice(0, t + 1);
+    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(upto) || FORT.test(upto))) {
       continue; // ellipsis run or abbreviation — not a real sentence boundary
     }
     // "ft." and "Jr." end a sentence about as often as they don't: only a capital after them

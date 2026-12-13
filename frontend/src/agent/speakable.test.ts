@@ -294,6 +294,13 @@ describe("speakable", () => {
     expect(chunkStream("It was 6 ft. tall and ", false).chunks).toEqual([]);
     expect(chunkStream("King Jr. said ", false).chunks).toEqual([]);
     expect(chunkStream("Rep. Smith said ", false).chunks).toEqual([]);
+    expect(chunkStream("We drove to Ft. Worth and back. ", false).chunks).toEqual([
+      "We drove to Fort Worth and back.",
+    ]);
+    expect(chunkStream("The board is 6 ft. long. ", false).chunks).toEqual([
+      "The board is six feet long.",
+    ]);
+    expect(speakable("On 17 March St. Patrick's Day is here")).toContain("March Saint Patrick's");
     expect(chunkStream("We drove to Port St. John on Sunday", false).chunks).toEqual([]);
     expect(chunkStream("King Jr. was born. ", false).chunks).toEqual(["King Junior was born."]);
   });

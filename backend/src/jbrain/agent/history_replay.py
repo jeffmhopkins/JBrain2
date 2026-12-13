@@ -509,7 +509,7 @@ def _exact_messages(turn: TurnRecord, wire: dict[str, Any]) -> tuple[LlmMessage,
     # the rounds, which no earlier prompt held, so any spelling of it extends the last one.
     said = "".join(r["text"] for r in wire["rounds"])
     if turn.content.startswith(said):
-        rest = turn.content[len(said) :]
+        rest = _round_text(turn.content, len(said), len(turn.content))
     else:
         # The prose no longer starts with the rounds' own text: a round's text was moved into
         # the thinking (gpt-oss's leaked analysis), or the stream opened a later stretch on a
