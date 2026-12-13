@@ -55,7 +55,26 @@ One always-on container serving the box's **speech I/O**:
   they're mirrored in `speakable.js`'s `measuresToWords`. `_speakable_text` here is the effective
   normalizer for the **wall** (whose `mdToPlain` leaves digits intact) and the backstop for any raw
   `/tts` caller; the non-numeric rewrites (compass, state) work for the PWA too because
-  `speakable.js` leaves those tokens untouched for the box.
+  `speakable.js` leaves those tokens untouched for the box. Both also speak a **link as its host**
+  (`https://www.example.com/long/path?q=1` → "example dot com", bare `example.org/abc` and `www.`
+  forms too), an **email** as "user at example dot com", **money shorthand** (`$12k`, `$2.5M`,
+  `$3bn`), and a **numeric date with a year** (`3/14/2025` → "March fourteenth, twenty twenty
+  five"); `speakable.js` also reads a cue-introduced year as a year ("in 1999" → "nineteen ninety
+  nine", while "2026 people" stays a count).
+- **NeMo text normalization (`_load_normalizer`).** After those rules, `tts_wav` runs NVIDIA's
+  **NeMo text normalizer** (`nemo-text-processing`, Apache-2.0, the deterministic English WFST
+  grammars), sentence by sentence, for the long tail the regexes don't try to cover: `Port St.
+  John` → "Port Saint John" (and `Baker St.` → "Street"), `Mt.`/`Dr.`, `Dec. 25th`, money,
+  years, units and times. The grammars are compiled in the image build into `/opt/nemo-tn` and the
+  server only loads NeMo when that cache exists (a runtime compile takes ~40 s); it is optional and
+  non-fatal, and `/tts/health` reports `text_normalizer: "nemo" | "regex"`. ~20-200 ms per
+  sentence on the CPU, ~100 MB resident, ~560 MB of image (mostly pynini's OpenFst libraries).
+- **Versions (checked 2026-12-13).** The py3.12 venv runs **kokoro-onnx 0.6.1**, **misaki 0.9.4**
+  (pinned), upstream **phonemizer 3.6.0** (reinstalled last; see the Dockerfile for why), spaCy
+  3.8.x with `en_core_web_sm` 3.8.0, and the espeak-ng **1.52** that `espeakng-loader` bundles. The
+  weights stay `model-files-v1.0`: Kokoro-82M v1.0 is still the newest English model (v1.1 is
+  Chinese-only), and the later release's re-export of it rendered quieter with a longer tail. The
+  system-python fallback stays on kokoro-onnx 0.4.7, the last release that installs on Python 3.14.
 - **Sound tagger (`POST :8801/tag`).** **CED-tiny** (`mispeech/ced-tiny`, Apache-2.0, 6.7 MB of
   ONNX on the onnxruntime Kokoro already brings) names a 16-bit WAV clip against AudioSet's 527
   everyday sounds and answers `{"tags": [[label, score], …]}`, best first (up to 12, each 0-1,

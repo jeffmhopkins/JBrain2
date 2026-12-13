@@ -80,10 +80,11 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-pip libgomp1 espeak-ng \
  && rm -rf /var/lib/apt/lists/*
 
-# Kokoro-82M is the on-box TTS engine. Pinned to 0.4.7 — the newest release whose Requires-Python
-# (>=3.9, no upper bound) installs on this base image's Python 3.14; 0.4.8+/0.5.x cap at <3.14 and
-# pip refuses them here. Same Kokoro()/.create() API and same v1.0 model files as 0.5.x, so the
-# render code is unchanged. Bump when the base's Python moves. The install is NON-FATAL so a
+# Kokoro-82M is the on-box TTS engine. Pinned to 0.4.7 HERE ONLY — the newest release whose
+# Requires-Python (>=3.9, no upper bound) installs on this base image's Python 3.14; 0.4.8+ through
+# 0.6.x cap at <3.14 and pip refuses them. This copy is only the fallback: the py3.12 venv below runs
+# 0.6.1 and is what the entrypoint prefers. Same Kokoro()/.create() API and v1.0 model files either
+# way, so the render code is unchanged. Bump when the base's Python moves. The install is NON-FATAL so a
 # transient pip blip can't abort the whole stack's `jbrain update` (one build recreates every
 # service); on failure the image still builds and the browser's native voice is the fallback. The
 # weight fetch below is skipped unless this import succeeds, so /opt/kokoro stays empty and
@@ -122,20 +123,56 @@ RUN pip install --no-cache-dir --break-system-packages kokoro-onnx==0.4.7 \
 # after the CPU-torch fix let every package install. Installing the model as a pinned wheel in the
 # same explicit `uv pip install --python /opt/tts-venv` avoids the subprocess entirely; keep the
 # 3.8.x model in step with the resolved spaCy 3.8.x line (spacy.load resolves it by package name).
+#
+# The venv runs the NEWEST kokoro-onnx (0.6.1, capped <3.14 so it can't go on system python): its
+# own espeak path now reads numbers in words ("22.2" → "twenty two point two", "$1,234,567" → "one
+# million…" where 0.4.7 said "dollar one, two hundred…"), and misaki's fallback phonemizes the same
+# way. misaki is pinned so a release can't silently change how the box speaks; bump it deliberately.
+#
+# The second install is NOT redundant. kokoro-onnx 0.6 depends on upstream `phonemizer`, misaki on
+# `phonemizer-fork`, and both ship the same `phonemizer` module, so which one's files survive the
+# first install depends on unpack order. Reinstalling upstream last makes it deterministic; both
+# packages run on it (EspeakWrapper.set_library/set_data_path exist upstream since 3.3), and
+# importing misaki.espeak in the check below calls exactly those, so a wrong winner fails the build
+# into the espeak fallback rather than failing at the first render.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 RUN ( uv python install 3.12 \
    && uv venv --python 3.12 /opt/tts-venv \
    && uv pip install --python /opt/tts-venv --no-cache \
         --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
-        kokoro-onnx==0.4.7 "misaki[en]" \
+        kokoro-onnx==0.6.1 "misaki[en]==0.9.4" \
         "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" \
-   && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, en_core_web_sm" ) \
+   && uv pip install --python /opt/tts-venv --no-cache --reinstall-package phonemizer phonemizer==3.6.0 \
+   && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, misaki.espeak, en_core_web_sm" ) \
  || { echo >&2 "!!!!! [kokoro] ============================================================"; \
       echo >&2 "!!!!! [kokoro] py3.12 misaki G2P venv build FAILED — tearing it down"; \
       echo >&2 "!!!!! [kokoro] Kokoro still runs on system python with the espeak G2P"; \
       echo >&2 "!!!!! [kokoro] fallback; pronunciation is coarser until the next build"; \
       echo >&2 "!!!!! [kokoro] ============================================================"; \
       rm -rf /opt/tts-venv; }
+
+# NeMo text normalization (NVIDIA, Apache-2.0): the off-the-shelf "write it the way it is said"
+# layer that sits in front of NeMo's own TTS. It turns "Port St. John" into Saint (and "Baker St."
+# into Street), "3/14/2025" and "Dec. 25th" into spoken dates, money/years/units/times into words,
+# so tts_server's own regex passes only have to handle links and the box's local quirks. It goes
+# into the py3.12 venv (pynini has no 3.14 wheel), as its OWN non-fatal step so a failure here can
+# never cost the box misaki. The grammars are compiled HERE (~40 s) into /opt/nemo-tn, because
+# tts_server only loads NeMo when that cache exists; a runtime compile would stall the first clip.
+# The Normalizer arguments below must match tts_server._load_normalizer (the cache file names
+# encode them; the test guards the path). On any failure /opt/nemo-tn is removed and read-aloud
+# runs on the regex passes alone.
+RUN ( [ -x /opt/tts-venv/bin/python ] \
+   && uv pip install --python /opt/tts-venv --no-cache \
+        --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+        nemo-text-processing==1.2.0 \
+   && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, misaki.espeak, en_core_web_sm" \
+   && /opt/tts-venv/bin/python -c "from nemo_text_processing.text_normalization.normalize import Normalizer; n = Normalizer(input_case='cased', lang='en', cache_dir='/opt/nemo-tn'); assert n.normalize('Port St. John', punct_post_process=True) == 'Port Saint John'" ) \
+ || { echo >&2 "!!!!! [nemo-tn] ==========================================================="; \
+      echo >&2 "!!!!! [nemo-tn] text normalizer install FAILED — /opt/nemo-tn removed"; \
+      echo >&2 "!!!!! [nemo-tn] read-aloud still works; abbreviations like St. and numeric"; \
+      echo >&2 "!!!!! [nemo-tn] dates read less naturally until the next successful build"; \
+      echo >&2 "!!!!! [nemo-tn] ==========================================================="; \
+      rm -rf /opt/nemo-tn; }
 
 # Kokoro-82M voices (Apache-2.0): ONE shared onnx model + a voice-styles bin that together serve
 # many voices (ids like "kokoro-af_heart"), baked into /opt/kokoro. These are the canonical
@@ -144,7 +181,12 @@ RUN ( uv python install 3.12 \
 # `jbrain update`. The banner below is LOUD but non-fatal; a giving-up SystemExit leaves /opt/kokoro
 # empty-or-partial, and tts_server's weights-both-present gate then lists no Kokoro voices (the
 # browser's native voice is the fallback) rather than a broken one. Skipped entirely unless the
-# package imported, so weights are never present without a runtime to use them. The filenames must
+# package imported, so weights are never present without a runtime to use them.
+#
+# Still model-files-v1.0 on purpose. Kokoro-82M v1.0 is the newest ENGLISH model (hexgrad's v1.1 is
+# Chinese-only). The later model-files-v1.1 release re-exports the same v1.0 weights with a duration
+# output we don't use, and on a spot check it rendered ~2 dB quieter with ~0.2 s more trailing
+# silence per clip, which a sentence-chunked read-aloud would hear as a longer gap. The filenames must
 # stay in step with tts_server.py's KOKORO_MODEL/KOKORO_VOICES_FILE (the test guards this).
 RUN python3 - <<'PY' \
  || { echo >&2 "!!!!! [kokoro] ============================================================"; \

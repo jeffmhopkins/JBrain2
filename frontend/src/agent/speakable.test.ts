@@ -69,7 +69,7 @@ describe("speakable", () => {
     // A heading read alone (its own clip ending in ".") sounds flat; ":" is a pause cue that
     // splitClips does NOT cut on, so the heading joins the following sentence in one clip.
     expect(speakable("# Background\nThe project began in 2019.")).toBe(
-      "Background: The project began in two thousand nineteen.",
+      "Background: The project began in twenty nineteen.",
     );
     expect(chunkStream("# Background\nThe project began here.", true).chunks).toEqual([
       "Background: The project began here.",
@@ -165,7 +165,7 @@ describe("speakable", () => {
 
   it("brackets a parenthetical with commas so piper pauses around it", () => {
     expect(speakable("defense spending (target 5% by 2035) and reaffirm")).toBe(
-      "defense spending, target five percent by two thousand thirty five, and reaffirm.",
+      "defense spending, target five percent by twenty thirty five, and reaffirm.",
     );
     // A parenthetical at a sentence end folds into the period — no ",." / ".," stutter.
     expect(speakable("raise it (a lot).")).toBe("raise it, a lot.");
@@ -410,5 +410,46 @@ describe("engineForVoice", () => {
     expect(engineForVoice("kokoro-bm_george")).toBe("kokoro");
     expect(engineForVoice("")).toBe("kokoro");
     expect(engineForVoice(undefined as unknown as string)).toBe("kokoro");
+  });
+});
+
+describe("speakable: dates, money, years and links", () => {
+  it("reads a US numeric date with a year as a spoken date", () => {
+    expect(speakable("Closed on 3/14/2025.")).toBe(
+      "Closed on March fourteenth, twenty twenty five.",
+    );
+    // Without a year it could be a fraction or a score, so it is not guessed at.
+    expect(speakable("Closed on 13/14/2025.")).not.toContain("March");
+  });
+
+  it("reads a $k/$M/$B shorthand as its magnitude", () => {
+    expect(speakable("It costs $12k, $2.5M or $3bn.")).toBe(
+      "It costs twelve thousand dollars, two point five million dollars or three billion dollars.",
+    );
+  });
+
+  it("reads a cue-introduced year the way people say years, and leaves counts alone", () => {
+    expect(speakable("Revenue grew in 2026, up from 1999.")).toBe(
+      "Revenue grew in twenty twenty six, up from nineteen ninety nine.",
+    );
+    expect(speakable("in 2005")).toBe("in two thousand five.");
+    expect(speakable("We hired 2026 people.")).toBe("We hired two thousand twenty six people.");
+    expect(speakable("In 2,026 cases.")).toBe("In two thousand twenty six cases.");
+  });
+
+  it("speaks only the domain of a long link, even one with snake_case in its query", () => {
+    expect(
+      speakable("See https://www.example.com/a/long-page.html?utm_source=x&id=12345 for details."),
+    ).toBe("See example dot com for details.");
+    expect(
+      speakable("Or www.floridatoday.com/story/news/2026/12/13/port-st-john/123456/ now."),
+    ).toBe("Or floridatoday dot com now.");
+    expect(speakable("Try example.org/abc today.")).toBe("Try example dot org today.");
+  });
+
+  it("reads an email address as user at domain, and leaves file names alone", () => {
+    expect(speakable("Email jbrain@example.com or see speakable.js.")).toBe(
+      "Email jbrain at example dot com or see speakable.js.",
+    );
   });
 });

@@ -201,6 +201,11 @@ function yearWords(y) {
   return `${intToWords(hi)} ${intToWords(lo)}`;
 }
 
+const YEAR_RE = new RegExp(
+  `\\b(in|since|from|by|until|till|through|before|after|during|circa|around|year|the|of|early|late|mid|${MONTHS})\\s+(1[1-9]\\d\\d|20\\d\\d)\\b(?![,.]?\\d)`,
+  "gi",
+);
+
 /** Verbalize dates, temperature units, and the "mi" distance unit while their digits are intact.
  * "July 10, 2026" → "July tenth, twenty twenty six"; "94°F" → "94 degrees Fahrenheit" (the "94"
  * is spelled by the later number pass); "40 mi" → "40 miles". */
@@ -209,6 +214,14 @@ function measuresToWords(s) {
     s
       // ISO dates (2026-08-10) → "August tenth, twenty twenty six", BEFORE the numeric-range rule
       // reads the hyphens as "to". A phone number is 3-3-4 digits, never 4-2-2, so it can't match.
+      // US numeric dates (3/14/2025) → "March fourteenth, twenty twenty five". Only with a 4-digit
+      // year: a bare "3/14" could be a fraction or a score, so it is left to the later passes.
+      .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, mo, d, y) => {
+        const month = Number(mo);
+        const day = Number(d);
+        if (month < 1 || month > 12 || day < 1 || day > 31) return m;
+        return `${MONTH_NAMES[month - 1]} ${ordinalDay(day)}, ${yearWords(Number(y))}`;
+      })
       .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
         const month = Number(mo);
         const day = Number(d);
@@ -221,6 +234,10 @@ function measuresToWords(s) {
         const said = `${month} ${ordinalDay(day)}`;
         return yearStr ? `${said}, ${yearWords(Number(yearStr))}` : said;
       })
+      // A bare year after a word that introduces one ("in 1999", "since 2026", "the 2024 race")
+      // reads the way people say years, not as a count ("one thousand nine hundred ninety nine").
+      // Cue-gated so "2026 people" or "room 1500" stay cardinals.
+      .replace(YEAR_RE, (_m, cue, y) => `${cue} ${yearWords(Number(y))}`)
       .replace(/°\s*([FCK])\b/g, (_m, u) => ` degrees ${DEGREE_UNITS[u]}`)
       .replace(/\b(\d[\d,]*(?:\.\d+)?)\s*mi\b/g, "$1 miles")
   );
@@ -308,12 +325,19 @@ const UTTERANCE_PROFILES = {
   kokoro: { abbreviations: ABBREVIATIONS },
 };
 
+const MONEY_SUFFIX = { k: "thousand", m: "million", b: "billion", bn: "billion", t: "trillion" };
+
 // --- URLs → spoken domain --------------------------------------------------------------
 
 // A bare URL: read the registrable domain ("github dot com"), drop scheme/path/query —
 // nobody wants a slug spelled out. www. is dropped.
 const URL_RE = /\bhttps?:\/\/(?:www\.)?([^/\s)]+)[^\s)]*/gi;
 const WWW_RE = /\bwww\.([^/\s)]+)[^\s)]*/gi;
+// A scheme-less "example.org/some/path": only well-known TLDs, so a file name ("speakable.js") or
+// a decimal never matches, and never the domain half of an email address. The path is dropped.
+const BARE_DOMAIN_RE =
+  /(?<![@\w.\/])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b(?:\/[^\s)]*)?/gi;
+const EMAIL_RE = /\b([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi;
 const domainWords = (host) => host.replace(/\.+$/, "").split(".").join(" dot ");
 
 // --- tables → sentences ----------------------------------------------------------------
@@ -393,6 +417,12 @@ export function toProse(md) {
   // Images drop; links keep their anchor text.
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Bare URLs → their spoken domain HERE, before the snake_case and emphasis passes below take a
+  // URL apart: "utm_source" became "utm source" and the leftover query was read out word by word.
+  s = s.replace(URL_RE, (_m, host) => domainWords(host));
+  s = s.replace(WWW_RE, (_m, host) => domainWords(host));
+  s = s.replace(EMAIL_RE, (_m, user, host) => `${user} at ${domainWords(host)}`);
+  s = s.replace(BARE_DOMAIN_RE, (_m, host) => domainWords(host));
   // Tables → sentences (needs the multi-line block, so before per-line work).
   s = linearizeTables(s);
   // Per-line structure: drop heading/quote/bullet markers and horizontal rules, so only prose
@@ -504,8 +534,10 @@ export function toUtterance(prose, engine = "kokoro") {
   // in the right order — the old two-decimal-only regex dropped both (matching "$16" out of "$16.8
   // billion" and orphaning ".8 billion"). A bare two-decimal amount still reads as dollars-and-cents.
   s = s.replace(
-    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b)?/gi,
-    (_m, sym, amount, magnitude) => {
+    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b|(bn|[kKmMbBtT])\b)?/gi,
+    (_m, sym, amount, word, suffix) => {
+      // "$12k" / "$2.5M" / "$3bn" read as their magnitude, not "twelve dollarsk".
+      const magnitude = word ?? (suffix && MONEY_SUFFIX[suffix.toLowerCase()]);
       const unit = { $: "dollars", "€": "euros", "£": "pounds", "¥": "yen" }[sym];
       const clean = amount.replace(/,/g, "");
       const cents =

@@ -12,6 +12,7 @@ Kokoro is the sole on-box engine, with the caller's device voice as the only fal
 import importlib.util
 import io
 import json
+import re
 import sys
 import types
 import wave
@@ -838,3 +839,138 @@ def test_dockerfile_bakes_the_pinned_tagger(server: types.ModuleType) -> None:
     assert f'"{server.CED_MODEL}": "' in dockerfile and f'"{server.CED_LABELS}": "' in dockerfile
     assert 'Path("/opt/ced")' in dockerfile and str(server.CED_DIR) == "/opt/ced"
     assert "hashlib.sha256(data).hexdigest() != sha" in dockerfile
+
+
+# --- Text normalization: links, money shorthand, numeric dates, and the NeMo normalizer --------
+
+
+def test_speakable_text_speaks_only_the_host_of_a_link(server: types.ModuleType) -> None:
+    said = server._speakable_text(
+        "See https://www.example.com/a/long-page.html?utm_source=x&id=12345 for details."
+    )
+    assert said == "See example dot com for details."
+    said = server._speakable_text(
+        "Or www.floridatoday.com/story/news/2026/12/13/port-st-john/123456/ and example.org/abc."
+    )
+    assert said == "Or floridatoday dot com and example dot org."
+
+
+def test_speakable_text_reads_email_and_leaves_file_names(server: types.ModuleType) -> None:
+    said = server._speakable_text("Email jbrain@example.com about speakable.js.")
+    assert said == "Email jbrain at example dot com about speakable.js."
+
+
+def test_speakable_text_expands_money_shorthand(server: types.ModuleType) -> None:
+    said = server._speakable_text("It costs $12k, $2.5M or $3bn.")
+    assert said == "It costs 12 thousand dollars, 2.5 million dollars or 3 billion dollars."
+
+
+def test_speakable_text_reads_a_numeric_date_with_a_year(server: types.ModuleType) -> None:
+    assert server._speakable_text("Sold on 3/14/2025.") == (
+        "Sold on March fourteenth, twenty twenty five."
+    )
+    # Not a real month/day, so it is left as written rather than guessed at.
+    assert server._speakable_text("Code 13/40/2025") == "Code 13/40/2025"
+
+
+class _FakeNormalizer:
+    """Stand-in for NeMo's Normalizer: records its construction and the sentences it saw."""
+
+    inits: list[dict] = []
+    seen: list[str] = []
+
+    def __init__(self, **kwargs: object) -> None:
+        type(self).inits.append(dict(kwargs))
+
+    def split_text_into_sentences(self, text: str) -> list[str]:
+        # Like NeMo's, it doesn't end a sentence at an abbreviation ("St.").
+        return re.findall(r".+?(?:\b[a-z]{3,}\.|$)\s*", text.strip())
+
+    def normalize(self, text: str, punct_post_process: bool = False) -> str:
+        text = text.strip()
+        type(self).seen.append(text)
+        return text.replace("St.", "Saint")
+
+
+@pytest.fixture
+def nemo(
+    kokoro_server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> types.ModuleType:
+    """The kokoro server with NeMo importable and its compiled grammar cache present."""
+    _FakeNormalizer.inits = []
+    _FakeNormalizer.seen = []
+    names = (
+        "nemo_text_processing",
+        "nemo_text_processing.text_normalization",
+        "nemo_text_processing.text_normalization.normalize",
+    )
+    for name in names:
+        monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    sys.modules[names[-1]].Normalizer = _FakeNormalizer  # type: ignore[attr-defined]
+    cache = tmp_path / "nemo-tn"
+    cache.mkdir()
+    (cache / "en_tn_tokenize.far").write_bytes(b"far")
+    monkeypatch.setattr(kokoro_server, "TN_CACHE_DIR", cache)
+    kokoro_server._tn_holder.clear()
+    return kokoro_server
+
+
+def test_nemo_normalizes_each_sentence_before_the_voice(nemo: types.ModuleType) -> None:
+    assert nemo.tts_wav("Port St. John is near. It was great.", "kokoro-af_heart", lead_ms=0)
+    assert _FakeNormalizer.seen == ["Port St. John is near.", "It was great."]
+    assert _FakeG2P.calls[-1] == "Port Saint John is near. It was great."
+    # Built with the arguments the image's precompiled cache was made for, from that cache.
+    assert _FakeNormalizer.inits == [
+        {"input_case": "cased", "lang": "en", "cache_dir": str(nemo.TN_CACHE_DIR)}
+    ]
+    nemo.tts_wav("Again.", "kokoro-af_heart", lead_ms=0)
+    assert len(_FakeNormalizer.inits) == 1  # loaded once, held resident
+    assert nemo.tts_health()["text_normalizer"] == "nemo"
+
+
+def test_nemo_is_skipped_without_its_precompiled_cache(
+    nemo: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No compiled grammars → never construct it (a runtime compile would stall the clip ~40 s).
+    monkeypatch.setattr(nemo, "TN_CACHE_DIR", tmp_path / "absent")
+    nemo._tn_holder.clear()
+    assert nemo._normalize_text("Port St. John.") == "Port St. John."
+    assert _FakeNormalizer.inits == []
+    assert nemo.tts_health()["text_normalizer"] == "regex"
+
+
+def test_nemo_import_failure_degrades_to_the_regex_passes(
+    nemo: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delitem(sys.modules, "nemo_text_processing.text_normalization.normalize")
+    monkeypatch.setitem(sys.modules, "nemo_text_processing.text_normalization.normalize", None)
+    nemo._tn_holder.clear()
+    assert nemo._normalize_text("Port St. John.") == "Port St. John."
+    assert "NeMo text normalizer unavailable" in capsys.readouterr().err
+
+
+def test_nemo_failure_mid_render_keeps_the_text(
+    nemo: types.ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def boom(_self, _text, punct_post_process=False):  # type: ignore[no-untyped-def]
+        raise RuntimeError("fst exploded")
+
+    monkeypatch.setattr(_FakeNormalizer, "normalize", boom)
+    assert nemo.tts_wav("Port St. John.", "kokoro-af_heart", lead_ms=0) is not None
+    assert _FakeG2P.calls[-1] == "Port St. John."
+    assert "text normalize failed" in capsys.readouterr().err
+
+
+def test_dockerfile_precompiles_nemo_where_the_server_looks(server: types.ModuleType) -> None:
+    dockerfile = _DOCKERFILE.read_text()
+    assert "nemo-text-processing==" in dockerfile
+    assert f"cache_dir='{server.TN_CACHE_DIR}'" in dockerfile
+    assert "input_case='cased', lang='en'" in dockerfile
+    # The venv carries the current kokoro-onnx, and upstream phonemizer is reinstalled last so the
+    # module misaki and kokoro-onnx both import is deterministic.
+    assert "kokoro-onnx==0.6.1" in dockerfile
+    assert "--reinstall-package phonemizer" in dockerfile

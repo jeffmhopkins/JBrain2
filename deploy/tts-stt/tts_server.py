@@ -153,6 +153,16 @@ _kokoro_load_lock = threading.Lock()
 _g2p_holder: list[Any] = []
 _g2p_load_lock = threading.Lock()
 
+# Resident NeMo text normalizer (0 or 1 — the Normalizer, or None once it is known to be absent).
+# Its own lock serializes normalize(): pynini's FST composition isn't documented as thread-safe and
+# the server is threaded, and a sentence costs ~20-200 ms, so contention is cheap.
+_tn_holder: list[Any] = []
+_tn_load_lock = threading.Lock()
+_tn_lock = threading.Lock()
+# Where the image build compiled NeMo's English grammars; keep in step with Dockerfile.tts-stt (the
+# test guards it). Compiling takes ~40 s, so a box uses NeMo only when the build left them here.
+TN_CACHE_DIR = Path(os.environ.get("BRAIN_TN_CACHE_DIR", "/opt/nemo-tn"))
+
 
 def tts_voices() -> list[str]:
     """Installed selectable voice ids — the curated Kokoro voices when the weights are baked, []
@@ -285,6 +295,49 @@ def _load_g2p() -> Any:
     return _g2p_holder[0]
 
 
+def _load_normalizer() -> Any:
+    """The resident NeMo English text normalizer, or None. It is the off-the-shelf answer to "say it
+    the way a person would": it expands "Port St. John" to Saint (and "Baker St." to Street), "Mt."
+    and "Dr.", reads numeric dates, money, years, units and times as speech, and is what NeMo's own
+    TTS models are trained behind. Only loaded when the image build pre-compiled its grammars into
+    TN_CACHE_DIR, so a box never stalls a render on a ~40 s compile. Optional and non-fatal like
+    misaki: without it the regex passes in _speakable_text still run."""
+    if not _tn_holder:
+        with _tn_load_lock:
+            if not _tn_holder:
+                normalizer: Any = None
+                if any(TN_CACHE_DIR.glob("*.far")):
+                    try:
+                        from nemo_text_processing.text_normalization.normalize import Normalizer
+
+                        normalizer = Normalizer(
+                            input_case="cased", lang="en", cache_dir=str(TN_CACHE_DIR)
+                        )
+                        print("[tts] NeMo text normalizer loaded", file=sys.stderr)
+                    except Exception as exc:  # noqa: BLE001 — optional; regex passes still run
+                        print(f"[tts] NeMo text normalizer unavailable: "
+                              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+                _tn_holder.append(normalizer)
+    return _tn_holder[0]
+
+
+def _normalize_text(text: str) -> str:
+    """Run NeMo over `text` one sentence at a time (its cost grows with input length, and a sentence
+    is its unit anyway). Any failure keeps the text as it was: a normalizer hiccup must never cost a
+    clip. Text already in words (the PWA normalizes before sending) passes through unchanged."""
+    normalizer = _load_normalizer()
+    if normalizer is None or not text.strip():
+        return text
+    try:
+        with _tn_lock:
+            parts = normalizer.split_text_into_sentences(text)
+            return " ".join(normalizer.normalize(p, punct_post_process=True) for p in parts)
+    except Exception as exc:  # noqa: BLE001
+        print(f"[tts] text normalize failed, reading it as written: {type(exc).__name__}: {exc}",
+              file=sys.stderr)
+        return text
+
+
 def _apply_lexicon(text: str) -> str:
     """Wrap each KOKORO_LEXICON word in misaki's inline override "[word](/phonemes/)" so the G2P
     speaks it our way. No-op when the lexicon is empty (the default) — misaki+espeak handle the
@@ -353,7 +406,7 @@ def _apply_fx(
         )
         return _pcm_to_wav(proc.stdout, sample_rate) if proc.stdout else wav
     except Exception as exc:  # noqa: BLE001 — an fx hiccup degrades to the dry clip, not silence
-        print(f"[tts] audio-fx failed (pitch {semitones:+.1f} st, chorus={chorus}, robot={robot}), "
+        print(f"[tts] audio-fx failed (pitch {semitones:+.2f} st, chorus={chorus}, robot={robot}), "
               f"using dry audio: {type(exc).__name__}: {exc}", file=sys.stderr)
         return wav
 
@@ -444,6 +497,7 @@ def tts_health() -> dict[str, Any]:
         "kokoro_available": kokoro,
         "g2p": g2p,
         "lexicon_entries": len(KOKORO_LEXICON),
+        "text_normalizer": "nemo" if _load_normalizer() is not None else "regex",
         "voice_count": len(tts_voices()),
         "tagger_available": _tagger_available(),
     }
@@ -599,10 +653,54 @@ def _date_sub(m: "re.Match[str]") -> str:
     return f"{out}, {_year_words(int(m.group(3)))}" if m.group(3) else out
 
 
+# Links and email: a voice should say where, not spell the path. NeMo would read a URL out
+# character by character ("slash STORY slash NEWS slash two zero two six"), so these run first and
+# leave only the host in words. Bare domains need a well-known TLD so "speakable.js" never matches.
+_URL_RE = re.compile(r"\bhttps?://(?:www\.)?([^/\s)\]]+)[^\s)\]]*", re.IGNORECASE)
+_WWW_RE = re.compile(r"\bwww\.([^/\s)\]]+)[^\s)\]]*", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"\b([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.IGNORECASE)
+_BARE_DOMAIN_RE = re.compile(
+    r"(?<![@\w./])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b"
+    r"(?:/[^\s)\]]*)?",
+    re.IGNORECASE,
+)
+# "$12k" / "$2.5M" / "$3bn": spelled out so neither NeMo ("dollar twelve k") nor misaki misreads it.
+_MONEY_SUFFIX_RE = re.compile(r"\$\s?(\d+(?:\.\d+)?)(bn|[kKmMbBtT])\b")
+_MONEY_MAGNITUDES = {"k": "thousand", "m": "million", "b": "billion", "bn": "billion",
+                     "t": "trillion"}
+# US numeric date with a 4-digit year ("3/14/2025"); without a year it could be a fraction.
+_NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+
+
+def _host_words(host: str) -> str:
+    return " dot ".join(p for p in host.rstrip(".").split(".") if p)
+
+
+def _link_sub(m: re.Match[str]) -> str:
+    # A sentence-ending "." or "," the path pattern swallowed goes back after the spoken host.
+    tail = re.search(r"[.,;:!?]+$", m.group(0))
+    return _host_words(m.group(1)) + (tail.group(0) if tail else "")
+
+
+def _numeric_date_sub(m: re.Match[str]) -> str:
+    month, day = int(m.group(1)), int(m.group(2))
+    if not (1 <= month <= 12 and 1 <= day <= 31):
+        return m.group(0)
+    return f"{_MONTHS[month - 1]} {_ordinal_day(day)}, {_year_words(int(m.group(3)))}"
+
+
 def _speakable_text(text: str) -> str:
     """Rewrite terse symbols/abbreviations to their spoken words before phonemizing. Ordered so a
     state ("Omaha, NE") is expanded before the compass pass could read its "NE" as "northeast"."""
     text = text.translate(_SMART_QUOTES)  # curly ’ → ' so misaki reads "Here’s", not "here ess"
+    text = _URL_RE.sub(_link_sub, text)
+    text = _WWW_RE.sub(_link_sub, text)
+    text = _EMAIL_RE.sub(lambda m: f"{m.group(1)} at {_host_words(m.group(2))}", text)
+    text = _BARE_DOMAIN_RE.sub(_link_sub, text)
+    text = _MONEY_SUFFIX_RE.sub(
+        lambda m: f"{m.group(1)} {_MONEY_MAGNITUDES[m.group(2).lower()]} dollars", text
+    )
+    text = _NUMERIC_DATE_RE.sub(_numeric_date_sub, text)
     text = _DATE_RE.sub(_date_sub, text)
     text = _DEGREE_RE.sub(lambda m: f" degrees {_DEGREE_UNITS[m.group(1)]}", text)
     text = text.replace("°", " degrees")
@@ -649,7 +747,9 @@ def tts_wav(
     fails; every None path is logged (a silent None degrades the reply to the device's native
     voice). `speed`/`trail_ms`/`pitch`/`chorus`/`robot` are the pacing + effect controls (all
     env-defaulted, with a per-request override, clamped/handled in _kokoro_wav / the /tts handler)."""
-    text = _speakable_text(text)  # expand °F/mph/compass/"City, ST" before phonemizing
+    # Our own rules first (links, "City, ST", compass, dotted initialisms), then NeMo for the long
+    # tail: abbreviations, dates, money, years and units.
+    text = _normalize_text(_speakable_text(text))
     return _kokoro_wav(
         text, _resolve_kokoro_voice(voice), lead_ms, speed, trail_ms, pitch, chorus, robot
     )
