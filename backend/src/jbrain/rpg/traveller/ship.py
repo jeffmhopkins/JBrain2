@@ -66,9 +66,15 @@ def _whole(value: Any, label: str, top: int) -> int:
     return value
 
 
-def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def spec(
+    raw: Mapping[str, Any],
+    craft: Mapping[str, Any] | None = None,
+    arms: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     """The ship as a setting gives it: its name, class and each stat the setting or the pack's
-    spacecraft entry names. A stat neither names is left out, and the sheet leaves its tile out."""
+    spacecraft entry names. A stat neither names is left out, and the sheet leaves its tile out.
+    `arms` is the pack's weapons section, which gives the damage and range of the weapons a
+    spacecraft entry names in words."""
     name = " ".join(str(raw.get("name") or "").split())[:NAME_MAX]
     if not name:
         raise RuleError("The ship needs a name.")
@@ -91,7 +97,7 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
                     raise
     if raw.get("account") is not None:
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
-    _combat(out, raw, craft or {})
+    _combat(out, raw, craft or {}, arms)
     return out
 
 
@@ -102,7 +108,12 @@ def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
     return craft.get(key)
 
 
-def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
+def _combat(
+    out: dict[str, Any],
+    raw: Mapping[str, Any],
+    craft: Mapping[str, Any],
+    arms: Mapping[str, Mapping[str, Any]] | None = None,
+) -> None:
     """What a space fight reads (traveller/space.py): the sensor suite's grade and the weapons.
     The setting's are checked strictly; a pack's spacecraft entry is the owner's own extraction,
     in whatever shape his book gave, so one that doesn't read is passed over, not refused."""
@@ -111,7 +122,9 @@ def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any
             out[key] = read(raw[key])
         elif craft.get(key) is not None:
             try:
-                out[key] = read(craft[key])
+                out[key] = (
+                    space.pack_weapons(craft[key], arms) if key == "weapons" else read(craft[key])
+                )
             except RuleError:
                 continue
 

@@ -411,15 +411,21 @@ table, the referee's `start_space_combat`, `manoeuvre`, `ship_attack`, `ship_act
 `space_round` and `end_space_combat`). The crew's ship (its hull, Thrust, armor, sensors and
 weapons from the ship sheet, or once from the referee's `our_ship` when the sheet lacks them)
 fights the ships the referee brings, each with its own range band from the crew's ship and a few
-crew numbers (pilot's skill, gunner, sensor operator and mechanic DMs). Each Traveller stands at
-a station (captain, pilot, gunner on a weapon, engineer, sensors), given by the referee or taken
-by best skill. Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
-capital ships) + Thrust, plus the captain's Tactics (naval) Effect, rolled by the engine. Each
-round the referee applies each pilot's Thrust (close, open, or held to evade), each gunner's
+crew numbers (pilot's skill, gunner, sensor operator and engineer DMs, and optionally its
+commander's Tactics). Each Traveller stands at a station (captain, pilot, gunner on a weapon,
+engineer, sensors), given by the referee or taken by best skill, and acts only from it; one
+pilot and one captain; `ship_action reassign` moves a Traveller, who does nothing else that
+round (p161). A ship given as `surprised` takes no actions in round 1 (p155). Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
+capital ships) + Thrust, plus the commander's Tactics (naval) Effect (with INT's DM), rolled by the engine. Each
+round the referee applies each pilot's Thrust (close, open, or held to evade; one ship's Thrust
+against the other's nets each round, p156), each gunner's
 shot (Gunner, Average, with the range and laser DMs, a sensor lock's boon, evasion and damage DMs; a crew gunner's
-roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig).
-A hit is dice + Effect − armor off the hull; Effect 6+ and every tenth of the hull lost roll a
-critical by location and Severity, whose effects the engine applies (Thrust, armor, a weapon,
+roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig:
+Engineer, INT or EDU, DM minus the Severity and DM+1 a round already worked, which sets the
+critical's effects aside, bar hull damage and what was destroyed, for 1D hours of rounds).
+A hit is dice + Effect − armor off the hull (a double or triple turret fires as one, +1 a
+damage die a weapon past the first); Effect 6+ and every 10% of the hull (rounded up) lost
+roll a critical by location (re-rolled when the ship lacks it) and Severity, whose effects the engine applies (Thrust, armor, a weapon,
 fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
 sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
 seat reads its station on its sheet and acts from it. On the play screen a space-fight card
@@ -446,7 +452,7 @@ with full magazines. **Countermeasures**
 (`ship_action`): `point_defence` (a turret laser against a salvo about to strike, Gunner
 (turret), its Effect the missiles downed; the laser cannot also fire that round),
 `jam_missiles` (Electronics (sensors), Difficult, with the sensors' DMs; once a round each
-salvo), and `disperse_sand` (a sandcaster before an enemy laser fires on the crew, one
+salvo; for an ally too, when both are Adjacent to the crew's ship), and `disperse_sand` (a sandcaster before an enemy laser fires on the crew, one
 canister, 1D + Effect armor against the next laser shot that round). A ship the referee runs
 puts up sand by itself against each crew laser shot while it has a sandcaster unused that
 round. **Electronic warfare**: `break_lock` and `jam_comms` are opposed Electronics (sensors)
@@ -466,7 +472,8 @@ the other pilot answers on the engine's dice), each with its tonnage DM (-1 at 5
 100 and -1 a 100 tons past it), -1 to the crew for each enemy within Close past the first, +1
 for each point of Thrust put in (the acting ship's `thrust`, the other ship all it has left),
 and last round's winner's margin. This round the winner's attacks on the loser get DM+2 and
-the loser's DM-2, a ship of 100 tons or more DM-6 on its attacks in the dogfight, and a draw
+the loser's DM-2, a ship of 100 tons or more DM-6 on its attacks at Close or Adjacent whether
+or not a dogfight was called, and a draw
 keeps both ships' `fixed` mounts off each other. The dogfight's six-second rounds are kept as
 the fight's own rounds: the engine runs one round clock. `dock` (a point of Thrust, Adjacent
 range) is a Pilot check, opposed with a bane on the docker when the other ship is unwilling;

@@ -5435,6 +5435,8 @@ export interface TravellerShipWeapon {
   kind?: string;
   /** Missiles or sand canisters left in the turret, in a fight. */
   ammo?: number;
+  /** Weapons of this one kind in a double (2) or triple (3) turret, fired as one. */
+  count?: number;
 }
 
 /** One ship in a space fight; range is kept from the crew's ship ("ship"). */
@@ -5445,6 +5447,8 @@ export interface TravellerSpaceShip {
   initiative: number;
   thrust: number;
   thrust_lost?: number;
+  /** The Thrust each critical location took, given back while it is jury-rigged. */
+  thrust_from?: Record<string, number>;
   thrust_left: number;
   evade: number;
   hull: number;
@@ -5473,6 +5477,8 @@ export interface TravellerSpaceShip {
   offline?: string[];
   /** The pilot's Aid Gunners task chain DM, for the round it was rolled. */
   aid?: { round: number; dm: number } | null;
+  /** Caught by surprise: it does nothing in round 1. */
+  surprised?: boolean;
 }
 
 /** Missiles one ship launched at one target in one round, flying as one. */

@@ -232,6 +232,30 @@ describe("the space fight", () => {
   it("reads a gun's line", () => {
     expect(gunText({ ...LASER, state: "bane", fired: true })).toBe("Pulse laser 2D · Short · bane");
     expect(gunText({ ...LASER })).toBe("Pulse laser 2D · Short");
+    expect(gunText({ ...LASER, count: 3 })).toBe("Pulse laser ×3 2D · Short");
+    expect(gunText({ ...LASER, state: "disabled" }, true)).toBe(
+      "Pulse laser 2D · Short · disabled, jury-rigged",
+    );
+    expect(gunText({ ...LASER, state: "destroyed" }, true)).toBe(
+      "Pulse laser 2D · Short · destroyed",
+    );
+  });
+
+  it("gives back a jury-rigged location's Thrust and says a ship was surprised", () => {
+    const hurt = ship({
+      thrust: 3,
+      thrust_lost: 2,
+      thrust_from: { "m-drive": 1, "power plant": 1 },
+    });
+    expect(shipNow(hurt).thrust).toBe(1);
+    expect(shipNow({ ...hurt, repaired: ["m-drive"] }).thrust).toBe(2);
+    const caught = { ...FIGHT, round: 1 };
+    expect(closeIn(caught, ship({ surprised: true }))).toContain(
+      "Surprised: no actions this round",
+    );
+    expect(closeIn({ ...FIGHT, round: 2 }, ship({ surprised: true }))).not.toContain(
+      "Surprised: no actions this round",
+    );
   });
 
   it("is not there outside a space fight", () => {

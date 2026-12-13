@@ -114,7 +114,7 @@ def test_a_ship_carries_its_armour_sensors_and_weapons_for_a_fight() -> None:
     with pytest.raises(RuleError):
         sh.spec({"name": "K", "sensors": "psychic"})
     # A pack's entry in a shape of its own is passed over, the rest of the ship kept.
-    odd = sh.spec({"name": "K"}, {**CRAFT, "weapons": ["double turret"], "sensors": 3})
+    odd = sh.spec({"name": "K"}, {**CRAFT, "weapons": ["a laser somewhere"], "sensors": 3})
     assert "weapons" not in odd and "sensors" not in odd and odd["hull"] == 80
     kept = sh.clean({**sh.new_ship(got), "weapons": [laser]})
     assert kept is not None and kept["weapons"][0]["mount"] == "turret"

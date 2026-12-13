@@ -861,7 +861,7 @@ class RpgRunner:
         if not setting.ship_spec and not setting.ship_name:
             # A setting may leave its ship out: the crew then has a nameless one, no sheet.
             return traveller_ship.new_ship({"name": ""})
-        craft = None
+        craft = arms = None
         cls = setting.ship_spec.get("class")
         library = self._rules()
         if cls and library is not None and setting.rules_pack:
@@ -872,11 +872,12 @@ class RpgRunner:
                 pack = None
             if pack is not None:
                 craft = pack.sections.get("spacecraft", {}).get(cls)
+                arms = pack.sections.get("weapons")
                 if craft is None:
                     log.warning("rpg.ship_class_missing", pack=setting.rules_pack, cls=cls)
         spec = setting.ship_spec or {"name": setting.ship_name}
         try:
-            base = traveller_ship.spec(spec, craft)
+            base = traveller_ship.spec(spec, craft, arms)
         except RuleError:
             # The setting's own numbers were checked when it loaded, so the pack's spacecraft
             # entry is at fault: play on the setting's numbers rather than refuse every game
