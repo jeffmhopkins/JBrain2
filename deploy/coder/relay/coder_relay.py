@@ -45,8 +45,10 @@ import secrets
 import shutil
 import signal
 import struct
+import subprocess
 import sys
 import termios
+import threading
 from collections.abc import Mapping, Sequence
 from urllib.parse import urlsplit
 
@@ -148,6 +150,7 @@ class Config:
     # Empty without the desktop; `main` sets both from CODER_DESKTOP.
     desktop: tuple[str, ...] = ()
     desktop_config: str = DESKTOP_CONFIG
+    apt_restore: str = "/usr/local/bin/coder-apt-restore"
 
 
 class HttpError(Exception):
@@ -1070,8 +1073,35 @@ def seed_opencode_deps(config: Config) -> bool:
     return True
 
 
+def start_apt_restore(config: Config) -> bool:
+    """Reinstall, in the background, the system packages the agent had installed before
+    this sandbox was made (the root layer goes with each container; the list is on the
+    session disk). Detached and best effort: the relay never waits on apt, and the log
+    is the agent's to read. True when it started."""
+    if not os.access(config.apt_restore, os.X_OK):
+        return False
+    log_dir = os.path.join(config.home, ".coder")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "apt-restore.log"), "ab") as out:
+            proc = subprocess.Popen(  # noqa: S603 — a fixed path in the image, no shell
+                [config.apt_restore],
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        # The relay is the sandbox's pid 1: reaped here, or it stays a zombie.
+        threading.Thread(target=proc.wait, daemon=True).start()
+    except OSError as exc:
+        log.warning("could not start the apt restore: %s", exc)
+        return False
+    return True
+
+
 async def run(config: Config, stop: asyncio.Event | None = None) -> None:
     seed_opencode_deps(config)
+    start_apt_restore(config)
     relay = Relay(config)
     await relay.start()
     log.info("coder-relay on %s:%d", config.host, relay.port)

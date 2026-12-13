@@ -359,6 +359,10 @@ class _Box:
         return self.log.read_text()
 
 
+# What a session's own system needs from runsc (deploy/coder-runtime.sh), in both drivers.
+_SESSION_FLAGS = ["--allow-suid", "--overlay2=root:self,size=2g"]
+
+
 def _runtime(box: _Box) -> dict[str, object]:
     return json.loads(box.daemon_json.read_text())["runtimes"]["runsc"]
 
@@ -374,7 +378,10 @@ def test_coder_runtime_fresh_install(tmp_path: Path) -> None:
     assert (box.bin / "runsc").exists()
     assert (box.bin / "gvisor-bin" / "gvisor_sentry").read_bytes() == b"sentry"
     assert not list(box.bin.glob(".jbrain-stage*")), "the staging dir was left behind"
-    assert _runtime(box) == {"path": str(box.bin / "runsc"), "runtimeArgs": ["--systemd-cgroup"]}
+    assert _runtime(box) == {
+        "path": str(box.bin / "runsc"),
+        "runtimeArgs": ["--systemd-cgroup", *_SESSION_FLAGS],
+    }
     calls = box.calls()
     assert "systemctl reload docker" in calls
     assert "restart jbrain-coder.slice" not in calls, "a slice restart stops what runs in it"
@@ -483,7 +490,7 @@ def test_coder_runtime_flag_follows_the_cgroup_driver(tmp_path: Path) -> None:
     box = _Box(tmp_path)
     result = box.run(FAKE_DRIVER="cgroupfs")
 
-    assert _runtime(box) == {"path": str(box.bin / "runsc")}
+    assert _runtime(box) == {"path": str(box.bin / "runsc"), "runtimeArgs": _SESSION_FLAGS}
     assert (
         "[coder] runtime missing (docker cgroup driver is cgroupfs, not systemd)" in result.stdout
     )

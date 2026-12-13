@@ -1,0 +1,32 @@
+#!/bin/sh
+# Started by coder-relay at each start, in the background: reinstall what the agent had
+# installed with apt (coder-apt-record's list) that this fresh root does not have. Best
+# effort: no list, no sudo (a box whose runtime keeps the root read-only), or no network
+# for the mirror (network mode Off) and it logs why and stops.
+set -u
+list=/home/coder/.coder/apt-packages
+[ -s "$list" ] || exit 0
+if ! sudo -n true 2>/dev/null; then
+  echo "coder-apt-restore: no sudo here; the system is read-only"
+  exit 0
+fi
+have=$(mktemp) || exit 0
+apt-mark showmanual 2>/dev/null | LC_ALL=C sort > "$have"
+# Package names only: the list is on a disk the agent writes.
+want=$(LC_ALL=C grep -E '^[a-z0-9][a-z0-9+.-]*(:[a-z0-9]+)?$' "$list" | LC_ALL=C sort -u \
+  | LC_ALL=C comm -13 "$have" -)
+rm -f "$have"
+[ -n "$want" ] || exit 0
+echo "coder-apt-restore: reinstalling" $want
+apt_install() {
+  sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+}
+sudo -n apt-get update -q || { echo "coder-apt-restore: no mirror (network mode?)"; exit 0; }
+# One name apt cannot find (a third-party source, a local .deb) fails the whole batch:
+# then each goes alone, so the rest still come back.
+if ! apt_install $want; then
+  for pkg in $want; do
+    apt_install "$pkg" >/dev/null 2>&1 || echo "coder-apt-restore: could not reinstall $pkg"
+  done
+fi
+echo "coder-apt-restore: done"

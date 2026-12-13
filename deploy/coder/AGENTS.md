@@ -15,9 +15,15 @@ machine. Knowing its shape saves you from guessing at it:
   (`~/.cargo`, `~/.rustup`, `~/.local`, `~/.cache`).
 - **`/tmp`** is a 1 GB scratch space in memory, wiped at every restart. Programs can run
   from it.
-- **You are not root, and the system is read-only.** `apt-get`, `sudo` and writing outside
-  `/home/coder` and `/tmp` all fail; install tools into your home instead (rustup,
-  `uv tool install`, `npm install --prefix ~/.local`, a release binary in `~/.local/bin`).
+- **You can `sudo`, with no password, and `apt-get install` works**: use
+  `sudo apt-get update` then `sudo apt-get install -y <pkg>` for system packages and
+  libraries rather than building them from source or unpacking `.deb`s by hand. The
+  system disk is yours but not kept: it resets when the sandbox restarts, and what you
+  installed with apt is reinstalled in the background at the next start (its log is
+  `~/.coder/apt-restore.log`). Anything else you want kept belongs under `/home/coder`.
+  apt needs the network: Debian's mirror is in the default Code list and open in Web.
+  If apt says its lock is held, the restore is still running: wait and retry. If
+  `sudo -n true` fails, this box keeps the system read-only: install into your home.
 - **`~/.local/bin`, `~/.cargo/bin` and `~/bin` are already on the PATH** of every command,
   so a tool installed there works at once, with no profile to source.
 - **There are no credentials here.** `git push`, `gh` and anything else that needs a login
