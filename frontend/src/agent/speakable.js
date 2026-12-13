@@ -202,7 +202,7 @@ function yearWords(y) {
 }
 
 const YEAR_RE = new RegExp(
-  `\\b(in|since|from|by|until|till|through|before|after|during|circa|around|year|the|of|early|late|mid|${MONTHS})\\s+(1[1-9]\\d\\d|20\\d\\d)\\b(?![,.]?\\d)`,
+  `\\b(in|since|from|by|until|till|through|before|after|during|circa|around|year|the|early|late|mid|${MONTHS})\\s+(1[1-9]\\d\\d|20\\d\\d)\\b(?![,.]?\\d)(?!\\s+(?!(?:was|has|is|this|his|its|as|us|plus|less|always|across)\\b)[a-z]+s\\b)`,
   "gi",
 );
 
@@ -236,7 +236,8 @@ function measuresToWords(s) {
       })
       // A bare year after a word that introduces one ("in 1999", "since 2026", "the 2024 race")
       // reads the way people say years, not as a count ("one thousand nine hundred ninety nine").
-      // Cue-gated so "2026 people" or "room 1500" stay cardinals.
+      // Cue-gated so "2026 people" or "room 1500" stay cardinals, and never before a plural noun
+      // ("after 2048 tokens" is a count even after a cue word).
       .replace(YEAR_RE, (_m, cue, y) => `${cue} ${yearWords(Number(y))}`)
       .replace(/°\s*([FCK])\b/g, (_m, u) => ` degrees ${DEGREE_UNITS[u]}`)
       .replace(/\b(\d[\d,]*(?:\.\d+)?)\s*mi\b/g, "$1 miles")

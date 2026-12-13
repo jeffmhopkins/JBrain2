@@ -435,6 +435,9 @@ describe("speakable: dates, money, years and links", () => {
     expect(speakable("in 2005")).toBe("in two thousand five.");
     expect(speakable("We hired 2026 people.")).toBe("We hired two thousand twenty six people.");
     expect(speakable("In 2,026 cases.")).toBe("In two thousand twenty six cases.");
+    expect(speakable("Out of 2019 respondents.")).toBe("Out of two thousand nineteen respondents.");
+    expect(speakable("after 2048 tokens")).toBe("after two thousand forty eight tokens.");
+    expect(speakable("In 1999 this was new.")).toBe("In nineteen ninety nine this was new.");
   });
 
   it("speaks only the domain of a long link, even one with snake_case in its query", () => {

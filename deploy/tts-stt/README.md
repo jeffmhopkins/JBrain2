@@ -63,9 +63,12 @@ One always-on container serving the box's **speech I/O**:
   nine", while "2026 people" stays a count).
 - **NeMo text normalization (`_load_normalizer`).** After those rules, `tts_wav` runs NVIDIA's
   **NeMo text normalizer** (`nemo-text-processing`, Apache-2.0, the deterministic English WFST
-  grammars), sentence by sentence, for the long tail the regexes don't try to cover: `Port St.
-  John` → "Port Saint John" (and `Baker St.` → "Street"), `Mt.`/`Dr.`, `Dec. 25th`, money,
-  years, units and times. The grammars are compiled in the image build into `/opt/nemo-tn` and the
+  grammars), line by line and sentence by sentence, for the long tail the regexes don't try to cover: `Port St.
+  John` → "Port Saint John", `Mt.`, `Dr. Smith`, `Dec. 25th`, money, years, units and
+  times. NeMo leaves a street suffix alone, so `_speakable_text` reads `Baker St.`/`Elm Dr.` as
+  Street/Drive itself (only when no Capitalized word follows, which leaves `St. John` to NeMo), and
+  puts version strings (`0.6.1`, `v1.0`), `#42`, `e.g.`/`i.e.` and snake_case into words first,
+  because NeMo reads those badly. The grammars are compiled in the image build into `/opt/nemo-tn` and the
   server only loads NeMo when that cache exists (a runtime compile takes ~40 s); it is optional and
   non-fatal, and `/tts/health` reports `text_normalizer: "nemo" | "regex"`. ~20-200 ms per
   sentence on the CPU, ~100 MB resident, ~560 MB of image (mostly pynini's OpenFst libraries).

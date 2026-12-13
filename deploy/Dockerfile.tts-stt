@@ -152,16 +152,19 @@ RUN ( uv python install 3.12 \
       rm -rf /opt/tts-venv; }
 
 # NeMo text normalization (NVIDIA, Apache-2.0): the off-the-shelf "write it the way it is said"
-# layer that sits in front of NeMo's own TTS. It turns "Port St. John" into Saint (and "Baker St."
-# into Street), "3/14/2025" and "Dec. 25th" into spoken dates, money/years/units/times into words,
+# layer that sits in front of NeMo's own TTS. It turns "Port St. John" into Saint, "3/14/2025"
+# and "Dec. 25th" into spoken dates, money/years/units/times into words,
 # so tts_server's own regex passes only have to handle links and the box's local quirks. It goes
 # into the py3.12 venv (pynini has no 3.14 wheel), as its OWN non-fatal step so a failure here can
 # never cost the box misaki. The grammars are compiled HERE (~40 s) into /opt/nemo-tn, because
 # tts_server only loads NeMo when that cache exists; a runtime compile would stall the first clip.
 # The Normalizer arguments below must match tts_server._load_normalizer (the cache file names
-# encode them; the test guards the path). On any failure /opt/nemo-tn is removed and read-aloud
-# runs on the regex passes alone.
+# encode them; the test guards the path). On any failure /opt/nemo-tn is removed, the venv is
+# synced back to the package set it had before this step (NeMo shares numpy/regex with misaki, so a
+# half-applied upgrade could otherwise break the import the entrypoint probes), and read-aloud runs
+# on the regex passes alone.
 RUN ( [ -x /opt/tts-venv/bin/python ] \
+   && uv pip freeze --python /opt/tts-venv > /tmp/tts-venv.before \
    && uv pip install --python /opt/tts-venv --no-cache \
         --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
         nemo-text-processing==1.2.0 \
@@ -172,7 +175,16 @@ RUN ( [ -x /opt/tts-venv/bin/python ] \
       echo >&2 "!!!!! [nemo-tn] read-aloud still works; abbreviations like St. and numeric"; \
       echo >&2 "!!!!! [nemo-tn] dates read less naturally until the next successful build"; \
       echo >&2 "!!!!! [nemo-tn] ==========================================================="; \
-      rm -rf /opt/nemo-tn; }
+      rm -rf /opt/nemo-tn; \
+      if [ -s /tmp/tts-venv.before ]; then \
+        uv pip sync --python /opt/tts-venv --no-cache \
+          --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+          /tmp/tts-venv.before \
+        && uv pip install --python /opt/tts-venv --no-cache --reinstall-package phonemizer \
+             phonemizer==3.6.0 \
+        || echo >&2 "!!!!! [nemo-tn] venv restore FAILED — the entrypoint probe decides"; \
+      fi; }; \
+    rm -f /tmp/tts-venv.before
 
 # Kokoro-82M voices (Apache-2.0): ONE shared onnx model + a voice-styles bin that together serve
 # many voices (ids like "kokoro-af_heart"), baked into /opt/kokoro. These are the canonical

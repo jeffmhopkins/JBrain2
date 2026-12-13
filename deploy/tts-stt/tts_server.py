@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import re
 import subprocess
@@ -297,9 +298,9 @@ def _load_g2p() -> Any:
 
 def _load_normalizer() -> Any:
     """The resident NeMo English text normalizer, or None. It is the off-the-shelf answer to "say it
-    the way a person would": it expands "Port St. John" to Saint (and "Baker St." to Street), "Mt."
-    and "Dr.", reads numeric dates, money, years, units and times as speech, and is what NeMo's own
-    TTS models are trained behind. Only loaded when the image build pre-compiled its grammars into
+    the way a person would": it expands "Port St. John" to Saint, "Mt." and "Dr. Smith", reads
+    numeric dates, money, years, units and times as speech, and is what NeMo's own TTS models are
+    trained behind. Only loaded when the image build pre-compiled its grammars into
     TN_CACHE_DIR, so a box never stalls a render on a ~40 s compile. Optional and non-fatal like
     misaki: without it the regex passes in _speakable_text still run."""
     if not _tn_holder:
@@ -309,6 +310,9 @@ def _load_normalizer() -> Any:
                 if any(TN_CACHE_DIR.glob("*.far")):
                     try:
                         from nemo_text_processing.text_normalization.normalize import Normalizer
+
+                        # It logs an INFO line for most sentences it can't post-process.
+                        logging.getLogger("NeMo-text-processing").setLevel(logging.WARNING)
 
                         normalizer = Normalizer(
                             input_case="cased", lang="en", cache_dir=str(TN_CACHE_DIR)
@@ -330,8 +334,16 @@ def _normalize_text(text: str) -> str:
         return text
     try:
         with _tn_lock:
-            parts = normalizer.split_text_into_sentences(text)
-            return " ".join(normalizer.normalize(p, punct_post_process=True) for p in parts)
+            # Line by line, so a wall heading's line break still reaches the voice as a break.
+            return "\n".join(
+                " ".join(
+                    normalizer.normalize(p, punct_post_process=True)
+                    for p in normalizer.split_text_into_sentences(line)
+                )
+                if line.strip()
+                else line
+                for line in text.split("\n")
+            )
     except Exception as exc:  # noqa: BLE001
         print(f"[tts] text normalize failed, reading it as written: {type(exc).__name__}: {exc}",
               file=sys.stderr)
@@ -670,10 +682,35 @@ _MONEY_MAGNITUDES = {"k": "thousand", "m": "million", "b": "billion", "bn": "bil
                      "t": "trillion"}
 # US numeric date with a 4-digit year ("3/14/2025"); without a year it could be a fraction.
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+# Version strings ("0.6.1", "v1.0") in words before NeMo, which reads "0.6.1" as "zero. six point
+# one" and puts a sentence break inside the number.
+_VERSION_RE = re.compile(r"\b(v)?(\d{1,2}(?:\.\d{1,2}){2,})\b|\bv(\d{1,2}\.\d{1,2})\b")
+# A street suffix after a Capitalized name and NOT before another Capitalized word: "Baker St." is
+# Street, "Elm Dr." is Drive. "Port St. John" / "Dr. Smith" are left for NeMo (Saint, doctor).
+_STREET_SUFFIXES = {"St": "Street", "Dr": "Drive", "Ave": "Avenue", "Rd": "Road",
+                    "Blvd": "Boulevard", "Ln": "Lane"}
+_STREET_RE = re.compile(
+    r"\b([A-Z][a-z]+) (" + "|".join(_STREET_SUFFIXES) + r")\.(?!\s+[A-Z][a-z])"
+)
+# NeMo reads these literally ("hash forty two", "fine.e.g.", "Bleepbloop underscore City").
+_LATIN_SUBS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\be\.g\.,?", re.IGNORECASE), "for example,"),
+    (re.compile(r"\bi\.e\.,?", re.IGNORECASE), "that is,"),
+)
+_NUMBER_SIGN_RE = re.compile(r"#(?=\d)")
+_SNAKE_RE = re.compile(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])")
+
+
+def _version_sub(m: re.Match[str]) -> str:
+    parts = (m.group(2) or m.group(3)).split(".")
+    said = " point ".join(_two_digit_words(int(p)) for p in parts)
+    return f"version {said}" if (m.group(1) or m.group(3)) else said
 
 
 def _host_words(host: str) -> str:
-    return " dot ".join(p for p in host.rstrip(".").split(".") if p)
+    # A host-only link swallows the sentence's own punctuation ("example.com,"); _link_sub puts it
+    # back once, so it must not also be read as part of the host.
+    return " dot ".join(p for p in re.sub(r"[.,;:!?]+$", "", host).split(".") if p)
 
 
 def _link_sub(m: re.Match[str]) -> str:
@@ -701,6 +738,12 @@ def _speakable_text(text: str) -> str:
         lambda m: f"{m.group(1)} {_MONEY_MAGNITUDES[m.group(2).lower()]} dollars", text
     )
     text = _NUMERIC_DATE_RE.sub(_numeric_date_sub, text)
+    text = _VERSION_RE.sub(_version_sub, text)
+    text = _STREET_RE.sub(lambda m: f"{m.group(1)} {_STREET_SUFFIXES[m.group(2)]}", text)
+    for pat, word in _LATIN_SUBS:
+        text = pat.sub(word, text)
+    text = _NUMBER_SIGN_RE.sub("number ", text)
+    text = _SNAKE_RE.sub(" ", text)
     text = _DATE_RE.sub(_date_sub, text)
     text = _DEGREE_RE.sub(lambda m: f" degrees {_DEGREE_UNITS[m.group(1)]}", text)
     text = text.replace("°", " degrees")

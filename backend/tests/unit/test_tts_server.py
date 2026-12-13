@@ -974,3 +974,26 @@ def test_dockerfile_precompiles_nemo_where_the_server_looks(server: types.Module
     # module misaki and kokoro-onnx both import is deterministic.
     assert "kokoro-onnx==0.6.1" in dockerfile
     assert "--reinstall-package phonemizer" in dockerfile
+
+
+def test_link_punctuation_is_read_once(server: types.ModuleType) -> None:
+    assert server._speakable_text("Visit https://example.com, then go.") == (
+        "Visit example dot com, then go."
+    )
+    assert server._speakable_text("Is it www.google.com?") == "Is it google dot com?"
+
+
+def test_versions_streets_and_literals_are_words_before_nemo(server: types.ModuleType) -> None:
+    said = server._speakable_text("Upgrade to 0.6.1 or Kokoro v1.0 now.")
+    assert said == "Upgrade to zero point six point one or Kokoro version one point zero now."
+    # A street suffix becomes the street word; "St. John" / "Dr. Smith" are left for NeMo.
+    said = server._speakable_text("Meet on Baker St. at noon, Elm Dr. too, near Port St. John.")
+    assert said == "Meet on Baker Street at noon, Elm Drive too, near Port St. John."
+    said = server._speakable_text("Fine, e.g. order #42 from Bleepbloop_City.")
+    assert said == "Fine, for example, order number 42 from Bleepbloop City."
+
+
+def test_nemo_keeps_line_breaks(nemo: types.ModuleType) -> None:
+    assert nemo._normalize_text("Port St. John\n\nIt was great.") == (
+        "Port Saint John\n\nIt was great."
+    )
