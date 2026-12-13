@@ -739,9 +739,15 @@ export function useFullBrain(
   // Refetch the session list and re-sync the open session by id (its title may
   // have just been auto-generated server-side; the id is unchanged so the
   // transcript effect doesn't re-fire).
+  // Reloads overlap (a run announcement, a sub-agent spawn and a naming all fire one), and
+  // a slower, older response landing last would put a title back to what it was before.
+  // Only the newest request's answer is applied.
+  const sessionsReloadSeq = useRef(0);
   const reloadSessions = useCallback(() => {
+    const seq = ++sessionsReloadSeq.current;
     listSessions()
       .then((all) => {
+        if (seq !== sessionsReloadSeq.current) return;
         setSessions(all);
         setActive((cur) => (cur ? (all.find((s) => s.id === cur.id) ?? cur) : cur));
       })
@@ -1108,6 +1114,9 @@ export function useFullBrain(
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
     let researchPeak = -1;
+    // This turn's `name_session` calls, by id: their results carry no tool name, so the
+    // call is how a result is recognised as the chat naming itself.
+    const namingCalls = new Set<string>();
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
     // rides the whole conversation, so it's tracked apart from the transcript reducer.
@@ -1161,6 +1170,17 @@ export function useFullBrain(
         // sessions list so the manager's rail shows the sub-agent nested under this chat
         // WHILE it runs, not only after the turn settles.
         if (event.type === "subagent_spawned") reloadSessions();
+        // The chat just named itself. The rename is already committed server-side, but the
+        // top bar reads the session list, which otherwise refreshes only when the turn
+        // settles — minutes later on a long research turn, so the header sat on the
+        // tab's fallback ("Research") with the name plainly visible in the Worked list.
+        // Re-read it now; the server, not the model's arguments, says what the title is
+        // (the tool cleans the name and refuses a chat that already has one).
+        if (event.type === "tool_call" && event.name === "name_session") {
+          namingCalls.add(event.id);
+        } else if (event.type === "tool_result" && namingCalls.delete(event.tool_call_id)) {
+          reloadSessions();
+        }
       }
     };
     // Reconnect to the still-running turn and resume folding its live events from where

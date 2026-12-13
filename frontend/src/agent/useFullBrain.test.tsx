@@ -354,6 +354,93 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(listSessions.mock.calls.length - before).toBeGreaterThanOrEqual(2);
   });
 
+  it("retitles the open chat the moment name_session returns, not when the turn settles", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    let title = "";
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "tool_call", id: "n1", name: "name_session", arguments: { name: "Flux" } };
+      // The server commits the rename before the result frame goes out.
+      title = "FLUX Prompts";
+      yield {
+        type: "tool_result",
+        tool_call_id: "n1",
+        ok: true,
+        summary: "Named this chat",
+        result_brief: "FLUX Prompts",
+      };
+      // A long research turn: the rest of it is still running.
+      await gate;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A", title })]);
+    const d = deps({ chat, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    expect(result.current.active?.title).toBe("");
+    let sending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      sending = result.current.send("go");
+    });
+    await waitFor(() => expect(result.current.active?.title).toBe("FLUX Prompts"));
+    expect(result.current.busy).toBe(true);
+    await act(async () => {
+      release();
+      await sending;
+    });
+  });
+
+  it("does not refresh the sessions for an unrelated tool's result", async () => {
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "tool_call", id: "w1", name: "web_search", arguments: { query: "q" } };
+      yield { type: "tool_result", tool_call_id: "w1", ok: true, summary: "hits" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const listSessions = vi.fn(async () => [session({ id: "A" })]);
+    const d = deps({ chat, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    const before = listSessions.mock.calls.length;
+    await act(async () => {
+      await result.current.send("go");
+    });
+    // Only the settle reload.
+    expect(listSessions.mock.calls.length - before).toBe(1);
+  });
+
+  it("ignores an older sessions reload that answers after a newer one", async () => {
+    const answers: ((all: AgentSession[]) => void)[] = [];
+    const listSessions = vi.fn(
+      () =>
+        new Promise<AgentSession[]>((r) => {
+          answers.push(r);
+        }),
+    );
+    const d = deps({ listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(answers.length).toBe(1));
+    await act(async () => {
+      answers[0]?.([session({ id: "A", title: "" })]);
+    });
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => {
+      result.current.reloadSessions();
+      result.current.reloadSessions();
+    });
+    const [older, newer] = answers.slice(-2);
+    await act(async () => {
+      newer?.([session({ id: "A", title: "Named" })]);
+    });
+    await act(async () => {
+      older?.([session({ id: "A", title: "" })]);
+    });
+    expect(result.current.active?.title).toBe("Named");
+  });
+
   it("recovers a dropped turn from the transcript WITHOUT canceling the detached run", async () => {
     // A flaky network drops both the stream and the reconnect, but the turn runs detached
     // server-side and finishes on its own. We must NOT force-cancel it: an implicit cancel
