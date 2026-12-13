@@ -69,6 +69,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# Why a creature's call ran, as Box vitals lists it.
+_CREATURE_PURPOSE = {
+    "": "Choosing its next move",
+    "replay": "Replaying a past turn",
+    "warm": "Warming its prompt cache",
+}
+
 router = APIRouter(prefix="/growbot/llm/v1", dependencies=[Depends(require_growbot)])
 
 # A cold swap to the creature's model adds tens of seconds before the first token.
@@ -535,6 +542,9 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         model=model,
                         persona_id=rec.persona_id,
                         robot=rec.robot,
+                        kind="Creature",
+                        ref=f"persona:{rec.persona_id}" if rec.persona_id else "",
+                        purpose=_CREATURE_PURPOSE["replay" if replay else "warm" if warmup else ""],
                     ) as call,
                     client.stream("POST", "/chat/completions", json=payload) as upstream,
                 ):
@@ -556,9 +566,12 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     if unused == (model, level):
                         state.growbot_prefix_unused = None
                         _quietly(prefix.consumed, state.kv_prefix, model, system, level)
+                    tap = model_calls.Tap(call)
                     async for chunk in upstream.aiter_raw():
                         _quietly(collector.feed, chunk)
+                        tap.feed(chunk)
                         yield chunk
+                    tap.close()
         except SlotCapError as exc:
             failed(f"slot cap: {exc}")
             yield error_bytes(context_length_exceeded(exc), stream=stream)

@@ -18,6 +18,7 @@ from typing import Any, Protocol
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.agents import AgentProfile, agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
@@ -54,6 +55,13 @@ def _allows_deep_research(task: TaskInfo) -> bool:
     tick. The owner opts a task in by putting `news` in its TITLE: a "Daily News" task is
     explicitly a deep-research job, so it — and only it — runs as a fan root."""
     return "news" in task.name.casefold()
+
+
+_TRIGGER_PURPOSE = {
+    "schedule": "Running on its schedule",
+    "manual": "Running because you asked",
+    "command": "Running on a radio command",
+}
 
 
 @dataclass(frozen=True)
@@ -316,21 +324,30 @@ class TaskRunner:
         stop_reason = "error"
         turn: asyncio.Future[ExecutedTurn] | None = None
         try:
-            turn = asyncio.ensure_future(
-                self._executor.run_turn(
-                    profile=profile,
-                    read_ctx=read_ctx,
-                    read_scopes=read_scopes,
-                    conversation=conversation,
-                    timezone=task.timezone,
-                    recorder=recorder,
-                    agent_session_id=session.id,
-                    # A `news` task is opted in as a fan root so its turn may run deep_research /
-                    # deepest_research (else those refuse "only available in an interactive owner
-                    # turn"); every other headless task stays fan-less.
-                    root_tree=_allows_deep_research(task),
+            # The turn's task copies this scope, so its rounds and any fan it starts list
+            # under the task on Box vitals.
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Scheduled task",
+                subject=task.name,
+                ref=f"task:{task.id}",
+                purpose=_TRIGGER_PURPOSE.get(trigger, "Running the task"),
+            ):
+                turn = asyncio.ensure_future(
+                    self._executor.run_turn(
+                        profile=profile,
+                        read_ctx=read_ctx,
+                        read_scopes=read_scopes,
+                        conversation=conversation,
+                        timezone=task.timezone,
+                        recorder=recorder,
+                        agent_session_id=session.id,
+                        # A `news` task is opted in as a fan root so its turn may run
+                        # deep_research / deepest_research (else those refuse "only available in
+                        # an interactive owner turn"); every other headless task stays fan-less.
+                        root_tree=_allows_deep_research(task),
+                    )
                 )
-            )
             self._active.setdefault(task.id, []).append(turn)
             try:
                 executed = await turn

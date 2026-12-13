@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.agents import agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.history_replay import transcript_sites
@@ -333,22 +334,30 @@ class PlanContinuationRunner:
             # continuation — the step ran to completion and the loop re-armed, and Stop appeared
             # to "do nothing". `root_tree=True` seeds the turn as a fan root so its steps may call
             # deep_research/spawn (else those refuse "only available in an interactive owner turn").
-            turn_task = asyncio.ensure_future(
-                self.executor.run_turn(
-                    profile=profile,
-                    read_ctx=read_ctx,
-                    read_scopes=(),
-                    conversation=_continuation_conversation(plan),
-                    timezone=None,
-                    recorder=self.runlog.bound(owner_ctx, run_id),
-                    agent_session_id=sid,
-                    acc=acc,
-                    on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
-                    supervised=supervised,
-                    root_tree=True,
-                    seen_sites=await self._seen_sites(owner_ctx, sid),
+            # The turn's task copies this scope, so every call the step makes lists under
+            # the chat it continues.
+            with model_calls.about(
+                activity=model_calls.CHAT,
+                kind="Chat",
+                ref=f"chat:{sid}",
+                purpose="Working the next step of your plan",
+            ):
+                turn_task = asyncio.ensure_future(
+                    self.executor.run_turn(
+                        profile=profile,
+                        read_ctx=read_ctx,
+                        read_scopes=(),
+                        conversation=_continuation_conversation(plan),
+                        timezone=None,
+                        recorder=self.runlog.bound(owner_ctx, run_id),
+                        agent_session_id=sid,
+                        acc=acc,
+                        on_event=lambda ev: live.emit(f"data: {ev.model_dump_json()}\n\n".encode()),
+                        supervised=supervised,
+                        root_tree=True,
+                        seen_sites=await self._seen_sites(owner_ctx, sid),
+                    )
                 )
-            )
             live.task = turn_task
             try:
                 executed = await turn_task

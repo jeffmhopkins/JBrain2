@@ -76,6 +76,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.agent import readtools
 from jbrain.agent.agents import (
     AgentProfile,
@@ -755,16 +756,22 @@ class NoteConverseRunner:
                 carried = await tools.writer.carry_over(sorted(known.entities))
                 if carried:
                     conversation.append(UserMessage(text=_already_holding(carried)))
-            async with asyncio.timeout(NOTE_TURN_WALL_CLOCK.total_seconds()):
-                executed = await executor.run_turn(
-                    profile=profile,
-                    read_ctx=read_context(owner_ctx.principal_id, read_scopes),
-                    read_scopes=read_scopes,
-                    conversation=conversation,
-                    timezone=None,
-                    recorder=self.runlog.bound(owner_ctx, run_id),
-                    agent_session_id=session_id,
-                )
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Note reading",
+                ref=f"chat:{session_id}",
+                purpose="Re-reading your edited note" if prior else "Reading your new note",
+            ):
+                async with asyncio.timeout(NOTE_TURN_WALL_CLOCK.total_seconds()):
+                    executed = await executor.run_turn(
+                        profile=profile,
+                        read_ctx=read_context(owner_ctx.principal_id, read_scopes),
+                        read_scopes=read_scopes,
+                        conversation=conversation,
+                        timezone=None,
+                        recorder=self.runlog.bound(owner_ctx, run_id),
+                        agent_session_id=session_id,
+                    )
             result = executed.result
             ran = True
             # The meter is what the turn COST, true whatever happens next.

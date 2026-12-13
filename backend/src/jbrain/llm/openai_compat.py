@@ -55,6 +55,15 @@ def _timings_cached(body: Any) -> int:
     return value if isinstance(value, int) and value >= 0 else 0
 
 
+def _timing_ms(body: Any, key: str) -> float | None:
+    """llama-server's `timings.<key>` in milliseconds, None when absent or malformed."""
+    timings = body.get("timings") if isinstance(body, dict) else None
+    value = timings.get(key) if isinstance(timings, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        return None
+    return float(value)
+
+
 def _cached_tokens(usage_body: Any) -> int:
     """`prompt_tokens_details.cached_tokens`, 0 when absent or malformed."""
     details = usage_body.get("prompt_tokens_details") if isinstance(usage_body, dict) else None
@@ -302,6 +311,8 @@ class OpenAiCompatClient:
             input_tokens=int(usage_body.get("prompt_tokens", 0)),
             output_tokens=int(usage_body.get("completion_tokens", 0)),
             cached_tokens=_cached_tokens(usage_body),
+            prompt_ms=_timing_ms(data, "prompt_ms"),
+            decode_ms=_timing_ms(data, "predicted_ms"),
         )
         parsed = parse_json_payload(text) if json_schema is not None else None
         return LlmResult(text=text, parsed=parsed, usage=usage, reasoning=reasoning)
@@ -455,6 +466,8 @@ class OpenAiCompatClient:
             input_tokens=int(usage_body.get("prompt_tokens", 0)),
             output_tokens=int(usage_body.get("completion_tokens", 0)),
             cached_tokens=_cached_tokens(usage_body) or _timings_cached(data),
+            prompt_ms=_timing_ms(data, "prompt_ms"),
+            decode_ms=_timing_ms(data, "predicted_ms"),
         )
         return LlmTurn(
             text=text,
@@ -522,6 +535,8 @@ class OpenAiCompatClient:
         input_tokens = 0
         output_tokens = 0
         cached_tokens = 0
+        prompt_ms: float | None = None
+        decode_ms: float | None = None
         stop: StopReason = "end_turn"
         # Whether the provider ever told us the turn was over. A stream that ends without
         # it was cut mid-generation, and the difference is invisible in the deltas — see
@@ -537,6 +552,8 @@ class OpenAiCompatClient:
                     output_tokens = int(usage_body.get("completion_tokens", output_tokens))
                     cached_tokens = _cached_tokens(usage_body) or cached_tokens
                 cached_tokens = cached_tokens or _timings_cached(event)
+                prompt_ms = _timing_ms(event, "prompt_ms") or prompt_ms
+                decode_ms = _timing_ms(event, "predicted_ms") or decode_ms
                 for choice in event.get("choices") or ():
                     delta = choice.get("delta") or {}
                     # A reasoning model (gpt-oss/GLM via the local gateway) streams its
@@ -583,7 +600,11 @@ class OpenAiCompatClient:
             tool_calls=tool_calls,
             stop_reason=stop,
             usage=LlmUsage(
-                input_tokens=input_tokens, output_tokens=output_tokens, cached_tokens=cached_tokens
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_tokens=cached_tokens,
+                prompt_ms=prompt_ms,
+                decode_ms=decode_ms,
             ),
             reasoning="".join(reasoning_parts),
         )

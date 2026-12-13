@@ -37,6 +37,7 @@ from dataclasses import dataclass, replace
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.agents import SUBAGENT_PERSONAS, agent_for
 from jbrain.agent.briefs import BriefError, compose_feed_block, prepend_feed, render_brief
 from jbrain.agent.clock import now_block
@@ -116,6 +117,14 @@ class _ChildPlan:
     # The spawner's chosen reasoning effort for this child (None → the child model's
     # resolved default; ignored by the router for a non-reasoning model).
     effort: str | None = None
+
+
+def _about_child(
+    plan: _ChildPlan, child: AgentSessionInfo
+) -> contextlib.AbstractContextManager[None]:
+    # The parent's scope stays the subject (the chat, or the task that fanned out), so a
+    # child's calls list under the work that asked for them, linked to the child's own chat.
+    return model_calls.about(kind="Sub-agent", ref=f"chat:{child.id}", purpose=plan.label)
 
 
 @dataclass(frozen=True)
@@ -570,7 +579,8 @@ class SpawnService:
         async def _run_and_collect(
             i: int, plan: _ChildPlan, child: AgentSessionInfo
         ) -> _ChildResult:
-            res = await self._run_child(ctx, owner_ctx, tree, sem, plan, child)
+            with _about_child(plan, child):
+                res = await self._run_child(ctx, owner_ctx, tree, sem, plan, child)
             collected[i] = res
             if emit_view:
                 settled = [r for r in collected if r is not None]
@@ -898,7 +908,8 @@ class SpawnService:
         async def _run_and_collect(
             i: int, plan: _ChildPlan, child: AgentSessionInfo
         ) -> _ChildResult:
-            res = await self._run_child(ctx, owner_ctx, tree, sem, plan, child)
+            with _about_child(plan, child):
+                res = await self._run_child(ctx, owner_ctx, tree, sem, plan, child)
             collected[i] = res
             settled = prior_results + [r for r in collected if r is not None]
             _emit(ctx, ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))

@@ -30,9 +30,9 @@ from jbrain.host_metrics import read_gpu_busy_percent
 
 log = structlog.get_logger()
 
-# 15 minutes at one sample a second — the widest window the graph offers, and about
-# 30 kB of floats. Anything older is answered by the Ops history graph instead.
-RING_SAMPLES = 900
+# An hour at one sample a second: the graph's 15m and 1h ranges, about 115 kB of floats.
+# Wider ranges read the host history Ops keeps instead (api/ops.py vitals_history).
+RING_SAMPLES = 3600
 
 SAMPLE_SECONDS = 1.0
 

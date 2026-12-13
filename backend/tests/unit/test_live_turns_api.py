@@ -500,11 +500,28 @@ def test_serves_the_recorded_history(client: TestClient, repo: FakeAuthRepo) -> 
     assert samples[-1]["gpu"] == 61.0
 
 
-def test_history_window_is_clamped_to_the_ring(client: TestClient, repo: FakeAuthRepo) -> None:
-    # A wider request is answered with what exists rather than rejected.
+def test_a_range_past_the_ring_reads_the_host_history(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """6h, 24h and 7d come from the 30-second history Ops keeps, peaks included, and a request
+    past seven days is clamped to it rather than rejected."""
+    asked: list[float] = []
+
+    async def fake_history(maker: object, ctx: object, *, since: datetime) -> dict[str, object]:
+        asked.append((datetime.now(tz=UTC) - since).total_seconds())
+        point = {"t": "2026-12-13T10:00:00+00:00", "gpu_busy_percent": 40.0, "gpu_busy_max": 97.0}
+        return {"step_seconds": 288, "points": [point]}
+
+    monkeypatch.setattr(ops.ops_metrics, "history", fake_history)
     login(client, repo)
 
-    assert client.get("/api/ops/vitals/history?seconds=99999").status_code == 200
+    day = client.get("/api/ops/vitals/history?seconds=86400").json()
+    client.get("/api/ops/vitals/history?seconds=9999999")
+
+    assert day["step_seconds"] == 288
+    assert day["samples"] == [{"at_ms": 1797156000000, "gpu": 40.0, "gpu_max": 97.0}]
+    assert round(asked[0]) == 86400
+    assert round(asked[1]) == 7 * 86400
 
 
 # --- GET /ops/vitals/events — what the box was DOING --------------------------
@@ -777,11 +794,29 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
         "status": "running",
         "error": "",
         "source": "api",
+        "task": "",
+        "activity": "games",
+        "kind": "Creature",
+        "subject": "",
+        "ref": "",
+        "purpose": "Choosing its next move",
+        "input_tokens": None,
+        "cached_tokens": None,
+        "output_tokens": None,
+        "live_tokens": 40,
+        "first_token_ms": 1_760_000_000_500,
+        "prefill_tps": None,
+        "decode_tps": 41.5,
+        "timed_by_engine": False,
     }
 
     async def fake_window(maker: object, ctx: object, *, seconds: float) -> dict[str, object]:
         windows.append(seconds)
         group = {
+            "activity": "games",
+            "kind": "Creature",
+            "subject": "",
+            "ref": "",
             "caller": "creature",
             "who": "Dave",
             "label": "think",
@@ -791,16 +826,37 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
             "running": 1,
             "failed": 0,
             "busy_ms": 580_000,
+            "input_tokens": 451_000,
+            "cached_tokens": 433_000,
+            "output_tokens": 18_800,
+            "prefill_tps": 410.0,
+            "decode_tps": 44.0,
             "last_ms": 1_760_000_000_000,
         }
-        return {"groups": [group], "running": [think], "calls": [think]}
+        activity = {
+            "activity": "games",
+            "calls": 214,
+            "busy_ms": 580_000,
+            "output_tokens": 18_800,
+            "cloud": 0,
+        }
+        return {
+            "groups": [group],
+            "activities": [activity],
+            "running": [think],
+            "calls": [think],
+        }
 
     monkeypatch.setattr(ops.model_calls, "window", fake_window)
     login(client, repo)
 
-    body = client.get("/api/ops/vitals/calls?seconds=99999").json()
+    body = client.get("/api/ops/vitals/calls?seconds=99999999").json()
 
-    assert windows == [900]
+    # Clamped to the graph's widest range, seven days.
+    assert windows == [7 * 86400]
     assert body["groups"][0]["calls"] == 214
+    assert body["groups"][0]["decode_tps"] == 44.0
+    assert body["activities"][0]["activity"] == "games"
+    assert body["running"][0]["purpose"] == "Choosing its next move"
     assert body["running"][0]["who"] == "Dave"
     assert body["calls"][0]["id"] == "c1"

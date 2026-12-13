@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.drill.scenario import HOUSE_LAYOUT, Scenario, seed_memory
 from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.promptfile import load_prompt
@@ -304,14 +305,15 @@ class World:
         return text
 
     async def _converse(self, asked: UserMessage) -> Any:
-        return await self.llm.converse(
-            _TASK,
-            system=self._system(),
-            messages=[*self._messages, asked],
-            max_tokens=_MAX_TOKENS,
-            slot_role=_ROLE,
-            chat_key=self.chat_key,
-        )
+        with model_calls.about(purpose="Playing the drill's world"):
+            return await self.llm.converse(
+                _TASK,
+                system=self._system(),
+                messages=[*self._messages, asked],
+                max_tokens=_MAX_TOKENS,
+                slot_role=_ROLE,
+                chat_key=self.chat_key,
+            )
 
     def _trim(self) -> None:
         """A run past the slot's reach drops its oldest calls, whole exchanges at a time, and

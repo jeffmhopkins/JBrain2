@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmContextOverflowError, LlmToolArgumentsError
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
@@ -1851,3 +1852,33 @@ async def test_a_failed_scene_fold_keeps_the_recap_and_waits_a_scene_to_retry() 
     table.state["scene"]["summary_so_far"] += "\n" + "w" * SCENE_GROWTH
     await r._fold_scenes(table)  # type: ignore[arg-type]
     assert len(tries) == 2
+
+
+async def test_each_model_call_lists_under_its_campaign_and_role() -> None:
+    scopes: list[model_calls.About] = []
+
+    class Spy(FakeLlm):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            scopes.append(model_calls.current())
+            return await super().converse(task, **kw)
+
+    store = FakeStore()
+    world(store)
+    llm = Spy([[call("spotlight", seat="s1")], [call("end_game", summary="done")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="The Run", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    gm, player = scopes[0], scopes[1]
+    assert gm == model_calls.About(
+        activity=model_calls.GAMES,
+        kind="Campaign GM",
+        subject="Debts",
+        ref="campaign:7",
+        purpose="Narrating turn 1 of The Run",
+    )
+    assert (player.kind, player.subject, player.purpose) == (
+        "Player",
+        "Debts",
+        "Playing Rook's turn 2",
+    )

@@ -60,9 +60,9 @@ def test_bounds_its_own_memory() -> None:
     assert [s["gpu"] for s in kept] == [6.0, 7.0, 8.0, 9.0]
 
 
-def test_ring_holds_the_widest_window_the_graph_offers() -> None:
-    # 15 minutes at one sample a second.
-    assert RING_SAMPLES == 900
+def test_ring_holds_the_graphs_one_second_ranges() -> None:
+    # An hour at one sample a second: the 15m and 1h ranges. Wider ones read host history.
+    assert RING_SAMPLES == 3600
 
 
 async def test_sample_loop_records_and_survives_a_failing_gauge() -> None:

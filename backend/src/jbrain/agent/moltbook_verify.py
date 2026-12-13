@@ -14,6 +14,7 @@ import re
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotRole
 
@@ -40,13 +41,19 @@ async def solve_challenge(
     try:
         # A one-shot 32-token answer with no reusable prefix: the small slot, not the
         # interactive one whose jerv prefix it would overwrite.
-        result = await router.complete(
-            task,
-            system=_SOLVE_SYSTEM,
-            user_text=fenced,
-            max_tokens=32,
-            slot_role=SlotRole.SMALL,
-        )
+        with model_calls.about(
+            activity=model_calls.JOBS,
+            kind="Moltbook post",
+            subject="Moltbook",
+            purpose="Solving Moltbook's verification challenge",
+        ):
+            result = await router.complete(
+                task,
+                system=_SOLVE_SYSTEM,
+                user_text=fenced,
+                max_tokens=32,
+                slot_role=SlotRole.SMALL,
+            )
     except Exception as exc:  # noqa: BLE001 — a solver failure is a skip, not a crash
         log.warning("moltbook_verify.solve_failed", error=type(exc).__name__)
         return None

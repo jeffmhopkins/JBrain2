@@ -51,12 +51,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
+from jbrain import model_calls
 from jbrain.coder import netmode
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
@@ -166,7 +168,17 @@ async def gate(request: Request, *, turn: bool = False) -> CoderSession:
     session.extra_hosts = tuple(row.extra_hosts)
     session.repo_host = netmode.repo_host(row.repo_url)
     session.desktop = row.desktop
+    session.repo = _repo_name(row.repo_url)
     return session
+
+
+def _repo_name(url: str | None) -> str:
+    """The repo name from its URL (".../JBrain2.git" is "JBrain2"): what Box vitals calls the
+    session."""
+    if not url:
+        return ""
+    path = urlsplit(url).path or url
+    return path.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
 def _count_refusal(session: CoderSession, exc: Refused) -> None:
@@ -429,6 +441,8 @@ class CoderCompletion(Response):
         self._number = number
         self._hold_s = hold_s
         self._buffered = 0
+        # This completion's Box vitals row, opened as the request goes upstream.
+        self._call: model_calls.Call | None = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         queue: asyncio.Queue[_Head | bytes | None] = asyncio.Queue()
@@ -618,6 +632,20 @@ class CoderCompletion(Response):
         factory = getattr(self._state, "jcode_llm_client_factory", None) or httpx.AsyncClient
         client = factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT)
         stack.push_async_callback(client.aclose)
+        # Opened as the request goes out, not when headers come back: llama-server answers a
+        # non-streamed call only once it is done, which would list the call as instant.
+        self._call = await stack.enter_async_context(
+            model_calls.track(
+                model_calls.CODE,
+                "coding",
+                model=model,
+                task=JCODE_EXECUTOR_TASK,
+                kind="Coder",
+                subject=self._session.repo,
+                ref=f"coder:{self._session.sid}",
+                purpose="Working on your request",
+            )
+        )
         return await stack.enter_async_context(
             client.stream("POST", "/chat/completions", json=payload)
         )
@@ -628,6 +656,8 @@ class CoderCompletion(Response):
         status = getattr(upstream, "status_code", 200)
         usage: dict[str, Any] = {"completion": self._number, "small": self._checked.small}
         if status >= 400:
+            if self._call is not None:
+                self._call.failed(f"gateway HTTP {status}")
             body = b""
             async for chunk in upstream.aiter_raw():
                 body += chunk
@@ -644,9 +674,23 @@ class CoderCompletion(Response):
         runner = getattr(self._state, "coder_runner", None)
         if runner is not None:
             runner.count_completion(self._session.sid)
+        # The tap reads the gateway's bytes BEFORE the scrub, so the call's Box vitals row gets
+        # the engine's timings that the sandbox never sees.
+        tap = model_calls.Tap(self._call or model_calls.Call({}))
+        await self._relay_ok(upstream, queue, usage, tap)
+        tap.close()
+
+    async def _relay_ok(
+        self,
+        upstream: httpx.Response,
+        queue: asyncio.Queue[_Head | bytes | None],
+        usage: dict[str, Any],
+        tap: model_calls.Tap,
+    ) -> None:
         if not self._checked.stream:
             body = b""
             async for chunk in upstream.aiter_raw():
+                tap.feed(chunk)
                 body += chunk
                 if len(body) > RESPONSE_CAP:
                     queue.put_nowait(_error(502, "upstream response too large", "too_large"))
@@ -664,6 +708,7 @@ class CoderCompletion(Response):
         queue.put_nowait(_Head(200, "text/event-stream"))
         pending = b""
         async for chunk in upstream.aiter_raw():
+            tap.feed(chunk)
             pending += chunk
             *lines, pending = pending.split(b"\n")
             out = b"".join(scrub_sse_line(line, usage) + b"\n" for line in lines)
