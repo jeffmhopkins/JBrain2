@@ -393,7 +393,7 @@ class DaveDoor:
                     kind="Dave in Minecraft",
                     subject=q.asker.gamertag,
                     ref=f"chat:{session_id}",
-                    purpose=f"Answering {q.asker.gamertag} in game",
+                    purpose="Answering a player in game",
                 ),
             ):
                 executed = await self._executor.run_turn(

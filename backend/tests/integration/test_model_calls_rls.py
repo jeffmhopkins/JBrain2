@@ -259,7 +259,7 @@ async def test_speed_reads_medians_per_model_and_names_the_slowest(
             text(
                 "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller, model,"
                 " status, input_tokens, cached_tokens, output_tokens, prompt_ms, decode_ms,"
-                " kind) SELECT :now - make_interval(secs => 60 * g),"
+                " kind) SELECT cast(:now AS timestamptz) - make_interval(secs => 60 * g),"
                 " :now - make_interval(secs => 60 * g) + interval '10 seconds',"
                 " :now - make_interval(secs => 60 * g) + interval '1 second',"
                 " 'assistant', 'qwen', 'ok', 5000, 1000, 100 * g, 1000, 1000 * g,"

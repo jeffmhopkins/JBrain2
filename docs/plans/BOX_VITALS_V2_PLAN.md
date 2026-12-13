@@ -55,9 +55,11 @@ in the same PR.
 
 ## Decided
 
-- **Owner-only, like the rest of the page.** Chat titles and campaign names are stored on
-  rows under the owner-only RLS policy (as `box_events` is). Subjects whose domain is unknown
-  where the scope is set (wiki-editor articles, intake guests' names, a child's statue
-  request) are left blank rather than risk naming firewalled content.
+- **Owner metadata, like the run log.** Chat titles, campaign names, task names and sub-task
+  labels are stored on rows under the owner-only RLS policy (as `box_events` is), and the
+  page is owner-only; this page's turn detail already shows the owner's own messages and
+  answers from every domain. Text the owner did not write about their own work is kept off:
+  a guest's or child's words, a gamertag in a sentence, intake guests' names, and wiki
+  articles whose domain is unknown where the scope is set.
 - **No rollup table.** A 7-day read aggregates in SQL over the started-at index; the page
   polls the wide ranges slowly instead of keeping a second copy of the data.

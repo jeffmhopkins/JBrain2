@@ -402,3 +402,23 @@ async def test_the_router_reports_usage_and_streamed_output(
     settled = writes[-1][1]
     assert settled["first_token_at"] is not None
     assert (settled["input_tokens"], settled["output_tokens"]) == (7, 1)
+
+
+def test_the_tap_counts_tokens_from_timings_when_no_usage_was_asked_for() -> None:
+    """The creature page streams without asking for usage; llama-server's timings still say
+    how much was read fresh, how much came from cache, and how much was written."""
+    body = (
+        b'data: {"choices":[{"delta":{"content":"hi"}}],'
+        b'"timings":{"prompt_n":100,"cache_n":2000,"predicted_n":88,'
+        b'"prompt_ms":250.0,"predicted_ms":2000.0}}\n\n'
+    )
+    seen = _tapped([body])
+    assert (seen["input_tokens"], seen["cached_tokens"], seen["output_tokens"]) == (2100, 2000, 88)
+
+
+async def test_a_call_with_no_reported_usage_keeps_its_streamed_estimate(writes: Writes) -> None:
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.progress(55)
+    await _drain()
+    assert writes[-1][1]["live_tokens"] == 55
+    assert "COALESCE(:output_tokens, :live_tokens)" in writes[-1][0]

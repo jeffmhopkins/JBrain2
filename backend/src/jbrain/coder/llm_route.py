@@ -42,6 +42,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -154,7 +155,8 @@ def _repo_name(url: str | None) -> str:
     session."""
     if not url:
         return ""
-    return url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    path = urlsplit(url).path or url
+    return path.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
 
 
 def _count_refusal(session: CoderSession, exc: Refused) -> None:
@@ -308,6 +310,8 @@ class CoderCompletion(Response):
         self._number = number
         self._hold_s = hold_s
         self._buffered = 0
+        # This completion's Box vitals row, opened as the request goes upstream.
+        self._call: model_calls.Call | None = None
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         queue: asyncio.Queue[_Head | bytes | None] = asyncio.Queue()
@@ -495,6 +499,20 @@ class CoderCompletion(Response):
         factory = getattr(self._state, "jcode_llm_client_factory", None) or httpx.AsyncClient
         client = factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT)
         stack.push_async_callback(client.aclose)
+        # Opened as the request goes out, not when headers come back: llama-server answers a
+        # non-streamed call only once it is done, which would list the call as instant.
+        self._call = await stack.enter_async_context(
+            model_calls.track(
+                model_calls.CODE,
+                "coding",
+                model=model,
+                task=JCODE_EXECUTOR_TASK,
+                kind="Coder",
+                subject=self._session.repo,
+                ref=f"coder:{self._session.sid}",
+                purpose="Working on your request",
+            )
+        )
         return await stack.enter_async_context(
             client.stream("POST", "/chat/completions", json=payload)
         )
@@ -505,6 +523,8 @@ class CoderCompletion(Response):
         status = getattr(upstream, "status_code", 200)
         usage: dict[str, Any] = {"completion": self._number, "small": self._checked.small}
         if status >= 400:
+            if self._call is not None:
+                self._call.failed(f"gateway HTTP {status}")
             body = b""
             async for chunk in upstream.aiter_raw():
                 body += chunk
@@ -521,21 +541,11 @@ class CoderCompletion(Response):
         runner = getattr(self._state, "coder_runner", None)
         if runner is not None:
             runner.count_completion(self._session.sid)
-        # Listed on Box vitals under its session. The tap reads the gateway's bytes BEFORE the
-        # scrub, so the row gets the engine's timings that the sandbox never sees.
-        async with model_calls.track(
-            model_calls.CODE,
-            "coding",
-            model=self._session.model,
-            task=JCODE_EXECUTOR_TASK,
-            kind="Coder",
-            subject=self._session.repo,
-            ref=f"coder:{self._session.sid}",
-            purpose="Working on your request",
-        ) as call:
-            tap = model_calls.Tap(call)
-            await self._relay_ok(upstream, queue, usage, tap)
-            tap.close()
+        # The tap reads the gateway's bytes BEFORE the scrub, so the call's Box vitals row gets
+        # the engine's timings that the sandbox never sees.
+        tap = model_calls.Tap(self._call or model_calls.Call({}))
+        await self._relay_ok(upstream, queue, usage, tap)
+        tap.close()
 
     async def _relay_ok(
         self,

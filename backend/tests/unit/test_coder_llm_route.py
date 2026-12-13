@@ -953,3 +953,38 @@ def test_apply_replay_honors_the_owner_toggle_and_the_template_gate() -> None:
     assert "chat_template_kwargs" not in off
     # A template that cannot render a replayed trace never gets one, toggle on or not.
     assert "reasoning_content" not in stripped(EngineEfforts(), "qwen3.5-4b")["messages"][1]
+
+
+def test_a_completion_is_listed_on_box_vitals_with_the_timings_the_sandbox_never_sees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coder's calls were missing from the vitals page entirely. The row opens as the request
+    goes upstream and reads the engine's timings off the bytes before the scrub."""
+    from contextlib import asynccontextmanager
+
+    from jbrain import model_calls
+
+    seen: list[dict[str, Any]] = []
+    outcome: dict[str, Any] = {}
+
+    @asynccontextmanager
+    async def fake_track(caller: str, label: str, **kw: Any) -> Any:
+        seen.append({"caller": caller, **kw})
+        yield model_calls.Call(outcome)
+
+    monkeypatch.setattr(model_calls, "track", fake_track)
+    chunks = [
+        b'data: {"choices":[{"delta":{"content":"he"}}]}\n\n',
+        b'data: {"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":5},'
+        b'"timings":{"cache_n":900,"prompt_ms":30.0,"predicted_ms":100.0}}\n\n',
+    ]
+    app, _, _ = _app(upstream=Upstream(chunks))
+    r = _client(app).post(URL, json=_body(stream=True), headers=AUTH)
+    assert r.status_code == 200 and "prompt_ms" not in r.text
+    (row,) = seen
+    assert (row["caller"], row["kind"], row["ref"]) == ("code", "Coder", "coder:abcdefghijk")
+    assert (outcome["input_tokens"], outcome["output_tokens"], outcome["prompt_ms"]) == (
+        1000,
+        5,
+        30.0,
+    )

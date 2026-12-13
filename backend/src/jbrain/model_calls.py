@@ -185,7 +185,11 @@ def about(
     try:
         yield
     finally:
-        _about.reset(token)
+        # A scope held across an async generator's yield can be closed from another
+        # context (the loop finalizing an abandoned stream), where reset refuses the token;
+        # that context is being thrown away, so there is nothing left to restore.
+        with contextlib.suppress(ValueError):
+            _about.reset(token)
 
 
 def current() -> About:
@@ -216,8 +220,9 @@ _LIVE = """
 _SETTLE = """
     UPDATE app.model_calls SET ended_at = :ended_at, status = :status, error = :error,
         first_token_at = :first_token_at, input_tokens = :input_tokens,
-        cached_tokens = :cached_tokens, output_tokens = :output_tokens,
-        prompt_ms = :prompt_ms, decode_ms = :decode_ms, live_tokens = NULL
+        cached_tokens = :cached_tokens,
+        prompt_ms = :prompt_ms, decode_ms = :decode_ms,
+        output_tokens = COALESCE(:output_tokens, :live_tokens), live_tokens = NULL
     WHERE id = :id
 """
 
@@ -233,7 +238,8 @@ _NO_USAGE: dict[str, Any] = {
 
 _ORPHANS = """
     UPDATE app.model_calls SET ended_at = started_at, status = 'stopped',
-        error = 'the process restarted during the call'
+        error = 'the process restarted during the call', first_token_at = NULL,
+        live_tokens = NULL
     WHERE source = :source AND ended_at IS NULL
 """
 
@@ -266,7 +272,9 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
     await _write(_SETTLE, {"id": row["id"], **{k: outcome[k] for k in _SETTLE_KEYS}})
 
 
-_SETTLE_KEYS = ("ended_at", "status", "error", *_NO_USAGE)
+# A call that settles with no reported usage (a Stop, a proxy stream without it) keeps its
+# streamed estimate as its output, so its time never counts as zero tokens written.
+_SETTLE_KEYS = ("ended_at", "status", "error", "live_tokens", *_NO_USAGE)
 
 
 async def settle_orphans() -> None:
@@ -384,9 +392,11 @@ class Tap:
 
     def close(self) -> None:
         """The body ended: a whole-JSON response is read now."""
-        if self._sse is False and self._pending:
-            with contextlib.suppress(ValueError, TypeError):
+        try:
+            if self._sse is False and self._pending:
                 self._event(json.loads(self._pending))
+        except Exception:  # noqa: BLE001 - narration must never break the stream it reads
+            log.debug("model_calls.tap_failed", exc_info=True)
         self._pending = b""
 
     def _feed(self, chunk: bytes) -> None:
@@ -433,9 +443,14 @@ class Tap:
             timings = timings if isinstance(timings, dict) else {}
             details = usage.get("prompt_tokens_details")
             cached = details.get("cached_tokens") if isinstance(details, dict) else None
+            # A client that asks for no usage (the creature page) still gets llama-server's
+            # timings, whose counts are the prompt read fresh plus the part served from cache.
+            fresh, reused = _int(timings.get("prompt_n")), _int(timings.get("cache_n"))
+            counted = fresh + (reused or 0) if fresh is not None else None
             self._call.report(
-                input_tokens=_int(usage.get("prompt_tokens")),
-                output_tokens=_int(usage.get("completion_tokens")),
+                input_tokens=_int(usage.get("prompt_tokens")) or counted,
+                output_tokens=_int(usage.get("completion_tokens"))
+                or _int(timings.get("predicted_n")),
                 cached_tokens=_int(cached) if cached is not None else _int(timings.get("cache_n")),
                 prompt_ms=_num(timings.get("prompt_ms")),
                 decode_ms=_num(timings.get("predicted_ms")),
@@ -537,7 +552,7 @@ async def prune(
 _WINDOW = """
     FROM app.model_calls m
     LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
-    WHERE m.ended_at >= :cut OR (m.ended_at IS NULL AND m.started_at >= :stale)
+    WHERE (m.ended_at >= :cut OR (m.ended_at IS NULL AND m.started_at >= :stale))
 """
 
 # Who the row is for: a creature by its persona's name, else its robot, else the label alone.
@@ -556,7 +571,7 @@ _ROW = f"""
 _PREFILL_S = """COALESCE(m.prompt_ms / 1000.0,
     extract(epoch FROM m.first_token_at - m.started_at))"""
 _DECODE_S = """COALESCE(m.decode_ms / 1000.0,
-    extract(epoch FROM COALESCE(m.ended_at, :now) - m.first_token_at))"""
+    GREATEST(extract(epoch FROM COALESCE(m.ended_at, :now) - m.first_token_at), 0))"""
 _PREFILL_TOKENS = "GREATEST(COALESCE(m.input_tokens, 0) - COALESCE(m.cached_tokens, 0), 0)"
 _DECODE_TOKENS = "COALESCE(m.output_tokens, m.live_tokens, 0)"
 
@@ -871,7 +886,8 @@ async def speed(
                            {pct.format(q=0.5, col="prefill_tps")} AS prefill,
                            {pct.format(q=0.5, col="decode_tps")} AS decode,
                            {pct.format(q=0.5, col="ttft_s")} AS ttft,
-                           sum(cached_tokens)::float / NULLIF(sum(input_tokens), 0) AS reuse,
+                           sum(cached_tokens) FILTER (WHERE input_tokens IS NOT NULL)::float
+                               / NULLIF(sum(input_tokens), 0) AS reuse,
                            sum(output_tokens) AS output_tokens,
                            sum(input_tokens) AS input_tokens
                     FROM r GROUP BY model ORDER BY count(*) DESC
