@@ -37,6 +37,8 @@ from jbrain.agent.contracts import (
     ViewPayload,
 )
 from jbrain.coder import diff_worker
+from jbrain.coder.ask import VIEW as ASK_VIEW
+from jbrain.coder.ask import AskError, parse_ask
 from jbrain.coder.diff_worker import DIFF_CAP
 
 log = logging.getLogger(__name__)
@@ -94,6 +96,9 @@ _PRIORITIES: Final = frozenset({"high", "medium", "low"})
 # both from those tools' own input instead.
 TODO_TOOL: Final = "todowrite"
 WRITE_TOOL: Final = "write"
+# The jbrain MCP server's question for the owner, as OpenCode names an MCP tool
+# (`<server>_<tool>`): its checked input becomes the ask card once the call completes.
+ASK_TOOL: Final = "jbrain_ask"
 # How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
 MAX_KEPT_INPUTS: Final = 8
 
@@ -243,10 +248,12 @@ class Translator:
         self.resulted: set[str] = set()
         self.skipped: Counter[str] = Counter()
         self.diffs = 0
-        # A call's OpenCode tool, when it is one read here (`TODO_TOOL`, `WRITE_TOOL`).
+        # A call's OpenCode tool, when it is one read here (`TODO_TOOL`, `WRITE_TOOL`, `ASK_TOOL`).
         self.tools: dict[str, str] = {}
         # What a call's latest `rawInput` said, of the fields read here, until it settles.
         self.inputs: dict[str, dict[str, Any]] = {}
+        # Ask calls whose written input failed the check, so each counts once.
+        self.bad_asks: set[str] = set()
         # Calls that already showed a diff, in any update.
         self.diffed: set[str] = set()
         # The answer so far ends how (its last two characters), and whether a tool was
@@ -325,7 +332,7 @@ class Translator:
         name, args, _ = self._label(update, None)
         self.calls[call_id] = (name, args)
         self.tool_since_text = True
-        if update.get("title") in (TODO_TOOL, WRITE_TOOL):
+        if update.get("title") in (TODO_TOOL, WRITE_TOOL, ASK_TOOL):
             self.tools[call_id] = update["title"]
         events: list[ChatEvent] = [ToolCallEvent(id=call_id, name=name, arguments=args)]
         return events + await self._settle(call_id, update)
@@ -362,12 +369,22 @@ class Translator:
         raw = update.get("rawInput")
         if tool is None or not isinstance(raw, dict):
             return
-        if call_id not in self.inputs and len(self.inputs) >= MAX_KEPT_INPUTS:
+        # An ask is a few KB at most and the agent was told it reached the owner: it always
+        # gets its slot.
+        if tool != ASK_TOOL and call_id not in self.inputs and len(self.inputs) >= MAX_KEPT_INPUTS:
             self.skipped["kept_inputs"] += 1
             return
         if tool == TODO_TOOL and isinstance(raw.get("todos"), list):
             # Checked and cut now, so what is kept is the plan's own bounded shape.
             self.inputs[call_id] = {"plan": self._plan({"entries": raw["todos"]})}
+        elif tool == ASK_TOOL:
+            try:
+                self.inputs[call_id] = {"ask": parse_ask(raw)}
+            except AskError:
+                # The first update may carry no input yet; a written one counts once a call.
+                if raw and call_id not in self.bad_asks:
+                    self.bad_asks.add(call_id)
+                    self.skipped["ask"] += 1
         elif tool == WRITE_TOOL and isinstance(raw.get("content"), str):
             body = raw["content"]
             self.inputs[call_id] = {
@@ -443,6 +460,11 @@ class Translator:
                 events.extend(self._todo_plan(call_id, texts))
             elif tool == WRITE_TOOL and call_id not in self.diffed:
                 events.extend(await self._write_view(call_id))
+            elif tool == ASK_TOOL and "ask" in self.inputs.get(call_id, {}):
+                ask = self.inputs[call_id]["ask"]
+                events.append(
+                    ToolViewEvent(tool_call_id=call_id, view=ViewPayload(view=ASK_VIEW, data=ask))
+                )
         if status in ("completed", "failed") and call_id not in self.resulted:
             self.resulted.add(call_id)
             self.inputs.pop(call_id, None)

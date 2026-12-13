@@ -284,6 +284,10 @@ const SYMBOL_WORDS = [
 // pause ("Mister" ⏸ "Lee"); dropping the period here keeps the clause together. vs/approx: espeak
 // reads "vs"→"V S" and "approx"→"approx", so we say the words. Ordinals (1st→first) and repeated
 // "!!!"/"..." need no rule — espeak already handles them; verified against espeak-ng 1.51.
+// Words that start a new sentence far more often than they follow "St." in a saint's name.
+const SENTENCE_OPENERS =
+  "The|A|An|It|Its|I|We|He|She|They|This|That|These|Those|There|Then|And|But|So|Our|My|You|Your";
+
 const ABBREVIATIONS = [
   [/\be\.g\.\s*,?/gi, "for example, "],
   [/\bi\.e\.\s*,?/gi, "that is, "],
@@ -292,6 +296,32 @@ const ABBREVIATIONS = [
   [/\bMs\.\s*/g, "Miz "],
   [/\bDr\.\s*/g, "Doctor "],
   [/\bProf\.\s*/g, "Professor "],
+  // "St." is a street after a house number ("12 Main St.") or when a new sentence starts right
+  // after it ("on Main St. The house…"), and a saint before a name ("Port St. John", "St.
+  // Louis", "1980 Mount St. Helens"); left alone, its period reads as a sentence end mid-name.
+  [
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s+[A-Z]|\s*$)/g,
+    "$1Street.",
+  ],
+  [
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s)/g,
+    "$1Street",
+  ],
+  [new RegExp(`\\bSt\\.(?=\\s+(?:${SENTENCE_OPENERS})\\b)`, "g"), "Street."],
+  [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
+  [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
+  [/\bFt\.\s*(?=[A-Z])/g, "Fort "],
+  [/(\d\s*)ft\.(?=,?\s+[a-z])/g, "$1feet"],
+  [/(\d\s*)ft\./g, "$1feet."],
+  [/\bGen\.\s*(?=[A-Z])/g, "General "],
+  [/\bGov\.\s*(?=[A-Z])/g, "Governor "],
+  [/\bSen\.\s*(?=[A-Z])/g, "Senator "],
+  [/\bRep\.\s*(?=[A-Z])/g, "Representative "],
+  [/\bCapt\.\s*(?=[A-Z])/g, "Captain "],
+  [/\bLt\.\s*(?=[A-Z])/g, "Lieutenant "],
+  [/\bSgt\.\s*(?=[A-Z])/g, "Sergeant "],
+  [/\bJr\.(?=,?\s+[a-z])/g, "Junior"],
+  [/\bSr\.(?=,?\s+[a-z])/g, "Senior"],
   [/\bvs\.?\s*/gi, "versus "],
   [/\bapprox\.\s*/gi, "approximately "],
   // Lowercase / mixed-case dotted forms the uppercase U.S. collapse (in toUtterance) can't catch —
@@ -650,7 +680,11 @@ function splitClips(norm) {
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+
+const FORT = /(?:^|[\s("'‘“])Ft\.$/;
+// Lowercase "ft." and "Jr." only: a capital "Ft." is a fort before its name ("Ft. Worth").
+const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|[Jj]r)\.$/;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
@@ -664,8 +698,15 @@ function intraLineSafe(line) {
   const re = /[.!?]["')\]]?\s/g;
   for (let m = re.exec(line); m !== null; m = re.exec(line)) {
     const t = m.index;
-    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(line.slice(0, t + 1)))) {
+    const upto = line.slice(0, t + 1);
+    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(upto) || FORT.test(upto))) {
       continue; // ellipsis run or abbreviation — not a real sentence boundary
+    }
+    // "ft." and "Jr." end a sentence about as often as they don't: only a capital after them
+    // ("9 ft. Then") is a new sentence; "6 ft. tall" and "Jr. said" run on.
+    if (line[t] === "." && ABBREV_MAYBE_END.test(line.slice(0, t + 1))) {
+      const after = line.slice(re.lastIndex).match(/\S/);
+      if (!after || !/[A-Z]/.test(after[0])) continue;
     }
     last = re.lastIndex;
   }

@@ -8966,11 +8966,16 @@ export const api = {
     return (await request("/api/coder/sessions", jsonInit("POST", body))).json();
   },
 
-  /** Start a stopped session again on its disk (202, `creating`). */
-  async coderStart(sid: string): Promise<CoderSession> {
-    return (
-      await request(`/api/coder/sessions/${encodeURIComponent(sid)}/start`, { method: "POST" })
-    ).json();
+  /** Start a stopped session again on its disk (202, `creating`). `desktop` switches the
+   * desktop for this start and after; left out, the session keeps what it had. */
+  async coderStart(
+    sid: string,
+    opts: { desktop?: boolean | undefined } = {},
+  ): Promise<CoderSession> {
+    const path = `/api/coder/sessions/${encodeURIComponent(sid)}/start`;
+    const init =
+      opts.desktop === undefined ? { method: "POST" } : jsonInit("POST", { desktop: opts.desktop });
+    return (await request(path, init)).json();
   },
 
   async coderStop(sid: string): Promise<CoderSession> {

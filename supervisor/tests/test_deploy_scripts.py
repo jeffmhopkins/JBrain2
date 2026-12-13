@@ -3340,3 +3340,15 @@ def test_reset_keeps_a_disk_whose_mount_will_not_come_off(tmp_path: Path) -> Non
     assert "[reset] complete" in result.stdout
     img = tmp_path / "coder" / "img"
     assert sorted(p.name for p in img.iterdir()) == ["bbbbbbbbbbb.img"]
+
+
+def test_runsc_is_registered_with_the_flags_the_supervisor_looks_for() -> None:
+    # The supervisor gives a session a writable root only when the daemon lists exactly
+    # these runsc args; a drift between the two would keep every root read-only.
+    from supervisor.coder_host import CODER_ALLOW_SUID_FLAG, CODER_ROOT_OVERLAY_FLAG
+
+    text = (DEPLOY / "coder-runtime.sh").read_text()
+    flags = re.search(r'^RUNSC_SESSION_FLAGS="([^"]*)"$', text, re.M)
+    assert flags is not None
+    assert flags.group(1).split() == [CODER_ALLOW_SUID_FLAG, CODER_ROOT_OVERLAY_FLAG]
+    assert text.count("$RUNSC_SESSION_FLAGS)") == 2

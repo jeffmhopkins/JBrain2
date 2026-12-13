@@ -16,6 +16,7 @@ import type { PlanEntry } from "../agent/types";
 import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
 import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { DesktopSwitch } from "../coder/DesktopSwitch";
 import {
   MOVING_STATES,
   NETWORK_MODES,
@@ -77,6 +78,9 @@ export function CoderSessionScreen({
   const [netOpen, setNetOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The desktop a Start again asks for: one value for the chat's and the terminal's copy
+  // of the stopped panel, back to the row's own whenever the row changes it.
+  const [startDesktop, setStartDesktop] = useState(initial.desktop);
   // The terminal dials `/pty` (a shell and one of the session's four terminal slots) only
   // once the owner first opens its tab, then stays mounted so its scrollback survives.
   const [termOpened, setTermOpened] = useState(false);
@@ -87,6 +91,12 @@ export function CoderSessionScreen({
   // Bumped to dial a fresh terminal (after a start, or Reconnect).
   const [termNonce, setTermNonce] = useState(0);
   const [acting, setActing] = useState(false);
+  // Overview (the tasks) or Detail (every call inline), remembered per session.
+  const [view, setView] = useState<ChatView>(() => readView(initial.sid));
+  function pickView(next: ChatView) {
+    setView(next);
+    writeView(initial.sid, next);
+  }
 
   useBackLayer(onClose);
 
@@ -119,7 +129,12 @@ export function CoderSessionScreen({
     return () => clearInterval(timer);
   }, [moving, fb.busy, held, reread]);
 
+  useEffect(() => {
+    setStartDesktop(row.desktop);
+  }, [row.desktop]);
+
   async function act(run: () => Promise<CoderSession>) {
+    if (acting) return;
     setRefusal(null);
     setActing(true);
     try {
@@ -134,10 +149,40 @@ export function CoderSessionScreen({
   const startAgain = () => {
     setTermNote(null);
     setTermNonce((n) => n + 1);
-    void act(() => api.coderStart(row.sid));
+    // Sent only when changed: left out, the session keeps what it had.
+    const desktop = startDesktop === row.desktop ? undefined : startDesktop;
+    void act(() => api.coderStart(row.sid, { desktop }));
+  };
+  // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
+  // onto the same disk. Written out rather than one `act`, so a start refused after the
+  // stop (no vision, the memory budget) leaves the screen on the stopped row it now is.
+  const restartSwitchingDesktop = async () => {
+    setMenu(false);
+    if (acting) return;
+    setRefusal(null);
+    setActing(true);
+    const desktop = !row.desktop;
+    try {
+      setRow(await api.coderStop(row.sid));
+    } catch (err) {
+      setRefusal(detailOf(err));
+      setActing(false);
+      return;
+    }
+    try {
+      setRow(await api.coderStart(row.sid, { desktop }));
+      setTermNote(null);
+      setTermNonce((n) => n + 1);
+    } catch (err) {
+      setStartDesktop(desktop);
+      setRefusal(`Stopped, but not started again: ${detailOf(err)}`);
+    } finally {
+      setActing(false);
+    }
   };
   const stop = () => {
     setMenu(false);
+    if (acting) return;
     void act(() => api.coderStop(row.sid));
   };
   const remove = async () => {
@@ -194,6 +239,10 @@ export function CoderSessionScreen({
           <SessionMenu
             canStop={row.state === "running" || row.state === "creating"}
             onStop={stop}
+            desktop={row.desktop}
+            canRestart={row.state === "running"}
+            acting={acting}
+            onRestart={() => void restartSwitchingDesktop()}
             onDelete={() => {
               setMenu(false);
               setConfirmDelete(true);
@@ -229,6 +278,16 @@ export function CoderSessionScreen({
           Preview
           <span className="coder-soon">soon</span>
         </button>
+        {tab === "chat" && (
+          <button
+            type="button"
+            className="coder-viewtoggle"
+            aria-pressed={view === "detail"}
+            onClick={() => pickView(view === "detail" ? "overview" : "detail")}
+          >
+            Detail
+          </button>
+        )}
       </div>
       {(refusal ?? fb.refusal) && (
         <p className="coder-refusal coder-refusal-bar" role="alert">
@@ -241,6 +300,7 @@ export function CoderSessionScreen({
             <LinkHostContext.Provider value={true}>
               <AgentTranscript
                 fb={fb}
+                overview={view === "overview"}
                 noSessionText={
                   sessionId ? "Opening the chat…" : "This session has no chat to show."
                 }
@@ -266,7 +326,13 @@ export function CoderSessionScreen({
               onOpenLauncher={() => {}}
             />
           ) : (
-            <NotRunning row={row} acting={acting} onStart={startAgain} />
+            <NotRunning
+              row={row}
+              acting={acting}
+              desktop={startDesktop}
+              onDesktop={setStartDesktop}
+              onStart={startAgain}
+            />
           )}
         </div>
         <div
@@ -305,7 +371,13 @@ export function CoderSessionScreen({
               </button>
             </div>
           ) : (
-            <NotRunning row={row} acting={acting} onStart={startAgain} />
+            <NotRunning
+              row={row}
+              acting={acting}
+              desktop={startDesktop}
+              onDesktop={setStartDesktop}
+              onStart={startAgain}
+            />
           )}
         </div>
       </div>
@@ -343,7 +415,25 @@ export function CoderSessionScreen({
   );
 }
 
-// Why the live turn is waiting, with a ticking count, so a held turn never reads as hung.
+type ChatView = "overview" | "detail";
+const VIEW_KEY = "coder.chatView.";
+
+function readView(sid: string): ChatView {
+  try {
+    return localStorage.getItem(VIEW_KEY + sid) === "detail" ? "detail" : "overview";
+  } catch {
+    return "overview";
+  }
+}
+
+function writeView(sid: string, view: ChatView): void {
+  try {
+    localStorage.setItem(VIEW_KEY + sid, view);
+  } catch {
+    // A private window keeps the choice for this visit only.
+  }
+}
+
 /** The newest plan the agent wrote in this chat, if any. */
 export function latestPlan(messages: readonly { plan?: readonly PlanEntry[] }[]): PlanEntry[] {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -378,6 +468,7 @@ function PlanLine({ entries }: { entries: readonly PlanEntry[] }): ReactNode {
   );
 }
 
+// Why the live turn is waiting, with a ticking count, so a held turn never reads as hung.
 function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -399,10 +490,14 @@ function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
 function NotRunning({
   row,
   acting,
+  desktop,
+  onDesktop,
   onStart,
 }: {
   row: CoderSession;
   acting: boolean;
+  desktop: boolean;
+  onDesktop: (on: boolean) => void;
   onStart: () => void;
 }): ReactNode {
   if (row.state === "creating") {
@@ -441,6 +536,7 @@ function NotRunning({
         The clone and its changes are still here. Starting again boots a fresh sandbox on the same
         disk.
       </p>
+      <DesktopSwitch on={desktop} onChange={onDesktop} disabled={acting} />
       <button type="button" className="coder-btn pri" disabled={acting} onClick={onStart}>
         {acting ? "Starting…" : "Start again"}
       </button>
@@ -451,11 +547,19 @@ function NotRunning({
 function SessionMenu({
   canStop,
   onStop,
+  desktop,
+  canRestart,
+  acting,
+  onRestart,
   onDelete,
   onDismiss,
 }: {
   canStop: boolean;
   onStop: () => void;
+  desktop: boolean;
+  canRestart: boolean;
+  acting: boolean;
+  onRestart: () => void;
   onDelete: () => void;
   onDismiss: () => void;
 }): ReactNode {
@@ -475,9 +579,15 @@ function SessionMenu({
           <small>Coming soon</small>
         </button>
         {canStop && (
-          <button type="button" role="menuitem" onClick={onStop}>
+          <button type="button" role="menuitem" disabled={acting} onClick={onStop}>
             <span>Stop</span>
             <small>Ends the sandbox; the disk is kept</small>
+          </button>
+        )}
+        {canRestart && (
+          <button type="button" role="menuitem" disabled={acting} onClick={onRestart}>
+            <span>{desktop ? "Restart without the desktop" : "Restart with the desktop"}</span>
+            <small>A fresh sandbox on the same disk; a running turn ends</small>
           </button>
         )}
         <hr />

@@ -27,6 +27,7 @@ function row(over: Partial<CoderSession> = {}): CoderSession {
     last_owner_activity_at: now,
     started_at: now,
     stopped_reason: null,
+    desktop: false,
     hold: null,
     ...over,
   };
@@ -88,7 +89,7 @@ describe("CoderScreen (list)", () => {
       target: { value: "github.com/me/new" },
     });
     fireEvent.change(screen.getByLabelText("Branch"), { target: { value: "dev" } });
-    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    fireEvent.click(within(screen.getByLabelText("Network")).getByRole("button", { name: "Off" }));
     expect(screen.getByText(/Nothing the sandbox asks for leaves the box/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start session" }));
     await waitFor(() =>
@@ -97,6 +98,7 @@ describe("CoderScreen (list)", () => {
         branch: "dev",
         network_mode: "off",
         extra_hosts: [],
+        desktop: false,
       }),
     );
     expect(await screen.findByText("me/new")).toBeInTheDocument();
@@ -117,9 +119,30 @@ describe("CoderScreen (list)", () => {
         branch: "main",
         network_mode: "code",
         extra_hosts: [],
+        desktop: false,
       }),
     );
     expect(await screen.findByText("Empty workspace")).toBeInTheDocument();
+  });
+
+  it("asks for the desktop when it is switched on", async () => {
+    vi.spyOn(api, "coderSessions").mockResolvedValue([]);
+    const create = vi
+      .spyOn(api, "coderCreate")
+      .mockResolvedValue(row({ sid: "new", state: "creating", desktop: true }));
+    render(<CoderScreen onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByText("+ New session"));
+    const desktop = screen.getByLabelText("Desktop");
+    expect(within(desktop).getByRole("button", { name: "Off" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(desktop).getByRole("button", { name: "On" }));
+    expect(screen.getByText(/Chromium the agent can see and click/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start session" }));
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({ desktop: true })),
+    );
   });
 
   it("refuses a non-https repo before asking the api", async () => {

@@ -27,6 +27,12 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
   prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
   cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix.
+- **A desktop session's screenshots** (C6b) are re-encoded before any admission: each
+  PNG goes to the supervisor's `coder.reencode`, which decodes it in a throwaway gVisor
+  container and answers a PNG of its own, and only that is sent on. A screenshot the
+  decoder refuses, or any while the session's model has no vision, becomes a line of
+  text; a busy or missing decoder is `busy`. The prompt's size counts each image at
+  `VISION_MAX_IMAGE_TOKENS`, its ceiling, since the template counts it as a marker.
 - **What goes back has `timings` and the cached-token fields stripped**: live sessions share
   one slot's prompt cache, and those numbers would let one probe another's prompts.
 """
@@ -34,7 +40,10 @@ slot role, the executor's engine effort — and differs where a hostile caller m
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import copy
+import hashlib
 import ipaddress
 import json
 import logging
@@ -49,10 +58,13 @@ from fastapi.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 from jbrain.coder import netmode
+from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
+    DESKTOP_LLM_BODY_CAP,
     DESKTOP_TOOLS_FILE,
     LLM_BODY_CAP,
+    PNG_DATA_PREFIX,
     SMALL_ALIAS,
     Checked,
     Refused,
@@ -92,6 +104,16 @@ _TIMEOUT: Final = httpx.Timeout(600.0)
 Tokenizer = Callable[[str, dict[str, Any]], Awaitable[int]]
 # token -> its running session's row (`SandboxRepo.by_token`), on app.state.
 TokenLookup = Callable[[str], Awaitable["TokenRow | None"]]
+# A screenshot's PNG -> the supervisor's re-encode of it. Injectable on app.state for tests.
+Reencoder = Callable[[bytes], Awaitable[bytes]]
+# Answers kept per session (re-encoded data URLs, or a refusal's text): more than a
+# request ever carries (MAX_IMAGES), and bounded by bytes, since a crafted screenshot's
+# re-encode can be far larger than its source.
+SCREENSHOT_CACHE: Final = 16
+SCREENSHOT_CACHE_BYTES: Final = 48 * 1024 * 1024
+REFUSED_IMAGE_TEXT: Final = "[a screenshot left out: {reason}]"
+NO_VISION_REASON: Final = "this session's model cannot see images"
+IMAGE_TEXT: Final = "[image]"
 
 
 class Busy(Exception):
@@ -191,16 +213,29 @@ def loopback(host: str | None) -> bool:
 async def chat_completions(request: Request) -> Response:
     session = await gate(request, turn=True)
     try:
-        raw = await read_capped(request, LLM_BODY_CAP)
+        raw = await read_capped(request, DESKTOP_LLM_BODY_CAP if session.desktop else LLM_BODY_CAP)
         payload = await parse_object(raw)
         allowed = getattr(request.app.state, "coder_tools", None) or recorded_tools()
         if session.desktop:
             # The plain set last: a desktop file can never change a plain tool's schema.
             allowed = {**recorded_tools(DESKTOP_TOOLS_FILE), **allowed}
-        checked = check_completion(payload, session.model, allowed)
+        checked = check_completion(payload, session.model, allowed, desktop=session.desktop)
     except Refused as exc:
         _count_refusal(session, exc)
         return JSONResponse(status_code=exc.status, content=exc.body())
+    session.stats.image_refusals += checked.left_out
+    if checked.images:
+        try:
+            await fill_screenshots(request, session, checked)
+        except Busy as exc:
+            session.stats.busy += 1
+            head = _error(503, str(exc), "busy")
+            return Response(
+                content=head.body,
+                status_code=503,
+                media_type=head.media_type,
+                headers={HOLD_HEADER: "busy"},
+            )
     session.stats.completions += 1
     number = session.stats.completions
     hooks = session.hooks
@@ -212,6 +247,102 @@ async def chat_completions(request: Request) -> Response:
         )
     hold_s = hooks.hold_s if hooks is not None and hooks.hold_completion == number else 0.0
     return CoderCompletion(request, session, checked, number=number, hold_s=hold_s)
+
+
+def _default_reencoder(request: Request) -> Reencoder | None:
+    deps = getattr(request.app.state, "coder_deps", None)
+    if deps is None:
+        return None
+
+    async def reencode(png: bytes) -> bytes:
+        return await coder_sup.reencode(deps.supervisor, deps.token, png)
+
+    return reencode
+
+
+async def fill_screenshots(request: Request, session: CoderSession, checked: Checked) -> None:
+    """Each screenshot's part gets the supervisor's PNG, or a line of text saying why it
+    was left out. Raises Busy while the decoder is busy or unreachable (the call is held).
+    A session's screenshots are re-encoded one call at a time, so parallel completions
+    cannot multiply its claim on the supervisor's two decoders."""
+    messages = checked.payload["messages"]
+    vision = local_catalog.supports_vision(session.model)
+    reencode: Reencoder | None = getattr(request.app.state, "coder_reencode", None)
+    reencode = reencode or _default_reencoder(request)
+    async with session.screenshot_lock:
+        for image in checked.images:
+            answer = _ScreenshotAnswer(None, NO_VISION_REASON)
+            if vision:
+                answer = await _screenshot(session, image.png, reencode)
+            content = messages[image.message]["content"]
+            if answer.url is not None:
+                content[image.part] = {"type": "image_url", "image_url": {"url": answer.url}}
+            else:
+                session.stats.image_refusals += 1
+                text = REFUSED_IMAGE_TEXT.format(reason=answer.reason)
+                content[image.part] = {"type": "text", "text": text}
+
+
+@dataclass(frozen=True)
+class _ScreenshotAnswer:
+    url: str | None
+    reason: str = ""
+
+
+async def _screenshot(
+    session: CoderSession, png: bytes, reencode: Reencoder | None
+) -> _ScreenshotAnswer:
+    """The answer for one screenshot, from the session's cache or the supervisor. The
+    decoder's refusal is cached like a success: OpenCode resends it every call, and
+    asking again would start another container for the same answer."""
+    key = hashlib.sha256(png).hexdigest()
+    cached = session.screenshots.get(key)
+    if cached is not None:
+        session.screenshots.move_to_end(key)
+        return cached
+    if reencode is None:
+        raise Busy("the screenshot decoder is not wired")
+    exc_status = 0
+    try:
+        out = await reencode(png)
+    except coder_sup.CoderSupervisorError as exc:
+        # Busy or unreachable clears by itself; anything else is this screenshot's own
+        # answer, and holding the call would never change it.
+        if exc.status in (503, 504):
+            raise Busy(f"the screenshot decoder is unavailable: {exc.detail}") from None
+        exc_status = exc.status
+        answer = _ScreenshotAnswer(None, exc.detail.removeprefix("supervisor: ")[:200])
+    else:
+        answer = _ScreenshotAnswer(PNG_DATA_PREFIX + base64.b64encode(out).decode())
+    if answer.url is not None or exc_status == 422:
+        # Only the decoder's own answer is kept; a 502 (docker, an update's restart, a
+        # supervisor error) may not repeat, so the next call asks again.
+        session.screenshots[key] = answer
+    while len(session.screenshots) > SCREENSHOT_CACHE or (
+        len(session.screenshots) > 1 and _cache_bytes(session) > SCREENSHOT_CACHE_BYTES
+    ):
+        session.screenshots.popitem(last=False)
+    return answer
+
+
+def _cache_bytes(session: CoderSession) -> int:
+    return sum(len(a.url or a.reason) for a in session.screenshots.values())
+
+
+def _without_images(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """The payload with each image part as a short text, for the template and tokenizer
+    (which count an image as its marker), and how many there were."""
+    count = 0
+    messages = copy.deepcopy(payload["messages"])
+    for message in messages:
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        for i, part in enumerate(content):
+            if part.get("type") == "image_url":
+                content[i] = {"type": "text", "text": IMAGE_TEXT}
+                count += 1
+    return {**payload, "messages": messages}, count
 
 
 async def exact_prompt_tokens(gateway_url: str, model: str, payload: dict[str, Any]) -> int:
@@ -440,14 +571,16 @@ class CoderCompletion(Response):
         apply_replay(payload, efforts, model)
         strip_client_overrides(payload)
         tokenizer: Tokenizer | None = getattr(self._state, "coder_tokenizer", None)
+        counted, images = _without_images(payload) if self._checked.images else (payload, 0)
         try:
             async with asyncio.timeout(TOKENIZE_TIMEOUT_S):
                 if tokenizer is not None:
-                    prompt_tokens = await tokenizer(model, payload)
+                    prompt_tokens = await tokenizer(model, counted)
                 else:
-                    prompt_tokens = await exact_prompt_tokens(gateway_url, model, payload)
+                    prompt_tokens = await exact_prompt_tokens(gateway_url, model, counted)
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
             raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
+        prompt_tokens += images * local_catalog.VISION_MAX_IMAGE_TOKENS
         # The slot map is the only placer (WARM_SLOT_POOL_PLAN): keyed by session, so a
         # session's next turn finds its own conversation slot warm.
         placer = getattr(self._state, "kv_prefix", None)

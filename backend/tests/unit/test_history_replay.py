@@ -51,6 +51,26 @@ def test_rounds_replay_in_the_order_they_ran() -> None:
     assert assistant.text == content
 
 
+def test_a_stretchs_paragraph_break_is_not_replayed_as_the_models_text() -> None:
+    """The stream opens each stretch after a tool round on a new paragraph (`loop._ProseBreaks`);
+    the model wrote "Now closer.", and the next round was sent that, so the replay must be too."""
+    content = "Let me look.\n\nNow closer.\n\nHere it is."
+    tools = [_step("a", offset=12), _step("b", offset=25)]
+    (_, assistant) = hr.build(_turns(tools, content=content), floor=0)
+    m = assistant.messages
+    assert [x.text for x in m if isinstance(x, AssistantMessage)] == [
+        "Let me look.",
+        "Now closer.",
+        "Here it is.",
+    ]
+    # A round the model opened with a space or a newline keeps it: only the break comes off.
+    content = "Look.\n\n Closer.\n\n\nDone."
+    tools = [_step("a", offset=5), _step("b", offset=15)]
+    (_, assistant) = hr.build(_turns(tools, content=content), floor=0)
+    texts = [x.text for x in assistant.messages if isinstance(x, AssistantMessage)]
+    assert texts == ["Look.", " Closer.", "\nDone."]
+
+
 def test_a_turn_without_tools_is_its_prose() -> None:
     (_, assistant) = hr.build(_turns([]), floor=0)
     assert assistant.messages == (AssistantMessage(text="answer"),)

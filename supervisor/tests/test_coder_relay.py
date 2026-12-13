@@ -20,7 +20,9 @@ import os
 import struct
 import sys
 import termios
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -72,6 +74,7 @@ def make_config(tmp_path: Path, **overrides: Any) -> Any:
         "work_dir": str(home / "work"),
         "git": script(tmp_path / "git", 'echo "$@"\necho oops >&2\nexit 3\n'),
         "shell": ("cat",),
+        "apt_restore": str(tmp_path / "no-apt-restore"),
     }
     base.update(overrides)
     return relay.Config(**base)
@@ -678,3 +681,47 @@ def test_no_seed_in_the_image_or_a_failed_copy_starts_anyway(
 
     monkeypatch.setattr(relay.shutil, "copytree", refuse)
     assert relay.seed_opencode_deps(config) is False
+
+
+# --- the agent's apt packages, replayed after a restart -------------------------------
+
+
+def test_the_apt_restore_starts_detached_and_logs_to_the_session_disk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "restore"
+    script.write_text("#!/bin/sh\necho restored\n")
+    script.chmod(0o755)
+    config = make_config(tmp_path, apt_restore=str(script))
+    started: list[dict[str, Any]] = []
+
+    def popen(argv: list[str], **kwargs: Any) -> Any:
+        started.append({"argv": argv, **kwargs})
+        return SimpleNamespace(wait=lambda: started.append({"reaped": True}))
+
+    monkeypatch.setattr(relay.subprocess, "Popen", popen)
+    assert relay.start_apt_restore(config) is True
+    assert started[0]["argv"] == [str(script)]
+    assert started[0]["start_new_session"] is True
+    assert (Path(config.home) / ".coder" / "apt-restore.log").exists()
+    for _ in range(100):
+        if started[-1] == {"reaped": True}:
+            break
+        time.sleep(0.01)
+    assert started[-1] == {"reaped": True}
+
+
+def test_no_restore_script_or_a_failed_start_starts_anyway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert relay.start_apt_restore(make_config(tmp_path, apt_restore="/nope")) is False
+    script = tmp_path / "restore"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise OSError("no fork")
+
+    monkeypatch.setattr(relay.subprocess, "Popen", refuse)
+    config = make_config(tmp_path, apt_restore=str(script))
+    assert relay.start_apt_restore(config) is False

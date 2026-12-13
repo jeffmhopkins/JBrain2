@@ -1,0 +1,6 @@
+# The session owns its system (deploy/Dockerfile.coder): `coder` runs anything as root
+# with no password. Root here is root inside gVisor, on a root layer that runsc caps and
+# that goes with the container; the sandbox's network fence still applies to it. The
+# proxy variables survive so `sudo apt-get` and `sudo pip` reach the gateway's proxy.
+Defaults env_keep += "HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy NODE_USE_ENV_PROXY"
+coder ALL=(ALL:ALL) NOPASSWD: ALL

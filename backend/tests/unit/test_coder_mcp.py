@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -65,7 +66,7 @@ def test_tools_list_is_the_shared_file_verbatim() -> None:
     tools = client.post(URL, json=_rpc("tools/list"), headers=AUTH).json()["result"]["tools"]
     shared = json.loads(mcp_route.TOOLS_FILE.read_text())["tools"]
     assert tools == shared
-    assert [t["name"] for t in tools] == ["web_search", "web_fetch"]
+    assert [t["name"] for t in tools] == ["web_search", "web_fetch", "ask"]
 
 
 def test_a_call_with_no_tools_wired_is_unavailable() -> None:
@@ -177,3 +178,30 @@ def test_web_and_other_methods_are_untouched_by_the_mode() -> None:
     assert client.post(URL, json=note, headers=AUTH).status_code == 202
     bare = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": "junk"}
     assert client.post(URL, json=bare, headers=AUTH).json()["error"]["code"] == -32602
+
+
+# --- ask: a question for the owner, in every mode ---------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["off", "code", "web"])
+def test_ask_answers_stop_in_every_mode(mode: str) -> None:
+    client, _ = _client(mode=mode)
+    body = _rpc(
+        "tools/call",
+        name="ask",
+        arguments={
+            "question": "Which?",
+            "options": [{"label": "A"}, {"label": "B"}],
+            "recommended": 0,
+        },
+    )
+    result = client.post(URL, json=body, headers=AUTH).json()["result"]
+    assert result["isError"] is False
+    assert "End your turn now" in result["content"][0]["text"]
+
+
+def test_a_malformed_ask_is_refused_with_why() -> None:
+    client, _ = _client()
+    assert "Not asked: give 2 to 4 options" in _call(
+        client, "ask", question="Which?", options=[{"label": "A"}], recommended=0
+    )

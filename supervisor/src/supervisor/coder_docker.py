@@ -25,6 +25,7 @@ from docker.errors import APIError, ImageNotFound, NotFound
 from docker.types import IPAMConfig, IPAMPool, LogConfig, Mount
 
 from supervisor.coder_host import (
+    CODER_ALLOW_SUID_FLAG,
     CODER_API_SERVICE,
     CODER_API_URL,
     CODER_BUILD_LABEL,
@@ -46,12 +47,14 @@ from supervisor.coder_host import (
     CODER_MODEL_LABEL,
     CODER_RELAY_ENTRYPOINT,
     CODER_ROLE_LABEL,
+    CODER_ROOT_OVERLAY_FLAG,
     CODER_SANDBOX_ENTRYPOINT,
     CODER_SANDBOX_MEM,
     CODER_SANDBOX_NANO_CPUS,
     CODER_SANDBOX_PIDS,
     CODER_SESSION_KIND,
     CODER_SMOKE_KIND,
+    CODER_SYSTEM_CAPS,
     CODER_USER,
     CODER_WORK_MOUNT,
     EGRESS_ACL_FILES,
@@ -186,6 +189,20 @@ class CoderDockerOps:
 
     def docker_info(self) -> dict[str, Any]:
         return cast("dict[str, Any]", self._client.info())
+
+    def system_writable(self) -> bool:
+        """Whether runsc is registered to honor set-uid with a capped root layer, which
+        is what lets a session's `sudo apt-get` work without its writes reaching the
+        host unbounded. Any doubt reads as no: the session keeps a read-only root."""
+        try:
+            runtimes = self.docker_info().get("Runtimes")
+        except Exception:  # a daemon hiccup must not fail the start
+            return False
+        runsc = runtimes.get("runsc") if isinstance(runtimes, dict) else None
+        args = runsc.get("runtimeArgs") if isinstance(runsc, dict) else None
+        if not isinstance(args, list):
+            return False
+        return CODER_ALLOW_SUID_FLAG in args and CODER_ROOT_OVERLAY_FLAG in args
 
     def image_present(self, ref: str) -> bool:
         try:
@@ -414,6 +431,7 @@ class CoderDockerOps:
         relay_secret: str | None = None,
         core_ip: str | None = None,
         build: str | None = None,
+        desktop: bool = False,
     ) -> str:
         """Create and start `jbc-<sid>-gw` on `jbc<sid>` (fixed address) and on
         coder_core at `core_ip`, and return the latter. The address is picked and its
@@ -429,6 +447,9 @@ class CoderDockerOps:
             "CODER_EGRESS": "coder-egress:3128",
             "CODER_LISTEN_IP": net.gateway,
         }
+        if desktop:
+            # Larger completions: the history carries the session's screenshots (C6b).
+            environment["CODER_DESKTOP"] = "1"
         kind = CODER_SMOKE_KIND
         if core_ip is not None and (
             ipaddress.ip_address(core_ip) not in CODER_CORE_GW_RANGE
@@ -578,11 +599,20 @@ class CoderDockerOps:
                 "memswap_limit": CODER_DESKTOP_SANDBOX_MEM,
                 "nano_cpus": CODER_DESKTOP_SANDBOX_NANO_CPUS,
             }
+        if self.system_writable():
+            # The session owns its system: `sudo` (set-uid, which no-new-privileges
+            # would refuse) and a writable root, capped by runsc's overlay and gone with
+            # the container; the relay replays what the agent installed at each start.
+            common["security_opt"] = []
+            common["cap_add"] = list(CODER_SYSTEM_CAPS)
+            read_only = False
+        else:
+            read_only = True
         container = self._client.containers.create(
             CODER_DESKTOP_IMAGE if desktop else CODER_IMAGE,
             entrypoint=[CODER_RELAY_ENTRYPOINT],
             command=[],
-            read_only=True,
+            read_only=read_only,
             **kwargs,
             **common,
         )

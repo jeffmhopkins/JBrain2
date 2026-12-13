@@ -27,6 +27,7 @@ function row(over: Partial<CoderSession> = {}): CoderSession {
     last_owner_activity_at: "2026-12-12T10:00:00Z",
     started_at: null,
     stopped_reason: null,
+    desktop: false,
     ...over,
   };
 }

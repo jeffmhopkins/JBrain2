@@ -3,7 +3,7 @@
   "recorded_with": {
     "mcp_server_sha256": "8edd5a5201249b1eff5c0b20723d9641f62580814f7e5125379199bb9898abda",
     "model": "qwen3.8-flash-next",
-    "overlay_sha256": "b06e5f69cd280694f92b87a54a1533b995585ff5422c6b350ae9f5b1086fbe76"
+    "overlay_sha256": "8da30b129746057ea3438fb7051158e463a6d62ad667b1e6f7fb6b61b96764de"
   },
   "tools": {
     "desktop_click": {

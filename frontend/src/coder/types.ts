@@ -27,6 +27,8 @@ export interface CoderSession {
   last_owner_activity_at: string;
   started_at: string | null;
   stopped_reason: string | null;
+  /** The optional desktop (C6b): a screen with Chromium the agent sees and drives. */
+  desktop: boolean;
   /** On the list rows and the one-session read; absent on a create/start/stop answer. */
   hold?: CoderHold | null;
 }
@@ -44,6 +46,7 @@ export interface CoderCreate {
   model?: string;
   network_mode: NetworkMode;
   extra_hosts: string[];
+  desktop?: boolean;
 }
 
 export interface CoderSettings {
