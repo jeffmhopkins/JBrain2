@@ -80,6 +80,7 @@ describe("coder format", () => {
 
   it("tells a first clone from a restart, and shows why a session stopped", () => {
     expect(rowDetail(row({ state: "creating" }))).toBe("Cloning…");
+    expect(rowDetail(row({ state: "creating", repo_url: "" }))).toBe("Setting up…");
     expect(rowDetail(row({ state: "creating", started_at: "2026-12-12T10:00:00Z" }))).toBe(
       "Starting on its disk…",
     );

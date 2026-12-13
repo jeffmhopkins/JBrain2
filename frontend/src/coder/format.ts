@@ -102,7 +102,10 @@ export function relative(iso: string, now: number = Date.now()): string {
 
 /** The row's second line after its state and mode: what is happening, or why it stopped. */
 export function rowDetail(row: CoderSession): string {
-  if (row.state === "creating") return row.started_at ? "Starting on its disk…" : "Cloning…";
+  if (row.state === "creating") {
+    if (row.started_at) return "Starting on its disk…";
+    return row.repo_url ? "Cloning…" : "Setting up…";
+  }
   if (row.state === "deleting") return "Erasing its disk…";
   if (row.state === "running") return row.hold ? holdText(row.hold.reason) : "";
   return row.stopped_reason ?? "";

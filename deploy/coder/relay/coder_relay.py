@@ -10,8 +10,8 @@ stealing. What it does hold is shape: the one command it will run is the create-
 control path cannot be grown into a remote shell by a malformed request — the shell is
 `/pty`, which is the owner's terminal and exists on purpose.
 
-Endpoints: `POST /cmd` (the clone, or `git init` for a session with no repo), `GET /pty` (a WebSocket onto `bash -l` on a pty),
-`GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
+Endpoints: `POST /cmd` (the clone, or `git init` for a session with no repo), `GET /pty`
+(a WebSocket onto `bash -l` on a pty), `GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
 
 The ACP bridge keeps one long-lived `opencode acp` child whatever the api does: every
 line it writes is numbered and kept in a replay buffer (the last 128 MiB, more than
