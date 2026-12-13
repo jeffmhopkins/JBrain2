@@ -1,0 +1,148 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<title>Coder · Overview and Detail</title><link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="coder.css">
+<style>
+.vseg { display: inline-flex; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; margin-left: auto; }
+.vseg button { border: 0; background: transparent; color: var(--text-2); font-size: var(--fs-micro); padding: 5px 10px; cursor: pointer; }
+.vseg button.on { background: var(--surface-2); color: var(--text); }
+.tabs { align-items: center; }
+.scroll { flex: 1; overflow: hidden; padding: 12px 12px 6px; display: flex; flex-direction: column; gap: 10px; }
+.task { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.task .th { display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--text-2); }
+.task .th b { color: var(--text); font-size: var(--fs-secondary); font-weight: 500; flex: 1; }
+.tk { display: flex; flex-direction: column; gap: 2px; }
+.tk .tl { display: flex; align-items: center; gap: 9px; font-size: var(--fs-secondary); }
+.tk .tl .bx { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--text-3); flex: none; display: grid; place-items: center; font-size: 9px; color: var(--bg); }
+.tk.done .tl .bx { background: var(--green); border-color: var(--green); }
+.tk.doing .tl .bx { border: 1.5px dashed var(--steel); }
+.tk.done .tl .nm { color: var(--text-2); }
+.tk .tl .tm { margin-left: auto; font-size: var(--fs-micro); color: var(--text-3); white-space: nowrap; }
+.tk .tl .zoom { font-size: var(--fs-micro); color: var(--steel-text); margin-left: 6px; }
+.tk .sum { margin-left: 24px; font-size: var(--fs-micro); color: var(--text-3); line-height: 1.4; }
+.tk .subs { margin-left: 24px; display: flex; flex-direction: column; gap: 2px; }
+.tk .sub { display: flex; align-items: center; gap: 7px; font-size: var(--fs-micro); color: var(--text-2); }
+.tk .sub i { width: 9px; height: 9px; border-radius: 50%; border: 1.2px solid var(--text-3); flex: none; }
+.tk .sub.done i { background: var(--green); border-color: var(--green); }
+.tk .sub.doing i { border-color: var(--steel); border-style: dashed; }
+.now { display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--steel-text); padding: 2px 0 0 24px; }
+.now .sp { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--steel-tint); border-top-color: var(--steel); }
+.say { font-size: var(--fs-secondary); line-height: 1.5; color: var(--text); }
+.say.dim { color: var(--text-2); }
+.term { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; }
+.term .ps { color: var(--green); } .term .bad { color: var(--rose); } .term .c { color: var(--text); }
+.pill { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-micro); color: var(--text-3); border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; align-self: flex-start; }
+.ask { background: var(--surface); border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border)); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ask .q { font-size: var(--fs-secondary); font-weight: 500; }
+.ask .ctx { font-size: var(--fs-micro); color: var(--text-2); line-height: 1.4; }
+.ask .op { text-align: left; border: 1px solid var(--border); background: var(--surface-2); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; }
+.ask .op b { font-weight: 500; font-size: var(--fs-secondary); }
+.ask .op small { color: var(--text-3); font-size: var(--fs-micro); }
+.ask .op.rec { border-color: color-mix(in srgb, var(--steel) 60%, var(--border)); }
+.ask .op.rec b::after { content: "  · recommended"; color: var(--steel-text); font-weight: 400; font-size: var(--fs-micro); }
+.ask .other { font-size: var(--fs-micro); color: var(--text-3); }
+.wait { font-size: var(--fs-micro); color: var(--warn-text); display: flex; gap: 6px; align-items: center; }
+.note { max-width: 390px; color: #8a8e96; font-size: 12.5px; line-height: 1.45; margin: 10px 4px 0; }
+</style></head>
+<body>
+<p class="dir">Coder chat · Overview and Detail, and the agent's question card</p>
+<p class="dirsub">Two ways to see the same turn. <b>Overview</b> (the default) is the plan as tasks and sub-tasks with a one-line result each, what it is doing now, and what it says to you; no commands, no code. <b>Detail</b> is today's chat: prose, tool pills, the Worked list with commands as a terminal. Direction A switches the whole chat with a toggle; direction B stays in Overview and zooms one task open in place. The fourth phone is the question card the agent can put to you.</p>
+<div class="row4">
+
+<!-- A · Overview -->
+<div><p class="cap">A · Overview (the default)</p><div class="phone">
+<div class="hdr"><button class="ib">‹</button><span class="ttl2"><span class="dot run"></span><span>jeffmhopkins/JControl</span><span class="br">· main</span></span><span class="mchip m-web"><b>Web</b> ▾</span><button class="ib">⋯</button></div>
+<div class="tabs"><button class="on">Chat</button><button>Terminal</button><div class="vseg"><button class="on">Overview</button><button>Detail</button></div></div>
+<div class="scroll">
+<div class="umsg">Get the development environment set up correctly, then run the stack checks.</div>
+<div class="task">
+<div class="th"><b>Set up the dev environment</b><span>3 of 5 · 18 min</span></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">Install Rust 1.97 with rustfmt and clippy</span><span class="tm">2 min</span></div>
+<div class="sum">rustup into ~/.cargo · 1.97.0 matches rust-toolchain.toml</div></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">Install gh and cargo-deny</span><span class="tm">1 min</span></div>
+<div class="sum">cargo-deny 0.20.2, checksum matches the CI pin · gh needs a login (no credentials here)</div></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">fmt</span><span class="tm">20 s</span></div></div>
+<div class="tk doing"><div class="tl"><span class="bx"></span><span class="nm">lint (workspace clippy)</span><span class="tm">6 min</span></div>
+<div class="subs"><div class="sub done"><i></i>Build aws-lc-sys (C, cmake)</div><div class="sub doing"><i></i>clippy on 10 crates</div></div>
+<div class="now"><span class="sp"></span>Checking jc-platform-linux…</div></div>
+<div class="tk"><div class="tl"><span class="bx"></span><span class="nm">test</span></div></div>
+</div>
+<p class="say dim">fmt is clean. lint is building aws-lc-sys first, which takes a few minutes; then clippy runs over the workspace.</p>
+</div>
+<div class="comp"><div class="in">Tell the coder…</div><div class="ft"><span class="meter"><span class="bar"><i></i></span>23k / 1M</span><button class="stopb">Stop</button></div></div>
+</div><p class="note">The card is the agent's own plan (its todo tool), with sub-tasks; each line's result and time come from the steps it ran under that task. Its prose shows as short lines between tasks.</p></div>
+
+<!-- A · Detail -->
+<div><p class="cap">A · Detail (the same turn, zoomed out to every step)</p><div class="phone">
+<div class="hdr"><button class="ib">‹</button><span class="ttl2"><span class="dot run"></span><span>jeffmhopkins/JControl</span><span class="br">· main</span></span><span class="mchip m-web"><b>Web</b> ▾</span><button class="ib">⋯</button></div>
+<div class="tabs"><button class="on">Chat</button><button>Terminal</button><div class="vseg"><button>Overview</button><button class="on">Detail</button></div></div>
+<div class="scroll">
+<div class="ai" style="gap:6px">
+<p class="say">Toolchain is in. Now installing cargo-deny (pinned 0.20.2) and gh:</p>
+<span class="pill">⚙ Ran 4 commands</span>
+<p class="say">Both installed. Now the stack checks, starting with <code>fmt</code>:</p>
+<span class="pill">⚙ Ran a command</span>
+<p class="say"><code>fmt</code> is clean. Now <code>lint</code>:</p>
+<div class="astrip"><span class="chip think">✦ Thought 4m</span><span class="chip work on">⚙ Worked <span class="n">· 31 steps</span></span></div>
+<div class="term"><span class="ps">$</span> <span class="c">./scripts/repo stack run fmt</span>
+stack run fmt: cargo fmt --all --check
+<span class="ps">$</span> <span class="c">./scripts/repo stack run lint 2>&amp;1 | tail -4</span>
+    Checking jc-mcp v0.1.9
+    Checking jc-platform-linux v0.1.9
+<span class="bad">$</span> <span class="c">cargo test -p jc-platform-linux</span>
+<span class="bad">test x11::drag::tests::no_drag ... FAILED
+(exit 101)</span></div>
+</div>
+</div>
+<div class="comp"><div class="in">Tell the coder…</div><div class="ft"><span class="meter"><span class="bar"><i></i></span>23k / 1M</span><button class="stopb">Stop</button></div></div>
+</div><p class="note">Exactly today's chat (with this week's fixes: pills inline, commands as a terminal, a failed one in red). The toggle is remembered per session.</p></div>
+
+<!-- B · Overview with a task zoomed -->
+<div><p class="cap">B · Overview, one task zoomed open in place</p><div class="phone">
+<div class="hdr"><button class="ib">‹</button><span class="ttl2"><span class="dot run"></span><span>jeffmhopkins/JControl</span><span class="br">· main</span></span><span class="mchip m-web"><b>Web</b> ▾</span><button class="ib">⋯</button></div>
+<div class="tabs"><button class="on">Chat</button><button>Terminal</button></div>
+<div class="scroll">
+<div class="task">
+<div class="th"><b>Set up the dev environment</b><span>3 of 5 · 18 min</span></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">Install Rust 1.97 with rustfmt and clippy</span><span class="tm">2 min</span><span class="zoom">›</span></div></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">Install gh and cargo-deny</span><span class="tm">1 min</span><span class="zoom">⌄</span></div>
+<div class="sum">cargo-deny 0.20.2, checksum matches the CI pin · gh needs a login</div>
+<div class="term" style="margin-left:24px"><span class="ps">$</span> <span class="c">python3 -c "…urlretrieve(cargo-deny-0.20.2…)"</span>
+sha256 OK
+<span class="ps">$</span> <span class="c">tar -xzf ~/bin/cargo-deny.tar.gz -C ~/bin</span>
+<span class="ps">$</span> <span class="c">cargo-deny --version</span>
+cargo-deny 0.20.2
+<span class="ps">$</span> <span class="c">gh auth status</span>
+You are not logged into any GitHub hosts.</div></div>
+<div class="tk done"><div class="tl"><span class="bx">✓</span><span class="nm">fmt</span><span class="tm">20 s</span><span class="zoom">›</span></div></div>
+<div class="tk doing"><div class="tl"><span class="bx"></span><span class="nm">lint (workspace clippy)</span><span class="tm">6 min</span><span class="zoom">›</span></div>
+<div class="now"><span class="sp"></span>Checking jc-platform-linux…</div></div>
+<div class="tk"><div class="tl"><span class="bx"></span><span class="nm">test</span></div></div>
+</div>
+<p class="say dim">fmt is clean. lint is building aws-lc-sys first.</p>
+</div>
+<div class="comp"><div class="in">Tell the coder…</div><div class="ft"><span class="meter"><span class="bar"><i></i></span>23k / 1M</span><button class="stopb">Stop</button></div></div>
+</div><p class="note">No global switch: every task line opens to its own steps (terminal, diffs, files read), and closes again. Fewer modes, but the full prose is only in the task you open.</p></div>
+
+<!-- Ask card -->
+<div><p class="cap">The agent asks you (either direction)</p><div class="phone">
+<div class="hdr"><button class="ib">‹</button><span class="ttl2"><span class="dot run"></span><span>jeffmhopkins/JControl</span><span class="br">· main</span></span><span class="mchip m-web"><b>Web</b> ▾</span><button class="ib">⋯</button></div>
+<div class="tabs"><button class="on">Chat</button><button>Terminal</button></div>
+<div class="scroll">
+<div class="task">
+<div class="th"><b>Set up the dev environment</b><span>4 of 5</span></div>
+<div class="tk doing"><div class="tl"><span class="bx"></span><span class="nm">test</span><span class="tm">3 min</span></div>
+<div class="sum">212 passed · 15 x11 tests need a display</div></div>
+</div>
+<div class="ask">
+<div class="q">The x11 tests need a display. How should I run them?</div>
+<div class="ctx">15 tests in jc-platform-linux start their own X server. CI runs them on Ubuntu with Xvfb.</div>
+<button class="op rec"><b>Run them under xvfb-run</b><small>Same as CI. Adds about a minute to each test run.</small></button>
+<button class="op"><b>Skip them here</b><small>Mark them ignored in this sandbox only; CI still runs them.</small></button>
+<button class="op"><b>Stop and leave them failing</b><small>I report the failures and end the setup.</small></button>
+<span class="other">Or type your own answer below.</span>
+</div>
+<div class="wait">● Waiting for your answer · the turn is paused, nothing is running</div>
+</div>
+<div class="comp"><div class="in">Answer, or tell the coder…</div><div class="ft"><span class="meter"><span class="bar"><i></i></span>24k / 1M</span><button class="stopb">Stop</button></div></div>
+</div><p class="note">A tool the agent calls with one question and 2–4 options (one recommended). The turn pauses until you tap one or type; your answer goes straight back to the agent and it carries on.</p></div>
+
+</div></body></html>

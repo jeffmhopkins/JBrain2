@@ -10922,6 +10922,98 @@ button.small {
   color: var(--steel-text);
 }
 
+/* A Coder turn as its plan (the Overview, CoderOverviewTurn; mock
+   docs/mocks/coder-session/views.html): each task with its step count, opening in place
+   to its steps. */
+.fb-shell .coder-ov {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  margin-bottom: calc(8px * var(--font-scale));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+}
+.fb-shell .coder-ov ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2px * var(--font-scale));
+}
+.fb-shell .coder-ov-task.sub {
+  padding-left: calc(22px * var(--font-scale));
+}
+.fb-shell .coder-ov-row {
+  display: flex;
+  align-items: center;
+  gap: calc(9px * var(--font-scale));
+  width: 100%;
+  min-height: calc(32px * var(--font-scale));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.fb-shell .coder-ov-row:disabled {
+  cursor: default;
+}
+.fb-shell .coder-ov-text {
+  flex: 1;
+  min-width: 0;
+}
+.fb-shell .coder-ov-n {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.fb-shell .coder-ov-task.open .fb-step-caret,
+.fb-shell .coder-ov-loose.open .fb-step-caret {
+  transform: rotate(180deg);
+}
+.fb-shell .coder-ov-task.completed .coder-ov-text {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+.fb-shell .coder-ov-task.completed .coder-plan-box {
+  background: var(--green);
+  border-color: var(--green);
+}
+.fb-shell .coder-ov-task.in_progress .coder-plan-box {
+  border: 1.5px dashed var(--steel);
+}
+.fb-shell .coder-ov-task.in_progress .coder-ov-text {
+  color: var(--steel-text);
+}
+.fb-shell .coder-ov-steps {
+  margin: calc(4px * var(--font-scale)) 0 calc(6px * var(--font-scale));
+}
+.fb-shell .coder-ov-loose {
+  border-top: 1px solid var(--border);
+  padding-top: calc(4px * var(--font-scale));
+}
+.fb-shell .coder-ov-now {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  margin: 0;
+  padding-top: calc(4px * var(--font-scale));
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.fb-shell .coder-ov-now span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A Coder edit's diff, inside its step (views/diffView.tsx): the code-block frame with red
    and green line marks. */
 .fb-shell .cdiff {
