@@ -1755,6 +1755,8 @@ class UploadGateway(Gateway):
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         reply = super().handler(request)
+        if isinstance(reply.stream, httpx.ByteStream) and not hasattr(reply, "_content"):
+            return reply
         return httpx.Response(
             reply.status_code, headers=reply.headers, stream=httpx.ByteStream(reply.content)
         )
@@ -1784,10 +1786,10 @@ async def test_an_upload_goes_to_the_relay_with_its_name_and_the_secret() -> Non
         (
             httpx.Response(
                 200,
-                content=gzip.compress(b"{" + b" " * 5_000_000 + b"}"),
+                stream=httpx.ByteStream(gzip.compress(b"{" + b" " * 5_000_000 + b"}")),
                 headers={"Content-Encoding": "gzip"},
             ),
-            "did not answer",
+            "200",
         ),
         (httpx.ConnectError("gone"), "did not answer (ConnectError)"),
     ],

@@ -322,5 +322,8 @@ class TurnAttachmentRepo:
             await session.execute(
                 update(TurnAttachment)
                 .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
+                # Never re-bind: a file already on a message stays there, so a stale id
+                # sent again cannot move it off the message it belongs to.
+                .where(TurnAttachment.turn_id.is_(None))
                 .values(turn_id=uuid.UUID(turn_id))
             )
