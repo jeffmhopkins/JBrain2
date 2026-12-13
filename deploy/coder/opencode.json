@@ -22,7 +22,7 @@
           "interleaved": { "field": "reasoning_content" },
           "temperature": true,
           "attachment": false,
-          "modalities": { "input": ["text"], "output": ["text"] },
+          "modalities": { "input": ["text", "image"], "output": ["text"] },
           "limit": { "context": 65536, "output": 32768 }
         },
         "coder-small": {

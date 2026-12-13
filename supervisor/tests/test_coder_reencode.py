@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 
 from supervisor.app import create_app
 from supervisor.coder_reencode import (
-    CODER_DESKTOP_IMAGE,
+    CODER_IMAGE,
     IN_NAME,
     MAX_PNG_BYTES,
     OUT_CAP,
@@ -50,7 +50,7 @@ _DECODER = (
     Path(__file__).resolve().parents[2]
     / "deploy"
     / "coder"
-    / "desktop"
+    / "decode"
     / "png_decode.py"
 )
 _spec = importlib.util.spec_from_file_location("png_decode_for_reencode", _DECODER)
@@ -289,8 +289,9 @@ def test_the_container_shape_is_fixed() -> None:
     run = ReencodeDockerOps(client).run(b"png-bytes", 30)  # type: ignore[arg-type]
     assert run == ReencodeRun(0, b"1 1\nYWJj\n", False, "oops")
     kw = client.containers.kwargs
-    assert kw["image"] == CODER_DESKTOP_IMAGE
-    assert kw["entrypoint"] == [REENCODE_ENTRYPOINT]
+    assert kw["image"] == CODER_IMAGE
+    assert kw["entrypoint"] == REENCODE_ENTRYPOINT
+    assert REENCODE_ENTRYPOINT[:2] == ["/usr/bin/python3", "-I"]
     assert kw["command"] == [f"/tmp/{IN_NAME}"]
     assert kw["runtime"] == "runsc" and kw["network_mode"] == "none"
     assert kw["cap_drop"] == ["ALL"] and kw["security_opt"] == ["no-new-privileges"]

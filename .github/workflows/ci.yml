@@ -95,6 +95,8 @@ jobs:
               - 'deploy/Dockerfile.coder'
               - 'deploy/coder/shell/**'
               - 'deploy/coder/desktop/**'
+              # test_coder_attachments.py loads the image decoder by path.
+              - 'deploy/coder/decode/**'
               # Its image and its compose service. test_pysandbox_server.py asserts on the
               # compose topology (the `sandbox` network is `internal: true` and holds
               # exactly api + pysandbox — the egress-free claim IS that membership), and
@@ -485,15 +487,16 @@ jobs:
       # the per-session gateway's request handling (deploy/coder/gateway, loaded by path like
       # deploy/sdr), are security paths: held at 100% line coverage. So are the desktop's
       # MCP server and launcher (deploy/coder/desktop; its probe is omitted in
-      # supervisor/pyproject.toml, which says why), and the agent's background-command
-      # server (deploy/coder/shell: model output into a process it starts and signals).
+      # supervisor/pyproject.toml, which says why), the agent's background-command
+      # server (deploy/coder/shell: model output into a process it starts and signals),
+      # and the image decoder (deploy/coder/decode: hostile PNG bytes).
       - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
         run: >-
           uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
           --cov=supervisor.coder_session --cov=supervisor.coder_netmode
           --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
           --cov=supervisor.coder_desktop --cov=supervisor.coder_reencode
-          --cov=../deploy/coder/desktop
+          --cov=../deploy/coder/desktop --cov=../deploy/coder/decode
           --cov=../deploy/coder/relay --cov=../deploy/coder/shell
           --cov-report=term-missing --cov-fail-under=100
       # The sdr sidecar's image, built (not pushed) as a PR gate. It belongs here rather

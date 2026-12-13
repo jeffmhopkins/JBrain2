@@ -1,10 +1,11 @@
-"""The Coder screenshot re-encode (CODER_SESSIONS_PLAN C6b).
+"""The Coder image re-encode (CODER_SESSIONS_PLAN C6b, and "Attachments").
 
-A desktop session's screenshots reach the model, and they are hostile bytes: the
-sandbox can hand OpenCode any PNG it likes. llama-server's image decoder sits on
-`internal` beside the database, so it must never see them. One fixed command,
+A session's images reach the model (a desktop session's screenshots, the images the
+owner attaches), and they are hostile bytes: the sandbox can hand OpenCode any PNG it
+likes. llama-server's image decoder sits on `internal` beside the database, so it must
+never see them. One fixed command,
 `coder.reencode`, decodes a PNG in a throwaway gVisor container (no network, no
-capabilities, one core, 512 MB, in the coder slice, killed at 30 s) with the desktop
+capabilities, one core, 512 MB, in the coder slice, killed at 30 s) with the session
 image's own stdlib decoder, which prints only the pixels. Those are checked for the
 exact size the header promised and written into a PNG built here, from nothing but the
 width, the height and the RGB bytes, so what llama-server decodes is always a file this
@@ -34,15 +35,16 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from docker.errors import ImageNotFound
 from docker.types import LogConfig
 
-from supervisor.coder_host import CODER_DESKTOP_IMAGE
-from supervisor.gateway import CODER_SLICE
+from supervisor.gateway import CODER_IMAGE, CODER_SLICE
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Iterable
 
     import docker
 
-REENCODE_ENTRYPOINT = "/usr/local/bin/coder-png-decode"
+# Through the system python, isolated (-I): no PATH lookup, no user site-packages, so
+# nothing under the image's /home/coder can ever stand in for the decoder.
+REENCODE_ENTRYPOINT = ["/usr/bin/python3", "-I", "/usr/local/bin/coder-png-decode"]
 REENCODE_LABEL = "jbrain.coder.reencode"
 IN_DIR = "/tmp"
 IN_NAME = "in.png"
@@ -75,7 +77,7 @@ class ReencodeBusyError(RuntimeError):
 
 
 class ReencodeUnavailableError(RuntimeError):
-    """The desktop image is missing or docker failed (502): not held, since retrying
+    """The session image is missing or docker failed (502): not held, since retrying
     the same call would only start and fail another container."""
 
 
@@ -133,8 +135,8 @@ class ReencodeDockerOps:
     def run(self, png: bytes, timeout_s: float) -> ReencodeRun:
         try:
             container = self._client.containers.create(
-                CODER_DESKTOP_IMAGE,
-                entrypoint=[REENCODE_ENTRYPOINT],
+                CODER_IMAGE,
+                entrypoint=REENCODE_ENTRYPOINT,
                 command=[f"{IN_DIR}/{IN_NAME}"],
                 name=f"jbrain-coder-reencode-{uuid.uuid4().hex}",
                 labels={REENCODE_LABEL: "1"},
@@ -154,7 +156,7 @@ class ReencodeDockerOps:
             )
         except ImageNotFound:
             raise ReencodeUnavailableError(
-                f"{CODER_DESKTOP_IMAGE} is not built; run Ops → Update"
+                f"{CODER_IMAGE} is not built; run Ops → Update"
             ) from None
         except Exception as exc:
             raise ReencodeUnavailableError(

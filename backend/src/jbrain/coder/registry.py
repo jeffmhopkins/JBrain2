@@ -18,7 +18,7 @@ import hashlib
 import re
 import secrets
 import string
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -104,6 +104,9 @@ class CoderSession:
     # the supervisor once. Newest last, capped; one session's calls ask one at a time.
     screenshots: OrderedDict[str, Any] = field(default_factory=OrderedDict)
     screenshot_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # When this session's recent re-encodes started (monotonic): a budget per minute, so
+    # one session cannot hold the supervisor's two decoders for every other one.
+    reencodes: deque[float] = field(default_factory=deque)
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

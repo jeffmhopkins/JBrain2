@@ -225,8 +225,8 @@ def test_refusals_are_counted_by_kind_and_never_admitted() -> None:
     res = Residency()
     app, session, up = _app(residency=res)
     client = _client(app)
-    image = [{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]
-    assert client.post(URL, json=_body(messages=image), headers=AUTH).status_code == 400
+    audio = [{"role": "user", "content": [{"type": "input_audio", "input_audio": {}}]}]
+    assert client.post(URL, json=_body(messages=audio), headers=AUTH).status_code == 400
     evil = [{"type": "function", "function": {"name": "evil", "parameters": {}}}]
     assert client.post(URL, json=_body(tools=evil), headers=AUTH).status_code == 400
     assert client.post(URL, json=_body(model="other"), headers=AUTH).status_code == 400
@@ -1007,10 +1007,10 @@ def _shot_body(*shots: bytes) -> dict[str, Any]:
 
 
 def _desktop_app(
-    answer: bytes | Exception = CLEAN,
+    answer: bytes | Exception = CLEAN, *, desktop: bool = True
 ) -> tuple[FastAPI, CoderSession, Upstream, list[bytes], list[dict[str, Any]]]:
     app, session, up = _app()
-    session.desktop = True
+    session.desktop = desktop
     seen: list[bytes] = []
     counted: list[dict[str, Any]] = []
 
@@ -1033,10 +1033,12 @@ def _sent_parts(up: Upstream) -> list[dict[str, Any]]:
     return up.sent[-1]["messages"][1]["content"]
 
 
-def test_a_screenshot_reaches_the_model_only_as_the_supervisor_s_png() -> None:
+@pytest.mark.parametrize("desktop", [True, False])
+def test_an_image_reaches_the_model_only_as_the_supervisor_s_png(desktop: bool) -> None:
+    # A desktop's screenshot, or (in any session) an image the owner attached.
     import base64
 
-    app, session, up, seen, counted = _desktop_app()
+    app, session, up, seen, counted = _desktop_app(desktop=desktop)
     r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
     assert r.status_code == 200 and seen == [SHOT]
     url = _sent_parts(up)[1]["image_url"]["url"]
@@ -1061,6 +1063,29 @@ def test_each_screenshot_is_reencoded_once() -> None:
     assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
     assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
     assert seen == [SHOT] and len(up.sent) == 2
+
+
+def test_new_images_past_the_session_s_budget_become_text_until_a_minute_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(llm_route, "REENCODES_PER_MINUTE", 2)
+    clock = [1000.0]
+    monkeypatch.setattr(llm_route.time, "monotonic", lambda: clock[0])
+    app, session, up, seen, _ = _desktop_app(desktop=False)
+    client = _client(app)
+    assert (
+        client.post(URL, json=_shot_body(SHOT + b"0", SHOT + b"1"), headers=AUTH).status_code == 200
+    )
+    # Cached answers cost nothing; a third new image waits, as text, and is not kept.
+    assert (
+        client.post(URL, json=_shot_body(SHOT + b"0", SHOT + b"2"), headers=AUTH).status_code == 200
+    )
+    assert len(seen) == 2 and _sent_parts(up)[1]["type"] == "image_url"
+    rate = llm_route.REFUSED_IMAGE_TEXT.format(reason=llm_route.RATE_REASON)
+    assert _sent_parts(up)[2] == {"type": "text", "text": rate}
+    clock[0] += 61
+    assert client.post(URL, json=_shot_body(SHOT + b"2"), headers=AUTH).status_code == 200
+    assert seen[-1] == SHOT + b"2" and len(session.reencodes) == 1
 
 
 def test_the_cache_keeps_the_most_recently_used(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1109,7 +1134,7 @@ def test_a_refused_screenshot_becomes_text_and_is_counted() -> None:
     client = _client(app)
     r = client.post(URL, json=_shot_body(SHOT), headers=AUTH)
     assert r.status_code == 200
-    assert _sent_parts(up)[1] == {"type": "text", "text": "[a screenshot left out: not a PNG]"}
+    assert _sent_parts(up)[1] == {"type": "text", "text": "[an image left out: not a PNG]"}
     assert session.stats.image_refusals == 1
     # The refusal is kept: the resent history never asks the supervisor again.
     assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
