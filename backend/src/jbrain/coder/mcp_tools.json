@@ -80,6 +80,50 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "ask",
+      "description": "Ask the owner a question they answer by tapping one of your options (or typing their own). Use it only when you are truly blocked on a decision that is theirs to make: which of two designs, whether to delete something, which credential or service to use. Offer two to four concrete options and recommend one. After calling it, end your turn at once and do no more work: the owner's answer arrives as their next message.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "description": "The question, in one or two plain sentences."
+          },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "The option, in a few words (it is what the owner taps and what you get back)."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Optional: one sentence on what happens if they pick it."
+                }
+              },
+              "required": [
+                "label"
+              ]
+            },
+            "description": "Two to four options."
+          },
+          "recommended": {
+            "type": "integer",
+            "description": "The index (from 0) of the option you recommend."
+          }
+        },
+        "required": [
+          "question",
+          "options",
+          "recommended"
+        ]
+      }
     }
   ]
 }

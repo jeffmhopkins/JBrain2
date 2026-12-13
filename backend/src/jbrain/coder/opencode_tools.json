@@ -14,7 +14,7 @@
       "name",
       "parameters"
     ],
-    "mcp_tools_sha256": "38bb316b518feb3a69d85e21a174a24cacae49d2b957154cb3b778557e5d661d",
+    "mcp_tools_sha256": "35ccbcf06573f794635f2df016c290a3f1931d5cee09454aba41cb753da9f90d",
     "model": "qwen3.8-flash-next"
   },
   "tools": {
@@ -104,6 +104,47 @@
       },
       "required": [
         "pattern"
+      ],
+      "type": "object"
+    },
+    "jbrain_ask": {
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "description": "Two to four options.",
+          "items": {
+            "properties": {
+              "description": {
+                "description": "Optional: one sentence on what happens if they pick it.",
+                "type": "string"
+              },
+              "label": {
+                "description": "The option, in a few words (it is what the owner taps and what you get back).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4,
+          "minItems": 2,
+          "type": "array"
+        },
+        "question": {
+          "description": "The question, in one or two plain sentences.",
+          "type": "string"
+        },
+        "recommended": {
+          "description": "The index (from 0) of the option you recommend.",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "question",
+        "options",
+        "recommended"
       ],
       "type": "object"
     },
