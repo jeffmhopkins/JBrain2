@@ -4,7 +4,10 @@ Core Rulebook p56: no level is untrained (DM-3), level 0 avoids that penalty, ea
 is DM+1, and a specialty is chosen on reaching level 1 in a skill that has them; a Traveller
 with one specialty uses the skill's level 0 for the others. p66: Jack-of-all-Trades cuts the
 unskilled penalty by its level, so level 3 removes it and more gives nothing further.
-p94: armor that needs a skill costs DM-1 per missing level, or the unskilled DM-3 with none.
+p68: Profession is the exception: its specialties are learned one by one, so holding one gives
+no other at level 0; only Profession 0 itself (a general grasp of working) does.
+p94: armor that needs a skill costs DM-1 per missing level, or the unskilled DM-3 with none
+(p69's Vacc Suit text says DM-2 a level; the armor rule is the one followed).
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from jbrain.rpg.traveller.dice import whole
 
 UNSKILLED_DM: Final = -3
 JOAT: Final = "jack of all trades"
+PROFESSION: Final = "profession"
 MAX_LEVEL: Final = 6
 # The skills that split into specialties (p56-57's list). Names only: the specialties
 # themselves come from the rules pack. A caller with the pack passes `has_specialities`.
@@ -83,6 +87,8 @@ class Skills:
             return self.specialities[skill][spec]
         if skill in self.base:
             return self.base[skill]
+        if skill == PROFESSION:
+            return None
         return 0 if self.specialities.get(skill) else None
 
     def check_dm(self, text: str) -> int:
@@ -142,8 +148,10 @@ class Skills:
 
 
 def armour_skill_dm(required: int, skills: Skills, skill: str) -> int:
-    """The DM for every check made while wearing armor that needs `skill` at `required`."""
+    """The DM for every check made while wearing armor that needs `skill` at `required`.
+    With no skill it is "the usual" unskilled penalty (p94), so Jack-of-all-Trades cuts it as
+    it cuts any other (p66)."""
     held = skills.level(skill)
     if held is None:
-        return UNSKILLED_DM
+        return skills.check_dm(skill)
     return -max(0, required - held)

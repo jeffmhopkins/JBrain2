@@ -18,6 +18,33 @@ from jbrain.rpg.traveller.dice import check_face, whole
 SURGERY_FAILURE_BASE: Final = 3
 CARE_BASE: Final = 3
 MENTAL_PER_DAY: Final = 1
+# p109: a medikit helps first aid from TL10, more at TL12 and TL14; a TL8 kit adds nothing.
+MEDIKIT_DMS: Final = ((14, 3), (12, 2), (10, 1))
+# p108: hospital care runs about this much per month per Tech Level; surgery 1D x this x TL.
+CARE_MONTHLY_PER_TL: Final = 100
+SURGERY_PER_TL: Final = 50
+DAYS_PER_MONTH: Final = 30
+
+
+def medikit_dm(tl: int) -> int:
+    """The medikit's DM on a first aid Medic check (p109)."""
+    return next((dm for at, dm in MEDIKIT_DMS if tl >= at), 0)
+
+
+def augment_dm(facility_tl: int, implant_tl: int) -> int:
+    """Surgery on an augmented patient: DM- the TLs the implant is ahead of the facility
+    (p78-79, p99). An implant at or below the facility's TL is no trouble to it."""
+    return -max(0, implant_tl - facility_tl)
+
+
+def surgery_cost(face: int, tl: int) -> int:
+    """1D x Cr50 x the facility's Tech Level (p108)."""
+    return check_face(face) * SURGERY_PER_TL * tl
+
+
+def care_cost(days: int, tl: int) -> int:
+    """Hospital care's bill for `days`, the book's monthly rate shared out by the day (p108)."""
+    return round(CARE_MONTHLY_PER_TL * tl * days / DAYS_PER_MONTH)
 
 
 def needs_surgery(body: Characteristics) -> bool:

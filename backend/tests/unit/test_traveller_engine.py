@@ -152,6 +152,17 @@ def test_holding_one_speciality_gives_level_zero_in_the_rest() -> None:
     assert s.level("Gun Combat (energy)") == 0
 
 
+def test_a_profession_speciality_gives_no_other_at_level_zero() -> None:
+    # p68: each Profession specialty is learned on its own; only Profession 0 is general.
+    s = Skills()
+    s.set("Profession (belter)", 1)
+    assert s.level("Profession (hydroponics)") is None
+    assert s.check_dm("Profession (hydroponics)") == -3
+    assert s.level("Profession") is None and s.level("Profession (belter)") == 1
+    s.set("Profession", 0)
+    assert s.check_dm("Profession (hydroponics)") == 0
+
+
 @pytest.mark.parametrize(("joat", "mod"), [(0, -3), (1, -2), (2, -1), (3, 0), (5, 0)])
 def test_jack_of_all_trades_cuts_the_unskilled_penalty(joat, mod) -> None:
     s = Skills()
@@ -192,6 +203,9 @@ def test_armour_that_needs_a_skill() -> None:
     assert armour_skill_dm(2, s, "Vacc Suit") == -2
     assert armour_skill_dm(0, s, "Vacc Suit") == 0
     assert armour_skill_dm(1, Skills(), "Vacc Suit") == -3
+    joat = Skills()
+    joat.set("Jack-of-all-Trades", 2)
+    assert armour_skill_dm(1, joat, "Vacc Suit") == -1
 
 
 # ---------- checks ----------
@@ -441,6 +455,18 @@ def test_surgery_is_for_all_three_and_failure_costs_more() -> None:
     with pytest.raises(RuleError):
         healing.surgery(b, check((1, 2)), {"STR": 1})
     assert healing.surgery(b, check((6, 4)), {"END": 2}) == {"END": 2}
+
+
+@pytest.mark.parametrize(("tl", "dm"), [(8, 0), (9, 0), (10, 1), (11, 1), (12, 2), (14, 3)])
+def test_a_medikit_helps_first_aid_from_tl10(tl: int, dm: int) -> None:
+    assert healing.medikit_dm(tl) == dm
+
+
+def test_implants_ahead_of_the_facility_and_what_a_hospital_bills() -> None:
+    assert healing.augment_dm(10, 13) == -3
+    assert healing.augment_dm(12, 11) == 0
+    assert healing.surgery_cost(4, 9) == 4 * 50 * 9
+    assert healing.care_cost(30, 10) == 1000 and healing.care_cost(3, 10) == 100
 
 
 def test_medical_care_and_natural_healing() -> None:

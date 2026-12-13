@@ -1381,6 +1381,9 @@ class RpgRunner:
                         boon=a.get("boon"),
                         bane=a.get("bane"),
                         chain=a.get("chain"),
+                        also_doing=a.get("also_doing"),
+                        timeframe=a.get("timeframe"),
+                        haste=a.get("haste"),
                     ), False
                 case "opposed_check":
                     return table.opposed_check(
@@ -1393,6 +1396,11 @@ class RpgRunner:
                         opponent_characteristic=str(a.get("opponent_characteristic") or ""),
                         opponent_dm=a.get("opponent_dm") or 0,
                         dms=a.get("dms"),
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                        opponent_dms=a.get("opponent_dms"),
+                        opponent_boon=a.get("opponent_boon"),
+                        opponent_bane=a.get("opponent_bane"),
                     ), False
                 case "start_combat":
                     return table.start_combat(
@@ -1501,6 +1509,10 @@ class RpgRunner:
                         dms=a.get("dms"),
                         boon=a.get("boon"),
                         bane=a.get("bane"),
+                        medikit_tl=a.get("medikit_tl"),
+                        facility_tl=a.get("facility_tl"),
+                        implant_tl=a.get("implant_tl"),
+                        billed=a.get("billed"),
                     ), False
                 case "credits":
                     return table.credits(

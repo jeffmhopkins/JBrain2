@@ -29,7 +29,7 @@ from typing import Any, Final
 
 from jbrain.rpg.engine import RuleError
 from jbrain.rpg.traveller.characteristics import Characteristics
-from jbrain.rpg.traveller.skills import JOAT, MAX_LEVEL, Skills, label
+from jbrain.rpg.traveller.skills import JOAT, MAX_LEVEL, PROFESSION, Skills, label
 
 PERIOD_WEEKS: Final = 8
 CHARACTERISTIC: Final = "EDU"
@@ -62,7 +62,8 @@ def next_level(skills: Skills, skill: str, spec: str | None) -> int:
     """The level study of this skill (or specialty) works toward."""
     if spec is None:
         held = skills.base.get(skill)
-        if held is None and skills.specialities.get(skill):
+        # A Profession specialty gives no general Profession 0 (p68), so that is still to learn.
+        if held is None and skills.specialities.get(skill) and skill != PROFESSION:
             held = 0
         return 0 if held is None else held + 1
     owned = skills.specialities.get(skill, {}).get(spec)

@@ -219,6 +219,118 @@ def test_a_chained_check_carries_the_last_ones_effect_within_the_scene() -> None
         t.call_for_check("s1", "none", "INT", 8, "Carry on.", chain=True)
 
 
+def test_a_chain_after_an_opposed_check_carries_the_travellers_own_effect() -> None:
+    t = table()
+    t.opposed_check("s1", "Star Reading", "INT", "Customs officer", "A forged log.")
+    mine, theirs = [e for e in t.transcript if e.get("roll") == "check"][-2:]
+    assert theirs["who"] == "Customs officer"
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Then the manifest.", chain=True)
+    link = last(t, "check")["dms"][-1]
+    assert link["source"] == f"chain: Ines's Star Reading, Effect {mine['effect']:+d}"
+    assert link["value"] == checks.task_chain_dm(mine["effect"])
+
+
+def test_a_chain_passes_over_a_crew_opponents_answering_check() -> None:
+    t = table()
+    t.opposed_check(
+        "s1",
+        "Star Reading",
+        "INT",
+        "s2",
+        "Who reads the chart first.",
+        opponent_characteristic="INT",
+    )
+    t.finish_pick(HiddenRoll(t.deal().boards, zero_pool=False, picked=[6, 6]))
+    assert last(t, "check")["opposing"] is True
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Plot it.", chain=True)
+    assert last(t, "check")["dms"][-1]["source"].startswith("chain: Ines's Star Reading")
+
+
+def test_each_task_done_at_once_makes_the_check_a_step_harder() -> None:
+    t = table()
+    t.call_for_check("s1", "Star Reading", "INT", "Easy", "Plot while flying.", also_doing=1)
+    e = last(t, "check")
+    assert e["difficulty"] == "Routine" and e["target"] == 6
+    t.call_for_check("s1", "none", "INT", "Formidable", "Three at once.", also_doing=3)
+    assert last(t, "check")["target"] == 16
+    with pytest.raises(TableError, match="also_doing"):
+        t.call_for_check("s1", "none", "INT", 8, "Why.", also_doing=-1)
+
+
+def test_hurrying_a_task_costs_dm_2_a_step_and_the_engine_rolls_its_time() -> None:
+    t = table()
+    t.call_for_check(
+        "s1", "Star Reading", "INT", 8, "Fix it before they close.", timeframe="1D hours", haste=1
+    )
+    e = last(t, "check")
+    assert e["dms"][-1] == {"source": "working 1 level(s) faster", "value": -2}
+    minutes = int(e["took"].split()[0])
+    assert e["took"].endswith("minutes") and minutes in range(10, 61, 10)
+    assert t.state["time"]["seconds"] == minutes * 60
+    said = _last_words(t)
+    assert f"It took {e['took']}." in said
+    t.call_for_check("s1", "none", "INT", 8, "Overhaul it.", timeframe="1d hours", haste="-2")
+    e = last(t, "check")
+    assert e["dms"][-1] == {"source": "working 2 level(s) slower", "value": 4}
+    assert e["took"].endswith("hours")
+    t.call_for_check("s1", "none", "INT", 8, "No rush.", timeframe="1D minutes")
+    assert "took" in last(t, "check") and last(t, "check")["dms"][-1]["source"] == "INT 11"
+
+
+def test_hurrying_refusals() -> None:
+    t = table()
+    with pytest.raises(TableError, match="Name the task's timeframe"):
+        t.call_for_check("s1", "none", "INT", 8, "Why.", haste=1)
+    with pytest.raises(TableError, match="not on the timeframe ladder"):
+        t.call_for_check("s1", "none", "INT", 8, "Why.", timeframe="a fortnight")
+    with pytest.raises(TableError, match="does not go that far"):
+        t.call_for_check("s1", "none", "INT", 8, "Why.", timeframe="1D seconds", haste=1)
+    with pytest.raises(TableError, match="haste"):
+        t.call_for_check("s1", "none", "INT", 8, "Why.", timeframe="1D hours", haste=True)
+    assert t.state["time"]["seconds"] == 0 and t.pending is None
+
+
+def test_each_side_of_an_opposed_check_takes_its_own_dms_boon_and_bane() -> None:
+    t = table()
+    t.opposed_check(
+        "s1",
+        "Star Reading",
+        "INT",
+        "Smuggler",
+        "Spotting the hidden hold.",
+        boon=True,
+        opponent_dm=1,
+        opponent_dms=[{"source": "camouflage", "value": 2}],
+        opponent_bane=True,
+    )
+    mine, theirs = [e for e in t.transcript if e.get("roll") == "check"][-2:]
+    assert mine["boon"] and len(mine["dice"]) == 3
+    assert theirs["bane"] and len(theirs["dice"]) == 3
+    assert theirs["kept"] == sorted(theirs["dice"])[:2]
+    assert [d["source"] for d in theirs["dms"]] == ["Smuggler's skill", "camouflage"]
+    t.opposed_check(
+        "s1",
+        "none",
+        "DEX",
+        "s2",
+        "A race down the corridor.",
+        opponent_characteristic="DEX",
+        opponent_dms=[{"source": "knows the deck", "value": 1}],
+        opponent_boon=True,
+    )
+    pending = t.pending
+    assert pending is not None and pending["seat"] == "s2" and pending["boon"]
+    assert pending["pool"] == 3 and pending["dms"][-1]["source"] == "knows the deck"
+    with pytest.raises(TableError, match="DM"):
+        table().opposed_check(
+            "s1", "none", "DEX", "Guard", "Why.", opponent_dms=[{"source": "x", "value": 20}]
+        )
+
+
+def _last_words(t: TravellerTable) -> str:
+    return play._roll_words(t.state, last(t, "check"))
+
+
 # ---------- a fight ----------
 
 
