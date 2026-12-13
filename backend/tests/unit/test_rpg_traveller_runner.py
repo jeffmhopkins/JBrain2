@@ -13,11 +13,12 @@ import pytest
 import yaml
 
 from jbrain.llm.types import LlmTurn, ToolCall
-from jbrain.rpg.runner import GameError, RpgRunner
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
 from jbrain.rpg.traveller.books import BookRow, Hit, Section
+from jbrain.rpg.tuning import Tuning
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
@@ -548,6 +549,45 @@ async def test_the_owner_asks_and_hears_the_table_sheet() -> None:
     assert (await r.ask(CTX, number, "How long is a fold?")).text == "A fold takes a week."
     seen = llm.calls[0]["messages"][0].text
     assert "THE TABLE" in seen and "The Travellers:" in seen and "beacon" not in seen
+    # A Traveller table is told the Traveller rules, never the dice-pool game's.
+    system = llm.calls[0]["system"]
+    assert "2D" in system and "Average 8+" in system and "DM-3" in system
+    assert "boon" in system and "marginal failure" in system
+    for fitd in ("position", "stress out", "Stress runs", "Resisting:", "keep the highest"):
+        assert fitd not in system.replace("position or effect", "")
+
+
+async def test_a_traveller_ask_prompt_override_applies_only_to_traveller_games() -> None:
+    store = TStore()
+    world(store)
+
+    @dataclass
+    class Asker(Referee):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            self.calls.append(kw)
+            return turn("Roll two dice.")
+
+    llm = Asker([])
+    r = make(llm, store)
+    body = "You answer Traveller rules questions from the tuned prompt, briefly."
+    store.tuned = Tuning({"traveller_ask": body, "ask": "The dice-pool game's tuned ask."}, {})
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    await r.ask(CTX, number, "How does a check work?")
+    assert llm.calls[0]["system"].startswith(body)
+
+
+def test_the_referee_prompt_plays_checks_and_dogfights_by_the_book() -> None:
+    text = " ".join(DEFAULT_PROMPTS["referee"].render().split())
+    # p56: checks only in danger, difficulty, time pressure or when it matters.
+    assert "Most actions need no check" in text and "time pressure" in text
+    # p59: Effect -1 and 0 are marginal; p61: circumstances are a boon or bane, not a DM.
+    assert "marginal failure" in text and "marginal success" in text
+    assert "never one you make up" in text and '"remembers the bribe", "value"' not in text
+    # p162: Close and Adjacent are six-second rounds.
+    assert "six seconds, not six minutes" in text and "Close or Adjacent" in text
+    # p86 and p145: how often encounters come up.
+    assert "every six hours" in text and "once a day" in text
+    assert "2022 Core Rulebook" not in text and "2020 printing" in text
 
 
 async def test_a_game_with_no_chapter_in_a_scoped_pack_reads_nothing_whole() -> None:
@@ -644,6 +684,50 @@ async def test_bad_tool_arguments_are_answered_not_a_pause() -> None:
     assert got[4][1] and "armour is a whole number 0 to 30" in got[4][0]
     assert got[5][1] and "No check in this scene to chain from" in got[5][0]
     assert store.games_[number]["status"] == "done"
+
+
+async def test_the_check_heal_and_opposed_extras_reach_the_table() -> None:
+    store = TStore()
+    world(store)
+    check = {"seat": "s1", "skill": "none", "characteristic": "STR", "why": "w"}
+    llm = Referee(
+        [
+            [
+                call("call_for_check", **check, difficulty="Average", haste=1),
+                call("call_for_check", **check, difficulty="Average", also_doing=99),
+                call(
+                    "opposed_check",
+                    **check,
+                    opponent="Guard",
+                    opponent_dms=[{"source": "x", "value": 99}],
+                ),
+                call("heal", seat="s1", method="first aid", why="w", medic="s2", billed=True),
+                call("heal", seat="s1", method="rest", why="w", medikit_tl=12),
+                call(
+                    "call_for_check",
+                    **check,
+                    difficulty="Average",
+                    timeframe="1D hours",
+                    haste=-1,
+                    also_doing=1,
+                ),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert got[0][1] and "timeframe" in got[0][0]
+    assert got[1][1] and "also_doing" in got[1][0]
+    assert got[2][1] and "A DM is between" in got[2][0]
+    assert got[3][1] and "bills" in got[3][0]
+    assert got[4][1] and "first aid" in got[4][0]
+    assert not got[5][1] and "Average" not in got[5][0] and "It took" in got[5][0]
 
 
 async def test_a_crew_knocked_out_waits_on_the_referee_not_the_end() -> None:
@@ -937,3 +1021,34 @@ async def test_the_referee_opens_a_shop_and_the_owner_buys_without_taking_the_tu
         (2, "After shopping at Highport"),
     ]
     assert shop[1]["sheet"]["lifepath"]["items"] == ["Vacc suit", "Dart Pistol"]
+
+
+async def test_the_combat_tools_pass_the_books_options_to_the_engine() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("start_combat", npcs=[{"name": "A", "hits": 30}], why="w", tactics="s1"),
+                call("attack", attacker="s1", target="a", damage="2D", why="w", stun=True,
+                     skill="none"),
+                call("apply_damage", target="s1", dice="1D", why="A fall.", second="DEX"),
+                call("apply_damage", target="s1", rads=20, why="A leak."),
+                call("attack", attacker="s1", target="a", damage="3D", why="w", blast=0,
+                     extra_targets=["s2"]),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )  # fmt: skip
+    r = make(llm, store, Books())
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert not got[0][1] and "Initiative" in got[0][0]
+    assert got[1][1] and "no END for stun" in got[1][0]
+    assert not got[2][1] and "[damage]" in got[2][0]
+    assert not got[3][1] and "20 in all" in got[3][0]
+    assert got[4][1] and "extra_targets are for a Blast" in got[4][0]

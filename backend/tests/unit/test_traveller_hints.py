@@ -69,7 +69,8 @@ def test_dms_benefits_characteristics_and_parole() -> None:
     assert _labels("Reduce your INT or SOC by 1.") == [["INT -1", "SOC -1"]]
     assert _labels("You gain Streetwise 1.") == [["Gain Streetwise 1"]]
     assert _labels("Raise your Parole Threshold by +2. Reduce Parole Threshold by 1D.") == [
-        ["Parole threshold +2"]
+        ["Parole threshold +2"],
+        ["Parole threshold -1D"],
     ]
 
 
@@ -326,3 +327,46 @@ def test_an_injury_the_words_already_spell_out_is_not_added_twice() -> None:
 def test_a_result_clause_without_a_check_stays_with_its_sentence() -> None:
     hints = event_hints("Gain Admin 1; if you succeed, gain Gambler 1.", RULES, SKILLS, {})
     assert len(hints) == 1 and hints[0]["when"] is None
+
+
+def test_the_war_event_rolls_the_escape_first_then_flee_or_the_draft() -> None:
+    from tests.unit.test_traveller_lifepath import WAR
+
+    hints = event_hints(WAR, RULES, SKILLS, {})
+    assert [[a["label"] for a in h["actions"]] for h in hints] == [
+        ["Roll SOC 9+"],
+        ["Flee: Drifter next term", "Be drafted: roll 1D"],
+    ]
+    assert [h["when"] for h in hints] == [None, "failure"]
+    assert hints[1]["actions"][1]["args"] == {"kind": "table", "args": {"table": "war_draft"}}
+
+
+def test_losing_all_benefits_a_lasting_dm_and_a_higher_roll() -> None:
+    assert _labels("You lose all Benefit rolls from this career.") == [
+        ["Lose every Benefit roll from this career"]
+    ]
+    assert _labels("You lose all Benefits from this career.") == [
+        ["Lose every Benefit roll from this career"]
+    ]
+    assert _labels("You lose one Benefit roll.") == [["One Benefit roll fewer"]]
+    hint = event_hints("You gain DM+1 to all Survival rolls in this career.", RULES, SKILLS, {})
+    assert hint[0]["actions"][0]["args"] == {
+        "kind": "dm",
+        "args": {"which": "survival", "value": 1, "lasting": True},
+    }
+    assert _labels("Roll on the Injury Table twice, taking the higher result.") == [
+        ["Roll twice on the Injury table, keep the higher"]
+    ]
+    assert _labels("You are moved. Re-roll your Parole Threshold.") == [
+        ["Re-roll the parole threshold (1D+4)"]
+    ]
+
+
+def test_a_level_in_a_skill_a_second_verb_and_a_listed_characteristic() -> None:
+    assert _labels("Either gain a level in Streetwise or DM+4 to your next Advancement roll.") == [
+        ["Raise Streetwise to 1", "DM+4 on your next Advancement roll"]
+    ]
+    assert _labels("Either run and roll Pilot 8+, or stay and roll Gambler 10+.") == [
+        ["Roll Pilot 8+", "Roll Gambler 10+"]
+    ]
+    assert _labels("Reduce STR, DEX or END by 1.") == [["STR -1", "DEX -1", "END -1"]]

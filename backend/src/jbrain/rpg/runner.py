@@ -24,7 +24,7 @@ import asyncio
 import contextlib
 import json
 import random
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -83,6 +83,7 @@ from jbrain.rpg.table import (
 from jbrain.rpg.traveller import (
     adventure,
     business,
+    encounters,
     facts,
     narration_check,
     referee,
@@ -102,6 +103,7 @@ _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
 _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
+_TRAVELLER_ASK_PROMPT = load_prompt(_DIR / "traveller_ask.prompt")
 _TALK_PROMPT = load_prompt(_DIR / "table_talk.prompt")
 _REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
 _TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
@@ -111,6 +113,7 @@ DEFAULT_PROMPTS: Final = {
     "gm": _GM_PROMPT,
     "player": _PLAYER_PROMPT,
     "ask": _ASK_PROMPT,
+    "traveller_ask": _TRAVELLER_ASK_PROMPT,
     "referee": _REFEREE_PROMPT,
     "traveller": _TRAVELLER_PLAYER_PROMPT,
     "table_talk": _TALK_PROMPT,
@@ -192,6 +195,20 @@ _SHUTDOWN_WAIT = 5.0
 def _fence_book(text: str) -> str:
     """A book's words for the referee: data in a fence it cannot close, never instructions."""
     return "<book>" + str(text).replace("<", "‹").replace(">", "›") + "</book>"
+
+
+def _encounter_roll(got: Mapping[str, Any], *, fenced: bool = False) -> str:
+    """One table roll of an encounter in words: the table, its dice, the referee's DMs and the
+    row. The row is the pack's own text, so for the referee it is fenced as book data."""
+    dms = got.get("dms") or []
+    where = f" on the {got['dms_on']}" if got.get("dms_on") else ""
+    shift = "".join(f" {int(dm['value']):+d} ({dm['source']})" for dm in dms)
+    row = str(got.get("result") or "no row: nothing is met")
+    name = safe(str(got["table_name"])) if fenced else str(got["table_name"])
+    return (
+        f"{name} (p{got['pages']}), {got['expr']} {got['dice']}{shift}{where}"
+        f" = {got['total']}: {_fence_book(row) if fenced else row}"
+    )
 
 
 def _section_key(name: str) -> str:
@@ -844,7 +861,7 @@ class RpgRunner:
         if not setting.ship_spec and not setting.ship_name:
             # A setting may leave its ship out: the crew then has a nameless one, no sheet.
             return traveller_ship.new_ship({"name": ""})
-        craft = None
+        craft = arms = None
         cls = setting.ship_spec.get("class")
         library = self._rules()
         if cls and library is not None and setting.rules_pack:
@@ -855,11 +872,12 @@ class RpgRunner:
                 pack = None
             if pack is not None:
                 craft = pack.sections.get("spacecraft", {}).get(cls)
+                arms = pack.sections.get("weapons")
                 if craft is None:
                     log.warning("rpg.ship_class_missing", pack=setting.rules_pack, cls=cls)
         spec = setting.ship_spec or {"name": setting.ship_name}
         try:
-            base = traveller_ship.spec(spec, craft)
+            base = traveller_ship.spec(spec, craft, arms)
         except RuleError:
             # The setting's own numbers were checked when it loaded, so the pack's spacecraft
             # entry is at fault: play on the setting's numbers rather than refuse every game
@@ -873,7 +891,16 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            for key in ("crits", "damage", "hold", "passengers", "crew_hired", "last_month"):
+            for key in (
+                "crits",
+                "damage",
+                "hold",
+                "passengers",
+                "crew_hired",
+                "last_month",
+                "fuel_unrefined",
+                "maintenance_skipped",
+            ):
                 if held.get(key):
                     ship[key] = held[key]
         return ship
@@ -1381,6 +1408,9 @@ class RpgRunner:
                         boon=a.get("boon"),
                         bane=a.get("bane"),
                         chain=a.get("chain"),
+                        also_doing=a.get("also_doing"),
+                        timeframe=a.get("timeframe"),
+                        haste=a.get("haste"),
                     ), False
                 case "opposed_check":
                     return table.opposed_check(
@@ -1393,6 +1423,11 @@ class RpgRunner:
                         opponent_characteristic=str(a.get("opponent_characteristic") or ""),
                         opponent_dm=a.get("opponent_dm") or 0,
                         dms=a.get("dms"),
+                        boon=a.get("boon"),
+                        bane=a.get("bane"),
+                        opponent_dms=a.get("opponent_dms"),
+                        opponent_boon=a.get("opponent_boon"),
+                        opponent_bane=a.get("opponent_bane"),
                     ), False
                 case "start_combat":
                     return table.start_combat(
@@ -1400,6 +1435,8 @@ class RpgRunner:
                         str(a.get("why", "")),
                         ambush=str(a["ambush"]) if a.get("ambush") else None,
                         seats=a.get("seats"),
+                        tactics=a.get("tactics"),
+                        their_tactics=a.get("their_tactics"),
                     ), False
                 case "attack":
                     return table.attack(
@@ -1423,14 +1460,34 @@ class RpgRunner:
                         fire=str(a["fire"]) if a.get("fire") else None,
                         auto=a.get("auto") or 0,
                         hiding=a.get("hiding"),
+                        stun=a.get("stun"),
+                        second=a.get("second") or "STR",
+                        laser=a.get("laser"),
+                        bulky=a.get("bulky"),
+                        dual=a.get("dual"),
+                        target_moved_m=a.get("target_moved_m"),
+                        smart_tl=a.get("smart_tl"),
+                        target_tl=a.get("target_tl"),
+                        break_away=a.get("break_away"),
+                        laser_sight=a.get("laser_sight"),
+                        distance_m=a.get("distance_m"),
+                        weapon_range_m=a.get("weapon_range_m"),
+                        scope=a.get("scope"),
+                        blast=a.get("blast"),
+                        extra_targets=a.get("extra_targets"),
                     ), False
                 case "apply_damage":
                     return table.apply_damage(
                         str(a.get("target", "")),
-                        a.get("points"),  # type: ignore[arg-type]
+                        a.get("points"),
                         str(a.get("why", "")),
                         armour=a.get("armour"),
                         stun=a.get("stun") is True,
+                        second=a.get("second") or "STR",
+                        dice=a.get("dice"),
+                        characteristic=a.get("characteristic"),
+                        rads=a.get("rads"),
+                        grapple_effect=a.get("grapple_effect"),
                     ), False
                 case "start_space_combat":
                     return space_play.start(
@@ -1501,6 +1558,10 @@ class RpgRunner:
                         dms=a.get("dms"),
                         boon=a.get("boon"),
                         bane=a.get("bane"),
+                        medikit_tl=a.get("medikit_tl"),
+                        facility_tl=a.get("facility_tl"),
+                        implant_tl=a.get("implant_tl"),
+                        billed=a.get("billed"),
                     ), False
                 case "credits":
                     return table.credits(
@@ -1614,11 +1675,26 @@ class RpgRunner:
     ) -> str:
         """Roll a random encounter and keep it as the referee's own note, so it is there on the
         next turn too; the players meet it only through the story."""
-        got = table.encounter(str(a.get("table") or ""), str(a.get("why", "")))
-        line = (
-            f"Random encounter, {got['table_name']} (p{got['pages']}),"
-            f" {got['expr']} {got['dice']} = {got['total']}: {got['result'] or 'no row'}"
+        got = table.encounter(
+            str(a.get("table") or ""),
+            str(a.get("why", "")),
+            dms=a.get("dms"),
+            daily_check=a.get("daily_check"),
+            distance=a.get("distance"),
+            distance_dms=a.get("distance_dms"),
         )
+        if not got["met"]:
+            return (
+                f"Daily encounter check, 1D = {got['daily_check']}: nothing met today (only a"
+                f" {encounters.DAILY_ENCOUNTER_FACE} meets something, p145)."
+            )
+        line = f"Random encounter, {_encounter_roll(got)}" + "".join(
+            f"; then {_encounter_roll(then)}" for then in got.get("then", [])
+        )
+        if got.get("must_respond"):
+            line += "; it cannot be ignored: the crew must respond"
+        if "distance" in got:
+            line += f"; first seen at {_encounter_roll(got['distance'])}"
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -1627,10 +1703,17 @@ class RpgRunner:
             body=_guest_tagged({"text": line[:2000], "from_pack": True}, table.had_guest),
             game=game,
         )
+        daily = f"Daily check 1D = {got['daily_check']}: met. " if "daily_check" in got else ""
+        said = daily + _encounter_roll(got, fenced=True)
+        for then in got.get("then", []):
+            said += f"; then {_encounter_roll(then, fenced=True)}"
+        if got.get("must_respond"):
+            said += ". It cannot be ignored: the crew must respond"
+        if "distance" in got:
+            said += f". First seen at: {_encounter_roll(got['distance'], fenced=True)}"
         return (
-            f"{safe(got['table_name'])} (p{got['pages']}), {got['expr']} {got['dice']} ="
-            f" {got['total']}: {_fence_book(got['result'] or 'no row')}. Kept in your notes;"
-            " only you know it. Bring it in through the story, in the book's terms."
+            f"{said}. Kept in your notes; only you know it. Bring it in through the story, in"
+            " the book's terms."
         )
 
     async def _look_up_rules(self, ctx: SessionContext, info: _Ctx, query: str) -> str:
@@ -2069,8 +2152,9 @@ class RpgRunner:
             row = rows.get(o["roster"])
             if row is None or not isinstance(row.body.get("stats"), dict):
                 continue
+            hits = {"hits_now": o["hits_now"]} if "hits_now" in o else {}
             stats = traveller.stats_summary(
-                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"]}
+                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"], **hits}
             )
             await self._store.save_note(ctx, row.id, body={**row.body, "stats": stats})
             said.append(f"{row.body.get('name')} {stats['condition']}")
@@ -2568,7 +2652,12 @@ class RpgRunner:
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
             ask_tuning = await self._tuning(ctx)
-            ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
+            # The two rulesets share no rules, so each has its own ask prompt: a Traveller player
+            # asking how a check works must never hear dice pools and stress.
+            if isinstance(table, TravellerTable):
+                ask_prompt = ask_tuning.system("traveller_ask", _TRAVELLER_ASK_PROMPT)
+            else:
+                ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
             seen = len(table.transcript)
             pending = table.pending
             # Only words already shown and waiting on the owner can be taken back: a turn in

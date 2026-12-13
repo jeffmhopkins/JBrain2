@@ -651,6 +651,7 @@ def test_a_refused_shot_spends_nothing() -> None:
     with pytest.raises(TableError, match="out of the action"):
         sx.attack(t, "ship", 0, "corsair", "x", gunner="s2")
     t.rules = crew_rules()
+    t.state["space"]["stations"]["s1"] = {"station": "gunner"}
     with pytest.raises(TableError, match="no skill"):
         sx.attack(t, "ship", 0, "corsair", "x", gunner="s1")
     assert them["evade"] == 2 and "fired" not in t.state["space"]["ships"][0]["weapons"][0]
@@ -711,6 +712,7 @@ def test_damage_carries_to_the_next_fight_until_mended() -> None:
     assert kept is not None
     assert kept["damage"] == {
         "thrust_lost": 2,
+        "thrust_from": {"m-drive": 2},
         "armour_lost": 1,
         "guns": {"Pulse laser": "disabled"},
     }

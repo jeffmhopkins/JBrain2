@@ -665,6 +665,9 @@ def test_a_ship_that_escapes_keeps_its_missiles_flying() -> None:
     sx.attack(t, "ship", "missile", "corsair", "Reply.", gunner="s2")
     sx._ship(t, "corsair").update(progress=49, band="distant", heading="further")
     sx.manoeuvre(t, "corsair", 1, "open", "It runs.")
+    # A pursuer may still hold it this round (p156): the reply goes inert as the round ends.
+    assert [v["target"] for v in t.state["space"]["salvos"]] == ["ship", "corsair"]
+    sx.next_round(t)
     assert [v["target"] for v in t.state["space"]["salvos"]] == ["ship"]
 
 

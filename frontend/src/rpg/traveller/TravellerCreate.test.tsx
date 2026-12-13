@@ -1312,7 +1312,101 @@ describe("TravellerCreate", () => {
   });
 });
 
+describe("TravellerCreate after the rules audit", () => {
+  it("offers the by-hand panel even when an event was typed in full", async () => {
+    const typed = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "spacers event 6",
+          text: "Gain an Ally.",
+          hints: [],
+          done: ["Gained an Ally"],
+        },
+      ],
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(typed);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(await screen.findByText(/Already done for you: Gained an Ally/)).toBeInTheDocument();
+    expect(screen.getByText(/Fix something by hand/)).toBeInTheDocument();
+  });
+
+  it("rolls a parole die from an event step", async () => {
+    const lawyer = view({
+      step: "event",
+      pending: [
+        {
+          kind: "event",
+          source: "prisoner event 9",
+          text: "Reduce your Parole Threshold by 1D.",
+          hints: [
+            {
+              sentence: "Reduce your Parole Threshold by 1D.",
+              actions: [
+                {
+                  label: "Parole threshold -1D",
+                  action: "parole_roll",
+                  args: { how: "reduce" },
+                  dice: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(lawyer);
+    const step = vi.spyOn(api, "travellerStep").mockResolvedValue(lawyer);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Parole threshold -1D · pick/ }));
+    expect(step).toHaveBeenCalledWith(7, "parole_roll", { how: "reduce", step: 0 }, "mine");
+  });
+
+  it("offers a roll twice keeping the higher", async () => {
+    const hurt = view({
+      step: "mishap",
+      pending: [
+        {
+          kind: "event",
+          source: "scholar mishap 2",
+          text: "Roll on the Injury Table twice, taking the higher result.",
+          rolls: [{ table: "injury", ways: ["highest"], highest_of: 2 }],
+        },
+      ],
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(hurt);
+    render(<TravellerCreate id={7} onStarted={() => {}} onClose={() => {}} />);
+    expect(
+      await screen.findByRole("button", {
+        name: /Roll twice on the injury table, keep the higher · pick/,
+      }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("TravellerSheet", () => {
+  it("reads each DM from the characteristic as it stands, damage and all", async () => {
+    const hurt = view({
+      step: "done",
+      lifepath: {
+        ...view().lifepath,
+        upp: "788997",
+        chars: {
+          full: { STR: 7, DEX: 8, END: 8, INT: 9, EDU: 9, SOC: 7 },
+          lost: { STR: 3 },
+        },
+      },
+    });
+    vi.spyOn(api, "traveller").mockResolvedValue(hurt);
+    const { container } = render(
+      <TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />,
+    );
+    expect(await screen.findByText("4/7")).toBeInTheDocument();
+    const str = container.querySelector(".tv-ch") as HTMLElement;
+    expect(within(str).getByText("-1")).toBeInTheDocument(); // STR 4: DM-1, not 7's +0
+  });
+
   it("shows the UPP and the four tabs", async () => {
     const made = view({
       step: "done",

@@ -39,7 +39,76 @@ _IF_ROLL = re.compile(
     r"(\+| or (?:less|lower)| or (?:more|higher))?",
     re.I,
 )
+# p15 education event 11 offers fleeing to a career or a draft on the event's own 1D career
+# list, not the Draft table. The engine rolls that list as this table.
+WAR_DRAFT = "war_draft"
+_WAR = re.compile(
+    r"\bflee and join the (\w+) career next term or be drafted \(roll 1d:\s*([^)]*)\)", re.I
+)
+_WAR_ROW = re.compile(r"(\d)(?:\s*-\s*(\d))?\s+([a-z]+)", re.I)
+_WAR_ESCAPE = re.compile(r"\bif you roll (STR|DEX|END|INT|EDU|SOC) (\d+)\+", re.I)
 _EITHER_WAY = re.compile(r"^(?:in either case|either way|regardless|in any case|whatever)\b", re.I)
+
+
+def war_draft_careers(text: str) -> dict[int, str] | None:
+    """The 1D list of a "flee or be drafted" event, each face to a career id ("marine"), or
+    None when the words have no such list or it leaves a face out."""
+    m = _WAR.search(" ".join(text.split()))
+    if not m:
+        return None
+    out: dict[int, str] = {}
+    for row in _WAR_ROW.finditer(m.group(2)):
+        low, high = int(row.group(1)), int(row.group(2) or row.group(1))
+        out.update({face: row.group(3).lower() for face in range(low, high + 1)})
+    return out if sorted(out) == list(range(1, 7)) else None
+
+
+def _war_hints(text: str) -> list[dict[str, Any]] | None:
+    """The war event as two steps, in the order they are played: first the roll that avoids
+    the draft (written last), then, on a failure, fleeing or the draft's own die."""
+    m = _WAR.search(" ".join(text.split()))
+    if not m or war_draft_careers(text) is None:
+        return None
+    flee = m.group(1).lower()
+    steps: list[dict[str, Any]] = []
+    escape = _WAR_ESCAPE.search(text)
+    if escape:
+        char, target = escape.group(1).upper(), int(escape.group(2))
+        steps.append(
+            {
+                "sentence": f"Roll {char} {target}+ to have strings pulled: you avoid the draft "
+                "and may attempt graduation normally.",
+                "actions": [
+                    {
+                        "label": f"Roll {char} {target}+",
+                        "action": "event_check",
+                        "args": {"target": target, "characteristic": char},
+                        "dice": True,
+                    }
+                ],
+                "when": None,
+            }
+        )
+    steps.append(
+        {
+            "sentence": f"You can either flee and join the {flee.title()} career next term or be "
+            f"drafted (roll 1D: {m.group(2).strip()}). Either way, you do not graduate.",
+            "actions": [
+                {
+                    "label": f"Flee: {flee.title()} next term",
+                    "action": "adjust",
+                    "args": {"kind": "next_career", "args": {"career": flee}},
+                },
+                {
+                    "label": "Be drafted: roll 1D",
+                    "action": "adjust",
+                    "args": {"kind": "table", "args": {"table": WAR_DRAFT}},
+                },
+            ],
+            "when": "failure" if escape else None,
+        }
+    )
+    return steps
 
 
 def _bare_bound(m: re.Match[str]) -> tuple[int, bool] | None:
@@ -131,7 +200,8 @@ def _checks(sentence: str, skills: Mapping[str, str]) -> list[dict[str, Any]]:
         span = sentence[start : m.start()]
         start = m.end()
         for raw in re.split(r",|\bor\b|\beither\b|\band\b", span):
-            name = raw.strip(" .:;")
+            # "... or treat with them and roll Persuade 10+": a second verb before its name.
+            name = re.sub(r"^(?:roll|throw|make)\s+", "", raw.strip(" .:;"), flags=re.I)
             if not name:
                 continue
             upper = name.upper()
@@ -178,7 +248,7 @@ def _gains(
     # "Increase Mechanic, Drive ... or Engineer by one level", "one level in Gun Combat or
     # Leadership", "increase one of these skills by one level: Deception, Tactics".
     listed = bool(out)
-    raise_words = re.search(r"\b(increase|one level (?:in|of))\b", low) or (
+    raise_words = re.search(r"\b(increase|(?:one|a) level (?:in|of))\b", low) or (
         not listed and re.search(r"\bgain one of\b", low)
     )
     if raise_words and "already have" not in low and "of your choice" not in low:
@@ -254,6 +324,17 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
         r"dm\s*([+-]\d+)\s+to\s+(?:\w+\s+){0,4}?(" + "|".join(_DM_KINDS) + ")", low
     ):
         value, which = int(m.group(1)), m.group(2)
+        if which == "survival" and re.search(r"\bto all\b", m.group(0)):
+            # p55 "DM+1 to all Survival rolls in this career": kept, not spent on one roll.
+            out.append(
+                {
+                    "label": f"DM{value:+d} on every Survival roll in this career",
+                    "action": "adjust",
+                    "args": {"kind": "dm", "args": {"which": which, "value": value,
+                                                    "lasting": True}},
+                }
+            )  # fmt: skip
+            continue
         out.append(
             {
                 "label": f"DM{value:+d} on your next {which.title()} roll",
@@ -267,21 +348,27 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
             {"label": "One more Benefit roll", "action": "adjust",
              "args": {"kind": "benefit_rolls", "args": {"change": 1}}}
         )  # fmt: skip
-    if re.search(r"lose (?:one|a|all) benefit roll", low):
+    if re.search(r"lose all benefit(?:s| rolls?)\b", low):
+        out.append(
+            {"label": "Lose every Benefit roll from this career", "action": "adjust",
+             "args": {"kind": "benefit_rolls", "args": {"all": True}}}
+        )  # fmt: skip
+    elif re.search(r"lose (?:one|a) benefit roll", low):
         out.append(
             {"label": "One Benefit roll fewer", "action": "adjust",
              "args": {"kind": "benefit_rolls", "args": {"change": -1}}}
         )  # fmt: skip
     for m in re.finditer(
         r"(gain|lose|reduce your|increase your|reduce|raise)\s+(?:one\s+|your\s+)?"
-        r"((?:str|dex|end|int|edu|soc)(?:\s+or\s+(?:str|dex|end|int|edu|soc))*)\b"
+        r"((?:str|dex|end|int|edu|soc)(?:(?:\s*,\s*|\s+or\s+)(?:str|dex|end|int|edu|soc))*)\b"
         r"(?!\s+by\s+\d+d)(?:\s+by\s+(\d)(?![d\d]))?",
         low,
     ):
         sign = -1 if m.group(1).startswith(("lose", "reduce")) else 1
         size = int(m.group(3) or 1)
         hurt = {"injury": True} if injury and sign < 0 else {}
-        for c in re.split(r"\s+or\s+", m.group(2)):
+        # "Reduce STR, DEX or END by 1" (p35): one of a list.
+        for c in re.split(r"\s*,\s*|\s+or\s+", m.group(2)):
             out.append(
                 {
                     "label": f"{c.upper()} {sign * size:+d}",
@@ -305,6 +392,7 @@ def _numbers(sentence: str, injury: bool = False) -> list[dict[str, Any]]:
 
 # "Roll twice on the Injury Table and take the lower result": one roll that keeps the worse.
 _TWICE_LOWER = re.compile(r"\btwice\b.*\b(?:take|taking|keep|keeping) the lower\b", re.I)
+_TWICE_HIGHER = re.compile(r"\btwice\b.*\b(?:take|taking|keep|keeping) the higher\b", re.I)
 _SAME_AS = re.compile(r"same as (?:a )?result of (\d+)\b")
 _FOR_OTHERS = re.compile(r"\s*for (?:them|him|her|that person|each of them)\b")
 
@@ -336,6 +424,9 @@ def _tables(sentence: str, rules: Rules) -> list[dict[str, Any]]:
         elif _TWICE_LOWER.search(near):
             args["lowest_of"] = 2
             label = f"Roll twice on the {m.group(1).title()} table, keep the lower"
+        elif _TWICE_HIGHER.search(near):
+            args["highest_of"] = 2
+            label = f"Roll twice on the {m.group(1).title()} table, keep the higher"
         out.append({"label": label, "action": "adjust", "args": {"kind": "table", "args": args}})
     return out
 
@@ -368,6 +459,13 @@ def _career(sentence: str, rules: Rules) -> list[dict[str, Any]]:
         change = -size if m.group(1) == "reduce" else size
         out.append({"label": f"Parole threshold {change:+d}", "action": "adjust",
                     "args": {"kind": "parole", "args": {"change": change}}})  # fmt: skip
+    # p55: the lawyer's "reduce your Parole Threshold by 1D", a transfer's "Re-roll" of it.
+    if re.search(r"reduce (?:your )?parole threshold by 1d\b", low):
+        out.append({"label": "Parole threshold -1D", "action": "parole_roll",
+                    "args": {"how": "reduce"}, "dice": True})  # fmt: skip
+    if re.search(r"re-?roll (?:your )?parole threshold", low):
+        out.append({"label": "Re-roll the parole threshold (1D+4)", "action": "parole_roll",
+                    "args": {"how": "reroll"}, "dice": True})  # fmt: skip
     return out
 
 
@@ -385,6 +483,9 @@ def event_hints(
     Traveller's own (folded name to level), for the 'raise X to N' labels. `injury` marks
     a characteristic lost as an injury (medical care can restore it); `career_moves` off
     drops 'leave/stay' for words that cannot decide it."""
+    war = _war_hints(text)
+    if war is not None:
+        return war
     out = []
     sentences = [sentence[:SENTENCE_MAX] for sentence in _sentences(text)]
     # "In addition, roll 2D. If you roll 2, ...": a bare roll the next sentence reads.

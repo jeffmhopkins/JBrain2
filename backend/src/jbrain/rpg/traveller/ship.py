@@ -10,10 +10,13 @@ section, which holds the owner's own words for each code.
 
 from __future__ import annotations
 
+import math
+import random
 import re
 from collections.abc import Mapping
 from typing import Any, Final
 
+from jbrain.rpg.traveller import dice as d
 from jbrain.rpg.traveller import space, trade
 from jbrain.rpg.traveller.checks import RuleError
 from jbrain.rpg.traveller.skills import fold
@@ -40,6 +43,13 @@ NAME_MAX: Final = 80
 WHERE_MAX: Final = 120
 WORLDS_MAX: Final = 200
 NOTE_MAX: Final = 300
+# Months of skipped maintenance a sheet counts, the bound the jump check takes.
+SKIPPED_MAX: Final = 60
+BERTHING_MAX: Final = 1_000_000
+# Poor Maintenance's Power Plant result cuts the plant's Power points by a quarter (p145).
+POOR_POWER_CUT: Final = 25
+# The locations whose criticals take Thrust, kept apart so a repair gives back only its own.
+_THRUST_LOCATIONS: Final = ("m-drive", "power plant")
 # Starport, size, atmosphere, hydrographics, population, government, law level, then tech level.
 UWP_FIELDS: Final = (
     "starport",
@@ -60,9 +70,15 @@ def _whole(value: Any, label: str, top: int) -> int:
     return value
 
 
-def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def spec(
+    raw: Mapping[str, Any],
+    craft: Mapping[str, Any] | None = None,
+    arms: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
     """The ship as a setting gives it: its name, class and each stat the setting or the pack's
-    spacecraft entry names. A stat neither names is left out, and the sheet leaves its tile out."""
+    spacecraft entry names. A stat neither names is left out, and the sheet leaves its tile out.
+    `arms` is the pack's weapons section, which gives the damage and range of the weapons a
+    spacecraft entry names in words."""
     name = " ".join(str(raw.get("name") or "").split())[:NAME_MAX]
     if not name:
         raise RuleError("The ship needs a name.")
@@ -85,7 +101,7 @@ def spec(raw: Mapping[str, Any], craft: Mapping[str, Any] | None = None) -> dict
                     raise
     if raw.get("account") is not None:
         out["account"] = _whole(raw["account"], "account", ACCOUNT_MAX)
-    _combat(out, raw, craft or {})
+    _combat(out, raw, craft or {}, arms)
     return out
 
 
@@ -96,7 +112,12 @@ def _craft_value(craft: Mapping[str, Any], key: str) -> Any:
     return craft.get(key)
 
 
-def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any]) -> None:
+def _combat(
+    out: dict[str, Any],
+    raw: Mapping[str, Any],
+    craft: Mapping[str, Any],
+    arms: Mapping[str, Mapping[str, Any]] | None = None,
+) -> None:
     """What a space fight reads (traveller/space.py): the sensor suite's grade and the weapons.
     The setting's are checked strictly; a pack's spacecraft entry is the owner's own extraction,
     in whatever shape his book gave, so one that doesn't read is passed over, not refused."""
@@ -105,7 +126,9 @@ def _combat(out: dict[str, Any], raw: Mapping[str, Any], craft: Mapping[str, Any
             out[key] = read(raw[key])
         elif craft.get(key) is not None:
             try:
-                out[key] = read(craft[key])
+                out[key] = (
+                    space.pack_weapons(craft[key], arms) if key == "weapons" else read(craft[key])
+                )
             except RuleError:
                 continue
 
@@ -145,6 +168,14 @@ def clean(raw: Any) -> dict[str, Any] | None:
     for key, of in (("fuel_now", "fuel"), ("hull_now", "hull")):
         if of in out and isinstance(raw.get(key), int) and not isinstance(raw.get(key), bool):
             out[key] = max(0, min(out[of], raw[key]))
+    # The unrefined share of the tanks (DM-2 on a jump) and the months of maintenance skipped
+    # (the Poor Maintenance roll and DM-1 a month on a jump) travel with the ship.
+    unrefined = _bounded(raw.get("fuel_unrefined"), int(out.get("fuel_now", out.get("fuel", 0))))
+    if unrefined:
+        out["fuel_unrefined"] = unrefined
+    skipped = _bounded(raw.get("maintenance_skipped"), SKIPPED_MAX)
+    if skipped:
+        out["maintenance_skipped"] = skipped
     account = raw.get("account")
     out["account"] = (
         max(-ACCOUNT_MAX, min(ACCOUNT_MAX, account))
@@ -168,6 +199,33 @@ def clean(raw: Any) -> dict[str, Any] | None:
     if damage:
         out["damage"] = damage
     return out
+
+
+def _bounded(v: Any, top: int) -> int:
+    return max(0, min(top, v)) if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
+def unrefined(ship: Mapping[str, Any]) -> int:
+    """Tons of unrefined fuel in the tanks."""
+    return _bounded(ship.get("fuel_unrefined"), int(ship.get("fuel_now", ship.get("fuel", 0))))
+
+
+def refuel(ship: dict[str, Any], tons: int | None, kind: str) -> int:
+    """Put fuel in the tanks, up to full (all the room left when `tons` is None); unrefined
+    fuel is counted, so the jump check finds it. Returns the tons that went in."""
+    if "fuel" not in ship:
+        raise RuleError("This ship's sheet has no fuel; the setting doesn't give one.")
+    now = int(ship.get("fuel_now", ship["fuel"]))
+    space = int(ship["fuel"]) - now
+    if tons is not None and (isinstance(tons, bool) or not isinstance(tons, int) or tons < 1):
+        raise RuleError("tons is a whole number of tons of fuel, 1 or more.")
+    got = space if tons is None else min(space, tons)
+    if got <= 0:
+        raise RuleError("The tanks are full.")
+    ship["fuel_now"] = now + got
+    if kind == "unrefined":
+        ship["fuel_unrefined"] = unrefined(ship) + got
+    return got
 
 
 def change(
@@ -207,8 +265,12 @@ def change(
             continue
         now = int(ship.get(key, ship[of]))
         new = max(0, min(int(ship[of]), now + by))
+        raw = unrefined(ship)
         ship[key] = new
         applied[of] = new - now
+        if of == "fuel" and new < now and raw:
+            # The unrefined fuel is burned first: the jump that uses it is the one at risk.
+            ship["fuel_unrefined"] = max(0, raw - (now - new))
         said.append(f"{of} {new}/{ship[of]}")
     if account is not None:
         ship["account"] = have + account
@@ -224,11 +286,33 @@ def change(
     if fixed:
         crits = dict(ship.get("crits") or {})
         damage = dict(ship.get("damage") or {})
+        took = dict(damage.get("thrust_from") or {})
+        jury = dict(ship.get("jury_rigged") or {})
         for loc in fixed:
             crits.pop(loc, None)
-            # The one-off losses each location caused go with its repair.
-            for key in _MENDS.get(loc, ()):
+            jury.pop(loc, None)
+            # The one-off losses each location caused go with its repair. Thrust kept by
+            # location comes back only as far as that location took it.
+            mends = _MENDS.get(loc, ())
+            if took and "thrust_lost" in mends:
+                back = int(took.pop(loc, 0))
+                left = max(0, int(damage.get("thrust_lost") or 0) - back)
+                mends = tuple(k for k in mends if k != "thrust_lost")
+                damage["thrust_lost"] = left
+            for key in mends:
                 damage.pop(key, None)
+        if took:
+            damage["thrust_from"] = took
+        else:
+            damage.pop("thrust_from", None)
+        if not damage.get("thrust_lost") or not any(k in crits for k in _THRUST_LOCATIONS):
+            # Loss a sheet kept before Thrust was kept by location goes with the last such
+            # critical mended.
+            damage.pop("thrust_lost", None)
+        if jury:
+            ship["jury_rigged"] = jury
+        else:
+            ship.pop("jury_rigged", None)
         ship["crits"] = crits
         if damage:
             ship["damage"] = damage
@@ -239,17 +323,80 @@ def change(
     return said, applied
 
 
+def _worst(ship: dict[str, Any], loc: str, severity: int) -> None:
+    crits = dict(ship.get("crits") or {})
+    crits[loc] = max(space.held(crits, loc), severity)
+    ship["crits"] = crits
+
+
+def poor_maintenance(ship: dict[str, Any], result: str, rng: random.Random) -> str:
+    """Apply a Poor Maintenance critical (p145), named by the row the pack's table gave, to
+    the ship sheet, and say what it did. Each but the fuel leak lands as the nearest critical
+    the sheet keeps, so `ship repair` mends it as it mends a fight's; the crew's rads from a
+    damaged power plant are told to the referee."""
+    what = result.lower()
+    if "fuel" in what:
+        if "fuel" not in ship:
+            return "a fuel leak (the sheet has no fuel to lose)"
+        tenths = d.throw(1, rng)[0]
+        lost = math.ceil(int(ship["fuel"]) * tenths / 10)
+        now = int(ship.get("fuel_now", ship["fuel"]))
+        if now:
+            change(ship, fuel=-min(now, max(1, lost)))
+        return f"a fuel leak: {tenths * 10}% of the tanks' capacity ({lost} t) lost"
+    if "drive" in what:
+        if d.throw(1, rng)[0] <= 3:
+            _worst(ship, "m-drive", 1)
+            damage = dict(ship.get("damage") or {})
+            top = int(ship.get("thrust") or 0)
+            before = int(damage.get("thrust_lost") or 0)
+            damage["thrust_lost"] = min(top, before + 1)
+            if damage["thrust_lost"] > before:
+                # Kept by location, as a fight keeps it, so a jury-rig gives back only this.
+                took = dict(damage.get("thrust_from") or {})
+                took["m-drive"] = int(took.get("m-drive", 0)) + damage["thrust_lost"] - before
+                damage["thrust_from"] = took
+            ship["damage"] = damage
+            return "the M-drive is hit: Thrust -1, and the pilot's checks suffer"
+        _worst(ship, "j-drive", 2)
+        return "the jump drive is hit and disabled until repaired"
+    if "weapon" in what:
+        _worst(ship, "weapon", 1)
+        guns = [w["name"] for w in ship.get("weapons") or []]
+        if not guns:
+            return "a weapon is faulty (the sheet lists none)"
+        name = rng.choice(guns)
+        damage = dict(ship.get("damage") or {})
+        held = dict(damage.get("guns") or {})
+        held.setdefault(name, "bane")
+        damage["guns"] = held
+        ship["damage"] = damage
+        return f"{name} is faulty: a bane on its attacks"
+    _worst(ship, "power plant", 1)
+    damage = dict(ship.get("damage") or {})
+    damage["power_cut"] = POOR_POWER_CUT
+    ship["damage"] = damage
+    hurt = d.throw(1, rng)[0]
+    if "hull" in ship:
+        change(ship, hull=-hurt)
+    return (
+        f"the power plant: power down a quarter, {hurt} hull damage past the armor, and every"
+        " crew member takes 2D x 10 rads a week until it is repaired"
+    )
+
+
 _MENDS: Final = {
     "m-drive": ("thrust_lost",),
-    "power plant": ("thrust_lost",),
+    "power plant": ("thrust_lost", "power_cut"),
     "armour": ("armour_lost",),
     "weapon": ("guns",),
 }
 
 
 def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
-    """What fights left broken beyond the criticals' Severity: Thrust and armor lost, and
-    each damaged gun's state, bounded by the ship's own numbers."""
+    """What fights and poor maintenance left broken beyond the criticals' Severity: Thrust
+    and armor lost, the Thrust each location took, a plant's Power cut and each damaged
+    gun's state, bounded by the ship's own numbers."""
     if not isinstance(raw, Mapping):
         return {}
     out: dict[str, Any] = {}
@@ -267,6 +414,19 @@ def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
         }
         if kept:
             out["guns"] = kept
+    took = raw.get("thrust_from")
+    if isinstance(took, Mapping):
+        top = int(ship.get("thrust") or STATS["thrust"])
+        kept_from = {
+            k: min(v, top)
+            for k, v in took.items()
+            if k in _THRUST_LOCATIONS and isinstance(v, int) and not isinstance(v, bool) and v > 0
+        }
+        if kept_from:
+            out["thrust_from"] = kept_from
+    cut = raw.get("power_cut")
+    if isinstance(cut, int) and not isinstance(cut, bool) and 0 < cut <= POOR_POWER_CUT:
+        out["power_cut"] = cut
     return out
 
 
@@ -321,9 +481,12 @@ def see_world(
     at: str,
     codes: Any = None,
     zone: Any = None,
+    berthing: Any = None,
 ) -> dict[str, Any]:
     """Record (or update) a world the table has seen. Its trade codes are the ones the book
-    prints when given, else what its UWP earns; its travel zone is green unless said."""
+    prints when given, else what its UWP earns; its travel zone is green unless said. Its
+    starport's berthing fee, once rolled, is kept while its UWP stands (p226: rolled once per
+    starport)."""
     # Read back into every later prompt, so kept to a line that can't open or close a tag.
     clean_name = trade.safe_text(name, NAME_MAX)
     if not clean_name:
@@ -334,7 +497,14 @@ def see_world(
     for w in worlds:
         if str(w.get("name", "")).casefold() == key:
             # Codes the book gave stand until the world's UWP changes; then the new UWP's.
-            kept = trade.clean_codes(w.get("codes")) if w.get("uwp") == read else []
+            same = w.get("uwp") == read
+            kept = trade.clean_codes(w.get("codes")) if same else []
+            fee = _berthing(berthing) if berthing is not None else None
+            if fee is None and same:
+                fee = _berthing(w.get("berthing"))
+            w.pop("berthing", None)
+            if fee is not None:
+                w["berthing"] = fee
             w.update(
                 uwp=read,
                 note=str(note or w.get("note") or "")[:NOTE_MAX],
@@ -353,9 +523,17 @@ def see_world(
         "codes": given or _derived(read),
         "zone": trade.zone_of(zone),
     }
+    if (fee := _berthing(berthing)) is not None:
+        made["berthing"] = fee
     worlds.append(made)
     # Only for the caller's log line ("a new world" or an update); not stored.
     return {**made, "new": True}
+
+
+def _berthing(v: Any) -> int | None:
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= BERTHING_MAX:
+        return None
+    return v
 
 
 def clean_worlds(raw: Any) -> list[dict[str, Any]]:
@@ -373,6 +551,7 @@ def clean_worlds(raw: Any) -> list[dict[str, Any]]:
                 at=str(w.get("at") or ""),
                 codes=w.get("codes"),
                 zone=w.get("zone") if w.get("zone") in trade.ZONES else None,
+                berthing=w.get("berthing"),
             )
         except RuleError:
             continue
@@ -385,7 +564,14 @@ def merge_worlds(have: Any, new: Any) -> list[dict[str, Any]]:
     for w in clean_worlds(new):
         try:
             see_world(
-                out, w["name"], w["uwp"], w["note"], at=w["at"], codes=w["codes"], zone=w["zone"]
+                out,
+                w["name"],
+                w["uwp"],
+                w["note"],
+                at=w["at"],
+                codes=w["codes"],
+                zone=w["zone"],
+                berthing=w.get("berthing"),
             )
         except RuleError:
             # Full: a new world can't join, but later updates to known ones still land.

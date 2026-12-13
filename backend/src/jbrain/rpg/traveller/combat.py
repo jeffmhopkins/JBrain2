@@ -10,6 +10,7 @@ function here only reads them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -203,13 +204,13 @@ def dual_weapons_dm() -> DM:
 
 
 def break_away_dm() -> DM:
-    """A free attack, at DM+2, on a foe who moves away while locked in close combat (p72)."""
+    """A free attack, at DM+2, on a foe who moves away while locked in close combat (p73)."""
     return DM("foe breaking away", BREAK_AWAY_DM)
 
 
 def dive_dm(cover_nearby: bool) -> DM:
     """Diving for cover is DM-2 against every ranged attacker this round, or only the prone DM-1
-    with nothing to dive behind; the diver loses their next actions (p72)."""
+    with nothing to dive behind; the diver loses their next actions (p73)."""
     return DM("target diving for cover", DIVE_DM if cover_nearby else PRONE_DM)
 
 
@@ -368,3 +369,109 @@ def dead(body: Characteristics) -> bool:
 def grapple_damage(effect: int) -> int:
     """A grapple's winner may deal 2 plus the Effect, ignoring armor (p75)."""
     return max(0, 2 + effect)
+
+
+# ---------- armor ----------
+
+# A required skill is written as the skill's name then the level, such as "Vacc Suit 1".
+_REQUIRED = re.compile(r"^\s*(.*?)\s+(\d+)\s*$")
+UNSKILLED_DM: Final = -3
+
+
+def required_skill(text: str | None) -> tuple[str, int] | None:
+    """The skill and level a suit of armor asks for, read from its pack entry."""
+    found = _REQUIRED.match(str(text or ""))
+    if not found or not found.group(1):
+        return None
+    return fold(found.group(1)), int(found.group(2))
+
+
+def armour_skill_dm(required: tuple[str, int] | None, held: int | None) -> DM | None:
+    """p94: DM-1 on every check in the armor per missing level of its skill, or the usual
+    unskilled DM-3 without the skill at all."""
+    if required is None:
+        return None
+    skill, need = required
+    if held is None:
+        return DM(f"armor without {skill}", UNSKILLED_DM)
+    gap = need - held
+    return DM(f"armor needs {skill} {need}", -gap) if gap > 0 else None
+
+
+@dataclass(frozen=True)
+class Suit:
+    name: str
+    protection: int
+    vs_lasers: int | None = None
+    stacks: bool = False
+
+
+def worn_armour(suits: Iterable[Suit], *, laser: bool = False) -> int:
+    """Only one suit counts, the best, except armor made to be worn over another (Reflec) adds
+    its own; against a laser a suit with a laser value uses that (p94-95)."""
+    best, extra = 0, 0
+    for s in suits:
+        value = s.vs_lasers if laser and s.vs_lasers is not None else s.protection
+        if s.stacks:
+            extra += value
+        else:
+            best = max(best, value)
+    return best + extra
+
+
+# ---------- animals ----------
+
+
+@dataclass(frozen=True)
+class Hits:
+    """An animal's state from its Hits (p80): all damage comes off Hits; at half or less it may
+    be driven off, at a tenth or less it is unconscious, at 0 or less dead, and at minus its
+    starting Hits its body is destroyed."""
+
+    start: int
+    now: int
+
+    @property
+    def driven_off(self) -> bool:
+        return 2 * self.now <= self.start
+
+    @property
+    def unconscious(self) -> bool:
+        return 10 * self.now <= self.start
+
+    @property
+    def dead(self) -> bool:
+        return self.now <= 0
+
+    @property
+    def destroyed(self) -> bool:
+        return self.now <= -self.start
+
+
+# ---------- radiation ----------
+
+# p77: the damage one exposure does, by the rads in it (upper bound, dice), and the permanent
+# END a lifetime's total takes. Past the last band both are the last one's.
+RAD_IMMEDIATE: Final = ((50, 0), (150, 1), (300, 2), (500, 4), (800, 6))
+RAD_IMMEDIATE_TOP: Final = 8
+# p77: only the 51-150 rads band of a single exposure brings nausea.
+RAD_NAUSEA_LOW: Final = 51
+RAD_NAUSEA_HIGH: Final = 150
+RAD_CUMULATIVE: Final = ((150, 0), (300, 1), (500, 2), (800, 3))
+RAD_CUMULATIVE_TOP: Final = 4
+
+
+def rad_dice(dose: int) -> int:
+    """The dice of damage one exposure of `dose` rads does at once (p77)."""
+    for top, dice in RAD_IMMEDIATE:
+        if dose <= top:
+            return dice
+    return RAD_IMMEDIATE_TOP
+
+
+def rad_end_loss(total: int) -> int:
+    """The END a lifetime's total rads has taken for good (p77)."""
+    for top, loss in RAD_CUMULATIVE:
+        if total <= top:
+            return loss
+    return RAD_CUMULATIVE_TOP

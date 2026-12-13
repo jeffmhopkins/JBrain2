@@ -446,7 +446,7 @@ def test_university_entry_skills_event_and_honours() -> None:
 
 def test_failed_entry_then_a_career_then_the_draft_once() -> None:
     path = start()
-    assert path.enter_education("university", [1, 1], applies=[1]) is False
+    assert path.enter_education("university", [1, 1]) is False
     assert path.qualify("navy", "dock", [1, 1]) is False
     with pytest.raises(RuleError):
         path.qualify("scout", "courier", [6, 6])
@@ -568,12 +568,20 @@ def test_drifter_and_citizen_style_careers_train_from_their_assignment() -> None
 def test_qualification_dms_previous_careers_and_worded_ones() -> None:
     path = start()
     path.careers.append(lp.CareerRecord("scout", "courier", terms=1, mustered=True))
-    assert path.qualify("navy", "dock", [3, 3], applies=[0]) is False  # 6 + END 0 - 1 - 2
+    # p22, p34: the age DM is the sheet's to decide, never the player's to name.
+    with pytest.raises(RuleError):
+        path.qualify("navy", "dock", [3, 3], applies=[0])
+    path.age = 30
+    assert path.qualify("navy", "dock", [3, 3]) is False  # 6 + END 0 - 1 - 2
     assert path.log[-1]["dms"] == [
         {"source": "END", "value": 0},
         {"source": "DM-2 if you are aged 30 or more", "value": -2},
         {"source": "previous careers", "value": -1},
     ]
+    young = start()
+    assert young.qualify("navy", "dock", [3, 3]) is True  # aged 18: no age DM
+    roll = next(e for e in young.log if e["what"] == "Spacers qualification")
+    assert [d["source"] for d in roll["dms"]] == ["END"]
     with pytest.raises(RuleError):
         start().qualify("navy", "dock", [3, 3], applies=[4])
     noble = start(4, 4, 4, 4, 4, 4, 5, 6, 4, 4, 5, 6)
@@ -622,14 +630,18 @@ def test_natural_two_always_fails_survival() -> None:
     assert path.survival([1, 1]) is False
 
 
-def test_a_mishap_that_keeps_you_on_skips_to_advancement() -> None:
+def test_a_mishap_that_keeps_you_on_goes_on_to_the_event() -> None:
     path = start()
     path.qualify("navy", "long_haul", [4, 4])
     path.basic_training()
     path.survival([1, 2])
     path.mishap(2)
     path.close_event()
-    assert path.step is Step.ADVANCEMENT and path.careers[0].lost_benefits == 1
+    # p16: still in the career after the survival roll, roll on the Events table.
+    assert path.step is Step.EVENT and path.careers[0].lost_benefits == 1
+    path.event([3, 4])
+    path.close_event()
+    assert path.step is Step.COMMISSION
 
 
 def test_event_effects_typed_and_by_hand() -> None:
@@ -705,11 +717,11 @@ def test_an_event_promotion_can_be_taken_as_the_commission_without_a_roll() -> N
     assert path.commission([]) is True
     record = path.careers[0]
     assert record.officer and record.officer_rank == 1
-    assert "promoted" not in path.term and path.step is Step.ADVANCEMENT
+    # p16: "If you gain a commission, you may not roll for advancement in the same term."
+    assert "promoted" not in path.term and path.step is Step.TERM_END
     with pytest.raises(RuleError):
-        path.advancement([])  # the promotion went on the commission: advancement is rolled
-    path.advancement([6, 6])
-    assert record.officer_rank == 2
+        path.advancement([6, 6])
+    assert record.officer_rank == 1 and not path.term.get("must_leave")
 
 
 def test_commission_rules_first_term_or_soc_nine() -> None:
@@ -721,9 +733,17 @@ def test_commission_rules_first_term_or_soc_nine() -> None:
     path.close_event()
     assert path.commission([3, 3]) is True  # 6 + SOC 0 + 2
     assert path.careers[0].officer_rank == 1 and path.skills.level("leadership") == 1
-    assert path.step is Step.ADVANCEMENT
-    path.advancement([3, 3])  # 6 + EDU 0 + 2 = 8 >= 7
-    assert path.careers[0].officer_rank == 2
+    assert path.step is Step.TERM_END  # p16: no advancement in a commission's term
+    # An event's DM is for one roll: used on the commission, it can't count again next term.
+    assert "advancement" not in path.dms
+    failed = start()
+    failed.qualify("navy", "long_haul", [4, 4])
+    failed.basic_training()
+    failed.survival([4, 4])
+    failed.event([3, 4])
+    failed.close_event()
+    assert failed.commission([1, 2]) is False
+    assert failed.step is Step.ADVANCEMENT  # p16: advancement whatever a commission's outcome
     low = start()
     low.qualify("navy", "long_haul", [4, 4])
     low.basic_training()
@@ -821,6 +841,8 @@ def test_an_event_sends_you_to_prison_with_parole() -> None:
     path.basic_training(pick=0)
     path.survival([1, 1])
     path.mishap(4)
+    path.close_event()
+    path.event([3, 4])  # p53: a prisoner's mishap never ejects, so the event follows
     path.close_event()
     path.advancement([4, 4])  # 8 + INT DM +1 = 9, not above 10
     assert path.term["must_stay"]
@@ -1047,6 +1069,7 @@ def test_event_checks_and_more_adjustments() -> None:
     path.survival([4, 4])
     path.event([1, 2])  # 3: words only
     path.skills.set("Gambler", 1)
+    path.parole = 5  # only a prisoner's threshold moves
     assert path.event_check([4, 3], 8, skill="Gambler") is True
     assert path.event_check([1, 1], 8, characteristic="SOC") is False
     for kind, args in [
@@ -1182,8 +1205,9 @@ def test_event_effects_lose_benefits_by_hand_and_change_characteristics() -> Non
     path.qualify("navy", "long_haul", [4, 4])
     path.basic_training()
     path.survival([4, 4])
-    path.event([5, 5])  # 10: lose every benefit, by hand
-    assert path.pending[0]["applied"] == [{"by_hand": {"lose_benefit": "all"}}]
+    path.event([5, 5])  # 10: lose every benefit, typed
+    assert path.pending[0]["applied"] == [{"lose_benefit": "all"}]
+    assert path.careers[0].no_benefits
     student = start()
     student.enter_education("university", [4, 4], applies=[])
     student.education_skills("Admin", "Medic")
@@ -1445,8 +1469,11 @@ def test_an_event_keeps_the_words_its_pack_left_untyped_and_an_injury_rolls_1d()
     path._hold("words", "Something in words.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
     path._hold("typed", "Gain a Contact.", [{"contact": 1}], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
     words, typed = path.pending[-2:]
-    assert words["untyped"] == [{"text": "Something in words.", "table": None}]
-    assert typed["untyped"] == []
+    assert words["untyped"] == [{"text": "Something in words.", "table": None, "covered": []}]
+    # The words stay beside what was typed from them, so a part left untyped is offered.
+    assert typed["untyped"] == [
+        {"text": "Gain a Contact.", "table": None, "covered": [{"contact": 1}]}
+    ]
     path.pending[:] = [words]
     dex = path._body().full["DEX"]  # pyright: ignore[reportPrivateUsage]
     assert path.injury_roll("dex", [3]) == 3
@@ -1637,3 +1664,228 @@ def test_a_benefit_is_reopened_only_when_nothing_is_open_and_there_is_gear() -> 
     )
     with pytest.raises(RuleError):
         path.reopen_item(0)
+
+
+# ---------- the rulebook audit: creation ----------
+
+
+def _rules_with(**careers: dict[str, Any]) -> Any:
+    """The invented pack with some careers changed or added."""
+    pack = copy.deepcopy(PACK)
+    pack["careers"] = [careers.pop(c["id"], c) for c in pack["careers"]] + list(careers.values())
+    return rules_from_pack(pack)
+
+
+def _student(rules: Any = RULES) -> Lifepath:
+    path = Lifepath("Ash", rules)
+    path.roll_characteristics([3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4])
+    path.assign(ORDER)
+    path.background(list(lp.BACKGROUND_SKILLS[: path.background_count()]))
+    path.enter_education("university", [4, 4])
+    path.education_skills("Admin", "Medic")
+    return path
+
+
+def test_an_education_event_that_fails_graduation_stops_it() -> None:
+    path = _student()
+    path.pending.clear()
+    path._hold("pre career 3", "You crash.", [{"fail_graduation": True}], Step.GRADUATION)  # pyright: ignore[reportPrivateUsage]
+    path.close_event()
+    assert path.graduate([6, 6]) is False  # p15: "You crash and fail to graduate."
+    assert path.education["graduated"] is False and path.step is Step.TERM
+
+
+WAR = (
+    "War comes. You can either flee and join the Drifter career next term or be drafted "
+    "(roll 1D: 1-3 Navy, 4-6 Scout). Either way, you do not graduate this term. However, if "
+    "you roll SOC 9+, you avoid the draft."
+)
+
+
+def test_the_war_event_drafts_on_its_own_list_and_ends_the_course() -> None:
+    path = _student()
+    path._hold("pre career 11", WAR, [], Step.GRADUATION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    assert path.event_check([1, 2], 9, characteristic="SOC", step=0) is False
+    path.adjust("table", step=1, table="war_draft")
+    assert path.event_roll([5]) == "Drafted into the Scout."
+    assert path.forced_next is not None and path.forced_next["career"] == "scout"
+    assert path.term["no_graduation"] and not path.drafted  # not the once-a-life Draft
+    path.close_event()
+    assert path.graduate([6, 6]) is False
+    path.take_forced("courier")
+    assert path.careers[0].career == "scout"
+    with pytest.raises(RuleError):
+        path.adjust("table", table="war_draft")  # no event open
+
+
+def test_fleeing_the_war_draft_is_drifter_next_term_without_graduating() -> None:
+    path = _student()
+    path._hold("pre career 11", WAR, [], Step.GRADUATION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    path.adjust("next_career", career="drifter")
+    assert path.term["no_graduation"]
+    path.close_event()
+    assert path.graduate([6, 6]) is False
+    assert path.forced_next is not None and path.forced_next["career"] == "drifter"
+
+
+def test_a_draft_roll_needs_an_event_that_drafts() -> None:
+    path = _student()
+    path._hold("x", "Nothing about a war.", [], Step.GRADUATION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    with pytest.raises(RuleError):
+        path.adjust("table", table="war_draft")
+
+
+def test_education_entry_dms_follow_the_term_and_soc() -> None:
+    path = start()
+    path.terms, path.age = 1, 22
+    path.chars.full["SOC"] = 9  # type: ignore[union-attr]
+    path.enter_education("university", [3, 3])
+    roll = next(e for e in path.log if e["what"] == "University entry")
+    assert roll["dms"][1:] == [
+        {"source": "DM-1 if in Term Two", "value": -1},
+        {"source": "DM+1 if SOC 9+", "value": 1},
+    ]
+    first = start()
+    first.enter_education("university", [3, 3])
+    roll = next(e for e in first.log if e["what"] == "University entry")
+    assert len(roll["dms"]) == 1  # term one, SOC 7: neither
+    with pytest.raises(RuleError):
+        start().enter_education("university", [3, 3], applies=[0])
+
+
+def test_the_rank_zero_bonus_comes_with_basic_training() -> None:
+    navy = copy.deepcopy(NAVY)
+    navy["ranks"]["enlisted"] = _ranks({0: "Gun Combat 1", 1: "Mechanic 1"})
+    path = Lifepath("Ash", _rules_with(navy=navy))
+    path.roll_characteristics([3, 4, 4, 4, 4, 4, 4, 5, 4, 5, 3, 4])
+    path.assign(ORDER)
+    path.background(list(lp.BACKGROUND_SKILLS[: path.background_count()]))
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    assert path.pending[0]["source"] == "Spacers rank 0 bonus"
+    path.choose(0, "slug")
+    assert path.skills.level("gun combat (slug)") == 1 and path.step is Step.SURVIVAL
+
+
+def test_a_prisoners_parole_threshold_of_zero_is_beaten_by_any_total() -> None:
+    path = start()
+    path.careers = [lp.CareerRecord("prisoner", "inmate")]
+    path.current, path.parole, path.step = 0, 0, Step.ADVANCEMENT
+    path.advancement([1, 2])  # 3 + INT +1 = 4 > 0
+    assert path.step is Step.MUSTER  # released, not held for another term
+
+
+def test_an_academy_after_a_career_term_still_opens_its_career() -> None:
+    path = start()
+    path.careers = [lp.CareerRecord("scout", "courier", terms=1, mustered=True)]
+    path.current, path.terms, path.age = 0, 1, 22
+    assert path.enter_education("military_academy_navy", [6, 6]) is True  # 12 + 1 - 2
+    path.education_event([3, 4])
+    path.close_event()
+    assert path.graduate([6, 6]) is True and path.education["honours"]
+    assert path.qualify("navy", "long_haul") is True  # p15: the first career after it
+    path.basic_training(pick=0)
+    assert path.step is Step.ACADEMY_SKILLS
+    path.academy_skills([(0, "spacecraft"), (1, None), (2, "dexterity")])
+    assert path.step is Step.EARLY_COMMISSION
+    assert path.early_commission() is True and path.careers[1].officer
+
+
+def test_education_is_shut_after_a_failed_qualification() -> None:
+    path = start()
+    assert path.qualify("navy", "dock", [1, 1]) is False
+    with pytest.raises(RuleError):
+        path.enter_education("university", [6, 6])  # p17: the draft or Drifter
+
+
+def test_losing_all_benefit_rolls_takes_the_rank_rolls_too() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.adjust("benefit_rolls", all=True)
+    path.close_event()
+    path.skip_commission()
+    path.advancement([6, 5])
+    path.skill_roll("personal_development", 1)
+    path.leave()
+    assert path.careers[0].rank == 1 and path.step is Step.TERM  # no rolls at all
+
+
+def test_a_lasting_survival_dm_is_kept_for_the_career() -> None:
+    path = start()
+    path.qualify("navy", "long_haul", [4, 4])
+    path.basic_training()
+    path.survival([4, 4])
+    path.event([3, 4])
+    path.adjust("dm", which="survival", value=1, lasting=True)
+    with pytest.raises(RuleError):
+        path.adjust("dm", which="benefit", value=1, lasting=True)
+    path.close_event()
+    path.skip_commission()
+    path.advancement([3, 3])
+    path.skill_roll("personal_development", 1)
+    path.stay()
+    path.continue_career()
+    path.skill_roll("personal_development", 1)
+    path.survival([2, 3])
+    roll = [e for e in path.log if e["what"] == "survival"][-1]
+    assert {"source": "for this career, from an event", "value": 1} in roll["dms"]
+    assert path.careers[0].survival_dm == 1 and "survival" not in path.dms
+
+
+def test_prison_parole_rolls_and_typed_threshold_changes() -> None:
+    path = start()
+    path.careers = [lp.CareerRecord("prisoner", "inmate")]
+    path.current, path.parole = 0, 8
+    path._hold("lawyer", "On an 8+, reduce your Parole Threshold by 1D.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    assert path.parole_roll([3], "reduce", step=0) == 5
+    with pytest.raises(RuleError):
+        path.parole_roll([3], "reduce", step=0)
+    with pytest.raises(RuleError):
+        path.parole_roll([3], "double")
+    assert path.parole_roll([6], "reroll") == 10  # 1D+4
+    path.pending.clear()
+    path._hold("guard", "A guard.", [{"parole_threshold": 3}], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    assert path.parole == PAROLE_TOP
+    outside = start()
+    outside._hold("x", "Words.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(RuleError):
+        outside.parole_roll([3], "reduce")
+
+
+PAROLE_TOP = lp.PAROLE_MAX
+
+
+def test_a_benefit_item_rolled_again_gives_its_repeat() -> None:
+    path = start()
+    path._apply(Item("TAS Membership"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("TAS Membership"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.items == ["TAS Membership"] and path.ship_shares == 2
+    path._apply(Item("Ship's Boat"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("Ship's Boat"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.skills.level("pilot (small craft)") == 1
+    path._apply(Item("Yacht"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("Yacht"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.items[-1] == "Yacht (a further 25% of the mortgage paid)"
+    path._apply(Item("Personal Vehicle"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("Personal Vehicle"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.pending[0]["entry"] == "Drive or Flyer"
+    path.pending.clear()
+    path.step, path.muster = Step.MUSTER, {"rolls": 1, "dm": 0}
+    path._apply(Item("Scout Ship"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    path._apply(Item("Scout Ship"), source="benefit")  # pyright: ignore[reportPrivateUsage]
+    assert path.muster["rolls"] == 2  # re-rolled, not kept twice
+
+
+def test_twice_on_a_table_keeping_the_higher() -> None:
+    path = start()
+    path._hold("x", "Roll on the Injury Table twice, taking the higher.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    path.pending[:] = path.pending[-1:]
+    path.adjust("table", table="injury", highest_of=2)
+    assert lp.roll_ways(path.pending[0]["rolls"][0]) == ["highest"]
+    assert path.event_roll([2, 5], how="highest") == "Row 5."

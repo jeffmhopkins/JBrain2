@@ -525,7 +525,18 @@ class ItemPick:
 
 
 _GEAR_SECTIONS: Final = ("weapons", "armour", "equipment")
-_GEAR_STATS: Final = ("damage", "range", "protection", "skill", "traits", "kg")
+_GEAR_STATS: Final = (
+    "damage",
+    "range",
+    "protection",
+    "protection_vs_lasers",
+    "protection_note",
+    "stacks_with_other_armour",
+    "skill_required",
+    "skill",
+    "traits",
+    "kg",
+)
 
 
 def _whole(value: Any, where: str) -> int:
@@ -680,8 +691,9 @@ LOWEST_OF_MAX: Final = 3
 
 def roll_options(e: Mapping[str, Any], table: RollTable | None, where: str) -> dict[str, int]:
     """A table roll's alternatives, as the book words them: `or_result` takes that row
-    without rolling ("the same as a result of 2"), `lowest_of` rolls that many times and
-    keeps the lowest. Checked at load so a bad pack fails there, not mid-lifepath."""
+    without rolling ("the same as a result of 2"), `lowest_of` (`highest_of`) rolls that many
+    times and keeps the lowest (highest). Checked at load so a bad pack fails there, not
+    mid-lifepath."""
     out: dict[str, int] = {}
     if "or_result" in e:
         result = e["or_result"]
@@ -689,13 +701,16 @@ def roll_options(e: Mapping[str, Any], table: RollTable | None, where: str) -> d
             raise RuleError(f"{where}: or_result is a row of the table it rolls on.")
         table.row(result)
         out["result"] = result
-    if "lowest_of" in e:
-        times = e["lowest_of"]
+    # "Roll twice ... take the higher result" (p27) is the same roll keeping the other end.
+    for key in ("lowest_of", "highest_of"):
+        if key not in e:
+            continue
+        times = e[key]
         if isinstance(times, bool) or not isinstance(times, int):
-            raise RuleError(f"{where}: lowest_of is a whole number.")
+            raise RuleError(f"{where}: {key} is a whole number.")
         if not 2 <= times <= LOWEST_OF_MAX or table is None:
-            raise RuleError(f"{where}: lowest_of rolls a table 2 to {LOWEST_OF_MAX} times.")
-        out["lowest_of"] = times
+            raise RuleError(f"{where}: {key} rolls a table 2 to {LOWEST_OF_MAX} times.")
+        out[key] = times
     return out
 
 

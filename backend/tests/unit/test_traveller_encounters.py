@@ -76,7 +76,9 @@ def test_marked_tables_win_and_a_plain_pack_reads_them_by_name() -> None:
 
 
 def test_a_use_the_engine_does_not_know_is_refused_at_load() -> None:
-    with pytest.raises(p.RulesPackError, match="`use` is one of encounter, reaction"):
+    with pytest.raises(
+        p.RulesPackError, match="`use` is one of encounter, reaction, generator, distance"
+    ):
         pack({**WILDS, "use": "weather"})
 
 
@@ -130,7 +132,7 @@ def test_a_table_is_found_by_id_or_name_and_a_miss_lists_them() -> None:
     assert encounters.encounter_table(pack(DOCK), "dock encounters").id == "dock_encounters"
     with pytest.raises(RuleError, match="no random encounter tables"):
         encounters.encounter_table(pack(), "dock")
-    with pytest.raises(RuleError, match="settles how someone reacts with a check"):
+    with pytest.raises(RuleError, match="no roll for how a person reacts: that is your call"):
         encounters.reaction_table(pack())
 
 
@@ -186,7 +188,7 @@ def test_a_reaction_is_refused_without_its_parts_or_a_table() -> None:
     with pytest.raises(TableError, match="at most 4"):
         t.reaction("Clerk", "x", dms=[{"source": str(i), "value": 1} for i in range(5)])
     t.rules = pack()
-    with pytest.raises(TableError, match="Use call_for_check"):
+    with pytest.raises(TableError, match="your call as referee.*use call_for_check"):
         t.reaction("Clerk", "x")
     t.rules = None
     with pytest.raises(TableError, match="rules pack"):
@@ -202,3 +204,139 @@ def test_the_study_line_says_what_a_landed_check_did() -> None:
     full = {"kind": "training", "detail": {**base, "periods": 2, "period": "won"}}
     assert "no room" in play._study_words("Ines", full)
     assert play._study_words("Ines", {"kind": "credits", "detail": {}}) == ""
+
+
+# ---------- the book's own encounter rules (audit F1, F2, F7-F10) ----------
+
+# An invented space table shaped like the book's: rows below 11 and above 66 that only a
+# first-die DM reaches, some the crew must respond to.
+VOID = {
+    "id": "void_encounters",
+    "name": "Void Encounters",
+    "pages": "146",
+    "dice": "D66",
+    "rows": [
+        {"roll": "01-06", "text": "A drifting hulk.", "must_respond": False},
+        {"roll": "11-66", "text": "A survey buoy.", "must_respond": False},
+        {"roll": "71-96", "text": "A raider closes.", "must_respond": True},
+    ],
+}
+HELPERS = {
+    "id": "random_helpers",
+    "name": "Random Patrons",
+    "pages": "88",
+    "dice": "D66",
+    "rows": [{"roll": "11-66", "text": "A nervous broker."}],
+}
+JOBS = {
+    "id": "jobs",
+    "name": "Random Targets",
+    "pages": "88",
+    "dice": "D66",
+    "rows": [
+        {"roll": "11-36", "text": "Roll on the Random Patron table"},
+        {"roll": "41-66", "text": "A cargo of seeds."},
+    ],
+}
+SIGHT = {
+    "id": "sighting",
+    "name": "Encounter Distance",
+    "pages": "79",
+    "dice": "2D",
+    "rows": [
+        {"roll": "2-", "text": "Close"},
+        {"roll": "3-9", "text": "Long"},
+        {"roll": "10+", "text": "Distant"},
+    ],
+}
+
+
+class Faces(random.Random):
+    """Dice that land as the test says, in order."""
+
+    def __init__(self, *faces: int) -> None:
+        super().__init__(0)
+        self.faces = list(faces)
+
+    def randint(self, a: int, b: int) -> int:
+        return self.faces.pop(0)
+
+
+def test_a_d66_dm_moves_the_first_die_only() -> None:
+    void = pack(VOID).table("void_encounters")
+    assert void is not None
+    high = encounters.roll_on(void, [6, 2], [DM("Highport", 3)])
+    assert (high["natural"], high["total"], high["result"]) == (62, 92, "A raider closes.")
+    assert high["dms_on"] == "first die" and high["must_respond"] is True
+    low = encounters.roll_on(void, [1, 4], [DM("Wild Space", -1)])
+    assert (low["total"], low["result"], low["must_respond"]) == (4, "A drifting hulk.", False)
+    # Past every row reads as nothing met, never as the nearest row.
+    empty = encounters.roll_on(void, [2, 5], [DM("Empty Space", -4)])
+    assert empty["row"] is None and empty["result"] is None
+    assert (
+        encounters.roll_on(pack(DOCK).table("dock_encounters"), [6, 6], [DM("x", 1)])[  # type: ignore[arg-type]
+            "result"
+        ]
+        is None
+    )
+
+
+def test_the_daily_space_check_meets_something_on_a_6_only() -> None:
+    t = table()
+    t.rules = pack(VOID)
+    t.rng = Faces(5)
+    missed = t.encounter("void_encounters", "A day in the belt.", daily_check=True)
+    assert missed["met"] is False and missed["daily_check"] == 5 and "result" not in missed
+    t.rng = Faces(6, 6, 2)
+    met = t.encounter(
+        "void_encounters",
+        "A day near the highport.",
+        daily_check=True,
+        dms=[{"source": "Highport", "value": 3}],
+    )
+    assert met["met"] and met["daily_check"] == 6 and met["total"] == 92
+    assert met["must_respond"] is True
+    with pytest.raises(TableError, match="at most 4"):
+        t.encounter("void_encounters", "x", dms=[{"source": str(i), "value": 1} for i in range(5)])
+
+
+def test_quick_generator_tables_roll_through_encounter_and_follow_roll_on_rows() -> None:
+    both = pack(DOCK, HELPERS, JOBS)
+    assert [t.id for t in both.generator_tables()] == ["random_helpers", "jobs"]
+    assert [t.id for t in encounters.rollable_tables(both)] == [
+        "dock_encounters",
+        "random_helpers",
+        "jobs",
+    ]
+    marked = pack({**DOCK, "id": "contacts", "name": "Contacts", "use": "generator"}, HELPERS)
+    assert [t.id for t in marked.generator_tables()] == ["contacts"]
+    t = table()
+    t.rules = both
+    t.rng = Faces(2, 3, 4, 4)
+    got = t.encounter("random targets", "A job board.")
+    assert got["result"] == "Roll on the Random Patron table"
+    (then,) = got["then"]
+    assert (then["table"], then["dice"], then["result"]) == (
+        "random_helpers",
+        [4, 4],
+        "A nervous broker.",
+    )
+    t.rng = Faces(5, 1)
+    assert "then" not in t.encounter("jobs", "Another.")
+
+
+def test_encounter_distance_is_rolled_with_its_dms_when_asked() -> None:
+    t = table()
+    t.rules = pack(DOCK, SIGHT)
+    assert t.rules.distance_table().id == "sighting"  # type: ignore[union-attr]
+    t.rng = Faces(1, 1, 4, 4)
+    got = t.encounter(
+        "dock_encounters", "x", distance=True, distance_dms=[{"source": "Recon 2", "value": 2}]
+    )
+    assert (got["distance"]["total"], got["distance"]["result"]) == (10, "Distant")
+    t.rng = Faces(1, 1)
+    assert "distance" not in t.encounter("dock_encounters", "x")
+    t.rules = pack(DOCK)
+    t.rng = Faces()
+    with pytest.raises(TableError, match="no Encounter Distance table"):
+        t.encounter("dock_encounters", "x", distance=True)

@@ -20,26 +20,37 @@ function share(now: number, full: number): number {
   return full > 0 ? Math.round((100 * Math.max(0, now)) / full) : 0;
 }
 
-/** The ship's Thrust and armor as they stand, after what criticals took. */
+/** The ship's Thrust and armor as they stand, after what criticals took; a jury-rigged
+ *  location's Thrust loss is given back while the jury-rig holds. */
 export function shipNow(s: TravellerSpaceShip): { thrust: number; armour: number } {
+  const fixed = s.repaired ?? [];
+  const back = Object.entries(s.thrust_from ?? {})
+    .filter(([loc]) => fixed.includes(loc))
+    .reduce((sum, [, n]) => sum + n, 0);
   return {
-    thrust: Math.max(0, s.thrust - (s.thrust_lost ?? 0)),
+    thrust: Math.max(0, s.thrust - Math.max(0, (s.thrust_lost ?? 0) - back)),
     armour: Math.max(0, s.armour - (s.armour_lost ?? 0)),
   };
 }
 
-/** A gun as the crew's card shows it: its dice (a sandcaster has none), reach, and what it
- *  has left in its turret. */
-export function gunText(w: TravellerShipWeapon): string {
+/** A gun as the crew's card shows it: its dice (a sandcaster has none), how many share its
+ *  turret, reach, and what it has left in its turret. `rigged` is a jury-rigged weapon hit,
+ *  which puts a disabled or baned gun back in service. */
+export function gunText(w: TravellerShipWeapon, rigged = false): string {
   const left = w.ammo === undefined ? "" : ` · ${w.ammo} ${w.damage ? "missiles" : "sand"} left`;
-  const now = w.state ? ` · ${w.state}` : w.fired ? " · used" : "";
-  return `${w.name} ${w.damage || "sand"} · ${title(w.range)}${left}${now}`;
+  const back = rigged && (w.state === "bane" || w.state === "disabled");
+  const state = back ? `${w.state}, jury-rigged` : w.state;
+  const now = state ? ` · ${state}` : w.fired ? " · used" : "";
+  const many = (w.count ?? 1) > 1 ? ` ×${w.count}` : "";
+  return `${w.name}${many} ${w.damage || "sand"} · ${title(w.range)}${left}${now}`;
 }
 
-/** A ship's close-in state this round: docked, how a dogfight went, its pilot's aid. */
+/** A ship's state this round: caught by surprise, docked, how a dogfight went, its pilot's
+ *  aid. */
 export function closeIn(fight: TravellerSpaceFight, s: TravellerSpaceShip): string[] {
   const name = (id: string) => fight.ships.find((x) => x.id === id)?.name ?? id;
   const out: string[] = [];
+  if (s.surprised && fight.round === 1) out.push("Surprised: no actions this round");
   for (const pair of fight.docked ?? []) {
     const [a = "", b = ""] = pair.split("|");
     if (a === s.id || b === s.id) out.push(`Docked with ${name(a === s.id ? b : a)}`);
@@ -216,7 +227,7 @@ export function SpaceTracker({
                 key={`${i}-${w.name}`}
                 className={`rpg-badge ${w.state ? "amber" : w.fired ? "dim" : "steel"}`}
               >
-                {gunText(w)}
+                {gunText(w, (ours.repaired ?? []).includes("weapon"))}
               </span>
             ))}
           </div>

@@ -5274,6 +5274,13 @@ export type TravellerRollEntry =
       upp: string;
       unconscious: boolean;
       dead: boolean;
+      /** A Stun hit that took END to 0: the rounds the target can do nothing (p75). */
+      stunned_rounds?: number;
+      /** An animal's Hits at the start and left after the hit (p80). */
+      hits?: number;
+      hits_left?: number;
+      driven_off?: boolean;
+      destroyed?: boolean;
       why?: string;
       picked_by: "owner" | "engine";
       at: string;
@@ -5318,6 +5325,10 @@ export interface TravellerNpc {
   weapon: string;
   out?: boolean;
   dead?: boolean;
+  /** An animal (p80): its starting Hits and what is left; damage comes off these alone. */
+  hits?: number;
+  hits_now?: number;
+  driven_off?: boolean;
 }
 
 /** Characteristics as the engine stores them: each at full, what is lost, and stun. */
@@ -5341,9 +5352,13 @@ export interface TravellerShip {
   hull_now?: number;
   fuel?: number;
   fuel_now?: number;
+  /** Tons of the fuel aboard that are unrefined (DM-2 on the jump that burns them). */
+  fuel_unrefined?: number;
   cargo?: number;
   payment?: number;
   maintenance?: number;
+  /** Months of maintenance skipped and not yet caught up. */
+  maintenance_skipped?: number;
   account?: number;
   where?: string;
   armour?: number;
@@ -5359,7 +5374,7 @@ export interface TravellerShip {
   hold?: TravellerLot[];
   passengers?: TravellerPassengers[];
   /** Crew hired for pay, beside the Travellers. */
-  crew_hired?: { name: string; role: string; salary: number }[];
+  crew_hired?: { name: string; role: string; salary: number; level?: number }[];
   /** The last month's running costs, by item, with their `total`. */
   last_month?: Record<string, number>;
 }
@@ -5420,6 +5435,8 @@ export interface TravellerShipWeapon {
   kind?: string;
   /** Missiles or sand canisters left in the turret, in a fight. */
   ammo?: number;
+  /** Weapons of this one kind in a double (2) or triple (3) turret, fired as one. */
+  count?: number;
 }
 
 /** One ship in a space fight; range is kept from the crew's ship ("ship"). */
@@ -5430,6 +5447,8 @@ export interface TravellerSpaceShip {
   initiative: number;
   thrust: number;
   thrust_lost?: number;
+  /** The Thrust each critical location took, given back while it is jury-rigged. */
+  thrust_from?: Record<string, number>;
   thrust_left: number;
   evade: number;
   hull: number;
@@ -5458,6 +5477,8 @@ export interface TravellerSpaceShip {
   offline?: string[];
   /** The pilot's Aid Gunners task chain DM, for the round it was rolled. */
   aid?: { round: number; dm: number } | null;
+  /** Caught by surprise: it does nothing in round 1. */
+  surprised?: boolean;
 }
 
 /** Missiles one ship launched at one target in one round, flying as one. */
@@ -5510,6 +5531,8 @@ export interface TravellerCombat {
   order: TravellerCombatant[];
   npcs: TravellerNpc[];
   why: string;
+  /** Who is stunned past END 0, and the last round they can do nothing (p75). */
+  stunned?: Record<string, number>;
 }
 
 export interface RpgGameState {
@@ -5625,7 +5648,8 @@ export type RpgEntry =
         | "upkeep"
         | "fact"
         | "gear"
-        | "shop";
+        | "shop"
+        | "rads";
       seat?: string;
       detail: Record<string, unknown>;
       at: string;
@@ -5769,13 +5793,15 @@ export interface TravellerPending {
   options?: { label: string; specialities: string[] | null }[];
   applied?: Record<string, unknown>[];
   /** Tables the event sends the Traveller to. `ways` is how the next may be taken: a plain
-   *  "roll", a set row ("result", with its `result_text`), or "lowest" of `lowest_of` rolls. */
+   *  "roll", a set row ("result", with its `result_text`), or "lowest" of `lowest_of` rolls
+   *  ("highest" of `highest_of`). */
   rolls?: {
     table: string;
-    ways?: ("roll" | "result" | "lowest")[];
+    ways?: ("roll" | "result" | "lowest" | "highest")[];
     result?: number;
     result_text?: string;
     lowest_of?: number;
+    highest_of?: number;
   }[];
   effect?: [number, number, number];
   dice?: string;
@@ -5801,6 +5827,8 @@ export interface TravellerEventStep {
   total?: number;
   target?: number;
   injury?: { characteristic: string; lost: number };
+  /** A parole roll the step made, and the threshold it left. */
+  parole?: { how: string; value: number };
   applied?: { kind: string; args: Record<string, unknown> }[];
 }
 
@@ -5817,7 +5845,8 @@ export interface TravellerGear {
 
 export interface TravellerHintAction {
   label: string;
-  action?: "adjust" | "event_check";
+  /** `parole_roll` rolls a die on a prisoner's Parole Threshold (`args.how`: reduce or reroll). */
+  action?: "adjust" | "event_check" | "parole_roll";
   args?: Record<string, unknown>;
   /** A skill whose specialty the words leave open: pick one of these. */
   specialities?: string[] | null;
@@ -5846,7 +5875,7 @@ export interface TravellerLifepath {
   step: string;
   upp: string | null;
   rolled: number[] | null;
-  chars: { full: Record<string, number> } | null;
+  chars: { full: Record<string, number>; lost?: Record<string, number> } | null;
   skills: { base: Record<string, number>; specialities: Record<string, Record<string, number>> };
   age: number;
   terms: number;
@@ -5945,6 +5974,8 @@ export interface TravellerGuide {
     assignments: {
       id: string;
       summary: string;
+      /** Qualification as this assignment reads it (a university DM can name one). */
+      qualify?: TravellerOdds | null;
       survival: TravellerOdds | null;
       advancement: TravellerOdds | null;
     }[];

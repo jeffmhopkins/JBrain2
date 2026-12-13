@@ -1,6 +1,6 @@
 ---
 name: heal
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -10,7 +10,7 @@ params:
       description: The Traveller being treated (the patient).
     method:
       type: string
-      description: 'first aid: a medic treats wounds soon after they are taken (the medic''s
+      description: 'first aid: a medic starts within one minute of the injury (the medic''s
         Medic check, rolled now; its Effect is the points restored), once per injury until
         new damage. surgery: for a patient
         with STR, DEX and END all hurt (the same check; a failure costs the patient points).
@@ -43,8 +43,10 @@ params:
         patient wants healed first, in order. Unnamed, points are shared evenly.'
     dms:
       type: array
-      description: 'first aid and surgery, optional: up to four DMs on the Medic check, each
-        {source, value}: a medikit, no kit at all, working under fire.'
+      description: 'first aid and surgery, optional: up to four other DMs the rules list for
+        the Medic check, each {source, value}. Not the medikit or an implant: give medikit_tl or
+        implant_tl and the engine adds those. Circumstances such as working under fire or
+        poor light are a bane.'
       items:
         type: object
         properties:
@@ -57,8 +59,28 @@ params:
         - value
     boon:
       type: boolean
+      description: 'Optional: the medic has help, such as a competent aid or good conditions.'
     bane:
       type: boolean
+      description: 'Optional: the medic is hindered, such as working under fire or in the dark.'
+    medikit_tl:
+      type: integer
+      description: 'first aid, optional: the Tech Level of the medikit the medic uses. The
+        engine adds the book''s DM (none below TL10).'
+    facility_tl:
+      type: integer
+      description: 'surgery and medical care, optional: the Tech Level of the sickbay or
+        hospital. Needed with implant_tl or billed.'
+    implant_tl:
+      type: integer
+      description: 'surgery, optional: the Tech Level of the patient''s highest relevant augment
+        (cybernetic or genetic). If it is ahead of facility_tl the surgeon''s check takes DM- the
+        difference.'
+    billed:
+      type: boolean
+      description: 'surgery and medical care, optional: a hospital that charges (not the crew''s
+        own sickbay). The engine takes the book''s fee from the patient''s credits (surgery
+        1D x Cr50 x TL; care about Cr100 a month per TL) and says what is still owed.'
   required:
   - seat
   - method

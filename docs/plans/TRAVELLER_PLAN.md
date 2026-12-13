@@ -1,9 +1,9 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-13 · rulebook audit applied (rulings in `../reference/TRAVELLER_RULINGS.md`) · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
-*Traveller Core Rulebook* (2022 update) on 2026-12-09, and wants to **play it as written**:
+*Traveller Core Rulebook* (2020 printing, with the 2022 update's errata) on 2026-12-09, and wants to **play it as written**:
 "How it's intended with its rule set and character generation and all that. Not a bastardized
 shortened version." He wants to be able to say he plays Traveller and understands it. So this
 is not a conversion onto the dice-pool game of `SCIFI_RPG_PLAN.md`. It is a second ruleset
@@ -101,8 +101,8 @@ group, at the table, with the personas creating beside the owner.
 2. Optionally, pre-career education (university or military academy): entry, skills, events
    and graduation.
 3. Career terms. Each term covers qualification (or the draft, or the drifter career),
-   assignment, basic training, the skill table choice, survival, mishap or event, commission
-   and advancement, rank bonuses, and aging from the term that calls for it. Then the choice
+   assignment, basic training, the skill table choice, survival, mishap (then the event, if
+   still in the career, p16) or event, commission and advancement, rank bonuses, and aging from the term that calls for it. Then the choice
    to continue.
 4. Mustering out: benefits and cash, pensions, medical debt.
 5. The Connections Rule between seats, then the group's skill package.
@@ -124,6 +124,9 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
+- A commission gained in a term (rolled, or an event's promotion taken as one) ends that
+  term's rolls: no advancement follows (p16). The early commission before a first term does
+  not bar that term's advancement.
 - University's level-0 skill names its specialty when chosen, since graduating raises it to 1.
 - Gambler at any level, 0 included, gives the cash DM.
 - A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
@@ -177,8 +180,9 @@ knew nothing of Traveller, driving the real screens):
   gains and raises (a specialty picked from the pack's list), associates, DMs, benefit
   rolls, characteristic and Parole Threshold changes, table rolls (the career's own mishaps
   included), leaving and the next term's career. A sentence after a check carries which
-  result it follows, and the screen passes over the other's. Only words the pack did not type
-  are read (`untyped` on the held event), so nothing is applied twice. An injury row offers
+  result it follows, and the screen passes over the other's. The words the pack typed in part
+  are read too, less what was typed (`untyped` on the held event, with what it `covered`), so
+  nothing is applied twice and nothing is lost. An injury row offers
   its losses as injuries, and "by 1D" rolls once the characteristic is named
   (`injury_roll`). Nothing in creation is typed by hand except the optional connection's
   other Traveller.
@@ -194,7 +198,8 @@ knew nothing of Traveller, driving the real screens):
   technology or term it names must be in the rules glossary or the campaign's own pages. A
   narration naming one that is in neither is flagged in the run log for the owner, and the
   prompt says so.
-- **Referee tools.** `call_for_check` (skill, characteristic, difficulty, DMs, timeframe, why),
+- **Referee tools.** `call_for_check` (skill, characteristic, difficulty, DMs, boon or bane,
+  chain, tasks done at once, timeframe and haste, why),
   `opposed_check`, the combat tools (start, act, attack, apply damage, end), `heal`,
   `pass_time`, `credits`, the NPC roster tools, and two lookups: `look_up_rules` and
   `read_book` (this chapter's sections, by name, under a size cap). Clocks are a Forged in the
@@ -202,7 +207,8 @@ knew nothing of Traveller, driving the real screens):
 - **The chapter in play.** The brief carries the chapter's hidden notes and its section list.
   The referee reads the section for the scene at hand rather than holding the whole book.
 - **Ask the referee.** It answers rules questions from the rulebook corpus with page
-  references. It answers world questions from what the table has seen, never from the
+  references. A Traveller game's ask uses its own prompt (`rpg/traveller_ask.prompt`, tuned
+  live as `traveller_ask`), never the dice-pool game's `ask.prompt`. It answers world questions from what the table has seen, never from the
   campaign's pages.
 
 **T3 as built** (`rpg/traveller/play.py`, `rpg/traveller/referee.py`, `rpg/referee.prompt`,
@@ -272,9 +278,13 @@ adventure. Readings taken:
   model's planning to the table. Its checks were nearly all Recon and mostly came back
   "nothing".
 - Task chains and help (p60), as that same GM ran them: `call_for_check` takes `chain`, and
-  the engine adds the DM from the Effect of the last check in the scene. A crewmate helping
-  rolls first, and then the main check chains from theirs. Until then the engine had the chain
-  table and nothing called it.
+  the engine adds the DM from the Effect of the last check the crew rolled in the scene (never
+  an opposed check's other side). A crewmate helping rolls first, and then the main check
+  chains from theirs. Until then the engine had the chain table and nothing called it.
+  `also_doing` makes a check a step harder for each other task done at once (p59);
+  `timeframe` with the player's `haste` moves the task up or down the Timeframes Table at
+  DM-2 or DM+2 a step, and the engine rolls the time taken and moves the clock outside a fight
+  (p60).
 - Story, the way the reference tables tell it (2026-12-12). The referee prompt (v11) asks for:
   - NPCs who talk in their own manner and want something now;
   - knowledge checks that pay out in history and politics;
@@ -295,7 +305,11 @@ adventure. Readings taken:
   on the engine's dice, heal INT and EDU a point a day beside them, stop once nothing is left
   to heal, and move the clock by the days used; rest leaves a patient who needs surgery worse
   each day, to death. `stun` is the hour's rest. `wake` rolls an unconscious Traveller's END
-  check once a minute, +1 for each failure, and moves the clock. Readings: a Traveller who
+  check once a minute, +1 for each failure, and moves the clock. The book's own DMs come from
+  fields, not the referee's `dms`: `medikit_tl` on first aid (p109), and on surgery
+  `implant_tl` ahead of `facility_tl` (p78). `billed` (a hospital, with `facility_tl`) takes
+  p108's fee from the patient's credits, for surgery and for the days of care used, and names
+  what is still owed. Readings: a Traveller who
   comes round is `awake` while STR or DEX is still 0 (acting at DM-3 on it), until healed off
   0, and goes under again if hurt (the referee's sheet, the seat strip and the export read
   it); first aid is once per injury, until new damage; care, rest and waking wait for a
@@ -312,8 +326,23 @@ adventure. Readings taken:
   full auto (Auto attacks at the target, one after another, the owner picking each, stopping
   once it is down; a dodging target dodges each and pays for each, p72). Ammunition stays
   with the inventory. `opposed_check` runs p59's contest: the first check, then a crew
-  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; the
-  higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
+  opponent's own check or a referee's person on the engine's dice with `opponent_dm`; each
+  side takes its own DMs and boon or bane; the higher Effect wins, a tie is the referee's. Healing (above) was checked against p78-79 too.
+- The combat audit (p70-80, p94, 2026-12-12). `attack` also takes destructive dice (up to 3DD,
+  x10 and no Effect), `stun` (END only; a target taken to END 0 is out for the rounds the
+  damage went past it, cleared by `next_round`), the target's `second` (STR or DEX), `laser`,
+  `bulky`, `dual`, `target_moved_m`, `smart_tl`/`target_tl`, `break_away`, `laser_sight`,
+  `distance_m` with `weapon_range_m` and `scope` (the band and the 100 m rule), the `dive`
+  reaction (DM-2 or DM-1 on every shot that round, the cover's armor, and the diver's next
+  actions lost) and `blast` with `extra_targets` (one roll, each behind their own armor, no
+  dodge). A Traveller's armor is what they wear (`gear` wear and take off; Reflec goes over
+  another suit, lasers read the laser value), and a suit whose skill they lack costs DM-1 a
+  missing level, DM-3 without it, on every check. `start_combat` rolls each side's Tactics
+  check (`tactics`, `their_tactics`). An NPC's attack follows the DM of its wounded
+  characteristic. An animal has `hits` (p80). `apply_damage` rolls `dice`, counts no armor
+  unless given, can take one `characteristic` (a neurotoxin's INT), a grapple's
+  `grapple_effect`, or a dose of `rads` (the lifetime total takes END for good). Rulings:
+  `../reference/TRAVELLER_RULINGS.md`.
 - Training between adventures (`rpg/traveller/training.py`, 2026-12-12). A finished Traveller
   studies one skill at a time in eight-week study periods; each ends with an Average (8+) EDU
   check, a won period counts, and a level takes as many won periods as the level (one for 0).
@@ -334,10 +363,13 @@ adventure. Readings taken:
   pack's own tables (`../reference/TRAVELLER_RULES_PACK.md` "Encounter and reaction tables").
   `encounter` rolls one on the engine's dice and keeps the result as the referee's own note,
   never on the table, so the players meet it only through the story; `reaction` rolls a
-  person's reaction in the open, with the referee's DMs, as a transcript card. The 2022 rulebook
-  has no NPC reaction table (it settles attitude with checks; only animals have a reaction
-  rule, p85), and the owner's pack has none; without one in the pack the tool
-  sends the referee to a social `call_for_check`.
+  person's reaction in the open, with the referee's DMs, as a transcript card. The rulebook
+  has no NPC reaction roll (only animals have a reaction rule, p85), and the owner's pack has
+  none; without one in the pack the tool tells the referee the reaction is their call, with a
+  social `call_for_check` when a Traveller tries to sway the person. `encounter` applies a D66
+  table's DMs to the first die, can roll the daily space check and the Encounter Distance
+  table, flags must-respond rows, rolls the p86-88 quick patron and NPC tables and follows
+  their "Roll on the ... table" rows.
 - **Gear as a history, and the outfitting shop** (owner, 2026-12-12; `rpg/traveller/inventory.py`).
   Every item a Traveller gains, buys, sells or loses is an entry on `sheet["inventory"]` with
   when, where (creation, play, shop, or by hand on the sheet), why, and for money the cost and
@@ -379,15 +411,21 @@ table, the referee's `start_space_combat`, `manoeuvre`, `ship_attack`, `ship_act
 `space_round` and `end_space_combat`). The crew's ship (its hull, Thrust, armor, sensors and
 weapons from the ship sheet, or once from the referee's `our_ship` when the sheet lacks them)
 fights the ships the referee brings, each with its own range band from the crew's ship and a few
-crew numbers (pilot's skill, gunner, sensor operator and mechanic DMs). Each Traveller stands at
-a station (captain, pilot, gunner on a weapon, engineer, sensors), given by the referee or taken
-by best skill. Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
-capital ships) + Thrust, plus the captain's Tactics (naval) Effect, rolled by the engine. Each
-round the referee applies each pilot's Thrust (close, open, or held to evade), each gunner's
+crew numbers (pilot's skill, gunner, sensor operator and engineer DMs, and optionally its
+commander's Tactics). Each Traveller stands at a station (captain, pilot, gunner on a weapon,
+engineer, sensors), given by the referee or taken by best skill, and acts only from it; one
+pilot and one captain; `ship_action reassign` moves a Traveller, who does nothing else that
+round (p161). A ship given as `surprised` takes no actions in round 1 (p155). Initiative is 2D + the pilot's Pilot (by hull size: small craft, spacecraft or
+capital ships) + Thrust, plus the commander's Tactics (naval) Effect (with INT's DM), rolled by the engine. Each
+round the referee applies each pilot's Thrust (close, open, or held to evade; one ship's Thrust
+against the other's nets each round, p156), each gunner's
 shot (Gunner, Average, with the range and laser DMs, a sensor lock's boon, evasion and damage DMs; a crew gunner's
-roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig).
-A hit is dice + Effect − armor off the hull; Effect 6+ and every tenth of the hull lost roll a
-critical by location and Severity, whose effects the engine applies (Thrust, armor, a weapon,
+roll is a check the owner picks dice for) and the actions step (a sensor lock, a jury-rig:
+Engineer, INT or EDU, DM minus the Severity and DM+1 a round already worked, which sets the
+critical's effects aside, bar hull damage and what was destroyed, for 1D hours of rounds).
+A hit is dice + Effect − armor off the hull (a double or triple turret fires as one, +1 a
+damage die a weapon past the first); Effect 6+ and every 10% of the hull (rounded up) lost
+roll a critical by location (re-rolled when the ship lacks it) and Severity, whose effects the engine applies (Thrust, armor, a weapon,
 fuel, more hull, injuries to the crew). The crew's ship's hull and criticals mirror to the ship
 sheet and carry with the campaign until the referee's `ship` tool mends them (`repair`). An AI
 seat reads its station on its sheet and acts from it. On the play screen a space-fight card
@@ -414,7 +452,7 @@ with full magazines. **Countermeasures**
 (`ship_action`): `point_defence` (a turret laser against a salvo about to strike, Gunner
 (turret), its Effect the missiles downed; the laser cannot also fire that round),
 `jam_missiles` (Electronics (sensors), Difficult, with the sensors' DMs; once a round each
-salvo), and `disperse_sand` (a sandcaster before an enemy laser fires on the crew, one
+salvo; for an ally too, when both are Adjacent to the crew's ship), and `disperse_sand` (a sandcaster before an enemy laser fires on the crew, one
 canister, 1D + Effect armor against the next laser shot that round). A ship the referee runs
 puts up sand by itself against each crew laser shot while it has a sandcaster unused that
 round. **Electronic warfare**: `break_lock` and `jam_comms` are opposed Electronics (sensors)
@@ -434,7 +472,8 @@ the other pilot answers on the engine's dice), each with its tonnage DM (-1 at 5
 100 and -1 a 100 tons past it), -1 to the crew for each enemy within Close past the first, +1
 for each point of Thrust put in (the acting ship's `thrust`, the other ship all it has left),
 and last round's winner's margin. This round the winner's attacks on the loser get DM+2 and
-the loser's DM-2, a ship of 100 tons or more DM-6 on its attacks in the dogfight, and a draw
+the loser's DM-2, a ship of 100 tons or more DM-6 on its attacks at Close or Adjacent whether
+or not a dogfight was called, and a draw
 keeps both ships' `fixed` mounts off each other. The dogfight's six-second rounds are kept as
 the fight's own rounds: the engine runs one round clock. `dock` (a point of Thrust, Adjacent
 range) is a Pilot check, opposed with a bane on the docker when the other ship is unwilling;
@@ -480,7 +519,8 @@ through two tools, `jump` (one step a call: `plot`, `engage`, `arrive`) and `tra
   DM-1 per parsec); a success holds the plot in the game's `jump` state, a failure is plotted
   again. `engage` asks the engineer for an Easy Engineer (j-drive) check (EDU) with the plot's
   Effect chained in, DM-4 inside the 100-diameter limit, DM-2 on unrefined fuel and DM-1 a month
-  of overdue maintenance, each named by the referee. Pass or fail the ship jumps: the drive
+  of overdue maintenance (the limit named by the referee; the fuel and the maintenance also read
+  from the ship's own record, which `upkeep refuel` and a skipped `upkeep month` keep). Pass or fail the ship jumps: the drive
   burns a tenth of the hull's tonnage per parsec (whole tons, rounded up), the engine rolls
   148+6D hours, and the ship is *In jump space*. A jump past the drive's rating or the fuel in the
   tanks is refused before any roll.

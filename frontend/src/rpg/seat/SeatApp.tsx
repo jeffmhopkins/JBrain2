@@ -18,7 +18,7 @@ import { SeatCharacter } from "../SeatCharacter";
 import { ClockChip } from "../bits";
 import { moveText, seatLine } from "../game";
 import { CombatTracker, isTraveller, termsFallback } from "../traveller/TravellerPlay";
-import { CHECK_RULE } from "../traveller/coach";
+import { PLAY_CHECK_RULE } from "../traveller/coach";
 import { type SeatClient, SeatError, type SeatState, type SeatView, seatClient } from "./client";
 import { forgetSeatToken, guardSeatPage, takeSeatToken } from "./link";
 
@@ -505,7 +505,7 @@ export function SeatPage({ client }: { client: SeatClient }): ReactNode {
           title={`Roll for ${myName} · ${rollTitle(pick)}`}
           note={rollNote(pick)}
           info={pick.roll === "action" ? "roll" : pick.roll === "vice" ? "stress" : "resist"}
-          {...(pick.roll === "check" ? { infoRule: CHECK_RULE } : {})}
+          {...(pick.roll === "check" ? { infoRule: PLAY_CHECK_RULE } : {})}
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}
@@ -598,7 +598,7 @@ function SeatBody({
           );
         })}
         <span className="rpg-strip-info">
-          <RulesInfo topic="seats" />
+          <RulesInfo topic={view.ruleset === "traveller" ? "travellerSeats" : "seats"} />
         </span>
       </div>
       {view.clocks.length > 0 && (

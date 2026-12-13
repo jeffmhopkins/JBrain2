@@ -7,7 +7,7 @@ params:
   properties:
     fuel:
       type: integer
-      description: Tons of fuel to add (refueling) or take away (a jump, a burn), signed.
+      description: Tons of fuel to add or take away (a burn, a leak), signed; added fuel costs nothing, so fuel bought or skimmed goes through upkeep refuel (refined Cr500/t, unrefined Cr100/t).
     hull:
       type: integer
       description: Hull points to take away (damage) or add back (repairs), signed.

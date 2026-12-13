@@ -655,7 +655,7 @@ function EventPromotion({ ctx, commission }: { ctx: StepContext; commission?: bo
     <section className="rpg-card rpg-pad tv-col">
       <p className="rpg-f">
         {commission
-          ? "An event this term gives an automatic promotion or commission, so neither is rolled. Take the commission now and roll advancement as normal, or keep it as the promotion."
+          ? "An event this term gives an automatic promotion or commission, so neither is rolled. Take the commission now (then there's no advancement roll this term), or keep it as the promotion."
           : "An event this term gives an automatic promotion, so advancement isn't rolled."}
         <TermInfo term={ctx.terms[commission ? "commission" : "advancement"]} />
       </p>
@@ -1326,19 +1326,23 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
     const c = all.find((x) => x.id === screen.career);
     const g = guide?.careers.find((x) => x.id === screen.career);
     const a = c?.assignments.find((x) => x.id === screen.assignment);
+    // The assignment's own odds: a university DM can name one assignment (p14).
+    const odds = g?.assignments.find((x) => x.id === screen.assignment)?.qualify ?? g?.qualify;
+    // Only an automatic entry skips the roll; a sure roll is still rolled.
+    const free = !odds || odds.label === "automatic";
     return (
       <Ask
         title={`Apply to ${c?.name ?? screen.career}`}
         why={
-          g?.qualify?.chance === 100 || !g?.qualify
+          free
             ? `As ${a?.name ?? screen.assignment}. Anyone can join: no roll needed.`
-            : `As ${a?.name ?? screen.assignment}. One application a term: roll ${g.qualify.label} or better on two dice.`
+            : `As ${a?.name ?? screen.assignment}. One application a term: roll ${odds.label} or better on two dice.`
         }
         info={ctx.terms.qualification}
         onBack={back({ at: "assignments", career: screen.career })}
       >
         <div className="tv-odds-row">
-          <Odds label="Chance to get in" odds={g?.qualify} />
+          <Odds label="Chance to get in" odds={odds} />
         </div>
         {(g?.qualify_dms ?? []).length > 0 && (
           <ul className="tv-bullets">
@@ -1351,7 +1355,7 @@ function NewTerm({ ctx }: { ctx: StepContext }) {
           ctx={ctx}
           action="qualify"
           args={{ career: screen.career, assignment: screen.assignment }}
-          label={g?.qualify?.chance === 100 || !g?.qualify ? "Join" : "Roll to join"}
+          label={free ? "Join" : "Roll to join"}
         />
       </Ask>
     );
@@ -1507,7 +1511,7 @@ function EducationSkills({ ctx }: { ctx: StepContext }) {
   return (
     <Ask
       title="What do you study?"
-      why="Pick two subjects from your course. One starts at level 1; the other at 0, and graduating raises it to 1."
+      why="Pick two subjects from your course. One starts at level 1, the other at 0; graduating raises them to 2 and 1."
     >
       <Pick
         label="Main subject, level 1"
@@ -2929,6 +2933,18 @@ function HintButton({
       />
     );
   }
+  if (action.action === "parole_roll") {
+    return record?.parole ? (
+      <span className="rpg-msg">✓ Parole threshold now {record.parole.value}.</span>
+    ) : (
+      <RollButtons
+        ctx={ctx}
+        action="parole_roll"
+        args={{ ...action.args, step }}
+        label={action.label}
+      />
+    );
+  }
   const args = action.args as { kind: string; args: Record<string, unknown> };
   const isDone = done.has(changeKey(args.kind, args.args));
   const needs = action.specialities && action.specialities.length > 0 ? action.specialities : null;
@@ -3027,6 +3043,14 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
             label={`Roll ${twice} on the ${table} table, keep the lower`}
           />
         )}
+        {ways.includes("highest") && (
+          <RollButtons
+            ctx={ctx}
+            action="event_roll"
+            args={{ how: "highest" }}
+            label={`Roll ${roll?.highest_of === 3 ? "three times" : "twice"} on the ${table} table, keep the higher`}
+          />
+        )}
         {ways.includes("roll") && (
           <RollButtons ctx={ctx} action="event_roll" label={`Roll on the ${table} table`} />
         )}
@@ -3071,7 +3095,8 @@ function EventCard({ ctx, item }: { ctx: StepContext; item: TravellerPending }) 
               : "Nothing to do: it's already on your sheet."
             : "That's everything the event asks for."}
         </span>
-        {hints.length > 0 && <SomethingElse ctx={ctx} />}
+        {/* A pack can type part of an event and word the rest; the guide may miss a part. */}
+        <SomethingElse ctx={ctx} />
         {finish}
       </section>
     );
@@ -3247,6 +3272,8 @@ const ELSE_KINDS = [
   ["eject", "Leave the career"],
   ["stay", "Stay in the career"],
   ["promotion", "A promotion"],
+  ["parole", "Parole threshold"],
+  ["no_graduation", "No graduation this term"],
 ] as const;
 const DM_WHICH = ["qualification", "advancement", "commission", "benefit", "survival"] as const;
 const CHANGES = ["-3", "-2", "-1", "+1", "+2", "+3", "+4"] as const;
@@ -3282,7 +3309,7 @@ function SomethingElse({ ctx }: { ctx: StepContext }) {
           ? which && change
             ? { which, value: n }
             : null
-          : kind === "benefit_rolls"
+          : kind === "benefit_rolls" || kind === "parole"
             ? change
               ? { change: n }
               : null
@@ -3326,7 +3353,7 @@ function SomethingElse({ ctx }: { ctx: StepContext }) {
       {kind === "dm" && (
         <Pick label="On which roll" value={which} options={DM_WHICH} onChange={setWhich} />
       )}
-      {["characteristic", "dm", "benefit_rolls"].includes(kind) && (
+      {["characteristic", "dm", "benefit_rolls", "parole"].includes(kind) && (
         <Pick label="By how much" value={change} options={CHANGES} onChange={setChange} />
       )}
       <button

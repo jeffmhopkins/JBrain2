@@ -316,6 +316,10 @@ export function gearStats(g: TravellerGear): string {
   if (s.damage !== undefined) out.push(`dmg ${String(s.damage)}`);
   if (s.range !== undefined) out.push(`range ${String(s.range)}`);
   if (s.protection !== undefined) out.push(`prot ${String(s.protection)}`);
+  if (s.protection_vs_lasers !== undefined) out.push(`${String(s.protection_vs_lasers)} vs lasers`);
+  if (s.stacks_with_other_armour === true) out.push("worn over other armor");
+  if (typeof s.skill_required === "string" && s.skill_required)
+    out.push(`needs ${s.skill_required}`);
   if (s.kg !== undefined) out.push(`${String(s.kg)} kg`);
   if (Array.isArray(s.traits) && s.traits.length) out.push(s.traits.join(", "));
   else if (typeof s.traits === "string" && s.traits) out.push(s.traits);

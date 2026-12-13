@@ -114,7 +114,7 @@ def test_a_ship_carries_its_armour_sensors_and_weapons_for_a_fight() -> None:
     with pytest.raises(RuleError):
         sh.spec({"name": "K", "sensors": "psychic"})
     # A pack's entry in a shape of its own is passed over, the rest of the ship kept.
-    odd = sh.spec({"name": "K"}, {**CRAFT, "weapons": ["double turret"], "sensors": 3})
+    odd = sh.spec({"name": "K"}, {**CRAFT, "weapons": ["a laser somewhere"], "sensors": 3})
     assert "weapons" not in odd and "sensors" not in odd and odd["hull"] == 80
     kept = sh.clean({**sh.new_ship(got), "weapons": [laser]})
     assert kept is not None and kept["weapons"][0]["mount"] == "turret"
@@ -240,6 +240,8 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
                 "name": "Old",
                 "fuel": 41,
                 "fuel_now": 10,
+                "fuel_unrefined": 4,
+                "maintenance_skipped": 2,
                 "account": 900,
                 "where": "Orlan",
                 "crew_hired": [{"name": "Ola", "role": "Pilot", "salary": 5000}],
@@ -270,6 +272,8 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     assert ship["tons"] == 200 and ship["fuel_now"] == 10 and ship["hull_now"] == 80
     assert ship["account"] == 900 and ship["where"] == "Orlan"
     assert ship["crew_hired"] == [{"name": "Ola", "role": "Pilot", "salary": 5000}]
+    # Unrefined fuel and skipped maintenance carry into the next game's jump checks.
+    assert ship["fuel_unrefined"] == 4 and ship["maintenance_skipped"] == 2
     assert state["worlds"][0]["uwp"] == "B564745-8"
     state["scene"]["number"] = 1
     await r.start(CTX, number)

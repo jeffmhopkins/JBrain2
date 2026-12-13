@@ -1,6 +1,6 @@
 ---
 name: npc_update
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -29,7 +29,8 @@ params:
     rest_days:
       type: integer
       description: 'Traveller games only, optional: days of full rest they have had since
-        they were hurt; the engine heals them by the book''s natural healing.'
+        they were hurt; the engine heals them by the book''s natural healing (an animal''s
+        Hits, 1D a day).'
   required:
   - npc
 ---

@@ -171,3 +171,14 @@ export const CHECK_RULE: Rule = {
     "Rolls on a table read the 1D or 2D total as the row to take instead.",
   ],
 };
+
+/** A task check in play (Core p56-59): the creation wording above leaves out skill and Effect,
+ *  which decide nearly every roll at the table. */
+export const PLAY_CHECK_RULE: Rule = {
+  title: "A Traveller check",
+  body: [
+    "Roll 2D and add the characteristic's DM and your level in the skill. With no level in the skill at all it's DM-3; level 0 adds nothing but spares you that. Add any other DM the rules name, such as range, aiming or cover.",
+    "Meet or beat the target to succeed: Average is 8+. A boon rolls three dice and keeps the best two; a bane keeps the worst two.",
+    "Effect is how far over or under the target you land. 0 or more succeeds and 6 or more is exceptional; -1 just misses and -6 or worse is an exceptional failure. In a fight, Effect adds to the damage.",
+  ],
+};

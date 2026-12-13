@@ -1,6 +1,6 @@
 ---
 name: shop
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -22,3 +22,5 @@ params:
 ---
 Open a shopping trip when the crew goes to buy gear: the players outfit their Travellers from
 the rules' gear list, up to the tech level, on their own screens. Close it when they move on.
+The shop does not know the world's Law Level: what the law there forbids is yours to rule in
+the story (a seized weapon is a gear lose).
