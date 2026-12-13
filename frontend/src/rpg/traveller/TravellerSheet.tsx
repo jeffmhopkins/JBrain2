@@ -96,6 +96,7 @@ function Stats({
   chars?: Record<string, TravellerTerm> | undefined;
 }) {
   const full = path.chars?.full ?? {};
+  const lost = path.chars?.lost ?? {};
   return (
     <>
       <span className="rpg-f">
@@ -113,10 +114,12 @@ function Stats({
       <div className="tv-chars">
         {CHARS.map((c) => {
           const v = full[c] ?? 0;
-          const dm = characteristicDm(v);
+          // Damage lowers the DM until healed (p74): the DM reads the value as it stands now.
+          const now = v - (lost[c] ?? 0);
+          const dm = characteristicDm(now);
           return (
             <div key={c} className="tv-ch">
-              <b>{v}</b>
+              <b>{now === v ? v : `${now}/${v}`}</b>
               <span className="tv-with-info">
                 {c}
                 <TermInfo term={chars?.[c]} />

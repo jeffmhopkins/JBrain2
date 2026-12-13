@@ -384,7 +384,8 @@ def test_an_event_promotion_taken_as_the_commission_needs_no_dice() -> None:
     assert _shown_check(sheet, promoted) is None
     done = cr.act(sheet, RULES, "commission", {}, own_dice=True, rng=Dice())
     assert done["result"] is True and "roll" not in done
-    assert sheet["lifepath"]["step"] == "advancement"
+    # p16: a commission gained this term ends its rolls, with no advancement after it.
+    assert sheet["lifepath"]["step"] == "term end"
     assert "promoted" not in sheet["lifepath"]["term"]
 
 
@@ -712,3 +713,93 @@ def test_an_associate_is_described_through_the_action() -> None:
         cr.act(
             sheet, RULES, "describe_associate", {"index": 0, "about": 5}, own_dice=False, rng=Dice()
         )
+
+
+# ---------- the rulebook audit: creation ----------
+
+
+def _held(sheet: dict[str, Any], text: str, effects: list[dict[str, Any]]) -> list[Any]:
+    """The hints a screen gets for an event held now with these words and typed effects."""
+    path = cr.load(sheet, RULES)
+    path._hold("Spacers event 3", text, effects, Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    sheet["lifepath"] = path_to_dict(path)
+    return cr.view(sheet, RULES, PACK_OBJ)["pending"][-1]["hints"]
+
+
+def test_a_partly_typed_event_still_offers_its_untyped_words() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    hints = _held(
+        sheet,
+        "Frozen and revived badly. Reduce STR, DEX or END by 1. You are not ejected.",
+        [{"ejected": False}],
+    )
+    assert [a["label"] for h in hints for a in h["actions"]] == ["STR -1", "DEX -1", "END -1"]
+    # Typed in full: nothing is offered twice.
+    assert _held(sheet, "Gain an Ally. Gain DM+2 to your next Advancement roll.",
+                 [{"ally": 1}, {"dm_next": "advancement", "value": 2}]) == []  # fmt: skip
+    assert _held(sheet, "Disaster! Roll on the Mishap Table, but you are not ejected.",
+                 [{"roll": "mishap"}, {"ejected": False}]) == []  # fmt: skip
+    # "Gain an Ally. Either gain Drive 1 or DM+4 ...": the Ally was typed, the choice was not.
+    hints = _held(
+        sheet,
+        "Gain an Ally. Either gain Drive 1 or DM+4 to your next Advancement roll.",
+        [{"ally": 1}],
+    )
+    assert [[a["label"] for a in h["actions"]] for h in hints] == [
+        ["Gain Drive 1", "DM+4 on your next Advancement roll"]
+    ]
+
+
+def test_survival_odds_never_reach_certain_and_entry_odds_count_worded_dms() -> None:
+    assert cr._chance(2, natural_two_fails=True) == 97
+    assert cr._chance(-3, natural_two_fails=True) == 97
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    sheet["lifepath"]["chars"]["full"]["INT"] = 15
+    guide = cr.view(sheet, RULES, PACK_OBJ)["guide"]
+    navy = next(c for c in guide["careers"] if c["id"] == "navy")
+    dock = next(a for a in navy["assignments"] if a["id"] == "dock")
+    assert dock["survival"]["chance"] == 97  # DEX or INT 5+ with INT 15: a natural 2 fails
+    sheet["lifepath"]["chars"]["full"]["SOC"] = 9
+    sheet["lifepath"]["terms"] = 1
+    guide = cr.view(sheet, RULES, PACK_OBJ)["guide"]
+    uni = next(e for e in guide["education"] if e["id"] == "university")
+    path = cr.load(sheet, RULES)
+    assert uni["entry"]["dm"] == path.chars.dm("EDU") + 0  # type: ignore[union-attr]  # -1 +1
+
+
+def test_qualify_odds_are_given_for_each_assignment() -> None:
+    from tests.unit.test_traveller_lifepath import _civil
+
+    citizen = _civil("citizen", "corporate")
+    citizen["assignments"].append({**citizen["assignments"][0], "id": "worker", "name": "w"})
+    citizen["skill_tables"]["worker"] = citizen["skill_tables"]["corporate"]
+    citizen["ranks"]["worker"] = citizen["ranks"]["corporate"]
+    pack = copy.deepcopy(PACK)
+    pack["careers"].append(citizen)
+    rules = rules_from_pack(pack)
+    sheet = cr.new_sheet("Ash", "invented_rules", rules)
+    _ready(sheet, rules)
+    path = cr.load(sheet, rules)
+    path.education = {"graduated": True, "entered": True}
+    career = rules.career("citizen")
+    corporate = cr._qualify_odds(path, career, "corporate")
+    worker = cr._qualify_odds(path, career, "worker")
+    assert corporate is not None and worker is not None
+    assert corporate["dm"] == worker["dm"] + 1  # p14: the university DM names corporate
+
+
+def test_a_parole_roll_and_a_war_draft_take_one_die() -> None:
+    sheet = cr.new_sheet("Ash", "invented_rules", RULES)
+    _ready(sheet)
+    path = cr.load(sheet, RULES)
+    path.careers = [CareerRecord("prisoner", "inmate")]
+    path.current, path.parole = 0, 9
+    path._hold("lawyer", "Reduce your Parole Threshold by 1D.", [], Step.COMMISSION)  # pyright: ignore[reportPrivateUsage]
+    sheet["lifepath"] = path_to_dict(path)
+    (hint,) = cr.view(sheet, RULES, PACK_OBJ)["pending"][-1]["hints"]
+    assert hint["actions"][0]["action"] == "parole_roll"
+    done = cr.act(sheet, RULES, "parole_roll", {"how": "reduce", "step": 0},
+                  own_dice=False, rng=Dice(4))  # fmt: skip
+    assert done["result"] == 5 and sheet["lifepath"]["parole"] == 5

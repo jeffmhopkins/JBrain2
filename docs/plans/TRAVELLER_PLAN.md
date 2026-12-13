@@ -101,8 +101,8 @@ group, at the table, with the personas creating beside the owner.
 2. Optionally, pre-career education (university or military academy): entry, skills, events
    and graduation.
 3. Career terms. Each term covers qualification (or the draft, or the drifter career),
-   assignment, basic training, the skill table choice, survival, mishap or event, commission
-   and advancement, rank bonuses, and aging from the term that calls for it. Then the choice
+   assignment, basic training, the skill table choice, survival, mishap (then the event, if
+   still in the career, p16) or event, commission and advancement, rank bonuses, and aging from the term that calls for it. Then the choice
    to continue.
 4. Mustering out: benefits and cash, pensions, medical debt.
 5. The Connections Rule between seats, then the group's skill package.
@@ -124,6 +124,9 @@ change logged against the event, as on a paper sheet. Readings taken where the b
 - A term cut short by a mishap counts as a full term served; only its benefit roll is lost.
 - A pension is earned for each career of five or more terms, and pensions add up.
 - A graduate who fails the early commission may still try the first term's commission.
+- A commission gained in a term (rolled, or an event's promotion taken as one) ends that
+  term's rolls: no advancement follows (p16). The early commission before a first term does
+  not bar that term's advancement.
 - University's level-0 skill names its specialty when chosen, since graduating raises it to 1.
 - Gambler at any level, 0 included, gives the cash DM.
 - A roll on "X or Y" uses whichever the player names; unnamed, it takes the better DM.
@@ -177,8 +180,9 @@ knew nothing of Traveller, driving the real screens):
   gains and raises (a specialty picked from the pack's list), associates, DMs, benefit
   rolls, characteristic and Parole Threshold changes, table rolls (the career's own mishaps
   included), leaving and the next term's career. A sentence after a check carries which
-  result it follows, and the screen passes over the other's. Only words the pack did not type
-  are read (`untyped` on the held event), so nothing is applied twice. An injury row offers
+  result it follows, and the screen passes over the other's. The words the pack typed in part
+  are read too, less what was typed (`untyped` on the held event, with what it `covered`), so
+  nothing is applied twice and nothing is lost. An injury row offers
   its losses as injuries, and "by 1D" rolls once the characteristic is named
   (`injury_roll`). Nothing in creation is typed by hand except the optional connection's
   other Traveller.
