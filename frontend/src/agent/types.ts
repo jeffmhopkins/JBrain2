@@ -408,6 +408,9 @@ export interface TranscriptTurn {
     result_brief?: string;
     /** A rich tool-result view (e.g. a list_card), persisted so it replays too. */
     view?: ViewPayload | null;
+    /** A Coder edit's `diff` views, one per file it changed (a later one for a path
+     * replacing the earlier), as the live reducer builds them. */
+    diffs?: ViewPayload[];
     /** The answer-text length when the tool was called — the split point an image
      * turn replays around (preamble → image → reply). */
     text_offset?: number;
@@ -425,9 +428,9 @@ export interface TranscriptTurn {
    * bubble's "Thought for …" label on reopen. Null/absent for user turns, turns with no run,
    * and a live snapshot. */
   elapsed_ms?: number | null;
-  /** A Coder turn's latest plan. The live-run snapshot carries it
-   * (`TranscriptAccumulator.render_snapshot`); a stored turn does not yet. */
-  plan?: PlanEntry[];
+  /** A Coder turn's latest plan, from the live-run snapshot
+   * (`TranscriptAccumulator.render_snapshot`) or the stored turn. Null for other turns. */
+  plan?: PlanEntry[] | null;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload

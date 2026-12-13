@@ -306,6 +306,7 @@ async def test_a_turn_runs_from_connect_to_close() -> None:
     assert (
         transcript.users == ["fix the bug"] and transcript.answers[0]["assistant_text"] == "Done."
     )
+    assert "plan" in transcript.answers[0]  # the turn's plan (none here) goes with it
     # The relay through the session's gateway, with its relay secret.
     assert agent.connects == [(f"ws://{GW}:8090/relay", Keys().secret(SID, 0))]
     assert agent.methods() == ["initialize", "session/new", "session/prompt"]

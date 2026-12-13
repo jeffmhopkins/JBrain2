@@ -87,6 +87,8 @@ class TurnRecord:
     # The assistant turn as the model was sent it (`TranscriptAccumulator.wire`); None when
     # unrecorded. Server-side only — the replay reads it, the PWA never does.
     wire: dict[str, Any] | None = None
+    # A Coder turn's latest plan, replayed on reopen; None for every other turn.
+    plan: list[dict[str, Any]] | None = None
 
 
 class AgentTranscript:
@@ -168,6 +170,7 @@ class AgentTranscript:
         tools: Sequence[dict[str, Any]],
         reasoning: str = "",
         wire: dict[str, Any] | None = None,
+        plan: list[dict[str, Any]] | None = None,
     ) -> None:
         """Append ONLY an assistant turn — no user turn — for a completion the owner didn't
         type. The deferred-analysis auto-resume is driven by a server-authored system notice,
@@ -183,6 +186,7 @@ class AgentTranscript:
                     tools=list(tools),
                     reasoning=reasoning,
                     wire=wire,
+                    plan=plan,
                 )
             )
 
@@ -292,6 +296,7 @@ class AgentTranscript:
                 ),
                 seq=r.seq,
                 wire=r.wire if with_wire else None,
+                plan=r.plan,
             )
             for r, started_at in rows
         ]

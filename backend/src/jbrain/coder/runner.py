@@ -622,6 +622,7 @@ class CoderRunner:
                 assistant_text=acc.answer_text,
                 tools=acc.tool_steps(),
                 reasoning=acc.reasoning_text,
+                plan=acc.plan,
             )
         with contextlib.suppress(Exception):
             await self.runlog.finish(

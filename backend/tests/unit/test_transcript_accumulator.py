@@ -5,11 +5,15 @@ session replays the same prose split and the same in-thinking tool interleave.""
 
 from jbrain.agent.contracts import (
     DoneEvent,
+    PlanEntry,
+    PlanEvent,
     ReasoningDelta,
     ReasoningReclassify,
     TextDelta,
     ToolCallEvent,
     ToolResultEvent,
+    ToolViewEvent,
+    ViewPayload,
 )
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
 from jbrain.llm import ToolCall
@@ -251,3 +255,31 @@ def test_the_wire_record_keeps_the_last_calls_real_counts() -> None:
     bare = TranscriptAccumulator()
     bare.record_round(RoundRecord("Done.", "t", "m"))
     assert "usage" not in (bare.wire() or {})
+
+
+def _diff(path: str, added: int) -> ToolViewEvent:
+    return ToolViewEvent(
+        tool_call_id="e1",
+        view=ViewPayload(view="diff", data={"path": path, "added": added, "removed": 0}),
+    )
+
+
+def test_a_coder_edit_keeps_every_files_diff_a_later_one_replacing_its_path() -> None:
+    acc = TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id="e1", name="coder.edit", arguments={}))
+    acc.feed(_diff("a.py", 1))
+    acc.feed(_diff("b.py", 2))
+    acc.feed(_diff("a.py", 3))
+    step = acc.tool_steps()[0]
+    assert [(d["data"]["path"], d["data"]["added"]) for d in step["diffs"]] == [
+        ("b.py", 2),
+        ("a.py", 3),
+    ]
+    assert "view" not in step
+
+
+def test_the_latest_plan_is_kept_for_the_stored_turn() -> None:
+    acc = TranscriptAccumulator()
+    acc.feed(PlanEvent(entries=[PlanEntry(content="read")]))
+    acc.feed(PlanEvent(entries=[PlanEntry(content="read", status="completed")]))
+    assert acc.plan == [{"content": "read", "status": "completed", "priority": "medium"}]

@@ -255,6 +255,8 @@ class TurnOut(BaseModel):
     # An assistant turn's total wall time in ms (run start → recorded at settle), the
     # bubble's "Thought for …" on reopen; null for user turns and run-less turns.
     elapsed_ms: int | None = None
+    # A Coder assistant turn's latest plan, the card a reopened chat shows; null otherwise.
+    plan: list[dict[str, Any]] | None = None
 
 
 @router.get("/{session_id}/transcript")
@@ -275,6 +277,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
         tools=t.tools,
         reasoning=t.reasoning,
         elapsed_ms=t.elapsed_ms,
+        plan=t.plan,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,

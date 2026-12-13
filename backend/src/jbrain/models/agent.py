@@ -205,6 +205,8 @@ class AgentTurn(Base):
     # An assistant turn exactly as the model was sent it (`TranscriptAccumulator.wire`), so a
     # later turn replays it byte for byte; None for a turn replayed from its prose.
     wire: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # A Coder turn's latest plan (`TranscriptAccumulator.plan`); None for every other turn.
+    plan: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
