@@ -729,7 +729,7 @@ describe("backfilling the ring when a stream opens", () => {
     const { useGpuBusy } = await load();
     renderHook(() => useGpuBusy());
 
-    await waitFor(() => expect(opsVitalsHistory).toHaveBeenCalledWith(900));
+    await waitFor(() => expect(opsVitalsHistory).toHaveBeenCalledWith(3600));
   });
 
   it("merges what the record returns, so the charts open with a past", async () => {

@@ -56,7 +56,7 @@ import { SearchScreen } from "./screens/SearchScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TalkScreen } from "./screens/TalkScreen";
 import { TasksScreen } from "./screens/TasksScreen";
-import { VitalsScreen } from "./screens/VitalsScreen";
+import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
 import { swipeDismisses } from "./swipeDismiss";
@@ -612,6 +612,7 @@ export function App() {
     (researchDetail !== null ? 1 : 0) +
     (runsOpen ? 1 : 0) +
     (card === "vitals" && vitalsTurn !== null ? 1 : 0) +
+    (card === "vitals" && vitalsTurn?.includes(TURN_FROM_CALL) ? 1 : 0) +
     (card !== null && !cardClosing ? 1 : 0) +
     (launcherOpen ? 1 : 0) +
     (launcherOpen && launcherEditing ? 1 : 0) +
@@ -640,7 +641,11 @@ export function App() {
     if (runsOpen) return setRunsOpen(false);
     if (card === "automations") return closeAutomations();
     // The vitals turn detail is a layer above its card, so it climbs off first.
-    if (card === "vitals" && vitalsTurn !== null) return setVitalsTurn(null);
+    // A turn opened from a call's page climbs back to that call, then to level 1.
+    if (card === "vitals" && vitalsTurn !== null) {
+      const at = vitalsTurn.lastIndexOf(TURN_FROM_CALL);
+      return setVitalsTurn(at > 0 ? vitalsTurn.slice(0, at) : null);
+    }
     // A card mid-exit is already gone as far as back is concerned: finish it and climb on.
     if (card !== null && cardClosing) finishCardClose();
     else if (card !== null) return climbFromCard();

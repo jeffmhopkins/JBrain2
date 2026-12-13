@@ -1,6 +1,6 @@
 # Box vitals v2 — every model call says what it is
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** V1✅ V2◻️
+> **Status:** Shipped 2026-12 · migration 0297 · **Waves:** V1✅ V2✅
 
 The Box vitals screen (tap the top bar's GPU meter) exists so a busy GPU is never left
 unexplained (`docs/reference/DESIGN.md` "Vitals detail"). It grew in layers — the graph, the
@@ -43,15 +43,24 @@ Backend only; the current screen keeps working on the widened responses.
   model: median prefill and decode, cache reuse, time to first token, per-bucket medians with
   a 10–90% band, and the slowest calls).
 
-## Wave V2 — the screen ◻️
+## Wave V2 — the screen ✅
 
-`frontend/src/screens/VitalsScreen.tsx` rebuilt to mock A: the graph stacked by feature with
-a scrub that names the calls in flight, ranges 15m / 1h / 6h / 24h / 7d, one list of calls
-(running first, with live decode speed and phase; then the window grouped by thing), a pushed
-page per call (where the time went: waited, prefill, writing; tokens; the model; the other
-calls in its turn), and the Speed tab. The agent-turn roster and its *No agent turns* state go:
-a turn is the chat-colored calls with its chat named. `DESIGN.md` "Vitals detail" is rewritten
-in the same PR.
+`frontend/src/screens/VitalsScreen.tsx` rebuilt to mock A, with the call list and Speed tab in
+`vitalsCalls.tsx` and the stacked graph in `components/StackedGpuPlot.tsx`: a headline (GPU busy
+now, the range's average and peak, how long models were held), the graph stacked by feature
+with a scrub that names the calls in flight (or each feature's share on a long range), ranges
+15m / 1h / 6h / 24h / 7d (the wide ones from the box's host history, with each column's peak
+dotted), a legend that carries each feature's share, then a Calls tab (running first, with
+phase and live decode speed; then the window grouped by thing; each call on request) and the
+Speed tab. A pushed page per call shows where the time went (prefill, writing), its tokens and
+speeds, and what it ran on; a chat call links to its turn. `DESIGN.md` "Vitals detail" is
+rewritten.
+
+**Changed from the plan while building.** The agent-run roster stays, below the calls and
+without its empty state, since it is the only route to a turn's step trail and raw output;
+it and *On the box* read at most fifteen minutes. The call page's "waited" phase and its list
+of the other calls in the same turn were not built: the record has no queue time, and calls
+carry no turn id yet. Both are carried in `ROADMAP.md`.
 
 ## Decided
 

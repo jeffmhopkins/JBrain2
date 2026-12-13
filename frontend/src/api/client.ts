@@ -200,6 +200,8 @@ export interface TurnDetail {
 export interface VitalsHistorySample {
   at_ms: number;
   gpu: number | null;
+  /** A downsampled point's peak; absent on one-second samples. */
+  gpu_max?: number | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the
@@ -223,10 +225,18 @@ export interface BoxEvent {
   percent?: number | null;
 }
 
-/** Every call in the window from one caller, for one purpose, on one model
- *  (GET /api/ops/vitals/calls). The model-call layer sees what the agent roster cannot: a
- *  GrowBot creature thinking, code mode, the worker's ingest and vision jobs. */
+/** The feature a model call served, which the vitals page colors by. */
+export type CallActivity = "chat" | "games" | "coder" | "jobs";
+
+/** Every call in the window for one thing (a chat, a campaign, a Coder session, a job
+ *  kind), from one caller, on one model (GET /api/ops/vitals/calls). */
 export interface ModelCallGroup {
+  activity: string;
+  /** What kind of work ("Campaign GM"), the thing it belongs to ("The Sunken Keep"), and a
+   *  link to it ("campaign:<id>"). Empty for a call made outside any described scope. */
+  kind: string;
+  subject: string;
+  ref: string;
   /** assistant | creature | code | external | pet | background. */
   caller: string;
   /** A creature's persona name, else its robot; empty for everything else. */
@@ -241,6 +251,13 @@ export interface ModelCallGroup {
   /** How long these calls held a model inside the window, summed. Calls can overlap, so
    *  the groups may add up to more than the window. */
   busy_ms: number;
+  input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  /** Tokens a second over the group (total tokens over total seconds); null when nothing
+   *  in it could be timed. Prefill counts only the prompt read fresh, not from cache. */
+  prefill_tps: number | null;
+  decode_tps: number | null;
   last_ms: number | null;
 }
 
@@ -252,20 +269,95 @@ export interface ModelCall {
   caller: string;
   who: string;
   label: string;
+  task: string;
   model: string;
   local: boolean;
   /** running | ok | failed | stopped (canceled, timed out, or cut off by a restart). */
   status: string;
   error: string;
   source: string;
+  activity: string;
+  kind: string;
+  subject: string;
+  ref: string;
+  /** Why it ran, in the owner's words. */
+  purpose: string;
+  input_tokens: number | null;
+  cached_tokens: number | null;
+  output_tokens: number | null;
+  /** A running call's output so far, estimated from what has streamed. */
+  live_tokens: number | null;
+  /** When the model started answering; before it, the call was reading its prompt. */
+  first_token_ms: number | null;
+  prefill_tps: number | null;
+  decode_tps: number | null;
+  /** True when the speeds are the engine's own timings; false when split at the first
+   *  token, which counts a cold model load as reading. */
+  timed_by_engine: boolean;
+}
+
+/** One feature's share of the window. `busy_ms` is on-box model time only. */
+export interface ModelCallActivity {
+  activity: string;
+  calls: number;
+  busy_ms: number;
+  output_tokens: number;
+  /** Calls to a cloud model, which hold no GPU. */
+  cloud: number;
 }
 
 export interface ModelCalls {
   groups: ModelCallGroup[];
+  activities: ModelCallActivity[];
   /** Every call still open, however long ago it started. */
   running: ModelCall[];
   /** The newest calls one by one; the groups cover the whole window. */
   calls: ModelCall[];
+}
+
+/** The GPU history for a range: one-second samples up to an hour, the host history's
+ *  30-second-or-wider points past it (`gpu_max` keeps each point's peak). */
+export interface VitalsRangeHistory {
+  samples: VitalsHistorySample[];
+  step_seconds: number;
+}
+
+/** Each feature's on-box model-busy seconds per bucket, oldest first
+ *  (GET /api/ops/vitals/attribution): what the graph is colored by. */
+export interface CallAttribution {
+  start_ms: number;
+  step_ms: number;
+  busy_s: Record<string, number[]>;
+}
+
+export interface ModelSpeed {
+  model: string;
+  local: boolean;
+  calls: number;
+  /** Medians over the window's timeable calls, tokens a second. */
+  prefill_tps: number | null;
+  decode_tps: number | null;
+  ttft_ms: number | null;
+  /** Share of prompt tokens served from the prompt cache. */
+  cache_reuse: number | null;
+  input_tokens: number;
+  output_tokens: number;
+  /** Per bucket, oldest first; null where the model ran nothing timeable. */
+  series: {
+    prefill: (number | null)[];
+    decode_lo: (number | null)[];
+    decode: (number | null)[];
+    decode_hi: (number | null)[];
+  } | null;
+}
+
+/** Prefill and decode speed per model over a window (GET /api/ops/vitals/speed). */
+export interface CallSpeed {
+  start_ms: number;
+  step_ms: number;
+  models: ModelSpeed[];
+  /** The slowest on-box calls by decode speed, slowest first. */
+  slowest: ModelCall[];
 }
 
 export interface LiveTurns {
@@ -8349,10 +8441,31 @@ export const api = {
     return ((await response.json()) as { events: BoxEvent[] }).events;
   },
 
-  /** Every model call overlapping the window, from every caller, grouped by who asked. */
+  /** Every model call overlapping the window, from every caller, grouped by what it was
+   *  for, each with its tokens and speeds. */
   async opsVitalsCalls(seconds: number): Promise<ModelCalls> {
     const response = await request(`/api/ops/vitals/calls?seconds=${seconds}`);
     return (await response.json()) as ModelCalls;
+  },
+
+  /** The GPU history for a range wider than the browser's own ring (6h, 24h, 7d). */
+  async opsVitalsRangeHistory(seconds: number): Promise<VitalsRangeHistory> {
+    const response = await request(`/api/ops/vitals/history?seconds=${seconds}`);
+    return (await response.json()) as VitalsRangeHistory;
+  },
+
+  /** Which feature held the box's models when, bucketed across the window. */
+  async opsVitalsAttribution(seconds: number, buckets: number): Promise<CallAttribution> {
+    const response = await request(
+      `/api/ops/vitals/attribution?seconds=${seconds}&buckets=${buckets}`,
+    );
+    return (await response.json()) as CallAttribution;
+  },
+
+  /** Prefill and decode speed per model across the window. */
+  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
+    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
+    return (await response.json()) as CallSpeed;
   },
 
   /** One turn's step trail and raw output, for the vitals detail's level 2. Polled

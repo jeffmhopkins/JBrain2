@@ -48,6 +48,7 @@ import type {
   MinecraftDim,
   MinecraftMapShare,
   MinecraftTimelinePart,
+  ModelCall,
   NoteAnalysis,
   NoteOut,
   OwnerDevice,
@@ -7325,10 +7326,91 @@ export const mockFetch: typeof fetch = async (input, init) => {
     });
   }
 
+  // Box vitals v2: described model calls, who held the GPU, and speeds per model, so the
+  // reimagined screen can be worked on without a live box (docs/mocks/vitals-v2/).
+  if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
+  if (path.startsWith("/api/ops/vitals/attribution")) {
+    const params = url.searchParams;
+    const seconds = Number(params.get("seconds") ?? 900);
+    const buckets = Number(params.get("buckets") ?? 90);
+    const step = seconds / buckets;
+    const lane = (from: number, to: number, held: number) =>
+      Array.from({ length: buckets }, (_, i) => {
+        const ago = seconds - i * step;
+        return ago <= from && ago >= to ? held * step : 0;
+      });
+    return json({
+      start_ms: Date.now() - seconds * 1000,
+      step_ms: Math.round(step * 1000),
+      busy_s: {
+        chat: lane(seconds * 0.55, seconds * 0.5, 1),
+        games: lane(seconds * 0.45, 0, 0.9),
+        coder: lane(seconds * 0.8, seconds * 0.62, 0.7),
+        jobs: lane(seconds * 0.98, seconds * 0.86, 0.6),
+      },
+    });
+  }
+  if (path.startsWith("/api/ops/vitals/speed")) {
+    const params = url.searchParams;
+    const buckets = Number(params.get("buckets") ?? 48);
+    const wave = (base: number, amp: number) =>
+      Array.from({ length: buckets }, (_, i) => Math.round(base + amp * Math.sin(i / 5)));
+    const now = Date.now();
+    return json({
+      start_ms: now - 86_400_000,
+      step_ms: Math.round(86_400_000 / buckets),
+      models: [
+        {
+          model: "qwen4-35b-a3b-q8e",
+          local: true,
+          calls: 9904,
+          prefill_tps: 420,
+          decode_tps: 38,
+          ttft_ms: 1300,
+          cache_reuse: 0.91,
+          input_tokens: 41_000_000,
+          output_tokens: 3_400_000,
+          series: {
+            prefill: wave(420, 40),
+            decode_lo: wave(31, 3),
+            decode: wave(38, 3),
+            decode_hi: wave(43, 3),
+          },
+        },
+        {
+          model: "grok-4.3",
+          local: false,
+          calls: 64,
+          prefill_tps: null,
+          decode_tps: 96,
+          ttft_ms: 1100,
+          cache_reuse: 0.4,
+          input_tokens: 880_000,
+          output_tokens: 61_000,
+          series: null,
+        },
+      ],
+      slowest: mockVitalsCalls(now).calls.slice(2, 4),
+    });
+  }
+
   // The graph's recorded past, so mock mode shows a filled plot.
   if (path.startsWith("/api/ops/vitals/history")) {
     const now = Date.now();
+    const seconds = Number(url.searchParams.get("seconds") ?? 900);
+    if (seconds > 3600) {
+      const step = Math.max(30, Math.floor(seconds / 300));
+      return json({
+        step_seconds: step,
+        samples: Array.from({ length: Math.floor(seconds / step) }, (_, i) => ({
+          at_ms: now - seconds * 1000 + i * step * 1000,
+          gpu: Math.round(30 + 30 * Math.sin(i / 9) ** 2),
+          gpu_max: Math.round(60 + 39 * Math.sin(i / 9) ** 2),
+        })),
+      });
+    }
     return json({
+      step_seconds: 1,
       samples: Array.from({ length: 300 }, (_, i) => ({
         at_ms: now - (300 - i) * 1000,
         gpu: Math.round(40 + 45 * Math.sin(i / 18) ** 2),
@@ -8454,3 +8536,151 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   return json({ detail: `mock: no route for ${method} ${path}` }, 404);
 };
+
+/** One morning on the box, for the vitals screen in mock mode: a campaign GM narrating and a
+ *  creature thinking right now, and the hour's chats, Coder session and wiki job behind them. */
+function mockVitalsCalls(now: number) {
+  const call = (over: Partial<ModelCall> & { started_ms: number }): ModelCall => ({
+    id: `mc_${over.kind}_${over.started_ms}`,
+    ended_ms: null,
+    caller: "assistant",
+    who: "",
+    label: "assistant turn",
+    task: "agent.turn",
+    model: "qwen4-35b-a3b-q8e",
+    local: true,
+    status: "ok",
+    error: "",
+    source: "api",
+    activity: "chat",
+    kind: "",
+    subject: "",
+    ref: "",
+    purpose: "",
+    input_tokens: null,
+    cached_tokens: null,
+    output_tokens: null,
+    live_tokens: null,
+    first_token_ms: null,
+    prefill_tps: null,
+    decode_tps: null,
+    timed_by_engine: true,
+    ...over,
+  });
+  const gm = call({
+    started_ms: now - 413_000,
+    status: "running",
+    activity: "games",
+    kind: "Campaign GM",
+    subject: "The Sunken Keep",
+    ref: "campaign:7",
+    purpose: "Narrating turn 14 of The Sunken Keep",
+    input_tokens: 38_204,
+    cached_tokens: 35_100,
+    live_tokens: 1212,
+    first_token_ms: now - 320_000,
+    prefill_tps: 410,
+    decode_tps: 31,
+    timed_by_engine: false,
+  });
+  const dave = call({
+    started_ms: now - 3000,
+    status: "running",
+    caller: "creature",
+    who: "Dave",
+    label: "think",
+    task: "",
+    activity: "games",
+    kind: "Creature",
+    ref: "persona:1",
+    purpose: "Choosing its next move",
+  });
+  const chat = call({
+    started_ms: now - 600_000,
+    ended_ms: now - 590_000,
+    kind: "Chat",
+    subject: "What's on this week?",
+    ref: "chat:s1",
+    purpose: "Answering your message",
+    input_tokens: 22_000,
+    cached_tokens: 19_000,
+    output_tokens: 640,
+    first_token_ms: now - 598_000,
+    prefill_tps: 1500,
+    decode_tps: 38,
+  });
+  const coder = call({
+    started_ms: now - 1_900_000,
+    ended_ms: now - 1_880_000,
+    caller: "code",
+    label: "coding",
+    activity: "coder",
+    kind: "Coder",
+    subject: "JBrain2",
+    ref: "coder:abc",
+    purpose: "Working on your request",
+    input_tokens: 61_000,
+    cached_tokens: 58_000,
+    output_tokens: 4400,
+    first_token_ms: now - 1_897_000,
+    prefill_tps: 1000,
+    decode_tps: 22,
+  });
+  const wiki = call({
+    started_ms: now - 3_400_000,
+    ended_ms: now - 3_300_000,
+    caller: "background",
+    label: "writing a wiki article",
+    task: "wiki.rewrite",
+    activity: "jobs",
+    kind: "Wiki",
+    subject: "Strix Halo",
+    ref: "job:9",
+    purpose: "Writing a wiki article",
+    source: "worker",
+    input_tokens: 19_000,
+    cached_tokens: 0,
+    output_tokens: 2800,
+    first_token_ms: now - 3_396_000,
+    prefill_tps: 4750,
+    decode_tps: 27,
+  });
+  const group = (c: ModelCall, calls: number, busy: number) => ({
+    activity: c.activity,
+    kind: c.kind,
+    subject: c.subject,
+    ref: c.ref,
+    caller: c.caller,
+    who: c.who,
+    label: c.label,
+    model: c.model,
+    local: c.local,
+    calls,
+    running: c.status === "running" ? 1 : 0,
+    failed: 0,
+    busy_ms: busy,
+    input_tokens: (Number(c.input_tokens) || 2100) * calls,
+    cached_tokens: (Number(c.cached_tokens) || 2000) * calls,
+    output_tokens: (Number(c.output_tokens ?? c.live_tokens) || 88) * calls,
+    prefill_tps: c.prefill_tps ?? 400,
+    decode_tps: c.decode_tps ?? 44,
+    last_ms: c.started_ms,
+  });
+  return {
+    groups: [
+      group(gm, 2, 1_100_000),
+      group(dave, 214, 580_000),
+      group(chat, 3, 30_000),
+      group(coder, 41, 840_000),
+      group(wiki, 1, 100_000),
+    ],
+    activities: [
+      { activity: "games", calls: 216, busy_ms: 1_680_000, output_tokens: 20_000, cloud: 0 },
+      { activity: "coder", calls: 41, busy_ms: 840_000, output_tokens: 21_000, cloud: 0 },
+      { activity: "jobs", calls: 1, busy_ms: 100_000, output_tokens: 2800, cloud: 0 },
+      { activity: "chat", calls: 3, busy_ms: 30_000, output_tokens: 640, cloud: 1 },
+    ],
+    running: [gm, dave],
+    calls: [dave, chat, coder, wiki],
+  };
+}

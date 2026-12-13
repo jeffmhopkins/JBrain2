@@ -27759,6 +27759,455 @@ button.task-band:active {
 /* No padding at the top: a section heading sticks to the SCROLLPORT's edge, so any
    padding above it is a band that rows scroll through in plain sight before they reach
    the heading's background. The first card carries that spacing instead. */
+/* ---- Box vitals v2 (docs/mocks/vitals-v2/, mock A + C's Speed tab) ---------------- */
+
+.vitals-headline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.vitals-headline .big {
+  font-size: var(--fs-hero);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.vitals-headline .lbl {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+
+.vitals-headline .rt {
+  margin-left: auto;
+  text-align: right;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+/* The plot's columns are drawn in a 0..N x 0..100 box stretched to the card, so a column is
+   a column at any width; strokes keep their pixel width. */
+.stacked-plot {
+  position: relative;
+  height: 112px;
+  touch-action: pan-y;
+}
+
+.stacked-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.stacked-plot path {
+  fill-opacity: 0.82;
+}
+
+.stacked-plot .rest {
+  fill: var(--text-3);
+  fill-opacity: 0.35;
+}
+
+.stacked-plot .peak {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1;
+  stroke-dasharray: 1 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot .grid {
+  stroke: var(--border);
+  stroke-dasharray: 2 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot .base {
+  stroke: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot .cross {
+  stroke: var(--text-2);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-tip {
+  position: absolute;
+  display: block;
+  top: -8px;
+  transform: translateX(8px);
+  width: 200px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 9px;
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  color: var(--text-2);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.stacked-tip.flip {
+  transform: translateX(calc(-100% - 8px));
+}
+
+.stacked-tip p b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.stacked-tip div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stacked-tip div b {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.stacked-tip i,
+.vitals-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+  display: inline-block;
+}
+
+.stacked-tip .dim {
+  color: var(--text-3);
+}
+
+.vitals-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+.vitals-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vitals-legend b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.vitals-tabs {
+  display: flex;
+  gap: 3px;
+  background: var(--surface-2);
+  border-radius: var(--r-seg);
+  padding: 3px;
+}
+
+.vitals-tabs button {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  min-height: 40px;
+  border-radius: 11px;
+}
+
+.vitals-tabs button.on {
+  background: var(--accent-tint);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.vc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vc-list > .vitals-more {
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+}
+
+.vc-call {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  min-height: 44px;
+}
+
+.vc-call > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.vc-stripe {
+  width: 3px;
+  align-self: stretch;
+  border-radius: 2px;
+  flex: none;
+}
+
+.vc-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vc-what {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+
+.vc-call.compact .vc-what {
+  font-size: var(--fs-secondary);
+}
+
+.vc-what .t {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-what .el {
+  font-size: var(--fs-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vc-what .el.dim {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.vc-what .kind {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--text-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 0 6px;
+}
+
+.vc-what .kind.bad {
+  color: var(--danger-text);
+}
+
+.vc-where {
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-where.bad {
+  color: var(--danger-text);
+}
+
+.vc-why {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+
+.vc-error {
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+
+.vc-phase {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  margin-top: 2px;
+}
+
+.vc-phase b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.vc-nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.vc-nums b {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.vc-empty {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  padding: 0 14px;
+}
+
+.vc-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vc-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+
+.vc-badge {
+  margin-left: auto;
+  border: 1px solid;
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+}
+
+.vc-hero-title {
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+
+.vc-time {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vc-phases {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.vc-phases .prefill {
+  background: var(--steel);
+}
+
+.vc-phases .write {
+  background: var(--amber);
+}
+
+.vc-phase-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: -4px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.vc-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.vc-metric span {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vc-metric b {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.vc-turn-link {
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+}
+
+.vc-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vc-speed-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vc-speed-head span {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vc-speed-chart {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vc-speed-chart svg {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 44px;
+}
+
+.vc-speed-chart .ln {
+  fill: none;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.vc-speed-chart .base {
+  stroke: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+
 .vitals-detail {
   display: flex;
   flex-direction: column;

@@ -772,10 +772,11 @@ challenge-interstitial detection plus the default-on Byparr stealth-browser fetc
 sidecar cross-validating the VLM extraction, exposed as the verbatim `ocr` tool to jerv and the
 jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) open.
 
-**In progress:** Box vitals v2 (build plan: `docs/plans/BOX_VITALS_V2_PLAN.md`) — every model call
-on the vitals screen says what it is, where it came from and why, with tokens and prefill/decode
-speed; the graph is stacked by feature and ranges to seven days. V1 (the record) shipped; V2 (the
-screen) open.
+**Shipped:** Box vitals v2 (archived plan: `docs/archive/BOX_VITALS_V2_PLAN.md`) — every model
+call on the vitals screen says what it is, where it came from and why, with tokens and
+prefill/decode speed; the graph is stacked by feature and ranges to seven days, with a Speed tab.
+Open from it: a call's page could show the time it waited for a slot and the other calls in the
+same turn, once calls record queue time and a turn id.
 
 **In progress:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
