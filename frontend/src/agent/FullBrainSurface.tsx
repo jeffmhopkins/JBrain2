@@ -1249,9 +1249,10 @@ function Bubble({
   // bubble, so the roster reads as part of the stage that's spending the budget. Other spawn
   // turns (no deep-research-family tool) keep the fan as its own block under the answer.
   // `deep_produce` is the same engine/pipeline as `deep_research` (DEEP_PRODUCE_PLAN.md), so
-  // it drives the identical streaming timeline — recognize both tool names.
+  // it drives the identical streaming timeline. `news_briefing` sends the briefing engine's own
+  // Gather/Read/Write phases, which the same timeline already draws.
   const isDeepResearchProgress = (name: string) =>
-    name === "deep_research" || name === "deep_produce";
+    name === "deep_research" || name === "deep_produce" || name === "news_briefing";
   const nestFanInDr =
     fanBlocks.length > 0 && liveStatuses.some((t) => isDeepResearchProgress(t.name));
   const standaloneFanBlocks = nestFanInDr ? null : fanBlocks;

@@ -287,6 +287,7 @@ _AUTHORS_BRIEF = {
     "plan",
     "task_note",
     "save_report",
+    "news_briefing",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and

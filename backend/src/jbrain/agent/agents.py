@@ -311,6 +311,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # The deepest-research primitive — jerv kicks off a no-holds background run and
         # returns immediately (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R7).
         DEEPEST_RESEARCH_TOOL,
+        # The daily news briefing on its own engine, so research can move to plans without
+        # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
+        "news_briefing",
         # The deep-research report library (TOOL_CATALOG_PLAN.md): the read umbrella
         # `research_report(action=search|list|read)` — action=read returns a report's FULL text,
         # so a follow-up turn can reference an earlier run (chat history keeps only jerv's

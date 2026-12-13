@@ -55,10 +55,8 @@ import math
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 from sqlalchemy import text
@@ -67,15 +65,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import model_calls
 from jbrain.agent.briefs import compose_feed_block, prepend_feed
 from jbrain.agent.contracts import ToolProgressEvent, ViewPayload, WebSource
-from jbrain.agent.daily_briefing import BRIEFING_PHASES, BriefingResult, DailyBriefingBuilder
 from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.news_briefing import NewsBriefingService
+from jbrain.agent.news_briefing import finalize_sources as _finalize_sources
 from jbrain.agent.reflexion import (
     VerificationResult,
     aggregate,
     cited_indices,
     strictly_improves,
 )
-from jbrain.agent.research_presets import PresetError, RenderedPreset, render_preset
+from jbrain.agent.research_presets import (
+    PresetError,
+    RenderedPreset,
+    date_variables,
+    render_preset,
+)
 from jbrain.agent.research_scratchpad import (
     ANALYSIS,
     CRITIQUE,
@@ -642,37 +646,6 @@ def _backstop_critique(report: str, sources: list[WebSource], enforce_sections: 
     return "\n\n".join(i for g in _draft_gates(report, sources, enforce_sections) for i in g.issues)
 
 
-# A `## Sources` / `## References` heading LINE (exact heading text, any level, case-insensitive).
-# Exact-text, not substring, so "## Data sources and methods" or a preset section never matches;
-# the block is conventionally LAST (the Scope note references "the sources listed below"), so the
-# LAST such heading is the real block and truncating from it to EOF strips it without eating prose.
-_SOURCES_SECTION_RE = re.compile(r"(?im)^[ \t]*#{1,6}[ \t]*(?:sources|references)[ \t]*$")
-
-
-def _finalize_sources(report: str, sources: list[WebSource]) -> str:
-    """Rebuild the report's trailing `## Sources` block DETERMINISTICALLY as a one-to-one
-    mirror of the in-body `[^n]` markers — the engine enforcing what the prompt can't. gpt-oss
-    is unreliable at this bookkeeping: it emits duplicate footnote definitions, orphan entries
-    the prose never cites, or drops the block entirely (all seen in live runs). So discard
-    whatever list it wrote and project the body's markers onto the canonical `sources` registry.
-
-    Pure and NO-RENUMBER: body marker integers and the `sources` array are untouched — `[^n]`
-    keeps binding positionally to `sources[n-1]` (== the persisted chips == the view's
-    `web_sources[n-1]`), so nothing downstream desyncs. Only the trailing prose list is rewritten.
-    Reads both ASCII `[^n]` and fullwidth `【n】` (via `cited_indices`) but writes ASCII. A marker
-    past the registry is dropped from the list (the dangling-citation gate is what corrects it
-    upstream); zero resolvable markers ⇒ no block at all (the honest all-noise / uncited case)."""
-    # Strip any model-authored Sources/References section: truncate from the LAST such heading.
-    matches = list(_SOURCES_SECTION_RE.finditer(report))
-    body = report[: matches[-1].start()] if matches else report
-    body = body.rstrip()
-    nums = sorted({n for n in cited_indices(body) if 1 <= n <= len(sources)})
-    if not nums:
-        return body + "\n"
-    lines = [f"[^{n}] {sources[n - 1].title or sources[n - 1].url}" for n in nums]
-    return body + "\n\n## Sources\n" + "\n".join(lines) + "\n"
-
-
 # Coalesce the stream: emit a preview at most every ~N new characters so the live report
 # updates smoothly without a per-token event storm over the SSE channel.
 _SYNTH_PREVIEW_STRIDE = 240
@@ -685,37 +658,6 @@ def _refuse(reason: str) -> str:
     """A structured refusal the model reads as an observation and self-corrects on —
     never an exception (mirrors spawn._refuse)."""
     return f"Refused: {reason}"
-
-
-def _owner_zone(tz_name: str | None):  # -> ZoneInfo
-    """The owner's IANA zone, or UTC when unset/unrecognized. A bad zone must never crash a
-    render (mirrors SettingsStore.owner_timezone's fail-safe), so any error falls back to UTC."""
-    if tz_name:
-        try:
-            return ZoneInfo(tz_name)
-        except (ZoneInfoNotFoundError, ValueError):
-            pass
-    return ZoneInfo("UTC")
-
-
-def _today_str(now_local: datetime) -> str:
-    """The run date as a spoken, human date string (e.g. "Friday, August 09, 2026"), auto-supplied
-    as the `{{today}}` preset variable. It dates a daily preset's question so each day is a distinct
-    dedup row, and gives the writer the day to voice. Computed in the OWNER's local timezone — an
-    evening run in US Eastern is already the next calendar day in UTC, so a UTC date would be a day
-    ahead and split the dedup row (REPORT_PRESET_PLAN.md)."""
-    return now_local.strftime("%A, %B %d, %Y")
-
-
-def _now_str(now_local: datetime) -> str:
-    """The current LOCAL date + time of day, auto-supplied as `{{now}}`. It lets a time-sensitive
-    preset frame its window relative to the ACTUAL moment (a "last 24 hours up to now" briefing run
-    at 6 a.m. is really yesterday's news; run at 8 p.m., today's), rather than a bare calendar date
-    that reads the same morning or night. Zone abbreviation included so the model knows the
-    offset."""
-    stamp = now_local.strftime("%A, %B %-d, %Y at %-I:%M %p")
-    zone = now_local.strftime("%Z") or "UTC"
-    return f"{stamp} {zone}"
 
 
 def _title(text: str, i: int) -> str:
@@ -1350,10 +1292,11 @@ class DeepResearchService:
         # Optional: with no embedder wired, curation is a no-op and the full registry passes
         # through unchanged (fail-open), so the pipeline still runs — it just isn't pruned.
         self._embed = embed
-        # SearXNG + the URL fetcher back the `engine: briefing` deterministic-gather builder
-        # (DAILY_NEWS_V2_PLAN.md), an alternative to the fan pipeline for the daily-news shape.
-        # Unused by the default pipeline path; optional in a headless/test build.
-        self._briefing = DailyBriefingBuilder(router, feeds=feeds, searxng=searxng, fetcher=fetcher)
+        # The `engine: briefing` presets (daily_news) run on the news-briefing engine, which now
+        # lives with its own tool; this path delegates to it until P4 removes this module.
+        self._briefing = NewsBriefingService(
+            router=router, maker=maker, feeds=feeds, searxng=searxng, fetcher=fetcher
+        )
         # The four free, keyless public-records clients backing the deterministic pre-gather
         # (CANDIDATE_PROFILE_V2_PLAN.md) — the SAME instances the `public_records` tool uses, shared
         # from the composition root. Optional: any absent client simply contributes nothing to the
@@ -1435,105 +1378,15 @@ class DeepResearchService:
         )
 
     async def _owner_tz(self, ctx: ToolContext) -> str | None:
-        """The owner's stored IANA timezone, or None (→ UTC) when no DB is wired (headless/test),
-        the setting is unset, or the read fails. Best-effort: a settings hiccup must never fail a
-        preset render — it just falls back to UTC dates."""
-        if self._maker is None:
-            return None
-        try:
-            from jbrain.settings_store import SqlSettingsStore
-
-            return await SqlSettingsStore(self._maker).owner_timezone(ctx.session)
-        except Exception:  # noqa: BLE001 - a settings read must never crash a run; UTC is the fallback.
-            log.warning("deep_research.owner_tz_read_failed", exc_info=True)
-            return None
+        return await self._briefing.owner_tz(ctx)
 
     async def _run_briefing(
         self, ctx: ToolContext, rp: RenderedPreset, *, require_persist: bool = False
     ) -> str:
-        """The `engine: briefing` path (DAILY_NEWS_V2_PLAN.md): deterministic per-beat gather +
-        force-fetch + one tool-less writer, in place of the fan pipeline. Persists, finalizes the
-        `## Sources` block, and frames the report exactly like `_run` so the library card and the
-        `deep_research_report` tool-view render identically to a pipeline run."""
-        # The briefing engine carries its OWN progress timeline (Gather / Read / Write) instead of
-        # the pipeline's eight fixed stages: the builder fires the callback at each phase — the two
-        # deterministic, zero-token steps get a status line, the streamed writer gets live preview
-        # text — and each call becomes a ToolProgressEvent that tells the PWA to draw THESE stages.
-        result: BriefingResult = await self._briefing.build(
-            ctx,
-            question=rp.question,
-            objective=rp.objective,
-            sections=list(rp.sections),
-            progress=lambda step, label, preview, reasoning: self._briefing_phase(
-                ctx, step, label, preview, reasoning
-            ),
-        )
-        # A totally-empty gather refuses rather than shipping a hollow "nothing happened anywhere"
-        # briefing — the empty-gather parity with the pipeline (`_run`'s empty-gather refusal).
-        if result.empty:
-            return _refuse(_empty_gather_msg(rp.source_mode))
-        # The gather worked but the WRITER failed to produce a briefing (empty body / no section
-        # landed even after the repair) — refuse LOUDLY with the model diagnosis instead of
-        # persisting the hollow chars=0 report this used to ship. The builder already error-logged
-        # the full token/stop-reason detail; surface the same remedy to the caller.
-        if result.writer_failed:
-            return _refuse(
-                "deep research gathered the day's articles but the writer failed to produce the "
-                f"briefing — {result.failure_detail}"
-            )
-        # Neutralize a dangling in-body marker (the writer invented a `[^n]` past the registry): the
-        # pipeline re-synthesizes; here we just drop the orphan so the card view has no broken chip.
-        n_src = len(result.sources)
-        body = re.sub(
-            r"\[\^(\d+)\]",
-            lambda m: m.group(0) if int(m.group(1)) <= n_src else "",
-            result.report_md,
-        )
-        # Deterministically rebuild the trailing Sources block from the body's markers — the same
-        # bookkeeping fix the pipeline applies, so `[^n]` binds positionally to the registry.
-        report = _finalize_sources(body, result.sources)
-        # `revised=False`: a briefing has no critique pass, so it must not render "revised after
-        # critique"; the completeness repair is an internal fix, surfaced only in logs.
-        await self._persist(
-            ctx,
-            question=rp.question,
-            report=report,
-            complexity="deep",
-            rounds=1,
-            roster=result.roster,
-            sources=result.sources,
-            analyzed=False,
-            revised=False,
-            coverage_limited=result.coverage_limited,
-            source_mode=rp.source_mode,
-            tool="deep_research",
-            require_persist=require_persist,
-            retention_days=rp.retention_days,
-        )
-        return ToolOutput(
-            _frame(
-                report,
-                rp.question,
-                "deep",
-                result.roster,
-                False,
-                result.coverage_limited,
-                False,
-                rp.source_mode,
-            ),
-            view=_report_view(
-                report,
-                rp.question,
-                "deep",
-                1,
-                result.roster,
-                result.sources,
-                False,
-                result.coverage_limited,
-                False,
-                rp.source_mode,
-            ),
-            result_brief=f"{len(result.sources)} sources",
+        """The `engine: briefing` path, delegated to the news-briefing engine. The library row
+        keeps tool `deep_research` so existing briefings and this one dedup as before."""
+        return await self._briefing.run(
+            ctx, rp, tool="deep_research", require_persist=require_persist
         )
 
     async def _run_preset(
@@ -1562,8 +1415,7 @@ class DeepResearchService:
         # Date variables in the OWNER's timezone (fallback UTC), so `{{today}}` matches the owner's
         # calendar day and `{{now}}` carries the time of day — a "last 24 hours up to now" run in
         # the morning surfaces yesterday's news, the same run at night surfaces today's.
-        now_local = datetime.now(_owner_zone(await self._owner_tz(ctx)))
-        rendered_vars: dict[str, str] = {"today": _today_str(now_local), "now": _now_str(now_local)}
+        rendered_vars = date_variables(await self._owner_tz(ctx))
         rendered_vars.update({str(k): str(v) for k, v in (variables or {}).items()})
         try:
             rp: RenderedPreset = render_preset(preset_name, rendered_vars)
@@ -2365,32 +2217,6 @@ class DeepResearchService:
         rides along as the ordinal for logs. Ephemeral (never persisted) and best-effort."""
         if ctx.emit_event is not None:
             ctx.emit_event(ToolProgressEvent(tool_call_id="", step=step, total=0, label=label))
-
-    def _briefing_phase(
-        self,
-        ctx: ToolContext,
-        step: int,
-        label: str,
-        preview: str | None,
-        reasoning: str | None = None,
-    ) -> None:
-        """Emit one `briefing`-engine phase, carrying the builder's OWN stage list (Gather / Read /
-        Write) so the PWA draws those three instead of the pipeline's fixed eight. `step` is the
-        1-based index into that list; `preview` streams the writer's text on the Write phase and
-        `reasoning` streams its thinking tail (both None for the deterministic gather/read steps).
-        Ephemeral and best-effort, like `_phase`."""
-        if ctx.emit_event is not None:
-            ctx.emit_event(
-                ToolProgressEvent(
-                    tool_call_id="",
-                    step=step,
-                    total=0,
-                    label=label,
-                    preview=preview,
-                    reasoning=reasoning,
-                    phases=list(BRIEFING_PHASES),
-                )
-            )
 
     # --- the orchestration LLM calls (each charged to the shared tree budget) ------
 

@@ -109,6 +109,15 @@ is bounded by one writer pass, not a fan.
   to the briefing engine (the scheduled task follows the preset name) with the pipeline twin
   deleted.
 
+## Moved to its own tool (2026-12-13)
+
+`JERV_PLANS_AND_TASKS_PLAN.md` P3 moves research onto Jerv's plans, and P4 will delete
+`deep_research.py`, so the briefing's run, save, framing and phase events now live in
+`agent/news_briefing.py` behind the `news_briefing` tool. The engine is unchanged.
+`deep_research(preset=daily_news)` delegates to the same code and still saves under tool
+`deep_research`; a `news_briefing` run saves under `news_briefing`. The owner's scheduled news
+Task should call `news_briefing`.
+
 ## Hardened after adversarial review
 
 V1 was adversarially reviewed; the confirmed defects are fixed: a totally-empty gather now
