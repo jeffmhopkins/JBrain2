@@ -266,6 +266,45 @@ choice), so a GM turn may run to 28000 tokens and a seat turn, a side question o
 
 The sheet works through `GET`/`PUT /api/rpg/thinking`, owner and debug alike. With the switch on, every GM, seat, crewmate-reply and table-talk call keeps its thinking as a `thought` transcript entry, along with the thinking behind a side question's answer. It is shown folded, in the game only. No prompt ever reads a thought back (`entry_line` has no line for one, and `last_live` and `take_back` pass over it). A guest's copy carries no text, since the GM's thinking holds the book's secrets. These levels take the place of the LLM screen's own levels for the game's calls (on Qwen4 our medium is its template's high, where the engine's high had sent xhigh). The box's engine runs an agent turn at high, and in the Death Station run the 36 GM calls that thought past 4k tokens were 56% of all decode time, while prompt re-reading was a small share. Code backs the prompts with safety nets, not targets (the owner would rather a long line run than be cut off): each GM narration is clipped at a sentence end past 800 characters and a persona's move past 600, with markdown and an echoed tool name stripped (the owner's own words are never clipped). `/debug/rpg/tuning` overrides the prompts and caps live, for trying a change on the box before it ships. A game opens with session zero, as real tables do (Critical Role's first episode: the DM sets out the world at length, then each player describes their own character): before any scene the GM sets out the world, the ship and where the crew is (its one long speech, past the usual cap), spotlights each crew member to introduce their own character, and only then gives the job (who hired them, the pay, the catch), creates its goal clock and frames the first scene. A new place or person gets two or three sensory sentences, an NPC a face and a manner; the story never talks about clocks or rolls (the screen shows them), the handoff is said once (a spotlight ask is dropped when the GM's own last line already handed off to that crew member: they are the last crew member spoken to by name at the start of one of its closing two sentences and the line either names them last or ends on a question with no other crew member named after it, or they are the last crew member named and it hands them the turn or ends on a question that names them; a framed scene's text is never narrated again, the tool telling the GM the players have already read it), and a goal clock is at least six segments so one roll never ends a job (the owner's first game ended its job in two rolls on a four). The fiction is hard science fiction (the owner, 2026-12-09, after crystals that hummed and a scan heard through the hull): vacuum carries no sound, ships move by burning fuel and shed heat, sensors see specific things (radar, infrared, radio, X-ray), hiding works as it really would, and gear has an engineer's name, never invented science.
 
+## 4a. Scene pictures
+
+The box paints what the crew sees while the GM plays (owner, 2026-12-13: "does Vesper start
+showing renders of scenes… is there a toggle for it?", then "we definitely need a toggle").
+Three things ask for one, each through the shared render core (`image_gen/render.py`, FLUX.2
+[klein], wide at the 768 preset, 768×448, beside the language model or refused, never evicting
+it):
+
+- **A new scene.** Every `frame_scene` paints its framing (title and text), under the framing
+  line. A new scene is the GM's new place, so this is the "picture per location".
+- **A big moment.** While a game's pictures are on, the GM (either ruleset) is offered
+  `show_picture(what)`: a ship first seen, a wreck, the moment everything changes. Its
+  description tells it to use it rarely and never for a scene it just framed. It is not in the
+  tool list at all when pictures are off or the box can't paint, so the GM never narrates a
+  picture that will not come.
+- **The owner asks.** *Picture this*, under the GM's newest words on the play screen, paints
+  those words (or `what`, from the API), whatever the game's switch says.
+
+Pictures live beside the game, never in its transcript: `app.rpg_pictures` (migration 0300,
+owner-only with FORCE RLS) holds one row per picture with the transcript line it shows under
+(`at`), why it was painted (`scene`, `moment`, `asked`), the prompt, and the WebP's key in the
+`rpg-pictures` blob namespace once `ready`, or the reason once `failed` (no room beside the
+model, no model downloaded, the render stopped). So a render that takes a minute cold never
+waits on the game's lock, and no prompt ever reads a picture back. One picture paints per game
+at a time; a GM trigger while one paints is skipped, and an ask is a 409. A picture a restart
+cut off is marked failed at boot. Deleting a game deletes its pictures' files.
+
+The game's switch is `rpg_games.pictures` (on by default), a column rather than a key in
+`state` because the runner rewrites `state` every turn: the play screen's **pictures** button
+(header or bar, "On"/"Off") sets it at once, and it takes effect from the GM's next turn. A
+guest's seat page shows no pictures yet.
+
+| Route (owner, and the same under `/api/debug/rpg`) | Does |
+|---|---|
+| `GET /api/rpg/games/{id}/pictures` | `{available, on, painting, pictures: [{id, at, source, status, reason, url, created_at}]}`; `url` only once ready. The play screen polls it beside the game. |
+| `PUT /api/rpg/games/{id}/pictures/on` | `{on}`: the game's switch. |
+| `POST /api/rpg/games/{id}/pictures` | `{what?}` → 202 and the `painting` row. 409 while one paints, 503 when the box can't paint, 422 before the GM has spoken. |
+| `GET /api/rpg/games/{id}/pictures/{picture}/image` | The WebP, cached for good under its versioned URL. |
+
 ## 5. Keeping a long game straight on a local model
 
 - **The state sheet is code-rendered** into every GM and player turn: characters, stress,

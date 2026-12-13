@@ -2433,3 +2433,68 @@ fieldset.tv-pick {
   padding: 3px 0;
   font-size: var(--fs-secondary);
 }
+
+/* Scene pictures (rpg/pictures.py): painted under the line they show, full width of the
+   stream, at the render's own 768x448 shape so the line below never jumps when one lands. */
+.rpg-pic {
+  margin: 0;
+  border-radius: var(--r-card);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  aspect-ratio: 768 / 448;
+  background: var(--surface);
+}
+.rpg-pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rpg-pic-wait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  animation: rpg-pic-pulse 1.6s ease-in-out infinite;
+}
+@keyframes rpg-pic-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rpg-pic-wait {
+    animation: none;
+  }
+}
+.rpg-pic-failed {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.rpg-pic-ask {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 12px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--violet-text);
+  font-size: var(--fs-micro);
+  cursor: pointer;
+}
+.rpg-pic-ask:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+.rpg-pic-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rpg-pic-switch:not(.on) {
+  color: var(--text-3);
+}

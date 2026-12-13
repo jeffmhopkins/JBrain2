@@ -14,6 +14,7 @@ import type {
   RpgOutcome,
   RpgPending,
   RpgPersona,
+  RpgPicture,
   RpgRollEntry,
   RpgSeat,
   RpgSeatLink,
@@ -334,7 +335,59 @@ function all(): Table[] {
 }
 
 /** Fresh fixtures, for tests. */
+// Each game's scene pictures and switch, as `app.rpg_pictures` and `rpg_games.pictures` hold
+// them on the box. A painted picture here is a gradient: the mock has no image model.
+let pictures = new Map<number, { on: boolean; list: RpgPicture[] }>();
+const MOCK_PICTURE = `data:image/svg+xml;utf8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="768" height="448"><defs>' +
+    '<linearGradient id="g" x2="0" y2="1"><stop offset="0" stop-color="#1b2540"/>' +
+    '<stop offset="1" stop-color="#c07a3a"/></linearGradient></defs>' +
+    '<rect width="768" height="448" fill="url(#g)"/></svg>',
+)}`;
+
+function picturesOf(game: number): { on: boolean; list: RpgPicture[] } {
+  let got = pictures.get(game);
+  if (!got) {
+    got = { on: true, list: [] };
+    pictures.set(game, got);
+  }
+  return got;
+}
+
+function picturesRoute(
+  game: RpgGame,
+  lines: number,
+  rest: string,
+  method: string,
+  init: RequestInit | undefined,
+  json: Json,
+): Response | null {
+  const mine = picturesOf(game.id);
+  if (rest === "pictures" && method === "GET") {
+    return json({ available: true, on: mine.on, painting: false, pictures: mine.list });
+  }
+  if (rest === "pictures/on" && method === "PUT") {
+    mine.on = (JSON.parse(String(init?.body ?? "{}")) as { on: boolean }).on;
+    return json({ on: mine.on });
+  }
+  if (rest === "pictures" && method === "POST") {
+    const made: RpgPicture = {
+      id: mine.list.length + 1,
+      at: Math.max(0, lines - 1),
+      source: "asked",
+      status: "ready",
+      reason: null,
+      url: MOCK_PICTURE,
+      created_at: new Date().toISOString(),
+    };
+    mine.list.push(made);
+    return json(made, 202);
+  }
+  return null;
+}
+
 export function resetMockRpg(): void {
+  pictures = new Map();
   tables = null;
   links = [];
   mockPending = 0;
@@ -695,6 +748,8 @@ export function rpgRoute(
   const t = m ? all().find((x) => x.game.id === Number(m[1])) : undefined;
   if (!m || !t) return json({ detail: "No such game." }, 404);
   const rest = m[2] ?? "";
+  const pictured = picturesRoute(t.game, t.transcript.length, rest, method, init, json);
+  if (pictured) return pictured;
   if (rest === "" && method === "DELETE") {
     tables = all().filter((x) => x !== t);
     return new Response(null, { status: 204 });

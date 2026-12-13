@@ -145,6 +145,23 @@ class GameRow:
     updated_at: datetime
     transcript: list[dict[str, Any]] | None = None
     ruleset: str = DEFAULT_RULESET
+    # Whether the box paints scenes for this game (migration 0300).
+    pictures: bool = True
+
+
+@dataclass(frozen=True)
+class PictureRow:
+    """One scene picture a game asked for (migration 0300), shown under transcript line `at`."""
+
+    id: int
+    game_id: int
+    at: int
+    source: str
+    status: str
+    prompt: str
+    image_key: str | None
+    reason: str | None
+    created_at: datetime
 
 
 @dataclass(frozen=True)
@@ -181,6 +198,7 @@ def _game(r: Any, *, transcript: bool = False) -> GameRow:
         r["updated_at"],
         r["transcript"] if transcript else None,
         r["ruleset"],
+        r["pictures"],
     )
 
 
@@ -239,7 +257,27 @@ def _snapshot(r: Any) -> SnapshotRow:
     )
 
 
-_GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at, ruleset"
+_GAME_COLS = "id, campaign_id, kind, title, status, sessions, state, updated_at, ruleset, pictures"
+
+
+_PICTURE_COLS = "id, game_id, at, source, status, prompt, image_key, reason, created_at"
+PICTURE_SOURCES: Final = ("scene", "moment", "asked")
+# A game's pictures as one list: a long campaign session paints a few dozen at most.
+PICTURES_MAX: Final = 500
+
+
+def _picture(r: Any) -> PictureRow:
+    return PictureRow(
+        r["id"],
+        r["game_id"],
+        r["at"],
+        r["source"],
+        r["status"],
+        r["prompt"],
+        r["image_key"],
+        r["reason"],
+        r["created_at"],
+    )
 
 
 def _name(sheet: dict[str, Any]) -> str:
@@ -1069,6 +1107,118 @@ class SqlRpg:
                 text("DELETE FROM app.rpg_games WHERE id = :id"), {"id": number}
             )
             return bool(getattr(got, "rowcount", 0))
+
+    # ---------- scene pictures (migration 0300) ----------
+
+    async def set_game_pictures(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
+        """The game's own switch for scene pictures. A column apart from `state`, so it is set
+        at once even while a turn holds the game."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("UPDATE app.rpg_games SET pictures = :on WHERE id = :id"),
+                {"id": number, "on": on},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def game_pictures_on(self, ctx: SessionContext, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT pictures FROM app.rpg_games WHERE id = :id"), {"id": number}
+            )
+            return bool(got.scalar_one_or_none())
+
+    async def add_picture(
+        self, ctx: SessionContext, game: int, *, at: int, source: str, prompt: str
+    ) -> int | None:
+        """A picture being painted, or None when the game is not there to hold it."""
+        if source not in PICTURE_SOURCES:
+            raise StoreError(f"A picture's source is one of {', '.join(PICTURE_SOURCES)}.")
+        try:
+            async with scoped_session(self._maker, ctx) as session:
+                got = await session.execute(
+                    text(
+                        "INSERT INTO app.rpg_pictures (game_id, at, source, prompt)"
+                        " SELECT id, :at, :source, :prompt FROM app.rpg_games WHERE id = :g"
+                        " RETURNING id"
+                    ),
+                    {"g": game, "at": max(0, at), "source": source, "prompt": prompt[:2000]},
+                )
+                made = got.scalar_one_or_none()
+                return None if made is None else int(made)
+        except IntegrityError:
+            # The game was deleted between the select and the insert.
+            return None
+
+    async def finish_picture(
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        image_key: str | None,
+        reason: str | None = None,
+    ) -> bool:
+        """Mark a painting picture ready (with its blob) or failed (with why). False when the
+        row is gone, so the caller can let go of a blob nobody will show."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_pictures SET status = :status, image_key = :key,"
+                    " reason = :reason, updated_at = now() WHERE id = :id"
+                ),
+                {
+                    "id": number,
+                    "status": "ready" if image_key else "failed",
+                    "key": image_key,
+                    "reason": None if reason is None else reason[:500],
+                },
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def pictures(self, ctx: SessionContext, game: int) -> list[PictureRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_PICTURE_COLS} FROM app.rpg_pictures WHERE game_id = :g"
+                    " ORDER BY id LIMIT :limit"
+                ),
+                {"g": game, "limit": PICTURES_MAX},
+            )
+            return [_picture(r) for r in got.mappings()]
+
+    async def picture(self, ctx: SessionContext, game: int, number: int) -> PictureRow | None:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_PICTURE_COLS} FROM app.rpg_pictures WHERE id = :id AND game_id = :g"
+                ),
+                {"id": number, "g": game},
+            )
+            row = got.mappings().first()
+            return None if row is None else _picture(row)
+
+    async def picture_keys(self, ctx: SessionContext, game: int) -> list[str]:
+        """Every blob a game's pictures hold, read before the game is deleted."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT image_key FROM app.rpg_pictures"
+                    " WHERE game_id = :g AND image_key IS NOT NULL"
+                ),
+                {"g": game},
+            )
+            return [str(k) for k in got.scalars()]
+
+    async def fail_painting(self, ctx: SessionContext, reason: str) -> int:
+        """At boot: a picture left painting by a restart never finishes, so it says so."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_pictures SET status = 'failed', reason = :reason,"
+                    " updated_at = now() WHERE status = 'painting'"
+                ),
+                {"reason": reason[:500]},
+            )
+            return int(getattr(got, "rowcount", 0) or 0)
 
     # ---------- an owner roll's hidden boards (migration 0282) ----------
 

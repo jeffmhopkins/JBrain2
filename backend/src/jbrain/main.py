@@ -192,6 +192,7 @@ from jbrain.api import pet as pet_api
 from jbrain.api import rpg_campaigns as rpg_campaigns_api
 from jbrain.api import rpg_characters as rpg_characters_api
 from jbrain.api import rpg_games as rpg_games_api
+from jbrain.api import rpg_pictures as rpg_pictures_api
 from jbrain.api import rpg_seat_links as rpg_seat_links_api
 from jbrain.api import rpg_snapshots as rpg_snapshots_api
 from jbrain.api import rpg_traveller as rpg_traveller_api
@@ -303,6 +304,8 @@ from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
 from jbrain.rpg.intake import SqlIntakes
+from jbrain.rpg.pictures import NAMESPACE as PICTURE_NAMESPACE
+from jbrain.rpg.pictures import ScenePainter
 from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
 from jbrain.rpg.seat_links import SqlSeatLinks
@@ -1824,6 +1827,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.rpg_seat_rate_limiter = TokenBucket(capacity=60, refill_per_sec=1.0)
         app.state.rpg_seat_link_rate_limiter = TokenBucket(capacity=40, refill_per_sec=0.5)
         app.state.rpg_portraits = FsBlobStore(settings.blob_dir).namespace(PORTRAIT_NAMESPACE)
+        # Scene pictures (rpg/pictures.py): painted on the shared render core while a game
+        # plays, kept in a namespace of their own like the portraits.
+        app.state.rpg_pictures = ScenePainter(
+            app.state.rpg,
+            FsBlobStore(settings.blob_dir).namespace(PICTURE_NAMESPACE),
+            render=lambda: getattr(app.state, "image_render", None),
+        )
         try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a stale "running" row must not block boot
@@ -1860,7 +1870,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             busy=lambda: app.state.drill_runner.running is not None,
             rules=lambda: getattr(app.state, "rpg_rules", None),
             books=lambda: getattr(app.state, "rpg_books", None),
+            pictures=lambda: app.state.rpg_pictures,
         )
+        try:
+            # A picture a restart cut off mid-render never lands; it says so instead of
+            # showing "painting" forever.
+            await app.state.rpg.fail_painting(
+                SYSTEM_CTX, "The box restarted while this picture was painted."
+            )
+        except Exception:  # noqa: BLE001 — a stale picture must not block boot
+            structlog.get_logger().warning("rpg.picture_sweep_failed", exc_info=True)
         try:
             await app.state.rpg_runner.resume_playing(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a game that cannot resume must not block boot
@@ -2340,6 +2359,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
+        app.include_router(rpg_pictures_api.debug_router, prefix="/api")
         app.include_router(rpg_campaigns_api.debug_router, prefix="/api")
         app.include_router(rpg_traveller_api.debug_router, prefix="/api")
         app.include_router(rpg_traveller_creation_api.debug_router, prefix="/api")
@@ -2390,6 +2410,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_bodytests.router, prefix="/api")
     app.include_router(drills_api.router, prefix="/api")
     app.include_router(rpg_games_api.router, prefix="/api")
+    app.include_router(rpg_pictures_api.router, prefix="/api")
     app.include_router(rpg_campaigns_api.router, prefix="/api")
     app.include_router(rpg_traveller_api.router, prefix="/api")
     app.include_router(rpg_traveller_creation_api.router, prefix="/api")
