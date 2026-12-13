@@ -326,3 +326,81 @@ async def test_a_preview_the_relay_never_answers_is_a_502(core: CoreRig) -> None
 
     core.relay.handler = silent
     assert status(await exchange(core.port, preview("GET", "/preview/5173/"))) == 502
+
+
+# --- /vnc ------------------------------------------------------------------------
+
+
+def vnc_upgrade(secret: str | None = RELAY) -> bytes:
+    return upgrade(secret=secret).replace(b"GET /pty ", b"GET /vnc ")
+
+
+async def open_vnc(
+    port: int,
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter, bytes]:
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(vnc_upgrade())
+    await writer.drain()
+    head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+    return reader, writer, head
+
+
+async def test_vnc_is_not_found_without_the_desktop(core: CoreRig) -> None:
+    await core.start()
+    assert status(await exchange(core.port, vnc_upgrade())) == 404
+    assert core.relay.heads == []
+
+
+async def test_vnc_needs_the_secret(core: CoreRig) -> None:
+    await core.start(desktop=True)
+    assert status(await exchange(core.port, vnc_upgrade(secret=None))) == 401
+    assert core.relay.heads == []
+
+
+async def test_vnc_upgrades_and_carries_frames(core: CoreRig) -> None:
+    await core.start(desktop=True)
+    reader, writer, head = await open_vnc(core.port)
+    assert head.startswith(b"HTTP/1.1 101 ")
+    upstream = core.relay.heads[0].lower()
+    assert upstream.startswith(b"get /vnc http/1.1\r\n")
+    assert RELAY.lower().encode() not in upstream and b"cookie" not in upstream
+    writer.write(frame(b"RFB"))
+    await writer.drain()
+    assert await read_frame(reader) == b"RFB"
+    writer.close()
+
+
+async def test_vnc_frames_over_their_cap_end_the_socket(core: CoreRig) -> None:
+    await core.start(desktop=True, vnc_frame=1024)
+    reader, writer, _ = await open_vnc(core.port)
+    writer.write(frame(b"a" * 1025))
+    await writer.drain()
+    assert await asyncio.wait_for(reader.read(), 5) == b""
+    assert core.relay.frames == []
+
+
+async def test_a_third_vnc_socket_is_refused(core: CoreRig) -> None:
+    await core.start(desktop=True)
+    held = [await open_vnc(core.port) for _ in range(2)]
+    assert core.gateway.vnc_sockets == 2
+    assert status(await exchange(core.port, vnc_upgrade())) == 429
+    for _, w, _ in held:
+        w.close()
+    deadline = time.monotonic() + 5
+    while core.gateway.vnc_sockets:
+        assert time.monotonic() < deadline
+        await asyncio.sleep(0.01)
+
+
+async def test_vnc_input_is_held_to_its_own_byte_rate(core: CoreRig) -> None:
+    await core.start(desktop=True, vnc_rate_in=10_000, vnc_burst_in=1000)
+    reader, writer, _ = await open_vnc(core.port)
+    started = time.monotonic()
+    for _ in range(3):
+        writer.write(frame(b"k" * 994))
+    await writer.drain()
+    for _ in range(3):
+        assert await read_frame(reader) == b"k" * 994
+    # Two kilobytes past a 1 kB burst at 10 kB/s, inbound: at least 0.2 s.
+    assert time.monotonic() - started >= 0.19
+    writer.close()

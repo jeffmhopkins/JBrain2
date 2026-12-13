@@ -109,7 +109,7 @@ async def bridge(browser: _Browser, upstream: Any, on_input: Any = None) -> None
         task.result()
 
 
-class _Toucher:
+class Toucher:
     def __init__(self, deps: CoderDeps, owner_id: str, sid: str) -> None:
         self._deps = deps
         self._ctx = owner_ctx(owner_id)
@@ -129,7 +129,7 @@ class _Toucher:
             log.warning("coder.pty_touch_failed", sid=self._sid, exc_info=True)
 
 
-async def _proxy(browser: WebSocket, url: str, secret: str, on_input: _Toucher) -> None:
+async def _proxy(browser: WebSocket, url: str, secret: str, on_input: Toucher) -> None:
     code = 1000
     try:
         async with websockets.connect(
@@ -185,7 +185,7 @@ async def coder_pty(websocket: WebSocket, sid: str) -> None:
     registry.pty_open[sid] = registry.pty_open.get(sid, 0) + 1
     try:
         secret = deps.relay_key.secret(sid, row.relay_generation)
-        toucher = _Toucher(deps, row.owner_id, sid)
+        toucher = Toucher(deps, row.owner_id, sid)
         await toucher()
         await websocket.accept()
         await run_until_revoked(

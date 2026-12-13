@@ -40,6 +40,8 @@ OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_tools.json"
 # server is run here from its source rather than its installed path.
 DESKTOP_OVERLAY = HERE / "desktop" / "opencode-desktop.json"
 DESKTOP_MCP = HERE / "desktop" / "desktop_mcp.py"
+# The background-command server (opencode.json's `shell`), likewise run from its source.
+SHELL_MCP = HERE / "shell" / "shell_mcp.py"
 DESKTOP_OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_desktop_tools.json"
 # Any name will do as long as it is shaped like the box's: OpenCode swaps edit/write for
 # apply_patch on a model id containing "gpt-" (tool/registry.ts), so a box model named
@@ -105,6 +107,14 @@ def _pinned(opencode: Path, dockerfile: str) -> str:
     return version
 
 
+def config_for(base: str) -> str:
+    """The image's config pointed at the fake upstream, its local MCP server run from
+    this checkout rather than its installed path."""
+    config = json.loads(CONFIG.read_text().replace("http://gw:8080", base))
+    config["mcp"]["shell"]["command"] = [sys.executable, str(SHELL_MCP)]
+    return json.dumps(config)
+
+
 def desktop_overlay() -> str:
     """The relay's overlay with the MCP server run from this checkout."""
     overlay = json.loads(DESKTOP_OVERLAY.read_text())
@@ -166,6 +176,7 @@ def record(opencode: Path, out: Path) -> dict[str, Any]:
             "model": RECORD_MODEL,
             "mcp_tools_sha256": hashlib.sha256(MCP_TOOLS.read_bytes()).hexdigest(),
             "config_sha256": hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
+            "shell_mcp_sha256": hashlib.sha256(SHELL_MCP.read_bytes()).hexdigest(),
             "env": dockerfile_env(dockerfile),
             "function_keys": fn_keys,
         },
@@ -189,9 +200,7 @@ def _run_once(
         log = root / "requests.jsonl"
         server = fake.serve(MCP_TOOLS, log)
         base = f"http://127.0.0.1:{server.server_address[1]}"
-        (root / "opencode.json").write_text(
-            CONFIG.read_text().replace("http://gw:8080", base)
-        )
+        (root / "opencode.json").write_text(config_for(base))
         repo = root / "repo"
         repo.mkdir()
         if extras:

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "VITE_MOCK=1 vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.vnc.config.ts",
     "preview": "vite preview",
     "lint": "biome check .",
     "format": "biome check --write .",
@@ -16,6 +16,7 @@
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
+    "@novnc/novnc": "^1.7.0",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "highlight.js": "~11.11.1",

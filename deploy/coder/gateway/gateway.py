@@ -26,7 +26,9 @@ library only, and it trusts nothing the sandbox sends:
   frame cap (an ACP line can be 8 MiB) and a per-session byte and frame budget, so an
   agent cannot flood the api whatever the runner does. `/preview/<port>/...` (ports
   5173-5199, GET/HEAD/POST) reaches the relay's preview proxy with the owner's browser
-  headers stripped.
+  headers stripped. `GET /vnc` (C6b, a desktop session's gateway only; a 404 otherwise)
+  is the desktop's VNC stream for the owner's viewer, relayed like `/pty` with its own
+  socket cap, frame cap and per-session byte and frame budget.
 
 Holds (C3): a `/llm` request the api answers `503 X-Coder-Hold: update|reattach|busy`,
 or cannot be reached for, is retried every `hold_retry_s` up to a 3-hour backstop; any
@@ -231,6 +233,17 @@ class Limits:
     relay_burst: int = 16 * 1024 * 1024
     relay_frame_rate: int = 500
     relay_frame_burst: int = 4000
+    # `/vnc`: the relay frames each read of at most 64 KiB, and noVNC's own messages are
+    # small, so the frame cap is generous. Downstream carries the screen and gets the
+    # larger budget; upstream is keys, pointer and update requests.
+    vnc_sockets: int = 2
+    vnc_frame: int = 256 * 1024
+    vnc_rate_out: int = 8 * 1024 * 1024
+    vnc_burst_out: int = 16 * 1024 * 1024
+    vnc_rate_in: int = 256 * 1024
+    vnc_burst_in: int = 256 * 1024
+    vnc_frame_rate: int = 500
+    vnc_frame_burst: int = 2000
     preview_body: int = 1024 * 1024
     # Holds on `/llm`: the retry period, the backstop for a marked hold or an
     # unreachable api, and the backstop for an unmarked 503.
@@ -369,6 +382,7 @@ CORE_ROUTES = {
     ("POST", "/relay/cmd"): "cmd",
     ("GET", "/pty"): "pty",
     ("GET", "/relay"): "relay",
+    ("GET", "/vnc"): "vnc",
     ("POST", "/egress/cut"): "cut",
 }
 
@@ -565,6 +579,11 @@ class Gateway:
         self.relay_out = Throttle(lim.relay_rate, lim.relay_burst)
         self.relay_frames_in = Throttle(lim.relay_frame_rate, lim.relay_frame_burst)
         self.relay_frames_out = Throttle(lim.relay_frame_rate, lim.relay_frame_burst)
+        self.vnc_sockets = 0
+        self.vnc_in = Throttle(lim.vnc_rate_in, lim.vnc_burst_in)
+        self.vnc_out = Throttle(lim.vnc_rate_out, lim.vnc_burst_out)
+        self.vnc_frames_in = Throttle(lim.vnc_frame_rate, lim.vnc_frame_burst)
+        self.vnc_frames_out = Throttle(lim.vnc_frame_rate, lim.vnc_frame_burst)
         self.holds = 0
         self._servers: list[asyncio.Server] = []
         self._core: asyncio.Server | None = None
@@ -956,6 +975,8 @@ class Gateway:
         if not relay_secret_ok(request.headers, self.config.relay_secret or ""):
             raise HttpError(401, "relay secret missing or wrong")
         route = core_route(request.method, request.target)
+        if route == "vnc" and not self.config.desktop:
+            raise HttpError(404, "not found")
         if route == "cmd":
             body = await self._read_body(reader, request, self.limits.cmd_body)
             await self._relay_cmd(request, body, writer)
@@ -1074,6 +1095,24 @@ class Gateway:
                 )
             finally:
                 self.pty_sockets -= 1
+            return
+        if route == "vnc":
+            if self.vnc_sockets >= lim.vnc_sockets:
+                raise HttpError(429, "too many vnc sockets")
+            self.vnc_sockets += 1
+            try:
+                await self._ws_session(
+                    reader,
+                    request,
+                    keys[0],
+                    writer,
+                    "/vnc",
+                    lim.vnc_frame,
+                    (self.vnc_in, self.vnc_frames_in),
+                    (self.vnc_out, self.vnc_frames_out),
+                )
+            finally:
+                self.vnc_sockets -= 1
             return
         if self.relay_sockets >= lim.relay_sockets:
             raise HttpError(429, "too many relay sockets")
