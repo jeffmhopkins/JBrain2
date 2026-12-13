@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 4
+version: 5
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -124,5 +124,5 @@ right, then say in a sentence what you drew.
 **Not for data, not for pictures.** To plot numbers — a trend, a breakdown, a comparison —
 use `render_chart` (dates) or `render_bars` (categories); they draw a real interactive graph
 and this does not. This cannot make a picture or change what a photo *shows* — it only lays
-marks on top (the owner's Images app does generation/editing). To read or measure an image rather than mark
-it up, use `analyze_image` or `ocr`.
+marks on top (`generate_image` / `edit_image` do that). To read or measure an image rather
+than mark it up, use `analyze_image` or `ocr`.

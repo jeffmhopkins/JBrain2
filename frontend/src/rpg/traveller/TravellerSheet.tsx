@@ -554,7 +554,8 @@ function SheetTermNote({
   );
 }
 
-/** The Traveller's face: blank (the initial) until the owner uploads one; nothing is drawn. */
+/** The Traveller's face: blank (the initial) until the owner uploads one or has the box paint
+ * one from the Traveller's appearance (a 512 px render beside the language model). */
 function TravellerPortrait({
   view,
   onSaved,
@@ -563,18 +564,30 @@ function TravellerPortrait({
   onSaved: (url: string) => void;
 }) {
   const file = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
+  const [busy, setBusy] = useState<"" | "upload" | "paint">("");
   const [error, setError] = useState("");
-  const upload = async (f: File) => {
-    setUploading(true);
+  const run = async (kind: "upload" | "paint", work: () => Promise<string>) => {
+    setBusy(kind);
     setError("");
     try {
-      onSaved(await api.rpgUploadPortrait(view.id, f));
+      onSaved(await work());
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setUploading(false);
+      setBusy("");
     }
+  };
+  const upload = (f: File) => run("upload", () => api.rpgUploadPortrait(view.id, f));
+  // A painted face is a fresh random render and replacing one lets the old file go, so an
+  // existing portrait takes a second tap (DESIGN.md: destructive actions confirm inline).
+  const [armed, setArmed] = useState(false);
+  const paint = () => {
+    if (view.portrait_url && !armed) {
+      setArmed(true);
+      return;
+    }
+    setArmed(false);
+    void run("paint", () => api.rpgPaintPortrait(view.id));
   };
   return (
     <section className="rpg-hero">
@@ -582,10 +595,17 @@ function TravellerPortrait({
       <button
         type="button"
         className="rpg-btn sm"
-        disabled={uploading}
+        disabled={busy !== ""}
         onClick={() => file.current?.click()}
       >
-        {uploading ? "Uploading…" : view.portrait_url ? "Change portrait" : "Upload a portrait"}
+        {busy === "upload"
+          ? "Uploading…"
+          : view.portrait_url
+            ? "Change portrait"
+            : "Upload a portrait"}
+      </button>
+      <button type="button" className="rpg-btn sm" disabled={busy !== ""} onClick={paint}>
+        {busy === "paint" ? "Painting…" : armed ? "Tap again to replace" : "Paint a portrait"}
       </button>
       <input
         ref={file}

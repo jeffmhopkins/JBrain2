@@ -170,6 +170,18 @@ async def test_generate_bad_aspect_or_resolution_raises_validation(
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="gigantic")
 
 
+@pytest.mark.parametrize("seed", [-1, 2**63])
+async def test_a_seed_outside_the_bigint_column_is_refused_before_rendering(
+    tmp_path: Path, drops: list[str], seed: int
+) -> None:
+    """The row's seed is a signed BIGINT: a wilder seed would render, then fail the insert."""
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path))
+    with pytest.raises(RenderValidationError, match="seed"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny", seed=seed)
+    assert fake.last_gen is None
+
+
 async def test_a_model_without_its_weights_is_not_installed(tmp_path: Path) -> None:
     """The gate reads the disk: no files, no render — and the message names the PWA fix,
     never a shell command."""

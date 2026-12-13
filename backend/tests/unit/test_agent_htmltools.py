@@ -313,3 +313,217 @@ async def test_a_failed_look_does_not_lose_the_render(monkeypatch) -> None:
     out = await render({"html": "<p>x</p>", "look": "ok?"}, _ctx())
     # The image was already shown to the owner; a failed read must not retract it.
     assert persisted and "img1" in out and "Couldn't look at it" in out
+
+
+# --- jbrain-image: inlining --------------------------------------------------
+
+_IMG_A = "0a1b2c3d-0000-4000-8000-00000000000a"
+_IMG_B = "0a1b2c3d-0000-4000-8000-00000000000b"
+
+
+def _picture(size: tuple[int, int], mode: str = "RGB") -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new(mode, size, (200, 80, 40, 128) if mode == "RGBA" else (200, 80, 40)).save(
+        out, format="PNG"
+    )
+    return out.getvalue()
+
+
+@dataclass
+class _ImgRow:
+    blob_sha256: str
+
+
+class _Images:
+    def __init__(self, rows: dict[str, str]) -> None:
+        self.rows = rows
+        self.asked: list[str] = []
+
+    async def get(self, session: Any, image_id: str) -> _ImgRow | None:
+        self.asked.append(image_id)
+        sha = self.rows.get(image_id)
+        return _ImgRow(sha) if sha else None
+
+
+class _Blobs:
+    def __init__(self, data: dict[str, bytes]) -> None:
+        self.data = data
+
+    async def get(self, sha: str) -> bytes:
+        if sha not in self.data:
+            raise FileNotFoundError(sha)
+        return self.data[sha]
+
+
+def _build_with_images(monkeypatch, images: _Images, blobs: _Blobs):
+    from contextlib import asynccontextmanager
+
+    scopes: list[SessionContext] = []
+
+    @asynccontextmanager
+    async def _scoped(maker, ctx):
+        scopes.append(ctx)
+        yield None
+
+    render, renderer, persisted = _build(monkeypatch)
+    monkeypatch.setattr("jbrain.agent.htmltools.scoped_session", _scoped)
+    handlers = build_html_handlers(*cast(Any, (None, blobs, images, _Router(), renderer)))
+    return handlers["render_html"], renderer, scopes
+
+
+def _decoded(uri: str):
+    import base64
+    import io
+
+    from PIL import Image
+
+    head, b64 = uri.split(",", 1)
+    return head, Image.open(io.BytesIO(base64.b64decode(b64)))
+
+
+@pytest.mark.asyncio
+async def test_inlines_a_generated_image_as_a_bounded_jpeg(monkeypatch) -> None:
+    import re
+
+    images = _Images({_IMG_A: "sha-a"})
+    render, renderer, scopes = _build_with_images(
+        monkeypatch, images, _Blobs({"sha-a": _picture((2048, 1024))})
+    )
+    ref = f"jbrain-image:{_IMG_A}"
+    html = f'<div style="background:url({ref})"><img src="{ref}"></div>'
+    out = await render({"html": html}, _ctx())
+    assert "img1" in out
+    sent = renderer.calls[0]["html"]
+    assert "jbrain-image:" not in sent
+    uris = re.findall(r"data:[^\")]+", sent)
+    assert len(uris) == 2 and uris[0] == uris[1]
+    head, img = _decoded(uris[0])
+    assert head == "data:image/jpeg;base64"
+    # The long side is capped, so a few pictures fit the sidecar's request cap.
+    assert img.size == (1600, 800)
+    # One lookup per distinct id, under the caller's own (RLS) session context.
+    assert images.asked == [_IMG_A]
+    assert scopes[0].principal_kind == "owner"
+
+
+@pytest.mark.asyncio
+async def test_a_cutout_keeps_its_transparency(monkeypatch) -> None:
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "a"}), _Blobs({"a": _picture((300, 200), "RGBA")})
+    )
+    await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
+    head, img = _decoded(renderer.calls[0]["html"].split('"')[1])
+    assert head == "data:image/webp;base64" and img.mode == "RGBA" and img.size == (300, 200)
+
+
+def _opaque_rgba(size: tuple[int, int]) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGBA", size, (10, 20, 30, 255)).save(out, format="PNG")
+    return out.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_an_opaque_rgba_picture_is_sent_as_jpeg(monkeypatch) -> None:
+    # A screenshot-style RGBA with nothing see-through would be megabytes as lossless.
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "a"}), _Blobs({"a": _opaque_rgba((300, 200))})
+    )
+    await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
+    head, _img = _decoded(renderer.calls[0]["html"].split('"')[1])
+    assert head == "data:image/jpeg;base64"
+
+
+@pytest.mark.asyncio
+async def test_repeated_pictures_count_against_the_request_cap(monkeypatch) -> None:
+    import os
+
+    from PIL import Image
+
+    # Noise does not compress, so one inlined copy is large and many copies overflow.
+    noise = Image.frombytes("RGB", (1600, 1600), os.urandom(1600 * 1600 * 3))
+    import io
+
+    buf = io.BytesIO()
+    noise.save(buf, format="PNG")
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "a"}), _Blobs({"a": buf.getvalue()})
+    )
+    html = "".join(f'<img src="jbrain-image:{_IMG_A}">' for _ in range(40))
+    out = await render({"html": html}, _ctx())
+    assert "too large to inline" in out
+    assert renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_image_id_is_a_clean_miss_and_nothing_renders(monkeypatch) -> None:
+    render, renderer, _ = _build_with_images(monkeypatch, _Images({}), _Blobs({}))
+    out = await render({"html": f'<img src="jbrain-image:{_IMG_B}">'}, _ctx())
+    assert f"No image {_IMG_B}" in out and "canvas" in out
+    assert renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_missing_or_undecodable_blob_is_a_clean_miss(monkeypatch) -> None:
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "gone", _IMG_B: "junk"}), _Blobs({"junk": b"not an image"})
+    )
+    for image_id in (_IMG_A, _IMG_B):
+        out = await render({"html": f'<img src="jbrain-image:{image_id}">'}, _ctx())
+        assert "no longer readable" in out
+    assert renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_caps_the_pictures_in_one_page(monkeypatch) -> None:
+    ids = [f"0a1b2c3d-0000-4000-8000-00000000000{n}" for n in range(5)]
+    images = _Images({i: "a" for i in ids})
+    render, renderer, _ = _build_with_images(monkeypatch, images, _Blobs({"a": _picture((8, 8))}))
+    out = await render({"html": "".join(f'<img src="jbrain-image:{i}">' for i in ids)}, _ctx())
+    assert "At most 4" in out
+    assert renderer.calls == [] and images.asked == []
+
+
+@pytest.mark.asyncio
+async def test_a_non_uuid_reference_is_left_alone(monkeypatch) -> None:
+    # A guess like `jbrain-image:latest` never reaches the database as a bad uuid.
+    images = _Images({})
+    render, renderer, _ = _build_with_images(monkeypatch, images, _Blobs({}))
+    await render({"html": '<img src="jbrain-image:latest">'}, _ctx())
+    assert images.asked == []
+    assert renderer.calls[0]["html"] == '<img src="jbrain-image:latest">'
+
+
+@pytest.mark.asyncio
+async def test_markup_over_the_cap_is_refused_before_inlining(monkeypatch) -> None:
+    from jbrain.htmlrender import MAX_MARKUP_BYTES
+
+    render, renderer, _ = _build(monkeypatch)
+    out = await render({"html": "x" * (MAX_MARKUP_BYTES + 1)}, _ctx())
+    assert "too large" in out and renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_rotated_photo_is_inlined_upright(monkeypatch) -> None:
+    import io
+
+    from PIL import Image
+
+    # A phone photo stored 300x200 with EXIF orientation 6 (rotate 90) shows 200x300.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 200), (1, 2, 3)).save(buf, format="JPEG", exif=exif)
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "a"}), _Blobs({"a": buf.getvalue()})
+    )
+    await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
+    _head, img = _decoded(renderer.calls[0]["html"].split('"')[1])
+    assert img.size == (200, 300)

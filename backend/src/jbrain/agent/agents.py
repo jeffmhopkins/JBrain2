@@ -137,9 +137,10 @@ ASK_OWNER_TOOL = "ask_owner"
 # via yt-dlp + ffmpeg, docs/archive/STREAM_ANALYSIS_PLAN.md; the SSRF-guarded second
 # outbound leg after web_fetch). `weather` runs directly over the pinned Open-Meteo upstreams (it
 # sends only a public place name / city center, never the owner's precise fix — the
-# location firewall). Image GENERATION/editing is NOT an agent tool: the owner drives
-# ComfyUI through the Images launcher (api/images_render.py); `analyze_image` is the
-# read-only vision sidecar that remains. `transcribe` drives the on-box whisper gateway,
+# location firewall). `generate_image`/`edit_image` paint with FLUX.2 [klein] through the
+# shared render core the Images launcher also uses (agent/imagemaketools.py, present only
+# when ComfyUI is configured); `analyze_image` is the read-only vision sidecar. `transcribe`
+# drives the on-box whisper gateway,
 # docs/archive/WHISPER_TRANSCRIPTION_PLAN.md; `analyze_video` reads a video via frame
 # sampling + whisper, docs/archive/VIDEO_ANALYSIS_PLAN.md). The image/transcribe/video tools
 # are absent from the registry when their backend is unconfigured, so allowlisting
@@ -166,6 +167,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "weather_history",
         "hurricane",
         "analyze_image",
+        # Paint or edit a picture with FLUX.2 [klein] on the box (imagemaketools): the
+        # Images launcher's render core, beside the loaded LLM or refused, never evicting.
+        # Present only when image hosting is on; dropped from the registry otherwise.
+        "generate_image",
+        "edit_image",
         "transcribe",
         "analyze_video",
         "analyze_stream",

@@ -165,6 +165,10 @@ def _resolve_seed(raw: object) -> int:
     """The seed to use AND record: the caller's value when given, else a fresh random
     one (so a random result stays reproducible)."""
     if isinstance(raw, int) and not isinstance(raw, bool):
+        # The row's seed column is a signed BIGINT: a value past it would render and then
+        # fail the insert, after the GPU work was spent.
+        if not 0 <= raw < 2**_SEED_BITS:
+            raise RenderValidationError(f"seed must be between 0 and {2**_SEED_BITS - 1}.")
         return raw
     return secrets.randbits(_SEED_BITS)
 
