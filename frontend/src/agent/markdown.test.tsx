@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Markdown, harmonyToFootnotes } from "./markdown";
+import { Markdown, harmonyToFootnotes, markSpots } from "./markdown";
 
 function html(text: string): string {
   return render(<Markdown text={text} />).container.innerHTML;
@@ -832,5 +832,16 @@ describe("Markdown", () => {
     expect(container.querySelector(".md-claim")).toBeNull();
     // Unplaced, so it degrades to the end-of-bubble flag rather than mis-anchoring.
     expect(container.querySelector(".md-flag-fallback .md-flag")).not.toBeNull();
+  });
+});
+
+describe("markSpots", () => {
+  it("puts offsets where placeMarks will, so marks in one heading line share a spot", () => {
+    const text = "# A heading here\n\nSome prose. More prose.";
+    const spot = markSpots(text);
+    expect(spot(4)).toBe(16);
+    expect(spot(9)).toBe(16);
+    expect(spot(4)).toBe(16);
+    expect(spot(30)).toBe(30);
   });
 });

@@ -1029,6 +1029,17 @@ const INLINE_END = new Set<Block["kind"]>(["p", "h", "quote", "ul", "ol"]);
  * of a block, or between blocks, belongs to the END of the block before it: the text that
  * was on screen when the tool ran. */
 export function snapBreak(text: string, offset: number): { at: number; own: boolean } {
+  return snapIn(layout(text), text, offset);
+}
+
+interface Layout {
+  lines: string[];
+  starts: number[];
+  blocks: Block[];
+  ranges: [number, number][];
+}
+
+function layout(text: string): Layout {
   const lines = text.split("\n");
   const starts: number[] = [];
   let pos = 0;
@@ -1036,11 +1047,31 @@ export function snapBreak(text: string, offset: number): { at: number; own: bool
     starts.push(pos);
     pos += line.length + 1;
   }
+  return { lines, starts, ...parseRanges(text) };
+}
+
+/** Where each offset's mark will sit in `text` (`placeMarks`' own placement), parsing the
+ * text once for however many offsets are asked. */
+export function markSpots(text: string): (offset: number) => number {
+  const clean = text.replace(MARK_CHARS, "\ufffd");
+  const pre = layout(clean);
+  const seen = new Map<number, number>();
+  return (offset) => {
+    let at = seen.get(offset);
+    if (at === undefined) {
+      at = lineSafe(clean, snapIn(pre, clean, offset).at);
+      seen.set(offset, at);
+    }
+    return at;
+  };
+}
+
+function snapIn(pre: Layout, text: string, offset: number): { at: number; own: boolean } {
+  const { lines, starts, blocks, ranges } = pre;
   const at = Math.max(0, Math.min(offset, text.length));
   let line = starts.length - 1;
   while (line > 0 && (starts[line] ?? 0) > at) line--;
   const col = at - (starts[line] ?? 0);
-  const { blocks, ranges } = parseRanges(text);
   const endOf = (k: number): { at: number; own: boolean } => {
     const [bFrom, bTo] = ranges[k] ?? [0, 0];
     let last = bTo - 1;

@@ -7,13 +7,15 @@
 // cannot ship as a raw snake_case row with no visible target.
 
 import type { SourceRef, ToolActivity } from "./transcript";
-import type { EntityRef, FactWrite, ViewPayload, WebSource } from "./types";
+import type { EntityRef, FactWrite, PlanEntry, ViewPayload, WebSource } from "./types";
 
 export type { SourceRef };
 
 export interface ToolStep {
   id: string;
   name: string;
+  /** A Coder todo call's plan (`coderTodos`), shown as a checklist. */
+  todos?: PlanEntry[];
   ok: boolean | undefined;
   label: string;
   /** The call's one human-readable target — the searched query, fetched url,
@@ -294,6 +296,33 @@ const basename = (path: string): string => path.split("/").filter(Boolean).pop()
  * file kinds (one read can open several), else the call itself. */
 export function coderCount(name: string, args: Record<string, unknown> | undefined): number {
   return CODER_FILE_KINDS.has(coderKind(name)) ? Math.max(1, coderLocations(args).length) : 1;
+}
+
+/** The plan a Coder call wrote, when it is OpenCode's todo tool: ACP names that call only
+ * `other` ("Took a step"), but its result is the todo list as JSON, which is shown as the
+ * checklist it is (owner, 2026-12-13) rather than as the JSON. */
+export function coderTodos(name: string, summary: string | undefined): PlanEntry[] | undefined {
+  // `other` alone: a command that printed a todo-shaped JSON file is still a command.
+  if (name !== "coder.other" || !summary?.trimStart().startsWith("[")) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(summary);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) return undefined;
+  const entries: PlanEntry[] = [];
+  for (const e of parsed) {
+    if (typeof e !== "object" || e === null) return undefined;
+    const { content, status, priority } = e as Record<string, unknown>;
+    if (typeof content !== "string") return undefined;
+    if (status !== "pending" && status !== "in_progress" && status !== "completed") {
+      return undefined;
+    }
+    const p = priority === "high" || priority === "low" ? priority : "medium";
+    entries.push({ content, status, priority: p });
+  }
+  return entries;
 }
 
 /** A Coder call's (or a run of them, `n` things in all) label: "Ran a command",
@@ -759,12 +788,23 @@ export function toolStep(t: ToolActivity): ToolStep {
     sources = [];
   }
   const coder = isCoderTool(t.name);
+  const todos = coderTodos(t.name, t.summary);
+  const done = todos?.filter((e) => e.status === "completed").length ?? 0;
   return {
     id: t.id,
     name: t.name,
     ok: t.ok,
-    label: coder ? coderLabel(t.name, coderCount(t.name, t.args)) : stepLabel(t.name),
-    inline: coder ? coderInline(t.name, t.args) || undefined : inlineArg(t.name, t.args),
+    label: todos
+      ? "Updated the plan"
+      : coder
+        ? coderLabel(t.name, coderCount(t.name, t.args))
+        : stepLabel(t.name),
+    inline: todos
+      ? `${done} of ${todos.length} done`
+      : coder
+        ? coderInline(t.name, t.args) || undefined
+        : inlineArg(t.name, t.args),
+    ...(todos ? { todos } : {}),
     sources,
     webSources: t.webSources ?? [],
     entities: uniqueEntities(t.entities),

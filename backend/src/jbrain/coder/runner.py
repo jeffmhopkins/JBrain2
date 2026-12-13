@@ -89,6 +89,14 @@ UPDATE_POLL_S: Final = 5.0
 # those is over (the sandbox gave up, or the turn moved on without a completion).
 BUSY_FRESH_S: Final = 15.0
 RESUMED_NOTE: Final = "_(Resumed with a summary of the earlier conversation.)_\n\n"
+# A turn the api cut says so in the chat: otherwise it just stops, mid-thought, and reads as
+# a hang (owner, 2026-12-13).
+END_NOTES: Final = {
+    "truncated": "The turn stopped: it streamed more than one turn may hold. "
+    "Send a message to carry on from here.",
+    "turn_budget": "The turn stopped at its time limit (Settings, Coder). "
+    "Send a message to carry on from here.",
+}
 
 Connect = Callable[[str, str], Awaitable[Socket]]
 
@@ -613,7 +621,12 @@ class CoderRunner:
         # A normal end leaves its streams (OpenCode's title call) to finish inside the
         # after-window, which is bounded here in memory, whatever the row's close does.
         self._open_grace(turn.sid, time.monotonic())
-        self._emit(turn, [*translator.interrupted(), DoneEvent(stop_reason=stop_reason)])
+        self._emit(turn, translator.interrupted())
+        note = END_NOTES.get(stop_reason)
+        if note is not None:
+            lead = "\n\n" if any(acc.answer) else ""
+            self._emit(turn, [TextDelta(text=f"{lead}_({note})_")])
+        self._emit(turn, [DoneEvent(stop_reason=stop_reason)])
         with contextlib.suppress(Exception):
             await self.transcript.record_answer(
                 ctx,

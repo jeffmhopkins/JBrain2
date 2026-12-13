@@ -635,6 +635,36 @@
 }
 
 /* the held-turn line and the stopped card */
+.coder-planline {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+.coder-planline b {
+  font-weight: 500;
+  color: var(--text);
+}
+.coder-planline-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.coder-planline-n {
+  flex: none;
+}
 .coder-held {
   flex: none;
   display: flex;

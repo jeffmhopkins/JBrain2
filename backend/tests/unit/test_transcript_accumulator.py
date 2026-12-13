@@ -36,6 +36,21 @@ def test_records_text_and_reasoning_offsets_at_the_tool_call() -> None:
     assert step["reasoning_offset"] == len("let me think")
 
 
+def test_offsets_stay_right_across_many_calls_and_a_reclassify() -> None:
+    # The offsets are running counts, not a join per call: they must still match the text.
+    acc = TranscriptAccumulator()
+    for i in range(3):
+        acc.feed(TextDelta(text="ab"))
+        acc.feed(ToolCallEvent(id=f"c{i}", name="search", arguments={}))
+    acc.feed(TextDelta(text="tail"))
+    acc.feed(ReasoningReclassify(text="tail"))
+    acc.feed(ToolCallEvent(id="c3", name="search", arguments={}))
+    # A caller that replaces the list wholesale is counted afresh too.
+    acc.answer = ["x"]
+    acc.feed(ToolCallEvent(id="c4", name="search", arguments={}))
+    assert [s["text_offset"] for s in acc.tool_steps()] == [2, 4, 6, 6, 1]
+
+
 def test_reclassify_moves_the_leaked_answer_tail_into_reasoning() -> None:
     # On the local (harmony) route a tool-call round's leaked analysis streams live into the
     # answer, then a ReasoningReclassify names it for relocation. The accumulator must move it

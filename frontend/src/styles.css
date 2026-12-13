@@ -13004,6 +13004,82 @@ button.small {
 .fb-shell .fb-step-group > .fb-step-row .fb-step-lab {
   font-weight: 600;
 }
+/* A Coder session's commands as a terminal (CoderTerminal): prompt line, output under it. */
+.fb-shell .fb-term {
+  position: relative;
+  margin: calc(4px * var(--font-scale)) 0 calc(8px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(12px * var(--font-scale));
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-family: var(--font-mono);
+  font-size: calc(11px * var(--font-scale));
+  line-height: 1.5;
+  max-height: calc(320px * var(--font-scale));
+  overflow: hidden;
+}
+.fb-shell .fb-term.full {
+  max-height: calc(70vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.fb-shell .fb-term-run + .fb-term-run {
+  margin-top: calc(8px * var(--font-scale));
+}
+.fb-shell .fb-term-cmd {
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fb-shell .fb-term-ps {
+  color: var(--green);
+  margin-right: 0.6ch;
+  user-select: none;
+}
+.fb-shell .fb-term-run.bad .fb-term-ps {
+  color: var(--rose);
+}
+.fb-shell .fb-term-out {
+  margin: calc(2px * var(--font-scale)) 0 0;
+  font: inherit;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.fb-shell .fb-term-run.bad .fb-term-out {
+  color: var(--danger-text);
+}
+.fb-shell .fb-term-cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background: var(--text-2);
+  animation: fb-term-blink 1s steps(1) infinite;
+}
+@keyframes fb-term-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-shell .fb-term-cursor {
+    animation: none;
+  }
+}
+.fb-shell .fb-term-more {
+  position: absolute;
+  right: calc(8px * var(--font-scale));
+  bottom: calc(6px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
+  font-family: system-ui, sans-serif;
+  font-size: calc(10.5px * var(--font-scale));
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
 .fb-shell .fb-step-kids {
   display: flex;
   flex-direction: column;

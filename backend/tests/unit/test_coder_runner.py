@@ -540,7 +540,9 @@ async def test_the_completion_budget_refuses_and_ends_the_turn() -> None:
     runner.count_completion(SID)
     assert "budget" in (runner.admit_completion(SID) or "")
     await _finish(live)
-    assert _events(live)[-1]["stop_reason"] == "turn_budget"
+    events = _events(live)
+    assert events[-1]["stop_reason"] == "turn_budget"
+    assert "_(The turn stopped at its time limit" in events[-2]["text"]
     assert "session/cancel" in agent.methods()
     # A session with no live turn gets only an after-window's few.
     assert runner.admit_completion("zzzzzzzzzzz") is None
@@ -575,7 +577,11 @@ async def test_the_frame_cap_truncates_the_turn(monkeypatch: pytest.MonkeyPatch)
     runner = await _booted(_runner(Agent(on_prompt=flood)))
     _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
     await _finish(live)
-    assert _events(live)[-1]["stop_reason"] == "truncated"
+    events = _events(live)
+    assert events[-1]["stop_reason"] == "truncated"
+    # The chat says why it stopped, after what it had said so far.
+    note = events[-2]
+    assert note["type"] == "text_delta" and note["text"].startswith("\n\n_(The turn stopped")
 
 
 async def test_the_translated_cap_truncates_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -814,7 +820,8 @@ async def test_a_turn_survives_an_api_restart() -> None:
     await _until(lambda: "tool_result" in _types(turn.live))
     # The whole turn was replayed into the fresh accumulator.
     texts = [e.get("text") for e in _events(turn.live) if e["type"] == "text_delta"]
-    assert texts == ["Working", " more"]
+    # Prose after a tool call starts its own paragraph (`acp_translate`).
+    assert texts == ["Working", "\n\n more"]
     # OpenCode answers the same prompt id the first process sent.
     assert agent.prompt is not None and agent.prompt["id"] == f"prompt-{start_seq}"
     agent.reply(agent.prompt["id"], {"stopReason": "end_turn"})

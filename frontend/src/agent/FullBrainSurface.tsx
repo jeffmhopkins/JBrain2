@@ -56,6 +56,7 @@ import {
   type CalcTarget,
   type CiteTarget,
   Markdown,
+  markSpots,
   snapBreak,
   stripModelCitations,
 } from "./markdown";
@@ -1063,7 +1064,8 @@ function Bubble({
   const calcTargets = computations(message);
   // Where the model stopped to use a tool, the answer says so (inline-tool-marks.html). Only
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
-  const markGroups = toolMarks(message.tools, shownText.length);
+  // One parse of the text for every tool's spot (`markSpots`), not one per tool.
+  const markGroups = toolMarks(message.tools, shownText.length, markSpots(shownText));
   const markNodes = (base: number, length: number) =>
     markGroups
       .filter((g) => g.offset > base && g.offset <= base + length)
@@ -2425,7 +2427,8 @@ function StepGroup({
         )}
         <ChevronGlyph className="fb-step-caret" />
       </button>
-      {open && (
+      {open && name === "coder.execute" && <CoderTerminal steps={steps} />}
+      {open && name !== "coder.execute" && (
         <div className="fb-step-kids">
           {steps.map((s) => (
             <StepRow
@@ -2577,72 +2580,120 @@ function StepRow({
         <ChevronGlyph className="fb-step-caret" />
       </button>
       <div className="fb-step-detail">
-        <div className="fb-step-di">
-          {/* The tool's OWN view, above the fixed cascade — the one rung a tool can fill
+        {step.todos ? (
+          <div className="fb-step-di">
+            <CoderPlanCard entries={step.todos} />
+          </div>
+        ) : step.name === "coder.execute" && !grouped ? (
+          <CoderTerminal steps={[step]} />
+        ) : (
+          <div className="fb-step-di">
+            {/* The tool's OWN view, above the fixed cascade — the one rung a tool can fill
               itself. `run_python`'s code listing does not fit args→sources→summary, and the
               alternative was a bespoke `code` rung that G's popover would then have to
               duplicate. This way the step and the popover render the same component
               (SHOW_THE_WORKING_PLAN.md D2); `ToolView` renders nothing for a name the
               registry does not hold, so an unknown view is silently no rung at all. */}
-          {step.view && <ToolView payload={step.view} />}
-          {step.diffs?.map((d, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: one diff per file, in arrival order
-            <ToolView key={i} payload={d} />
-          ))}
-          {hasWrites && <EntityWrites facts={step.facts} truncated={step.truncated} />}
-          {isErr ? (
-            <>
-              <div className="fb-res-lab">error</div>
-              <div className="fb-res-txt err">{summary || "the tool returned an error"}</div>
-              {/* A failed call is exactly where the arguments matter — what it was asked
+            {step.view && <ToolView payload={step.view} />}
+            {step.diffs?.map((d, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: one diff per file, in arrival order
+              <ToolView key={i} payload={d} />
+            ))}
+            {hasWrites && <EntityWrites facts={step.facts} truncated={step.truncated} />}
+            {isErr ? (
+              <>
+                <div className="fb-res-lab">error</div>
+                <div className="fb-res-txt err">{summary || "the tool returned an error"}</div>
+                {/* A failed call is exactly where the arguments matter — what it was asked
                   to do is half of why it did not. */}
+                <SentBlock args={stepArgs} text={undefined} />
+              </>
+            ) : hasSources ? (
+              <>
+                <div className="fb-res-lab">result</div>
+                <div className="toolwork-srcs">
+                  {step.sources.map((src) => (
+                    <SourceCard key={src.noteId} src={src} onOpen={onOpenNote} />
+                  ))}
+                </div>
+                <SentBlock args={stepArgs} text={rawText} />
+              </>
+            ) : hasEntities ? (
+              <>
+                <div className="fb-res-lab">result</div>
+                <EntityChips entities={step.entities} onOpenEntity={onOpenEntity} />
+                <SentBlock args={stepArgs} text={rawText} />
+              </>
+            ) : hasWebSources ? (
+              <>
+                <div className="fb-res-lab">sources</div>
+                <div className="toolwork-srcs">
+                  {step.webSources.map((w) => (
+                    <WebSourceCard key={w.url} src={w} />
+                  ))}
+                </div>
+                <SentBlock args={stepArgs} text={rawText} />
+              </>
+            ) : step.view || step.diffs?.length ? (
+              // A step that rendered its OWN view has already shown its result, structurally.
+              // The generic rung below would print the model-facing text again — for a
+              // `run_python` step that is the same stdout and the same result a second time,
+              // in prose, under the view that just showed them. The raw payload stays one tap
+              // away, which is where DESIGN.md puts it ("a step's arguments are not its
+              // result").
+              <SentBlock args={stepArgs} text={summary} />
+            ) : summary ? (
+              <>
+                <div className="fb-res-lab">result</div>
+                <div className="fb-res-txt">{summary}</div>
+                <SentBlock args={stepArgs} text={undefined} />
+              </>
+            ) : (
               <SentBlock args={stepArgs} text={undefined} />
-            </>
-          ) : hasSources ? (
-            <>
-              <div className="fb-res-lab">result</div>
-              <div className="toolwork-srcs">
-                {step.sources.map((src) => (
-                  <SourceCard key={src.noteId} src={src} onOpen={onOpenNote} />
-                ))}
-              </div>
-              <SentBlock args={stepArgs} text={rawText} />
-            </>
-          ) : hasEntities ? (
-            <>
-              <div className="fb-res-lab">result</div>
-              <EntityChips entities={step.entities} onOpenEntity={onOpenEntity} />
-              <SentBlock args={stepArgs} text={rawText} />
-            </>
-          ) : hasWebSources ? (
-            <>
-              <div className="fb-res-lab">sources</div>
-              <div className="toolwork-srcs">
-                {step.webSources.map((w) => (
-                  <WebSourceCard key={w.url} src={w} />
-                ))}
-              </div>
-              <SentBlock args={stepArgs} text={rawText} />
-            </>
-          ) : step.view || step.diffs?.length ? (
-            // A step that rendered its OWN view has already shown its result, structurally.
-            // The generic rung below would print the model-facing text again — for a
-            // `run_python` step that is the same stdout and the same result a second time,
-            // in prose, under the view that just showed them. The raw payload stays one tap
-            // away, which is where DESIGN.md puts it ("a step's arguments are not its
-            // result").
-            <SentBlock args={stepArgs} text={summary} />
-          ) : summary ? (
-            <>
-              <div className="fb-res-lab">result</div>
-              <div className="fb-res-txt">{summary}</div>
-              <SentBlock args={stepArgs} text={undefined} />
-            </>
-          ) : (
-            <SentBlock args={stepArgs} text={undefined} />
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+// A Coder session's commands read as the terminal they ran in (owner, 2026-12-13): each
+// command on a prompt line, its output under it, one block for a whole run, rather than a
+// row per call with a "result" rung and the arguments behind a toggle.
+const TERM_LINES = 14;
+
+export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactNode {
+  const [full, setFull] = useState(false);
+  // Roughly what the clamped block shows; past it, offer the rest.
+  const lines = steps.reduce((n, s) => n + 1 + (s.summary?.split("\n").length ?? 0), 0);
+  return (
+    <div className={`fb-term${full ? " full" : ""}`} role="log" aria-label="Commands">
+      {steps.map((s) => {
+        const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
+        const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");
+        const state = s.ok === false || stepFailed(s) ? " bad" : s.ok === undefined ? " live" : "";
+        return (
+          <div key={s.id} className={`fb-term-run${state}`}>
+            <div className="fb-term-cmd">
+              <span className="fb-term-ps" aria-hidden="true">
+                $
+              </span>
+              {command || s.label}
+            </div>
+            {out ? (
+              <pre className="fb-term-out">{out}</pre>
+            ) : s.ok === undefined ? (
+              <span className="fb-term-cursor" aria-label="running" />
+            ) : null}
+          </div>
+        );
+      })}
+      {!full && lines > TERM_LINES && (
+        <button type="button" className="fb-term-more" onClick={() => setFull(true)}>
+          show all
+        </button>
+      )}
     </div>
   );
 }
