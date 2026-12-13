@@ -101,8 +101,8 @@ def _in(v: int, *spans: tuple[int, int]) -> bool:
 def trade_codes(uwp: str) -> list[str]:
     """The trade classifications a UWP earns from the world's numbers. De, Lo, Lt, Ni and Wa
     follow the 2022 update's thresholds rather than the 2020 printing's p228 table, which
-    read literally makes an empty world Lo, Lt and Ni (TRAVELLER_RULINGS.md). A book that
-    prints a world's codes overrides these (`world` takes `codes`)."""
+    read literally makes an empty world Lo, Lt and Ni (TRAVELLER_RULINGS.md); the rest are
+    p228's. A book that prints a world's codes overrides these (`world` takes `codes`)."""
     raw = uwp_values(uwp)
     s, a, h, p, g, law = (
         ehex(raw[k])
@@ -119,7 +119,7 @@ def trade_codes(uwp: str) -> list[str]:
         ("Hi", p >= 9),
         ("Ht", tl >= 12),
         ("Ic", _in(a, (0, 1)) and h >= 1),
-        ("In", a in (0, 1, 2, 4, 7, 9, 10, 11, 12) and p >= 9),
+        ("In", a in (0, 1, 2, 4, 7, 9) and p >= 9),
         ("Lo", _in(p, (1, 3))),
         ("Lt", p >= 1 and tl <= 5),
         ("Na", _in(a, (0, 3)) and _in(h, (0, 3)) and p >= 6),
@@ -564,13 +564,50 @@ class Good:
         return "All" in self.availability
 
 
+# p228's classifications by name. The trade goods table (p212-213) writes a good's codes as
+# names, and an extraction that keeps them can't be cut to two letters: "High Tech" would read
+# as Hi (High Population), "Low Tech" as Lo and "Non-Industrial" as no code at all.
+_CODE_NAMES: Final = {
+    "agricultural": "Ag",
+    "asteroid": "As",
+    "asteroids": "As",
+    "barren": "Ba",
+    "desert": "De",
+    "fluid oceans": "Fl",
+    "fluid ocean": "Fl",
+    "garden": "Ga",
+    "high population": "Hi",
+    "high pop": "Hi",
+    "high tech": "Ht",
+    "ice capped": "Ic",
+    "industrial": "In",
+    "low population": "Lo",
+    "low pop": "Lo",
+    "low tech": "Lt",
+    "non agricultural": "Na",
+    "non industrial": "Ni",
+    "poor": "Po",
+    "rich": "Ri",
+    "vacuum": "Va",
+    "water world": "Wa",
+}
+
+
+def code_of(raw: Any) -> str:
+    """A trade code as a pack writes it, a code ("Ht") or the book's name ("High Tech",
+    "High-Tech +2"), as its two letters."""
+    words = re.sub(r"\s*[+-]?\d+\s*$", "", str(raw).strip())
+    key = " ".join(words.replace("-", " ").split()).lower()
+    return _CODE_NAMES.get(key) or str(raw).strip()[:2].capitalize()
+
+
 def _dm_key(raw: Any) -> str:
     # A zone DM (p212-213's "Amber Zone +2") is matched against the world's zone, so it keeps
-    # its whole word; a trade code is two letters.
+    # its whole word.
     word = str(raw).strip().split()[0] if str(raw).strip() else ""
     if word.lower() in ("amber", "red"):
         return word.capitalize()
-    return str(raw)[:2].capitalize()
+    return code_of(raw)
 
 
 def _dms_map(raw: Any) -> dict[str, int]:
@@ -593,7 +630,7 @@ def goods(pack: RulesPack | None) -> list[Good]:
             continue
         avail = e.get("availability")
         codes = tuple(
-            "All" if str(c).strip().lower() == "all" else str(c).strip()[:2].capitalize()
+            "All" if str(c).strip().lower() == "all" else code_of(c)
             for c in (avail if isinstance(avail, list) else [avail] if avail else [])
         )
         out.append(
