@@ -90,6 +90,7 @@ RUN groupmod -n coder node \
 COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
 COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
 COPY deploy/coder/relay/coder_relay.py /usr/local/bin/coder-relay
+COPY deploy/coder/shell/shell_mcp.py /usr/local/bin/coder-shell-mcp
 COPY deploy/coder/opencode.json /opt/coder/opencode.json
 COPY deploy/coder/AGENTS.md /opt/coder/AGENTS.md
 # The session owns its system: passwordless sudo for `coder`, apt through the gateway's
@@ -106,15 +107,18 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
  && ! grep -q '^URIs: http://' /etc/apt/sources.list.d/debian.sources \
  && visudo -cf /etc/sudoers.d/coder
 COPY deploy/coder/fixture /opt/coder/fixture
-# `coder-relay --check` loads the relay, so a file that does not import fails the build,
-# not the first session.
+# `coder-relay --check` and `coder-shell-mcp --check` load the relay and the agent's
+# background-command server, so a file that does not import fails the build, not the
+# first session.
 # The owner's terminal is `bash -l`, and Debian's /etc/profile resets PATH for a login
 # shell; this puts the home toolchain directories back (the agent's own commands get them
 # from the ENV PATH below).
 RUN printf '%s\n' 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:$PATH"' \
       > /etc/profile.d/coder-path.sh
 RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
+      /usr/local/bin/coder-shell-mcp \
  && coder-relay --check \
+ && coder-shell-mcp --check \
  && node /opt/coder/fixture/gen.mjs \
  && install -d -o coder -g coder /opt/coder/npm-cache /opt/coder/opencode-deps
 
