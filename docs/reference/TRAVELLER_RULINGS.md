@@ -15,8 +15,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   can always roll for advancement, whatever the outcome of a commission roll". The errata is
   the later word and wins (owner's ruling, 2026-12-13): advancement is rolled after every
   commission roll, gained or failed, and after an event's promotion spent as the commission.
-  An event's advancement DM is for one roll ("your next Advancement roll"): the commission
-  roll uses it up, whether or not the commission is gained.
+  An event's advancement DM applies to the commission roll "also" (p16) and is still there
+  for the advancement roll that follows, which spends it.
 - **Academy graduates' early commission (p15), A1.** Allowed only into the academy's own
   service. p15 repeats the university wording ("the first career chosen after university"),
   read as the academy's career, the only one it opens.
@@ -84,8 +84,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   aid until new damage. Its "within one minute of the injury" is the referee's call in the
   story; the engine does not time it.
 - **Medical bills (p108).** Care's "about Cr100 per month per TL" is charged by the day
-  (a thirtieth a day, rounded down as p5 rounds every division). A bill the patient cannot cover takes what they have and is reported as
-  owed, rather than refusing treatment. The crew's own sickbay never bills.
+  (a thirtieth a day, rounded down as p5 rounds every division). A bill the patient cannot
+  cover takes what they have and is reported as owed, rather than refusing treatment. The crew's own sickbay never bills.
 - **A skill check always has a characteristic (p57).** p57 allows a skill on its own
   (carousing at a party); the tools always take one, the closest fit.
 - **Ageing in play is not rolled (p47).** The book has a long campaign roll ageing every four

@@ -733,8 +733,11 @@ def test_commission_rules_first_term_or_soc_nine() -> None:
     assert path.commission([3, 3]) is True  # 6 + SOC 0 + 2
     assert path.careers[0].officer_rank == 1 and path.skills.level("leadership") == 1
     assert path.step is Step.ADVANCEMENT  # p16 errata: advancement follows any commission roll
-    # An event's DM is for one roll: used on the commission, it can't count again next term.
-    assert "advancement" not in path.dms
+    # p16 "also": the event's DM helped the commission and still counts on this advancement.
+    assert path.dms.get("advancement") == 2
+    assert path.advancement([3, 2]) is True  # 5 + EDU 0 + 2 makes Long haul's EDU 7+
+    assert "advancement" not in path.dms  # spent there
+
     failed = start()
     failed.qualify("navy", "long_haul", [4, 4])
     failed.basic_training()

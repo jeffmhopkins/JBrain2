@@ -1579,9 +1579,10 @@ class Lifepath:
         record, career = self._record(), self._career()
         assert career.commission is not None
         dms = [DM("terms after the first", -record.terms)] if record.terms else []
-        # p16: an event's advancement DM may also be used on the commission roll, and is used
-        # up there like any event DM, so it can't count again on a later advancement roll.
-        dms += self._take_dm("advancement")
+        # p16: an event's advancement DM applies to the commission roll "also", and is left for
+        # the advancement roll that now always follows (errata), where it is spent.
+        if adv := self.dms.get("advancement", 0):
+            dms.append(DM("advancement DM from an event", adv))
         dms += self._take_dm("commission")
         ok, _, _ = self._roll("commission", faces, career.commission, dms)
         if ok:
