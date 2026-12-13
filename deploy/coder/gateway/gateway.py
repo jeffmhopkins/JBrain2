@@ -17,7 +17,7 @@ library only, and it trusts nothing the sandbox sends:
 - `CODER_CORE_IP:8090` (a session's gateway only) is the api's way in. Every request
   must carry the session's relay secret in `X-Coder-Relay` (compared in constant time,
   never forwarded; the sandbox never sees it). `POST /relay/cmd` goes to the relay's
-  one-shot `/cmd`; `GET /pty` is a WebSocket relayed frame by frame with a frame cap,
+  one-shot `/cmd`, `POST /relay/upload` (a chat attachment) to its `/upload`; `GET /pty` is a WebSocket relayed frame by frame with a frame cap,
   a per-session byte rate and a socket cap, so those hold even if the api's regress.
   `POST /egress/cut` closes every open `:3128` connection and refuses new ones for
   CUT_HOLD_S: coder-egress takes a narrowed network mode (C2b) only for new connections,
@@ -221,6 +221,9 @@ class Limits:
     # byte rate is per session, shared by all its pty sockets, in each direction.
     core_conns: int = 16
     cmd_body: int = 64 * 1024
+    # A file the owner attached in the chat, on its way to the relay's `/upload`: the
+    # api's own per-file cap, held in memory one request at a time per core connection.
+    upload_body: int = 25 * 1024 * 1024
     pty_sockets: int = 4
     pty_frame: int = 1024 * 1024
     pty_rate: int = 1024 * 1024
@@ -380,6 +383,7 @@ def route_for(method: str, target: str) -> tuple[str, str]:
 
 CORE_ROUTES = {
     ("POST", "/relay/cmd"): "cmd",
+    ("POST", "/relay/upload"): "upload",
     ("GET", "/pty"): "pty",
     ("GET", "/relay"): "relay",
     ("GET", "/vnc"): "vnc",
@@ -979,7 +983,10 @@ class Gateway:
             raise HttpError(404, "not found")
         if route == "cmd":
             body = await self._read_body(reader, request, self.limits.cmd_body)
-            await self._relay_cmd(request, body, writer)
+            await self._relay_cmd(request, body, writer, "/cmd")
+        elif route == "upload":
+            body = await self._read_body(reader, request, self.limits.upload_body)
+            await self._relay_cmd(request, body, writer, "/upload")
         elif route == "preview":
             body = await self._read_body(reader, request, self.limits.preview_body)
             await self._preview(request, body, writer)
@@ -1048,12 +1055,12 @@ class Gateway:
             await _close(up_writer)
 
     async def _relay_cmd(
-        self, request: Request, body: bytes, writer: asyncio.StreamWriter
+        self, request: Request, body: bytes, writer: asyncio.StreamWriter, path: str
     ) -> None:
         up_reader, up_writer = await self._open_relay()
         try:
             extra = ["Connection: close", f"Content-Length: {len(body)}"]
-            up_writer.write(self._relay_head(request, "/cmd", extra))
+            up_writer.write(self._relay_head(request, path, extra))
             up_writer.write(body)
             await up_writer.drain()
             await self._relay(up_reader, writer)

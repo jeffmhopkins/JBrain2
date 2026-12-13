@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from jbrain.agent.agents import runs_in_agent_loop
 from jbrain.agent.attachments import (
     TurnAttachmentRepo,
     domain_for_session,
@@ -22,6 +23,7 @@ from jbrain.agent.attachments import (
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
+from jbrain.coder.sessions import UPLOAD_MAX_BYTES
 from jbrain.llm.providers import supports_vision_for_spec
 from jbrain.llm.router import TASK_DEFAULTS, context_window_for_spec, spec_on_engine
 from jbrain.settings_store import SqlSettingsStore
@@ -76,17 +78,25 @@ async def upload_chat_attachment(
     blobs: BlobStoreDep,
 ) -> AttachmentOut:
     media_type = file.content_type or "application/octet-stream"
-    # Only the conversion-allowlist types may be stored: anything else has no
-    # chat-send conversion path, so reject it at the door (shared allowlist).
-    if not is_allowed_media_type(media_type):
-        raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
-    data = await file.read(MAX_ATTACHMENT_BYTES + 1)
-    if len(data) > MAX_ATTACHMENT_BYTES:
-        raise HTTPException(status_code=413, detail="attachment too large")
     owner_ctx = ctx_for(principal)
     info = await sessions.get(owner_ctx, session_id)
     if info is None:
         raise HTTPException(status_code=404, detail="session not found")
+    cap = MAX_ATTACHMENT_BYTES
+    if not runs_in_agent_loop(info.agent):
+        # A Coder chat's files go into its sandbox as they are, for the agent's own
+        # tools, so any type will do; one it has no name for is stored as plain bytes,
+        # so the download route never serves it as something a browser would run.
+        cap = UPLOAD_MAX_BYTES
+        if not is_allowed_media_type(media_type):
+            media_type = "application/octet-stream"
+    # Only the conversion-allowlist types may be stored: anything else has no
+    # chat-send conversion path, so reject it at the door (shared allowlist).
+    elif not is_allowed_media_type(media_type):
+        raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
+    data = await file.read(cap + 1)
+    if len(data) > cap:
+        raise HTTPException(status_code=413, detail="attachment too large")
     # The firewall scope is the session's, decided here (security choice, Decision 1).
     domain_code = domain_for_session(info.domain_scopes)
     # Write under the session's narrowed firewall so the insert's WITH CHECK can never

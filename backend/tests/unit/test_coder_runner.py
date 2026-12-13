@@ -22,6 +22,7 @@ from jbrain.coder import acp_client
 from jbrain.coder import runner as rn
 from jbrain.coder.acp_translate import Translator
 from jbrain.coder.runner import CoderRunner, CoderTurn, TurnRefused
+from jbrain.coder.sessions import CoderRefused
 from jbrain.settings_store import CoderSettings
 from tests.unit.test_coder_sessions import OWNER, FakeRepo, Keys, _row, make_deps
 
@@ -321,6 +322,51 @@ async def test_a_turn_runs_from_connect_to_close() -> None:
     assert repo.touched == [SID]
     await _until(lambda: run_id not in live_turns)
     assert runner.turns == {}
+
+
+class Attach:
+    def __init__(self, refuse: Exception | None = None) -> None:
+        self.refuse = refuse
+        self.rows: list[Any] = []
+        self.bound: list[str] = []
+
+    async def upload(self, row: Any) -> str:
+        self.rows.append(row)
+        if self.refuse is not None:
+            raise self.refuse
+        return "\n\nThe owner attached: /home/coder/uploads/a.txt"
+
+    async def bind(self, turn_id: str) -> None:
+        self.bound.append(turn_id)
+
+
+async def test_a_turn_s_files_reach_the_prompt_and_bind_to_its_message() -> None:
+    agent = Agent()
+    transcript = Transcript()
+    runner = await _booted(_runner(agent, transcript=transcript))
+    attach = Attach()
+    _, live = await runner.start_turn(OWNER, CHAT, "read it", max_live=2, attach=attach)
+    await _finish(live)
+    assert [r.sid for r in attach.rows] == [SID]
+    assert attach.bound == ["t1"]
+    # The recorded message is the owner's words; the note rides only the prompt.
+    assert transcript.users == ["read it"] and live.question == "read it"
+    prompt = agent.prompt
+    assert prompt is not None
+    assert prompt["params"]["prompt"] == [
+        {"type": "text", "text": "read it\n\nThe owner attached: /home/coder/uploads/a.txt"}
+    ]
+
+
+async def test_a_file_the_sandbox_refuses_refuses_the_turn() -> None:
+    agent = Agent()
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    attach = Attach(CoderRefused(502, "the sandbox did not take a.txt: full"))
+    with pytest.raises(rn.TurnRefused) as exc:
+        await runner.start_turn(OWNER, CHAT, "read it", max_live=2, attach=attach)
+    assert (exc.value.status, exc.value.detail) == (502, "the sandbox did not take a.txt: full")
+    assert runlog.runs == {} and runner.opening == set()
 
 
 async def test_a_second_turn_keeps_the_agent_s_session() -> None:

@@ -11,7 +11,8 @@ control path cannot be grown into a remote shell by a malformed request — the 
 `/pty`, which is the owner's terminal and exists on purpose.
 
 Endpoints: `POST /cmd` (the clone, or `git init` for a session with no repo), `GET /pty`
-(a WebSocket onto `bash -l` on a pty), `GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3).
+(a WebSocket onto `bash -l` on a pty), `GET /health` (C2); `GET /relay` (the ACP bridge) and `/preview/<port>/...` (C3);
+`POST /upload` (a file the owner attached in the chat, written under `~/uploads`).
 
 The ACP bridge keeps one long-lived `opencode acp` child whatever the api does: every
 line it writes is numbered and kept in a replay buffer (the last 128 MiB, more than
@@ -63,6 +64,13 @@ PROXY = "http://gw:3128"
 
 HEAD_LIMIT = 16 * 1024
 BODY_LIMIT = 16 * 1024
+# A file the owner attaches in the chat: the api caps it at the same size, and the
+# gateway holds at most one such body per session in memory.
+UPLOAD_LIMIT = 25 * 1024 * 1024
+UPLOAD_DIR = "uploads"
+UPLOAD_NAME_HEADER = "x-upload-name"
+MAX_UPLOAD_NAME = 120
+_UPLOAD_UNSAFE = re.compile(r"[^A-Za-z0-9._ ()+-]")
 HEAD_TIMEOUT_S = 30.0
 TAIL_BYTES = 16 * 1024
 MAX_TIMEOUT_S = 900
@@ -133,6 +141,7 @@ REASONS = {
     413: "Content Too Large",
     500: "Internal Server Error",
     502: "Bad Gateway",
+    507: "Insufficient Storage",
 }
 
 OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
@@ -277,6 +286,46 @@ async def run_cmd(argv: list[str], cwd: str, timeout: int, config: Config) -> di
         "stderr_tail": err,
         "timed_out": timed_out,
     }
+
+
+def upload_name(encoded: str) -> str:
+    """The file name from its header (base64url of UTF-8, so any name survives an HTTP
+    header): only its last path part, with anything but a plain set of characters made
+    `_`, so it can never leave `~/uploads` or start with a dot or a dash."""
+    try:
+        raw = base64.urlsafe_b64decode(encoded.encode("ascii") + b"==").decode("utf-8")
+    except (ValueError, UnicodeError):
+        raw = ""
+    base = raw.replace("\\", "/").rsplit("/", 1)[-1]
+    name = _UPLOAD_UNSAFE.sub("_", base).strip(" ").lstrip(".-")
+    if not name:
+        name = "attachment"
+    if len(name) > MAX_UPLOAD_NAME:
+        _, dot, ext = name.rpartition(".")
+        keep = ext if dot and 0 < len(ext) <= 16 else ""
+        room = MAX_UPLOAD_NAME - (len(keep) + 1 if keep else 0)
+        name = name[:room].rstrip(". ") + ("." + keep if keep else "")
+    return name
+
+
+def write_new(folder: str, name: str, data: bytes) -> str:
+    """Write `data` to `folder/name`, or `name (2)`, `name (3)`... when taken: O_EXCL and
+    O_NOFOLLOW, so an existing file or a link the agent left there is never written
+    through."""
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        stem, ext = name, ""
+    for n in range(1, 1000):
+        candidate = name if n == 1 else f"{stem} ({n})" + (f".{ext}" if ext else "")
+        path = os.path.join(folder, candidate)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        return path
+    raise OSError(errno.EEXIST, "too many files with that name")
 
 
 def response(status: int, body: dict) -> bytes:
@@ -792,7 +841,13 @@ class Relay:
         if target.startswith("/preview/"):
             await self.preview(method, target, headers, reader, writer)
             return
-        routes = {"/health": "GET", "/cmd": "POST", "/pty": "GET", "/relay": "GET"}
+        routes = {
+            "/health": "GET",
+            "/cmd": "POST",
+            "/upload": "POST",
+            "/pty": "GET",
+            "/relay": "GET",
+        }
         if self.desktop is not None:
             routes["/vnc"] = "GET"
         if target not in routes:
@@ -803,6 +858,8 @@ class Relay:
             writer.write(response(200, {"ok": True}))
         elif target == "/cmd":
             writer.write(await self.cmd(reader, headers))
+        elif target == "/upload":
+            writer.write(await self.upload(reader, headers))
         elif target == "/relay":
             await self.acp(reader, writer, headers)
         elif target == "/vnc":
@@ -832,6 +889,25 @@ class Relay:
         finally:
             self.cmd_busy = False
         return response(200, result)
+
+    async def upload(self, reader: asyncio.StreamReader, headers: dict[str, str]) -> bytes:
+        """Write the body to a new file under `~/uploads`, named from the header, never
+        over an existing one; the path it got is the answer."""
+        length = headers.get("content-length", "")
+        if "transfer-encoding" in headers or not length.isdigit():
+            raise HttpError(400, "content-length required")
+        if int(length) > UPLOAD_LIMIT:
+            raise HttpError(413, "body too large")
+        name = upload_name(headers.get(UPLOAD_NAME_HEADER, ""))
+        data = await reader.readexactly(int(length))
+        folder = os.path.join(self.config.home, UPLOAD_DIR)
+        try:
+            os.makedirs(folder, exist_ok=True)
+            path = write_new(folder, name, data)
+        except OSError as exc:
+            log.error("upload failed: %s", exc)
+            raise HttpError(507, f"could not write the file: {exc.strerror}") from exc
+        return response(200, {"path": path, "bytes": len(data)})
 
     async def pty(
         self,

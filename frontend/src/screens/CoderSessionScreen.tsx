@@ -337,8 +337,11 @@ export function CoderSessionScreen({
               modeRow={false}
               conversation
               placeholder="Tell the coder…"
-              attachEnabled={false}
-              onConversation={(body) => (fb.active ? fb.send(body) : Promise.resolve(false))}
+              // Attached files go into the sandbox's ~/uploads, and the agent is told
+              // where they are; any type, up to 25 MB each.
+              onConversation={(body, files) =>
+                fb.active ? fb.send(body, { files }) : Promise.resolve(false)
+              }
               busy={fb.busy}
               onStop={fb.stop}
               contextUsage={fb.active ? fb.usage : null}

@@ -70,3 +70,36 @@ def test_cancel_live_turn_is_a_no_op_without_a_registry() -> None:
     # Some test apps don't wire live_turns; Stop must not blow up.
     _cancel_live_turn(_req(None), "sess-1")
     _cancel_live_turn(_req({}), "sess-1")
+
+
+def test_a_chain_is_spent_on_hops_tokens_or_time() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from jbrain.models.plan import (
+        BACKGROUND_LIMITS,
+        FOREGROUND_LIMITS,
+        AgentSessionPlan,
+        chain_spent,
+    )
+
+    now = datetime(2026, 12, 13, tzinfo=UTC)
+
+    def plan(**kw: object) -> AgentSessionPlan:
+        base: dict[str, object] = {
+            "continuations_used": 0,
+            "chain_tokens": 0,
+            "chain_started_at": None,
+            "background": False,
+        }
+        return AgentSessionPlan(**{**base, **kw})
+
+    assert not chain_spent(plan(), now)
+    assert chain_spent(plan(continuations_used=FOREGROUND_LIMITS.hops), now)
+    assert chain_spent(plan(chain_tokens=FOREGROUND_LIMITS.tokens), now)
+    old = now - timedelta(seconds=FOREGROUND_LIMITS.seconds)
+    assert chain_spent(plan(chain_started_at=old), now)
+    # The same spend is within a background plan's larger ceilings.
+    assert not chain_spent(
+        plan(background=True, chain_tokens=FOREGROUND_LIMITS.tokens, chain_started_at=old), now
+    )
+    assert chain_spent(plan(background=True, continuations_used=BACKGROUND_LIMITS.hops), now)

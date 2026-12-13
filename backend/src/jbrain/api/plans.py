@@ -10,17 +10,25 @@ omnibox tracks the session's ACTIVE (latest) plan. These endpoints back the inli
 correct its text before approving. All owner-only, RLS-scoped to `app.is_owner()`.
 """
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from jbrain.agent.continuation import MAX_CONTINUATIONS
 from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import scoped_session
-from jbrain.models.plan import AgentSessionPlan, PlanRepo, TaskError, tasks_from_markdown
+from jbrain.models.plan import (
+    FOREGROUND_LIMITS,
+    AgentSessionPlan,
+    PlanRepo,
+    TaskError,
+    chain_limits,
+    chain_spent,
+    tasks_from_markdown,
+)
 
 router = APIRouter(prefix="/plans", dependencies=[Depends(owner_only)])
 
@@ -73,7 +81,24 @@ class PlanOut(BaseModel):
     continuation_due_at: str | None = None
     awaiting_owner: bool = False
     continuations_used: int = 0
-    max_continuations: int = MAX_CONTINUATIONS
+    max_continuations: int = FOREGROUND_LIMITS.hops
+    # The chain's other budgets (`chain_spent`), and whether the owner approved it to run in
+    # the background (the larger ceilings).
+    background: bool = False
+    chain_tokens: int = 0
+    max_chain_tokens: int = FOREGROUND_LIMITS.tokens
+    chain_started_at: str | None = None
+    max_chain_seconds: int = FOREGROUND_LIMITS.seconds
+    # True once any budget is used up: the chain stops until the owner writes or approves.
+    budget_spent: bool = False
+
+
+class ApproveIn(BaseModel):
+    # Run on its own with the larger background ceilings.
+    background: bool = False
+    # The `updated_at` of the plan the owner was looking at when they tapped Approve. A
+    # rewrite that landed since then gets a 409, so they never approve work they didn't see.
+    seen_updated_at: str | None = None
 
 
 class EditIn(BaseModel):
@@ -82,6 +107,7 @@ class EditIn(BaseModel):
 
 
 def _out(plan: AgentSessionPlan) -> PlanOut:
+    lim = chain_limits(bool(plan.background))
     return PlanOut(
         plan_id=str(plan.plan_id),
         session_id=str(plan.session_id),
@@ -96,6 +122,13 @@ def _out(plan: AgentSessionPlan) -> PlanOut:
         ),
         awaiting_owner=plan.awaiting_owner,
         continuations_used=plan.continuations_used,
+        max_continuations=lim.hops,
+        background=bool(plan.background),
+        chain_tokens=plan.chain_tokens or 0,
+        max_chain_tokens=lim.tokens,
+        chain_started_at=plan.chain_started_at.isoformat() if plan.chain_started_at else None,
+        max_chain_seconds=lim.seconds,
+        budget_spent=chain_spent(plan),
     )
 
 
@@ -120,7 +153,9 @@ async def get_plan(request: Request, principal: OwnerDep, plan_id: str) -> PlanO
 
 
 @router.post("/{plan_id}/approve")
-async def approve_plan(request: Request, principal: OwnerDep, plan_id: str) -> PlanOut:
+async def approve_plan(
+    request: Request, principal: OwnerDep, plan_id: str, body: ApproveIn | None = None
+) -> PlanOut:
     """Sign off on the plan — the ONE transition jerv cannot make itself. 404 if there is
     no such plan (the owner can't approve a plan that was never drafted).
 
@@ -130,9 +165,20 @@ async def approve_plan(request: Request, principal: OwnerDep, plan_id: str) -> P
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
         # `approve` also clears any stale await-owner (jerv may have paused the draft), so the
         # continuation armed below can actually be claimed — otherwise the approved plan sits.
-        approved = await _repo.approve(db, plan_id)
+        opts = body or ApproveIn()
+        seen = None
+        if opts.seen_updated_at is not None:
+            try:
+                seen = datetime.fromisoformat(opts.seen_updated_at)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="unreadable seen_updated_at") from exc
+        approved = await _repo.approve(db, plan_id, background=opts.background, seen=seen)
         if approved is None:
-            raise HTTPException(status_code=404, detail="no such plan")
+            if await _repo.get_by_id(db, plan_id) is None:
+                raise HTTPException(status_code=404, detail="no such plan")
+            raise HTTPException(
+                status_code=409, detail="the plan changed since you looked; review it again"
+            )
         # Only ARM the loop if this is the conversation's ACTIVE plan. Approving a superseded
         # plan (a newer plan was drafted after this card) would arm a continuation the sweep's
         # active-plan guard then drops — a countdown that silently never runs. The plan still
@@ -212,7 +258,7 @@ async def continue_plan(request: Request, principal: OwnerDep, plan_id: str) -> 
         armed = (
             plan.status in ("approved", "in_work")
             and not plan.awaiting_owner
-            and plan.continuations_used < MAX_CONTINUATIONS
+            and not chain_spent(plan)
             and await _repo.active_plan_id(db, str(plan.session_id)) == plan_id
         )
         if armed:

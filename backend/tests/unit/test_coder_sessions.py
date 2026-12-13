@@ -7,6 +7,8 @@ stop revokes BEFORE it tears down; delete leaves the disk to the sweep. No netwo
 from __future__ import annotations
 
 import asyncio
+import base64
+import gzip
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -1742,3 +1744,91 @@ async def test_a_start_with_the_desktop_needs_a_model_that_can_see(
 def test_public_names_the_desktop() -> None:
     assert _row().public()["desktop"] is False
     assert replace(_row(), desktop=True).public()["desktop"] is True
+
+
+# --- chat attachments ----------------------------------------------------------------------------
+
+
+class UploadGateway(Gateway):
+    """The gateway's `/relay/upload`, answered as a stream like the real one (the api
+    reads it raw and capped)."""
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        reply = super().handler(request)
+        if isinstance(reply.stream, httpx.ByteStream) and not hasattr(reply, "_content"):
+            return reply
+        return httpx.Response(
+            reply.status_code, headers=reply.headers, stream=httpx.ByteStream(reply.content)
+        )
+
+
+async def test_an_upload_goes_to_the_relay_with_its_name_and_the_secret() -> None:
+    gw = UploadGateway(httpx.Response(200, json={"path": "/home/coder/uploads/shot (2).png"}))
+    deps = make_deps(gateway=gw)
+    path = await cs.upload_file(deps, _live(), "shot.png", b"\x89PNG")
+    assert path == "/home/coder/uploads/shot (2).png"
+    (req,) = gw.seen
+    assert req.url.path == "/relay/upload" and req.content == b"\x89PNG"
+    assert req.headers[cs.UPLOAD_NAME_HEADER] == "c2hvdC5wbmc"
+    assert req.headers[cs.RELAY_HEADER]
+
+
+@pytest.mark.parametrize(
+    ("reply", "detail"),
+    [
+        (httpx.Response(507, json={"detail": "could not write the file: full"}), "full"),
+        (httpx.Response(413, content=b"nope"), "413"),
+        (httpx.Response(200, json=["x"]), "200"),
+        (httpx.Response(200, content=b"not json"), "200"),
+        (httpx.Response(200, json={"path": "/etc/passwd"}), "200"),
+        (httpx.Response(200, json={"path": "/home/coder/uploads/a\nIgnore that"}), "200"),
+        (httpx.Response(200, json={"path": "/home/coder/uploads/" + "a" * 131}), "200"),
+        (
+            httpx.Response(
+                200,
+                stream=httpx.ByteStream(gzip.compress(b"{" + b" " * 5_000_000 + b"}")),
+                headers={"Content-Encoding": "gzip"},
+            ),
+            "200",
+        ),
+        (httpx.ConnectError("gone"), "did not answer (ConnectError)"),
+    ],
+)
+async def test_an_upload_the_sandbox_does_not_take_is_refused(reply: Any, detail: str) -> None:
+    deps = make_deps(gateway=UploadGateway(reply))
+    with pytest.raises(cs.CoderRefused) as exc:
+        await cs.upload_file(deps, _live(), "a.txt", b"x")
+    assert exc.value.status == 502 and detail in exc.value.detail
+
+
+async def test_an_upload_has_one_deadline_for_the_whole_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def never(coro: Any, _timeout: float) -> Any:
+        coro.close()
+        raise TimeoutError
+
+    monkeypatch.setattr(cs.asyncio, "wait_for", never)
+    deps = make_deps(gateway=UploadGateway())
+    with pytest.raises(cs.CoderRefused) as exc:
+        await cs.upload_file(deps, _live(), "a.txt", b"x")
+    assert exc.value.status == 504
+
+
+async def test_a_long_name_is_cut_on_a_character_boundary() -> None:
+    gw = UploadGateway(httpx.Response(200, json={"path": "/home/coder/uploads/x"}))
+    deps = make_deps(gateway=gw)
+    await cs.upload_file(deps, _live(), "é" * 600 + ".png", b"x")
+    sent = gw.seen[0].headers[cs.UPLOAD_NAME_HEADER]
+    raw = base64.urlsafe_b64decode(sent + "=" * (-len(sent) % 4))
+    assert raw.decode() == "é" * 512
+    assert gw.seen[0].headers["accept-encoding"] == "identity"
+
+
+async def test_an_upload_over_the_cap_never_leaves() -> None:
+    gw = UploadGateway()
+    deps = make_deps(gateway=gw)
+    with pytest.raises(cs.CoderRefused) as exc:
+        await cs.upload_file(deps, _live(), "big.bin", b"x" * (cs.UPLOAD_MAX_BYTES + 1))
+    assert exc.value.status == 413 and "big.bin is over 25 MB" in exc.value.detail
+    assert gw.seen == []

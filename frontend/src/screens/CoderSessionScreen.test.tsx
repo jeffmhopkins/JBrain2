@@ -342,11 +342,42 @@ describe("CoderSessionScreen", () => {
     await screen.findByText("Tell the coder what to change.");
     expect(container.querySelector(".omnibox")).not.toBeNull();
     expect(container.querySelector(".seg-row")).toBeNull();
-    expect(screen.queryByLabelText("Attach files")).toBeNull();
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "add a test" } });
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalled());
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ session_id: "chat-1", message: "add a test" });
+  });
+
+  it("attaches files: uploaded into this chat, their ids riding the turn", async () => {
+    const chat = vi.fn(async function* (_body: ChatRequest): AsyncGenerator<ChatEvent> {});
+    const uploadChatAttachment = vi.fn(async (_sid: string, file: File) => ({
+      id: `att-${file.name}`,
+      filename: file.name,
+      media_type: file.type || "application/octet-stream",
+      size_bytes: file.size,
+    }));
+    const d = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      chat,
+      uploadChatAttachment,
+    });
+    const { container } = render(
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />,
+    );
+    await screen.findByText("Tell the coder what to change.");
+    expect(screen.getByLabelText("Attach files")).toBeInTheDocument();
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const log = new File(["boom"], "crash.log", { type: "" });
+    fireEvent.change(input, { target: { files: [log] } });
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "why?" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    await waitFor(() => expect(chat).toHaveBeenCalled());
+    expect(uploadChatAttachment).toHaveBeenCalledWith("chat-1", log);
+    expect(chat.mock.calls[0]?.[0]).toMatchObject({
+      session_id: "chat-1",
+      message: "why?",
+      attachment_ids: ["att-crash.log"],
+    });
   });
 
   it("settles a refused turn at once and shows the api's reason", async () => {

@@ -2911,6 +2911,14 @@ export interface PlanOut {
   awaiting_owner: boolean;
   continuations_used: number;
   max_continuations: number;
+  /** The chain's other budgets (JERV_PLANS_AND_TASKS_PLAN.md P2) and whether the owner
+   * approved it to run in the background. `budget_spent`: the chain stopped for the owner. */
+  background?: boolean;
+  chain_tokens?: number;
+  max_chain_tokens?: number;
+  chain_started_at?: string | null;
+  max_chain_seconds?: number;
+  budget_spent?: boolean;
 }
 
 export type ReviewKind =
@@ -7650,10 +7658,19 @@ export const api = {
 
   // The owner-only sign-off — the one transition jerv cannot make itself, so web
   // content it reads can never talk it into self-approving.
-  async approvePlan(planId: string): Promise<PlanOut> {
-    const response = await request(`/api/plans/${encodeURIComponent(planId)}/approve`, {
-      method: "POST",
-    });
+  // `seenUpdatedAt` is the write the owner was looking at: a newer one answers 409, so they
+  // never approve work they didn't see. `background` runs it with the larger ceilings.
+  async approvePlan(
+    planId: string,
+    opts?: { background?: boolean; seenUpdatedAt?: string | null },
+  ): Promise<PlanOut> {
+    const response = await request(
+      `/api/plans/${encodeURIComponent(planId)}/approve`,
+      jsonInit("POST", {
+        background: opts?.background === true,
+        seen_updated_at: opts?.seenUpdatedAt ?? null,
+      }),
+    );
     return (await response.json()) as PlanOut;
   },
 

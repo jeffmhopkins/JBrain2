@@ -47,7 +47,13 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import UserMessage
 from jbrain.models.note_conversation import AWAITING_OWNER
-from jbrain.models.plan import AgentSessionPlan, PlanRepo, plan_has_work
+from jbrain.models.plan import (
+    FOREGROUND_LIMITS,
+    AgentSessionPlan,
+    PlanRepo,
+    chain_spent,
+    plan_has_work,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -65,8 +71,11 @@ log = structlog.get_logger()
 # hard cap on how many continuations one approved plan may auto-fire before it must wait
 # for the owner again (the human-anchored bound; the owner sending anything resets it).
 CONTINUATION_DELAY_S = 60
+# The pause between steps while the owner is watching the plan stream: they can Stop at any
+# moment, so the full interruption window would only make them wait.
+WATCHED_DELAY_S = 10
 SWEEP_INTERVAL_S = 15
-MAX_CONTINUATIONS = 20
+MAX_CONTINUATIONS = FOREGROUND_LIMITS.hops
 # When a due step can't run yet because the session is busy (or the box is at the global
 # concurrency cap), re-arm it to retry PROMPTLY on the next sweep — NOT the full 60s owner
 # window. The plan isn't pausing for the owner, it's just waiting for the session to free (the
@@ -121,6 +130,7 @@ async def maybe_schedule_continuation(
     *,
     agent: str,
     stop_reason: str,
+    delay_s: int = CONTINUATION_DELAY_S,
 ) -> None:
     """The shared settle decision, called after any jerv turn (the live /chat turn and a
     continuation turn alike): arm a continuation if this chat's plan is in-work with
@@ -132,11 +142,9 @@ async def maybe_schedule_continuation(
         plan = await PlanRepo().get_active(session, session_id)
         if plan is None or plan.status not in _ACTIVE_STATUSES or plan.awaiting_owner:
             return
-        if plan.continuations_used >= MAX_CONTINUATIONS or not plan_has_work(plan):
+        if chain_spent(plan) or not plan_has_work(plan):
             return
-        await PlanRepo().schedule_continuation(
-            session, str(plan.plan_id), delay_s=CONTINUATION_DELAY_S
-        )
+        await PlanRepo().schedule_continuation(session, str(plan.plan_id), delay_s=delay_s)
 
 
 @dataclass
@@ -282,6 +290,7 @@ class PlanContinuationRunner:
                 or plan.status not in _ACTIVE_STATUSES
                 or plan.awaiting_owner
                 or not plan_has_work(plan)
+                or chain_spent(plan)
             ):
                 return
             # How many results existed BEFORE this turn — so the settle below can tell whether
@@ -401,6 +410,9 @@ class PlanContinuationRunner:
                 # closes cleanly instead of hanging on the heartbeat until the row is popped.
                 live.finish()
             with contextlib.suppress(Exception):
+                async with scoped_session(self.maker, owner_ctx) as s:
+                    await PlanRepo().add_chain_tokens(s, plan_id, cost)
+            with contextlib.suppress(Exception):
                 await self.runlog.finish(
                     owner_ctx,
                     run_id,
@@ -446,7 +458,14 @@ class PlanContinuationRunner:
                 # never went through /chat's settle hook), and nudge the owner it moved.
                 with contextlib.suppress(Exception):
                     await maybe_schedule_continuation(
-                        self.maker, owner_ctx, sid, agent="jerv", stop_reason=stop_reason
+                        self.maker,
+                        owner_ctx,
+                        sid,
+                        agent="jerv",
+                        stop_reason=stop_reason,
+                        delay_s=(
+                            WATCHED_DELAY_S if self._client_present(sid) else CONTINUATION_DELAY_S
+                        ),
                     )
                 await self._nudge()
         finally:
