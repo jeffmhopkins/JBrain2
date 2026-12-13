@@ -61,7 +61,7 @@
 }
 .coder-seg button {
   flex: 1;
-  min-height: 40px;
+  min-height: 44px;
   border-radius: 10px;
   border: 1px solid transparent;
   background: transparent;
@@ -726,6 +726,11 @@
   color: var(--text-3);
   font-size: var(--fs-micro);
   line-height: 1.45;
+}
+.coder-stopped .coder-field {
+  width: 100%;
+  max-width: 360px;
+  text-align: left;
 }
 .jcode-clipanel.coder-pane .coder-stopped {
   margin: auto 12px;

@@ -69,7 +69,7 @@ describe("speakable", () => {
     // A heading read alone (its own clip ending in ".") sounds flat; ":" is a pause cue that
     // splitClips does NOT cut on, so the heading joins the following sentence in one clip.
     expect(speakable("# Background\nThe project began in 2019.")).toBe(
-      "Background: The project began in two thousand nineteen.",
+      "Background: The project began in twenty nineteen.",
     );
     expect(chunkStream("# Background\nThe project began here.", true).chunks).toEqual([
       "Background: The project began here.",
@@ -165,7 +165,7 @@ describe("speakable", () => {
 
   it("brackets a parenthetical with commas so piper pauses around it", () => {
     expect(speakable("defense spending (target 5% by 2035) and reaffirm")).toBe(
-      "defense spending, target five percent by two thousand thirty five, and reaffirm.",
+      "defense spending, target five percent by twenty thirty five, and reaffirm.",
     );
     // A parenthetical at a sentence end folds into the period — no ",." / ".," stutter.
     expect(speakable("raise it (a lot).")).toBe("raise it, a lot.");
@@ -268,6 +268,41 @@ describe("speakable", () => {
     // vs/approx: espeak reads "V S" / "approx" — say the words.
     expect(speakable("cats vs. dogs")).toBe("cats versus dogs.");
     expect(speakable("approx. 5 items")).toBe("approximately five items.");
+  });
+
+  it("reads St., Mt. and titles before a name as words, never as a sentence end", () => {
+    expect(speakable("We drove to Port St. John on Sunday")).toBe(
+      "We drove to Port Saint John on Sunday.",
+    );
+    expect(speakable("Visit St. Louis and Mt. Rainier with Gov. Ng")).toBe(
+      "Visit Saint Louis and Mount Rainier with Governor Ng.",
+    );
+    // A numbered address's St. is a street, and keeps a sentence end it carries.
+    expect(speakable("Meet at 4 Main St. in Cocoa")).toBe("Meet at four Main Street in Cocoa.");
+    expect(speakable("It's at 4 Main St. Next to the bank")).toBe(
+      "It's at four Main Street. Next to the bank.",
+    );
+    expect(speakable("I live on Main St. The house is red")).toBe(
+      "I live on Main Street. The house is red.",
+    );
+    // A year before a saint's name is no house number.
+    expect(speakable("The 1980 Mount St. Helens eruption")).toContain("Mount Saint Helens");
+    // A house number in the 1000s is still a house number.
+    expect(speakable("It is at 2000 Oak St. Turn left")).toContain("Oak Street. Turn left");
+    // "ft." and "Jr." end a sentence only before a capital; a title never does.
+    expect(chunkStream("It was 9 ft. Then we ", false).chunks).toHaveLength(1);
+    expect(chunkStream("It was 6 ft. tall and ", false).chunks).toEqual([]);
+    expect(chunkStream("King Jr. said ", false).chunks).toEqual([]);
+    expect(chunkStream("Rep. Smith said ", false).chunks).toEqual([]);
+    expect(chunkStream("We drove to Ft. Worth and back. ", false).chunks).toEqual([
+      "We drove to Fort Worth and back.",
+    ]);
+    expect(chunkStream("The board is 6 ft. long. ", false).chunks).toEqual([
+      "The board is six feet long.",
+    ]);
+    expect(speakable("On 17 March St. Patrick's Day is here")).toContain("March Saint Patrick's");
+    expect(chunkStream("We drove to Port St. John on Sunday", false).chunks).toEqual([]);
+    expect(chunkStream("King Jr. was born. ", false).chunks).toEqual(["King Junior was born."]);
   });
 
   it("drops a name initial's period so it isn't read as a sentence end / split into a clip", () => {
@@ -410,5 +445,49 @@ describe("engineForVoice", () => {
     expect(engineForVoice("kokoro-bm_george")).toBe("kokoro");
     expect(engineForVoice("")).toBe("kokoro");
     expect(engineForVoice(undefined as unknown as string)).toBe("kokoro");
+  });
+});
+
+describe("speakable: dates, money, years and links", () => {
+  it("reads a US numeric date with a year as a spoken date", () => {
+    expect(speakable("Closed on 3/14/2025.")).toBe(
+      "Closed on March fourteenth, twenty twenty five.",
+    );
+    // Without a year it could be a fraction or a score, so it is not guessed at.
+    expect(speakable("Closed on 13/14/2025.")).not.toContain("March");
+  });
+
+  it("reads a $k/$M/$B shorthand as its magnitude", () => {
+    expect(speakable("It costs $12k, $2.5M or $3bn.")).toBe(
+      "It costs twelve thousand dollars, two point five million dollars or three billion dollars.",
+    );
+  });
+
+  it("reads a cue-introduced year the way people say years, and leaves counts alone", () => {
+    expect(speakable("Revenue grew in 2026, up from 1999.")).toBe(
+      "Revenue grew in twenty twenty six, up from nineteen ninety nine.",
+    );
+    expect(speakable("in 2005")).toBe("in two thousand five.");
+    expect(speakable("We hired 2026 people.")).toBe("We hired two thousand twenty six people.");
+    expect(speakable("In 2,026 cases.")).toBe("In two thousand twenty six cases.");
+    expect(speakable("Out of 2019 respondents.")).toBe("Out of two thousand nineteen respondents.");
+    expect(speakable("after 2048 tokens")).toBe("after two thousand forty eight tokens.");
+    expect(speakable("In 1999 this was new.")).toBe("In nineteen ninety nine this was new.");
+  });
+
+  it("speaks only the domain of a long link, even one with snake_case in its query", () => {
+    expect(
+      speakable("See https://www.example.com/a/long-page.html?utm_source=x&id=12345 for details."),
+    ).toBe("See example dot com for details.");
+    expect(
+      speakable("Or www.floridatoday.com/story/news/2026/12/13/port-st-john/123456/ now."),
+    ).toBe("Or floridatoday dot com now.");
+    expect(speakable("Try example.org/abc today.")).toBe("Try example dot org today.");
+  });
+
+  it("reads an email address as user at domain, and leaves file names alone", () => {
+    expect(speakable("Email jbrain@example.com or see speakable.js.")).toBe(
+      "Email jbrain at example dot com or see speakable.js.",
+    );
   });
 });

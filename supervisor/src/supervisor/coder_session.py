@@ -305,6 +305,7 @@ class CoderSessions:
                     relay_secret=relay_secret,
                     core_ip=core_ip,
                     build=build["gw"],
+                    desktop=desktop,
                 )
             self._docker.run_session_sandbox(
                 sid,

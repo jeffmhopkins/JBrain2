@@ -784,6 +784,34 @@ def _round_stop(turn: LlmTurn) -> str:
     return "end_turn"
 
 
+PROSE_BREAK = "\n\n"
+
+
+@dataclass
+class _ProseBreaks:
+    """Each stretch of answer a model writes after a tool round arrives with no break of its
+    own, so it ran on into the last one: "…the manifest.**Roughly 190 hours**". On screen that is
+    one run-on paragraph; read aloud, the stretch before the break never ends a sentence (no
+    space after its full stop), so it was held until the next one finished. A stretch that
+    follows a tool round, after some answer, opens with exactly `PROSE_BREAK`, so the replay
+    (`history_replay._round_text`) can take it off again: only the streamed answer carries it,
+    and each round's own text, which the next round is sent, stays the model's."""
+
+    written: bool = False
+    pending: bool = False
+
+    def mark(self) -> None:
+        """A new round begins after a tool round."""
+        self.pending = self.written
+
+    def text(self, chunk: str) -> str:
+        if self.pending:
+            chunk = PROSE_BREAK + chunk
+            self.pending = False
+        self.written = True
+        return chunk
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -1395,9 +1423,13 @@ class AgentLoop:
         # round end if the round called a tool (see `_hide_tool_round_text`). A hosted model keeps
         # its live per-chunk stream byte-for-byte with no reclassification.
         hide_tool_round_text = await self._hide_tool_round_text(keep_narration=True)
+        prose = _ProseBreaks()
 
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
+            prose.mark()
+            # Whether this round followed some answer, for a reclassified round to put back.
+            round_written = prose.written
             # On the local route we can't classify this round's content until its stop_reason
             # arrives (a tool call is signaled only at the end). Its chunks still stream live as
             # answer; `round_text` tracks them so a tool-call round can reclassify them to thinking.
@@ -1437,6 +1469,7 @@ class AgentLoop:
             ):
                 if isinstance(part, TextChunk):
                     if part.text:
+                        text = prose.text(part.text)
                         # Stream every content chunk live as a TextDelta on BOTH routes, so the
                         # answer renders token-by-token. On the local (harmony) route we can't yet
                         # tell whether this round's content is the answer or a tool-call round's
@@ -1448,10 +1481,10 @@ class AgentLoop:
                         # whole answer was buffered and flushed as one lump. Track the round's text
                         # so the reclassify can name exactly what to move.
                         if hide_tool_round_text:
-                            round_text.append(part.text)
+                            round_text.append(text)
                         else:
-                            answer_parts.append(part.text)
-                        yield TextDelta(text=part.text)
+                            answer_parts.append(text)
+                        yield TextDelta(text=text)
                 elif isinstance(part, ReasoningChunk):
                     # The model's thinking trace — streamed to the PWA's "thinking"
                     # disclosure, never added to the answer or the grounding corpus.
@@ -1483,6 +1516,7 @@ class AgentLoop:
                 # for the grounding verifiers.
                 round_content = "".join(round_text)
                 if turn.stop_reason == "tool_use" and turn.tool_calls:
+                    prose.written = round_written
                     yield ReasoningReclassify(text=round_content)
                 else:
                     answer_parts.append(round_content)
@@ -1914,8 +1948,10 @@ class AgentLoop:
         # Local gpt-oss route: a tool-call round's content is leaked harmony analysis, not the
         # answer — route it to the thinking trace (see `_hide_tool_round_text`).
         hide_tool_round_text = await self._hide_tool_round_text(keep_narration=True)
+        prose = _ProseBreaks()
 
         for _step in range(self._g.max_steps):
+            prose.mark()
             turn = await self._router.converse(
                 self._task,
                 system=system_prompt,
@@ -1953,8 +1989,9 @@ class AgentLoop:
                     # it as thinking, never glue it in front of the real answer.
                     events.append(ReasoningDelta(text=turn.text))
                 else:
-                    answer_parts.append(turn.text)
-                    events.append(TextDelta(text=turn.text))
+                    text = prose.text(turn.text)
+                    answer_parts.append(text)
+                    events.append(TextDelta(text=text))
 
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
                 return _BufferedTurn(

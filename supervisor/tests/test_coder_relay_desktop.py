@@ -81,16 +81,27 @@ async def until(check: Any, timeout: float = 5.0) -> None:
 # --- the overlay ----------------------------------------------------------------------
 
 
-def test_the_checked_in_overlay_adds_only_the_desktop_mcp_server() -> None:
+def test_the_checked_in_overlay_adds_the_mcp_server_and_image_input_only() -> None:
     data = json.loads(OVERLAY.read_text())
     assert data == {
+        # The session's own model sees screenshots (C6b); coder-small and `attachment`
+        # stay as the image's config has them.
+        "provider": {
+            "jbrain": {
+                "models": {
+                    "{env:CODER_MODEL}": {
+                        "modalities": {"input": ["text", "image"], "output": ["text"]}
+                    }
+                }
+            }
+        },
         "mcp": {
             "desktop": {
                 "type": "local",
                 "command": ["/usr/local/bin/coder-desktop-mcp"],
                 "enabled": True,
             }
-        }
+        },
     }
     assert len(OVERLAY.read_bytes()) <= relay.DESKTOP_CONFIG_CAP
 

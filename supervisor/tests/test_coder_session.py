@@ -89,8 +89,10 @@ class SessionOps(FakeOps):
         relay_secret: str | None = None,
         core_ip: str | None = None,
         build: str | None = None,
+        desktop: bool = False,
     ) -> str:
         self.calls.append(("gateway", sid, model_token, relay_secret, core_ip, build))
+        self.gateway_desktop = desktop
         self._maybe_fail("run_gateway")
         self.session(sid, "gw", build=build or "")
         if core_ip:
@@ -935,6 +937,8 @@ def test_a_desktop_session_runs_the_desktop_build(
     assert sessions.create(SID, TOKEN_A, RELAY, MODEL, desktop=True)["created"]
     sandbox = next(c for c in ops.calls if c[0] == "sandbox")
     assert sandbox[-1] == "d1"
+    # Its gateway takes the desktop's larger completions (screenshots in the history).
+    assert ops.gateway_desktop is True
     assert ("desktop", SID) in ops.calls
     assert sessions.status(SID)["build_label_current"] is True
     ops.labels[CODER_DESKTOP_IMAGE] = "d2"

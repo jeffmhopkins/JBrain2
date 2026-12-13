@@ -45,6 +45,7 @@ from jbrain.agent.loop import (
     JobRef,
     ToolContext,
     ToolOutput,
+    _ProseBreaks,
     guardrails_for_effort,
     is_computation,
 )
@@ -1011,10 +1012,46 @@ async def test_run_stream_emits_tool_call_and_result_around_dispatch() -> None:
         TextDelta(text="check"),
         ToolCallEvent(id="c1", name="search", arguments={"q": "x"}),
         ToolResultEvent(tool_call_id="c1", ok=True, summary="found: x"),
-        TextDelta(text="the answer"),
+        # The stretch after a tool round starts its own paragraph (`_ProseBreaks`).
+        TextDelta(text="\n\nthe answer"),
         DoneEvent(stop_reason="end_turn"),
         GeneralKnowledgeEvent(),
     ]
+
+
+async def test_run_stream_starts_a_new_paragraph_after_each_tool_round() -> None:
+    """Qwen writes "…the manifest." then calls a tool, then "**Roughly 190 hours**". Glued, the
+    full stop has no space after it, so read-aloud held the first stretch until the next one
+    ended, and the bubble showed one run-on paragraph. The model's own round text, which the
+    next round is sent, is left as it wrote it."""
+    turns = [
+        LlmTurn("I'll check.", (ToolCall("c1", "search", {"q": "a"}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Found it.\n", (ToolCall("c2", "search", {"q": "b"}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("**Done.**", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = stream_router_with(
+        turns, stream_chunks=[["I'll check."], ["Found it.\n"], ["**Done.**"]]
+    )
+    events = await collect(AgentLoop(router, registry_with(make_tool("search", search))))
+    acc = TranscriptAccumulator()
+    for e in events:
+        acc.feed(e)
+    assert acc.answer_text == "I'll check.\n\nFound it.\n\n\n**Done.**"
+    sent = [m for m in fake.stream_calls[2]["messages"] if isinstance(m, AssistantMessage)]
+    assert [m.text for m in sent[-2:]] == ["I'll check.", "Found it.\n"]
+
+
+def test_prose_breaks_only_between_stretches_of_answer() -> None:
+    prose = _ProseBreaks()
+    prose.mark()  # nothing written yet: a turn that opens with a tool gets no leading break
+    assert prose.text("Hi.") == "Hi."
+    assert prose.text(" More") == " More"  # the same round runs on as the model wrote it
+    prose.mark()
+    # Exactly one break, whatever the round opens with, so the replay can take it off again.
+    assert prose.text(" ") == "\n\n "
+    assert prose.text("Next") == "Next"
+    prose.mark()
+    assert prose.text("\nAfter") == "\n\n\nAfter"
 
 
 async def test_run_stream_reclassifies_a_leaked_tool_round_analysis_on_the_local_route() -> None:
@@ -1079,7 +1116,7 @@ async def test_run_stream_keeps_a_think_tag_models_narration_in_the_answer() -> 
     acc = TranscriptAccumulator()
     for e in events:
         acc.feed(e)
-    assert acc.answer_text == "Found two orders — checking the older one. It is order 18758819."
+    assert acc.answer_text == "Found two orders — checking the older one.\n\n It is order 18758819."
 
 
 async def test_run_still_hides_a_think_tag_sub_agents_tool_round_text() -> None:

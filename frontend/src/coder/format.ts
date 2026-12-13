@@ -110,3 +110,8 @@ export function rowDetail(row: CoderSession): string {
   if (row.state === "running") return row.hold ? holdText(row.hold.reason) : "";
   return row.stopped_reason ?? "";
 }
+
+// What the desktop switch means, said the same way at create and at a restart.
+export const DESKTOP_LINE =
+  "A screen with Chromium the agent can see and click, and you can watch. Uses 1 GB more " +
+  "memory and needs a model that can see images.";

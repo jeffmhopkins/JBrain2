@@ -18,6 +18,7 @@ import hashlib
 import re
 import secrets
 import string
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -98,6 +99,11 @@ class CoderSession:
     desktop: bool = False
     # The repo's name, which Box vitals lists the session's model calls under.
     repo: str = ""
+    # Screenshot answers by their source's SHA-256 (C6b; llm_route's `_ScreenshotAnswer`):
+    # OpenCode resends the whole history on every call, and each screenshot is asked of
+    # the supervisor once. Newest last, capped; one session's calls ask one at a time.
+    screenshots: OrderedDict[str, Any] = field(default_factory=OrderedDict)
+    screenshot_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

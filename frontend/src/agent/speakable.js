@@ -201,6 +201,11 @@ function yearWords(y) {
   return `${intToWords(hi)} ${intToWords(lo)}`;
 }
 
+const YEAR_RE = new RegExp(
+  `\\b(in|since|from|by|until|till|through|before|after|during|circa|around|year|the|early|late|mid|${MONTHS})\\s+(1[1-9]\\d\\d|20\\d\\d)\\b(?![,.]?\\d)(?!\\s+(?!(?:was|has|is|this|his|its|as|us|plus|less|always|across)\\b)[a-z]+s\\b)`,
+  "gi",
+);
+
 /** Verbalize dates, temperature units, and the "mi" distance unit while their digits are intact.
  * "July 10, 2026" → "July tenth, twenty twenty six"; "94°F" → "94 degrees Fahrenheit" (the "94"
  * is spelled by the later number pass); "40 mi" → "40 miles". */
@@ -209,6 +214,14 @@ function measuresToWords(s) {
     s
       // ISO dates (2026-08-10) → "August tenth, twenty twenty six", BEFORE the numeric-range rule
       // reads the hyphens as "to". A phone number is 3-3-4 digits, never 4-2-2, so it can't match.
+      // US numeric dates (3/14/2025) → "March fourteenth, twenty twenty five". Only with a 4-digit
+      // year: a bare "3/14" could be a fraction or a score, so it is left to the later passes.
+      .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, mo, d, y) => {
+        const month = Number(mo);
+        const day = Number(d);
+        if (month < 1 || month > 12 || day < 1 || day > 31) return m;
+        return `${MONTH_NAMES[month - 1]} ${ordinalDay(day)}, ${yearWords(Number(y))}`;
+      })
       .replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (m, y, mo, d) => {
         const month = Number(mo);
         const day = Number(d);
@@ -221,6 +234,11 @@ function measuresToWords(s) {
         const said = `${month} ${ordinalDay(day)}`;
         return yearStr ? `${said}, ${yearWords(Number(yearStr))}` : said;
       })
+      // A bare year after a word that introduces one ("in 1999", "since 2026", "the 2024 race")
+      // reads the way people say years, not as a count ("one thousand nine hundred ninety nine").
+      // Cue-gated so "2026 people" or "room 1500" stay cardinals, and never before a plural noun
+      // ("after 2048 tokens" is a count even after a cue word).
+      .replace(YEAR_RE, (_m, cue, y) => `${cue} ${yearWords(Number(y))}`)
       .replace(/°\s*([FCK])\b/g, (_m, u) => ` degrees ${DEGREE_UNITS[u]}`)
       .replace(/\b(\d[\d,]*(?:\.\d+)?)\s*mi\b/g, "$1 miles")
   );
@@ -284,6 +302,10 @@ const SYMBOL_WORDS = [
 // pause ("Mister" ⏸ "Lee"); dropping the period here keeps the clause together. vs/approx: espeak
 // reads "vs"→"V S" and "approx"→"approx", so we say the words. Ordinals (1st→first) and repeated
 // "!!!"/"..." need no rule — espeak already handles them; verified against espeak-ng 1.51.
+// Words that start a new sentence far more often than they follow "St." in a saint's name.
+const SENTENCE_OPENERS =
+  "The|A|An|It|Its|I|We|He|She|They|This|That|These|Those|There|Then|And|But|So|Our|My|You|Your";
+
 const ABBREVIATIONS = [
   [/\be\.g\.\s*,?/gi, "for example, "],
   [/\bi\.e\.\s*,?/gi, "that is, "],
@@ -292,6 +314,32 @@ const ABBREVIATIONS = [
   [/\bMs\.\s*/g, "Miz "],
   [/\bDr\.\s*/g, "Doctor "],
   [/\bProf\.\s*/g, "Professor "],
+  // "St." is a street after a house number ("12 Main St.") or when a new sentence starts right
+  // after it ("on Main St. The house…"), and a saint before a name ("Port St. John", "St.
+  // Louis", "1980 Mount St. Helens"); left alone, its period reads as a sentence end mid-name.
+  [
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s+[A-Z]|\s*$)/g,
+    "$1Street.",
+  ],
+  [
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape|January|February|March|April|May|June|July|August|September|October|November|December)\s)St\.(?=\s)/g,
+    "$1Street",
+  ],
+  [new RegExp(`\\bSt\\.(?=\\s+(?:${SENTENCE_OPENERS})\\b)`, "g"), "Street."],
+  [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
+  [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
+  [/\bFt\.\s*(?=[A-Z])/g, "Fort "],
+  [/(\d\s*)ft\.(?=,?\s+[a-z])/g, "$1feet"],
+  [/(\d\s*)ft\./g, "$1feet."],
+  [/\bGen\.\s*(?=[A-Z])/g, "General "],
+  [/\bGov\.\s*(?=[A-Z])/g, "Governor "],
+  [/\bSen\.\s*(?=[A-Z])/g, "Senator "],
+  [/\bRep\.\s*(?=[A-Z])/g, "Representative "],
+  [/\bCapt\.\s*(?=[A-Z])/g, "Captain "],
+  [/\bLt\.\s*(?=[A-Z])/g, "Lieutenant "],
+  [/\bSgt\.\s*(?=[A-Z])/g, "Sergeant "],
+  [/\bJr\.(?=,?\s+[a-z])/g, "Junior"],
+  [/\bSr\.(?=,?\s+[a-z])/g, "Senior"],
   [/\bvs\.?\s*/gi, "versus "],
   [/\bapprox\.\s*/gi, "approximately "],
   // Lowercase / mixed-case dotted forms the uppercase U.S. collapse (in toUtterance) can't catch —
@@ -308,12 +356,20 @@ const UTTERANCE_PROFILES = {
   kokoro: { abbreviations: ABBREVIATIONS },
 };
 
+const MONEY_SUFFIX = { k: "thousand", m: "million", b: "billion", bn: "billion", t: "trillion" };
+
 // --- URLs → spoken domain --------------------------------------------------------------
 
 // A bare URL: read the registrable domain ("github dot com"), drop scheme/path/query —
 // nobody wants a slug spelled out. www. is dropped.
 const URL_RE = /\bhttps?:\/\/(?:www\.)?([^/\s)]+)[^\s)]*/gi;
 const WWW_RE = /\bwww\.([^/\s)]+)[^\s)]*/gi;
+// Both lookbehinds anchor a run's start, so a long "a-a-a-…" or "a.a.a.…" is scanned once, not
+// once per character (quadratic, a frozen tab on ~100 KB). A scheme-less "example.org/some/path": only well-known TLDs, so a file name ("speakable.js") or
+// a decimal never matches, and never the domain half of an email address. The path is dropped.
+const BARE_DOMAIN_RE =
+  /(?<![@\w.\/-])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b(?:\/[^\s)]*)?/gi;
+const EMAIL_RE = /(?<![\w.+-])([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi;
 const domainWords = (host) => host.replace(/\.+$/, "").split(".").join(" dot ");
 
 // --- tables → sentences ----------------------------------------------------------------
@@ -393,6 +449,12 @@ export function toProse(md) {
   // Images drop; links keep their anchor text.
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+  // Bare URLs → their spoken domain HERE, before the snake_case and emphasis passes below take a
+  // URL apart: "utm_source" became "utm source" and the leftover query was read out word by word.
+  s = s.replace(URL_RE, (_m, host) => domainWords(host));
+  s = s.replace(WWW_RE, (_m, host) => domainWords(host));
+  s = s.replace(EMAIL_RE, (_m, user, host) => `${user} at ${domainWords(host)}`);
+  s = s.replace(BARE_DOMAIN_RE, (_m, host) => domainWords(host));
   // Tables → sentences (needs the multi-line block, so before per-line work).
   s = linearizeTables(s);
   // Per-line structure: drop heading/quote/bullet markers and horizontal rules, so only prose
@@ -504,8 +566,10 @@ export function toUtterance(prose, engine = "kokoro") {
   // in the right order — the old two-decimal-only regex dropped both (matching "$16" out of "$16.8
   // billion" and orphaning ".8 billion"). A bare two-decimal amount still reads as dollars-and-cents.
   s = s.replace(
-    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b)?/gi,
-    (_m, sym, amount, magnitude) => {
+    /([$€£¥])\s?(\d[\d,]*(?:\.\d+)?)(?:\s+(trillion|billion|million|thousand)\b|(bn|[kKmMbBtT])\b)?/gi,
+    (_m, sym, amount, word, suffix) => {
+      // "$12k" / "$2.5M" / "$3bn" read as their magnitude, not "twelve dollarsk".
+      const magnitude = word ?? (suffix && MONEY_SUFFIX[suffix.toLowerCase()]);
       const unit = { $: "dollars", "€": "euros", "£": "pounds", "¥": "yen" }[sym];
       const clean = amount.replace(/,/g, "");
       const cents =
@@ -650,7 +714,11 @@ function splitClips(norm) {
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+
+const FORT = /(?:^|[\s("'‘“])Ft\.$/;
+// Lowercase "ft." and "Jr." only: a capital "Ft." is a fort before its name ("Ft. Worth").
+const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|[Jj]r)\.$/;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
@@ -664,8 +732,15 @@ function intraLineSafe(line) {
   const re = /[.!?]["')\]]?\s/g;
   for (let m = re.exec(line); m !== null; m = re.exec(line)) {
     const t = m.index;
-    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(line.slice(0, t + 1)))) {
+    const upto = line.slice(0, t + 1);
+    if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(upto) || FORT.test(upto))) {
       continue; // ellipsis run or abbreviation — not a real sentence boundary
+    }
+    // "ft." and "Jr." end a sentence about as often as they don't: only a capital after them
+    // ("9 ft. Then") is a new sentence; "6 ft. tall" and "Jr. said" run on.
+    if (line[t] === "." && ABBREV_MAYBE_END.test(line.slice(0, t + 1))) {
+      const after = line.slice(re.lastIndex).match(/\S/);
+      if (!after || !/[A-Z]/.test(after[0])) continue;
     }
     last = re.lastIndex;
   }

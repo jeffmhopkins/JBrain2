@@ -36,6 +36,7 @@ import { TimeSeriesPlot } from "../../components/TimeSeriesPlot";
 import { VideoAnalysis, type VideoFrame } from "../../components/VideoAnalysis";
 import { serverMetricSeries } from "../../components/serverMetricSeries";
 import { safeHref } from "../../safeHref";
+import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { type CiteTarget, Markdown } from "../markdown";
@@ -4002,6 +4003,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   browse_trace: BrowseTrace,
   step_images: StepImages,
   diff: DiffView,
+  // The Coder agent's question for the owner; its tap sends through CoderAskContext.
+  coder_ask: CoderAskCard,
 };
 
 /** Views that render inside their tool's STEP rather than in the bubble.

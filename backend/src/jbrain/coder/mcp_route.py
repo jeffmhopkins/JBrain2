@@ -11,7 +11,8 @@ Both tools leave the box from the api (`web_fetch`) or through SearXNG (`web_sea
 coder-egress cannot tell which session asked, so the session's network mode (C2b) is held
 here, before anything runs: Off refuses both, Code refuses `web_search` and takes only a
 `web_fetch` whose host is on the session's list (`jbrain.coder.netmode.mcp_refusal`), on the
-URL asked for and again on every redirect hop.
+URL asked for and again on every redirect hop. `ask` (a question for the owner,
+`jbrain.coder.ask`) leaves nothing and runs in every mode.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
 from jbrain.coder import netmode
+from jbrain.coder.ask import ANSWER, AskError, parse_ask
 from jbrain.coder.llm_route import gate
 from jbrain.coder.registry import CoderSession
 from jbrain.coder.request_check import MCP_BODY_CAP, Refused, parse_object, read_capped
@@ -39,7 +41,7 @@ TOOLS_FILE: Final = Path(__file__).with_name("mcp_tools.json")
 PROTOCOL_VERSION: Final = "2025-06-18"
 _SERVER: Final = {"name": "jbrain-coder", "version": "1"}
 UNAVAILABLE: Final = "Web tools are not available on this box."
-TOOLS: Final = ("web_search", "web_fetch")
+TOOLS: Final = ("web_search", "web_fetch", "ask")
 
 
 class CoderWeb:
@@ -112,6 +114,14 @@ async def call_tool(
     arguments = params.get("arguments", {}) if isinstance(params, dict) else None
     if tool not in TOOLS:
         return _rpc_error(msg_id, -32602, "unknown tool")
+    if tool == "ask":
+        # Nothing leaves the box and nothing runs: the question reaches the owner through
+        # the turn's own events (acp_translate), so this only checks it and says stop.
+        try:
+            parse_ask(arguments)
+        except AskError as exc:
+            return _tool_error(msg_id, f"Not asked: {exc}.")
+        return _result(msg_id, {"content": [{"type": "text", "text": ANSWER}], "isError": False})
     web: CoderWeb | None = getattr(request.app.state, "coder_web", None)
     if web is None:
         return _tool_error(msg_id, UNAVAILABLE)

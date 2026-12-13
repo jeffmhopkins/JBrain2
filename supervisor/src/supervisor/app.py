@@ -26,7 +26,12 @@ from fastapi import (
     Query,
     Request,
 )
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    JSONResponse,
+    PlainTextResponse,
+    Response,
+    StreamingResponse,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 from supervisor import host_metrics, usb_devices, watchdog
@@ -44,6 +49,13 @@ from supervisor.coder_host import (
 )
 from supervisor.coder_netmode import MAX_ENTRIES as MAX_MODE_ENTRIES
 from supervisor.coder_netmode import MAX_HOST_CHARS, MAX_HOSTS, ModesError, parse_entry
+from supervisor.coder_reencode import (
+    MAX_PNG_BYTES,
+    CoderReencoder,
+    ReencodeBusyError,
+    ReencodeRefusedError,
+    ReencodeUnavailableError,
+)
 from supervisor.coder_session import CoderSessions, SessionError
 from supervisor.coder_smoke import (
     CoderSmokes,
@@ -557,6 +569,7 @@ def create_app(
     smokes: CoderSmokes | None = None,
     sessions: CoderSessions | None = None,
     desktop: DesktopProbes | None = None,
+    reencoder: CoderReencoder | None = None,
 ) -> FastAPI:
     """Build the supervisor app around an injected gateway.
 
@@ -565,7 +578,8 @@ def create_app(
     breakdown; without one `/disk` answers 503, and without `cleanup` so does
     `/disk/cleanup`, and without `coder` the `/coder/*` routes (without `smokes`,
     the C1 smoke, list and egress ACL routes; without `sessions`, the C2 session
-    lifecycle routes; without `desktop`, the C6a desktop probe)."""
+    lifecycle routes; without `desktop`, the C6a desktop probe; without `reencoder`,
+    the C6b screenshot re-encode)."""
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -585,6 +599,9 @@ def create_app(
         if desktop is not None:
             # And a desktop probe: its container and its network.
             await asyncio.to_thread(desktop.cleanup_leftovers)
+        if reencoder is not None:
+            # A decoder whose run this process lost is only waste: removed.
+            await asyncio.to_thread(reencoder.cleanup_leftovers)
         try:
             yield
         finally:
@@ -1207,6 +1224,33 @@ def create_app(
         if status is None:
             raise HTTPException(status_code=404, detail="unknown probe")
         return CoderDesktopStatusResponse.model_validate(status)
+
+    @authed.post("/coder/reencode")
+    async def coder_reencode(request: Request) -> Response:
+        # The body is the PNG itself, read only once a decoder slot is held and capped
+        # before it is held whole; the answer is the PNG this supervisor wrote from the
+        # decoder's pixels (coder_reencode.py). Busy is 503 (the api holds the call);
+        # a docker failure is 502, which the api answers with text, never a hold.
+        if reencoder is None:
+            raise HTTPException(status_code=503, detail="re-encode not configured")
+        try:
+            async with reencoder.slot():
+                body = bytearray()
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > MAX_PNG_BYTES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"screenshot over {MAX_PNG_BYTES} bytes",
+                        )
+                png = await reencoder.reencode(bytes(body))
+        except ReencodeRefusedError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
+        except ReencodeBusyError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        except ReencodeUnavailableError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from None
+        return Response(content=png, media_type="image/png")
 
     def _smokes() -> CoderSmokes:
         if smokes is None:
