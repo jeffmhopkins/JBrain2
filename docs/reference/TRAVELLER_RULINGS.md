@@ -257,4 +257,22 @@ None recorded yet.
 
 <!-- text: rulings go here -->
 
-None recorded yet.
+- **How often the referee calls checks** (p56, p58). The referee prompt gives the book's rule
+  (most actions need no check; call one for danger, a hard or hazardous task, time pressure, or
+  an outcome that matters) and keeps the owner's pacing from the actual-play games he watches:
+  in a tense scene about one check for every two or three moves. Both stand; the book's
+  conditions decide whether a moment gets a check.
+- **Circumstances are a boon or bane, never a referee's DM** (p59, p61). The referee is told to
+  add a DM only where a rule names one, and an NPC's memory of the crew becomes a boon or a bane
+  on social checks against them, not a numeric DM.
+- **Dogfight rounds are narrated as six seconds, but the engine keeps one round sequence**
+  (p162). At Close or Adjacent range the referee narrates six-second rounds, while the engine
+  still runs the space fight's maneuver, attack and actions steps each round, which p162 says
+  dogfights do not use. The clock does not advance per space round, so no game time is lost.
+- **Encounter cadence is the referee's guidance, not an engine gate** (p86, p145). The prompt
+  states the book's rhythm (planetside about every six hours; in space a daily 1D, a 6 brings
+  one, only where ships gather). Nothing prompts the check from `pass_time`.
+- **Ask the referee answers from a summary, not the book** (p56-79). The Traveller ask prompt
+  carries checks, Effect, boon and bane, task chains, the round and damage; for anything else
+  it says it is unsure and leaves the exact rule to the referee's lookup in play, since the ask
+  call has no rules-lookup tool.

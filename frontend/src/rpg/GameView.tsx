@@ -61,7 +61,7 @@ import {
   travellerChangeText,
   useTerms,
 } from "./traveller/TravellerPlay";
-import { CHECK_RULE } from "./traveller/coach";
+import { PLAY_CHECK_RULE } from "./traveller/coach";
 
 // A persona turn takes seconds to tens of seconds on the box; this keeps the table live
 // without re-reading the whole transcript (each poll asks only for the tail).
@@ -364,7 +364,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           />
         ))}
         <span className="rpg-strip-info">
-          <RulesInfo topic="seats" />
+          <RulesInfo topic={isTraveller(game) ? "travellerSeats" : "seats"} />
         </span>
       </div>
 
@@ -576,7 +576,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           title={`Roll for ${seatName(pickSeat, personas)} · ${rollTitle(pick)}`}
           note={rollNote(pick)}
           info={pick.roll === "action" ? "roll" : pick.roll === "vice" ? "stress" : "resist"}
-          {...(pick.roll === "check" ? { infoRule: CHECK_RULE } : {})}
+          {...(pick.roll === "check" ? { infoRule: PLAY_CHECK_RULE } : {})}
           sides={pick.sides ?? 6}
           picks={pick.picks ?? 0}
           picked={pick.picked ?? 0}

@@ -42,6 +42,8 @@ export function SeatSetup({
   onClose: () => void;
 }) {
   useBackLayer(onClose);
+  // A Traveller table plays an adventure under a referee, not jobs under a GM.
+  const traveller = campaign.ruleset === "traveller";
   const [personas, setPersonas] = useState<RpgPersona[]>([]);
   // The table's own game master (owner, 2026-12-09), whatever the owner has named it.
   const [gm, setGm] = useState("game_master");
@@ -119,8 +121,10 @@ export function SeatSetup({
         <span className="rpg-head-t">New game</span>
       </header>
       <section className="rpg-card rpg-pad">
-        <span className="rpg-label">Job</span>
-        <span className="rpg-t">{plot ? plot.title : "A job of the GM's making"}</span>
+        <span className="rpg-label">{traveller ? "Adventure" : "Job"}</span>
+        <span className="rpg-t">
+          {plot ? plot.title : traveller ? "The referee's own" : "A job of the GM's making"}
+        </span>
         <span className="rpg-f">{plot ? plot.pitch : campaign.setting_name}</span>
         {!plot && campaign.kinds.length > 1 && (
           <div className="seg-row rpg-mini" role="radiogroup" aria-label="Kind of game">
@@ -146,7 +150,9 @@ export function SeatSetup({
         <div className="rpg-seat-row">
           <Face name={label(gm)} gm />
           <span className="rpg-grow">
-            <span className="rpg-t">Game master: {label(gm)}</span>
+            <span className="rpg-t">
+              {traveller ? "Referee" : "Game master"}: {label(gm)}
+            </span>
             <span className="rpg-f">Runs the world, never rolls</span>
           </span>
           <button type="button" className="rpg-btn sm" onClick={() => setGmOpen(true)}>
@@ -157,7 +163,7 @@ export function SeatSetup({
 
       <span className="rpg-label rpg-with-info">
         Crew
-        <RulesInfo topic="seats" />
+        <RulesInfo topic={traveller ? "travellerSeats" : "seats"} />
       </span>
       <section className="rpg-card rpg-rows">
         {seats.map((s, i) => {

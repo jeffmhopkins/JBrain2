@@ -103,6 +103,7 @@ _DIR = Path(__file__).parent
 _GM_PROMPT = load_prompt(_DIR / "gm.prompt")
 _PLAYER_PROMPT = load_prompt(_DIR / "player.prompt")
 _ASK_PROMPT = load_prompt(_DIR / "ask.prompt")
+_TRAVELLER_ASK_PROMPT = load_prompt(_DIR / "traveller_ask.prompt")
 _TALK_PROMPT = load_prompt(_DIR / "table_talk.prompt")
 _REFEREE_PROMPT = load_prompt(_DIR / "referee.prompt")
 _TRAVELLER_PLAYER_PROMPT = load_prompt(_DIR / "traveller_player.prompt")
@@ -112,6 +113,7 @@ DEFAULT_PROMPTS: Final = {
     "gm": _GM_PROMPT,
     "player": _PLAYER_PROMPT,
     "ask": _ASK_PROMPT,
+    "traveller_ask": _TRAVELLER_ASK_PROMPT,
     "referee": _REFEREE_PROMPT,
     "traveller": _TRAVELLER_PLAYER_PROMPT,
     "table_talk": _TALK_PROMPT,
@@ -2649,7 +2651,12 @@ class RpgRunner:
                 )
             fenced = question[:TEXT_MAX].replace("<", "‹").replace(">", "›")
             ask_tuning = await self._tuning(ctx)
-            ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
+            # The two rulesets share no rules, so each has its own ask prompt: a Traveller player
+            # asking how a check works must never hear dice pools and stress.
+            if isinstance(table, TravellerTable):
+                ask_prompt = ask_tuning.system("traveller_ask", _TRAVELLER_ASK_PROMPT)
+            else:
+                ask_prompt = ask_tuning.system("ask", _ASK_PROMPT)
             seen = len(table.transcript)
             pending = table.pending
             # Only words already shown and waiting on the owner can be taken back: a turn in
