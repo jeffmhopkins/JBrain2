@@ -736,18 +736,18 @@ export function useFullBrain(
       .catch(() => {});
   }, [listProposals, activeId]);
 
-  // Refetch the session list and re-sync the open session by id (its title may
-  // have just been auto-generated server-side; the id is unchanged so the
-  // transcript effect doesn't re-fire).
-  // Reloads overlap (a run announcement, a sub-agent spawn and a naming all fire one), and
-  // a slower, older response landing last would put a title back to what it was before.
-  // Only the newest request's answer is applied.
+  // Refetch the session list and re-sync the open session by id (the id is unchanged, so
+  // the transcript effect doesn't re-fire). Reloads overlap, and an older answer landing
+  // last would put a just-set title back: apply one only if nothing newer has been
+  // applied (a local rename counts).
   const sessionsReloadSeq = useRef(0);
+  const sessionsAppliedSeq = useRef(0);
   const reloadSessions = useCallback(() => {
     const seq = ++sessionsReloadSeq.current;
     listSessions()
       .then((all) => {
-        if (seq !== sessionsReloadSeq.current) return;
+        if (seq <= sessionsAppliedSeq.current) return;
+        sessionsAppliedSeq.current = seq;
         setSessions(all);
         setActive((cur) => (cur ? (all.find((s) => s.id === cur.id) ?? cur) : cur));
       })
@@ -1170,12 +1170,8 @@ export function useFullBrain(
         // sessions list so the manager's rail shows the sub-agent nested under this chat
         // WHILE it runs, not only after the turn settles.
         if (event.type === "subagent_spawned") reloadSessions();
-        // The chat just named itself. The rename is already committed server-side, but the
-        // top bar reads the session list, which otherwise refreshes only when the turn
-        // settles — minutes later on a long research turn, so the header sat on the
-        // tab's fallback ("Research") with the name plainly visible in the Worked list.
-        // Re-read it now; the server, not the model's arguments, says what the title is
-        // (the tool cleans the name and refuses a chat that already has one).
+        // The top bar reads the session list, which otherwise refreshes only at settle —
+        // minutes into a research turn. Re-read it so the server's cleaned title shows now.
         if (event.type === "tool_call" && event.name === "name_session") {
           namingCalls.add(event.id);
         } else if (event.type === "tool_result" && namingCalls.delete(event.tool_call_id)) {
@@ -1513,6 +1509,7 @@ export function useFullBrain(
 
   async function rename(id: string, title: string): Promise<void> {
     await renameSession(id, title);
+    sessionsAppliedSeq.current = ++sessionsReloadSeq.current;
     setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, title } : s)));
     if (active?.id === id) setActive({ ...active, title });
   }

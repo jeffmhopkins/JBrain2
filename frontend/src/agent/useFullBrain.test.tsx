@@ -441,6 +441,35 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(result.current.active?.title).toBe("Named");
   });
 
+  it("still applies an older sessions reload when the newer one fails", async () => {
+    const answers: { ok: (all: AgentSession[]) => void; fail: (e: Error) => void }[] = [];
+    const listSessions = vi.fn(
+      () =>
+        new Promise<AgentSession[]>((ok, fail) => {
+          answers.push({ ok, fail });
+        }),
+    );
+    const d = deps({ listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(answers.length).toBe(1));
+    await act(async () => {
+      answers[0]?.ok([session({ id: "A", title: "" })]);
+    });
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => {
+      result.current.reloadSessions();
+      result.current.reloadSessions();
+    });
+    const [older, newer] = answers.slice(-2);
+    await act(async () => {
+      newer?.fail(new Error("offline"));
+    });
+    await act(async () => {
+      older?.ok([session({ id: "A", title: "Named" })]);
+    });
+    expect(result.current.active?.title).toBe("Named");
+  });
+
   it("recovers a dropped turn from the transcript WITHOUT canceling the detached run", async () => {
     // A flaky network drops both the stream and the reconnect, but the turn runs detached
     // server-side and finishes on its own. We must NOT force-cancel it: an implicit cancel
