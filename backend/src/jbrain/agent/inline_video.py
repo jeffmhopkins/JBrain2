@@ -21,6 +21,7 @@ import structlog
 
 from jbrain import media
 from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
+from jbrain.agent.transcript_store import CARRY_CONTEXT_SHARE
 from jbrain.db.session import SessionContext
 from jbrain.ingest.video import NativeClipper, build_timeline, transcribe_audio
 from jbrain.llm import LlmVideo, slot_roles
@@ -30,8 +31,8 @@ from jbrain.transcribe import TranscribeClient
 
 log = structlog.get_logger()
 
-# The owner's ceiling (2026-10-06) on what inline video may cost jerv's context: every clip in
-# view at once — this turn's and the recent turns' — shares it. About 31 s at the engine's 1 fps.
+# The owner's ceiling (2026-10-06) on what one turn's own clips may cost jerv's context;
+# earlier turns' clips have their own `carry_video_budget`. About 31 s at the engine's 1 fps.
 INLINE_VIDEO_BUDGET_TOKENS = 64 * 1024
 # A clip whose transcode would be wasted (its charge cannot fit the budget) is never transcoded.
 INLINE_MAX_SECONDS = (
@@ -39,6 +40,14 @@ INLINE_MAX_SECONDS = (
 ) / slot_roles.VIDEO_FPS
 # Refuse an oversized upload before reading it, as analyze_video does.
 _MAX_SOURCE_BYTES = 500 * 1024 * 1024
+
+
+def carry_video_budget(context_window: int | None) -> int:
+    """The tokens of earlier clips a turn with this context window keeps in view: the same
+    share of the context the carried images get, never under one clip's ceiling."""
+    if not context_window:
+        return INLINE_VIDEO_BUDGET_TOKENS
+    return max(INLINE_VIDEO_BUDGET_TOKENS, context_window // CARRY_CONTEXT_SHARE)
 
 
 @dataclass(frozen=True)

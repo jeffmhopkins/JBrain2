@@ -185,10 +185,10 @@ class FakeTranscript:
     async def load(self, ctx, session_id, *, with_wire=False):  # type: ignore[no-untyped-def]
         return self.turns.get(session_id, [])
 
-    async def recent_image_turns(self, ctx, session_id, *, now):  # type: ignore[no-untyped-def]
+    async def recent_image_turns(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return self.recent_image_turn_rows.get(session_id, [])
 
-    async def recent_video_turns(self, ctx, session_id, *, now):  # type: ignore[no-untyped-def]
+    async def recent_video_turns(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return getattr(self, "recent_video_turn_rows", {}).get(session_id, [])
 
 
@@ -4439,7 +4439,7 @@ def test_no_inline_video_when_the_chat_model_cannot_take_video(
     assert 'attached video "clip.mp4"' in messages[-1].text
 
 
-def test_the_newest_clips_keep_the_budget_so_anchors_never_flip_flop(
+def test_carried_clips_over_budget_drop_from_the_oldest_end(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -4467,8 +4467,9 @@ def test_the_newest_clips_keep_the_budget_so_anchors_never_flip_flop(
         },
     )
     assert resp.status_code == 200
-    # Matched oldest-first, budgeted newest-first: the newer clip is the one kept in view.
-    assert inline.asks == [("new", 65_536), ("old", 25_536)]
+    # Every clip is read against one clip's ceiling, then the carried budget (64k with no known
+    # window) is cut from the oldest end: the newer clip is the one kept in view.
+    assert inline.asks == [("old", 65_536), ("new", 65_536)]
     shown = [v.data for m in fake.stream_calls[0]["messages"] for v in getattr(m, "videos", ())]
     assert shown == ["clip-new"]
 

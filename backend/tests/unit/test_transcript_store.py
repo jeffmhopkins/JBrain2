@@ -1,81 +1,87 @@
-"""The carry-forward window (transcript_store._carry_forward_turn_ids): which earlier user
-turns' images a vision-capable follow-up re-sees. The DB-backed recent_image_turns is
-covered against real Postgres in tests/integration/test_turn_attachments_rls.py."""
+"""The carried-image cap (transcript_store.trim_carried / carry_image_cap): which earlier
+images a vision-capable follow-up re-sees. The DB-backed recent_image_turns is covered against
+real Postgres in tests/integration/test_turn_attachments_rls.py."""
 
 from datetime import UTC, datetime, timedelta
 
+from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.inline_video import INLINE_VIDEO_BUDGET_TOKENS, carry_video_budget
 from jbrain.agent.transcript_store import (
-    CARRY_DROP_STEP,
-    CARRY_MAX_TURNS,
-    _carry_forward_turn_ids,
+    carry_image_cap,
+    chunked_cut,
+    trim_carried,
     turn_elapsed_ms,
 )
 
 _NOW = datetime(2026, 8, 15, 12, 0, tzinfo=UTC)
 
 
-def _rows(*ages_min: float) -> list[tuple[str, datetime]]:
-    """User turns NEWEST-first, each labeled t0, t1, … and aged `ages_min` minutes before now.
-    The defaults (last 4 turns / 15 min) match production, so the tests read the real window."""
-    return [(f"t{i}", _NOW - timedelta(minutes=age)) for i, age in enumerate(ages_min)]
+def _turn(n: int, images: int = 1) -> tuple[str, list[AttachmentInfo]]:
+    infos = [
+        AttachmentInfo(
+            id=f"a{n}.{i}",
+            filename=f"p{n}.{i}.jpg",
+            media_type="image/jpeg",
+            size_bytes=1,
+            sha256="0" * 64,
+            domain_code="general",
+        )
+        for i in range(images)
+    ]
+    return f"turn {n}", infos
 
 
-def test_active_run_plus_the_four_turns_before_it() -> None:
-    # 6 turns 5 min apart all form one active run (no gap over 15 min), so all six carry,
-    # returned oldest-first.
-    ids = _carry_forward_turn_ids(_rows(0, 5, 10, 15, 20, 25), now=_NOW)
-    assert ids == ["t5", "t4", "t3", "t2", "t1", "t0"]
+def test_under_the_cap_every_image_stays() -> None:
+    turns = [_turn(n) for n in range(10)]
+    assert [c for c, _ in trim_carried(turns, 16)] == [c for c, _ in turns]
 
 
-def test_a_pause_ends_the_run_and_keeps_four_before_it() -> None:
-    # t0..t1 are the active run; the 30-min gap to t2 ends it, so t2..t5 (the four before the
-    # run) carry and t6 drops.
-    ids = _carry_forward_turn_ids(_rows(0, 5, 35, 40, 45, 50, 55), now=_NOW)
-    assert ids == ["t5", "t4", "t3", "t2", "t1", "t0"]
+def test_a_growing_chat_only_appends_between_chunked_cuts() -> None:
+    # The owner's 2026-12-13 chat: a photo per turn. Every render must keep the previous
+    # render's carried images as a prefix (so the KV cache holds), except at a cut, and cuts
+    # must be rare: 40 turns over a 16 cap in chunks of 4 is six cuts, not 24.
+    renders = [[c for c, _ in trim_carried([_turn(n) for n in range(k)], 16)] for k in range(41)]
+    cuts = 0
+    for before, after in zip(renders, renders[1:], strict=False):
+        if after[: len(before)] != before:
+            cuts += 1
+            assert after[0] != before[0]  # a cut only ever takes the oldest end
+    assert cuts == 6
+    assert all(len(r) <= 16 for r in renders)
 
 
-def test_last_four_turns_carry_even_when_stale() -> None:
-    # Turns an hour apart and the newest an hour old: no active run, so the last four carry.
-    ids = _carry_forward_turn_ids(_rows(60, 120, 180, 240, 300), now=_NOW)
-    assert ids == ["t3", "t2", "t1", "t0"]
+def test_a_cut_drops_whole_turns_from_the_oldest_end() -> None:
+    turns = [_turn(0, 3), _turn(1, 3), _turn(2, 3)]
+    kept = trim_carried(turns, 7)  # 9 over 7: a chunk of 1 needs 2 dropped, turn 0 gives 3
+    assert [c for c, _ in kept] == ["turn 1", "turn 2"]
 
 
-def test_gap_boundary_is_inclusive_at_exactly_the_window() -> None:
-    edge = _carry_forward_turn_ids(_rows(0, 1, 2, 3, 4, 19, 34, 49, 64, 79), now=_NOW)
-    assert edge[0] == "t9"  # every gap is exactly 15 min or less: one run
-    past = _carry_forward_turn_ids(_rows(0, 1, 2, 3, 4, 19 + 1 / 60, 34, 49, 64, 79), now=_NOW)
-    assert past[0] == "t8"  # the run ends at t4, and t5..t8 are the four before it
+def test_the_cap_follows_the_context_window() -> None:
+    assert carry_image_cap(1_048_576) == 64  # a quarter of 1M at 4096 tokens an image
+    assert carry_image_cap(131_072) == 8
+    assert carry_image_cap(8_192) == 4  # never below a handful
+    assert carry_image_cap(None) == 20
 
 
-def _window_over_a_fast_chat(turns: int, ages_step: float) -> list[list[str]]:
-    """The carried ids at each turn of a chat that never pauses, newest turn labeled by its
-    absolute index so windows from different renders compare."""
-    out = []
-    for n in range(1, turns + 1):
-        rows = [(f"u{n - 1 - i}", _NOW - timedelta(minutes=ages_step * (i + 1))) for i in range(n)]
-        out.append(_carry_forward_turn_ids(rows, now=_NOW))
-    return out
+def test_clip_tokens_cut_in_chunks_from_the_oldest_end() -> None:
+    # Full-length 60k clips against a 1M window's 256k budget, in halves as the chat path cuts
+    # them: everything fits, and the cut moves on at most every other new clip.
+    budget = carry_video_budget(1_048_576)
+    cuts = [chunked_cut([60_000] * k, budget, chunks=2) for k in range(31)]
+    assert all(60_000 * (k - c) <= budget for k, c in enumerate(cuts))
+    moves = sum(1 for a, b in zip(cuts, cuts[1:], strict=False) if a != b)
+    assert moves <= len(cuts) // 2
+    assert cuts == sorted(cuts)
 
 
-def test_an_active_chat_never_drops_an_image_mid_run() -> None:
-    # The owner's 2026-12-13 chat: a photo every ~2 min for 20+ min. The old now-relative window
-    # dropped the oldest photo each turn past 15 min, forcing a full re-read every turn.
-    windows = _window_over_a_fast_chat(16, 2)
-    for before, after in zip(windows, windows[1:], strict=False):
-        assert after[: len(before)] == before  # only ever appended to
+def test_the_video_budget_follows_the_context_window() -> None:
+    assert carry_video_budget(1_048_576) == 262_144
+    assert carry_video_budget(131_072) == INLINE_VIDEO_BUDGET_TOKENS  # never under one clip
+    assert carry_video_budget(None) == INLINE_VIDEO_BUDGET_TOKENS
 
 
-def test_a_long_run_drops_in_chunks() -> None:
-    windows = _window_over_a_fast_chat(40, 1)
-    assert max(len(w) for w in windows) == CARRY_MAX_TURNS
-    cuts = sum(1 for b, a in zip(windows, windows[1:], strict=False) if a[0] != b[0])
-    # 40 turns past a 16 cap in steps of 8: the oldest kept turn moves only three times.
-    assert cuts == 3
-    assert min(len(w) for w in windows[CARRY_MAX_TURNS:]) == CARRY_MAX_TURNS - CARRY_DROP_STEP + 1
-
-
-def test_empty_history_carries_nothing() -> None:
-    assert _carry_forward_turn_ids([], now=_NOW) == []
+def test_no_images_carries_nothing() -> None:
+    assert trim_carried([], 16) == []
 
 
 def test_turn_elapsed_ms_is_run_start_to_recorded_at() -> None:

@@ -21,7 +21,7 @@ import uuid
 from bisect import bisect_left
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 
 import structlog
@@ -67,6 +67,7 @@ from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
     InlineClip,
     InlineVideos,
+    carry_video_budget,
     clip_note,
 )
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
@@ -89,7 +90,12 @@ from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
-from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.agent.transcript_store import (
+    AgentTranscript,
+    carry_image_cap,
+    chunked_cut,
+    trim_carried,
+)
 from jbrain.agent.tree import TreeState
 from jbrain.analysis.clarify import (
     NOTE_CONVERSE_AGENT,
@@ -1601,26 +1607,30 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             final_videos = ()
             if live_note_images:
                 images = content.other_images  # the direct images now ride the anchor
-    # Keep a RECENT earlier image in view (docs/reference/ASSISTANT.md): history is
+    # Keep the chat's earlier images in view (docs/reference/ASSISTANT.md): history is
     # text-only, so a follow-up like "re-evaluate the picture" otherwise can't see an image
     # from a prior turn and must delegate to analyze_image. When the turn model can see,
-    # re-fetch the persisted bytes of images from recent turns (the last-N-turns-OR-15-min
-    # window) and ANCHOR each at its own turn in history as a byte-stable inserted message —
-    # the gateway's KV prefix cache matches a media chunk by content hash + position, so an
+    # re-fetch the persisted bytes of every earlier image (up to `carry_image_cap`) and
+    # ANCHOR each at its own turn in history as a byte-stable inserted message — the
+    # gateway's KV prefix cache matches a media chunk by content hash + position, so an
     # anchored image is encoded once and then rides the cached prefix, where the previous
     # tail re-injection re-paid the whole vision encode every turn (the ~35 s "Reading your
     # prompt" the owner watched on 2026-08-23). A turn whose text can't be matched against
     # the client-supplied history falls back to that tail injection so the image is never
-    # silently dropped. Excludes ids already attached THIS turn, shares the image budget,
-    # and only runs for a vision-capable turn (a text-only model would just drop the bytes).
+    # silently dropped. Excludes ids already attached THIS turn, and only runs for a
+    # vision-capable turn (a text-only model would just drop the bytes).
     anchored: dict[int, tuple[str, tuple[LlmImage, ...], tuple[LlmVideo, ...]]] = {}
     if can_see_images:
         already = set(body.attachment_ids)
-        recent = await get_agent_transcript(request).recent_image_turns(
-            attachment_ctx, body.session_id, now=datetime.now(UTC)
+        cap = carry_image_cap(context_window)
+        recent = trim_carried(
+            await get_agent_transcript(request).recent_image_turns(attachment_ctx, body.session_id),
+            cap,
         )
-        live_count = len(live_anchor[2]) if live_anchor is not None else 0
-        image_budget = MAX_IMAGES_PER_TURN - len(images) - live_count
+        # Its own budget, not what this turn's attachments left of MAX_IMAGES_PER_TURN: that
+        # varies turn to turn, and a carried image falling off it mid-history would force the
+        # full re-read that `trim_carried` exists to ration.
+        image_budget = cap
         unanchored: list[AttachmentInfo] = []
         # The transcript stores the owner's raw message, but the PWA's history entry for
         # an image turn carries an id-reference suffix appended client-side (useFullBrain
@@ -1690,30 +1700,38 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             image_budget -= len(anchor_images)
             anchored[claimed] = (anchor_note, tuple(anchor_images), ())
         if inline_videos is not None and can_see_video:
-            # A recent turn's clip stays in view at its own turn, as its images do. Turns are
-            # matched oldest-first (an anchor keeps its place as the chat grows) but the budget
-            # goes NEWEST-first, the same order this turn's own clips took it in: a clip shown
-            # once is then never displaced by an older one, so the anchors only ever fall away
-            # from the old end instead of flip-flopping. A clip whose turn cannot be matched is
-            # not carried — on the volatile tail it would be re-read every turn; its id is still
-            # in the history text.
+            # An earlier turn's clip stays in view at its own turn, as its images do, under
+            # its own budget scaled to the context (not what this turn's clips left of
+            # INLINE_VIDEO_BUDGET_TOKENS, which varies turn to turn). Turns are matched
+            # oldest-first so an anchor keeps its place as the chat grows, and past the budget
+            # the oldest clips go in chunks (`chunked_cut`), never one per turn. A clip whose
+            # turn cannot be matched is not carried — on the volatile tail it would be re-read
+            # every turn; its id is still in the history text.
             video_floor = 0
-            matched: list[tuple[int, list[AttachmentInfo]]] = []
+            matched: list[tuple[int, InlineClip]] = []
             for content_text, video_infos in await get_agent_transcript(request).recent_video_turns(
-                attachment_ctx, body.session_id, now=datetime.now(UTC)
+                attachment_ctx, body.session_id
             ):
                 claimed = _claim(content_text, video_floor)
                 if claimed is None:
                     continue
                 video_floor = claimed + 1
-                matched.append((claimed, [i for i in video_infos if i.id not in already]))
-            placed: dict[int, list[InlineClip]] = {}
-            for claimed, video_infos in reversed(matched):
                 for info in video_infos:
-                    clip = await inline_videos.clip(attachment_ctx, info, budget=video_budget)
+                    if info.id in already:
+                        continue
+                    clip = await inline_videos.clip(
+                        attachment_ctx, info, budget=INLINE_VIDEO_BUDGET_TOKENS
+                    )
                     if clip is not None:
-                        placed.setdefault(claimed, []).append(clip)
-                        video_budget -= clip.tokens
+                        matched.append((claimed, clip))
+            # Halves, not quarters: one clip can be a quarter of the budget on its own, and
+            # quarter chunks would then cut on nearly every new clip.
+            cut = chunked_cut(
+                [clip.tokens for _, clip in matched], carry_video_budget(context_window), chunks=2
+            )
+            placed: dict[int, list[InlineClip]] = {}
+            for claimed, clip in matched[cut:]:
+                placed.setdefault(claimed, []).append(clip)
             for claimed, clips in placed.items():
                 note, anchor_images, anchor_videos = anchored.get(claimed, ("", (), ()))
                 anchored[claimed] = (

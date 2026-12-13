@@ -6,7 +6,6 @@ and a scoped principal cannot insert an out-of-scope domain_code.
 """
 
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import text
@@ -282,7 +281,7 @@ async def test_recent_video_turns_returns_only_video_turns(
         )
         await repo.bind_to_turn(att_ctx, [att.id], turn_id)
 
-    recent = await transcript.recent_video_turns(att_ctx, session_id, now=datetime.now(UTC))
+    recent = await transcript.recent_video_turns(att_ctx, session_id)
     assert [(c, [a.filename for a in infos]) for c, infos in recent] == [("a clip", ["b.mp4"])]
 
 
@@ -476,11 +475,10 @@ async def test_multi_scope_session_round_trips_its_general_attachment(
 async def test_recent_image_turns_returns_recent_turns_images_chronologically(
     repo: TurnAttachmentRepo, sessions: AgentSessionRepo, maker: async_sessionmaker
 ) -> None:
-    # The anchor source: (turn content, images) for the session's recent user turns,
-    # chronological, images only, image-less turns dropped. All three turns are freshly
-    # recorded (well within the window), so both arms include them; this exercises the DB
-    # wiring (RLS ctx, turn ordering, image filter, content keying) — the turn/time
-    # boundary itself is unit-tested in test_transcript_store.py.
+    # The anchor source: (turn content, images) for the session's user turns, chronological,
+    # images only, image-less turns dropped. This exercises the DB wiring (RLS ctx, turn
+    # ordering, image filter, content keying); the cap is unit-tested in
+    # test_transcript_store.py.
     pid = await _owner_principal(maker)
     owner = SessionContext(principal_id=pid, principal_kind="owner")
     att_ctx = read_context(pid, attachment_scopes(()))  # a jerv session's widened context
@@ -511,7 +509,7 @@ async def test_recent_image_turns_returns_recent_turns_images_chronologically(
     await _turn("a note", sha="b" * 64, filename="notes.txt", media_type="text/plain")
     await _turn("third", sha="c" * 64, filename="third.png", media_type="image/png")
 
-    recent = await transcript.recent_image_turns(att_ctx, session_id, now=datetime.now(UTC))
+    recent = await transcript.recent_image_turns(att_ctx, session_id)
     # Both image turns, oldest first, keyed by their user text; the text-file-only turn is
     # dropped entirely (images only), so the anchor matcher never sees it.
     assert [(content, [a.filename for a in infos]) for content, infos in recent] == [
