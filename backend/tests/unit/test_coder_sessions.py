@@ -648,47 +648,6 @@ async def test_a_failed_clone_stops_the_session() -> None:
     assert repo.rows[prepared.row.sid].stopped_reason == "clone failed"
 
 
-async def test_a_session_with_no_repo_inits_an_empty_work_dir_and_opens_no_host() -> None:
-    sup, gw, repo = Sup(), Gateway(), FakeRepo()
-    deps = make_deps(sup, repo=repo, gateway=gw)
-    prepared = await cs.prepare(
-        deps, CTX, OWNER, repo_url="", branch="dev", model=None, network_mode="off"
-    )
-    sid = prepared.row.sid
-    out = await cs.launch(deps, CTX, prepared)
-    assert out["clone"]["exit_code"] == 0 and repo.rows[sid].state == "running"
-    assert json.loads(gw.seen[0].read())["argv"] == [
-        "git",
-        "init",
-        "-q",
-        "-b",
-        "dev",
-        "/home/coder/work",
-    ]
-    # Nothing to fetch: no clone allowance, so the one push lists Off from the start and
-    # nothing is re-pushed or cut after.
-    (modes,) = sup.calls("POST", "/coder/egress_modes")
-    assert json.loads(modes.content)["sessions"] == [{"sid": sid, "mode": "off"}]
-    assert deps.cloning == set() and gw.cuts() == []
-
-
-async def test_a_failed_init_stops_the_session() -> None:
-    repo = FakeRepo()
-    gw = Gateway(httpx.Response(200, json={"exit_code": 1, "stderr_tail": "no"}))
-    deps = make_deps(repo=repo, gateway=gw)
-    prepared = await cs.prepare(deps, CTX, OWNER, repo_url="", branch="main", model=None)
-    await cs.launch(deps, CTX, prepared)
-    assert repo.rows[prepared.row.sid].stopped_reason == "workspace init failed"
-
-
-def test_an_optional_repo_url_is_empty_or_a_valid_one() -> None:
-    assert cs.validate_optional_repo_url("") == ""
-    assert cs.validate_optional_repo_url(URL) == URL
-    for bad in (" ", "test", "http://x.org/a"):
-        with pytest.raises(cs.CoderRefused):
-            cs.validate_optional_repo_url(bad)
-
-
 @pytest.mark.parametrize(
     ("reply", "error"),
     [

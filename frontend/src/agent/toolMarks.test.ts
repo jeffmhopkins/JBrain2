@@ -69,3 +69,30 @@ describe("toolMarks", () => {
     expect(mark?.brief).toBeUndefined();
   });
 });
+
+describe("toolMarks for a Coder turn", () => {
+  it("merges marks that land on one spot, and counts commands as a Coder label", () => {
+    const tools = [
+      tool("a", "coder.execute", 10),
+      tool("b", "coder.execute", 20),
+      tool("c", "coder.execute", 30),
+      tool("d", "coder.read", 40),
+    ];
+    // Offsets 10 and 20 snap to the same block end; 30 and 40 stand apart.
+    const spot = (o: number) => (o <= 20 ? 25 : o);
+    const marks = toolMarks(tools, 50, spot);
+    expect(marks.map((m) => [m.label, m.offset, m.ids])).toEqual([
+      ["Ran 2 commands", 10, ["a", "b"]],
+      ["Ran a command", 30, ["c"]],
+      ["Read a file", 40, ["d"]],
+    ]);
+  });
+
+  it("names a todo call for the plan it wrote", () => {
+    const todo: ToolActivity = {
+      ...tool("t", "coder.other", 5),
+      summary: JSON.stringify([{ content: "x", status: "pending", priority: "high" }]),
+    };
+    expect(toolMarks([todo], 10)[0]?.label).toBe("Updated the plan");
+  });
+});

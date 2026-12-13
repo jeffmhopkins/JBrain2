@@ -9,8 +9,10 @@
 // terminal is the shared xterm pane, dialed at the relay's `/pty` and only while running.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { CoderPlanCard } from "../agent/CoderPlanCard";
 import { AgentTranscript } from "../agent/FullBrainSurface";
 import { LinkHostContext } from "../agent/markdown";
+import type { PlanEntry } from "../agent/types";
 import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
 import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
@@ -247,6 +249,7 @@ export function CoderSessionScreen({
             </LinkHostContext.Provider>
           </div>
           {hold && running && <HoldLine hold={hold} />}
+          <PlanLine entries={latestPlan(fb.messages)} />
           {running ? (
             <Omnibox
               seg={SEG}
@@ -341,6 +344,40 @@ export function CoderSessionScreen({
 }
 
 // Why the live turn is waiting, with a ticking count, so a held turn never reads as hung.
+/** The newest plan the agent wrote in this chat, if any. */
+export function latestPlan(messages: readonly { plan?: readonly PlanEntry[] }[]): PlanEntry[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const plan = messages[i]?.plan;
+    if (plan && plan.length > 0) return [...plan];
+  }
+  return [];
+}
+
+// The plan card sits at the head of its turn and scrolls away as the turn grows (owner,
+// 2026-12-13); this line over the composer keeps its progress in sight and opens it.
+function PlanLine({ entries }: { entries: readonly PlanEntry[] }): ReactNode {
+  const [open, setOpen] = useState(false);
+  if (entries.length === 0) return null;
+  const done = entries.filter((e) => e.status === "completed").length;
+  const now = entries.find((e) => e.status === "in_progress");
+  return (
+    <>
+      <button type="button" className="coder-planline" onClick={() => setOpen(true)}>
+        <b>Plan</b>
+        <span className="coder-planline-now">{now ? now.content : ""}</span>
+        <span className="coder-planline-n">
+          {done} of {entries.length} done
+        </span>
+      </button>
+      {open && (
+        <Sheet title="Plan" onClose={() => setOpen(false)}>
+          <CoderPlanCard entries={entries} />
+        </Sheet>
+      )}
+    </>
+  );
+}
+
 function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

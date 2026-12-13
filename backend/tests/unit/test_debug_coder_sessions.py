@@ -66,19 +66,6 @@ def test_create_is_a_job_with_the_clone_result(wired: tuple[TestClient, str, Sup
     assert deps.repo.rows[sid].turn_open_until is not None
 
 
-def test_create_with_no_repo_inits_an_empty_work_dir(
-    wired: tuple[TestClient, str, Sup, Any],
-) -> None:
-    client, key, _, deps = wired
-    deps.repo.rows.clear()
-    r = client.post("/api/debug/coder/sessions", json={}, headers=_auth(key))
-    assert r.status_code == 202
-    status = _poll(client, key, r.json()["job_id"])
-    assert status["status"] == "done", status
-    assert status["result"]["clone"]["exit_code"] == 0
-    assert deps.repo.rows[r.json()["sid"]].repo_url == ""
-
-
 def test_start_is_a_job_on_the_disk_with_no_clone(
     wired: tuple[TestClient, str, Sup, Any],
 ) -> None:

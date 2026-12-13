@@ -132,12 +132,6 @@ def validate_repo_url(url: str) -> str:
     return url
 
 
-def validate_optional_repo_url(url: str) -> str:
-    """An empty string is a session with no repo (an empty work dir, `git init`ed); anything
-    else must be a public https clone URL."""
-    return "" if url == "" else validate_repo_url(url)
-
-
 def validate_branch(branch: str) -> str:
     if not isinstance(branch, str) or not _BRANCH_RE.fullmatch(branch) or branch[0] == "-":
         raise CoderRefused(422, "malformed branch name")
@@ -283,11 +277,7 @@ class SandboxRepo:
                         " VALUES (gen_random_uuid(), cast(:owner AS uuid), :title, :agent, '{}')"
                         " RETURNING id::text"
                     ),
-                    {
-                        "owner": owner_id,
-                        "title": f"Coder: {repo_url or 'empty workspace'}"[:200],
-                        "agent": CODER_AGENT,
-                    },
+                    {"owner": owner_id, "title": f"Coder: {repo_url}"[:200], "agent": CODER_AGENT},
                 )
             ).scalar_one()
             found = (
@@ -639,9 +629,8 @@ async def prepare(
     extra_hosts: list[str] | tuple[str, ...] = (),
     desktop: bool = False,
 ) -> Prepared:
-    """Every fast refusal, then the rows. The long part is `launch`. An empty `repo_url`
-    starts the session on an empty work dir."""
-    repo_url = validate_optional_repo_url(repo_url)
+    """Every fast refusal, then the rows. The long part is `launch`."""
+    repo_url = validate_repo_url(repo_url)
     branch = validate_branch(branch)
     network_mode, hosts = validate_network(network_mode, extra_hosts)
     if not 0 <= turn_minutes <= MAX_TEST_TURN_MIN:
@@ -737,9 +726,7 @@ async def launch(
     verb = "create" if clone else "start"
     instance: str | None = None
     built = False
-    # A session with no repo has nothing to fetch: its work dir is `git init`ed instead.
-    fetch = clone and bool(row.repo_url)
-    if fetch:
+    if clone:
         # The repo's host is reachable from the first push on, whatever the mode, until the
         # clone has returned (`_end_clone`).
         async with deps.egress_lock:
@@ -798,7 +785,7 @@ async def launch(
                 await _teardown(deps, sid, instance)
                 raise CoderRefused(409, f"the session was stopped during its {verb}")
     except BaseException:
-        if fetch:
+        if clone:
             async with deps.egress_lock:
                 deps.cloning.discard(sid)
         raise
@@ -806,15 +793,12 @@ async def launch(
         deps.registry.drop_sid_lock(sid)
     if not clone:
         return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": None}
-    if fetch:
-        try:
-            cloned = await run_clone(deps, base, secret, row.repo_url, row.branch)
-        finally:
-            await _end_clone(deps, ctx, sid)
-    else:
-        cloned = await run_clone(deps, base, secret, None, row.branch)
+    try:
+        cloned = await run_clone(deps, base, secret, row.repo_url, row.branch)
+    finally:
+        await _end_clone(deps, ctx, sid)
     if cloned.get("exit_code") != 0:
-        await stop(deps, ctx, sid, reason="clone failed" if fetch else "workspace init failed")
+        await stop(deps, ctx, sid, reason="clone failed")
     return {"sid": sid, "session_id": row.session_id, "model": row.model, "clone": cloned}
 
 
@@ -917,15 +901,11 @@ async def _post_when_ready(
 
 
 async def run_clone(
-    deps: CoderDeps, base: str, secret: str, repo_url: str | None, branch: str
+    deps: CoderDeps, base: str, secret: str, repo_url: str, branch: str
 ) -> dict[str, Any]:
-    """The relay's one-shot `git clone`, through the gateway's proxy, or with no repo the
-    `git init` of an empty work dir on `branch`. Never raises: a failed call is reported as
-    the clone's result."""
-    if repo_url is None:
-        argv = ["git", "init", "-q", "-b", branch, WORKDIR]
-    else:
-        argv = ["git", "clone", "--depth", "50", "--branch", branch, repo_url, WORKDIR]
+    """The relay's one-shot `git clone`, through the gateway's proxy. Never raises: a failed
+    call is reported as the clone's result."""
+    argv = ["git", "clone", "--depth", "50", "--branch", branch, repo_url, WORKDIR]
     body = {"argv": argv, "timeout_s": CLONE_TIMEOUT_S}
     timeout = httpx.Timeout(CLONE_TIMEOUT_S + 60, connect=5.0)
     async with deps.gateway_client(timeout=timeout) as client:

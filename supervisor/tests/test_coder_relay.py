@@ -141,15 +141,6 @@ def test_invalid_urls(url: str) -> None:
     assert not relay.valid_https_url(url)
 
 
-def test_validate_accepts_the_init_of_an_empty_work_dir(tmp_path: Path) -> None:
-    config = make_config(tmp_path)
-    argv, cwd, timeout = relay.validate_cmd(
-        {"argv": ["git", "init", "-q", "-b", "main", config.work_dir]}, config
-    )
-    assert argv == [config.git, "init", "-q", "-b", "main", config.work_dir]
-    assert (cwd, timeout) == (config.home, 900)
-
-
 def test_validate_accepts_exactly_the_clone(tmp_path: Path) -> None:
     config = make_config(tmp_path)
     argv, cwd, timeout = relay.validate_cmd(
@@ -171,22 +162,12 @@ def test_validate_accepts_exactly_the_clone(tmp_path: Path) -> None:
         ({"argv": [], "env": {}}, "unknown field env"),
         ({"argv": "git clone"}, "argv must be a list of strings"),
         ({"argv": ["git", 1]}, "argv must be a list of strings"),
-        ({"argv": ["sh", "-c", "id"]}, "argv is not the clone or init command"),
-        ({"argv": [*clone_argv("W"), "x"]}, "argv is not the clone or init command"),
+        ({"argv": ["sh", "-c", "id"]}, "argv is not the clone command"),
+        ({"argv": [*clone_argv("W"), "x"]}, "argv is not the clone command"),
         (
             {"argv": ["git", "clone", "--depth", "1", "--branch", "m", URL, "W"]},
-            "argv is not the clone or init command",
+            "argv is not the clone command",
         ),
-        (
-            {"argv": ["git", "init", "-b", "main", "W"]},
-            "argv is not the clone or init command",
-        ),
-        (
-            {"argv": ["git", "init", "-q", "-b", "main", "W", "x"]},
-            "argv is not the clone or init command",
-        ),
-        ({"argv": ["git", "init", "-q", "-b", "--template=/x", "W"]}, "bad branch"),
-        ({"argv": ["git", "init", "-q", "-b", "main", "/etc"]}, "bad destination"),
         ({"argv": clone_argv("W", "--upload-pack=x")}, "bad branch"),
         ({"argv": clone_argv("W", "-b")}, "bad branch"),
         ({"argv": clone_argv("W", "a b")}, "bad branch"),

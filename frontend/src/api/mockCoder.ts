@@ -259,7 +259,7 @@ export function mockCoder(path: string, method: string, body: unknown): Response
   }
   if (path === "/api/coder/sessions" && method === "POST") {
     const b = body as { repo_url: string; branch: string; network_mode: NetworkMode };
-    if (b.repo_url && !b.repo_url.startsWith("https://")) {
+    if (!b.repo_url.startsWith("https://")) {
       return json({ detail: "only public https repositories" }, 422);
     }
     const live = all.find((s) => s.state === "creating" || s.state === "running");

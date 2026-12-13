@@ -276,8 +276,7 @@ function NewSessionSheet({
   const url = normalizeRepoUrl(repo);
 
   async function start() {
-    // Empty is allowed: the session starts in an empty folder with a fresh git repo.
-    if (repo.trim() && !url) {
+    if (!url) {
       setError("Public https repos only: nothing private, no token.");
       return;
     }
@@ -286,7 +285,7 @@ function NewSessionSheet({
     try {
       onCreated(
         await api.coderCreate({
-          repo_url: url ?? "",
+          repo_url: url,
           branch: branch.trim() || "main",
           network_mode: mode,
           extra_hosts: [],
@@ -309,17 +308,14 @@ function NewSessionSheet({
             <input
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
-              placeholder="github.com/owner/repo (optional)"
+              placeholder="github.com/owner/repo"
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
               aria-label="Repository"
             />
           </span>
-          <span className="coder-hint">
-            Public https repos only: nothing private, no token. Leave it empty to start in an empty
-            folder.
-          </span>
+          <span className="coder-hint">Public https repos only: nothing private, no token.</span>
         </label>
         <label className="coder-field">
           <span className="coder-k">Branch</span>
@@ -377,7 +373,7 @@ function NewSessionSheet({
         <button
           type="button"
           className="coder-btn pri block"
-          disabled={busy}
+          disabled={busy || repo.trim() === ""}
           onClick={() => void start()}
         >
           {busy ? "Starting…" : "Start session"}

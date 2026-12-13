@@ -51,8 +51,7 @@ HostList = list[Annotated[str, Field(max_length=netmode.MAX_HOST_CHARS)]]
 class CreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Empty: no repo, the session starts on an empty `git init`ed work dir.
-    repo_url: str = Field(default="", max_length=2000)
+    repo_url: str = Field(max_length=2000)
     branch: str = Field(default="main", max_length=200)
     model: str | None = Field(default=None, max_length=200)
     network_mode: NetworkMode = netmode.DEFAULT_MODE

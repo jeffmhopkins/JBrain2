@@ -3622,8 +3622,7 @@ async def coder_sandboxes(request: Request, settings: SettingsDep, _p: DebugDep)
 class CoderSessionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    # Empty: no repo, an empty `git init`ed work dir.
-    repo_url: str = Field(default="", max_length=2000)
+    repo_url: str = Field(max_length=2000)
     branch: str = Field(default="main", max_length=200)
     model: str | None = Field(default=None, max_length=200)
     # C2 has no turns: a test window during which the session's model token may complete.
@@ -3701,8 +3700,7 @@ async def coder_session_create(
     Every fast refusal answers here: a repo URL that is not public https (no credentials,
     query or fragment), a malformed branch, the Standard engine, another live session on a
     different model, the live cap, an unknown public address. The job then reserves 6.25 GB
-    (evicting idle models), has the supervisor build the sandbox and clones the repo (with
-    `repo_url` empty or left out, `git init`s an empty work dir instead); its
+    (evicting idle models), has the supervisor build the sandbox and clones the repo; its
     result carries the clone's exit code and output (untrusted sandbox text). `turn_minutes`
     opens a test turn window so the session's model token may complete (C2 has no turns).
     `network_mode` (`off` | `code` | `web`, default `code`) and `extra_hosts` (the session's
@@ -3712,10 +3710,10 @@ async def coder_session_create(
     # validated, so a credential in a refused one never lands in it.
     request.state.debug_detail = "coder session create"
     try:
-        repo_url = coder_sessions.validate_optional_repo_url(body.repo_url)
+        repo_url = coder_sessions.validate_repo_url(body.repo_url)
     except coder_sessions.CoderRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
-    request.state.debug_detail = f"coder session create ({repo_url or 'empty workspace'})"
+    request.state.debug_detail = f"coder session create ({repo_url})"
     deps = _coder_deps(request)
     owner = await _coder_owner(request)
     ctx = coder_sessions.owner_ctx(owner)
