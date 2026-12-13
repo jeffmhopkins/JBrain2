@@ -1036,7 +1036,7 @@ async def test_run_stream_starts_a_new_paragraph_after_each_tool_round() -> None
     acc = TranscriptAccumulator()
     for e in events:
         acc.feed(e)
-    assert acc.answer_text == "I'll check.\n\nFound it.\n\n**Done.**"
+    assert acc.answer_text == "I'll check.\n\nFound it.\n\n\n**Done.**"
     sent = [m for m in fake.stream_calls[2]["messages"] if isinstance(m, AssistantMessage)]
     assert [m.text for m in sent[-2:]] == ["I'll check.", "Found it.\n"]
 
@@ -1045,15 +1045,13 @@ def test_prose_breaks_only_between_stretches_of_answer() -> None:
     prose = _ProseBreaks()
     prose.mark()  # nothing written yet: a turn that opens with a tool gets no leading break
     assert prose.text("Hi.") == "Hi."
-    assert prose.text(" More") == " More"
-    prose.mark()  # the model went back to thinking
-    assert prose.text(" ") == " "  # whitespace alone waits for the stretch it leads
-    assert prose.text("  Next") == "\n\nNext"
+    assert prose.text(" More") == " More"  # the same round runs on as the model wrote it
     prose.mark()
-    assert prose.text("\nAfter") == "\n\nAfter"  # tops up a break the model started
+    # Exactly one break, whatever the round opens with, so the replay can take it off again.
+    assert prose.text(" ") == "\n\n "
+    assert prose.text("Next") == "Next"
     prose.mark()
-    prose.mark()
-    assert prose.text("x") == "\n\nx"  # one break however many marks
+    assert prose.text("\nAfter") == "\n\n\nAfter"
 
 
 async def test_run_stream_reclassifies_a_leaked_tool_round_analysis_on_the_local_route() -> None:
@@ -1118,7 +1116,7 @@ async def test_run_stream_keeps_a_think_tag_models_narration_in_the_answer() -> 
     acc = TranscriptAccumulator()
     for e in events:
         acc.feed(e)
-    assert acc.answer_text == "Found two orders — checking the older one.\n\nIt is order 18758819."
+    assert acc.answer_text == "Found two orders — checking the older one.\n\n It is order 18758819."
 
 
 async def test_run_still_hides_a_think_tag_sub_agents_tool_round_text() -> None:

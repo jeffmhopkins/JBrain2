@@ -63,6 +63,12 @@ def test_a_stretchs_paragraph_break_is_not_replayed_as_the_models_text() -> None
         "Now closer.",
         "Here it is.",
     ]
+    # A round the model opened with a space or a newline keeps it: only the break comes off.
+    content = "Look.\n\n Closer.\n\n\nDone."
+    tools = [_step("a", offset=5), _step("b", offset=15)]
+    (_, assistant) = hr.build(_turns(tools, content=content), floor=0)
+    texts = [x.text for x in assistant.messages if isinstance(x, AssistantMessage)]
+    assert texts == ["Look.", " Closer.", "\nDone."]
 
 
 def test_a_turn_without_tools_is_its_prose() -> None:

@@ -784,31 +784,31 @@ def _round_stop(turn: LlmTurn) -> str:
     return "end_turn"
 
 
+PROSE_BREAK = "\n\n"
+
+
 @dataclass
 class _ProseBreaks:
-    """Each stretch of answer a model writes between tool rounds, or after it stops to think,
-    arrives with no break of its own, so it ran on into the last one: "…the manifest.**Roughly
-    190 hours**". On screen that is one run-on paragraph; read aloud, the stretch before the
-    break never ends a sentence (no space after its full stop), so it was held until the next
-    one finished. A stretch that follows a break starts a new paragraph. Only the streamed
-    answer changes: each round's own text, which the next round is sent, stays the model's."""
+    """Each stretch of answer a model writes after a tool round arrives with no break of its
+    own, so it ran on into the last one: "…the manifest.**Roughly 190 hours**". On screen that is
+    one run-on paragraph; read aloud, the stretch before the break never ends a sentence (no
+    space after its full stop), so it was held until the next one finished. A stretch that
+    follows a tool round, after some answer, opens with exactly `PROSE_BREAK`, so the replay
+    (`history_replay._round_text`) can take it off again: only the streamed answer carries it,
+    and each round's own text, which the next round is sent, stays the model's."""
 
-    tail: str = ""
+    written: bool = False
     pending: bool = False
 
     def mark(self) -> None:
-        """A tool round or a thinking stretch came between this text and the next."""
-        if self.tail:
-            self.pending = True
+        """A new round begins after a tool round."""
+        self.pending = self.written
 
     def text(self, chunk: str) -> str:
-        if self.pending and chunk.strip():
-            have = len(self.tail) - len(self.tail.rstrip("\n"))
-            chunk = chunk.lstrip(" \t")
-            lead = len(chunk) - len(chunk.lstrip("\n"))
-            chunk = "\n" * max(0, 2 - have - lead) + chunk
+        if self.pending:
+            chunk = PROSE_BREAK + chunk
             self.pending = False
-        self.tail = (self.tail + chunk)[-2:]
+        self.written = True
         return chunk
 
 
@@ -1428,8 +1428,8 @@ class AgentLoop:
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
             prose.mark()
-            # Where the answer stood before this round, for a reclassified round to put back.
-            round_tail = prose.tail
+            # Whether this round followed some answer, for a reclassified round to put back.
+            round_written = prose.written
             # On the local route we can't classify this round's content until its stop_reason
             # arrives (a tool call is signaled only at the end). Its chunks still stream live as
             # answer; `round_text` tracks them so a tool-call round can reclassify them to thinking.
@@ -1489,7 +1489,6 @@ class AgentLoop:
                     # The model's thinking trace — streamed to the PWA's "thinking"
                     # disclosure, never added to the answer or the grounding corpus.
                     if part.text:
-                        prose.mark()
                         yield ReasoningDelta(text=part.text)
                 else:
                     turn = part
@@ -1517,7 +1516,7 @@ class AgentLoop:
                 # for the grounding verifiers.
                 round_content = "".join(round_text)
                 if turn.stop_reason == "tool_use" and turn.tool_calls:
-                    prose.tail = round_tail
+                    prose.written = round_written
                     yield ReasoningReclassify(text=round_content)
                 else:
                     answer_parts.append(round_content)

@@ -287,8 +287,13 @@ describe("speakable", () => {
     );
     // A year before a saint's name is no house number.
     expect(speakable("The 1980 Mount St. Helens eruption")).toContain("Mount Saint Helens");
-    // "ft." and "Jr." often end a sentence, so they never hold the committer.
+    // A house number in the 1000s is still a house number.
+    expect(speakable("It is at 2000 Oak St. Turn left")).toContain("Oak Street. Turn left");
+    // "ft." and "Jr." end a sentence only before a capital; a title never does.
     expect(chunkStream("It was 9 ft. Then we ", false).chunks).toHaveLength(1);
+    expect(chunkStream("It was 6 ft. tall and ", false).chunks).toEqual([]);
+    expect(chunkStream("King Jr. said ", false).chunks).toEqual([]);
+    expect(chunkStream("Rep. Smith said ", false).chunks).toEqual([]);
     expect(chunkStream("We drove to Port St. John on Sunday", false).chunks).toEqual([]);
     expect(chunkStream("King Jr. was born. ", false).chunks).toEqual(["King Junior was born."]);
   });

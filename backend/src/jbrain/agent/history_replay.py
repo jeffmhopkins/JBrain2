@@ -34,7 +34,7 @@ from typing import Any, Literal
 
 from jbrain.agent.attachment_content import decorated_history_text
 from jbrain.agent.compact_override import CompactOverride
-from jbrain.agent.loop import TURN_MAX_TOKENS
+from jbrain.agent.loop import PROSE_BREAK, TURN_MAX_TOKENS
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.agent.url_provenance import SeenSites
 from jbrain.llm import (
@@ -453,12 +453,12 @@ def _assistant_messages(turn: TurnRecord, *, full: bool) -> tuple[LlmMessage, ..
 
 
 def _round_text(content: str, at: int, end: int) -> str:
-    """A round's text as the model wrote it. The streamed answer opens each stretch after a
-    tool round on a new paragraph (`loop._ProseBreaks`), which the model never wrote: the live
-    loop sent the next round the model's own text, so a replay carrying the break would no
-    longer extend that prompt."""
+    """A round's text as the model wrote it. The streamed answer opens each stretch that
+    follows a tool round, after some answer, with exactly `PROSE_BREAK` (`loop._ProseBreaks`),
+    which the model never wrote: the live loop sent the next round the model's own text, so a
+    replay carrying the break would no longer extend that prompt."""
     text = content[at:end]
-    return text.lstrip("\n") if at > 0 else text
+    return text.removeprefix(PROSE_BREAK) if at > 0 else text
 
 
 def _exact_messages(turn: TurnRecord, wire: dict[str, Any]) -> tuple[LlmMessage, ...]:
@@ -517,7 +517,7 @@ def _exact_messages(turn: TurnRecord, wire: dict[str, Any]) -> tuple[LlmMessage,
         # call, as the prose replay reads it.
         called = {c["id"] for r in wire["rounds"] for c in r["calls"]}
         offsets = [int(s.get("text_offset") or 0) for s in turn.tools if s.get("id") in called]
-        rest = turn.content[max(offsets, default=0) :]
+        rest = _round_text(turn.content, max(offsets, default=0), len(turn.content))
     if rest or not out:
         out.append(AssistantMessage(text=rest))
     return tuple(out)

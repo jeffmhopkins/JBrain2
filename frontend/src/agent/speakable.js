@@ -298,12 +298,15 @@ const ABBREVIATIONS = [
   [/\bProf\.\s*/g, "Professor "],
   // "St." is a street after a house number ("12 Main St.") or when a new sentence starts right
   // after it ("on Main St. The house…"), and a saint before a name ("Port St. John", "St.
-  // Louis"); left alone, its period reads as a sentence end mid-name. A year is no house number.
+  // Louis", "1980 Mount St. Helens"); left alone, its period reads as a sentence end mid-name.
   [
-    /(\b(?!(?:1[5-9]|20)\d\d\b)\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})St\.(?=\s+[A-Z]|\s*$)/g,
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape)\s)St\.(?=\s+[A-Z]|\s*$)/g,
     "$1Street.",
   ],
-  [/(\b(?!(?:1[5-9]|20)\d\d\b)\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})St\.(?=\s)/g, "$1Street"],
+  [
+    /(\b\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})(?<!\b(?:Mount|Port|Fort|Lake|Cape)\s)St\.(?=\s)/g,
+    "$1Street",
+  ],
   [new RegExp(`\\bSt\\.(?=\\s+(?:${SENTENCE_OPENERS})\\b)`, "g"), "Street."],
   [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
   [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
@@ -675,7 +678,9 @@ function splitClips(norm) {
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gov|sen|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gen|gov|sen|rep|sr|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+
+const ABBREV_MAYBE_END = /(?:^|[\s("'‘“])(?:ft|jr)\.$/i;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
@@ -691,6 +696,12 @@ function intraLineSafe(line) {
     const t = m.index;
     if (line[t] === "." && (line[t - 1] === "." || ABBREV_NO_BREAK.test(line.slice(0, t + 1)))) {
       continue; // ellipsis run or abbreviation — not a real sentence boundary
+    }
+    // "ft." and "Jr." end a sentence about as often as they don't: only a capital after them
+    // ("9 ft. Then") is a new sentence; "6 ft. tall" and "Jr. said" run on.
+    if (line[t] === "." && ABBREV_MAYBE_END.test(line.slice(0, t + 1))) {
+      const after = line.slice(re.lastIndex).match(/\S/);
+      if (!after || !/[A-Z]/.test(after[0])) continue;
     }
     last = re.lastIndex;
   }
