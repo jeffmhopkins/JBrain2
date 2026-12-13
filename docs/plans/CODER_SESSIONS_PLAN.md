@@ -1346,6 +1346,18 @@ terminal.
   command's real exit status (`rawOutput.metadata.exit`) marks it failed, where ACP's
   `completed` only says it ran. **The todo tool's** call reads "Updated the plan" with its
   checklist, and a **plan line** over the composer keeps the newest plan in reach.
+- **The model sees its own earlier thinking.** OpenCode dropped every step's reasoning from
+  the history it sends unless the model is marked `interleaved` (now
+  `{"field": "reasoning_content"}` in the image's config), and the coder route never sent
+  `preserve_thinking`, so the context fell at each turn's end and the next turn re-read the
+  slot. The route now applies the LLM screen's per-engine replay toggle and the catalog's
+  template gate the way the chat adapter does (`code_proxy.apply_replay`): on, it sends
+  `preserve_thinking=true`; off, it strips the traces. A long session now fills its slot
+  sooner (the chat router can drop replay to fit; the coder route answers
+  `context_length` and OpenCode compacts).
+- **The chat follows the reveal.** Growth inside the conversation with no new message (the
+  paced reveal of text already received, a code block laying out) now re-pins the view
+  while the reader is at the foot, and any move up lets go, even inside the foot's slack.
 
 #### C6b — progress
 

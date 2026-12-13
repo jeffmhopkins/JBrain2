@@ -836,6 +836,28 @@ describe("FullBrainSurface", () => {
     expect(chat.scrollTop).toBe(120);
   });
 
+  it("follows content that grows with no new message (paced reveal, a late code block)", async () => {
+    // The reveal keeps typing out text the stream already delivered, so the DOM grows
+    // while `messages` stands still. Pinned, that growth must re-snap; scrolled up, not.
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+
+    chat.scrollTop = 0;
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(1000));
+
+    // A slow drag up lets go even inside the foot's slack.
+    chat.scrollTop = 700;
+    fireEvent.scroll(chat);
+    chat.scrollTop = 690;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(chat.scrollTop).toBe(690);
+  });
+
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "text_delta", text: "I'll make that now." };

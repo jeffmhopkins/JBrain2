@@ -55,3 +55,24 @@ def apply_level(payload: dict[str, Any], level: str) -> None:
     elif kwargs is not None:
         payload.pop("chat_template_kwargs")
     apply_local_reasoning(payload, level)
+
+
+def apply_replay(payload: dict[str, Any], efforts: EngineEfforts | None, served: str) -> None:
+    """Show the model its own earlier thinking the way the adapter does for a chat turn, when
+    its template can render it and the owner's LLM-screen toggle allows: OpenCode sends each
+    step's `reasoning_content` back, and `preserve_thinking=true` keeps the template from
+    dropping every trace before the newest user message. Without it a session's context fell
+    at each turn's end, as the finished turn's thinking vanished from the prompt, the model
+    lost its own working, and the follow-up re-read the slot from that turn's first step
+    (owner, 2026-12-13). Toggle off: the traces are stripped, so none reaches the template."""
+    engine = local_catalog.engine_of(served)
+    allowed = efforts is None or engine == engines.STANDARD or efforts.replays(engine)
+    if allowed and local_catalog.replays_reasoning(local_catalog.LOCAL_PROVIDER, served):
+        kwargs = payload.get("chat_template_kwargs")
+        if not isinstance(kwargs, dict):
+            kwargs = payload["chat_template_kwargs"] = {}
+        kwargs["preserve_thinking"] = True
+        return
+    for message in payload.get("messages") or []:
+        if isinstance(message, dict):
+            message.pop("reasoning_content", None)

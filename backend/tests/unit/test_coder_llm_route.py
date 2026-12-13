@@ -26,7 +26,9 @@ from jbrain.coder import llm_route
 from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
 from jbrain.coder.request_check import canonical
 from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm.code_proxy import apply_replay
 from jbrain.llm.drain import LocalAdmissionClosedError
+from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import JCODE_ROLE
@@ -907,3 +909,47 @@ def test_the_desktop_tools_pass_only_for_a_desktop_session(desktop: bool) -> Non
     assert r.status_code == (200 if desktop else 400)
     session = app.state.coder_registry.session_for("sessionsid1", MODEL)
     assert session.desktop is desktop
+
+
+# --- replaying the model's own thinking --------------------------------------------------
+
+
+def _reasoned() -> dict[str, Any]:
+    return _body(
+        messages=[
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "ok", "reasoning_content": "think"},
+            {"role": "user", "content": "more"},
+        ]
+    )
+
+
+def test_the_route_keeps_the_sessions_thinking_in_its_prompt() -> None:
+    app, _, up = _app()
+    _client(app).post(URL, json=_reasoned(), headers=AUTH)
+    sent = up.sent[0]
+    assert sent["chat_template_kwargs"]["preserve_thinking"] is True
+    assert sent["messages"][1]["reasoning_content"] == "think"
+
+
+def test_apply_replay_honors_the_owner_toggle_and_the_template_gate() -> None:
+    engine = local_catalog.engine_of(MODEL)
+    on = {"chat_template_kwargs": {"enable_thinking": True}, "messages": []}
+    apply_replay(on, EngineEfforts(), MODEL)
+    assert on["chat_template_kwargs"] == {"enable_thinking": True, "preserve_thinking": True}
+    unwired: dict[str, Any] = {"chat_template_kwargs": "junk"}
+    apply_replay(unwired, None, MODEL)
+    assert unwired["chat_template_kwargs"] == {"preserve_thinking": True}
+
+    def stripped(efforts: EngineEfforts | None, served: str) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "messages": ["odd", {"role": "assistant", "content": "", "reasoning_content": "x"}]
+        }
+        apply_replay(payload, efforts, served)
+        return payload
+
+    off = stripped(EngineEfforts(replay_off=frozenset({engine})), MODEL)
+    assert off["messages"][1] == {"role": "assistant", "content": ""}
+    assert "chat_template_kwargs" not in off
+    # A template that cannot render a replayed trace never gets one, toggle on or not.
+    assert "reasoning_content" not in stripped(EngineEfforts(), "qwen3.5-4b")["messages"][1]

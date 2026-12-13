@@ -64,7 +64,7 @@ from jbrain.coder.request_check import (
     recorded_tools,
 )
 from jbrain.llm import gpu_guard, local_catalog
-from jbrain.llm.code_proxy import apply_level, engine_efforts, engine_level
+from jbrain.llm.code_proxy import apply_level, apply_replay, engine_efforts, engine_level
 from jbrain.llm.drain import LocalAdmissionClosedError
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import context_length_exceeded, strip_client_overrides
@@ -433,9 +433,11 @@ class CoderCompletion(Response):
             raise Refused(
                 409, f"the box now serves {admitted}, not this session's {model}", code="engine"
             )
-        level = engine_level(await engine_efforts(self._request), JCODE_EXECUTOR_TASK, model)
+        efforts = await engine_efforts(self._request)
+        level = engine_level(efforts, JCODE_EXECUTOR_TASK, model)
         if level is not None:
             apply_level(payload, level)
+        apply_replay(payload, efforts, model)
         strip_client_overrides(payload)
         tokenizer: Tokenizer | None = getattr(self._state, "coder_tokenizer", None)
         try:
