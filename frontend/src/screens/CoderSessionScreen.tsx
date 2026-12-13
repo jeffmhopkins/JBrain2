@@ -131,7 +131,7 @@ export function CoderSessionScreen({
 
   useEffect(() => {
     setStartDesktop(row.desktop);
-  }, [row.desktop, row.state]);
+  }, [row.desktop]);
 
   async function act(run: () => Promise<CoderSession>) {
     if (acting) return;

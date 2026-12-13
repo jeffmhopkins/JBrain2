@@ -356,7 +356,7 @@ function NewSessionSheet({
         </div>
         <div className="coder-field">
           <span className="coder-k">Network</span>
-          <div className="coder-seg" role="group" aria-label="Network">
+          <div className="coder-seg" aria-label="Network">
             {NETWORK_MODES.map((m) => (
               <button
                 key={m.id}

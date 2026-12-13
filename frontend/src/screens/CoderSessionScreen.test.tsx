@@ -427,7 +427,7 @@ describe("CoderSessionScreen", () => {
     render(
       <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
     );
-    const chat = (await screen.findAllByRole("group", { name: "Desktop" }))[0] as HTMLElement;
+    const chat = (await screen.findAllByLabelText("Desktop"))[0] as HTMLElement;
     expect(within(chat).getByRole("button", { name: "Off" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -435,7 +435,7 @@ describe("CoderSessionScreen", () => {
     fireEvent.click(within(chat).getByRole("button", { name: "On" }));
     // The terminal's copy of the panel shows the same choice.
     fireEvent.click(screen.getByRole("tab", { name: /Terminal/ }));
-    const term = screen.getAllByRole("group", { name: "Desktop" }).at(-1) as HTMLElement;
+    const term = screen.getAllByLabelText("Desktop").at(-1) as HTMLElement;
     expect(within(term).getByRole("button", { name: "On" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -449,7 +449,7 @@ describe("CoderSessionScreen", () => {
     render(
       <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
     );
-    const chat = (await screen.findAllByRole("group", { name: "Desktop" }))[0] as HTMLElement;
+    const chat = (await screen.findAllByLabelText("Desktop"))[0] as HTMLElement;
     fireEvent.click(within(chat).getByRole("button", { name: "On" }));
     fireEvent.click(within(chat).getByRole("button", { name: "Off" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);
@@ -469,7 +469,7 @@ describe("CoderSessionScreen", () => {
     );
     expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
     // The switch keeps what was asked, so Start again can retry it or be switched off.
-    const chat = screen.getAllByRole("group", { name: "Desktop" })[0] as HTMLElement;
+    const chat = screen.getAllByLabelText("Desktop")[0] as HTMLElement;
     expect(within(chat).getByRole("button", { name: "On" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -478,9 +478,10 @@ describe("CoderSessionScreen", () => {
 
   it("disables Stop and Restart while a restart is under way", async () => {
     let finish: (r: CoderSession) => void = () => undefined;
-    const stop = vi
-      .spyOn(api, "coderStop")
-      .mockReturnValue(new Promise<CoderSession>((r) => (finish = r)));
+    const pending = new Promise<CoderSession>((r) => {
+      finish = r;
+    });
+    const stop = vi.spyOn(api, "coderStop").mockReturnValue(pending);
     render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Restart with the desktop/ }));

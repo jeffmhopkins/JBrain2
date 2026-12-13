@@ -16,7 +16,7 @@ export function DesktopSwitch({
   return (
     <div className="coder-field">
       <span className="coder-k">Desktop</span>
-      <div className="coder-seg" role="group" aria-label="Desktop" aria-describedby={line}>
+      <div className="coder-seg" aria-label="Desktop" aria-describedby={line}>
         {([false, true] as const).map((value) => (
           <button
             key={String(value)}
