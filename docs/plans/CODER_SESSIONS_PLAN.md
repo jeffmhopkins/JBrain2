@@ -1412,7 +1412,12 @@ stdio MCP server in the image's config as `shell`, so the model gets `shell_star
 - A command runs as `bash -lc` in its own process group, as the sandbox user (nothing
   `bash` could not already do), and keeps running across turns for as long as the agent
   process does. Stopping one, or the server exiting, TERMs the whole group and KILLs what
-  is left, so no orphan outlives it.
+  is left after one shared grace period, so no orphan in the group outlives it (a daemon
+  that left the group, as `bash` could start too, is reported but not chased).
+- Input to a command that is not reading it is refused rather than blocking, since the
+  server answers one call at a time; a NUL or broken text in an argument, or a fault of the
+  server's own, is a tool error the model reads, never an exit that would take every
+  command down with it.
 - The model's input is bounded: at most eight running (sixteen kept), the command and
   input 4000 characters, a read at most 16 KB (the newest; more than that unread says how
   much was skipped), colour codes stripped, a wait at most 30 s and cut short once output

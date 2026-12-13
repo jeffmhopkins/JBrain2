@@ -39,6 +39,14 @@ def _fast(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sm, "STOP_GRACE_S", 1.0)
 
 
+@pytest.fixture(autouse=True)
+def _keep_term() -> Iterator[None]:
+    # serve() ignores TERM while it cleans up; the test process must get its own back.
+    before = signal.getsignal(signal.SIGTERM)
+    yield
+    signal.signal(signal.SIGTERM, before)
+
+
 @pytest.fixture
 def shell(tmp_path: Path) -> Iterator[Any]:
     sh = sm.Shell(str(tmp_path))
@@ -74,11 +82,15 @@ def test_start_returns_the_first_output_and_runs_in_the_cwd(
 
 def test_a_server_keeps_running_across_reads_and_takes_input(shell: Any) -> None:
     out = shell.start(
-        {"command": "echo ready; while read l; do echo got $l; done", "name": "repl"}
+        {
+            "command": "echo ready; while read l; do echo got $l; done",
+            "name": "repl",
+            "wait": 10,
+        }
     )
     assert "Started repl: running (pid " in out and "ready" in out
     assert shell.read({"name": "repl"}).endswith("[no new output]")
-    assert shell.send({"name": "repl", "input": "one"}).endswith("got one")
+    assert shell.send({"name": "repl", "input": "one", "wait": 10}).endswith("got one")
     shell.send({"name": "repl", "input": "two", "newline": False, "wait": 0})
     assert "running" in shell.list_({})
     out = shell.stop({"name": "repl"})
@@ -122,7 +134,7 @@ def test_stop_kills_the_whole_group_even_a_term_ignoring_child(shell: Any) -> No
         {
             "command": "trap '' TERM; (trap '' TERM; sleep 60) & echo $!; wait",
             "name": "g",
-            "wait": 1,
+            "wait": 10,
         }
     )
     child = int(out.splitlines()[-1])
@@ -140,20 +152,86 @@ def _alive(pid: int) -> bool:
         return f.read().split()[2] != "Z"
 
 
-def test_stop_after_exit_and_a_lingering_group_are_handled(
+def test_stop_signals_only_a_running_command(
     shell: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    shell.start({"command": "true", "name": "done", "wait": 5})
-    assert shell.stop({"name": "done"}).startswith("done: exited with code 0")
-    # bash exits on TERM while the group is still there for the final KILL.
-    shell.start({"command": "sleep 30", "name": "s", "wait": 0})
     kills: list[int] = []
     real = os.killpg
-    monkeypatch.setattr(
-        sm.os, "killpg", lambda pid, sig: (kills.append(sig), real(pid, sig))
-    )
+
+    def spy(pid: int, sig: int) -> None:
+        kills.append(sig)
+        real(pid, sig)
+
+    monkeypatch.setattr(sm.os, "killpg", spy)
+    shell.start({"command": "true", "name": "done", "wait": 5})
+    # Its pid may be a newer command's group by now: a finished one is not signalled.
+    assert shell.stop({"name": "done"}).startswith("done: exited with code 0")
+    assert kills == []
+    # bash exits on TERM; the group still gets the final KILL, which finds it gone.
+    shell.start({"command": "sleep 30", "name": "s", "wait": 0})
     shell.stop({"name": "s"})
-    assert kills[0] == signal.SIGTERM and kills[-1] == signal.SIGKILL
+    assert kills == [signal.SIGTERM, signal.SIGKILL]
+
+
+def test_a_detached_daemon_does_not_keep_the_command_running(shell: Any) -> None:
+    out = shell.start(
+        {"command": "setsid sleep 30 & echo $!; echo up", "name": "d", "wait": 10}
+    )
+    daemon = int(out.splitlines()[1])
+    try:
+        assert "exited with code 0; a detached process still writes its output" in out
+        assert "d: exited with code 0" in shell.list_({})
+        began = time.monotonic()
+        shell.stop({"name": "d"})
+        assert time.monotonic() - began < 2
+        assert "already running" not in shell.start(
+            {"command": "true", "name": "d", "wait": 5}
+        )
+    finally:
+        os.kill(daemon, signal.SIGKILL)
+
+
+def test_a_send_to_a_command_that_never_reads_is_refused_not_stuck(
+    shell: Any,
+) -> None:
+    shell.start({"command": "sleep 30", "name": "s", "wait": 0})
+    began = time.monotonic()
+    with pytest.raises(sm.ArgError, match="not reading its input fast enough"):
+        for _ in range(100):
+            shell.send({"name": "s", "input": "x" * 4000, "wait": 0})
+    with pytest.raises(sm.ArgError, match="4001 of 4001 bytes were not sent"):
+        shell.send({"name": "s", "input": "x" * 4000, "wait": 0})
+    assert time.monotonic() - began < 5
+    assert "s: running" in shell.list_({})
+
+
+def test_reads_never_split_a_character(shell: Any) -> None:
+    # Two bytes of a three-byte character, then the third after a pause.
+    assert shell.start(
+        {
+            "command": r"printf 'a\xe2\x82'; sleep 0.5; printf '\xacb'; sleep 30",
+            "name": "u",
+            "wait": 0.3,
+        }
+    ).endswith("a")
+    assert shell.read({"name": "u", "wait": 5}).endswith("\u20acb")
+
+
+def test_a_skipped_tail_starts_on_a_whole_character(shell: Any) -> None:
+    out = shell.start(
+        {"command": "python3 -c \"print('\u20ac' * 20000, end='')\"", "wait": 10}
+    )
+    assert "\ufffd" not in out and out.endswith("\u20ac")
+
+
+def test_utf8_cut() -> None:
+    assert sm._utf8_cut(b"") == 0
+    assert sm._utf8_cut(b"ab") == 0
+    assert sm._utf8_cut("\u20ac".encode()) == 0
+    assert sm._utf8_cut("\u20ac".encode()[:2]) == 2
+    assert sm._utf8_cut(b"a\xc3") == 1
+    assert sm._utf8_cut(b"a\xf0\x9f\x98") == 3
+    assert sm._utf8_cut(b"\x80\x80\x80\x80") == 0
 
 
 def test_close_stops_what_is_running(tmp_path: Path) -> None:
@@ -179,6 +257,9 @@ def test_close_stops_what_is_running(tmp_path: Path) -> None:
         ({"command": "true", "cwd": "nope"}, "cwd is not a directory"),
         ({"command": "true", "wait": "1"}, "wait must be a number"),
         ({"command": "true", "wait": True}, "wait must be a number"),
+        ({"command": "true", "wait": float("nan")}, "wait must be a finite number"),
+        ({"command": "echo \x00"}, "command has a NUL character"),
+        ({"command": "echo \ud800"}, "command is not valid text"),
     ],
 )
 def test_bad_start_arguments_are_refused(shell: Any, args: Any, message: str) -> None:
@@ -246,6 +327,7 @@ def test_unknown_names_and_bad_input_are_refused(shell: Any) -> None:
             {"name": "s", "input": "x", "newline": "yes"},
             "newline must be true or false",
         ),
+        ({"name": "s", "input": "\ud800"}, "input is not valid text"),
     ):
         with pytest.raises(sm.ArgError, match=message):
             shell.send(args)
@@ -335,6 +417,22 @@ def test_tool_calls_answer_with_text_or_a_tool_error(tmp_path: Path) -> None:
     }
 
 
+def test_a_fault_of_the_server_is_a_tool_error_not_an_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = sm.Server(sm.Shell(str(tmp_path)))
+
+    def broken(_args: Any) -> str:
+        raise RuntimeError("bug")
+
+    monkeypatch.setitem(server._tools, "list", broken)
+    reply = server.handle_line(_req(1, "tools/call", {"name": "list"}))
+    assert reply["result"] == {
+        "content": [{"type": "text", "text": "internal error: RuntimeError"}],
+        "isError": True,
+    }
+
+
 def test_serve_skips_blank_and_oversized_lines_and_stops_its_commands(
     tmp_path: Path,
 ) -> None:
@@ -392,7 +490,7 @@ def test_term_stops_the_commands_of_the_real_process(tmp_path: Path) -> None:
         stdout=subprocess.PIPE,
     )
     assert proc.stdin is not None and proc.stdout is not None
-    args = {"command": "echo $$; sleep 60", "wait": 2}
+    args = {"command": "echo $$; sleep 60", "wait": 10}
     proc.stdin.write(_req(1, "tools/call", {"name": "start", "arguments": args}))
     proc.stdin.flush()
     reply = json.loads(proc.stdout.readline())

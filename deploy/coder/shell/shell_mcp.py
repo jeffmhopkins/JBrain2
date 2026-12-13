@@ -23,6 +23,7 @@ over MAX_LINE is refused and skipped, so a flood costs no more than the cap.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
@@ -63,6 +64,19 @@ class ArgError(ValueError):
     """A call's arguments were not acceptable; the model reads the message."""
 
 
+def _utf8_cut(data: bytes) -> int:
+    """How many trailing bytes of `data` are an incomplete UTF-8 character, held back
+    so a read never splits one into two replacement marks."""
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 != 0x80:
+            need = 2 if byte >= 0xC0 else 1
+            need = 3 if byte >= 0xE0 else need
+            need = 4 if byte >= 0xF0 else need
+            return back if need > back else 0
+    return 0
+
+
 class Proc:
     """One background command: its process group and the tail of its output."""
 
@@ -78,8 +92,11 @@ class Proc:
         # latest line, a test run's summary), and the reader is told how much it skipped.
         self._total = 0
         self._cursor = 0
+        # What the last read saw arrive: bytes it held back (a split character) are not
+        # new output to wait for.
+        self._seen = 0
         self._last_output = self.started
-        self.code: int | None = None
+        self._eof = False
         self.proc = subprocess.Popen(
             ["/bin/bash", "-lc", command],
             cwd=cwd,
@@ -87,18 +104,21 @@ class Proc:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            # Unbuffered, so input to a command that stopped reading fails on the send
-            # that wrote it rather than lingering to fail again when the pipe is closed.
             bufsize=0,
             env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"},
         )
-        self._reader = threading.Thread(target=self._pump, daemon=True)
+        assert self.proc.stdin is not None and self.proc.stdout is not None
+        self._stdin = self.proc.stdin.fileno()
+        # A command that never reads its input would otherwise fill the pipe and block
+        # the send, and with it every later call: this server answers one at a time.
+        os.set_blocking(self._stdin, False)
+        self._reader = threading.Thread(
+            target=self._pump, args=(self.proc.stdout.fileno(),), daemon=True
+        )
         self._reader.start()
 
-    def _pump(self) -> None:
-        stdout = self.proc.stdout
-        assert stdout is not None
-        while chunk := os.read(stdout.fileno(), 65536):
+    def _pump(self, fd: int) -> None:
+        while chunk := os.read(fd, 65536):
             with self._cond:
                 self._buf += chunk
                 if len(self._buf) > MAX_READ:
@@ -106,76 +126,98 @@ class Proc:
                 self._total += len(chunk)
                 self._last_output = time.monotonic()
                 self._cond.notify_all()
-        code = self.proc.wait()
         with self._cond:
-            self.code = code
+            self._eof = True
             self._cond.notify_all()
 
     @property
     def running(self) -> bool:
-        with self._cond:
-            return self.code is None
+        # bash's own exit, not the pipe's end: a daemon that left the group may hold the
+        # pipe open for good, and must not keep a slot and a name taken.
+        return self.proc.poll() is None
 
     def status(self) -> str:
+        code = self.proc.poll()
+        if code is None:
+            return f"running (pid {self.proc.pid})"
+        done = f"killed by signal {-code}" if code < 0 else f"exited with code {code}"
         with self._cond:
-            if self.code is None:
-                return f"running (pid {self.proc.pid})"
-            if self.code < 0:
-                return f"killed by signal {-self.code}"
-            return f"exited with code {self.code}"
+            held = not self._eof
+        return f"{done}; a detached process still writes its output" if held else done
 
     def read(self, wait: float) -> str:
         """New output since the last read. With `wait`, block until output arrives and
         then goes quiet, the command exits, or `wait` runs out."""
         deadline = time.monotonic() + wait
         with self._cond:
-            while self.code is None:
+            while not self._eof:
                 now = time.monotonic()
                 if now >= deadline:
                     break
-                fresh = self._total > self._cursor
+                fresh = self._total > self._seen
                 if fresh and now - self._last_output >= QUIET_S:
                     break
+                if not self.running:
+                    # Exited: give the pipe a moment to drain its last lines, no more.
+                    deadline = min(deadline, now + QUIET_S)
                 self._cond.wait(min(deadline - now, QUIET_S))
             start = max(self._cursor, self._total - len(self._buf))
             skipped = start - self._cursor
             piece = bytes(self._buf[len(self._buf) - (self._total - start) :])
-            self._cursor = self._total
+            held = 0 if self._eof else _utf8_cut(piece)
+            self._cursor = self._total - held
+            self._seen = self._total
+            piece = piece[: len(piece) - held]
+        if skipped:
+            # The cut may land inside a character: start at the next one.
+            while piece and piece[0] & 0xC0 == 0x80:
+                piece = piece[1:]
         text = ANSI_RE.sub("", piece.decode("utf-8", errors="replace"))
         text = text.replace("\r\n", "\n").rstrip("\n")
         notes = [f"[{skipped} earlier bytes skipped]"] if skipped else []
         return "\n".join([*notes, *([text] if text else [])])
 
     def send(self, data: bytes) -> None:
-        stdin = self.proc.stdin
-        if not self.running or stdin is None:
+        if not self.running:
             raise ArgError(f"{self.name} is not running")
         try:
-            stdin.write(data)
-            stdin.flush()
-        except (BrokenPipeError, OSError) as exc:
+            sent = os.write(self._stdin, data)
+        except BlockingIOError:
+            sent = 0
+        except OSError as exc:
             raise ArgError(f"{self.name} is not reading its input") from exc
+        if sent < len(data):
+            raise ArgError(
+                f"{self.name} is not reading its input fast enough: "
+                f"{len(data) - sent} of {len(data)} bytes were not sent"
+            )
 
-    def stop(self) -> None:
-        """TERM the whole group, then KILL what is left after the grace period: a dev
-        server's children (a bundler's workers) go with it, not orphaned in the sandbox."""
-        for sig in (signal.SIGTERM, signal.SIGKILL):
-            try:
-                os.killpg(self.proc.pid, sig)
-            except ProcessLookupError:
-                break
-            try:
-                self.proc.wait(STOP_GRACE_S)
-                break
-            except subprocess.TimeoutExpired:
-                continue
-        # bash may be gone while a child that ignored TERM still holds the group (and the
-        # output pipe, so the reader would never finish).
+    def kill(self, sig: int) -> None:
         try:
-            os.killpg(self.proc.pid, signal.SIGKILL)
+            os.killpg(self.proc.pid, sig)
         except ProcessLookupError:
             pass
-        self._reader.join(STOP_GRACE_S)
+
+
+def stop_all(procs: list[Proc]) -> None:
+    """TERM each whole group, then KILL what is left after one shared grace period: a dev
+    server's children (a bundler's workers) go with it, not orphaned in the sandbox, and
+    eight stubborn commands take one grace period, not eight. Only a command still
+    running is signalled, so a finished one's recycled pid is never hit."""
+    live = [p for p in procs if p.running]
+    for p in live:
+        p.kill(signal.SIGTERM)
+    deadline = time.monotonic() + STOP_GRACE_S
+    for p in live:
+        try:
+            p.proc.wait(max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            pass
+    for p in live:
+        # bash may be gone while a child that ignored TERM still holds the group.
+        p.kill(signal.SIGKILL)
+    for p in live:
+        p.proc.wait()
 
 
 def _str(args: dict[str, Any], key: str, cap: int, required: bool = True) -> str | None:
@@ -186,13 +228,27 @@ def _str(args: dict[str, Any], key: str, cap: int, required: bool = True) -> str
         raise ArgError(f"{key} must be a non-empty string")
     if len(value) > cap:
         raise ArgError(f"{key} is over {cap} characters")
+    _plain(key, value)
     return value
+
+
+def _plain(key: str, value: str) -> None:
+    # Neither a NUL nor a lone surrogate can reach an argv or a pipe; refused here, they
+    # are the model's error to read rather than an exception that ends the server.
+    if "\x00" in value:
+        raise ArgError(f"{key} has a NUL character")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ArgError(f"{key} is not valid text") from exc
 
 
 def _wait(args: dict[str, Any], default: float) -> float:
     value = args.get("wait", default)
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ArgError("wait must be a number of seconds")
+    if not math.isfinite(value):
+        raise ArgError("wait must be a finite number")
     return min(max(float(value), 0.0), MAX_WAIT_S)
 
 
@@ -240,7 +296,7 @@ class Shell:
                 del self.procs[gone]
             try:
                 proc = Proc(name, command, cwd)
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 raise ArgError(f"could not start: {exc}") from exc
             self.procs[name] = proc
         out = proc.read(wait)
@@ -256,6 +312,7 @@ class Shell:
         text = args.get("input")
         if not isinstance(text, str) or len(text) > MAX_INPUT:
             raise ArgError(f"input must be a string of at most {MAX_INPUT} characters")
+        _plain("input", text)
         newline = args.get("newline", True)
         if not isinstance(newline, bool):
             raise ArgError("newline must be true or false")
@@ -265,8 +322,8 @@ class Shell:
 
     def stop(self, args: dict[str, Any]) -> str:
         proc = self._get(args)
-        proc.stop()
-        out = proc.read(0.0)
+        stop_all([proc])
+        out = proc.read(QUIET_S)
         return f"{proc.name}: {proc.status()}\n{out}".rstrip()
 
     def list_(self, args: dict[str, Any]) -> str:
@@ -279,9 +336,7 @@ class Shell:
         )
 
     def close(self) -> None:
-        for proc in list(self.procs.values()):
-            if proc.running:
-                proc.stop()
+        stop_all(list(self.procs.values()))
 
 
 def tool_list() -> list[dict[str, Any]]:
@@ -429,6 +484,10 @@ class Server:
             text = tool(args)
         except ArgError as exc:
             return _result(msg_id, {"content": _text(str(exc)), "isError": True})
+        except Exception as exc:
+            # A fault of this server's own must not end it, and with it every command.
+            message = f"internal error: {type(exc).__name__}"
+            return _result(msg_id, {"content": _text(message), "isError": True})
         return _result(msg_id, {"content": _text(text), "isError": False})
 
 
@@ -454,7 +513,10 @@ def serve(stdin: IO[bytes], stdout: IO[bytes], server: Server | None = None) -> 
                 stdout.flush()
     finally:
         # OpenCode closing the pipe (or the session ending) must not leave a dev server
-        # running with nobody to read or stop it.
+        # running with nobody to read or stop it. MCP clients close stdin and then send
+        # TERM; a TERM landing mid-cleanup must not cut it short.
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         server.shell.close()
 
 
