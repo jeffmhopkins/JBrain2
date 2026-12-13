@@ -248,10 +248,12 @@ class Translator:
         self.resulted: set[str] = set()
         self.skipped: Counter[str] = Counter()
         self.diffs = 0
-        # A call's OpenCode tool, when it is one read here (`TODO_TOOL`, `WRITE_TOOL`).
+        # A call's OpenCode tool, when it is one read here (`TODO_TOOL`, `WRITE_TOOL`, `ASK_TOOL`).
         self.tools: dict[str, str] = {}
         # What a call's latest `rawInput` said, of the fields read here, until it settles.
         self.inputs: dict[str, dict[str, Any]] = {}
+        # Ask calls whose written input failed the check, so each counts once.
+        self.bad_asks: set[str] = set()
         # Calls that already showed a diff, in any update.
         self.diffed: set[str] = set()
         # The answer so far ends how (its last two characters), and whether a tool was
@@ -367,7 +369,9 @@ class Translator:
         raw = update.get("rawInput")
         if tool is None or not isinstance(raw, dict):
             return
-        if call_id not in self.inputs and len(self.inputs) >= MAX_KEPT_INPUTS:
+        # An ask is a few KB at most and the agent was told it reached the owner: it always
+        # gets its slot.
+        if tool != ASK_TOOL and call_id not in self.inputs and len(self.inputs) >= MAX_KEPT_INPUTS:
             self.skipped["kept_inputs"] += 1
             return
         if tool == TODO_TOOL and isinstance(raw.get("todos"), list):
@@ -377,8 +381,9 @@ class Translator:
             try:
                 self.inputs[call_id] = {"ask": parse_ask(raw)}
             except AskError:
-                # The first update may carry no input yet; only a written one is a skip.
-                if raw:
+                # The first update may carry no input yet; a written one counts once a call.
+                if raw and call_id not in self.bad_asks:
+                    self.bad_asks.add(call_id)
                     self.skipped["ask"] += 1
         elif tool == WRITE_TOOL and isinstance(raw.get("content"), str):
             body = raw["content"]

@@ -14,7 +14,7 @@
       "name",
       "parameters"
     ],
-    "mcp_tools_sha256": "35ccbcf06573f794635f2df016c290a3f1931d5cee09454aba41cb753da9f90d",
+    "mcp_tools_sha256": "7a806e3a6502b618bc6a6c863fd36a8632a142acf9e8479c10fc1e4b46b65879",
     "model": "qwen3.8-flash-next"
   },
   "tools": {
@@ -113,6 +113,7 @@
         "options": {
           "description": "Two to four options.",
           "items": {
+            "additionalProperties": false,
             "properties": {
               "description": {
                 "description": "Optional: one sentence on what happens if they pick it.",

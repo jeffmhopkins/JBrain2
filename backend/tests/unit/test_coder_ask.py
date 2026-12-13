@@ -39,6 +39,7 @@ def test_a_good_question_is_normalised() -> None:
         (_ask(options=[{"label": "a"}, {"label": 3}]), "`label` must be non-empty"),
         (_ask(options=[{"label": "a"}, {"label": "b", "description": "d" * 241}]), "over 240"),
         (_ask(options=[{"label": "Same"}, {"label": "same"}]), "must differ"),
+        (_ask(options=[{"label": "a"}, {"label": " /undo"}]), "must not start with /"),
         (_ask(recommended=2), "`recommended`"),
         (_ask(recommended=True), "`recommended`"),
         (_ask(recommended="0"), "`recommended`"),

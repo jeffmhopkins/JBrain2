@@ -109,7 +109,8 @@
               },
               "required": [
                 "label"
-              ]
+              ],
+              "additionalProperties": false
             },
             "description": "Two to four options."
           },
@@ -122,7 +123,8 @@
           "question",
           "options",
           "recommended"
-        ]
+        ],
+        "additionalProperties": false
       }
     }
   ]

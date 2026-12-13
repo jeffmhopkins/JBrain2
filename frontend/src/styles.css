@@ -11026,6 +11026,8 @@ button.small {
   background: var(--surface);
   border: 1px solid var(--steel);
   border-radius: var(--r-card);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .fb-shell .coder-ask-q {
   margin: 0;
@@ -11067,6 +11069,8 @@ button.small {
 }
 .fb-shell .coder-ask-label {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: calc(8px * var(--font-scale));
   font-size: var(--fs-secondary);

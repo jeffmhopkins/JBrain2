@@ -48,6 +48,10 @@ def parse_ask(raw: object) -> dict[str, Any]:
         if not isinstance(option, dict):
             raise AskError("each option must be an object with a `label`")
         label = _text(option.get("label"), MAX_LABEL, "label")
+        if label.startswith("/"):
+            # A tapped label is sent as the owner's prompt, and OpenCode runs a prompt that
+            # starts with "/" as one of its commands: a tap must only ever answer.
+            raise AskError("a label must not start with /")
         description = option.get("description")
         shaped.append(
             {
