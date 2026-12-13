@@ -1,0 +1,52 @@
+---
+name: edit_image
+version: 1
+permission: web
+side_effecting: true
+cost_class: expensive
+# NOTE: no JSON-Schema `enum` below (see generate_image.tool); the handler validates.
+params:
+  type: object
+  properties:
+    prompt:
+      type: string
+      description: "The change to make, said plainly, plus what to keep (e.g. \"add dark aviator sunglasses to the man, keep his face, hair and the background unchanged\")."
+    resolution:
+      type: string
+      description: "REQUIRED. tiny (~0.26 MP), small (~0.6 MP), medium (~1 MP, usual) or large (~1.6 MP). The result keeps the source's aspect ratio at that pixel count."
+    source_image_id:
+      type: string
+      description: An image from this chat to edit (one you generated or rendered earlier). Give this OR source_attachment_id.
+    source_attachment_id:
+      type: string
+      description: An image the owner attached to this chat to edit. Give this OR source_image_id.
+    reference_image_ids:
+      type: array
+      items:
+        type: string
+      description: "Up to 2 more images (chat image ids or attachment ids) to draw from: a style to match, an object or outfit to put in, a second character to add (optional)."
+    seed:
+      type: integer
+      description: Reuse a seed to vary an edit while keeping its look (optional).
+  required: [prompt, resolution]
+examples:
+  - {prompt: "add dark aviator sunglasses to the person, keep everything else the same", resolution: "medium", source_attachment_id: "<the attachment's id>"}
+  - {prompt: "make it night: deep blue sky with stars, warm window light, same scene", resolution: "small", source_image_id: "<an earlier image_id>"}
+---
+Edit an image with FLUX.2 [klein] 4B on the owner's box and show the result next to the
+original. Give EXACTLY ONE source: `source_attachment_id` for a photo the owner attached, or
+`source_image_id` for an image from earlier in this chat. Ids appear in the history as
+`source_attachment_id=…` / `source_image_id=…`; never guess one.
+
+Good edits: add, remove or swap an object or accessory (sunglasses, a hat, a sword), change
+clothing, hair, season, weather, time of day or lighting, restyle (as a watercolor, as pixel
+art), change the background, put a character from a reference image into the scene. Say what
+must stay the same; it keeps the rest of the image as close as it can.
+
+It cannot add readable text or numbers, draw charts, or make precise pixel-exact layout
+changes. For a label or caption on a generated image, put the text over it with
+`render_html` (`jbrain-image:<image_id>`) instead; an attached photo has no image_id there,
+so mark that up with `canvas` if it is in your tool list.
+
+If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
+tell the owner and offer a smaller resolution. The result's `image_id` can be edited again.

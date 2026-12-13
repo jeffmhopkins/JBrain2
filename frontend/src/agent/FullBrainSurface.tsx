@@ -2215,11 +2215,13 @@ function LiveToolStatus({ tool }: { tool: ToolActivity }): ReactNode {
 export { DeepResearchProgress, DeepestRunCard };
 
 // aspect arg → CSS ratio, so the preview frame holds a stable size before the
-// first preview frame arrives (matching the image-gen tool's three presets).
+// first preview frame arrives (matching generate_image's five aspects).
 const PREVIEW_ASPECT: Record<string, string> = {
   square: "1 / 1",
   portrait: "3 / 4",
   landscape: "4 / 3",
+  tall: "9 / 16",
+  wide: "16 / 9",
 };
 
 // The live "image-as-progress" surface (docs/mocks/image-gen-live, Variant A): the

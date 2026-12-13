@@ -1,8 +1,8 @@
 """analyze_image tool wiring (no DB): the sidecar is dropped when ComfyUI is unconfigured
 (graceful degrade), and when present it is a jerv-only `web`-class READ — the curator
-(the default knowledge agent) is never offered it. Image GENERATION/editing is not an
-agent tool (the Images launcher owns ComfyUI; its render core is covered in
-tests/unit/test_image_render.py, and the render helpers are pinned below against
+(the default knowledge agent) is never offered it. Image GENERATION/editing is a separate
+agent pair on the shared render core (handlers in tests/unit/test_imagemaketools.py; the
+core in tests/unit/test_image_render.py; the render helpers are pinned below against
 `jbrain.image_gen.render`).
 
 The handler behavior (vision read, source resolution, error paths) is covered against real
@@ -56,16 +56,26 @@ async def test_vision_read_reuses_a_vision_capable_pick_else_the_default_route()
 
 def test_analyze_image_sidecar_is_a_web_read_not_side_effecting() -> None:
     """analyze_image is jerv-only (`web`) but a READ: it produces no stored image, so it is
-    not side-effecting. It is the whole optional image set (dropped when ComfyUI is
-    unconfigured) — the gen pair is gone, the launcher owns generation."""
+    not side-effecting."""
     tf = load_tool(TOOLS_DIR / "analyze_image.tool")
     assert tf.spec.permission == "web"
     assert tf.spec.side_effecting is False
     assert tf.spec.params["required"] == ["prompt"]
-    assert frozenset({"analyze_image"}) == OPTIONAL_IMAGE_TOOLS
-    # The removed generation pair must not ship as sidecars any more.
-    assert not (TOOLS_DIR / "generate_image.tool").exists()
-    assert not (TOOLS_DIR / "edit_image.tool").exists()
+
+
+def test_the_klein_pair_are_side_effecting_web_tools_that_name_their_resolution() -> None:
+    """generate_image/edit_image are back as jerv tools on the shared render core (owner,
+    2026-12-13). Each stores an image (side-effecting), costs a render (expensive), and must
+    name its resolution on every call. All three image tools drop together when ComfyUI is
+    unconfigured."""
+    for name in ("generate_image", "edit_image"):
+        tf = load_tool(TOOLS_DIR / f"{name}.tool")
+        assert tf.spec.permission == "web"
+        assert tf.spec.side_effecting is True
+        assert tf.spec.cost_class == "expensive"
+        assert set(tf.spec.params["required"]) == {"prompt", "resolution"}
+        assert name in JERV_TOOLS
+    assert frozenset({"analyze_image", "generate_image", "edit_image"}) == OPTIONAL_IMAGE_TOOLS
 
 
 def test_optional_sidecars_dropped_when_unconfigured(tmp_path: Path) -> None:

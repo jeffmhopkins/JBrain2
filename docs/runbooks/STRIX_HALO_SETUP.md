@@ -506,12 +506,12 @@ Two subtleties the prime must respect, both learned the hard way:
   definitions into the prompt's *leading* tokens, so a persona-only warm diverges from a real
   tool-carrying turn before the reusable prefix ends and `--cache-reuse` salvages almost
   nothing. The prime sends the same tool schemas a real turn does.
-- **Re-prime on a liveness flip.** The primed tool set depends on ComfyUI liveness (the
-  image-gen tools are hidden when it's down). A prime taken at boot while ComfyUI was still
-  unreachable hides those tools, but a real turn once ComfyUI is up shows them — a mismatch that
-  silently defeats the reuse. So the keeper keys its "already primed" state on
-  `(model, hidden-tool-set)` and re-primes when the hidden set changes, self-correcting once
-  liveness settles. The manual **Load** button primes the same persona+tools shape too.
+- **Re-prime when the hidden set flips.** The primed tool set depends on the model-gated hidden
+  set (the canvas pair is withheld from an unqualified model; the image tools are gated at
+  startup on the ComfyUI install, not per turn). A prime taken with one hidden set diverges from a
+  turn with another — a mismatch that silently defeats the reuse. So the keeper keys its
+  "already primed" state on `(model, hidden-tool-set)` and re-primes when the hidden set changes.
+  The manual **Load** button primes the same persona+tools shape too.
 
 **Per-model context windows survive a deploy (the deploy re-stamp applies overrides; boot reconcile is the backstop).**
 Each on-box model has a **context-window** picker (Settings → LLM); the chosen value is persisted

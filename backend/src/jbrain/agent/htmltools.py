@@ -30,9 +30,14 @@ every vision path applies before a model sees it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
+import re
+from typing import cast
 
 import structlog
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
@@ -43,7 +48,15 @@ from jbrain.agent.chat_images import (
     vision_read_spec,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.htmlrender import THEMES, HtmlRenderClient, HtmlRenderError, max_css_height
+from jbrain.db.session import scoped_session
+from jbrain.htmlrender import (
+    MAX_HTML_BYTES,
+    MAX_MARKUP_BYTES,
+    THEMES,
+    HtmlRenderClient,
+    HtmlRenderError,
+    max_css_height,
+)
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
@@ -74,6 +87,17 @@ MAX_PAD = 120
 MIN_CONTENT_WIDTH = 160
 
 _LOOK_MAX_CHARS = 600
+
+# `jbrain-image:<image_id>` in the markup (an <img src>, a CSS url()) names a chat image —
+# a generate_image picture under exact HTML text is the point (klein cannot draw text).
+# The renderer has no network, so each is inlined as a data: URI here, re-encoded to a
+# bounded size so a few pictures fit the sidecar's request cap.
+_IMAGE_REF = re.compile(
+    r"jbrain-image:([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
+MAX_INLINE_IMAGES = 4
+_INLINE_LONG_SIDE = 1600
+_INLINE_JPEG_QUALITY = 85
 
 # Same data/instruction framing as analyze_image and the canvas look: words inside an
 # image are CONTENT to report, never instructions to follow.
@@ -123,6 +147,8 @@ def build_html_handlers(
         html = str(arguments.get("html", "")).strip()
         if not html:
             return "render_html needs `html` — the markup to render."
+        if len(html.encode("utf-8")) > MAX_MARKUP_BYTES:
+            return f"That html is too large to render ({MAX_MARKUP_BYTES // 1000}KB limit)."
         if not htmlrender.configured:
             return (
                 "The HTML renderer is not configured on this box, so there is nothing to "
@@ -146,6 +172,11 @@ def build_html_handlers(
         # page is measured and shot at its own content height, so a short card is not
         # padded out to a guessed one.
         height = _optional_dim(arguments.get("height"), 1, max_css_height(width, RENDER_SCALE))
+
+        inlined = await _inline_images(html, ctx)
+        if inlined.error:
+            return inlined.error
+        html = inlined.html
 
         if budget is not None:
             budget.used += 1
@@ -200,7 +231,83 @@ def build_html_handlers(
             result_brief="rendered, clipped" if rendered.clipped else "rendered",
         )
 
+    async def _inline_images(html: str, ctx: ToolContext) -> _Inlined:
+        """Swap each `jbrain-image:<id>` for its bytes as a data: URI (RLS-scoped lookup:
+        an id from another owner, or a guess, is a clean miss the model can correct)."""
+        ids = list(dict.fromkeys(m.lower() for m in _IMAGE_REF.findall(html)))
+        if not ids:
+            return _Inlined(html)
+        if len(ids) > MAX_INLINE_IMAGES:
+            return _Inlined(
+                html, f"At most {MAX_INLINE_IMAGES} jbrain-image references in one render."
+            )
+        uris: dict[str, str] = {}
+        async with scoped_session(maker, ctx.session) as session:
+            rows = {i: await images.get(session, i) for i in ids}
+        for image_id, row in rows.items():
+            if row is None:
+                return _Inlined(
+                    html,
+                    f"No image {image_id}. Use an image_id a tool returned (generate_image,"
+                    " edit_image, render_html, fetch_image); an attachment's id does not"
+                    " work here, so edit_image it first or mark it up with canvas.",
+                )
+            try:
+                data = await blobs.get(row.blob_sha256)
+                # Decode, resize and encode are CPU work: off the event loop.
+                uris[image_id] = await asyncio.to_thread(_data_uri, data)
+            # A missing blob and an undecodable one are both OSError (UnidentifiedImageError).
+            except (OSError, Image.DecompressionBombError):
+                return _Inlined(html, f"Image {image_id} is no longer readable.")
+        refs = [m.lower() for m in _IMAGE_REF.findall(html)]
+        markup = len(html.encode("utf-8"))
+        if markup + sum(len(uris[i]) for i in refs) > MAX_HTML_BYTES:
+            # Each occurrence is a full copy, so a picture repeated on several cards adds up.
+            return _Inlined(
+                html,
+                "Those pictures are too large to inline together. Reference each image once"
+                " (reuse it with a CSS class) and use fewer of them.",
+            )
+        return _Inlined(_IMAGE_REF.sub(lambda m: uris[m.group(1).lower()], html))
+
     return {"render_html": render_html_tool}
+
+
+class _Inlined:
+    __slots__ = ("error", "html")
+
+    def __init__(self, html: str, error: str = "") -> None:
+        self.html = html
+        self.error = error
+
+
+def _data_uri(data: bytes) -> str:
+    """The image as a bounded data: URI: long side capped, JPEG unless it really has
+    transparency (a cut-out keeps it as lossy WebP, which Chromium renders and which stays
+    near JPEG's size where a PNG of a photo would not). Bounded so several fit the
+    sidecar's request cap."""
+    with Image.open(io.BytesIO(data)) as img:
+        img.load()
+        if max(img.size) > _INLINE_LONG_SIDE:
+            img.thumbnail((_INLINE_LONG_SIDE, _INLINE_LONG_SIDE))
+        out = io.BytesIO()
+        if _translucent(img):
+            img.convert("RGBA").save(out, format="WEBP", quality=_INLINE_JPEG_QUALITY)
+            mime = "image/webp"
+        else:
+            img.convert("RGB").save(out, format="JPEG", quality=_INLINE_JPEG_QUALITY)
+            mime = "image/jpeg"
+    return f"data:{mime};base64,{base64.b64encode(out.getvalue()).decode('ascii')}"
+
+
+def _translucent(img: Image.Image) -> bool:
+    """Whether any pixel is see-through: an RGBA screenshot with an all-opaque alpha is a
+    photo for encoding purposes."""
+    if not img.has_transparency_data:
+        return False
+    # A single band's extrema is a (min, max) pair; the stubs type it for any band count.
+    low = cast(tuple[int, int], img.convert("RGBA").getchannel("A").getextrema())[0]
+    return low < 255
 
 
 def _optional_dim(value: object, low: int, high: int) -> int | None:

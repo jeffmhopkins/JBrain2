@@ -58,7 +58,9 @@ IDLE_TTL_SECONDS = int(os.environ.get("HTMLRENDER_IDLE_TTL_SECONDS", "300"))
 # 16384px image, and it is the image that has to be encoded, shipped and decoded.
 MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
-MAX_HTML_BYTES = 512_000
+# Room for a few inlined chat images (render_html's `jbrain-image:` data: URIs) on top of
+# the api's own 512 KB cap on the markup itself (jbrain.htmlrender.MAX_MARKUP_BYTES).
+MAX_HTML_BYTES = 6_000_000
 RENDER_TIMEOUT_MS = 15_000
 
 # The layout viewport a measured render lays out in. The capture is clipped to the

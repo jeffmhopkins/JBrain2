@@ -132,6 +132,8 @@ _AUTHORS_BRIEF = {
     "add_list_item",
     "add_source_exclusion",
     "analyze_image",
+    "edit_image",
+    "generate_image",
     "analyze_stream",
     "analyze_video",
     "aprs_recent",

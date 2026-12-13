@@ -1,0 +1,269 @@
+"""jerv's `generate_image` and `edit_image` tools: FLUX.2 [klein] 4B on the box, from chat.
+
+Both drive the ONE shared render core, `image_gen.render.ImageRenderService` — the same
+co-load budget, floor watchdog, keep-warm timer and owner-only row the Images launcher uses
+(owner, 2026-12-13: "these tools … used from inside of jerv … an API type thing"). Nothing
+here talks to ComfyUI or decides memory; a render that will not fit beside the loaded
+language model comes back as a refusal the model relays, never an eviction.
+
+The result is a first-class chat image (the `generated_image` card, live preview while it
+samples) that `analyze_image`, `edit_image` and `render_html` resolve by id later in the
+chat — `render_html` inlines one when the markup names it `jbrain-image:<image_id>`, which
+is how jerv puts a picture under precise HTML text (klein cannot draw exact text or charts).
+
+Sources resolve through `chat_images.resolve_source` (RLS-scoped: a generated image under
+the owner's session, an attachment under the chat's attachment context), so a foreign or
+guessed id is a clean miss. Every failure is a sentence for the model, not a stack trace.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import TYPE_CHECKING
+
+import structlog
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.agent.chat_images import chat_image_view, resolve_source, sniff_image_media_type
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.image_gen.comfyui import (
+    MAX_EDIT_IMAGES,
+    ImageGenError,
+    ImageGenInterrupted,
+    OnProgress,
+)
+from jbrain.image_gen.render import (
+    ImageRenderService,
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
+from jbrain.models.images import GeneratedImage, GeneratedImageRepo
+from jbrain.storage import BlobStore
+
+if TYPE_CHECKING:
+    from jbrain.agent.attachments import TurnAttachmentRepo
+
+log = structlog.get_logger()
+
+RESOLUTIONS = ("tiny", "small", "medium", "large")
+ASPECTS = ("square", "portrait", "landscape", "tall", "wide")
+# The edit graph takes the source plus up to two references (MAX_EDIT_IMAGES in total).
+MAX_REFERENCES = MAX_EDIT_IMAGES - 1
+_PROMPT_MAX_CHARS = 2000
+# The launcher's upload cap (api/images.MAX_IMAGE_BYTES): an edit source past it is a phone
+# panorama or a non-image attachment, refused before a cold model load is spent on it.
+MAX_SOURCE_BYTES = 10 * 1024 * 1024
+
+# What the model is told after a render, so the next step is the right one: the id is the
+# handle for every later use, and the HTML form is spelled out because a model will
+# otherwise try a URL the egress-free renderer cannot fetch.
+_USE_IT = (
+    " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
+    " edit_image with source_image_id={id}, analyze_image with source_image_id={id}, or in"
+    ' render_html as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
+    " (for a background with exact text laid over it in HTML)."
+)
+
+
+def build_image_make_handlers(
+    render: ImageRenderService,
+    blob_store: BlobStore,
+    repo: GeneratedImageRepo,
+    attachments: TurnAttachmentRepo,
+    maker: async_sessionmaker[AsyncSession],
+) -> dict[str, ToolHandler]:
+    """Wire the two handlers to the shared render core (main.py builds this only when the
+    ComfyUI gate built `render`, so a box without image hosting drops both tools)."""
+
+    async def _source(
+        image_id: str, attachment_id: str, ctx: ToolContext
+    ) -> tuple[bytes, str] | str:
+        return await resolve_source(
+            image_id,
+            attachment_id,
+            session_ctx=ctx.session,
+            agent_session_id=ctx.agent_session_id,
+            blobs=blob_store,
+            repo=repo,
+            attachments=attachments,
+            maker=maker,
+        )
+
+    async def generate_image_tool(arguments: dict, ctx: ToolContext) -> str:
+        try:
+            prompt = _prompt(arguments)
+            resolution = _choice(arguments, "resolution", RESOLUTIONS)
+            aspect = _choice(arguments, "aspect", ASPECTS, default="square")
+            seed = _seed(arguments)
+        except _Invalid as exc:
+            return str(exc)
+        try:
+            row = await render.generate(
+                ctx.session,
+                prompt=prompt,
+                aspect=aspect,
+                resolution=resolution,
+                seed=seed,
+                on_progress=_progress(ctx),
+            )
+        except _RENDER_ERRORS as exc:
+            return _failure(exc, "generate_image")
+        return _shown(row, "generated")
+
+    async def edit_image_tool(arguments: dict, ctx: ToolContext) -> str:
+        try:
+            prompt = _prompt(arguments)
+            resolution = _choice(arguments, "resolution", RESOLUTIONS)
+            refs = _reference_ids(arguments.get("reference_image_ids"))
+            seed = _seed(arguments)
+        except _Invalid as exc:
+            return str(exc)
+        image_id = str(arguments.get("source_image_id") or "").strip()
+        attachment_id = str(arguments.get("source_attachment_id") or "").strip()
+        if bool(image_id) == bool(attachment_id):
+            return (
+                "edit_image needs exactly one source: source_image_id (an image from this chat)"
+                " or source_attachment_id (an image the owner attached), not both or neither."
+            )
+        source = await _source(image_id, attachment_id, ctx)
+        if isinstance(source, str):
+            return source
+        if refused := _not_editable(source[0]):
+            return refused
+        extra: list[bytes] = []
+        for ref in refs:
+            # A reference may be either kind of chat image; try ours, then an attachment.
+            got = await _source(ref, "", ctx)
+            if isinstance(got, str):
+                got = await _source("", ref, ctx)
+            if isinstance(got, str):
+                return f"Reference image {ref}: {got}"
+            if refused := _not_editable(got[0]):
+                return f"Reference image {ref}: {refused}"
+            extra.append(got[0])
+        try:
+            row = await render.edit(
+                ctx.session,
+                prompt=prompt,
+                source_bytes=source[0],
+                source_sha=source[1],
+                resolution=resolution,
+                extra_sources=extra,
+                seed=seed,
+                on_progress=_progress(ctx),
+            )
+        except _RENDER_ERRORS as exc:
+            return _failure(exc, "edit_image")
+        return _shown(row, "edited")
+
+    return {"generate_image": generate_image_tool, "edit_image": edit_image_tool}
+
+
+class _Invalid(ValueError):
+    """A bad argument; its message is the sentence the model gets back."""
+
+
+# Every failure the render core is documented to raise; anything else is a bug and
+# propagates to the loop's own handler rather than being dressed up as a sentence.
+_RENDER_ERRORS = (NoRoomError, ModelNotInstalledError, RenderValidationError, ImageGenError)
+
+
+def _not_editable(data: bytes) -> str:
+    """Why these bytes cannot be an edit source, or "" (an attachment may be a PDF or a
+    video; ComfyUI would only fail on it after the model load)."""
+    if sniff_image_media_type(data) is None:
+        return "That is not an image (PNG, JPEG, GIF or WebP)."
+    if len(data) > MAX_SOURCE_BYTES:
+        return f"That image is too large to edit ({MAX_SOURCE_BYTES // (1024 * 1024)} MB limit)."
+    return ""
+
+
+def _seed(arguments: dict) -> int | None:
+    """The seed, or None for a random one. Bounded to the signed 63-bit range the row's
+    BIGINT column holds, so a wild value is refused here, not after the render."""
+    raw = arguments.get("seed")
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int | str):
+        raise _Invalid("`seed` must be a whole number.")
+    try:
+        seed = int(raw)
+    except ValueError:
+        raise _Invalid("`seed` must be a whole number.") from None
+    if not 0 <= seed < 2**63:
+        raise _Invalid("`seed` must be between 0 and 9223372036854775807.")
+    return seed
+
+
+def _prompt(arguments: dict) -> str:
+    prompt = str(arguments.get("prompt") or "").strip()
+    if not prompt:
+        raise _Invalid("Give a `prompt`: what the image should show (or, for an edit, the change).")
+    return prompt[:_PROMPT_MAX_CHARS]
+
+
+def _choice(arguments: dict, name: str, allowed: tuple[str, ...], *, default: str = "") -> str:
+    """The validated value; with no default the argument is required (every call names its
+    resolution, owner 2026-12-13, so a render's cost is always a deliberate choice)."""
+    raw = str(arguments.get(name) or "").strip().lower()
+    if not raw and default:
+        return default
+    if not raw:
+        raise _Invalid(f"`{name}` is required: one of {', '.join(allowed)}.")
+    if raw not in allowed:
+        raise _Invalid(f"`{name}` must be one of: {', '.join(allowed)}.")
+    return raw
+
+
+def _reference_ids(raw: object) -> list[str]:
+    if raw in (None, "", []):
+        return []
+    items = raw if isinstance(raw, list) else [raw]
+    ids = [str(i).strip() for i in items if str(i).strip()]
+    if len(ids) > MAX_REFERENCES:
+        raise _Invalid(
+            f"At most {MAX_REFERENCES} reference images (with the source that makes"
+            f" {MAX_EDIT_IMAGES})."
+        )
+    return ids
+
+
+def _progress(ctx: ToolContext) -> OnProgress | None:
+    """The sampler's step + preview onto the chat's live render card, when streaming."""
+    emit = ctx.emit_progress
+    if emit is None:
+        return None
+
+    def on_progress(step: int, total: int, preview: bytes | None) -> None:
+        uri = None
+        if preview:
+            # ComfyUI's previews are JPEG unless its preview format is set to PNG.
+            mime = "image/png" if preview[:4] == b"\x89PNG" else "image/jpeg"
+            uri = f"data:{mime};base64,{base64.b64encode(preview).decode('ascii')}"
+        emit(step, total, uri, None)
+
+    return on_progress
+
+
+def _shown(row: GeneratedImage, verb: str) -> ToolOutput:
+    summary = (
+        f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
+        + _USE_IT.format(id=row.id)
+    )
+    return ToolOutput(summary, view=chat_image_view(row), result_brief=f"{row.width}×{row.height}")
+
+
+def _failure(exc: Exception, tool: str) -> str:
+    if isinstance(exc, NoRoomError):
+        return (
+            f"{exc} Tell the owner; nothing was unloaded. They can free memory, or ask again"
+            " at a smaller resolution."
+        )
+    if isinstance(exc, ModelNotInstalledError | RenderValidationError):
+        return str(exc)
+    if isinstance(exc, ImageGenInterrupted):
+        return "The owner stopped the render. Nothing was saved."
+    # The raw error can carry ComfyUI's workflow-rejection body: logged, not handed over.
+    log.warning("agent.image_make_failed", tool=tool, error=str(exc))
+    return "The image model failed on that render. Tell the owner; trying again may work."

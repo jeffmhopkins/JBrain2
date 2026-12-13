@@ -114,11 +114,11 @@ log = structlog.get_logger()
 TOOLS_DIR = Path(__file__).parent / "tools"
 _DEFAULT_LIMIT = 8
 
-# jerv's read-only `analyze_image` vision sidecar (image GENERATION is not an agent
-# tool — the owner drives ComfyUI through the Images launcher, api/images_render.py).
-# Optional: dropped from the registry when no ComfyUI/vision wiring is configured (no
-# handlers passed), so an unconfigured box silently lacks the feature.
-OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image"})
+# jerv's image sidecars: the `analyze_image` vision read (wired whenever a vision route
+# is), and `generate_image` / `edit_image` over the Images launcher's render core
+# (agent/imagemaketools.py), wired only when image hosting is on. Each is dropped from the
+# registry when its handler is not passed, so an unconfigured box silently lacks it.
+OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image"})
 # jerv's on-box audio transcription sidecar, dropped from the registry when the
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})
@@ -1260,9 +1260,9 @@ def build_registry(
     projection), propose_correction and propose_merge (which stage a Proposal,
     never write), and the egress connector tools (which stage an egress Proposal,
     never call out).
-    `image_handlers` is jerv's local `analyze_image` vision read, present only when a
-    ComfyUI is configured; when absent the sidecar is dropped (graceful degrade,
-    docs/archive/IMAGE_GEN_PLAN.md).
+    `image_handlers` is jerv's `analyze_image` vision read (when a vision route exists) and
+    the `generate_image`/`edit_image` pair (only when ComfyUI is configured); an optional
+    sidecar without its handler is dropped (graceful degrade).
     Fails at startup if a sidecar and handler don't match exactly, so a new .tool
     can never ship unwired."""
     spawn_ref = SpawnRef()

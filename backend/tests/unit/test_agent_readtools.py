@@ -1547,6 +1547,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "e5bf0cfb7019958bc3088639943a0e5d024c5b64f5674930c783966374bbe538",
         ),
+        "generate_image.tool": (
+            "generate_image",
+            1,
+            "dad1993ac0eec0b18d00afc1aadbc21000a6c41d89af71e8243c45f11af5185f",
+        ),
+        "edit_image.tool": (
+            "edit_image",
+            1,
+            "9d5fb7e56ae2b084e5340d87b3fdd85ff3e5ccb8f6e376362ace37f495cd9980",
+        ),
         "transcribe.tool": (
             "transcribe",
             4,
@@ -1747,13 +1757,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "render_html.tool": (
             "render_html",
-            3,
-            "3fff85a9c7012b88bf6d02ed79628bef15bdab544da65ec6601e144aa97914a7",
+            4,
+            "a5e335e6633637a27e6582e6d65f0fc732d78b8e8c6d48589c9515f2b29f0a10",
         ),
         "canvas.tool": (
             "canvas",
-            4,
-            "1fe9aff47b4130e4501e1682a396dc2cc0d3571b9591500c3bd82039813d7376",
+            5,
+            "87341923e1568c94bdd5f1b60550750172916195e31e4574b5d4057dac9bba3c",
         ),
         "crop_regions.tool": (
             "crop_regions",

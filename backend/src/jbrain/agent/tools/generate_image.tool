@@ -1,0 +1,56 @@
+---
+name: generate_image
+version: 1
+permission: web
+side_effecting: true
+cost_class: expensive
+# NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
+# render_html.tool). Allowed values live in the descriptions; the handler validates them.
+params:
+  type: object
+  properties:
+    prompt:
+      type: string
+      description: "What the picture shows, as a vivid scene description: subject, setting, lighting, style, mood, camera/framing (e.g. \"portrait of a weathered starship engineer, oil-stained jumpsuit, warm workshop light, painterly sci-fi illustration, head and shoulders\")."
+    resolution:
+      type: string
+      description: "REQUIRED. tiny (512px, ~2-4 s warm: portraits, avatars, thumbnails, quick scene art), small (768px), medium (1024px, the model's native size: a finished picture), or large (1280px: only when the owner wants detail). Smaller is faster; pick the smallest that serves the use."
+    aspect:
+      type: string
+      description: "square (default), portrait (3:4), landscape (4:3), tall (9:16, phone wallpaper) or wide (16:9, a banner or scene backdrop)."
+    seed:
+      type: integer
+      description: Reuse a seed from an earlier image to keep its look while changing the prompt (optional; omitted = random).
+  required: [prompt, resolution]
+examples:
+  - {prompt: "a single red poppy in a sunlit meadow, shallow depth of field, soft morning light, photograph", resolution: "medium"}
+  - {prompt: "portrait of a grizzled asteroid miner, scar across the cheek, helmet under arm, gritty sci-fi concept art, head and shoulders", resolution: "tiny", aspect: "portrait"}
+  - {prompt: "a quiet starport at dusk, cargo haulers on the pad, amber lights, cinematic matte painting, no text", resolution: "small", aspect: "wide"}
+---
+Paint a picture on the owner's own box with FLUX.2 [klein] 4B and show it in the chat. It
+renders beside the language model in a few seconds once warm (the first one loads the model,
+~15-30 s). The owner sees a live preview while it samples, then the image card.
+
+**What it is good at:** scenes, portraits and characters, creatures, landscapes, objects,
+textures, moods, art styles (photo, painting, concept art, pixel art, watercolor), and
+backgrounds or backdrops for something else.
+
+**What it cannot do — do not ask it to:** charts, graphs, tables, diagrams, maps with real
+geography, UI mockups, exact text or numbers (signs, labels, captions, logos come out as
+gibberish), precise counts or layouts, or a specific real person's likeness. For anything
+that needs exact text, numbers or structure, generate only the picture part (a background,
+an illustration, a texture — say "no text" in the prompt) and then lay the precise content
+over it with `render_html`, referencing this image as `jbrain-image:<image_id>`. For a data
+chart use `render_bars` / `render_chart` instead.
+
+**Always pick `resolution`.** tiny for portraits, avatars, tokens and fast scene art (resize
+in HTML if you need it smaller; there is nothing below 512), medium for a finished
+standalone picture, large only when asked for detail.
+
+Write the prompt as a description, not an instruction ("a lighthouse in a storm at night,
+crashing waves, oil painting", not "make me a picture of…"). No negative prompt: say what
+you want, and add "no text" when the image must stay clean for an overlay.
+
+If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
+tell the owner, and offer a smaller resolution. The result's `image_id` works for the rest of
+the chat with `edit_image`, `analyze_image` and `render_html`.
