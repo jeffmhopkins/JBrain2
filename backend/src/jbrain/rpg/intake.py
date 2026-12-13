@@ -29,6 +29,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm.errors import LlmError
 from jbrain.llm.promptfile import load_prompt
@@ -265,14 +266,19 @@ def _history(messages: Sequence[dict[str, str]]) -> list[LlmMessage]:
 
 
 async def _ask(llm: Conversant, system: str, messages: Sequence[LlmMessage]) -> str:
-    result = await llm.converse(
-        _TASK,
-        system=system,
-        messages=messages,
-        max_tokens=_MAX_TOKENS,
-        strength=_PROMPT.strength,
-        slot_role=_ROLE,
-    )
+    with model_calls.about(
+        activity=model_calls.GAMES,
+        kind="Character creation",
+        purpose="Helping you make a character",
+    ):
+        result = await llm.converse(
+            _TASK,
+            system=system,
+            messages=messages,
+            max_tokens=_MAX_TOKENS,
+            strength=_PROMPT.strength,
+            slot_role=_ROLE,
+        )
     return str(getattr(result, "text", "") or "").strip()
 
 

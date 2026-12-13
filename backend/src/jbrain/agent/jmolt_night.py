@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.agent.agents import agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.jmolt_owner import jmolt_owner_principal_id
@@ -619,39 +620,46 @@ class JmoltNightRunner:
                     or elapsed >= JMOLT_NIGHT_WALL_CLOCK_S - JMOLT_REFLECTION_MARGIN_S
                 )
                 sitting += 1
-                done, summary, error, empty = await self._run_sitting(
-                    owner_ctx,
-                    session.id,
-                    profile,
-                    read_ctx,
-                    tz,
-                    sitting=sitting,
-                    first_night=first_night,
-                    woke_at=woke_at,
-                    now=now,
-                    # The advisory note and the pending-actions line ride EVERY sitting: each is
-                    # a fresh-context turn with no memory of the last, so the human's note and
-                    # what jmolt has already staged must be re-supplied or they are lost.
-                    advisory=advisory,
-                    pending=await self._done_tonight_block(read_ctx, woke_at, tz),
-                    # Same reasoning, two more blocks that must ride every sitting: what
-                    # actually happens to tonight's writes (read live, never asserted) and
-                    # the ones that failed on the way out — the only channel jmolt has for
-                    # either. Both are best-effort; neither may stop a night.
-                    # Rides EVERY sitting, reflection included — the closing sitting is
-                    # where the defect this fixes actually shows up.
-                    standing=_standing_block(*await self._standing_state(read_ctx)),
-                    release=_release_block(await self._autonomy(owner_ctx)),
-                    failures=await self._failures_block(read_ctx),
-                    unsaved=_nothing_saved_block(
-                        sitting, await self._wrote_tonight(read_ctx, woke_at)
-                    ),
-                    # The handle IS re-injected every sitting: each is a fresh-context turn, and
-                    # a jmolt that forgot its own name mid-night would be worse than repetition.
-                    identity=identity,
-                    retrying=retrying,
-                    reflection=reflection_due,
-                )
+                with model_calls.about(
+                    activity=model_calls.JOBS,
+                    kind="jmolt night",
+                    subject="Moltbook",
+                    ref=f"chat:{session.id}",
+                    purpose="Closing reflection" if reflection_due else f"Sitting {sitting}",
+                ):
+                    done, summary, error, empty = await self._run_sitting(
+                        owner_ctx,
+                        session.id,
+                        profile,
+                        read_ctx,
+                        tz,
+                        sitting=sitting,
+                        first_night=first_night,
+                        woke_at=woke_at,
+                        now=now,
+                        # The advisory note and the pending-actions line ride EVERY sitting: each is
+                        # a fresh-context turn with no memory of the last, so the human's note and
+                        # what jmolt has already staged must be re-supplied or they are lost.
+                        advisory=advisory,
+                        pending=await self._done_tonight_block(read_ctx, woke_at, tz),
+                        # Same reasoning, two more blocks that must ride every sitting: what
+                        # actually happens to tonight's writes (read live, never asserted) and
+                        # the ones that failed on the way out — the only channel jmolt has for
+                        # either. Both are best-effort; neither may stop a night.
+                        # Rides EVERY sitting, reflection included — the closing sitting is
+                        # where the defect this fixes actually shows up.
+                        standing=_standing_block(*await self._standing_state(read_ctx)),
+                        release=_release_block(await self._autonomy(owner_ctx)),
+                        failures=await self._failures_block(read_ctx),
+                        unsaved=_nothing_saved_block(
+                            sitting, await self._wrote_tonight(read_ctx, woke_at)
+                        ),
+                        # The handle IS re-injected every sitting: each is a fresh-context turn, and
+                        # a jmolt that forgot its own name mid-night would be worse than repetition.
+                        identity=identity,
+                        retrying=retrying,
+                        reflection=reflection_due,
+                    )
                 # A sitting that did nothing usable is not a real sitting: undo the count and
                 # re-run it (with a nudge) rather than burning a slot. Capped CONSECUTIVELY so
                 # a wedged model can't loop the whole hour while an intermittent fault costs

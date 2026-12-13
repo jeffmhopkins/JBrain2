@@ -37,7 +37,7 @@ from jbrain.llm.engine import SERVICE as _ENGINE_SERVICE
 from jbrain.storage import BackupShelf, BlobStore
 from jbrain.tasks.schedule import FREQS
 from jbrain.usage import usage_summary
-from jbrain.vitals_ring import VitalsRing, seconds_to_next_tick
+from jbrain.vitals_ring import RING_SAMPLES, VitalsRing, seconds_to_next_tick
 from jbrain.workflow import scheduler
 from jbrain.workflow.automations import AutomationsReader
 from jbrain.workflow.registry import ActionRegistry
@@ -979,25 +979,52 @@ async def turn_detail(run_id: str, request: Request, principal: PrincipalDep) ->
 class VitalsSampleOut(BaseModel):
     at_ms: int
     gpu: float | None
+    # A downsampled point's highest reading, so a short spike survives the average. Null on
+    # one-second samples, where the reading is its own peak.
+    gpu_max: float | None = None
 
 
 class VitalsHistoryOut(BaseModel):
     samples: list[VitalsSampleOut]
+    # How far apart the samples are: 1 from the ring, 30 or more from the host history.
+    step_seconds: int = 1
 
 
-# The widest window the detail graph offers. A request past this is clamped rather than
-# rejected — the ring simply has no more to give.
+# The agent roster's and box events' widest window: they answer for the moment, not the week.
 _MAX_HISTORY_SECONDS = 900
+# The widest window the graph offers. A request past this is clamped rather than rejected.
+_MAX_GRAPH_SECONDS = 7 * 86400
 
 
 @router.get("/vitals/history")
-async def vitals_history(request: Request, seconds: int = _MAX_HISTORY_SECONDS) -> VitalsHistoryOut:
-    """The GPU load already recorded, so the detail graph opens with a past instead of
-    filling from empty after a reload. Sampled once a second in-process (vitals_ring)."""
+async def vitals_history(
+    request: Request, principal: PrincipalDep, seconds: int = _MAX_HISTORY_SECONDS
+) -> VitalsHistoryOut:
+    """The GPU load already recorded, so the graph opens with a past instead of filling from
+    empty after a reload. Up to the ring's span (an hour) it is every one-second sample
+    (vitals_ring); past it, the host history Ops already keeps (30-second samples, hourly
+    beyond two days), downsampled to a few hundred points with each point's peak kept."""
     ring = cast(VitalsRing, request.app.state.vitals_ring)
-    window = max(1, min(seconds, _MAX_HISTORY_SECONDS))
+    window = max(1, min(seconds, _MAX_GRAPH_SECONDS))
+    if window <= RING_SAMPLES:
+        return VitalsHistoryOut(
+            samples=[VitalsSampleOut(**cast(dict[str, Any], s)) for s in ring.since(window)]
+        )
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    found = await ops_metrics.history(
+        maker, ctx, since=datetime.now(tz=UTC) - timedelta(seconds=window)
+    )
     return VitalsHistoryOut(
-        samples=[VitalsSampleOut(**cast(dict[str, Any], s)) for s in ring.since(window)]
+        samples=[
+            VitalsSampleOut(
+                at_ms=int(datetime.fromisoformat(p["t"]).timestamp() * 1000),
+                gpu=p["gpu_busy_percent"],
+                gpu_max=p["gpu_busy_max"],
+            )
+            for p in found["points"]
+        ],
+        step_seconds=int(found["step_seconds"]),
     )
 
 
@@ -1058,8 +1085,16 @@ async def vitals_events(
 
 
 class ModelCallGroupOut(BaseModel):
-    """Every call in the window from one caller, for one purpose, on one model."""
+    """Every call in the window for one thing (a chat, a campaign, a Coder session, a job
+    kind), from one caller, on one model."""
 
+    # chat | games | coder | jobs: the feature, which the page colors by (jbrain.model_calls).
+    activity: str
+    # What kind of work ("Campaign GM"), the thing it belongs to ("The Sunken Keep"), and a
+    # link the page can open ("campaign:<id>"). Empty for a call made outside any scope.
+    kind: str
+    subject: str
+    ref: str
     # assistant | creature | code | external | pet | background (jbrain.model_calls).
     caller: str
     # Whose call: a creature's persona name, else its robot, else empty.
@@ -1074,6 +1109,13 @@ class ModelCallGroupOut(BaseModel):
     # How long these calls held a model INSIDE the window, summed. Calls overlap on a pooled
     # engine, so the groups can add up to more than the window.
     busy_ms: int
+    input_tokens: int
+    cached_tokens: int
+    output_tokens: int
+    # Tokens a second over the group's calls (total tokens over total seconds), null when
+    # nothing in it could be timed.
+    prefill_tps: float | None
+    decode_tps: float | None
     last_ms: int | None
 
 
@@ -1084,16 +1126,49 @@ class ModelCallOut(BaseModel):
     caller: str
     who: str
     label: str
+    task: str
     model: str
     local: bool
     # running | ok | failed | stopped (canceled, timed out, or cut off by a restart).
     status: str
     error: str
     source: str
+    activity: str
+    kind: str
+    subject: str
+    ref: str
+    # Why it ran, in the owner's words ("Narrating turn 14 of The Sunken Keep").
+    purpose: str
+    # What the server reported; null when it reported nothing (yet).
+    input_tokens: int | None
+    cached_tokens: int | None
+    output_tokens: int | None
+    # A running call's output so far, estimated from what has streamed; null once settled.
+    live_tokens: int | None
+    # When the model started answering; everything before was reading the prompt.
+    first_token_ms: int | None
+    # Prompt tokens read (not served from cache) and answer tokens written, per second.
+    prefill_tps: float | None
+    decode_tps: float | None
+    # True when the speeds are the engine's own timings; false when split at the first token,
+    # which counts a cold model load as reading.
+    timed_by_engine: bool
+
+
+class ModelCallActivityOut(BaseModel):
+    """One feature's share of the window."""
+
+    activity: str
+    calls: int
+    # On-box model time only: a cloud call holds no GPU, and is counted in `cloud` instead.
+    busy_ms: int
+    output_tokens: int
+    cloud: int
 
 
 class ModelCallsOut(BaseModel):
     groups: list[ModelCallGroupOut]
+    activities: list[ModelCallActivityOut]
     # Every call still open, however old: a long one must not be pushed out of view by a busy
     # creature's newer calls while it is still holding the GPU.
     running: list[ModelCallOut]
@@ -1101,23 +1176,122 @@ class ModelCallsOut(BaseModel):
     calls: list[ModelCallOut]
 
 
+# The widest window the call reads take: the page's longest range.
+_MAX_CALLS_SECONDS = 7 * 86400
+
+
+def _calls_window(seconds: int) -> int:
+    return max(1, min(seconds, _MAX_CALLS_SECONDS))
+
+
 @router.get("/vitals/calls")
 async def vitals_calls(
     request: Request, principal: PrincipalDep, seconds: int = _MAX_HISTORY_SECONDS
 ) -> ModelCallsOut:
-    """Every model call overlapping the window the graph is showing, from every caller.
-
-    The agent roster lists only agent turns, so a GPU pinned by a thinking creature, a code
-    session or the worker's ingest read as "No agent turns" with nothing to name it. This is
-    the record from the layer every one of those passes through (jbrain.model_calls)."""
+    """Every model call overlapping the window the graph is showing, from every caller,
+    each saying what it is, what it was for, and how fast it read and wrote
+    (jbrain.model_calls)."""
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
-    window = max(1, min(seconds, _MAX_HISTORY_SECONDS))
-    found = await model_calls.window(maker, ctx, seconds=window)
+    found = await model_calls.window(maker, ctx, seconds=_calls_window(seconds))
     return ModelCallsOut(
         groups=[ModelCallGroupOut(**g) for g in found["groups"]],
+        activities=[ModelCallActivityOut(**a) for a in found["activities"]],
         running=[ModelCallOut(**c) for c in found["running"]],
         calls=[ModelCallOut(**c) for c in found["calls"]],
+    )
+
+
+class ModelCallAttributionOut(BaseModel):
+    start_ms: int
+    step_ms: int
+    # Per feature, the seconds its calls held an on-box model in each bucket, oldest first.
+    busy_s: dict[str, list[float]]
+
+
+# Enough buckets for a phone-wide graph at any range, few enough that a 7-day read stays small.
+_MAX_BUCKETS = 400
+
+
+@router.get("/vitals/attribution")
+async def vitals_attribution(
+    request: Request,
+    principal: PrincipalDep,
+    seconds: int = _MAX_HISTORY_SECONDS,
+    buckets: int = 120,
+) -> ModelCallAttributionOut:
+    """Which feature held the box's models when, so the GPU graph can be colored by who
+    used it. Split by time held, never by GPU share: one reading cannot be divided between
+    concurrent calls honestly (jbrain.model_calls.attribution)."""
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    found = await model_calls.attribution(
+        maker,
+        ctx,
+        seconds=_calls_window(seconds),
+        buckets=max(1, min(buckets, _MAX_BUCKETS)),
+    )
+    return ModelCallAttributionOut(**found)
+
+
+class SpeedSeriesOut(BaseModel):
+    # Per bucket, oldest first; null where the model ran nothing timeable.
+    prefill: list[float | None]
+    decode_lo: list[float | None]
+    decode: list[float | None]
+    decode_hi: list[float | None]
+
+
+class ModelSpeedOut(BaseModel):
+    model: str
+    local: bool
+    calls: int
+    # Medians over the window's timeable calls, tokens a second.
+    prefill_tps: float | None
+    decode_tps: float | None
+    ttft_ms: int | None
+    # Of the prompt tokens read, the share served from the prompt cache.
+    cache_reuse: float | None
+    input_tokens: int
+    output_tokens: int
+    series: SpeedSeriesOut | None
+
+
+class SpeedOut(BaseModel):
+    start_ms: int
+    step_ms: int
+    models: list[ModelSpeedOut]
+    # The window's slowest on-box calls by decode speed, slowest first.
+    slowest: list[ModelCallOut]
+
+
+@router.get("/vitals/speed")
+async def vitals_speed(
+    request: Request,
+    principal: PrincipalDep,
+    seconds: int = 86400,
+    buckets: int = 48,
+) -> SpeedOut:
+    """Prefill and decode speed per model over the window (the vitals Speed tab)."""
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    found = await model_calls.speed(
+        maker,
+        ctx,
+        seconds=_calls_window(seconds),
+        buckets=max(1, min(buckets, _MAX_BUCKETS)),
+    )
+    return SpeedOut(
+        start_ms=found["start_ms"],
+        step_ms=found["step_ms"],
+        models=[
+            ModelSpeedOut(
+                **{k: v for k, v in m.items() if k != "series"},
+                series=SpeedSeriesOut(**m["series"]) if m["series"] else None,
+            )
+            for m in found["models"]
+        ],
+        slowest=[ModelCallOut(**c) for c in found["slowest"]],
     )
 
 

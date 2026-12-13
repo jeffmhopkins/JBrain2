@@ -20,6 +20,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.db.session import scoped_session
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
@@ -84,13 +85,19 @@ class ResearchReportTitler:
         # persist_report so the title follows the SAME model as the report — mirroring how the
         # session titler follows the chat's model. None (default route) when no model was pinned.
         model_spec = payload.get("model_spec")
-        result = await self._router.complete(
-            _TASK,
-            system=_TITLE.render(),
-            user_text=user_text,
-            max_tokens=_TITLE_MAX_TOKENS,
-            spec_override=str(model_spec) if model_spec is not None else None,
-        )
+        with model_calls.about(
+            activity=model_calls.JOBS,
+            kind="Research report",
+            ref=f"report:{report_id}",
+            purpose="Titling a research report",
+        ):
+            result = await self._router.complete(
+                _TASK,
+                system=_TITLE.render(),
+                user_text=user_text,
+                max_tokens=_TITLE_MAX_TOKENS,
+                spec_override=str(model_spec) if model_spec is not None else None,
+            )
         title = _clean_title(result.text or "")
         if not title:
             return  # a blank generation leaves the fallback in place; the retry may do better

@@ -1,6 +1,7 @@
 // One Coder session (CODER_SESSIONS_PLAN C4; binding mock
 // docs/mocks/coder-session/a-own-screen.html): a slim header (back, state dot, repo · branch,
-// the network chip, ⋯), then compact tabs Chat | Terminal | Preview.
+// the network chip, ⋯), then compact tabs Chat | Terminal | Preview, and Desktop when the
+// session runs one (C6b).
 //
 // The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
 // chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
@@ -16,6 +17,7 @@ import type { PlanEntry } from "../agent/types";
 import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
 import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { DesktopPane } from "../coder/DesktopPane";
 import { DesktopSwitch } from "../coder/DesktopSwitch";
 import {
   MOVING_STATES,
@@ -35,6 +37,7 @@ import {
   ChevronLeftIcon,
   CodeIcon,
   EyeIcon,
+  MonitorIcon,
   MoreIcon,
   TerminalIcon,
 } from "../components/icons";
@@ -55,7 +58,7 @@ const CLOSE_TOO_MANY = 4429;
 // conversation styling (Research's has no capture destination row).
 const SEG: SegState = { row: "main", mode: "research" };
 
-type Tab = "chat" | "term";
+type Tab = "chat" | "term" | "desktop";
 
 function detailOf(err: unknown): string {
   return err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong";
@@ -87,6 +90,10 @@ export function CoderSessionScreen({
   useEffect(() => {
     if (tab === "term") setTermOpened(true);
   }, [tab]);
+  // A restart without the desktop takes its tab away.
+  useEffect(() => {
+    if (!row.desktop && tab === "desktop") setTab("chat");
+  }, [row.desktop, tab]);
   const [termNote, setTermNote] = useState<string | null>(null);
   // Bumped to dial a fresh terminal (after a start, or Reconnect).
   const [termNonce, setTermNonce] = useState(0);
@@ -272,6 +279,18 @@ export function CoderSessionScreen({
           <TerminalIcon size={16} />
           Terminal
         </button>
+        {row.desktop && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "desktop"}
+            className={tab === "desktop" ? "on" : ""}
+            onClick={() => setTab("desktop")}
+          >
+            <MonitorIcon size={16} />
+            Desktop
+          </button>
+        )}
         {/* Preview lands with its hardening in a later C4 wave (CODER_SESSIONS_PLAN C4). */}
         <button type="button" role="tab" aria-selected={false} className="ghost" disabled>
           <EyeIcon size={16} />
@@ -383,6 +402,21 @@ export function CoderSessionScreen({
             />
           )}
         </div>
+        {tab === "desktop" && (
+          <div className="coder-pane">
+            {running ? (
+              <DesktopPane sid={row.sid} onNotRunning={() => void reread()} />
+            ) : (
+              <NotRunning
+                row={row}
+                acting={acting}
+                desktop={startDesktop}
+                onDesktop={setStartDesktop}
+                onStart={startAgain}
+              />
+            )}
+          </div>
+        )}
       </div>
       {netOpen && (
         <NetworkSheet

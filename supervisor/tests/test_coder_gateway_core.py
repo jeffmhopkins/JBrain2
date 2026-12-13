@@ -145,7 +145,9 @@ class CoreRig:
         self.relay = Relay()
         self.gateway: Any = None
 
-    async def start(self, relay_port: int | None = None, **limits: Any) -> Any:
+    async def start(
+        self, relay_port: int | None = None, *, desktop: bool = False, **limits: Any
+    ) -> Any:
         port = await self.relay.start()
         config = gw.load_config(
             env(
@@ -156,7 +158,9 @@ class CoreRig:
             )
         )
         config = dataclasses.replace(
-            config, relay_port=port if relay_port is None else relay_port
+            config,
+            relay_port=port if relay_port is None else relay_port,
+            desktop=desktop,
         )
         self.gateway = gw.Gateway(config, gw.Limits(**{**TEST_LIMITS, **limits}))
         await self.gateway.start(http_port=0, proxy_port=0, core_port=0)

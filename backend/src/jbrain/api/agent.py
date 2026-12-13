@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from jbrain import model_calls
 from jbrain.agent import history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
@@ -2281,7 +2282,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # run id we expose on the response header.
     live = _LiveTurn(session.id, started=turn_started)
     live.question = body.message if body.owner_authored else ""
-    live.task = asyncio.create_task(drive_turn(live))
+    # The task copies the scope at creation, so every call the turn makes (its rounds, a
+    # tool's vision call, a sub-agent's) is listed under this chat on Box vitals.
+    with model_calls.about(
+        activity=model_calls.CHAT,
+        kind="Chat",
+        subject=session.title or "",
+        ref=f"chat:{session.id}",
+        purpose="Picking up a finished result"
+        if body.deferred_outcome
+        else "Answering your message",
+    ):
+        live.task = asyncio.create_task(drive_turn(live))
     request.app.state.live_turns[run_id] = live
     runs = getattr(request.app.state, "run_bus", None)
 

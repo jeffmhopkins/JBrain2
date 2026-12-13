@@ -1,0 +1,85 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<title>Box vitals · B · Lanes</title>
+<link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="vitals.css"><script src="vitals.js"></script></head>
+<body>
+<p class="dir">B · "Lanes" — every chat, session and job gets its own row on the clock</p>
+<p class="dirsub">The GPU line stays one color, like today. Under it, each thing that called a model is a lane on the same time axis, grouped by feature, so you read overlap directly: what started the spike, what ran alongside it. Tap a bar for a sheet with that call; tap again for the full page (same as A's). Best for "what was running at 3am?" questions.</p>
+<div class="row3">
+  <div><p class="cap">1 · 1h — one lane per chat, campaign, creature, Coder session, job</p>
+  <div class="phone">${TOP}
+    <div class="scroll" style="gap:8px">
+      <div class="hdrrow"><span class="big">96%</span><span class="lbl">GPU busy now</span><span class="rt">2 calls running<br>1h avg 38% · peak 99%</span></div>
+      ${SEGS1H}
+      <div style="display:grid;grid-template-columns:96px 1fr;gap:8px"><span class="micro dim3" style="align-self:end">GPU</span><div class="chart" id="b1"></div></div>
+      <div style="display:grid;grid-template-columns:96px 1fr;gap:8px"><span></span><div class="axis" style="margin-top:0"><span>9:29a</span><span>9:44a</span><span>9:59a</span><span>10:14a</span><span>now</span></div></div>
+      ${LANES1}
+      <div class="foot">Striped = still running. Hollow = cloud call (no GPU). Lanes sort by most recent; a quiet lane folds away after its window.</div>
+    </div>
+  </div></div>
+
+  <div><p class="cap">2 · Tap a bar — a sheet names the call without leaving the lanes</p>
+  <div class="phone">${TOP}
+    <div class="scroll" style="gap:8px">
+      <div class="hdrrow"><span class="big">96%</span><span class="lbl">GPU busy now</span><span class="rt">2 calls running<br>1h avg 38% · peak 99%</span></div>
+      ${SEGS1H}
+      <div style="display:grid;grid-template-columns:96px 1fr;gap:8px"><span class="micro dim3" style="align-self:end">GPU</span><div class="chart" id="b2"></div></div>
+      ${LANES1SEL}
+    </div>
+    <div class="scrim" style="top:330px"></div>
+    <div class="sheet"><div class="grab"></div>
+      <div style="display:flex;align-items:center;gap:8px"><span class="st" style="width:3px;height:34px;border-radius:2px;background:var(--amber)"></span><div style="flex:1">
+        <div style="font-size:var(--fs-title);font-weight:500">Campaign GM · narrating</div>
+        <div class="sm">The Sunken Keep · round 14</div></div><span class="sm" style="font-variant-numeric:tabular-nums">6m 53s</span></div>
+      <div class="sm dim">Writing the GM's reply to the party's turn</div>
+      <div class="phases"><i style="flex:.4;background:var(--text-3)"></i><i style="flex:93;background:var(--steel)"></i><i style="flex:320;background:var(--amber)"></i></div>
+      <div class="phl"><span>waited 0.4s</span><span>read 38.2k at 410 t/s</span><span>writing at 31 t/s…</span></div>
+      <div class="metrics"><div><span>In</span><b>38.2k</b></div><div><span>Cached</span><b>92%</b></div><div><span>Out</span><b>1,212</b></div></div>
+      <div style="display:flex;gap:8px"><button class="btn block">Open campaign</button><button class="btn block pri">Full detail ›</button></div>
+    </div>
+  </div></div>
+
+  <div><p class="cap">3 · 24h — lanes become density strips (one tick = a burst of calls)</p>
+  <div class="phone">${TOP}
+    <div class="scroll" style="gap:8px">
+      <div class="hdrrow"><span class="big">22%</span><span class="lbl">avg GPU, 24h</span><span class="rt">busy 5.3h · 1,980 calls<br>peak 99% at 7:01a</span></div>
+      ${SEGS24}
+      <div style="display:grid;grid-template-columns:96px 1fr;gap:8px"><span class="micro dim3" style="align-self:end">GPU</span><div class="chart" id="b3"></div></div>
+      <div style="display:grid;grid-template-columns:96px 1fr;gap:8px"><span></span><div class="axis" style="margin-top:0"><span>11a</span><span>5p</span><span>11p</span><span>5a</span><span>now</span></div></div>
+      ${LANES24}
+    </div>
+  </div></div>
+</div>
+<div class="notes">
+  <div><h3>What it's good at</h3><ul><li>Overlap and cause: you see the GM and Dave starting together at 10:22 under the spike.</li><li>Every lane is a named thing you can open (the chat, the campaign, the Coder session).</li></ul></div>
+  <div><h3>Trade-offs</h3><ul><li>Dense on a phone: past ~8 lanes it needs folding ("+4 quieter").</li><li>Less good at "how much" (tokens, share) than A or C; that lives in the sheet.</li></ul></div>
+  <div><h3>Same backend as A</h3><ul><li>Calls tagged with where/why, tokens and speeds; 30-day call retention; ranges past 1h read the Ops 30-second GPU history.</li></ul></div>
+</div>
+<script>
+const bar = (k, a, b, cls = "", style = "") => `<i class="${cls}" style="left:${a}%;width:${b - a}%;background:${C(k)};${style}"></i>`;
+const hollow = (k, a, b) => `<i style="left:${a}%;width:${b - a}%;background:transparent;box-shadow:inset 0 0 0 1.5px ${C(k)}"></i>`;
+const lane = (nm, sub, bars) => `<div class="lane"><div class="nm"><b>${nm}</b>${sub}</div><div class="tr">${bars}</div></div>`;
+const head = (k) => `<div class="lanehead"><i style="background:${C(k)}"></i>${ACT.find(a => a.key === k).name}</div>`;
+let dave = ""; for (let i = 0; i < 26; i++) { const a = 88.4 + i * 0.44; dave += bar("games", a, a + 0.25); }
+let coder = [[43,47],[48,52],[53.5,58],[59,63],[64,68]].map(([a,b]) => bar("coder", a, b)).join("");
+const lanes = (sel) => head("games")
+  + lane("The Sunken Keep", "campaign GM", bar("games", 88.3, 100, "run" + (sel ? " sel" : "")))
+  + lane("Dave", "creature · 214 thinks", dave + bar("games", 99.4, 100, "run"))
+  + head("coder") + lane("jbrain2", "vitals ranges · 41 calls", coder)
+  + head("chat") + lane("What's on this week?", "chat · 3 calls", bar("chat", 83.3, 88.3))
+  + lane("Heat pump options", "research · cloud", hollow("chat", 35, 48))
+  + lane("Garage shelf plan", "chat · 4 calls", bar("chat", 31.7, 40))
+  + head("jobs") + lane("Wiki: Strix Halo", "writing article", bar("jobs", 1.7, 20))
+  + lane("Inbox", "sorting 6 notes", bar("jobs", 11.7, 16.7));
+const dens = (k, spans) => spans.map(([a, b, o]) => `<i style="left:${a}%;width:${b - a}%;background:${C(k)};opacity:${o}"></i>`).join("");
+const L24 = head("games") + lane("The Sunken Keep", "campaign · 2 sessions", dens("games", [[33,46,.9],[96.5,100,.9]]))
+  + lane("Dave", "creature · 1,410 thinks", dens("games", [[30,48,.5],[96.5,100,.7]]))
+  + head("coder") + lane("jbrain2", "2 sessions · 160 calls", dens("coder", [[4,12,.7],[90,93,.8]]))
+  + head("chat") + lane("9 chats", "22 turns · tap to list", dens("chat", [[8,9,.8],[20,21,.6],[50,51,.9],[89,90,.9],[95,96,.8]]))
+  + head("jobs") + lane("Wiki", "lint + 4 articles", dens("jobs", [[63,74,.5],[93,95,.8]]))
+  + lane("Daily briefing", "7:00a", dens("jobs", [[83,84,.9]]))
+  + lane("Inbox", "18 notes sorted", dens("jobs", [[15,16,.7],[52,53,.7],[94,95,.7]]));
+const T = { TOP: topbar(), SEGS1H: rangeSegs("1h"), SEGS24: rangeSegs("24h"), LANES1: `<div class="lanes">${lanes(false)}</div>`, LANES1SEL: `<div class="lanes">${lanes(true)}</div>`, LANES24: `<div class="lanes">${L24}</div>` };
+document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, k) => T[k] ?? m);
+line(document.getElementById("b1"), 60, 240, { h: 64 }); line(document.getElementById("b2"), 60, 240, { h: 64, mark: 0.883 }); line(document.getElementById("b3"), 1440, 288, { h: 64 });
+hydrate();
+</script></body></html>

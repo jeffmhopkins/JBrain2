@@ -241,3 +241,184 @@ def test_a_creature_turn_the_gateway_refused_is_tracked_failed(
     monkeypatch.setattr(model_calls, "Call", spy)
     _creature_turn(tmp_path, 500)
     assert (outcomes[0]["status"], outcomes[0]["error"]) == ("failed", "gateway HTTP 500")
+
+
+# --- what a call says it is, and how fast it ran ---------------------------------------------
+
+
+async def test_a_call_is_listed_under_the_scope_it_was_made_in(writes: Writes) -> None:
+    """A dozen features share `agent.turn`; the scope, not the task, says which one ran."""
+    with (
+        model_calls.about(
+            activity=model_calls.GAMES,
+            kind="Campaign GM",
+            subject="The Sunken Keep",
+            ref="campaign:7",
+        ),
+        model_calls.about(purpose="Narrating turn 14"),
+    ):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    async with model_calls.track(model_calls.CODE, "coding", model="m", kind="Code mode"):
+        pass
+    await _drain()
+    gm, code = (p for sql, p in writes if "INSERT" in sql)
+    assert (gm["activity"], gm["kind"], gm["subject"], gm["ref"], gm["purpose"]) == (
+        "games",
+        "Campaign GM",
+        "The Sunken Keep",
+        "campaign:7",
+        "Narrating turn 14",
+    )
+    # Outside any scope the caller decides the feature, and the call site can name itself.
+    assert (code["activity"], code["kind"], code["subject"]) == ("coder", "Code mode", "")
+
+
+def test_a_scope_is_undone_when_its_block_ends() -> None:
+    with model_calls.about(activity=model_calls.CHAT, subject="x"):
+        assert model_calls.current().subject == "x"
+    assert model_calls.current() == model_calls.About()
+
+
+async def test_usage_settles_with_the_call_and_a_re_ask_adds_up(writes: Writes) -> None:
+    async with model_calls.track(model_calls.BACKGROUND, "x", model="m") as call:
+        call.usage(input_tokens=1000, output_tokens=50, cached_tokens=900, prompt_ms=250.0)
+        call.usage(input_tokens=1000, output_tokens=40, cached_tokens=None, decode_ms=1000.0)
+    await _drain()
+    settled = writes[-1][1]
+    assert (settled["input_tokens"], settled["output_tokens"], settled["cached_tokens"]) == (
+        2000,
+        90,
+        900,
+    )
+    assert (settled["prompt_ms"], settled["decode_ms"]) == (250.0, 1000.0)
+
+
+async def test_a_running_call_writes_its_live_output(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page shows a running call's speed, so the row carries what has streamed so far,
+    written on a timer rather than per chunk, and cleared when the call settles."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.progress(12)
+        await asyncio.sleep(0.05)
+        call.progress(30)
+        await asyncio.sleep(0.05)
+    await _drain()
+    live = [p for sql, p in writes if "live_tokens = :live_tokens" in sql]
+    assert [p["live_tokens"] for p in live] == [12, 30]
+    assert live[0]["first_token_at"] is not None
+    assert writes[-1][1]["first_token_at"] == live[0]["first_token_at"]
+
+
+def _tapped(chunks: list[bytes]) -> dict[str, Any]:
+    outcome: dict[str, Any] = {"status": "ok", "error": "", "live_tokens": None}
+    outcome.update(model_calls._NO_USAGE)
+    tap = model_calls.Tap(model_calls.Call(outcome))
+    for chunk in chunks:
+        tap.feed(chunk)
+    tap.close()
+    return outcome
+
+
+def test_the_tap_reads_a_proxied_stream_split_anywhere() -> None:
+    body = (
+        b'data: {"choices":[{"delta":{"reasoning_content":"hmm "}}]}\n\n'
+        b'data: {"choices":[{"delta":{"content":"Hello there, friend"}}]}\n\n'
+        b'data: {"choices":[],"usage":{"prompt_tokens":2100,"completion_tokens":88,'
+        b'"prompt_tokens_details":{"cached_tokens":2000}},'
+        b'"timings":{"prompt_ms":240.5,"predicted_ms":2000.0,"cache_n":2000}}\n\n'
+        b"data: [DONE]\n\n"
+    )
+    seen = _tapped([body[i : i + 7] for i in range(0, len(body), 7)])
+    assert seen["first_token_at"] is not None
+    assert seen["live_tokens"] == len("hmm Hello there, friend") // 4
+    assert (seen["input_tokens"], seen["cached_tokens"], seen["output_tokens"]) == (2100, 2000, 88)
+    assert (seen["prompt_ms"], seen["decode_ms"]) == (240.5, 2000.0)
+
+
+def test_the_tap_reads_a_whole_json_body_and_ignores_junk() -> None:
+    body = (
+        b'{"choices":[{"message":{"content":"ok"}}],'
+        b'"usage":{"prompt_tokens":10,"completion_tokens":2}}'
+    )
+    seen = _tapped([body[:20], body[20:]])
+    assert (seen["input_tokens"], seen["output_tokens"]) == (10, 2)
+    assert _tapped([b"data: {not json\n\n", b"\x00\xff"])["input_tokens"] is None
+
+
+def _row(**over: Any) -> Any:
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    start = datetime(2026, 12, 13, 10, 0, tzinfo=UTC)
+    base = {
+        "started_at": start,
+        "ended_at": start + timedelta(seconds=12),
+        "first_token_at": start + timedelta(seconds=2),
+        "input_tokens": 9000,
+        "cached_tokens": 1000,
+        "output_tokens": 300,
+        "live_tokens": None,
+        "prompt_ms": None,
+        "decode_ms": None,
+    }
+    return SimpleNamespace(**{**base, **over})
+
+
+def test_speeds_prefer_the_engines_timings_and_fall_back_on_the_first_token() -> None:
+    from datetime import UTC, datetime
+
+    now = datetime(2026, 12, 13, 11, 0, tzinfo=UTC)
+    split = model_calls._speeds(_row(), now)
+    # 8,000 uncached prompt tokens in the 2 s before the first token; 300 written in 10 s.
+    assert (split["prefill_tps"], split["decode_tps"], split["timed_by_engine"]) == (
+        4000.0,
+        30.0,
+        False,
+    )
+    engine = model_calls._speeds(_row(prompt_ms=4000.0, decode_ms=6000.0), now)
+    assert (engine["prefill_tps"], engine["decode_tps"], engine["timed_by_engine"]) == (
+        2000.0,
+        50.0,
+        True,
+    )
+    # A call still reading its prompt has no speeds yet, rather than a zero.
+    waiting = model_calls._speeds(_row(first_token_at=None, ended_at=None), now)
+    assert (waiting["prefill_tps"], waiting["decode_tps"]) == (None, None)
+
+
+async def test_the_router_reports_usage_and_streamed_output(
+    writes: Writes,
+) -> None:
+    fake = FakeLlmClient(["one two three four five six seven eight"])
+    router = LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")})
+    async for _ in router.converse_stream(
+        "agent.turn", system="s", messages=[UserMessage(text="hi")]
+    ):
+        pass
+    await _drain()
+    settled = writes[-1][1]
+    assert settled["first_token_at"] is not None
+    assert (settled["input_tokens"], settled["output_tokens"]) == (7, 1)
+
+
+def test_the_tap_counts_tokens_from_timings_when_no_usage_was_asked_for() -> None:
+    """The creature page streams without asking for usage; llama-server's timings still say
+    how much was read fresh, how much came from cache, and how much was written."""
+    body = (
+        b'data: {"choices":[{"delta":{"content":"hi"}}],'
+        b'"timings":{"prompt_n":100,"cache_n":2000,"predicted_n":88,'
+        b'"prompt_ms":250.0,"predicted_ms":2000.0}}\n\n'
+    )
+    seen = _tapped([body])
+    assert (seen["input_tokens"], seen["cached_tokens"], seen["output_tokens"]) == (2100, 2000, 88)
+
+
+async def test_a_call_with_no_reported_usage_keeps_its_streamed_estimate(writes: Writes) -> None:
+    async with model_calls.track(model_calls.ASSISTANT, "x", model="m") as call:
+        call.progress(55)
+    await _drain()
+    assert writes[-1][1]["live_tokens"] == 55
+    assert "CAST(:live_tokens AS integer)" in writes[-1][0]

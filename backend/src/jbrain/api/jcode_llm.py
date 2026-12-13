@@ -350,13 +350,20 @@ async def chat_completions(request: Request) -> Response:
                         "planning" if task == JCODE_PLANNER_TASK else "coding",
                         model=str(payload["model"]),
                         task=task,
+                        kind="Code mode",
+                        purpose="Planning the change"
+                        if task == JCODE_PLANNER_TASK
+                        else "Writing code",
                     ) as call,
                     client.stream("POST", "/chat/completions", json=payload) as upstream,
                 ):
                     if getattr(upstream, "status_code", 200) >= 400:
                         call.failed(f"gateway HTTP {upstream.status_code}")
+                    tap = model_calls.Tap(call)
                     async for chunk in upstream.aiter_raw():
+                        tap.feed(chunk)
                         yield chunk
+                    tap.close()
         except SlotCapError as exc:
             log.warning("jcode-llm request too long for its slot: %s", exc)
             yield error_bytes(context_length_exceeded(exc), stream=stream)

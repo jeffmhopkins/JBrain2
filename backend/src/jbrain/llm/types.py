@@ -40,6 +40,11 @@ class LlmUsage:
     # Of `input_tokens`, how many the server took from its prompt cache (OpenAI
     # `prompt_tokens_details.cached_tokens`; llama-server reports it). 0 when unreported.
     cached_tokens: int = 0
+    # llama-server's own `timings.prompt_ms` / `predicted_ms`: how long it read the prompt and
+    # wrote the answer, which make honest prefill and decode speeds (the vitals page). None
+    # from a provider that sends no timings.
+    prompt_ms: float | None = None
+    decode_ms: float | None = None
 
 
 # Decode-time sampling controls, one immutable bundle threaded from the router to
