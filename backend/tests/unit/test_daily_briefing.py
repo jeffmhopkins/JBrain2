@@ -262,7 +262,12 @@ async def test_run_briefing_refuses_loudly_on_a_writer_failure() -> None:
 
 
 async def test_missing_section_triggers_exactly_one_repair() -> None:
-    feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
+    feeds = _FakeFeeds(
+        {
+            "space": [_feed_item("https://nasa.gov/a", body="Z" * 500)],
+            "world": [_feed_item("https://bbc.com/w", body="W" * 500)],
+        }
+    )
     # First draft drops "Around the World"; the repair draft is complete.
     router = _FakeRouter([_full_report(missing="Around the World"), _full_report()])
     result = await _builder(router, feeds=feeds).build(
@@ -272,6 +277,58 @@ async def test_missing_section_triggers_exactly_one_repair() -> None:
     assert result.repaired is True
     assert "## Around the World" in result.report_md
     assert "OMITTED these required sections" in router.prompts[1]  # the repair note was appended
+    assert "nothing new" not in router.prompts[1]  # it asks for the stories, not an empty line
+
+
+async def test_an_empty_beat_is_left_out_of_the_outline_and_never_repaired() -> None:
+    # Only space gathered anything. The writer is never shown the empty sections (no heading to
+    # fill with "nothing new today"), and a draft without them is complete, not a repair case.
+    feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
+    draft = (
+        "## Good Morning\nHi.\n\n## Space Industry\nA launch [^1].\n\n## That's Your Briefing\nBye."
+    )
+    router = _FakeRouter([draft])
+    result = await _builder(router, feeds=feeds).build(
+        CTX, question="q", objective="", sections=_SECTIONS
+    )
+    assert len(router.prompts) == 1 and result.repaired is False
+    assert result.coverage_limited is True
+    prompt = router.prompts[0]
+    outline = prompt.split("in order (`## Heading`):\n", 1)[1].split("\n\n", 1)[0]
+    assert outline.splitlines() == ["- Good Morning", "- Space Industry", "- That's Your Briefing"]
+    assert "### Around the World" not in prompt and "no articles gathered" not in prompt
+
+
+async def test_writer_prompt_forbids_absence_and_sourcing_commentary() -> None:
+    # The Qwen-era failure: briefings listing what the sources lacked and closing on a spoken Scope
+    # note. The rules ride in the prompt, and the reminder comes last, after the article text.
+    feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
+    router = _FakeRouter([_full_report()])
+    await _builder(router, feeds=feeds).build(CTX, question="q", objective="", sections=_SECTIONS)
+    prompt = router.prompts[0]
+    assert "SPOKEN BRIEFING RULES" in prompt and "Never tell the listener what is missing" in prompt
+    assert "Scope note" in prompt
+    assert prompt.rstrip().endswith("End on the sign-off.")
+    assert prompt.index("SOURCES — cite") < prompt.index("REMINDER:")
+
+
+async def test_a_scope_section_is_stripped_from_the_briefing() -> None:
+    feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
+    draft = _full_report() + "\n\n## Scope\n\nThis is an automated synthesis of the sources."
+    router = _FakeRouter([draft])
+    result = await _builder(router, feeds=feeds).build(
+        CTX, question="q", objective="", sections=_SECTIONS
+    )
+    assert "Scope" not in result.report_md and "automated synthesis" not in result.report_md
+    assert result.report_md.rstrip().endswith("Something happened [^1].")
+
+
+def test_strip_scope_keeps_everything_but_the_scope_section() -> None:
+    from jbrain.agent.daily_briefing import _strip_scope
+
+    text = "## A\na\n\n## **Scope:**\ns1\ns2\n\n## B\nb"
+    assert _strip_scope(text) == "## A\na\n\n## B\nb"
+    assert _strip_scope("## A\nThe scope of the plan grew.") == "## A\nThe scope of the plan grew."
 
 
 async def test_degrades_without_searxng_or_fetcher() -> None:
