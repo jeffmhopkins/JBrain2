@@ -10,18 +10,13 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
 
 ## Character creation (p7-55)
 
-- **Commission and advancement (p16).** "If you gain a commission, you may not roll for
-  advancement in the same term" wins over the next sentence, read as "a *failed* commission
-  never bars advancement". A commission gained in the term (rolled, or an event's promotion
-  spent on it) ends the term's rolls: no advancement, no must-leave check, no extra skill
-  roll. An event's advancement DM is for one roll ("your next Advancement roll"): the
-  commission roll uses it up, whether or not the commission is gained.
-  The early commission a graduate rolls before the first term (p14-15) is not "in the same
-  term" and does not bar that term's advancement.
-  The errata adds "Travellers can always roll for advancement, whatever the outcome of a
-  commission roll" at the foot of the section, which the 2020 printing prints right under the
-  bar. Read on its own it lifts the bar; the engine keeps the bar until the owner rules
-  otherwise, since the printing carries both sentences.
+- **Commission and advancement (p16).** The printing carries both "If you gain a commission,
+  you may not roll for advancement in the same term" and the errata's added line "Travellers
+  can always roll for advancement, whatever the outcome of a commission roll". The errata is
+  the later word and wins (owner's ruling, 2026-12-13): advancement is rolled after every
+  commission roll, gained or failed, and after an event's promotion spent as the commission.
+  An event's advancement DM is for one roll ("your next Advancement roll"): the commission
+  roll uses it up, whether or not the commission is gained.
 - **Academy graduates' early commission (p15), A1.** Allowed only into the academy's own
   service. p15 repeats the university wording ("the first career chosen after university"),
   read as the academy's career, the only one it opens.

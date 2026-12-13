@@ -1567,13 +1567,14 @@ class Lifepath:
     def commission(self, faces: Sequence[int]) -> bool:
         """p16: optional, in the first term or with SOC 9+; DM-1 per term after the first. An
         event that grants "a promotion or a commission" may be spent here instead: the commission
-        comes without a roll. p16: "If you gain a commission, you may not roll for advancement
-        in the same term", so a commission gained here ends the term's rolls."""
+        comes without a roll. Advancement is rolled next either way: the errata's p16 line,
+        "Travellers can always roll for advancement, whatever the outcome of a commission roll",
+        wins over the printed bar on advancing in the term of a commission."""
         self._ready(Step.COMMISSION)
         if self.term.pop("promoted", None):
             self._note("commissioned by an event")
             self._commission()
-            self._commissioned()
+            self.step = Step.ADVANCEMENT
             return True
         record, career = self._record(), self._career()
         assert career.commission is not None
@@ -1585,15 +1586,8 @@ class Lifepath:
         ok, _, _ = self._roll("commission", faces, career.commission, dms)
         if ok:
             self._commission()
-            self._commissioned()
-        else:
-            self.step = Step.ADVANCEMENT
+        self.step = Step.ADVANCEMENT
         return ok
-
-    def _commissioned(self) -> None:
-        # No advancement roll, so neither its must-leave on a low total nor its skill roll.
-        self.step = Step.AGEING
-        self._ageing_or_end()
 
     def skip_commission(self) -> None:
         self._ready(Step.COMMISSION)

@@ -384,8 +384,8 @@ def test_an_event_promotion_taken_as_the_commission_needs_no_dice() -> None:
     assert _shown_check(sheet, promoted) is None
     done = cr.act(sheet, RULES, "commission", {}, own_dice=True, rng=Dice())
     assert done["result"] is True and "roll" not in done
-    # p16: a commission gained this term ends its rolls, with no advancement after it.
-    assert sheet["lifepath"]["step"] == "term end"
+    # p16 errata: advancement is still rolled after a commission gained this term.
+    assert sheet["lifepath"]["step"] == "advancement"
     assert "promoted" not in sheet["lifepath"]["term"]
 
 
