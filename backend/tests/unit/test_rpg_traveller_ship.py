@@ -240,6 +240,8 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
                 "name": "Old",
                 "fuel": 41,
                 "fuel_now": 10,
+                "fuel_unrefined": 4,
+                "maintenance_skipped": 2,
                 "account": 900,
                 "where": "Orlan",
                 "crew_hired": [{"name": "Ola", "role": "Pilot", "salary": 5000}],
@@ -270,6 +272,8 @@ async def test_a_game_reads_its_ship_from_the_pack_and_carries_what_play_spent()
     assert ship["tons"] == 200 and ship["fuel_now"] == 10 and ship["hull_now"] == 80
     assert ship["account"] == 900 and ship["where"] == "Orlan"
     assert ship["crew_hired"] == [{"name": "Ola", "role": "Pilot", "salary": 5000}]
+    # Unrefined fuel and skipped maintenance carry into the next game's jump checks.
+    assert ship["fuel_unrefined"] == 4 and ship["maintenance_skipped"] == 2
     assert state["worlds"][0]["uwp"] == "B564745-8"
     state["scene"]["number"] = 1
     await r.start(CTX, number)

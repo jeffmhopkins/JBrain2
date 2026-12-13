@@ -511,7 +511,8 @@ through two tools, `jump` (one step a call: `plot`, `engage`, `arrive`) and `tra
   DM-1 per parsec); a success holds the plot in the game's `jump` state, a failure is plotted
   again. `engage` asks the engineer for an Easy Engineer (j-drive) check (EDU) with the plot's
   Effect chained in, DM-4 inside the 100-diameter limit, DM-2 on unrefined fuel and DM-1 a month
-  of overdue maintenance, each named by the referee. Pass or fail the ship jumps: the drive
+  of overdue maintenance (the limit named by the referee; the fuel and the maintenance also read
+  from the ship's own record, which `upkeep refuel` and a skipped `upkeep month` keep). Pass or fail the ship jumps: the drive
   burns a tenth of the hull's tonnage per parsec (whole tons, rounded up), the engine rolls
   148+6D hours, and the ship is *In jump space*. A jump past the drive's rating or the fuel in the
   tanks is refused before any roll.

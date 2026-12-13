@@ -74,8 +74,14 @@ export function shipTiles(ship: TravellerShip): { key: string; value: string; la
     out.push({ key: "thrust", value: `${ship.thrust}G`, label: "Thrust" });
   if (ship.hull !== undefined)
     out.push({ key: "hull", value: `${ship.hull_now ?? ship.hull}/${ship.hull}`, label: "Hull" });
-  if (ship.fuel !== undefined)
-    out.push({ key: "fuel", value: `${ship.fuel_now ?? ship.fuel}/${ship.fuel}`, label: "Fuel t" });
+  if (ship.fuel !== undefined) {
+    const raw = ship.fuel_unrefined ?? 0;
+    out.push({
+      key: "fuel",
+      value: `${ship.fuel_now ?? ship.fuel}/${ship.fuel}`,
+      label: raw > 0 ? `Fuel t (${raw} unrefined)` : "Fuel t",
+    });
+  }
   if (ship.cargo !== undefined)
     out.push({ key: "cargo", value: `${ship.cargo}`, label: "Cargo t" });
   if (ship.armour !== undefined) {
@@ -252,6 +258,12 @@ export function ShipSheet({
                 <TermInfo term={terms.find("maintenance", "upkeep")} />
               </span>
               <b className="tv-mono">{money(ship.maintenance)} / mo</b>
+            </div>
+          )}
+          {(ship.maintenance_skipped ?? 0) > 0 && (
+            <div className="rpg-kv">
+              <span className="rpg-f">Maintenance skipped</span>
+              <b className="tv-mono">{ship.maintenance_skipped} mo behind</b>
             </div>
           )}
           {bill.length > 0 && (

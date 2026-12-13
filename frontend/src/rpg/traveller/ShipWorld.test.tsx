@@ -61,6 +61,13 @@ describe("the ship", () => {
     expect(shipTiles({ name: "Bare" })).toEqual([]);
   });
 
+  it("marks unrefined fuel and skipped maintenance", () => {
+    const behind = { ...SHIP, fuel_unrefined: 12, maintenance_skipped: 2 };
+    expect(shipTiles(behind).find((t) => t.key === "fuel")?.label).toBe("Fuel t (12 unrefined)");
+    render(<ShipSheet ship={behind} crew={[]} terms={termsOf([])} onClose={vi.fn()} />);
+    expect(screen.getByText("2 mo behind")).toBeInTheDocument();
+  });
+
   it("shows its tiles, crew and money, each term with its ⓘ", () => {
     render(
       <ShipSheet

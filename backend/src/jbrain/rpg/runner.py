@@ -888,7 +888,16 @@ class RpgRunner:
                 if key in held and key in ship:
                     ship[key] = min(held[key], ship[key.removesuffix("_now")])
             ship["account"], ship["where"] = held["account"], held["where"]
-            for key in ("crits", "damage", "hold", "passengers", "crew_hired", "last_month"):
+            for key in (
+                "crits",
+                "damage",
+                "hold",
+                "passengers",
+                "crew_hired",
+                "last_month",
+                "fuel_unrefined",
+                "maintenance_skipped",
+            ):
                 if held.get(key):
                     ship[key] = held[key]
         return ship

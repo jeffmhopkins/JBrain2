@@ -2577,11 +2577,12 @@ class TravellerTable(Table):
         if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):
             raise TableError("maintenance_overdue is a whole number of months.")
         try:
+            # The ship's own record of unrefined fuel and skipped maintenance applies itself.
             dms = travel.engage_dms(
                 int(trip["plot_effect"]),
                 inside_limit=_flag(inside_limit),
-                unrefined=_flag(unrefined),
-                overdue_months=overdue_months,
+                unrefined=_flag(unrefined) or ship_rules.unrefined(ship) > 0,
+                overdue_months=max(overdue_months, int(ship.get("maintenance_skipped") or 0)),
             )
         except RuleError as exc:
             raise TableError(str(exc)) from None

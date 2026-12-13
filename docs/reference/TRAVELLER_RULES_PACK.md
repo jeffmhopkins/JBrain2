@@ -272,8 +272,8 @@ A DM or cost row is read either **as the book words it** (the owner's extraction
 book's row labels, and the engine reads them: "Starport A", "World Population 2-6", "Tech
 Level 10 or more", "Amber Zone", "Rolling for Major cargo", "Chief Steward", "Freight Traffic DM
 -8 to -4", "ship is armed", "Social Standing", "Salary: Pilot", "Cr500 per stateroom, ...")
-or **typed**, which wins where both are given. A row it can read neither way (a Naval or
-Scout rank) is skipped, and the referee folds it into the search check. All values invented:
+or **typed**, which wins where both are given ("Naval or Scout rank" reads the crew's highest
+Navy or Scout rank). A row it can read neither way is skipped. All values invented:
 
 ```yaml
 tables:                                    # dice tables, read by the total rolled
@@ -307,6 +307,9 @@ reference_tables:
     rows:
       - {text: Life Support, monthly_cost: "Cr500 per stateroom, Cr150 per low berth, Cr900 per person"}
       - {text: "Salary: Pilot", monthly_cost: Cr5300}
+      - {text: Fuel, monthly_cost: "Cr450 per refined ton, Cr80 per unrefined ton"}  # refuel
+  - id: starport_facilities                # optional: refuel at a port and berthing need it
+    rows: [{roll: C, fuel: Unrefined, berthing_cost: "1D x Cr90"}, {roll: E, fuel: None}]
 
 trade:                                     # the trade goods; one with no price is skipped
   - id: grain
@@ -323,30 +326,48 @@ trade:                                     # the trade goods; one with no price 
 Typed DM keys: `applies` (passage classes, lot sizes, `mail`, or the groups `passengers` /
 `freight`), `field` with `codes` or `min`/`max` (eHex UWP values), `zone`, `code` (a trade
 code), `skill` (the crew's best level), `freight_dm_min`/`freight_dm_max` (mail), `armed`,
-`soc`. A setting or spacecraft entry's `staterooms` and `low_berths` fill the ship's.
+`soc`, `rank`. A good's `purchase_dm`/`sale_dm` may key `Amber` or `Red` beside trade codes,
+matched against the world's zone. The dice tables `law_level` (its Military weapons row gives a
+weapons good's ban level, for the p211 smuggling Sale DM) and `poor_maintenance` (the breakdown
+a skipped month risks) are read where the pack has them. A setting or spacecraft entry's
+`staterooms` and `low_berths` fill the ship's.
 
 **How play runs it.** The world card's worlds carry `codes` (the book's, given to the `world`
 tool, else derived from the UWP by the core rules' classifications) and `zone`. Every search
 needs the searcher's Average (8+) check in the same scene, whose Effect is its DM; one check
-serves one search, and a search the pack refuses spends none. `cargo look` takes Broker,
+serves one search, and a search the pack refuses spends none. A supplier or buyer search adds
+the starport's DM (A +6, B +4, C +2) and DM-1 per earlier search for one on that world in the
+last four weeks, failed ones included, to that Effect itself; Admin (online) needs a TL8+
+world. `cargo look` takes Broker,
 Carouse or Streetwise (Carouse finds passengers only, not freight) and rolls each passage class
 and lot size and, where the pack has it, mail. `trade goods` needs a successful Broker check to
 find a supplier (Streetwise finds a black market one, the only kind with illegal goods; Admin
 an online one): it has the common goods, those the world's codes make and 1D more rolled on the
 goods' D66, each with tonnage and a price per ton on 3D + the dealer's Broker DM + the world's
-best purchase DM - its best sale DM. `trade quote` finds a buyer the same way at another world
-and rolls the price the other way round, one price per good and world, whichever lot asks.
-Traffic found stands a week of game time; a supplier,
-or a buyer whose price was turned down, won't deal again for a month; nothing is re-rolled by
+best purchase DM - its best sale DM (a hired `local_broker` rolls Broker 1D-2 plus DM+1 per 5%
+of the deal it takes, 10% on the black market, to +4, and takes that cut at buy or sell).
+`trade quote` finds a buyer the same way at another world and rolls the price the other way
+round, one price per good and world, whichever lot asks; another buyer's search, at its DM-1,
+replaces it. Traffic found stands a week of game time, so a route's traffic is not re-rolled by
 asking again. Each world keeps its own offers, taken only there (`cargo take`, `trade buy`,
 whole lots, all or none, within the hold, the free low berths and, where the sheet counts them,
-the staterooms left after hired crew and passengers aboard), and a lot sells only at the price got where it is (`trade sell`). `trade buy` pays
-from the ship's account (never past it), `cargo deliver` pays fares, freight and mail on
-arrival, and `upkeep month` bills the payment, maintenance, life support (every stateroom,
-everyone aboard not in a low berth, each occupied low berth) and salaries, once per four weeks
-of game time; the account may go negative. World names, good names and DM labels are kept to
-one line that can't open a prompt tag. The ship's `hold`, `passengers`, `crew_hired` and
-`last_month` go back to the campaign with it; the game's `market` does not, so
+the staterooms left after hired crew: high and middle passengers a room each, basic ones four to
+a spare room or 2 t of hold each, a ton of hold per high passenger, and the crew's summed
+Steward levels one per ten high and per hundred middle, Steward 0 serving ten middle; a hired
+hand counts at the `level` given at hire, 1 if none), and a lot sells only at the price got where
+it is (`trade sell`). `trade buy` pays from the ship's account (never past it), `cargo deliver`
+pays fares, freight and mail on arrival (freight marked `late` 1D+4 x 10% less), and `upkeep
+month` bills the payment, maintenance, life support (every stateroom, everyone aboard not in a
+low berth, each occupied low berth) and salaries, once per four weeks of game time; the account
+may go negative. `upkeep month` may skip maintenance: the ship's `maintenance_skipped` rises, each
+later month rolls 2D + those months for a Poor Maintenance critical on 8+ (put on the ship's
+crits, damage, fuel or hull), the jump check takes DM-1 a month, and `upkeep maintain` pays the
+backlog. `upkeep refuel` buys a port's grade at the pack's price (or skims a gas giant on a
+Difficult Pilot check, or draws water, free and unrefined) and counts unrefined tons
+(`fuel_unrefined`, burned first) so the jump's DM-2 applies itself; `upkeep berth` charges the
+starport's fee, rolled once and kept on the world card as `berthing`. World names, good names and DM labels are kept to
+one line that can't open a prompt tag. The ship's `hold`, `passengers`, `crew_hired`,
+`last_month`, `fuel_unrefined` and `maintenance_skipped` go back to the campaign with it; the game's `market` does not, so
 a new game's clock starts the week and month guards afresh (a known gap: it needs a
 campaign clock). The world the ship is at is the `world` the referee names; nothing yet checks
 it against the ship's whereabouts.
