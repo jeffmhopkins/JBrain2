@@ -192,7 +192,9 @@ def build_canvas_handlers(
                 )
                 error = inlined.error
                 if not error and total + len(inlined.html) > MAX_HTML_BYTES:
-                    error = "the figure's pictures are too large together; use fewer"
+                    error = (
+                        "the figure's pictures are too large to inline; use fewer or smaller ones"
+                    )
                 if error:
                     notes.append(f"{element.id} (html) did not render: {error}")
                     element = replace(element, html="")
@@ -247,7 +249,7 @@ def build_canvas_handlers(
             return (
                 "\n\nThe look came back empty: the vision model ran out of room before it"
                 " answered. Ask about fewer things at once (one region, or a few objects)."
-                f"\n({budget.remaining if budget is not None else LOOK_BUDGET} look(s) left)"
+                f"\n({left} look(s) left)"
             )
         prose = result.text.strip()[:_LOOK_MAX_CHARS]
         pixels = await _boxes_in_canvas_pixels(result.text, scene, spec)
