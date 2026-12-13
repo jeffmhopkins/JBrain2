@@ -11,7 +11,7 @@ import {
   useFullBrain,
 } from "../agent/useFullBrain";
 import { useNoteSession } from "../agent/useNoteSession";
-import { useReadAloud } from "../agent/useReadAloud";
+import { sealedLength, useReadAloud } from "../agent/useReadAloud";
 import { usePlanState } from "../agent/views/registry";
 import type { NoteThreadOut } from "../api/client";
 import { AgentModelSheet } from "../components/AgentModelSheet";
@@ -276,7 +276,7 @@ export function HomeScreen({
     const msgs = fb.messages;
     const last = msgs[msgs.length - 1];
     if (!last || last.role !== "assistant" || !last.text) return;
-    readAloud.feed(String(msgs.length - 1), last.text, !last.streaming);
+    readAloud.feed(String(msgs.length - 1), last.text, !last.streaming, sealedLength(last));
   }, [fb.messages, convMode, readAloud.available, readAloud.autoPlay, readAloud.feed]);
 
   // A Tasks run (or a staged `owner_prefs` approval, which sits in a note conversation

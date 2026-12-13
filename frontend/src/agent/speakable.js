@@ -292,6 +292,22 @@ const ABBREVIATIONS = [
   [/\bMs\.\s*/g, "Miz "],
   [/\bDr\.\s*/g, "Doctor "],
   [/\bProf\.\s*/g, "Professor "],
+  // "St." is a street after a numbered address ("12 Main St.") and a saint before a name ("Port
+  // St. John", "St. Louis"); left alone, its period reads as a sentence end mid-name.
+  [/(\b\d+\s+(?:[A-Z][\w'-]*\s+){1,3})St\.(?=\s+[A-Z]|\s*$)/g, "$1Street."],
+  [/(\b\d+\s+(?:[A-Z][\w'-]*\s+){1,3})St\.(?=\s)/g, "$1Street"],
+  [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
+  [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
+  [/\bFt\.\s*(?=[A-Z])/g, "Fort "],
+  [/\bGen\.\s*(?=[A-Z])/g, "General "],
+  [/\bGov\.\s*(?=[A-Z])/g, "Governor "],
+  [/\bSen\.\s*(?=[A-Z])/g, "Senator "],
+  [/\bRep\.\s*(?=[A-Z])/g, "Representative "],
+  [/\bCapt\.\s*(?=[A-Z])/g, "Captain "],
+  [/\bLt\.\s*(?=[A-Z])/g, "Lieutenant "],
+  [/\bSgt\.\s*(?=[A-Z])/g, "Sergeant "],
+  [/\bJr\.(?=,?\s+[a-z])/g, "Junior"],
+  [/\bSr\.(?=,?\s+[a-z])/g, "Senior"],
   [/\bvs\.?\s*/gi, "versus "],
   [/\bapprox\.\s*/gi, "approximately "],
   // Lowercase / mixed-case dotted forms the uppercase U.S. collapse (in toUtterance) can't catch —
@@ -650,7 +666,7 @@ function splitClips(norm) {
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|ft|gen|gov|sen|rep|capt|lt|sgt|jr|sr|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
