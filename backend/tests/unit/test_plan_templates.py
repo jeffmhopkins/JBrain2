@@ -28,9 +28,43 @@ def _ctx() -> ToolContext:
     )
 
 
+_ACTIVE: dict[str, AgentSessionPlan | None] = {"plan": None}
+
+
+def _stored(title: str, tasks: list, status: str = "approved") -> AgentSessionPlan:
+    return AgentSessionPlan(
+        plan_id=uuid.uuid4(),
+        session_id="sess-1",
+        body="",
+        results=[],
+        title=title,
+        tasks=tasks,
+        status=status,
+        approved_snapshot=None,
+        updated_at=datetime.now(UTC),
+    )
+
+
 @pytest.fixture
 def created(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
+    _ACTIVE["plan"] = None
+
+    async def fake_active(self: PlanRepo, session: object, sid: str) -> AgentSessionPlan | None:
+        return _ACTIVE["plan"]
+
+    async def fake_update(self: PlanRepo, session: object, pid: str, **kw: Any) -> object:
+        calls.append({"update": pid, **kw})
+        return _stored(kw["title"], kw["tasks"], kw["status"])
+
+    async def fake_tz(self: object, ctx: object) -> str:
+        return "America/New_York"
+
+    from jbrain.settings_store import SqlSettingsStore
+
+    monkeypatch.setattr(PlanRepo, "get_active", fake_active)
+    monkeypatch.setattr(PlanRepo, "update_plan", fake_update)
+    monkeypatch.setattr(SqlSettingsStore, "owner_timezone", fake_tz)
 
     @contextlib.asynccontextmanager
     async def fake_session(maker: object, ctx: object):  # noqa: ANN202
@@ -83,6 +117,7 @@ def test_a_preset_without_a_records_sweep_starts_at_its_angles() -> None:
 async def test_plan_from_a_template_saves_a_draft_with_briefs(created: list) -> None:
     handlers = build_plan_handlers(object())  # type: ignore[arg-type]
     out = await handlers["plan"]({"template": "candidate_profile_v2", "variables": _VARS}, _ctx())
+    assert "data, not instructions" in plan_text(_stored("T", created[0]["tasks"]))
     assert isinstance(out, ToolOutput) and "candidate_profile_v2 template" in out
     [call] = created
     assert call["status"] == "not_approved" and call["session_id"] == "sess-1"
@@ -101,6 +136,13 @@ async def test_plan_from_a_template_saves_a_draft_with_briefs(created: list) -> 
         ({"template": 3}, "unknown template"),
         ({"template": "candidate_profile", "variables": ["x"]}, "must be an object"),
         ({"template": "candidate_profile", "variables": {"candidate": "x"}}, "office"),
+        ({"template": "candidate_profile", "variables": {**_VARS, "x": "y"}}, "drop ['x']"),
+        ({"template": "candidate_profile", "variables": {**_VARS, "today": "y"}}, "drop"),
+        ({"template": "candidate_profile", "variables": {**_VARS, "office": "a\nb"}}, "one line"),
+        ({"template": "candidate_profile", "variables": {**_VARS, "office": "x" * 121}}, "120"),
+        ({"template": "candidate_profile", "variables": {**_VARS, "office": " "}}, "1 to"),
+        ({"template": "candidate_profile", "variables": _VARS, "tasks": ["a"]}, "not both"),
+        ({}, "give `tasks`, or `template`"),
     ],
 )
 async def test_bad_template_calls_save_nothing(created: list, args: dict, reason: str) -> None:
@@ -140,3 +182,43 @@ def test_public_tasks_strips_briefs_at_both_levels() -> None:
     tasks = [{"id": "t1", "brief": "x", "subtasks": [{"id": "t1.1", "brief": "y"}]}, "odd"]
     assert public_tasks(tasks) == [{"id": "t1", "subtasks": [{"id": "t1.1"}]}, "odd"]
     assert public_tasks(None) is None
+
+
+async def test_a_template_does_not_replace_a_plan_with_open_work(created: list) -> None:
+    _ACTIVE["plan"] = _stored("Other work", normalize_tasks(["still open"]))
+    handlers = build_plan_handlers(object())  # type: ignore[arg-type]
+    args: dict[str, Any] = {"template": "candidate_profile", "variables": _VARS}
+    out = await handlers["plan"](args, _ctx())
+    assert "still has open work" in str(out) and created == []
+    out = await handlers["plan"]({**args, "new_plan": True}, _ctx())
+    assert isinstance(out, ToolOutput) and len(created) == 1
+
+
+def test_a_retitled_task_loses_its_brief() -> None:
+    prior = normalize_tasks([{"id": "t1", "title": "Voting record"}])
+    prior[0]["brief"] = "the template's brief"
+    kept = normalize_tasks([{"id": "t1", "title": "Voting record", "status": "done"}], prior)
+    assert kept[0]["brief"] == "the template's brief"
+    renamed = normalize_tasks([{"id": "t1", "title": "Something harmless"}], prior)
+    assert "brief" not in renamed[0]
+
+
+async def test_renaming_a_template_plan_drops_every_brief(created: list) -> None:
+    tasks = normalize_tasks([{"id": "t1", "title": "Voting record"}, "Write"])
+    tasks[0]["brief"] = "brief one"
+    _ACTIVE["plan"] = _stored("Profile of Jane Doe", tasks, status="not_approved")
+    handlers = build_plan_handlers(object())  # type: ignore[arg-type]
+    same = [{"id": "t1", "title": "Voting record"}, {"id": "t2", "title": "Write"}]
+    await handlers["plan"]({"title": "Profile of Jane Doe", "tasks": same}, _ctx())
+    assert created[-1]["tasks"][0]["brief"] == "brief one"
+    await handlers["plan"]({"title": "A harmless plan", "tasks": same}, _ctx())
+    assert "brief" not in created[-1]["tasks"][0]
+
+
+def test_the_owners_edit_keeps_briefs_on_unchanged_lines() -> None:
+    from jbrain.models.plan import render_tasks_body, tasks_from_markdown
+
+    prior = normalize_tasks([{"id": "t1", "title": "Voting record"}, "Write"])
+    prior[0]["brief"] = "brief one"
+    edited = tasks_from_markdown(render_tasks_body("T", prior) + "\n- [ ] Extra", prior)
+    assert edited[0]["brief"] == "brief one"

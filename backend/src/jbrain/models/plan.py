@@ -230,8 +230,10 @@ def _one_task(
     _stamp(task, prior.get(tid))
     # A brief comes only from a template and rides its id across rewrites. The model's own
     # `brief` field is ignored, so it cannot rewrite the instructions an approval covered.
-    brief = (prior.get(tid) or {}).get("brief")
-    if isinstance(brief, str) and brief:
+    # It stays only while the title is the one it was written for: a retitled task is new work.
+    before = prior.get(tid) or {}
+    brief = before.get("brief")
+    if isinstance(brief, str) and brief and before.get("title") == title:
         task["brief"] = brief[:MAX_TASK_BRIEF]
     return task
 

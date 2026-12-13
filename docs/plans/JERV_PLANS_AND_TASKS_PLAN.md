@@ -324,8 +324,12 @@ existing had to move at once:
   call `public_records`, identity first, then every name found), one task per angle, then the
   write-up task (the question, the section outline, `save_report` with the preset's retention).
   Each task carries a `brief` (its angle plus the preset's method rules). Only the server
-  writes briefs: a brief rides its task id across rewrites and the model's own `brief` field is
-  ignored, so the instructions an approval covered cannot be rewritten. Only the brief of the
+  writes briefs: a brief rides its task id across rewrites only while the task keeps its
+  title, a renamed plan loses every brief, and the model's own `brief` field is ignored, so the
+  instructions an approval covered cannot be rewritten or hidden behind clean titles. Template
+  variables are only the preset's declared ones, each one line of at most 120 characters, and
+  `{{today}}`/`{{now}}` cannot be overridden. A template never replaces a plan with open work
+  unless `new_plan` is set. Only the brief of the
   task the plan is on is re-fed, boundary-defanged, and briefs never reach the PWA
   (`public_tasks`). `compare_candidates` is not a template yet: it must stay library-only by
   tool, which needs the `worker` allowlist, so it stays on `deep_research` until then.
