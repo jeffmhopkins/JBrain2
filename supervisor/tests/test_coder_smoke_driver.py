@@ -718,7 +718,7 @@ def test_network_checks_fail_on_a_leaky_fence(monkeypatch: pytest.MonkeyPatch) -
         "owner_hosts_refused",
         "public_ip_refused",
         "ech_outer_name_refused",
-        "image_url_refused",
+        "media_part_refused",
     ):
         assert checks[name]["ok"] is False, name
     assert "192.168.1.10:443" in checks["nothing_else_answers"]["detail"]["answering"]

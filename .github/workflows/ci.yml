@@ -95,6 +95,8 @@ jobs:
               - 'deploy/Dockerfile.coder'
               - 'deploy/coder/shell/**'
               - 'deploy/coder/desktop/**'
+              # test_coder_attachments.py loads the image decoder by path.
+              - 'deploy/coder/decode/**'
               # Its image and its compose service. test_pysandbox_server.py asserts on the
               # compose topology (the `sandbox` network is `internal: true` and holds
               # exactly api + pysandbox — the egress-free claim IS that membership), and

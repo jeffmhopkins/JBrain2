@@ -277,13 +277,17 @@ container.
      content part but `text` is refused** in v1. An `http(s)` image URL would be fetched by
      llama-server itself from an unfenced network, bypassing `coder-egress`, and even an
      inline image would feed hostile bytes to the image decoder in a model server that sits
-     on `internal` beside `db`. **The one exception (C6b)**: a desktop session's
-     screenshots. In a desktop session a user message may carry an inline
-     `data:image/png;base64,` part (at most 4 MiB); every other image part there becomes a
-     line of text saying it was left out, and only the newest four screenshots are kept
-     (a desktop session's body cap is 24 MiB, since the history carries them).
-     Each is decoded by the supervisor (`POST /coder/reencode`) in a throwaway gVisor
-     container with no network, from the desktop image's stdlib decoder, and only the PNG
+     on `internal` beside `db`. **The one exception (C6b, every session since attachments
+     part 2)**: a session's images (a desktop's screenshots, the images the owner attaches,
+     an image the agent reads). A user message may carry an inline
+     `data:image/png;base64,` part (at most 4 MiB); every other image part becomes a
+     line of text saying it was left out, and only the newest four are kept (a desktop
+     session's body cap is 24 MiB, since the history carries them; a plain session's stays
+     8 MiB, and a history past it is answered as an overflow, so OpenCode compacts). A
+     session has at most 12 new images re-encoded a minute; past that one is text until
+     there is room. Each is decoded by the supervisor (`POST /coder/reencode`) in a
+     throwaway gVisor container with no network, from the session image's stdlib decoder,
+     and only the PNG
      the supervisor then writes from the pixels reaches llama-server, so its decoder never
      sees a byte the sandbox wrote;
    - a per-turn budget (`CODER_TURN_MAX_COMPLETIONS`, default 200; `CODER_TURN_MAX_MINUTES`,
@@ -613,9 +617,11 @@ builds?) before anything else is built. No model, no egress, no gateway.
 - OpenCode's config: one provider (`@ai-sdk/openai-compatible` at `http://gw:8080/llm/v1`),
   the session's model and `coder-small`, the MCP server at `http://gw:8080/mcp`,
   `autoupdate: false`, `share: "disabled"`, `modalities: {input: ["text"], output:
-  ["text"]}` and `attachment: false` on both models (so reading an image never puts an
-  image part into the history, which the coder route would refuse on every later call;
-  the smoke has the agent read a PNG in the fixture and checks completions continue), every permission `allow` (the sandbox is the
+  ["text"]}` and `attachment: false` on both models (so reading an image never put an
+  image part into the history, which the coder route refused on every later call; the
+  smoke has the agent read a PNG in the fixture and checks completions continue; since
+  attachments part 2 the session model's input is `["text", "image"]`, and the route keeps
+  or re-words an image part instead of refusing it), every permission `allow` (the sandbox is the
   boundary, §6), and the switches that stop start-up downloads
   (`OPENCODE_DISABLE_MODELS_FETCH`, `OPENCODE_DISABLE_LSP_DOWNLOAD` if the pinned version has
   them; C1 records which exist). These are **not** security controls: a repo's own
@@ -1224,7 +1230,8 @@ are the whole of C6; C6a's own list follows them.
   cap, and **re-encodes it in a throwaway, network-less container** before llama-server
   decodes it (the plan already refuses to parse sandbox images in the api or a shared
   sidecar). Every other image part stays refused, and OpenCode's `modalities.input` gains
-  `image` only for desktop sessions. §3 step 8 and §6's "Model servers" row are rewritten in
+  `image` only for desktop sessions (attachments part 2, later, opened this path to every
+  session: see "Attachments"). §3 step 8 and §6's "Model servers" row are rewritten in
   the same PR. It needs a vision model: the switch is refused, with the reason, while the
   active Coder model has none, and the ledger charges the vision projector's memory.
 - **The owner's view**: the relay gains `/vnc` (the loopback VNC port as a WebSocket), and
@@ -1456,9 +1463,10 @@ it, so the chat shows them as chips. A file the sandbox does not take refuses th
 **Part 2: the model sees an attached image** (2026-12-13). When the session's model has
 vision, the api redraws the first three images of a message (PNG, JPEG, GIF, WebP, sniffed
 from the bytes; the header's size checked before any decode) as an RGB PNG, upright by its
-EXIF, transparency on white, inside 1280 px and 1200 px tall and 1.5 MB (shrunk until it
-fits), and sends each as an ACP `image` block after the prompt's text: three stay well inside
-the 8 MiB ACP line. The note says of each image whether it is shown, and why not (no vision,
+EXIF, transparency on white, inside 1280 px and 1200 px tall and 768 KB (shrunk until it
+fits; 25 MP at most, every image tried counting toward the three), and sends each as an ACP
+`image` block after the prompt's text. A prompt that would not fit one 8 MiB ACP line (its
+text measured as sent) is refused with a 413 before the turn opens. The note says of each image whether it is shown, and why not (no vision,
 past three, unreadable). The image's base config now says the session model takes images, so
 OpenCode passes them on as `image_url` parts, and C6b's screenshot path became every
 session's: the route keeps an inline PNG in a user message in any session (any other image
@@ -1467,7 +1475,10 @@ the supervisor's throwaway decoder, and turns it into text when the model has no
 decoder (`deploy/coder/decode/png_decode.py`, held at 100%) moved into the session image, so
 `coder.reencode` runs `jbrain2-coder:local` and needs no desktop image. A plain session's body
 cap stays 8 MiB: a history grown past it with images is answered as a context overflow, and
-OpenCode compacts.
+OpenCode compacts. Because the base config now says the model takes images, the agent's
+`read` of a PNG or JPEG also reaches it (a JPEG as a line of text: only PNG is kept). The
+decoder runs as `/usr/bin/python3 -I`, and each session has at most 12 new images
+re-encoded a minute, so one session cannot hold the supervisor's two decoder slots.
 
 #### C6b — progress
 
@@ -1615,7 +1626,7 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 | Secrets | The sandbox holds none. The model token lives in the gateway and only as a hash in the db. The relay secret lives in the gateway and is re-derived by the api from a key in the api-only `coder_secrets` volume; the db holds only its generation. Both are per session and revoked on stop and delete. |
 | The owner's browser, via Preview | Off by default; reachable only with the owner's partitioned cookie on the preview origin; the api's own CSP (no off-origin fetches, images or form posts) with service workers refused and site storage cleared on toggle; no referrer, no modals, popups or downloads; rewritten `Origin`/`Host`; streamed, capped responses; a persistent untrusted banner. |
 | The api process and sidecars | The runner advertises no file-system or terminal capability and refuses every agent-to-client method but two; frames are validated and capped; the MCP `web_fetch` takes no PDFs or other binary types, and there is no OCR tool, so no sandbox-written document or image is parsed by the api or a shared sidecar. |
-| Model servers | The coder route passes text content only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. A desktop session's screenshots (C6b) are the one image path: inline PNGs only, decoded in a throwaway, network-less gVisor container, and re-written by the supervisor from the bare pixels, so what llama-server decodes is the supervisor's own file. |
+| Model servers | The coder route passes text content and inline PNG images only, so llama-server never fetches a URL the sandbox named or decodes an image it wrote; and only the OpenAI chat fields reach it. A session's images (C6b's screenshots, the owner's attachments, an image the agent reads) are the one image path: inline PNGs only, decoded in a throwaway, network-less gVisor container, and re-written by the supervisor from the bare pixels, so what llama-server decodes is the supervisor's own file. |
 
 **Residuals, accepted and stated to the owner in the new-session sheet:** gVisor is not a VM,
 so a Sentry escape is a host compromise. In network mode **Web** the sandbox can reach any

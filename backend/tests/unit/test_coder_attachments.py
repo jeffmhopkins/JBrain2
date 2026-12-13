@@ -4,8 +4,10 @@ the sandbox in order, noted for the agent, and bound to the owner's recorded mes
 from __future__ import annotations
 
 import base64
+import importlib.util
 import io
 import random
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -163,6 +165,15 @@ async def test_a_file_the_sandbox_refuses_refuses_the_turn(
         await attach.upload(ROW)
 
 
+_spec = importlib.util.spec_from_file_location(
+    "png_decode_for_attachments",
+    Path(__file__).resolve().parents[3] / "deploy" / "coder" / "decode" / "png_decode.py",
+)
+assert _spec is not None and _spec.loader is not None
+_DECODER: Any = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_DECODER)
+
+
 # --- images the model is shown ----------------------------------------------------------------
 
 
@@ -200,10 +211,12 @@ async def test_an_image_is_shown_to_a_model_that_sees_as_a_small_rgb_png(
     exif[0x0112] = 6
     photo = _encode(Image.new("RGB", (3000, 2000), "red"), "JPEG", exif=exif)
     clear = _encode(Image.new("RGBA", (40, 20), (0, 0, 255, 0)), "PNG")
-    a, b, c = _info(1, "photo.jpg", "image/jpeg"), _info(2, "logo.png", "image/png"), _info(3, "a.txt")
-    attach = await _resolve(
-        Repo(a, b, c), [a.id, b.id, c.id], Blobs(sha1=photo, sha2=clear)
+    a, b, c = (
+        _info(1, "photo.jpg", "image/jpeg"),
+        _info(2, "logo.png", "image/png"),
+        _info(3, "a.txt"),
     )
+    attach = await _resolve(Repo(a, b, c), [a.id, b.id, c.id], Blobs(sha1=photo, sha2=clear))
     note, images = await attach.upload(SEEING)
     assert placed == ["photo.jpg", "logo.png", "a.txt"]
     assert note.splitlines()[-3:] == [
@@ -214,7 +227,8 @@ async def test_an_image_is_shown_to_a_model_that_sees_as_a_small_rgb_png(
     upright, logo = (_shown(i) for i in images)
     assert upright.format == "PNG" and upright.mode == "RGB"
     assert upright.size == (800, 1200)
-    assert upright.getpixel((400, 600))[0] > 240
+    pixel = upright.getpixel((400, 600))
+    assert isinstance(pixel, tuple) and pixel[0] > 240
     assert logo.size == (40, 20) and logo.mode == "RGB"
     assert logo.getpixel((0, 0)) == (255, 255, 255)
 
@@ -234,12 +248,14 @@ async def test_past_the_image_cap_and_unreadable_images_are_not_shown(placed: li
     attach = await _resolve(Repo(*infos), [i.id for i in infos], Blobs(**stored))
     note, images = await attach.upload(SEEING)
     words = [line.rsplit("; ", 1)[-1].rstrip(")") for line in note.splitlines()[3:]]
+    # An unreadable image counts as tried: a message decodes at most the cap.
     assert words == [
         ca.NOT_SHOWN_UNREADABLE,
-        *[ca.SHOWN] * ca.MAX_PROMPT_IMAGES,
+        *[ca.SHOWN] * (ca.MAX_PROMPT_IMAGES - 1),
+        ca.NOT_SHOWN_TOO_MANY,
         ca.NOT_SHOWN_TOO_MANY,
     ]
-    assert len(images) == ca.MAX_PROMPT_IMAGES
+    assert len(images) == ca.MAX_PROMPT_IMAGES - 1
 
 
 def test_a_tall_image_fits_the_decoder_s_height() -> None:
@@ -264,7 +280,27 @@ def test_bytes_that_are_not_a_web_image_or_a_bomb_are_never_decoded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert ca.model_png(b"%PDF-1.7") is None
-    huge = _encode(Image.new("1", (8000, 6000)), "PNG")
     opened: list[object] = []
     monkeypatch.setattr(ca.ImageOps, "exif_transpose", lambda *a: opened.append(a))
-    assert ca.model_png(huge) is None and opened == []
+    for size in ((8000, 6000), (6000, 5000)):  # past chat_images' cap, then this one's
+        assert ca.model_png(_encode(Image.new("1", size), "PNG")) is None
+    assert opened == []
+
+
+@pytest.mark.parametrize(
+    "img",
+    [
+        Image.new("RGBA", (300, 200), (10, 20, 30, 128)),
+        Image.new("P", (50, 40)),
+        Image.new("LA", (20, 30)),
+        Image.new("I;16", (16, 16)),
+        Image.new("RGB", (2500, 900), "green"),
+    ],
+)
+def test_what_the_model_is_shown_is_what_the_supervisor_s_decoder_takes(img: Image.Image) -> None:
+    # The route re-encodes every image through deploy/coder/decode; a PNG it refused
+    # would reach the model only as "[an image left out: ...]".
+    out = ca.model_png(_encode(img, "PNG"))
+    assert out is not None
+    width, height, rgb = _DECODER.decode(out)
+    assert width <= 1280 and height <= 1200 and len(rgb) == width * height * 3

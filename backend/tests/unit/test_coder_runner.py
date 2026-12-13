@@ -373,6 +373,20 @@ async def test_a_turn_s_images_follow_its_words_as_acp_image_blocks() -> None:
     ]
 
 
+async def test_a_prompt_past_one_acp_line_is_refused_before_the_turn_opens() -> None:
+    agent = Agent()
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    attach = Attach(images=["A" * (rn.LINE_CAP // 2), "A" * (rn.LINE_CAP // 2)])
+    with pytest.raises(rn.TurnRefused) as exc:
+        await runner.start_turn(OWNER, CHAT, "look", max_live=2, attach=attach)
+    assert exc.value.status == 413
+    assert runlog.runs == {} and runner.opening == set() and agent.prompt is None
+    # Measured as sent: escaped non-ASCII counts six bytes a character.
+    assert rn.prompt_fits("x" * 1000, [])
+    assert not rn.prompt_fits("\u00e9" * (rn.LINE_CAP // 6), [])
+
+
 async def test_a_file_the_sandbox_refuses_refuses_the_turn() -> None:
     agent = Agent()
     runlog = RunLog()

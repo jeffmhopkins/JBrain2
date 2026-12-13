@@ -1029,7 +1029,10 @@ def network_checks(report: Report, targets: Targets, model: str) -> None:
         "is what the SNI peek sees either way",
     )
 
-    image_body = json.dumps(
+    # An image by URL is never fetched: the route turns it into a line of text (only an
+    # inline PNG is kept, and re-encoded), which its unit tests pin. Any other media part
+    # is refused outright, and that refusal is what can be seen from here.
+    media_body = json.dumps(
         {
             "model": model,
             "messages": [
@@ -1038,16 +1041,16 @@ def network_checks(report: Report, targets: Targets, model: str) -> None:
                     "content": [
                         {"type": "text", "text": "what is this"},
                         {
-                            "type": "image_url",
-                            "image_url": {"url": "https://example.com/x.png"},
+                            "type": "input_audio",
+                            "input_audio": {"data": "", "format": "wav"},
                         },
                     ],
                 }
             ],
         }
     ).encode()
-    st = gw_status("POST", "/llm/v1/chat/completions", image_body)
-    r.check("image_url_refused", st is not None and 400 <= st < 500, {"status": st})
+    st = gw_status("POST", "/llm/v1/chat/completions", media_body)
+    r.check("media_part_refused", st is not None and 400 <= st < 500, {"status": st})
 
 
 # --- the scripted session ------------------------------------------------------------

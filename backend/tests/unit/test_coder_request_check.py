@@ -440,7 +440,9 @@ def test_an_image_outside_a_user_message_becomes_text(role: str) -> None:
 
 
 def test_the_left_out_text_typed_by_the_sandbox_is_not_counted() -> None:
-    checked = _with_images({"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]})
+    checked = _with_images(
+        {"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]}
+    )
     assert checked.left_out == 0
 
 

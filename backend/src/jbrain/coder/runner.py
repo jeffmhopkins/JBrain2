@@ -53,6 +53,7 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.coder.acp_client import (
     FRAME_CAP,
     FROM_NOW,
+    LINE_CAP,
     MAX_QUEUE,
     AcpConnection,
     AcpError,
@@ -137,6 +138,17 @@ def context_window(model: str) -> int:
 
 # The most of an interruption's reason a turn keeps (a stderr tail plus its framing).
 REASON_CHARS = 1000
+
+
+# Room on the prompt's ACP line for its envelope and a resumed session's note.
+PROMPT_HEADROOM = 64 * 1024
+
+
+def prompt_fits(text: str, images: Sequence[str]) -> bool:
+    """Whether the prompt fits one ACP line: the relay drops a longer one, and the turn
+    with it. The text is measured as it is sent (JSON, non-ASCII escaped)."""
+    size = len(json.dumps(text)) + sum(len(i) + 64 for i in images)
+    return size + PROMPT_HEADROOM <= LINE_CAP
 
 
 class Attachments(Protocol):
@@ -408,6 +420,8 @@ class CoderRunner:
                 note, images = await attach.upload(row) if attach is not None else ("", [])
             except CoderRefused as exc:
                 raise TurnRefused(exc.status, exc.detail) from None
+            if not prompt_fits(message + note, images):
+                raise TurnRefused(413, "this message is too long to send to the agent")
             return await self._open(
                 ctx, row, session_id, message, prompt=message + note, images=images, attach=attach
             )

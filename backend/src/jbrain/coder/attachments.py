@@ -47,11 +47,14 @@ NOTE_HEAD: Final = "The owner attached these files; they are in the sandbox at:"
 MAX_PROMPT_IMAGES: Final = 3
 IMAGE_MAX_SIDE: Final = 1280
 IMAGE_MAX_HEIGHT: Final = 1200
-IMAGE_MAX_PNG_BYTES: Final = 1536 * 1024
+IMAGE_MAX_PNG_BYTES: Final = 768 * 1024
 IMAGE_MIN_SIDE: Final = 64
+# Lower than chat_images' cap: this decode is for a preview, on the api, once per file.
+IMAGE_MAX_PIXELS: Final = 25_000_000
+_FORMATS: Final = ("PNG", "JPEG", "GIF", "WEBP")
 SHOWN: Final = "shown to you below"
 NOT_SHOWN_NO_VISION: Final = "this session's model cannot see images"
-NOT_SHOWN_TOO_MANY: Final = f"not shown: at most {MAX_PROMPT_IMAGES} images a message"
+NOT_SHOWN_TOO_MANY: Final = f"not shown: at most {MAX_PROMPT_IMAGES} images are tried a message"
 NOT_SHOWN_UNREADABLE: Final = "not shown: not an image that could be read"
 
 
@@ -81,16 +84,22 @@ def model_png(data: bytes) -> bytes | None:
     if sniff_image_media_type(data) is None:
         return None
     try:
-        image_dimensions(data)
-        with Image.open(io.BytesIO(data)) as img:
-            rgba = ImageOps.exif_transpose(img).convert("RGBA")
+        width, height = image_dimensions(data)
+        if width * height > IMAGE_MAX_PIXELS:
+            return None
+        with Image.open(io.BytesIO(data), formats=_FORMATS) as img:
+            # A JPEG decodes straight at a fraction of its size; others full, once.
+            img.draft("RGB", (IMAGE_MAX_SIDE, IMAGE_MAX_SIDE))
+            upright = ImageOps.exif_transpose(img)
+            upright.thumbnail((IMAGE_MAX_SIDE, IMAGE_MAX_SIDE), Image.Resampling.LANCZOS)
+            rgba = upright.convert("RGBA")
     except Exception:  # noqa: BLE001 - any Pillow failure means "not shown", never a refused turn
         return None
-    frame = Image.new("RGB", rgba.size, "white")
-    frame.paste(rgba, mask=rgba.getchannel("A"))
+    small = Image.new("RGB", rgba.size, "white")
+    small.paste(rgba, mask=rgba.getchannel("A"))
     side = IMAGE_MAX_SIDE
     while side >= IMAGE_MIN_SIDE:
-        small = frame.copy()
+        # Each pass shrinks the last one, never the original again.
         small.thumbnail((side, min(side, IMAGE_MAX_HEIGHT)), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
         small.save(buf, format="PNG")
@@ -112,6 +121,7 @@ class CoderAttachments:
     infos: list[AttachmentInfo]
     placed: list[tuple[str, AttachmentInfo]] = field(default_factory=list)
     images: list[str] = field(default_factory=list)
+    tried: int = 0
 
     @classmethod
     async def resolve(
@@ -159,8 +169,10 @@ class CoderAttachments:
             return ""
         if not vision:
             return NOT_SHOWN_NO_VISION
-        if len(self.images) >= MAX_PROMPT_IMAGES:
+        # Every image tried counts, so a message of unreadable files decodes three at most.
+        if self.tried >= MAX_PROMPT_IMAGES:
             return NOT_SHOWN_TOO_MANY
+        self.tried += 1
         png = await asyncio.to_thread(model_png, data)
         if png is None:
             return NOT_SHOWN_UNREADABLE

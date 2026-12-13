@@ -121,7 +121,7 @@ RUN printf '%s\n' 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:$PATH"' \
 RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
       /usr/local/bin/coder-shell-mcp /usr/local/bin/coder-png-decode \
  && coder-relay --check \
- && { coder-png-decode 2>&1 || true; } | grep -q usage \
+ && { /usr/bin/python3 -I /usr/local/bin/coder-png-decode 2>&1 || true; } | grep -q usage \
  && coder-shell-mcp --check \
  && node /opt/coder/fixture/gen.mjs \
  && install -d -o coder -g coder /opt/coder/npm-cache /opt/coder/opencode-deps

@@ -42,7 +42,9 @@ if TYPE_CHECKING:
 
     import docker
 
-REENCODE_ENTRYPOINT = "/usr/local/bin/coder-png-decode"
+# Through the system python, isolated (-I): no PATH lookup, no user site-packages, so
+# nothing under the image's /home/coder can ever stand in for the decoder.
+REENCODE_ENTRYPOINT = ["/usr/bin/python3", "-I", "/usr/local/bin/coder-png-decode"]
 REENCODE_LABEL = "jbrain.coder.reencode"
 IN_DIR = "/tmp"
 IN_NAME = "in.png"
@@ -134,7 +136,7 @@ class ReencodeDockerOps:
         try:
             container = self._client.containers.create(
                 CODER_IMAGE,
-                entrypoint=[REENCODE_ENTRYPOINT],
+                entrypoint=REENCODE_ENTRYPOINT,
                 command=[f"{IN_DIR}/{IN_NAME}"],
                 name=f"jbrain-coder-reencode-{uuid.uuid4().hex}",
                 labels={REENCODE_LABEL: "1"},

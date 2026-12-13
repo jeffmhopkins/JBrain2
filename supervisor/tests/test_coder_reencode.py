@@ -290,7 +290,8 @@ def test_the_container_shape_is_fixed() -> None:
     assert run == ReencodeRun(0, b"1 1\nYWJj\n", False, "oops")
     kw = client.containers.kwargs
     assert kw["image"] == CODER_IMAGE
-    assert kw["entrypoint"] == [REENCODE_ENTRYPOINT]
+    assert kw["entrypoint"] == REENCODE_ENTRYPOINT
+    assert REENCODE_ENTRYPOINT[:2] == ["/usr/bin/python3", "-I"]
     assert kw["command"] == [f"/tmp/{IN_NAME}"]
     assert kw["runtime"] == "runsc" and kw["network_mode"] == "none"
     assert kw["cap_drop"] == ["ALL"] and kw["security_opt"] == ["no-new-privileges"]

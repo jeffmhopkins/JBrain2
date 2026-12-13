@@ -48,6 +48,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -114,6 +115,10 @@ Reencoder = Callable[[bytes], Awaitable[bytes]]
 # re-encode can be far larger than its source.
 SCREENSHOT_CACHE: Final = 16
 SCREENSHOT_CACHE_BYTES: Final = 48 * 1024 * 1024
+# New images (not cached) one session may have re-encoded in a minute; past it, an image is
+# left out as text (not cached, so it is asked again later) rather than held as busy.
+REENCODES_PER_MINUTE: Final = 12
+RATE_REASON: Final = "too many new images this minute; it is sent again once there is room"
 REFUSED_IMAGE_TEXT: Final = "[an image left out: {reason}]"
 NO_VISION_REASON: Final = "this session's model cannot see images"
 IMAGE_TEXT: Final = "[image]"
@@ -315,6 +320,12 @@ async def _screenshot(
         return cached
     if reencode is None:
         raise Busy("the image decoder is not wired")
+    now = time.monotonic()
+    while session.reencodes and session.reencodes[0] <= now - 60:
+        session.reencodes.popleft()
+    if len(session.reencodes) >= REENCODES_PER_MINUTE:
+        return _ScreenshotAnswer(None, RATE_REASON)
+    session.reencodes.append(now)
     exc_status = 0
     try:
         out = await reencode(png)

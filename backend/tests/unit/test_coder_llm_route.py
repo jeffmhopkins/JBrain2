@@ -1065,6 +1065,29 @@ def test_each_screenshot_is_reencoded_once() -> None:
     assert seen == [SHOT] and len(up.sent) == 2
 
 
+def test_new_images_past_the_session_s_budget_become_text_until_a_minute_passes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(llm_route, "REENCODES_PER_MINUTE", 2)
+    clock = [1000.0]
+    monkeypatch.setattr(llm_route.time, "monotonic", lambda: clock[0])
+    app, session, up, seen, _ = _desktop_app(desktop=False)
+    client = _client(app)
+    assert (
+        client.post(URL, json=_shot_body(SHOT + b"0", SHOT + b"1"), headers=AUTH).status_code == 200
+    )
+    # Cached answers cost nothing; a third new image waits, as text, and is not kept.
+    assert (
+        client.post(URL, json=_shot_body(SHOT + b"0", SHOT + b"2"), headers=AUTH).status_code == 200
+    )
+    assert len(seen) == 2 and _sent_parts(up)[1]["type"] == "image_url"
+    rate = llm_route.REFUSED_IMAGE_TEXT.format(reason=llm_route.RATE_REASON)
+    assert _sent_parts(up)[2] == {"type": "text", "text": rate}
+    clock[0] += 61
+    assert client.post(URL, json=_shot_body(SHOT + b"2"), headers=AUTH).status_code == 200
+    assert seen[-1] == SHOT + b"2" and len(session.reencodes) == 1
+
+
 def test_the_cache_keeps_the_most_recently_used(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm_route, "SCREENSHOT_CACHE", 2)
     app, session, _, seen, _ = _desktop_app()
