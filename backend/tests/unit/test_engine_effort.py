@@ -19,7 +19,7 @@ from jbrain.api.deps import current_principal
 from jbrain.auth import service as auth_service
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
-from jbrain.llm import FakeLlmClient, engine_effort
+from jbrain.llm import FakeLlmClient, engine_effort, local_catalog
 from jbrain.llm import engine as engines
 from jbrain.llm.engine_effort import EngineEffortCache, EngineEfforts
 from jbrain.llm.router import (
@@ -439,6 +439,24 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
     assert flash["active"] is True
     assert tasks["agent.turn"]["applies"] is True  # local, remapped onto Flash-Next
     assert tasks["fact.adjudicate"]["applies"] is False  # grok: never reads these levels
+
+
+def test_the_snapshot_names_the_model_the_engine_serves(
+    box: tuple[TestClient, FakeSettingsStore, str],
+) -> None:
+    client, store, _ = box
+    # No pick reads as the first Pooled entry, Flash-Next.
+    flash = _flash(client.get("/api/settings/llm").json())
+    first = local_catalog.flash_model("")
+    assert first is not None and flash["model_label"] == first.label
+    assert "Flash-Next" in flash["model_label"]
+
+    # The owner picked Qwen4: the card must name it, not the first catalog entry on the engine.
+    store.values["llm_local_flash_model"] = "qwen4-35b-a3b"
+    flash = _flash(client.get("/api/settings/llm").json())
+    qwen4 = local_catalog.flash_model("qwen4-35b-a3b")
+    assert qwen4 is not None and flash["model_label"] == qwen4.label
+    assert "35B-A3B" in flash["model_label"]
 
 
 def test_set_a_tier_then_a_task_then_clear_them(

@@ -688,7 +688,7 @@ CATALOG: tuple[LocalModel, ...] = (
     ),
     LocalModel(
         id="qwen3.8-flash-next",
-        label="Qwen3.8 Flash-Next · vision + reasoning (own engine)",
+        label="Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
         served_model="qwen3.8-flash-next",
         # Same Qwen3.8 hybrid sampling split as the 27B entries: non-thinking temp 0.7 / top_p
         # 0.8 / presence_penalty 1.5; thinking temp 1.0 / top_p 0.95.

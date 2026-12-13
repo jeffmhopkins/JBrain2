@@ -14,7 +14,7 @@ function json(body: unknown, status = 200): Response {
 
 const FN: FlashModel = {
   id: "qwen3.8-flash-next",
-  label: "Qwen3.8 Flash-Next · vision + reasoning (own engine)",
+  label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
   quant: "UD-IQ4_XS",
   installed: true,
   pool_cells: 524288,

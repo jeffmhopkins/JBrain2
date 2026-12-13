@@ -348,7 +348,7 @@ local_engine_select() {
   done
   case "$(local_engine_flash_next_answer "$_le_ids")" in
     yes)
-      local_engine_say "a Flash-Next model is installed or queued — building the flash-next engine image"
+      local_engine_say "a Pooled-engine model is installed or queued — building the flash-next engine image"
       # shellcheck disable=SC2086  # the runner is a deliberately word-split command prefix.
       $LOCAL_ENGINE_BUILD_RUNNER docker compose --profile flash-next build flash-next \
         || local_engine_say "WARNING: the flash-next image did not build — keeping its previous image, if any"

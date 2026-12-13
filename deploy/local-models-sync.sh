@@ -336,7 +336,7 @@ fi
 # 5c. The last Flash-Next model is gone: drop its config too, so nothing (a stale container,
 #    a future switch) can start a gateway that lists weights no longer on disk.
 if [ "$fn_answer" = no ] && [ -f "$PWD/local-models/llama-swap.flash-next.yaml" ]; then
-  say "no Flash-Next model remains — removing llama-swap.flash-next.yaml"
+  say "no Pooled-engine model remains — removing llama-swap.flash-next.yaml"
   rm -f -- "$PWD/local-models/llama-swap.flash-next.yaml"
 fi
 
@@ -418,7 +418,7 @@ case " $ids " in *" $activate "*) : ;; *) activate='' ;; esac
 # not list. Flash-Next is reached through the engine switch (and its remap), not by becoming
 # the standard engine's chat model.
 if [ -n "$activate" ] && local_engine_any_flash_next "$activate"; then
-  say "installed $activate — it serves through the Flash-Next engine, so the active chat model is left as it is"
+  say "installed $activate — it serves through the Pooled engine, so the active chat model is left as it is"
   activate=''
 fi
 if [ -n "$activate" ]; then

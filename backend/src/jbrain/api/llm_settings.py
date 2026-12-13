@@ -272,6 +272,10 @@ class EngineEffortOut(BaseModel):
     task overriding its tier. Independent of the Standard per-task efforts above."""
 
     label: str
+    # The catalog label of the one model the engine serves (Flash-Next or a Qwen4), so the
+    # screen names what is really loaded instead of guessing from the catalog. Null when the
+    # engine serves a roster.
+    model_label: str | None = None
     # The engine is the effective one, so these levels are what local calls carry now.
     active: bool
     # The levels the engine's model honors, in display order.
@@ -877,6 +881,7 @@ async def _engine_efforts_info(
             )
         out[engine] = EngineEffortOut(
             label=engines.LABEL[engine],
+            model_label=sole.label if (sole := local_catalog.sole_model(engine)) else None,
             active=engine == active,
             levels=list(levels),
             model_default=engine_effort.model_default(engine),
