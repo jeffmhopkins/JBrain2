@@ -24,7 +24,7 @@ from jbrain.agent.drawtools import (
     build_canvas_handlers,
 )
 from jbrain.agent.htmltools import InlinedHtml
-from jbrain.agent.loop import ToolCallBudget, ToolContext
+from jbrain.agent.loop import ToolCallBudget, ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 
 # --- fakes ------------------------------------------------------------------
@@ -143,6 +143,7 @@ class _Ctx:
     model_override: str | None = None
     canvas_call_budget: ToolCallBudget | None = None
     canvas_look_budget: ToolCallBudget | None = None
+    can_see_images: bool = False
 
 
 def _photo(width: int = 400, height: int = 300) -> bytes:
@@ -563,3 +564,66 @@ async def test_an_empty_look_says_so_instead_of_reading_as_nothing_there(monkeyp
     )
     assert "came back empty" in out and "fewer things at once" in out
     assert "Looking at it:" not in out
+
+
+# --- native vision ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_seeing_model_gets_the_canvas_itself_and_no_second_model(monkeypatch) -> None:
+    router = _Router("should not be asked")
+    handlers, _b, _a, _p = _build(monkeypatch, router=router)
+    out = await handlers["canvas"](
+        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "is it there?"},
+        _ctx(can_see_images=True, canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    assert out.images[0].media_type in ("image/jpeg", "image/png")
+    assert "norm1000" in out and router.calls == []
+
+
+@pytest.mark.asyncio
+async def test_norm1000_ops_land_in_canvas_pixels(monkeypatch) -> None:
+    """A model that sees points on 0-1000; the tool does the scaling, never the model."""
+    handlers, blobs, artifacts, _p = _build(monkeypatch, source=_photo(3000, 4000))
+    await handlers["canvas"](
+        {
+            "on_attachment_id": "att-1",
+            "units": "norm1000",
+            "ops": [{"op": "rect", "x": 100, "y": 250, "w": 200, "h": 100}],
+        },
+        _ctx(),
+    )
+    rect = _scene_of(blobs, artifacts)["elements"][0]["at"]
+    assert rect == pytest.approx({"x": 0.1, "y": 0.25, "x2": 0.3, "y2": 0.35})
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_unit_is_refused(monkeypatch) -> None:
+    handlers, _b, _a, _p = _build(monkeypatch)
+    out = await handlers["canvas"]({"units": "inches", "ops": []}, _ctx())
+    assert "norm1000" in out
+
+
+@pytest.mark.asyncio
+async def test_norm1000_scales_string_numbers_and_moves(monkeypatch) -> None:
+    handlers, blobs, artifacts, _p = _build(monkeypatch, source=_photo(2000, 1000))
+    first = await handlers["canvas"](
+        {
+            "on_attachment_id": "att-1",
+            "units": "norm1000",
+            "ops": [{"op": "rect", "x": "100", "y": "100", "w": "100", "h": "100"}],
+        },
+        _ctx(),
+    )
+    canvas_id = first.split()[1]
+    await handlers["canvas"](
+        {
+            "canvas_id": canvas_id,
+            "units": "norm1000",
+            "ops": [{"op": "move", "id": "e1", "dx": 50}],
+        },
+        _ctx(),
+    )
+    rect = _scene_of(blobs, artifacts)["elements"][0]["at"]
+    assert rect == pytest.approx({"x": 0.15, "y": 0.1, "x2": 0.25, "y2": 0.2})

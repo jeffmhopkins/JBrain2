@@ -8,10 +8,12 @@ carries no frame of its own for the app's card to double.
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 from typing import Any, cast
 
 import pytest
+from PIL import Image
 
 from jbrain.agent.htmltools import (
     DEFAULT_PAD,
@@ -24,7 +26,7 @@ from jbrain.agent.htmltools import (
     RENDER_SCALE,
     build_html_handlers,
 )
-from jbrain.agent.loop import HTML_RENDER_BUDGET, ToolCallBudget, ToolContext
+from jbrain.agent.loop import HTML_RENDER_BUDGET, ToolCallBudget, ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 from jbrain.htmlrender import HtmlRenderError, Rendered
 
@@ -79,6 +81,7 @@ class _Ctx:
     agent_session_id: str | None = "sess-1"
     model_override: str | None = None
     html_render_budget: ToolCallBudget | None = None
+    can_see_images: bool = False
 
 
 def _build(monkeypatch: pytest.MonkeyPatch, *, html: _Html | None = None, router=None):
@@ -527,3 +530,32 @@ async def test_a_rotated_photo_is_inlined_upright(monkeypatch) -> None:
     await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
     _head, img = _decoded(renderer.calls[0]["html"].split('"')[1])
     assert img.size == (200, 300)
+
+
+def _real_png() -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (900, 412), (240, 240, 240)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_a_seeing_model_checks_its_own_render(monkeypatch) -> None:
+    """On a vision route the render rides the result and a `look` asks no second model."""
+    renderer = _Html()
+    renderer.rendered = Rendered(png=_real_png(), width=900, height=412)
+    router = _Router()
+    render, _r, _p = _build(monkeypatch, html=renderer, router=router)
+    out = await render({"html": "<p>x</p>", "look": "cut off?"}, _ctx(can_see_images=True))
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    assert "attached" in out and router.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_blind_model_still_gets_the_look(monkeypatch) -> None:
+    renderer = _Html()
+    renderer.rendered = Rendered(png=_real_png(), width=900, height=412)
+    router = _Router()
+    render, _r, _p = _build(monkeypatch, html=renderer, router=router)
+    out = await render({"html": "<p>x</p>", "look": "cut off?"}, _ctx())
+    assert isinstance(out, ToolOutput) and out.images == ()
+    assert len(router.calls) == 1

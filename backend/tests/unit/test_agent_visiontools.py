@@ -64,3 +64,61 @@ def test_compare_images_is_jerv_only_not_curator() -> None:
     curator = registry.allowed_names(scopes=("general", "health", "finance", "location"))
     assert "compare_images" not in curator
     assert "compare_images" in registry.allowed_names(scopes=(), allow=JERV_TOOLS)
+
+
+async def test_a_seeing_model_compares_with_its_own_eyes(monkeypatch) -> None:
+    """On a vision route the pictures ride the result in order and no second model is
+    asked; the owner still gets the side-by-side card."""
+    import io
+    from dataclasses import dataclass, field
+    from typing import cast
+
+    from PIL import Image
+
+    from jbrain.agent.loop import ToolContext, ToolOutput
+    from jbrain.agent.visiontools import build_compare_handlers
+    from jbrain.db.session import SessionContext
+
+    def _jpeg(color: tuple[int, int, int]) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (64, 48), color).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    pictures = {"a": _jpeg((200, 0, 0)), "b": _jpeg((0, 0, 200))}
+
+    async def _resolve(image_id, attachment_id, **kw):
+        return pictures[image_id], "sha"
+
+    stored: list[str] = []
+
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+        stored.append(prompt)
+        return type("Row", (), {"id": "img9"})()
+
+    monkeypatch.setattr("jbrain.agent.visiontools.resolve_source", _resolve)
+    monkeypatch.setattr("jbrain.agent.visiontools.persist_chat_image", _persist)
+    monkeypatch.setattr("jbrain.agent.visiontools.chat_image_view", lambda row: None)
+
+    class _Router:
+        calls: list[str] = []
+
+        async def complete(self, task: str, **kw: Any):
+            self.calls.append(task)
+            return type("R", (), {"text": "they differ"})()
+
+    @dataclass
+    class _Ctx:
+        session: SessionContext = field(
+            default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
+        )
+        agent_session_id: str | None = "sess-1"
+        model_override: str | None = None
+        can_see_images: bool = True
+
+    router = _Router()
+    handlers = build_compare_handlers(*cast(Any, (router, None, None, None, None)))
+    out = await handlers["compare_images"](
+        {"image_ids": ["a", "b"], "prompt": "which is redder?"}, cast(ToolContext, _Ctx())
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 2
+    assert router.calls == [] and stored == ["which is redder?"]

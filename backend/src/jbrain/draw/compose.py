@@ -49,7 +49,8 @@ async def compose_png(
             )
         else:
             overlays, notes = await _render_blocks(scene, blocks, client)
-    return render_png(scene, background, overlays), notes
+    # Compositing and encoding a full-size photo is CPU work: off the event loop.
+    return await asyncio.to_thread(render_png, scene, background, overlays), notes
 
 
 async def _render_blocks(

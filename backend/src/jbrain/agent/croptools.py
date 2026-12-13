@@ -109,7 +109,12 @@ def build_crop_handlers(
         except (UndecodableImage, ImageTooLarge) as exc:
             return str(exc)
 
+        units = str(arguments.get("units") or "pixels").strip().lower()
+        if units not in ("pixels", "norm1000"):
+            return "`units` is pixels (the default) or norm1000."
         if isinstance(boxes_in, list):
+            if units == "norm1000":
+                boxes_in = _from_norm1000(boxes_in, width, height)
             regions, note = _explicit_boxes(boxes_in, width, height)
             origin = "owner"
         elif _wants_faces(target) and ocr is not None:
@@ -289,6 +294,27 @@ async def _faces(ocr: RapidOcrClient, data: bytes) -> tuple[list[tuple], str] | 
         ],
         "",
     )
+
+
+def _from_norm1000(raw: list, width: int, height: int) -> list:
+    """Boxes on a 0-1000 scale across the image, the scale a vision model points in when it
+    reads the picture itself, restated in the image's pixels."""
+    out: list = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            out.append(entry)
+            continue
+        box = dict(entry)
+        for key, extent in (("x", width), ("w", width), ("y", height), ("h", height)):
+            value = box.get(key)
+            if isinstance(value, bool):
+                continue
+            try:
+                box[key] = float(value) * extent / 1000  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue  # left for _explicit_boxes to count as malformed
+        out.append(box)
+    return out
 
 
 def _explicit_boxes(raw: list, width: int, height: int) -> tuple[list[tuple], str]:
