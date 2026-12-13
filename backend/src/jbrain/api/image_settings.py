@@ -179,6 +179,13 @@ async def toggle_service(request: Request, settings: Settings, action: str) -> S
     )
     if resp.status_code == 404:
         raise HTTPException(status_code=404, detail="comfyui service is not provisioned")
+    if action == "start" and resp.status_code >= 500:
+        # A plain container start fails when an update recreated the compose network under
+        # a stopped container ("network … not found"), and no button could recover it. The
+        # image-provision one-shot ends in `compose up`, which recreates the container; with
+        # the weights already in, its sync is a no-op.
+        await start_provision(request, settings)
+        return ServiceActionOut(service=COMFYUI_SERVICE, action=action)
     resp.raise_for_status()
     # Stopped or restarted, ComfyUI holds nothing: the next render must budget a cold load,
     # not the warm remainder.

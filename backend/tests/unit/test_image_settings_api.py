@@ -326,3 +326,27 @@ def test_download_image_model_is_the_owners() -> None:
         app.state.auth_repo = FakeAuthRepo()
         assert anon.post("/api/settings/image/provision").status_code == 401
         assert anon.get("/api/settings/image/provision/status").status_code == 401
+
+
+def test_a_start_that_fails_recreates_through_the_provision_oneshot(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """An update can recreate the compose network under a stopped comfyui container, and a
+    plain start then fails for good. Start falls back to the one-shot that ends in
+    `compose up`, which recreates it."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        if req.url.path == "/start":
+            return httpx.Response(500, text="network not found")
+        return httpx.Response(202, json={"oneshot": "jbrain-image-provision-1"})
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+    resp = test_client.post("/api/settings/image/service/start")
+    assert resp.status_code == 202 and resp.json() == {"service": "comfyui", "action": "start"}
+    assert seen == [("POST", "/start"), ("POST", "/image-provision")]
