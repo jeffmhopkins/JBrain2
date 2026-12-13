@@ -73,6 +73,16 @@ CODER_HOME = "/home/coder"
 CODER_USER = "coder"
 # deploy/Dockerfile.coder keeps the base image's uid 1000 for `coder`.
 CODER_UID = 1000
+# The runsc flags that let a session own its system (`sudo apt-get`): set-uid honored,
+# and the root's writable layer capped. deploy/coder-runtime.sh registers runsc with
+# exactly these; a session sandbox gets a writable root only when the daemon lists both,
+# so a box whose runtime predates them keeps today's read-only root.
+CODER_ALLOW_SUID_FLAG = "--allow-suid"
+CODER_ROOT_OVERLAY_FLAG = "--overlay2=root:self,size=4g"
+# What apt, dpkg and sudo need as root INSIDE gVisor: file ownership and modes, and
+# switching to `_apt` and back. gVisor's Sentry is the boundary; none of these reaches
+# the host kernel. Nothing network-, mount- or device-shaped.
+CODER_SYSTEM_CAPS = ("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "SETUID", "SETGID")
 CODER_GID = 1000
 
 # coder_core is a compose network, so docker knows it as `<project>_coder_core`.

@@ -29,9 +29,10 @@ from urllib.parse import urlsplit
 MODES: Final = ("off", "code", "web")
 DEFAULT_MODE: Final = "code"
 # The owner's Code list, before they edit it (Settings): GitHub's git, codeload, release and
-# object hosts, PyPI, npm, crates.io and the Go proxy. No OS mirrors: the sandbox is non-root
-# on a read-only root and cannot install system packages.
+# object hosts, PyPI, npm, crates.io, the Go proxy, and Debian's mirror (which also serves the
+# security archive) for the session's own `sudo apt-get`.
 DEFAULT_CODE_HOSTS: Final = (
+    "deb.debian.org",
     "github.com",
     "codeload.github.com",
     "objects.githubusercontent.com",

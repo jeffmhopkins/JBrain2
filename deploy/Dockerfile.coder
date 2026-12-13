@@ -41,8 +41,8 @@ RUN test "$(uname -m)" = x86_64 \
 # --- the sandbox itself.
 FROM ${BASE}
 
-# The root is read-only and the agent is not root, so it cannot apt-get anything at run
-# time: what a coding session ordinarily reaches for is installed here. A C toolchain,
+# The agent can `sudo apt-get` what it needs (below), but a fresh session should not
+# have to: what a coding session ordinarily reaches for is installed here. A C toolchain,
 # cmake and the libc and OpenSSL headers are what native builds need (a Rust crate's
 # `build.rs`, a Python wheel's sdist, node-gyp); curl and wget are how installers such as
 # rustup fetch themselves. Xvfb (and xauth for `xvfb-run`) gives a GUI project's tests a
@@ -70,6 +70,7 @@ RUN apt-get update \
       procps=2:4.0.4-9 \
       python3=3.13.5-1 \
       ripgrep=14.1.1-1+b4 \
+      sudo=1.9.16p2-3+deb13u5 \
       unzip=6.0-29+deb13u1 \
       wget=1.25.0-2 \
       xauth=1:1.1.2-1.1 \
@@ -91,6 +92,19 @@ COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
 COPY deploy/coder/relay/coder_relay.py /usr/local/bin/coder-relay
 COPY deploy/coder/opencode.json /opt/coder/opencode.json
 COPY deploy/coder/AGENTS.md /opt/coder/AGENTS.md
+# The session owns its system: passwordless sudo for `coder`, apt through the gateway's
+# proxy over HTTPS (the sandbox resolves no names, and a proxy passes TLS through as it
+# is), and the record/replay pair that brings back what the agent installed after a
+# restart. Root works only where the supervisor runs the sandbox with a writable root
+# and without no-new-privileges (supervisor/coder_docker.py `system_writable`); anywhere
+# else sudo refuses, as before.
+COPY --chmod=0440 deploy/coder/system/sudoers /etc/sudoers.d/coder
+COPY deploy/coder/system/apt.conf /etc/apt/apt.conf.d/90coder
+COPY --chmod=0755 deploy/coder/system/coder-apt-record deploy/coder/system/coder-apt-restore /usr/local/bin/
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
+ && grep -q 'https://deb.debian.org' /etc/apt/sources.list.d/debian.sources \
+ && ! grep -q '^URIs: http://' /etc/apt/sources.list.d/debian.sources \
+ && visudo -cf /etc/sudoers.d/coder
 COPY deploy/coder/fixture /opt/coder/fixture
 # `coder-relay --check` loads the relay, so a file that does not import fails the build,
 # not the first session.

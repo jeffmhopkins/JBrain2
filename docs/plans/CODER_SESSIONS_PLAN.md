@@ -820,8 +820,8 @@ session reaches any public site on 80/443 through `coder-egress`, minus §3's re
     first moves that into the image (or a cache on the session disk filled at create in a
     wider mode); a cold start in Off is on the sign-off.
   - **Code**: a fixed, owner-editable host list (Settings, default: GitHub's git, codeload
-    and object hosts, PyPI, npm, crates.io, the Go proxy), plus per-session `extra_hosts`.
-    No OS mirrors: the sandbox is non-root on a read-only root and cannot `apt install`.
+    and object hosts, PyPI, npm, crates.io, the Go proxy, and since 2026-12-13 Debian's
+    mirror for the session's own `sudo apt-get`), plus per-session `extra_hosts`.
     A Code session's list always carries its repo URL's host too, so a later `git fetch`
     or `pull` works (and `web_fetch` may read it), whatever the owner's list says.
   - **The clone**: the create's `git clone` leaves through `coder-egress` like everything
@@ -1347,6 +1347,31 @@ terminal.
   `completed` only says it ran. **The todo tool's** call reads "Updated the plan" with its
   checklist, and a **plan line** over the composer keeps the newest plan in reach.
 
+#### The session owns its system (2026-12-13)
+
+The agent spent whole turns rebuilding libraries from source because it could not
+`apt-get`. A session sandbox now has real package management:
+
+- **runsc** is registered (`deploy/coder-runtime.sh`, on Ops → Update) with
+  `--allow-suid` (gVisor otherwise ignores set-uid, so `sudo` cannot work) and
+  `--overlay2=root:self,size=4g`, which caps the root's writable layer at 4 GB per
+  sandbox; it lives in the container's own storage and goes with the container.
+- **The supervisor** checks that the daemon lists exactly those args
+  (`CoderDockerOps.system_writable`; any doubt reads as no). Then a session sandbox runs
+  with a writable root, without `no-new-privileges`, and with `cap_drop: ALL` plus only
+  CHOWN, DAC_OVERRIDE, FOWNER, FSETID, SETUID and SETGID. Without them it is unchanged.
+  The smoke, the probes and the gateway are untouched.
+- **The image** adds sudo (passwordless for `coder`, keeping the proxy variables), apt
+  through the gateway's proxy over HTTPS (`deb.debian.org`, now in the default Code list),
+  and a dpkg hook (`coder-apt-record`) that writes the manually installed packages to
+  `~/.coder/apt-packages`. At each start `coder-relay` runs `coder-apt-restore` in the
+  background, which reinstalls what that list has and the fresh root lacks (log:
+  `~/.coder/apt-restore.log`).
+- **What it costs.** Root inside the sandbox reaches nothing new outside it. gVisor is the
+  kernel boundary, as before, and the network fence, the gateway and the disk are the
+  same. The sandbox has no secret for root to read. The agent could already kill or
+  replace the relay running as its own user.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch, without screenshots reaching the model.*
@@ -1424,7 +1449,7 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 
 | Asset | Protection |
 |---|---|
-| The host kernel | gVisor's Sentry intercepts every syscall; no capabilities, devices or host mounts beyond its own disk image; `no-new-privileges`. |
+| The host kernel | gVisor's Sentry intercepts every syscall; no devices or host mounts beyond its own disk image. A session sandbox where runsc is registered with `--allow-suid` and a capped root overlay is root-capable inside gVisor (`sudo`, a writable root, only the file-ownership and uid-switching capabilities); everything else keeps no capabilities, `no-new-privileges` and a read-only root. |
 | The host's own listeners | The INPUT drop on `jbc+` for IPv4 and IPv6, ordered before Docker and re-asserted per create; IPv6 off on session networks; proven by C1's smoke. |
 | Other sessions | Own container, own network, own disk; the gateways' control side needs each session's relay secret. |
 | The api and box services | Not reachable: the sandbox's only peer is its gateway, whose exact allowlist builds upstream URLs from constants. The coder routes accept only a coder token from a `coder_core` peer, and Caddy 404s them from outside. `coder_core` is internal, so a gateway bug still has no route off the box. |

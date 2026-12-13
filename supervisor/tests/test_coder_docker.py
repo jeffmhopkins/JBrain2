@@ -1002,3 +1002,55 @@ def test_core_gateways_are_the_labelled_gateways_holding_an_address(
         "all": True,
         "filters": {"label": "jbrain.coder"},
     }
+
+
+SYSTEM_ARGS = ["--systemd-cgroup", "--allow-suid", "--overlay2=root:self,size=4g"]
+
+
+def test_a_session_owns_its_system_when_runsc_allows_it(
+    ops: CoderDockerOps, client: FakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        client, "info", lambda: {"Runtimes": {"runsc": {"runtimeArgs": SYSTEM_ARGS}}}
+    )
+    ops.run_session_sandbox(SID, "qwen3.8-flash-next", NET, "h1")
+    kw = client.containers.created[0].kwargs
+    assert kw["read_only"] is False and kw["security_opt"] == []
+    assert kw["cap_drop"] == ["ALL"]
+    assert kw["cap_add"] == [
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "FSETID",
+        "SETUID",
+        "SETGID",
+    ]
+    assert kw["runtime"] == "runsc" and kw["user"] == "coder"
+    assert "privileged" not in kw and "devices" not in kw
+
+
+def _raise() -> dict[str, Any]:
+    raise RuntimeError("daemon down")
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        lambda: {"Runtimes": {"runsc": {"runtimeArgs": ["--allow-suid"]}}},
+        lambda: {
+            "Runtimes": {"runsc": {"runtimeArgs": ["--overlay2=root:self,size=4g"]}}
+        },
+        lambda: {"Runtimes": {"runsc": {"runtimeArgs": "--allow-suid"}}},
+        lambda: {"Runtimes": {"runsc": "x"}},
+        lambda: {"Runtimes": None},
+        _raise,
+    ],
+)
+def test_any_doubt_keeps_the_root_read_only(
+    ops: CoderDockerOps, client: FakeClient, monkeypatch: pytest.MonkeyPatch, info: Any
+) -> None:
+    monkeypatch.setattr(client, "info", info)
+    ops.run_session_sandbox(SID, "qwen3.8-flash-next", NET, "h1")
+    kw = client.containers.created[0].kwargs
+    assert kw["read_only"] is True and kw["security_opt"] == ["no-new-privileges"]
+    assert "cap_add" not in kw
