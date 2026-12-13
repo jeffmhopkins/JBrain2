@@ -97,6 +97,8 @@ class CoderSession:
     repo_host: str | None = None
     # The desktop (C6b), read off the row like the mode: its tools are allowed only then.
     desktop: bool = False
+    # The repo's name, which Box vitals lists the session's model calls under.
+    repo: str = ""
     # Screenshot answers by their source's SHA-256 (C6b; llm_route's `_ScreenshotAnswer`):
     # OpenCode resends the whole history on every call, and each screenshot is asked of
     # the supervisor once. Newest last, capped; one session's calls ask one at a time.

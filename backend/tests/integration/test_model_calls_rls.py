@@ -183,3 +183,95 @@ async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker
             await session.execute(
                 text("INSERT INTO app.model_calls (caller, model) VALUES ('assistant', 'x')")
             )
+
+
+async def test_a_described_call_settles_with_its_usage_and_speeds(
+    wired: async_sessionmaker,
+) -> None:
+    """Migration 0297: the row says what the call was for and carries what the server
+    reported, and the window reads speeds and per-feature totals back from it."""
+    with model_calls.about(
+        activity=model_calls.GAMES, kind="Campaign GM", subject="The Sunken Keep", ref="campaign:7"
+    ):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+            call.progress(10)
+            call.usage(
+                input_tokens=9000,
+                output_tokens=300,
+                cached_tokens=1000,
+                prompt_ms=4000.0,
+                decode_ms=6000.0,
+            )
+    async with model_calls.track(
+        model_calls.BACKGROUND, "x", model="grok-4.3", local=False
+    ) as cloud:
+        cloud.usage(input_tokens=10, output_tokens=5)
+    await _settled()
+
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    gm = next(c for c in found["calls"] if c["kind"] == "Campaign GM")
+    assert (gm["activity"], gm["subject"], gm["ref"]) == ("games", "The Sunken Keep", "campaign:7")
+    assert (gm["input_tokens"], gm["cached_tokens"], gm["output_tokens"]) == (9000, 1000, 300)
+    assert (gm["prefill_tps"], gm["decode_tps"], gm["timed_by_engine"]) == (2000.0, 50.0, True)
+    assert gm["live_tokens"] is None
+    group = next(g for g in found["groups"] if g["kind"] == "Campaign GM")
+    assert (group["prefill_tps"], group["decode_tps"]) == (2000.0, 50.0)
+    by_activity = {a["activity"]: a for a in found["activities"]}
+    # The cloud call counts as a call and never as time on the box.
+    assert by_activity["jobs"]["cloud"] == 1
+    assert by_activity["jobs"]["busy_ms"] == 0
+
+
+async def test_attribution_splits_each_bucket_by_time_held(wired: async_sessionmaker) -> None:
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, caller, model, activity, local)"
+                " VALUES (:a, :b, 'assistant', 'm', 'chat', true),"
+                " (:c, :d, 'creature', 'm', 'games', true),"
+                " (:c, :d, 'background', 'grok', 'jobs', false)"
+            ),
+            {
+                # Chat: the last 30 s of the first minute and all of the second.
+                "a": now - timedelta(seconds=150),
+                "b": now - timedelta(seconds=60),
+                # Games: 20 s inside the last minute. The cloud job beside it holds no GPU.
+                "c": now - timedelta(seconds=40),
+                "d": now - timedelta(seconds=20),
+            },
+        )
+    found = await model_calls.attribution(wired, OWNER, seconds=180, buckets=3, now=now)
+    assert found["step_ms"] == 60_000
+    chat = [round(v) for v in found["busy_s"]["chat"]]
+    games = [round(v) for v in found["busy_s"]["games"]]
+    assert chat == [30, 60, 0]
+    assert games == [0, 0, 20]
+    assert sum(found["busy_s"]["jobs"]) == 0
+
+
+async def test_speed_reads_medians_per_model_and_names_the_slowest(
+    wired: async_sessionmaker,
+) -> None:
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller, model,"
+                " status, input_tokens, cached_tokens, output_tokens, prompt_ms, decode_ms,"
+                " kind) SELECT cast(:now AS timestamptz) - make_interval(secs => 60 * g),"
+                " :now - make_interval(secs => 60 * g) + interval '10 seconds',"
+                " :now - make_interval(secs => 60 * g) + interval '1 second',"
+                " 'assistant', 'qwen', 'ok', 5000, 1000, 100 * g, 1000, 1000 * g,"
+                " 'Chat ' || g FROM generate_series(1, 5) g"
+            ),
+            {"now": now},
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=3600, buckets=6, now=now)
+    (qwen,) = found["models"]
+    assert qwen["calls"] == 5
+    # Every call read 4,000 uncached tokens in a second and wrote 100 a second.
+    assert (qwen["prefill_tps"], qwen["decode_tps"]) == (4000.0, 100.0)
+    assert qwen["cache_reuse"] == 0.2
+    assert len(qwen["series"]["decode"]) == 6
+    assert len(found["slowest"]) == 5

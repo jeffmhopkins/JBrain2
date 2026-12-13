@@ -64,9 +64,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent import browse_index as bindex
 from jbrain.agent import browse_policy as policy
 from jbrain.agent.toolfile import load_tool
@@ -504,10 +506,14 @@ class BrowseAgent:
         the debug instrument's lever (BROWSER_FAST_LOOP_PLAN L0); jerv never sets it.
         `loop` picks the fast or the B1 loop for this run; None follows the agent's setting."""
         fast = (loop if loop in LOOPS else await self.loop_mode()) == FAST_LOOP
-        async with self._slots:
-            return await self._run(
-                goal, start_url, max_steps, spec_override, reasoning_budget, fast=fast
-            )
+        # The caller's scope (the chat that asked) stays the subject; only the host is named,
+        # never the goal, which is the owner's words.
+        host = urlsplit(start_url).hostname if start_url else None
+        with model_calls.about(kind="Browsing", purpose=f"Browsing {host or 'the web'}"):
+            async with self._slots:
+                return await self._run(
+                    goal, start_url, max_steps, spec_override, reasoning_budget, fast=fast
+                )
 
     async def loop_mode(self) -> str:
         """The loop a run uses by default. A setting that cannot be read, or reads as junk,

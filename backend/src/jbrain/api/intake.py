@@ -20,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
+from jbrain import model_calls
 from jbrain.agent.agents import agent_for_intake
 from jbrain.agent.contracts import TextDelta, UsageEvent
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
@@ -487,20 +488,26 @@ async def intake_chat(
         answer: list[str] = []
         cost = 0
         try:
-            async for ev in loop.run_stream(
-                session=intake_context(principal.id),  # empty read scope (#8)
-                scopes=(),
-                conversation=conversation,
-                system=system,
-                tools_allow=profile.tools,  # frozenset() — dispatch refuses every tool
-                general_knowledge_label=False,
-                context_window=context_window,
+            with model_calls.about(
+                activity=model_calls.CHAT,
+                kind="Intake interview",
+                ref=f"intake:{state.id}",
+                purpose="Interviewing someone through your intake link",
             ):
-                if isinstance(ev, TextDelta):
-                    answer.append(ev.text)
-                elif isinstance(ev, UsageEvent):
-                    cost += ev.input_tokens + ev.output_tokens
-                yield f"data: {ev.model_dump_json()}\n\n".encode()
+                async for ev in loop.run_stream(
+                    session=intake_context(principal.id),  # empty read scope (#8)
+                    scopes=(),
+                    conversation=conversation,
+                    system=system,
+                    tools_allow=profile.tools,  # frozenset() — dispatch refuses every tool
+                    general_knowledge_label=False,
+                    context_window=context_window,
+                ):
+                    if isinstance(ev, TextDelta):
+                        answer.append(ev.text)
+                    elif isinstance(ev, UsageEvent):
+                        cost += ev.input_tokens + ev.output_tokens
+                    yield f"data: {ev.model_dump_json()}\n\n".encode()
         except Exception as exc:  # noqa: BLE001 — a third party is watching this stream
             # The turn was already COUNTED at claim, so an exception escaping this generator
             # would burn it AND abort the SSE mid-flight with no terminal event — the

@@ -1,0 +1,60 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<title>Box vitals · A · Who's using the GPU</title>
+<link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="vitals.css"><script src="vitals.js"></script></head>
+<body>
+<p class="dir">A · "Who's using the GPU" — the graph is colored by who used it</p>
+<p class="dirsub">One list instead of three. The GPU graph stacks by feature so every bump has an owner; scrub it to see who was on the box at that moment. Every model call reads as <i>what · where · why</i>, with live speed and tokens. Ranges run 15m to 7d. Agent turns stop being a separate list: a chat turn is just the chat-colored calls with its chat named.</p>
+<div class="row3">
+  <div><p class="cap">1 · Overview, 1h (tooltip pinned where the GPU hit 96%)</p>
+  <div class="phone">${TOP}
+    <div class="scroll">
+      <div class="hdrrow"><span class="big">96%</span><span class="lbl">GPU busy now</span><span class="rt">1h avg 38% · peak 99%<br>busy 24 of 60 min</span></div>
+      <div class="chart" id="a1"></div>
+      <div class="axis"><span>9:29a</span><span>9:44a</span><span>9:59a</span><span>10:14a</span><span>now</span></div>
+      <div class="legend" id="lg1"></div>
+      ${SEGS1H}
+      <div class="grp">Running now <span class="n">2</span><span class="rt">tokens/s live</span></div>
+      ${GM}${DAVE}
+      <div class="grp">Earlier, last 1h <span class="n">263 calls</span></div>
+      ${S1}
+    </div>
+  </div></div>
+
+  <div><p class="cap">2 · 7d — same graph from the box's 30-day history, list grouped by feature</p>
+  <div class="phone">${TOP}
+    <div class="scroll">
+      <div class="hdrrow"><span class="big">31%</span><span class="lbl">avg GPU, 7 days</span><span class="rt">busy 52h of 168h<br>3.4M tokens written</span></div>
+      <div class="chart" id="a2"></div>
+      <div class="axis"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>now</span></div>
+      <div class="legend" id="lg2"></div>
+      ${SEGS7D}
+      <div class="micro dim3">Two-hour averages; dotted line is each stretch's peak.</div>
+      <div class="grp">By feature, 7d</div>
+      ${S7}
+    </div>
+  </div></div>
+
+  <div><p class="cap">3 · Tap any call — what it is, where it came from, where the time went</p>
+  <div class="phone">${TOPD}<div class="scroll">${DETAIL}</div></div></div>
+</div>
+<div class="notes">
+  <div><h3>What changes</h3><ul><li>The graph is stacked by feature, and scrubbing names the calls in flight at that moment ("Campaign GM · The Sunken Keep, Dave · thinking"). Colors split a stretch by tokens each feature processed, since one GPU can't be honestly split per call.</li><li>Running calls carry live tokens/s, prompt size, cache reuse and phase (reading prompt vs writing).</li><li>"No agent turns" goes away: there's one list of calls, and an assistant turn is one entry with its chat named.</li></ul></div>
+  <div><h3>Why it needs backend work</h3><ul><li>Each call gets <b>where</b> (chat, campaign, Coder session, creature, job) and <b>why</b> from an ambient scope set by the feature, plus tokens and speeds from the response.</li><li>Today about a dozen features all report as "assistant turn"; that's the 6m 53s row in your screenshot (a campaign GM or similar, not a chat).</li></ul></div>
+  <div><h3>Ranges</h3><ul><li>15m and 1h: 1-second samples (ring grows from 900 to 3,600).</li><li>6h, 24h, 7d: the 30-second GPU history Ops already keeps (hourly beyond a day). The calls table keeps 30 days instead of 1, with a per-minute rollup by feature for the colors.</li></ul></div>
+</div>
+<script>
+const T = { TOP: topbar(), TOPD: topbar("Campaign GM · narrating"), SEGS1H: rangeSegs("1h"), SEGS7D: rangeSegs("7d"), GM: runningGM(), DAVE: runningDave(), DETAIL: detailBody(),
+S1: settled("games","Dave · thinking","GrowBot creature · 214 thinks","", "<span><b>451k</b> in · 96% cached</span><span><b>18.8k</b> out</span><span>avg 2.4s · 44 t/s</span>","since 10:22a")
+ + settled("chat","Chat · answering","“What's on this week?” · Jeff","Looked at calendar and 2 lists", "<span><b>22k</b> in</span><span><b>640</b> out</span><span>3 calls · 38 t/s</span>","10:19a")
+ + settled("coder","Coder · working","jbrain2 · vitals ranges","Editing hostVitals.ts, ran tests", "<span><b>1.2M</b> in · 94% cached</span><span><b>21k</b> out</span><span>41 calls</span>","9:55a, 15m")
+ + settled("chat","Deep research · child","“Heat pump options” · Jeff","Reading 6 sources", "<span><b>88k</b> in</span><span><b>3.1k</b> out</span><span>grok-4.3</span>","9:51a", '<span class="cloud">cloud</span>')
+ + settled("jobs","Wiki · writing an article","Strix Halo","3 new notes mention it", "<span><b>19k</b> in</span><span><b>2.8k</b> out</span><span>27 t/s</span>","9:30a"),
+S7: settled("games","Games & creatures","Campaigns 3 sessions · Dave 9,840 thinks","", "<span>22h on GPU</span><span><b>1.9M</b> out</span>","42%")
+ + settled("coder","Coder","5 sessions · jbrain2, jcampaigns","", "<span>14h on GPU</span><span><b>820k</b> out</span>","27%")
+ + settled("jobs","Background jobs","Wiki, inbox, daily briefing, vision","", "<span>11h on GPU</span><span><b>410k</b> out</span>","21%")
+ + settled("chat","Chat & assistant","38 chats · 112 turns","", "<span>5h on GPU</span><span><b>270k</b> out</span><span>+ 64 cloud calls</span>","10%") };
+document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, k) => T[k] ?? m);
+const go = () => { stacked(document.getElementById("a1"), 60, 120, { h: 110, pin: 0.95 }); stacked(document.getElementById("a2"), 7 * 1440, 84, { h: 110, peak: true });
+  legend(document.getElementById("lg1")); legend(document.getElementById("lg2")); hydrate(); };
+go();
+</script></body></html>

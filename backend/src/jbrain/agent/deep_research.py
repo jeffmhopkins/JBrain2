@@ -49,6 +49,7 @@ to skip a stage), and the research children corroborate proportional to source a
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import math
 import re
@@ -63,6 +64,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.agent.briefs import compose_feed_block, prepend_feed
 from jbrain.agent.contracts import ToolProgressEvent, ViewPayload, WebSource
 from jbrain.agent.daily_briefing import BRIEFING_PHASES, BriefingResult, DailyBriefingBuilder
@@ -1586,7 +1588,12 @@ class DeepResearchService:
         # alternative to the fan pipeline for the daily-news shape (DAILY_NEWS_V2_PLAN.md). It does
         # not plan angles or run a fan, so it branches off here before the pipeline setup below.
         if rp.engine == "briefing":
-            return await self._run_briefing(ctx, rp, require_persist=require_persist)
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Daily briefing",
+                purpose=f"Writing the {preset_name} briefing",
+            ):
+                return await self._run_briefing(ctx, rp, require_persist=require_persist)
         # The gather fan is capped at DR_MAX_BREADTH so the later analyst/critique fans still
         # fit under the tree; a preset listing more angles runs the first N (its outline can
         # still carry as many SECTIONS as it likes — those aren't fans). Log any truncation.
@@ -3371,6 +3378,19 @@ def _report_view(
     )
 
 
+def about_research(args: dict, *, produce: bool = False) -> contextlib.AbstractContextManager[None]:
+    """The Box vitals scope for one run. The subject stays the caller's (the chat or task that
+    asked), and the question is the owner's words, so the purpose names only its shape."""
+    preset, kind = args.get("preset"), args.get("output_kind")
+    if isinstance(preset, str) and preset:
+        purpose = f"Running the {preset} preset"
+    elif produce:
+        purpose = f"Writing a {kind if isinstance(kind, str) and kind else _DEFAULT_OUTPUT_KIND}"
+    else:
+        purpose = "Researching your question"
+    return model_calls.about(kind="Deep research", purpose=purpose)
+
+
 class DeepResearchRef:
     """Late-bound handler for the `deep_research` tool, mirroring `SpawnRef`: the service
     needs the registry-backed spawn service (built after the registry), so it is wired
@@ -3382,7 +3402,8 @@ class DeepResearchRef:
     async def __call__(self, args: dict, ctx: ToolContext) -> str:
         if self.service is None:
             return _refuse("deep research is not available in this configuration.")
-        return await self.service.research(ctx, args)
+        with about_research(args):
+            return await self.service.research(ctx, args)
 
 
 class DeepProduceRef:
@@ -3396,4 +3417,5 @@ class DeepProduceRef:
     async def __call__(self, args: dict, ctx: ToolContext) -> str:
         if self.service is None:
             return _refuse("deep produce is not available in this configuration.")
-        return await self.service.produce(ctx, args)
+        with about_research(args, produce=True):
+            return await self.service.produce(ctx, args)

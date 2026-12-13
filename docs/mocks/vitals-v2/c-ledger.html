@@ -1,0 +1,84 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8">
+<title>Box vitals · C · Ledger</title>
+<link rel="stylesheet" href="shared.css"><link rel="stylesheet" href="vitals.css"><script src="vitals.js"></script></head>
+<body>
+<p class="dir">C · "Ledger" — answer "who used the box, and how fast" first, the graph second</p>
+<p class="dirsub">Opens on the totals for the chosen range and a ranked list of what used the GPU, drilling feature → thing (a chat, campaign, session, job) → call. The graph shrinks to a strip. A Speed tab tracks tokens/s per model over the range, so a slow day is visible. Running calls stay pinned on top.</p>
+<div class="row3">
+  <div><p class="cap">1 · Overview, 24h — totals, running calls, ranked use</p>
+  <div class="phone">${TOP}
+    <div class="scroll">
+      ${SEGS24}
+      <div class="stats"><div><b>22%</b><span>avg GPU</span></div><div><b>5.3h</b><span>busy</span></div><div><b>1,980</b><span>calls</span></div><div><b>612k</b><span>tokens out</span></div></div>
+      <div class="chart" id="c1"></div>
+      <div class="axis" style="margin-top:-4px"><span>11a</span><span>5p</span><span>11p</span><span>5a</span><span>now</span></div>
+      <div class="segs"><button class="on">Who used it</button><button>Speed</button><button>Every call</button></div>
+      <div class="grp">Running now <span class="n">2</span></div>
+      ${RUN}
+      <div class="grp">Share of busy time, 24h</div>
+      <div class="card share">${SHARE}</div>
+    </div>
+  </div></div>
+
+  <div><p class="cap">2 · Tap "Games & creatures" — each thing in it, then its calls</p>
+  <div class="phone">${TOPG}
+    <div class="scroll">
+      <div class="stats"><div><b>2.4h</b><span>on GPU</span></div><div><b>1,412</b><span>calls</span></div><div><b>318k</b><span>out</span></div><div><b>36 t/s</b><span>avg write</span></div></div>
+      <div class="grp">The Sunken Keep <span class="n">campaign</span><span class="rt">1.6h · 61 calls</span></div>
+      ${GM}
+      ${S_GM}
+      <div class="grp">Dave <span class="n">GrowBot creature</span><span class="rt">0.7h · 1,410 thinks</span></div>
+      ${S_DAVE}
+      <div class="grp">Pet <span class="n">on the home screen</span><span class="rt">2 min · 9 calls</span></div>
+      ${S_PET}
+    </div>
+  </div></div>
+
+  <div><p class="cap">3 · Speed tab — tokens/s per model over the range, slowest calls named</p>
+  <div class="phone">${TOP}
+    <div class="scroll">
+      ${SEGS7D}
+      <div class="segs"><button>Who used it</button><button class="on">Speed</button><button>Every call</button></div>
+      <div class="card" style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:baseline;gap:8px"><span style="font-weight:500">qwen4-35b-a3b-q8e</span><span class="micro dim3">on the GPU · 9,904 calls</span></div>
+        <div class="metrics"><div><span>Write, median</span><b>38 t/s</b></div><div><span>Read, median</span><b>420 t/s</b></div><div><span>Cache reuse</span><b>91%</b></div></div>
+        <div><div class="micro dim3" style="margin-bottom:3px">Write speed per hour, 7d (band = slowest to fastest tenth)</div><div id="sp1"></div></div>
+        <div class="axis" style="margin-top:0"><span>Mon</span><span>Wed</span><span>Fri</span><span>now</span></div>
+        <div class="msg warn micro">Writes slowed to 24 t/s on Thu 8–9p while the campaign and 2 Coder sessions overlapped.</div>
+      </div>
+      <div class="card" style="display:flex;flex-direction:column;gap:6px">
+        <div style="display:flex;align-items:baseline;gap:8px"><span style="font-weight:500">grok-4.3</span><span class="micro dim3">cloud · 64 calls · no GPU</span></div>
+        <div class="metrics"><div><span>Write, median</span><b>96 t/s</b></div><div><span>First word</span><b>1.1s</b></div><div><span>Cache reuse</span><b>40%</b></div></div>
+      </div>
+      <div class="grp">Slowest calls, 7d</div>
+      ${SLOW}
+    </div>
+  </div></div>
+</div>
+<div class="notes">
+  <div><h3>What it's good at</h3><ul><li>The "where did my GPU go this week" question, with totals you can compare day to day.</li><li>Speed is first-class: a slowdown points at the overlap that caused it.</li></ul></div>
+  <div><h3>Trade-offs</h3><ul><li>The live moment is less vivid than A; the graph is a strip.</li><li>Needs the per-call tokens/speed columns from day one, or the Speed tab is empty.</li></ul></div>
+  <div><h3>Same backend as A and B</h3><ul><li>Tagged calls with tokens and speeds, 30-day retention, per-minute rollups. Every call keeps its "Every call" tab for the raw list.</li></ul></div>
+</div>
+<script>
+const shareRow = (k, name, sub, pct, h) => `<div class="r"><span>${name}</span><span class="v">${h} · ${pct}%</span><div class="bar"><i style="width:${pct}%;background:${C(k)}"></i></div><span class="s">${sub}</span></div>`;
+function band(el) { const W = el.clientWidth || 330, H = 50, n = 84; let up = "", lo = "", md = "";
+  for (let i = 0; i < n; i++) { const X = (i / (n - 1)) * W; const m = 38 + (rnd(i + 3) - 0.5) * 6 - (i > 44 && i < 48 ? 13 : 0); const y = (v) => H - ((v - 10) / 40) * H;
+    up += `${i ? "L" : "M"}${X.toFixed(1)},${y(m + 4 + rnd(i) * 3).toFixed(1)}`; lo = `L${X.toFixed(1)},${y(m - 5 - rnd(i + 9) * 4).toFixed(1)}` + lo; md += `${i ? "L" : "M"}${X.toFixed(1)},${y(m).toFixed(1)}`; }
+  el.innerHTML = `<svg width="${W}" height="${H}"><path d="${up}${lo.replace(/^L/, "L")}Z" fill="var(--amber-tint)"/><path d="${md}" fill="none" stroke="var(--amber)" stroke-width="1.5"/><line x1="0" x2="${W}" y1="${H}" y2="${H}" stroke="var(--border)"/></svg>`; }
+const T = { TOP: topbar(), TOPG: topbar("Games & creatures · 24h"), SEGS24: rangeSegs("24h"), SEGS7D: rangeSegs("7d"), GM: runningGM(),
+  RUN: settled("games", "Campaign GM · narrating", "The Sunken Keep · round 14", "", "<span>writing · <b>31 t/s</b></span><span><b>38.2k</b> in · 92% cached</span>", "6m 53s", '<span class="pulse"></span>')
+     + settled("games", "Dave · thinking", "GrowBot creature · Bleepbloop City", "", "<span>reading prompt · <b>1.9k/2.1k</b></span>", "3s", '<span class="pulse"></span>'),
+  SHARE: shareRow("games", "Games & creatures", "The Sunken Keep 1.6h · Dave 0.7h · pet 2m", 45, "2.4h")
+       + shareRow("coder", "Coder", "jbrain2 · 2 sessions, 160 calls", 26, "1.4h")
+       + shareRow("jobs", "Background jobs", "Wiki lint 52m · briefing 6m · inbox 9m", 21, "1.1h")
+       + shareRow("chat", "Chat & assistant", "9 chats, 22 turns · plus 64 cloud calls (no GPU)", 8, "25m"),
+  S_GM: settled("games", "Campaign GM · narrating", "round 13 · last night", "", "<span><b>36.9k</b> in</span><span><b>1,540</b> out</span><span>33 t/s</span>", "8:41p")
+      + settled("games", "Referee · rules check", "round 13", "", "<span><b>4.1k</b> in</span><span><b>230</b> out</span><span>41 t/s</span>", "8:39p"),
+  S_DAVE: settled("games", "Dave · thinking", "1,410 thinks · avg 2.4s", "", "<span><b>3.0M</b> in · 96% cached</span><span><b>124k</b> out</span><span>44 t/s</span>", "now"),
+  S_PET: settled("games", "Pet · daydreaming", "9 thoughts", "", "<span><b>18k</b> in</span><span><b>2.2k</b> out</span>", "7:12a"),
+  SLOW: settled("coder", "Coder · working", "jbrain2 · flash engine wave", "Write speed 22 t/s, overlapped the campaign", "<span><b>61k</b> in</span><span><b>4.4k</b> out</span><span>3m 20s</span>", "Thu 8:14p")
+      + settled("jobs", "Wiki · writing an article", "Lake house", "Read speed 140 t/s, cold cache", "<span><b>52k</b> in · 0% cached</span><span><b>3.0k</b> out</span>", "Wed 2:10a") };
+document.body.innerHTML = document.body.innerHTML.replace(/\$\{(\w+)\}/g, (m, k) => T[k] ?? m);
+stacked(document.getElementById("c1"), 1440, 144, { h: 54 }); band(document.getElementById("sp1")); hydrate();
+</script></body></html>

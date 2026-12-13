@@ -772,6 +772,12 @@ challenge-interstitial detection plus the default-on Byparr stealth-browser fetc
 sidecar cross-validating the VLM extraction, exposed as the verbatim `ocr` tool to jerv and the
 jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) open.
 
+**Shipped:** Box vitals v2 (archived plan: `docs/archive/BOX_VITALS_V2_PLAN.md`) — every model
+call on the vitals screen says what it is, where it came from and why, with tokens and
+prefill/decode speed; the graph is stacked by feature and ranges to seven days, with a Speed tab.
+Open from it: a call's page could show the time it waited for a slot and the other calls in the
+same turn, once calls record queue time and a turn id.
+
 **In progress:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
 only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) shipped, the owner chose Go on 2026-12-07; C2 (sandbox lifecycle), C2b (per-session network modes) and C3 (the chat bridge) shipped and checked on the box on 2026-12-12; C4 (the PWA screen) built; C6 (an optional desktop with Chromium the agent drives): C6a (the image and its probe) checked on the box, C6b part 1 (the per-session switch) built; C5 retires jcode.

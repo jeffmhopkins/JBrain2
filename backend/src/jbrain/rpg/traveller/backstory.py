@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Final, Protocol
 
+from jbrain import model_calls
 from jbrain.llm.promptfile import PromptFile, load_prompt
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmMessage, UserMessage
@@ -27,6 +28,14 @@ _TERM_PROMPT = load_prompt(Path(__file__).parent / "backstory_term.prompt")
 _LOOK_PROMPT = load_prompt(Path(__file__).parent / "backstory_look.prompt")
 _WHO_PROMPT = load_prompt(Path(__file__).parent / "backstory_associate.prompt")
 _MIND_PROMPT = load_prompt(Path(__file__).parent / "backstory_personality.prompt")
+# Why each draft ran, as Box vitals lists it.
+_PURPOSE: Final = {
+    _PROMPT.name: "Drafting a Traveller's backstory",
+    _TERM_PROMPT.name: "Drafting a career term",
+    _LOOK_PROMPT.name: "Drafting how a Traveller looks",
+    _WHO_PROMPT.name: "Drafting a contact or rival",
+    _MIND_PROMPT.name: "Drafting a Traveller's personality",
+}
 # The owner is waiting on the creation screen: the workshop slot, as the character intake.
 _TASK = "agent.turn"
 _ROLE = SlotRole.WORKSHOP
@@ -157,15 +166,20 @@ def _fit(text: str, cap: int) -> str:
 
 async def _ask(llm: Conversant, prompt: PromptFile, system: str, ask: str, cap: int) -> str:
     for _ in range(_TRIES):
-        result = await llm.converse(
-            _TASK,
-            system=system,
-            messages=[UserMessage(text=ask)],
-            max_tokens=_MAX_TOKENS,
-            strength=prompt.strength,
-            slot_role=_ROLE,
-            effort_override=_EFFORT,
-        )
+        with model_calls.about(
+            activity=model_calls.GAMES,
+            kind="Character creation",
+            purpose=_PURPOSE.get(prompt.name, "Drafting a Traveller"),
+        ):
+            result = await llm.converse(
+                _TASK,
+                system=system,
+                messages=[UserMessage(text=ask)],
+                max_tokens=_MAX_TOKENS,
+                strength=prompt.strength,
+                slot_role=_ROLE,
+                effort_override=_EFFORT,
+            )
         text = _fit(str(getattr(result, "text", "") or ""), cap)
         if text:
             return text

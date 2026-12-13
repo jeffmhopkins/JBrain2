@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.llm.router import LlmRouter
 from jbrain.settings_store import SqlSettingsStore
@@ -115,9 +116,12 @@ class LlmRewriter:
 
         # _draft and _ground each record their own spend the instant the router returns — BEFORE
         # any validation — so a fail-closed grounding raise still meters the tokens it burned.
-        draft = await self._draft(sourced)
-        resolved = self._resolve(sourced, draft)
-        kept = await self._ground(sourced, resolved)
+        # Box vitals is outside the domain firewall, so only a general article is named there.
+        named = sourced.name if sourced.domain_code == "general" else ""
+        with model_calls.about(kind="Wiki", subject=named, purpose="Writing a wiki article"):
+            draft = await self._draft(sourced)
+            resolved = self._resolve(sourced, draft)
+            kept = await self._ground(sourced, resolved)
         return self._assemble(draft, kept)
 
     # ---- the two LLM calls ---------------------------------------------------------------
