@@ -508,3 +508,22 @@ async def test_markup_over_the_cap_is_refused_before_inlining(monkeypatch) -> No
     render, renderer, _ = _build(monkeypatch)
     out = await render({"html": "x" * (MAX_MARKUP_BYTES + 1)}, _ctx())
     assert "too large" in out and renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_rotated_photo_is_inlined_upright(monkeypatch) -> None:
+    import io
+
+    from PIL import Image
+
+    # A phone photo stored 300x200 with EXIF orientation 6 (rotate 90) shows 200x300.
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 200), (1, 2, 3)).save(buf, format="JPEG", exif=exif)
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({_IMG_A: "a"}), _Blobs({"a": buf.getvalue()})
+    )
+    await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
+    _head, img = _decoded(renderer.calls[0]["html"].split('"')[1])
+    assert img.size == (200, 300)

@@ -180,7 +180,8 @@ class ChatCapabilities(BaseModel):
     # removed (2026-08 — the Images launcher owns ComfyUI): the edit flag went
     # hardcoded-False and silently took the research paperclip with it, because the
     # composer's fallback was gated on the dead flag rather than the capability that
-    # survived.
+    # survived. (jerv's edit_image returned 2026-12-13 on the klein render core; it edits
+    # an attachment by id, so this capability still covers it and no edit flag is needed.)
     can_analyze_images: bool
     # The agent.turn model's total context window — the meter's denominator. Sent here
     # so the composer can show the (near-empty) meter in a fresh session, before the

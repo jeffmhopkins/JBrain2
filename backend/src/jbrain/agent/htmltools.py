@@ -37,7 +37,7 @@ import re
 from typing import cast
 
 import structlog
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
@@ -254,10 +254,15 @@ def build_html_handlers(
                 )
             try:
                 data = await blobs.get(row.blob_sha256)
+            except FileNotFoundError:
+                return _Inlined(html, f"Image {image_id} is no longer readable.")
+            try:
                 # Decode, resize and encode are CPU work: off the event loop.
                 uris[image_id] = await asyncio.to_thread(_data_uri, data)
-            # A missing blob and an undecodable one are both OSError (UnidentifiedImageError).
-            except (OSError, Image.DecompressionBombError):
+            # A stored row was only header-checked, and Pillow reports a corrupt body as
+            # OSError, SyntaxError or ValueError depending on the codec: any decode failure
+            # is the same clean miss, never a tool crash.
+            except Exception:  # noqa: BLE001
                 return _Inlined(html, f"Image {image_id} is no longer readable.")
         refs = [m.lower() for m in _IMAGE_REF.findall(html)]
         markup = len(html.encode("utf-8"))
@@ -286,8 +291,11 @@ def _data_uri(data: bytes) -> str:
     transparency (a cut-out keeps it as lossy WebP, which Chromium renders and which stays
     near JPEG's size where a PNG of a photo would not). Bounded so several fit the
     sidecar's request cap."""
-    with Image.open(io.BytesIO(data)) as img:
-        img.load()
+    with Image.open(io.BytesIO(data)) as opened:
+        opened.load()
+        # A fetched photo keeps its EXIF turn, which the browser would honor on the raw
+        # bytes; re-encoding drops the tag, so apply it or the picture lands sideways.
+        img = ImageOps.exif_transpose(opened)
         if max(img.size) > _INLINE_LONG_SIDE:
             img.thumbnail((_INLINE_LONG_SIDE, _INLINE_LONG_SIDE))
         out = io.BytesIO()
