@@ -48,7 +48,7 @@ from jbrain.agent.chat_images import (
     vision_read_spec,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.db.session import scoped_session
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.htmlrender import (
     MAX_HTML_BYTES,
     MAX_MARKUP_BYTES,
@@ -173,7 +173,9 @@ def build_html_handlers(
         # padded out to a guessed one.
         height = _optional_dim(arguments.get("height"), 1, max_css_height(width, RENDER_SCALE))
 
-        inlined = await _inline_images(html, ctx)
+        inlined = await inline_image_refs(
+            html, ctx.session, maker=maker, images=images, blobs=blobs
+        )
         if inlined.error:
             return inlined.error
         html = inlined.html
@@ -231,59 +233,69 @@ def build_html_handlers(
             result_brief="rendered, clipped" if rendered.clipped else "rendered",
         )
 
-    async def _inline_images(html: str, ctx: ToolContext) -> _Inlined:
-        """Swap each `jbrain-image:<id>` for its bytes as a data: URI (RLS-scoped lookup:
-        an id from another owner, or a guess, is a clean miss the model can correct)."""
-        ids = list(dict.fromkeys(m.lower() for m in _IMAGE_REF.findall(html)))
-        if not ids:
-            return _Inlined(html)
-        if len(ids) > MAX_INLINE_IMAGES:
-            return _Inlined(
-                html, f"At most {MAX_INLINE_IMAGES} jbrain-image references in one render."
-            )
-        uris: dict[str, str] = {}
-        async with scoped_session(maker, ctx.session) as session:
-            rows = {i: await images.get(session, i) for i in ids}
-        for image_id, row in rows.items():
-            if row is None:
-                return _Inlined(
-                    html,
-                    f"No image {image_id}. Use an image_id a tool returned (generate_image,"
-                    " edit_image, render_html, fetch_image); an attachment's id does not"
-                    " work here, so edit_image it first or mark it up with canvas.",
-                )
-            try:
-                data = await blobs.get(row.blob_sha256)
-            except FileNotFoundError:
-                return _Inlined(html, f"Image {image_id} is no longer readable.")
-            try:
-                # Decode, resize and encode are CPU work: off the event loop.
-                uris[image_id] = await asyncio.to_thread(_data_uri, data)
-            # A stored row was only header-checked, and Pillow reports a corrupt body as
-            # OSError, SyntaxError or ValueError depending on the codec: any decode failure
-            # is the same clean miss, never a tool crash.
-            except Exception:  # noqa: BLE001
-                return _Inlined(html, f"Image {image_id} is no longer readable.")
-        refs = [m.lower() for m in _IMAGE_REF.findall(html)]
-        markup = len(html.encode("utf-8"))
-        if markup + sum(len(uris[i]) for i in refs) > MAX_HTML_BYTES:
-            # Each occurrence is a full copy, so a picture repeated on several cards adds up.
-            return _Inlined(
-                html,
-                "Those pictures are too large to inline together. Reference each image once"
-                " (reuse it with a CSS class) and use fewer of them.",
-            )
-        return _Inlined(_IMAGE_REF.sub(lambda m: uris[m.group(1).lower()], html))
-
     return {"render_html": render_html_tool}
 
 
-class _Inlined:
+class InlinedHtml:
     __slots__ = ("error", "html")
 
     def __init__(self, html: str, error: str = "") -> None:
         self.html = html
         self.error = error
+
+
+async def inline_image_refs(
+    html: str,
+    session_ctx: SessionContext,
+    *,
+    maker: async_sessionmaker[AsyncSession],
+    images: GeneratedImageRepo,
+    blobs: BlobStore,
+) -> InlinedHtml:
+    """Swap each `jbrain-image:<id>` for its bytes as a data: URI (RLS-scoped lookup:
+    an id from another owner, or a guess, is a clean miss the model can correct). Shared
+    by render_html and the canvas's html blocks, which both render with no network."""
+    ids = list(dict.fromkeys(m.lower() for m in _IMAGE_REF.findall(html)))
+    if not ids:
+        return InlinedHtml(html)
+    if len(ids) > MAX_INLINE_IMAGES:
+        return InlinedHtml(
+            html, f"At most {MAX_INLINE_IMAGES} jbrain-image references in one render."
+        )
+    uris: dict[str, str] = {}
+    async with scoped_session(maker, session_ctx) as session:
+        rows = {i: await images.get(session, i) for i in ids}
+    for image_id, row in rows.items():
+        if row is None:
+            return InlinedHtml(
+                html,
+                f"No image {image_id}. Use an image_id a tool returned (generate_image,"
+                " edit_image, render_html, fetch_image); an attachment's id does not"
+                " work here, so edit_image it first, or open a canvas on it with"
+                " on_attachment_id.",
+            )
+        try:
+            data = await blobs.get(row.blob_sha256)
+        except FileNotFoundError:
+            return InlinedHtml(html, f"Image {image_id} is no longer readable.")
+        try:
+            # Decode, resize and encode are CPU work: off the event loop.
+            uris[image_id] = await asyncio.to_thread(_data_uri, data)
+        # A stored row was only header-checked, and Pillow reports a corrupt body as
+        # OSError, SyntaxError or ValueError depending on the codec: any decode failure
+        # is the same clean miss, never a tool crash.
+        except Exception:  # noqa: BLE001
+            return InlinedHtml(html, f"Image {image_id} is no longer readable.")
+    refs = [m.lower() for m in _IMAGE_REF.findall(html)]
+    markup = len(html.encode("utf-8"))
+    if markup + sum(len(uris[i]) for i in refs) > MAX_HTML_BYTES:
+        # Each occurrence is a full copy, so a picture repeated on several cards adds up.
+        return InlinedHtml(
+            html,
+            "Those pictures are too large to inline together. Reference each image once"
+            " (reuse it with a CSS class) and use fewer of them.",
+        )
+    return InlinedHtml(_IMAGE_REF.sub(lambda m: uris[m.group(1).lower()], html))
 
 
 def _data_uri(data: bytes) -> str:

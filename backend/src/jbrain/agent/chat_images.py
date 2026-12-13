@@ -40,6 +40,13 @@ PROVENANCE_JSTREAM = "jstream"
 # A screenshot of one of the owner's PCs, taken through JControl (docs/runbooks/JCONTROL.md).
 PROVENANCE_JCONTROL = "jcontrol"
 
+# Room for a thinking vision model's locate pass. At the adapter default (4096) Qwen4 asked
+# for boxes around ~20 ornaments on a tree spent the whole budget thinking (11k chars of
+# reasoning, 4096 tokens out) and answered nothing, so the canvas look came back empty.
+# Tripled, not more: the call is unstreamed, so the whole generation must finish inside the
+# provider timeout (120 s cloud, 600 s local), and a timeout is retried as a fresh call.
+VISION_READ_MAX_TOKENS = 12_288
+
 # Bound the DECODED image so a decompression bomb can't OOM the worker — the encoded
 # byte cap (e.g. fetch_image's 2 MB) does not bound this: a flat ~2 MB PNG decodes to
 # gigapixels. Checked from the header dimensions, before any full pixel decode.

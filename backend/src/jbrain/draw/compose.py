@@ -4,10 +4,11 @@ The one place in `jbrain.draw` that touches the network, kept separate so `scene
 a pure fold and `render` stays a pure rasterizer (both trivially unit-testable with no
 services). This module is the seam where the htmlrender sidecar plugs in.
 
-**The photo never leaves the firewall.** Each `html` block is rendered TRANSPARENT and
-at its own size, then composited over the background here. The sidecar therefore never
-receives the owner's photograph — only the model's own markup — which is what keeps a
-health-scoped image from reaching a browser container at all.
+**The background never leaves the firewall.** Each `html` block is rendered TRANSPARENT
+and at its own size, then composited over the background here, so the sidecar never
+receives the photo a canvas is drawn on. A block may still name a chat picture
+(`jbrain-image:<id>`, inlined by the canvas handler), exactly as `render_html` may: those
+are the owner's own `generated_images`, sent only to the box's network-less renderer.
 """
 
 from __future__ import annotations

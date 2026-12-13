@@ -1769,8 +1769,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "canvas.tool": (
             "canvas",
-            5,
-            "87341923e1568c94bdd5f1b60550750172916195e31e4574b5d4057dac9bba3c",
+            6,
+            "0b88aa437ba4c75bb0716b3efdbd6b0e6c937eca3631864671f6e34cb4ab6377",
         ),
         "crop_regions.tool": (
             "crop_regions",

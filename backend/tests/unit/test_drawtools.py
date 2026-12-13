@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 from PIL import Image
 
+from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS
 from jbrain.agent.drawtools import (
     ARTIFACT_KIND,
     CALL_BUDGET,
@@ -22,6 +23,7 @@ from jbrain.agent.drawtools import (
     PROVENANCE_CANVAS,
     build_canvas_handlers,
 )
+from jbrain.agent.htmltools import InlinedHtml
 from jbrain.agent.loop import ToolCallBudget, ToolContext
 from jbrain.db.session import SessionContext
 
@@ -149,7 +151,13 @@ def _photo(width: int = 400, height: int = 300) -> bytes:
     return buf.getvalue()
 
 
-def _build(monkeypatch: pytest.MonkeyPatch, *, source: bytes | str | None = None, router=None):
+def _build(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    source: bytes | str | None = None,
+    router=None,
+    html=None,
+):
     blobs, artifacts, images = _Blobs(), _Artifacts(), _Images()
     persisted: list[dict] = []
 
@@ -172,7 +180,7 @@ def _build(monkeypatch: pytest.MonkeyPatch, *, source: bytes | str | None = None
     handlers = build_canvas_handlers(
         *cast(
             Any,
-            (None, blobs, artifacts, images, None, router or _Router(), _Html()),
+            (None, blobs, artifacts, images, None, router or _Router(), html or _Html()),
         )
     )
     return handlers, blobs, artifacts, persisted
@@ -460,3 +468,98 @@ async def test_an_unqualified_vision_model_says_so_instead_of_passing_raw_number
     )
     assert "could not convert those coordinates to pixels" in out
     assert "In THIS canvas's pixels" not in out
+
+
+# --- chat pictures inside html blocks -----------------------------------------
+
+_PIC = "0f0e0d0c-0b0a-4909-8807-060504030201"
+
+
+class _RecordingHtml:
+    configured = True
+
+    def __init__(self) -> None:
+        self.markup: list[str] = []
+
+    async def render(self, html: str, **kw: Any):
+        self.markup.append(html)
+        buf = io.BytesIO()
+        Image.new("RGBA", (kw["width"], kw["height"]), (0, 0, 0, 0)).save(buf, format="PNG")
+        return type("R", (), {"png": buf.getvalue()})()
+
+
+def _fake_inliner(monkeypatch: pytest.MonkeyPatch, *, error: str = "") -> list[str]:
+    seen: list[str] = []
+
+    async def inline(html, session_ctx, **kw):
+        seen.append(html)
+        if error:
+            return InlinedHtml(html, error)
+        return InlinedHtml(html.replace(f"jbrain-image:{_PIC}", "data:image/jpeg;base64,AA=="))
+
+    monkeypatch.setattr("jbrain.agent.drawtools.inline_image_refs", inline)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_an_html_block_places_a_chat_picture(monkeypatch) -> None:
+    """A generated picture sits inside a block on a blank sheet: the renderer gets its
+    bytes, while the saved scene keeps the short ref (a re-render re-resolves it)."""
+    renderer = _RecordingHtml()
+    handlers, blobs, artifacts, persisted = _build(monkeypatch, html=renderer)
+    _fake_inliner(monkeypatch)
+    block = f'<img src="jbrain-image:{_PIC}" style="width:100%">'
+    first = await handlers["canvas"](
+        {"ops": [{"op": "html", "x": 10, "y": 10, "w": 200, "h": 150, "html": block}]}, _ctx()
+    )
+    canvas_id = first.split()[1]
+    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
+    assert "image_id img1" in out and persisted
+    assert renderer.markup == ['<img src="data:image/jpeg;base64,AA==" style="width:100%">']
+    assert f"jbrain-image:{_PIC}" in json.dumps(_scene_of(blobs, artifacts))
+
+
+@pytest.mark.asyncio
+async def test_an_unresolvable_picture_drops_only_its_block(monkeypatch) -> None:
+    renderer = _RecordingHtml()
+    handlers, _b, _a, persisted = _build(monkeypatch, html=renderer)
+    _fake_inliner(monkeypatch, error=f"No image {_PIC}.")
+    block = f'<img src="jbrain-image:{_PIC}">'
+    first = await handlers["canvas"](
+        {
+            "ops": [
+                {"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40},
+                {"op": "html", "x": 60, "y": 10, "w": 200, "h": 150, "html": block},
+            ]
+        },
+        _ctx(),
+    )
+    canvas_id = first.split()[1]
+    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
+    # The rest of the figure still draws; the note names the block and the reason.
+    assert persisted and renderer.markup == []
+    assert "(html) did not render: No image" in out
+
+
+@pytest.mark.asyncio
+async def test_a_look_has_room_for_a_thinking_model(monkeypatch) -> None:
+    """Live: Qwen4 asked to box ~20 ornaments thought through the adapter's 4096-token
+    default and answered nothing. The look asks for the vision-read budget instead."""
+    router = _Router("they are at the top")
+    handlers, _b, _a, _p = _build(monkeypatch, router=router)
+    await handlers["canvas"](
+        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert router.calls[0]["max_tokens"] == VISION_READ_MAX_TOKENS
+
+
+@pytest.mark.asyncio
+async def test_an_empty_look_says_so_instead_of_reading_as_nothing_there(monkeypatch) -> None:
+    handlers, _b, _a, _p = _build(monkeypatch, router=_Router(""))
+    out = await handlers["canvas"](
+        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert "came back empty" in out and "fewer things at once" in out
+    assert "Looking at it:" not in out
