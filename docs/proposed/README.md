@@ -44,8 +44,8 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 
 - `JERV_PLANS_AND_TASKS_PLAN.md` — replace Jerv's plan, sub-agent and research tools with
   **one structured plan of tasks and sub-tasks** worked in Jerv's own large context: `plan`,
-  `task_note`, an `ask` card, and `save_report` with citations checked against a ledger of
-  what was actually fetched. Deep research and deepest become research plans, the fan presets
+  `task_note`, `ask_owner` with one-tap options, and `save_report` with citations checked
+  against a ledger of what tools actually read. Deep research and deepest become research plans, the fan presets
   become plan templates, sub-agents shrink to a `worker` flag on one task, and one keep-going
   rule hands off to a fresh context seeded by the plan instead of summarizing. Approval still
   gates any plan that runs past the turn. `daily_news` keeps its deterministic briefing engine.
