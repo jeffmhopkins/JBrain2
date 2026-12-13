@@ -1,6 +1,6 @@
 ---
 name: crop_regions
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: standard
@@ -16,9 +16,12 @@ params:
     target:
       type: string
       description: What to cut out, in plain words — "each face", "every product label", "the two dogs". One crop per distinct instance found. Give this OR boxes.
+    units:
+      type: string
+      description: "pixels (default) or norm1000: with norm1000 each box's x and w run 0-1000 across the image's width and y and h 0-1000 down its height, the scale you point in when you see it."
     boxes:
       type: array
-      description: Explicit regions in PIXELS, when you already know where they are (e.g. read off a canvas look). Give this OR target.
+      description: Explicit regions, when you already know where they are (you can see the image, or read them off a canvas look). In pixels, or on the 0-1000 scale with units norm1000. Give this OR target.
       items:
         type: object
         properties:

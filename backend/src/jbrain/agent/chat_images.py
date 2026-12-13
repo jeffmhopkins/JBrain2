@@ -13,15 +13,17 @@ card labels the origin, not "seed 0 · web_fetch").
 
 from __future__ import annotations
 
+import base64
 import io
 import uuid
 from typing import TYPE_CHECKING
 
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
 
@@ -267,3 +269,32 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
     buf = io.BytesIO()
     canvas.save(buf, format="PNG")
     return buf.getvalue()
+
+
+# The long side a tool's picture is shown to a vision-capable turn model at. Big enough to
+# tell one ornament from the branch beside it, small enough that a canvas redrawn ten
+# times stays near 10k tokens (about 1.3k each at 32 px per vision token).
+MODEL_VIEW_SIDE = 1280
+
+
+def model_view(data: bytes, *, side: int = MODEL_VIEW_SIDE) -> LlmImage | None:
+    """The picture as the turn model itself sees it beside a tool result (`ToolOutput.
+    images`): EXIF-upright, long side at most `side`, JPEG (PNG when translucent, so a cut-out
+    keeps its edges). None for bytes that won't decode: the tool's text still stands."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            opened.load()
+            img = ImageOps.exif_transpose(opened)
+            if max(img.size) > side:
+                img.thumbnail((side, side))
+            out = io.BytesIO()
+            if img.mode in ("RGBA", "LA", "P") and img.has_transparency_data:
+                img.convert("RGBA").save(out, format="PNG")
+                media_type = "image/png"
+            else:
+                img.convert("RGB").save(out, format="JPEG", quality=88)
+                media_type = "image/jpeg"
+    # Pillow reports a corrupt body as OSError, SyntaxError or ValueError by codec.
+    except Exception:  # noqa: BLE001
+        return None
+    return LlmImage(media_type=media_type, data=base64.b64encode(out.getvalue()).decode())

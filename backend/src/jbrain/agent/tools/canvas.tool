@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 6
+version: 7
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -81,9 +81,12 @@ params:
             type: number
             description: How far down to shift, for move (negative = up).
         required: [op]
+    units:
+      type: string
+      description: "pixels (default) or norm1000. With norm1000, every x, y, x2, y2, w, h, dx and dy in this call runs 0-1000 across the canvas (x and w across its width, y and h down its height, 0,0 top-left) whatever its pixel size, the scale you point in when you see the picture yourself. Text size and stroke width stay pixels."
     look:
       type: string
-      description: Optional. A concrete question about the canvas as it stands, e.g. "does the red box contain the water heater?" or "where is the drain valve?". The canvas is rendered and read back by the on-box vision model. When you ask WHERE something is, the answer includes its box already converted into THIS canvas's pixel coordinates — use those numbers directly in your next ops rather than re-estimating them. Use it to AIM before annotating a photo, and once at the end to check. Ask something answerable — never "does this look good?". Three looks per turn.
+      description: Optional, and only for a model that cannot see images (one that can gets the canvas itself with every result, so it just looks). A concrete question about the canvas as it stands, e.g. "does the red box contain the water heater?" or "where is the drain valve?". The canvas is rendered and read back by the on-box vision model. When you ask WHERE something is, the answer includes its box already converted into THIS canvas's pixel coordinates — use those numbers directly in your next ops rather than re-estimating them. Use it to AIM before annotating a photo, and once at the end to check. Ask something answerable — never "does this look good?". Three looks per turn.
   required: []
 examples:
   - {on_attachment_id: "...", look: "where is the water heater?"}
@@ -91,6 +94,7 @@ examples:
   - {width: 1024, height: 640, ops: [{op: "text", x: 40, y: 60, text: "Backup flow", size: 44}, {op: "rect", x: 60, y: 140, w: 240, h: 110}, {op: "text", x: 90, y: 205, text: "Laptop"}, {op: "arrow", x: 310, y: 195, x2: 470, y2: 195}, {op: "rect", x: 480, y: 140, w: 240, h: 110}, {op: "text", x: 515, y: 205, text: "NAS"}]}
   - {canvas_id: "cv1a2b3c", ops: [{op: "html", x: 60, y: 520, w: 460, h: 130, html: "<div style='background:rgba(207,138,143,.92);border-radius:14px;padding:14px 18px;font:600 22px system-ui;color:#fff'>Drain valve — leaking<div style='font-weight:400;font-size:16px;opacity:.9'>wet since Tuesday · check monthly</div></div>"}]}
   - {canvas_id: "cv1a2b3c", ops: [{op: "move", id: "e2", dx: -40}, {op: "delete", id: "e5"}]}
+  - {canvas_id: "cv1a2b3c", units: "norm1000", ops: [{op: "label_box", x: 412, y: 230, w: 60, h: 48, text: "1"}, {op: "label_box", x: 555, y: 301, w: 58, h: 50, text: "2"}]}
 ---
 Draw exact marks — text, lines, arrows, boxes, callouts, and real HTML blocks — at pixel
 coordinates, on a blank sheet or on top of an image. This is the tool for **"put a red box
@@ -116,7 +120,11 @@ sized and positioned by its CSS, so a blank sheet can hold a generated picture b
 two pictures side by side. To put marks over ONE picture instead, open the canvas on it with
 `on_image_id`.
 
-**You cannot see the canvas.** Pass `look` to have the on-box vision model read it back to
+**If you can see images, every result carries the canvas as it stands**: look at it, aim
+with `units: "norm1000"` at where you see each thing, and check the next result before
+adding more. No arithmetic: a 3072x4080 photo and a 1024x768 sheet are both 0-1000.
+
+**If you cannot see images, you cannot see the canvas.** Pass `look` to have the on-box vision model read it back to
 you — that is how you find *where* a thing is in the owner's photo before you box it, and how
 you check the finished figure. Ask a concrete, checkable question. A "where is X" look comes
 back with the box already in this canvas's pixels; trust those numbers over your own estimate

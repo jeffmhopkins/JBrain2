@@ -36,6 +36,7 @@ class _Row:
     width: int = 512
     height: int = 512
     seed: int = 42
+    blob_sha256: str = "sha-new"
 
 
 class _Render:
@@ -68,6 +69,7 @@ class _Ctx:
     )
     agent_session_id: str | None = "sess-1"
     emit_progress: Any = None
+    can_see_images: bool = False
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -336,3 +338,27 @@ async def test_a_non_image_or_huge_source_is_refused_before_the_render(
     )
     assert out.startswith(f"Reference image {ATT}: ") and said in out
     assert render.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_seeing_model_sees_what_it_made(monkeypatch) -> None:
+    """It plans the HTML over a background, and describes it, from the picture itself."""
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (512, 512), (20, 20, 90)).save(buf, format="PNG")
+
+    class _Blobs:
+        async def get(self, sha: str) -> bytes:
+            return buf.getvalue()
+
+    monkeypatch.setattr("jbrain.agent.imagemaketools.chat_image_view", lambda row: "VIEW")
+    handlers = build_image_make_handlers(*cast(Any, (_Render(), _Blobs(), None, None, None)))
+    out = await handlers["generate_image"](
+        {"prompt": "night sky", "resolution": "tiny"}, _ctx(can_see_images=True)
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 1 and "attached" in out
+    blind = await handlers["generate_image"]({"prompt": "night sky", "resolution": "tiny"}, _ctx())
+    assert isinstance(blind, ToolOutput) and blind.images == ()

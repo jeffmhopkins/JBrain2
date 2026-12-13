@@ -41,6 +41,7 @@ from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    model_view,
     persist_chat_image,
 )
 from jbrain.agent.imagegentools import _VISION_SYSTEM, _sniff_media_type
@@ -201,8 +202,23 @@ def build_grab_frame_handlers(
             return str(exc)
 
         image_id = str(row.id)
-        caption = await _vision_read(frame, question) if question else ""
         where = f"at {seek:g}s of {origin}" if seek else f"from {origin}"
+        picture = await asyncio.to_thread(model_view, frame) if ctx.can_see_images else None
+        if picture is not None:
+            # A model that can see reads the still itself; no second model is asked.
+            summary = (
+                f"Grabbed a still {where} (image_id {image_id}). It is attached: look at it"
+                " yourself."
+            )
+            if question:
+                summary += f" Answer from it: {question}"
+            return ToolOutput(
+                summary,
+                view=chat_image_view(row) if show else None,
+                result_brief=f"image_id {image_id}",
+                images=(picture,),
+            )
+        caption = await _vision_read(frame, question) if question else ""
         summary = (
             f"Grabbed a still {where} (image_id {image_id}). Use analyze_image with"
             f" source_image_id {image_id} to look at it, or compare_images to compare it"
