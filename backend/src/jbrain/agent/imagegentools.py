@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Protocol
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent.chat_images import resolve_source, vision_read_spec
+from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
+    model_view,
+    resolve_source,
+    vision_read_spec,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.ingest.ocr import OCR_MAX_TOKENS, OCR_STRENGTH
 from jbrain.llm import LlmImage, LlmRouter
@@ -40,6 +45,10 @@ class TextDetector(Protocol):
 
     async def ocr(self, data: bytes, media_type: str = "application/octet-stream") -> OcrResult: ...
 
+
+# A picture analyze_image hands a vision-capable turn model: the size an attached photo is
+# seen at, since the model is reading it in place of the describe pass.
+NATIVE_VIEW_SIDE = 2048
 
 log = structlog.get_logger()
 
@@ -201,10 +210,25 @@ def build_image_handlers(
                 return None
             return result.text.strip()
 
-        # The concise description (GPU) and the RapidOCR text-detector (CPU) run at once.
-        description, has_text = await asyncio.gather(
-            _describe(), _detect_text(source_bytes, media_type)
+        picture = (
+            await asyncio.to_thread(model_view, source_bytes, side=NATIVE_VIEW_SIDE)
+            if ctx.can_see_images
+            else None
         )
+        if picture is not None:
+            # A model that can see describes the image itself, from the picture attached
+            # here; only the verbatim text pass below still runs, because a transcription
+            # read at full resolution is what it cannot do by eye.
+            description, has_text = (
+                f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
+                await _detect_text(source_bytes, media_type),
+            )
+        else:
+            # The concise description (GPU) and the RapidOCR text-detector (CPU) run at once.
+            description, has_text = await asyncio.gather(
+                _describe(), _detect_text(source_bytes, media_type)
+            )
+        seen = (picture,) if picture is not None else ()
         if description is None:
             return "I couldn't analyze that image right now — the vision model didn't respond."
 
@@ -238,11 +262,14 @@ def build_image_handlers(
                 # That text was FOUND is the answer; the text itself is model-read content
                 # from an image and belongs behind the disclosure, not on the row.
                 result_brief=f"described + {len(transcription.split()):,} words of text",
+                images=seen,
             )
         if not description:
             return ToolOutput(
                 "The vision model returned no description.", result_brief="no description"
             )
+        if seen:
+            return ToolOutput(description, result_brief="shown to the model", images=seen)
         return ToolOutput(description, result_brief=f"{len(description.split()):,} words")
 
     return {

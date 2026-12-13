@@ -13,15 +13,17 @@ card labels the origin, not "seed 0 · web_fetch").
 
 from __future__ import annotations
 
+import base64
 import io
 import uuid
 from typing import TYPE_CHECKING
 
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
 
@@ -267,3 +269,36 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
     buf = io.BytesIO()
     canvas.save(buf, format="PNG")
     return buf.getvalue()
+
+
+# Said with every picture a tool hands the turn model: the bytes are never stored, so a later
+# turn replays only the result's words (`ToolResult.images`), and it must not be told the
+# picture is still there.
+THIS_TURN_ONLY = (
+    " The picture rides this result for this turn only: put what matters about it in your"
+    " reply, because a later turn gets only these words (re-read it then with analyze_image)."
+)
+
+# The long side a tool's picture is shown to a vision-capable turn model at. Big enough to
+# tell one ornament from the branch beside it. Each picture costs the slot-fit estimate a
+# flat image charge (4096 tokens) whatever its size, so tools attach sparingly.
+MODEL_VIEW_SIDE = 1280
+
+
+def model_view(data: bytes, *, side: int = MODEL_VIEW_SIDE) -> LlmImage | None:
+    """The picture as the turn model itself sees it beside a tool result (`ToolOutput.
+    images`): EXIF-upright, long side at most `side`, JPEG. None for bytes that won't decode:
+    the tool's text still stands."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            opened.load()
+            img = ImageOps.exif_transpose(opened)
+            if max(img.size) > side:
+                img.thumbnail((side, side))
+            out = io.BytesIO()
+            # JPEG always: a PNG of a photo at 2048 px can pass a provider's per-image cap.
+            img.convert("RGB").save(out, format="JPEG", quality=88)
+    # Pillow reports a corrupt body as OSError, SyntaxError or ValueError by codec.
+    except Exception:  # noqa: BLE001
+        return None
+    return LlmImage(media_type="image/jpeg", data=base64.b64encode(out.getvalue()).decode())

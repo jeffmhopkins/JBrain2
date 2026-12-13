@@ -41,9 +41,11 @@ from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    model_view,
     persist_chat_image,
     vision_read_spec,
 )
@@ -223,7 +225,17 @@ def build_html_handlers(
                 " cut off. Render less, or split it across two calls."
             )
         question = str(arguments.get("look", "")).strip()
-        if question:
+        seen: tuple[LlmImage, ...] = ()
+        if ctx.can_see_images:
+            # A model that can see checks its own render, every time, with no second model.
+            picture = await asyncio.to_thread(model_view, rendered.png)
+            if picture is not None:
+                seen = (picture,)
+                summary += (
+                    "\nThe render is attached; look at it yourself to check the layout."
+                    + THIS_TURN_ONLY
+                )
+        if question and not seen:
             summary += await _look(rendered.png, question, ctx)
         # "clipped" is the one outcome a reader must not have to expand the step to see:
         # a render whose bottom was cut off looks complete in the image.
@@ -231,6 +243,7 @@ def build_html_handlers(
             summary,
             view=chat_image_view(row),
             result_brief="rendered, clipped" if rendered.clipped else "rendered",
+            images=seen,
         )
 
     return {"render_html": render_html_tool}

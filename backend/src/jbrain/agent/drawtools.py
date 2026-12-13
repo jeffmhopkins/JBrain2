@@ -19,6 +19,7 @@ vision-capable pick rather than forcing a residency swap on the memory-bound box
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import uuid
@@ -29,11 +30,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
     VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
     image_dimensions,
+    model_view,
     persist_chat_image,
     resolve_source,
     vision_read_spec,
@@ -286,7 +289,7 @@ def build_canvas_handlers(
             " Use these numbers directly in your ops."
         )
 
-    async def canvas_tool(arguments: dict, ctx: ToolContext) -> str:
+    async def canvas_tool(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         budget = ctx.canvas_call_budget
         if budget is not None and budget.exhausted:
             return (
@@ -312,6 +315,11 @@ def build_canvas_handlers(
         ops = arguments.get("ops") or []
         if not isinstance(ops, list):
             return "`ops` must be a list of op objects."
+        units = str(arguments.get("units") or "pixels").strip().lower()
+        if units not in ("pixels", "norm1000"):
+            return "`units` is pixels (the default) or norm1000."
+        if units == "norm1000":
+            ops = _from_norm1000(ops, scene.width, scene.height)
         scene, report = apply_ops(scene, ops)
 
         saved = await _save(ctx, scene)
@@ -328,12 +336,38 @@ def build_canvas_handlers(
         body.append(f"marks: {scene.summary()}")
 
         question = str(arguments.get("look", "")).strip()
-        looked = await _look(ctx, scene, question) if question else ""
         tail = (
             "\n\nNothing has been shown to the owner yet — call show_canvas"
             f" with canvas_id {scene.canvas_id} when the figure is right."
         )
+        if ctx.can_see_images:
+            # A model that can see gets the canvas itself, every call: it aims and checks
+            # with its own eyes, and a `look` needs no second model.
+            seen, picture = await _view(ctx, scene)
+            asked = f"\nAnswer from it: {question}" if question else ""
+            out = "\n".join([head, *body]) + seen + asked + tail
+            return ToolOutput(out, images=(picture,)) if picture is not None else out
+        looked = await _look(ctx, scene, question) if question else ""
         return "\n".join([head, *body]) + looked + tail
+
+    async def _view(ctx: ToolContext, scene: Scene) -> tuple[str, LlmImage | None]:
+        """The rendered canvas for the turn model's own eyes, and the words that frame it:
+        its shown size and the norm1000 scale, so aiming needs no arithmetic."""
+        rendered = await _render(ctx, scene)
+        if isinstance(rendered, str):
+            return f"\n\nCouldn't show you the canvas: {rendered}", None
+        png, notes = rendered
+        picture = await asyncio.to_thread(model_view, png)
+        if picture is None:
+            return "\n\nCouldn't show you the canvas: the render didn't decode.", None
+        noted = "".join(f"\n{n}" for n in notes)
+        return (
+            f"{noted}\n\nThe canvas as it stands is attached; look at it yourself. To aim, point"
+            ' at what you see with units="norm1000": x and w run 0-1000 across its width, y'
+            " and h 0-1000 down its height (0,0 top-left), whatever its pixel size, so no"
+            " conversion is needed." + THIS_TURN_ONLY,
+            picture,
+        )
 
     async def _new_scene(ctx: ToolContext, arguments: dict) -> tuple[Scene, str] | str:
         attachment_id = str(arguments.get("on_attachment_id", "")).strip()
@@ -414,6 +448,40 @@ def build_canvas_handlers(
         return ToolOutput(summary, view=chat_image_view(row), result_brief=f"canvas {canvas_id}")
 
     return {"canvas": canvas_tool, "show_canvas": show_canvas_tool}
+
+
+_X_KEYS = ("x", "x2", "w", "dx")
+_Y_KEYS = ("y", "y2", "h", "dy")
+
+
+def _from_norm1000(ops: list, width: int, height: int) -> list:
+    """Ops given on a 0-1000 scale across the canvas, restated in its pixels: the scale a
+    vision model points in natively, so it never multiplies by the photo's size itself.
+    Sizes (text, stroke) stay pixels; a non-number is left for the fold to reject."""
+    converted = []
+    for op in ops:
+        if not isinstance(op, dict):
+            converted.append(op)
+            continue
+        out = dict(op)
+        for keys, extent in ((_X_KEYS, width), (_Y_KEYS, height)):
+            for key in keys:
+                scaled = _scaled(out.get(key), extent)
+                if scaled is not None:
+                    out[key] = scaled
+        converted.append(out)
+    return converted
+
+
+def _scaled(value: object, extent: int) -> float | None:
+    """A 0-1000 coordinate in pixels of `extent`, accepting a numeric string as the fold
+    does (a "412" left unscaled would draw at pixel 412 with no error); None otherwise."""
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value) * extent / 1000  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
 
 
 def _source(canvas_id: str) -> str:

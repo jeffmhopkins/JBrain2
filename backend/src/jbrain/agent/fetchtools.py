@@ -18,6 +18,8 @@ model-authored prose.
 
 from __future__ import annotations
 
+import asyncio
+
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -25,9 +27,11 @@ from jbrain.agent import url_provenance
 from jbrain.agent.brainevents import BrainEmit
 from jbrain.agent.chat_images import (
     PROVENANCE_FETCHED,
+    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    model_view,
     persist_chat_image,
     sniff_image_media_type,
 )
@@ -87,11 +91,18 @@ def build_fetch_image_handlers(
             return str(exc)
 
         image_id = str(row.id)
-        summary = (
-            f"Fetched that image (image_id {image_id}). Use analyze_image with"
-            f" source_image_id {image_id} to look at it, or compare_images to compare it"
-            " with another image."
-        )
+        picture = await asyncio.to_thread(model_view, data) if ctx.can_see_images else None
+        if picture is not None:
+            summary = (
+                f"Fetched that image (image_id {image_id}). It is attached: look at it yourself."
+                + THIS_TURN_ONLY
+            )
+        else:
+            summary = (
+                f"Fetched that image (image_id {image_id}). Use analyze_image with"
+                f" source_image_id {image_id} to look at it, or compare_images to compare it"
+                " with another image."
+            )
         # The fetched URL is a real citation (favicon chip), not model-authored prose.
         return ToolOutput(
             summary,
@@ -99,6 +110,7 @@ def build_fetch_image_handlers(
             web_sources=(WebSource(url=url, title=url, read=True),),
             # The id is what the next call needs; "1 result" (the web-source fallback) is not.
             result_brief=f"image_id {image_id}",
+            images=(picture,) if picture is not None else (),
         )
 
     return {"fetch_image": fetch_image_tool}

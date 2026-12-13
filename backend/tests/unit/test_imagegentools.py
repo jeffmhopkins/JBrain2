@@ -178,3 +178,61 @@ def test_png_dims_reads_the_ihdr_and_rejects_non_png() -> None:
     assert _png_dims(_png_with_dims(1264, 948)) == (1264, 948)
     assert _png_dims(b"not a png at all, just bytes") is None
     assert _png_dims(b"\x89PNG\r\n\x1a\n") is None  # signature only, no IHDR dims
+
+
+async def test_a_seeing_model_reads_the_image_itself(monkeypatch) -> None:
+    """On a vision route analyze_image hands the picture to the turn model and asks no
+    second model to describe it (the owner, 2026-12-13: a vision-native model handles it)."""
+    import base64
+    import io
+    from dataclasses import dataclass, field
+
+    from PIL import Image
+
+    from jbrain.agent.imagegentools import build_image_handlers
+    from jbrain.agent.loop import ToolContext, ToolOutput
+    from jbrain.db.session import SessionContext
+
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), (10, 120, 60)).save(buf, format="JPEG")
+    photo = buf.getvalue()
+
+    async def _resolve(image_id, attachment_id, **kw):
+        return photo, "sha"
+
+    monkeypatch.setattr("jbrain.agent.imagegentools.resolve_source", _resolve)
+
+    class _Router:
+        calls: list[str] = []
+
+        async def supports_vision(self, task: str, spec_override: str | None = None) -> bool:
+            return True
+
+        async def complete(self, task: str, **kw: Any):
+            self.calls.append(task)
+            return type("R", (), {"text": "a green field"})()
+
+    @dataclass
+    class _Ctx:
+        session: SessionContext = field(
+            default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
+        )
+        agent_session_id: str | None = "sess-1"
+        model_override: str | None = None
+        can_see_images: bool = True
+
+    router = _Router()
+    handlers = build_image_handlers(*cast(Any, (None, None, None, None, router)), rapidocr=None)
+    out = await handlers["analyze_image"](
+        {"source_attachment_id": "att-1", "prompt": "what is it?"},
+        cast(ToolContext, _Ctx()),
+    )
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    assert router.calls == []
+    with Image.open(io.BytesIO(base64.b64decode(out.images[0].data))) as seen:
+        assert max(seen.size) == 2048
+    blind = await handlers["analyze_image"](
+        {"source_attachment_id": "att-1", "prompt": "what is it?"},
+        cast(ToolContext, _Ctx(can_see_images=False)),
+    )
+    assert "a green field" in blind and router.calls == ["agent.vision"]

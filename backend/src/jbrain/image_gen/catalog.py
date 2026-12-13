@@ -97,9 +97,9 @@ _KLEIN_FILES = (
 )
 _KLEIN_SIZE_GB = 16.2
 _KLEIN_RESIDENT_GB = 16.5
-# Weights (~16.5) + a page-cache copy of the largest file still being read (~8) + sampling
-# activations and the tiled decode (~3), rounded up. An estimate until the on-box measurement.
-_KLEIN_COLOAD_GB = 28.0
+# Measured on the box 2026-12-13 beside Flash-Next (debug image-probe, cold ComfyUI): peak
+# 21.8 GB at 512 and 23.0 GB at 1280, free never under 28 GB. Peak plus 2 GB headroom.
+_KLEIN_COLOAD_GB = 25.0
 _KLEIN_STEPS = 4
 
 

@@ -1535,8 +1535,8 @@ weights' page-cache copy and, if free memory falls to the floor, interrupts Comf
 it (the request fails with "Nothing was saved"). After a successful render the model stays
 warm for the **keep-warm** time (Settings → Image models, default 5 minutes; `0` frees it at
 once, **Never** holds it until Free, Stop or a shorter time, for an RPG session's scene art),
-so a run of portraits pays the ~16 GB load once. A change applies to a model already warm. The
-`coload_gb` figure is an estimate until the on-box progressive test (below) measures it.
+so a run of portraits pays the ~16 GB load once. A change applies to a model already warm.
+`coload_gb` is 25 GB, from the on-box test below.
 
 **Resolution is part of every request.** Four presets, the same pixel count whichever way an
 image is made: `tiny` (512² ≈ 0.26 MP, portraits and quick scene art; nothing smaller, since
@@ -1556,6 +1556,11 @@ then `POST /api/debug/image/probe` at `tiny`, then `small`, `medium` and `large`
 response's `free_before_gb`, `min_free_gb` and `peak_gb`. Only then reload the LLM and repeat
 at `tiny` → `large` beside it. Set `coload_gb` in the catalog from the measured peak plus
 margin.
+
+Measured 2026-12-13 beside Flash-Next (cold ComfyUI each time): peak 21.8 GB at `tiny` and
+23.0 GB at `large`, free memory never under 28 GB, 20 s and 43 s end to end; warm renders peak
+under 7 GB and take 10-20 s. `coload_gb` is that peak plus 2 GB. The unloaded-LLM half was
+skipped: beside the LLM is the case the budget guards, and it left 22 GB above the floor.
 
 ✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids
 `installed`; a probe returns a PNG in seconds; the Images launcher renders with the language

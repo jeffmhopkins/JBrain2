@@ -18,6 +18,7 @@ is treated as untrusted (an adversarial image could steer it), never as instruct
 
 from __future__ import annotations
 
+import asyncio
 import base64
 
 import structlog
@@ -26,9 +27,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
     PROVENANCE_COMPARE,
+    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    model_view,
     persist_chat_image,
     resolve_source,
     sniff_image_media_type,
@@ -115,6 +118,21 @@ def build_compare_handlers(
                 return source  # a clean miss — no spend
             resolved.append(source[0])
 
+        seen: tuple[LlmImage, ...] = ()
+        if ctx.can_see_images:
+            # A model that can see compares with its own eyes: the pictures ride the result,
+            # in order, and no second model is asked.
+            views = await asyncio.gather(
+                *(asyncio.to_thread(model_view, data, side=1024) for data in resolved)
+            )
+            if all(v is not None for v in views):
+                seen = tuple(v for v in views if v is not None)
+        if seen:
+            text = (
+                f"The {len(seen)} images are attached in the order given (the first is image"
+                f" 1). Compare them yourself to answer: {prompt}." + THIS_TURN_ONLY
+            )
+            return await _shown(text, prompt, resolved, ctx, show, seen)
         images = [
             LlmImage(
                 media_type=sniff_image_media_type(data) or "image/png",
@@ -137,7 +155,16 @@ def build_compare_handlers(
             log.warning("compare_images_failed", error=str(exc))
             return "I couldn't compare those images right now — the vision model didn't respond."
         text = result.text.strip() or "The vision model returned no comparison."
+        return await _shown(text, prompt, resolved, ctx, show, ())
 
+    async def _shown(
+        text: str,
+        prompt: str,
+        resolved: list[bytes],
+        ctx: ToolContext,
+        show: bool,
+        seen: tuple[LlmImage, ...],
+    ) -> str | ToolOutput:
         # Always show the owner the side-by-side of exactly what was compared, so a compare
         # verdict is verifiable — never a confident claim about images the owner can't see.
         try:
@@ -154,9 +181,13 @@ def build_compare_handlers(
             )
         except (UndecodableImage, ImageTooLarge) as exc:
             log.warning("compare_images_stitch_failed", error=str(exc))
-            return text  # the comparison still stands; just no side-by-side card
+            # The comparison still stands; just no side-by-side card.
+            return ToolOutput(text, images=seen) if seen else text
         return ToolOutput(
-            text, view=chat_image_view(row) if show else None, result_brief="compared"
+            text,
+            view=chat_image_view(row) if show else None,
+            result_brief="compared",
+            images=seen,
         )
 
     return {"compare_images": compare_images_tool}

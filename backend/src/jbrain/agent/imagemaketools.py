@@ -18,13 +18,20 @@ guessed id is a clean miss. Every failure is a sentence for the model, not a sta
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from typing import TYPE_CHECKING
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent.chat_images import chat_image_view, resolve_source, sniff_image_media_type
+from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
+    chat_image_view,
+    model_view,
+    resolve_source,
+    sniff_image_media_type,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.image_gen.comfyui import (
     MAX_EDIT_IMAGES,
@@ -38,6 +45,7 @@ from jbrain.image_gen.render import (
     NoRoomError,
     RenderValidationError,
 )
+from jbrain.llm import LlmImage
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
 
@@ -109,7 +117,7 @@ def build_image_make_handlers(
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "generate_image")
-        return _shown(row, "generated")
+        return await _shown(row, "generated", ctx, blob_store)
 
     async def edit_image_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
@@ -155,7 +163,7 @@ def build_image_make_handlers(
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc, "edit_image")
-        return _shown(row, "edited")
+        return await _shown(row, "edited", ctx, blob_store)
 
     return {"generate_image": generate_image_tool, "edit_image": edit_image_tool}
 
@@ -246,12 +254,30 @@ def _progress(ctx: ToolContext) -> OnProgress | None:
     return on_progress
 
 
-def _shown(row: GeneratedImage, verb: str) -> ToolOutput:
+async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobStore) -> ToolOutput:
     summary = (
         f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
         + _USE_IT.format(id=row.id)
     )
-    return ToolOutput(summary, view=chat_image_view(row), result_brief=f"{row.width}×{row.height}")
+    seen: tuple[LlmImage, ...] = ()
+    if ctx.can_see_images:
+        # A model that can see checks what it made (and plans the HTML over it) by eye.
+        try:
+            picture = await asyncio.to_thread(model_view, await blobs.get(row.blob_sha256))
+        except FileNotFoundError:
+            picture = None
+        if picture is not None:
+            seen = (picture,)
+            summary += (
+                " It is attached: look at it before you describe it or build on it."
+                + THIS_TURN_ONLY
+            )
+    return ToolOutput(
+        summary,
+        view=chat_image_view(row),
+        result_brief=f"{row.width}×{row.height}",
+        images=seen,
+    )
 
 
 def _failure(exc: Exception, tool: str) -> str:

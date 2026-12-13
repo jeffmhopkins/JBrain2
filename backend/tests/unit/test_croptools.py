@@ -383,3 +383,33 @@ async def test_a_conversation_model_override_still_crops(monkeypatch) -> None:
     out = await crop({"source_attachment_id": "a", "target": "each bottle"}, _ctx())
     assert "Can't crop with the current vision model" not in out
     assert len(persisted) == 1
+
+
+@pytest.mark.asyncio
+async def test_norm1000_boxes_are_scaled_to_the_image(monkeypatch) -> None:
+    """A model that sees the photo points on 0-1000; the tool scales, never the model."""
+    crop, persisted = _build(monkeypatch, source=_photo(2000, 1600))
+    await crop(
+        {
+            "source_attachment_id": "att-1",
+            "units": "norm1000",
+            "boxes": [{"x": 250, "y": 500, "w": 100, "h": 125}],
+        },
+        _ctx(),
+    )
+    with Image.open(io.BytesIO(persisted[0]["data"])) as img:
+        assert img.size == (200, 200)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_unit_is_refused(monkeypatch) -> None:
+    crop, persisted = _build(monkeypatch, source=_photo())
+    out = await crop(
+        {
+            "source_attachment_id": "att-1",
+            "units": "cm",
+            "boxes": [{"x": 1, "y": 1, "w": 2, "h": 2}],
+        },
+        _ctx(),
+    )
+    assert "norm1000" in out and persisted == []
