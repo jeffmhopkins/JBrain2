@@ -1,7 +1,7 @@
 {
   "opencode_version": "1.19.6",
   "recorded_with": {
-    "config_sha256": "5b2fcde43809d595970fb7926f8dd076f43a40e4c92af2c269f464a35ab1fdb6",
+    "config_sha256": "f5d508cd7bc68814d518f914359e00ed51a49df5cdb747b621cbef7088900a74",
     "env": {
       "OPENCODE_DISABLE_AUTOUPDATE": "1",
       "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
@@ -15,7 +15,8 @@
       "parameters"
     ],
     "mcp_tools_sha256": "7a806e3a6502b618bc6a6c863fd36a8632a142acf9e8479c10fc1e4b46b65879",
-    "model": "qwen3.8-flash-next"
+    "model": "qwen3.8-flash-next",
+    "shell_mcp_sha256": "33bb711cb8b42b0120395681d760d6aab15a99766373b5092999981fbede0141"
   },
   "tools": {
     "bash": {
@@ -244,6 +245,93 @@
       },
       "required": [
         "filePath"
+      ],
+      "type": "object"
+    },
+    "shell_list": {
+      "additionalProperties": false,
+      "properties": {},
+      "required": [],
+      "type": "object"
+    },
+    "shell_read": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The command's name: lowercase letters, digits, '-' or '_'.",
+          "type": "string"
+        },
+        "wait": {
+          "description": "Seconds to wait for output, at most 30.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "shell_send": {
+      "additionalProperties": false,
+      "properties": {
+        "input": {
+          "description": "The text to send.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The command's name: lowercase letters, digits, '-' or '_'.",
+          "type": "string"
+        },
+        "newline": {
+          "description": "End the input with a newline (default true).",
+          "type": "boolean"
+        },
+        "wait": {
+          "description": "Seconds to wait for output, at most 30.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "input"
+      ],
+      "type": "object"
+    },
+    "shell_start": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "description": "The bash command line.",
+          "type": "string"
+        },
+        "cwd": {
+          "description": "Directory to run it in.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The command's name: lowercase letters, digits, '-' or '_'.",
+          "type": "string"
+        },
+        "wait": {
+          "description": "Seconds to wait for output, at most 30.",
+          "type": "number"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "shell_stop": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The command's name: lowercase letters, digits, '-' or '_'.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
