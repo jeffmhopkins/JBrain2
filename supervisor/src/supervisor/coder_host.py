@@ -78,7 +78,9 @@ CODER_UID = 1000
 # exactly these; a session sandbox gets a writable root only when the daemon lists both,
 # so a box whose runtime predates them keeps today's read-only root.
 CODER_ALLOW_SUID_FLAG = "--allow-suid"
-CODER_ROOT_OVERLAY_FLAG = "--overlay2=root:self,size=4g"
+# 2 GB a sandbox, in Docker's data root: 16 GB at the eight-session ceiling, well
+# inside the 50 GB the disk create keeps free.
+CODER_ROOT_OVERLAY_FLAG = "--overlay2=root:self,size=2g"
 # What apt, dpkg and sudo need as root INSIDE gVisor: file ownership and modes, and
 # switching to `_apt` and back. gVisor's Sentry is the boundary; none of these reaches
 # the host kernel. Nothing network-, mount- or device-shaped.

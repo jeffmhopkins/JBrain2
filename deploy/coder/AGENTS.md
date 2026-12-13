@@ -22,6 +22,8 @@ machine. Knowing its shape saves you from guessing at it:
   installed with apt is reinstalled in the background at the next start (its log is
   `~/.coder/apt-restore.log`). Anything else you want kept belongs under `/home/coder`.
   apt needs the network: Debian's mirror is in the default Code list and open in Web.
+  If apt says its lock is held, the restore is still running: wait and retry. If
+  `sudo -n true` fails, this box keeps the system read-only: install into your home.
 - **`~/.local/bin`, `~/.cargo/bin` and `~/bin` are already on the PATH** of every command,
   so a tool installed there works at once, with no profile to source.
 - **There are no credentials here.** `git push`, `gh` and anything else that needs a login

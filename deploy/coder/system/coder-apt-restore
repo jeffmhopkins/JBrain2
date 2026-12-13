@@ -18,6 +18,15 @@ want=$(LC_ALL=C grep -E '^[a-z0-9][a-z0-9+.-]*(:[a-z0-9]+)?$' "$list" | LC_ALL=C
 rm -f "$have"
 [ -n "$want" ] || exit 0
 echo "coder-apt-restore: reinstalling" $want
-sudo -n apt-get update -q \
-  && sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q $want
-echo "coder-apt-restore: exit $?"
+apt_install() {
+  sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@"
+}
+sudo -n apt-get update -q || { echo "coder-apt-restore: no mirror (network mode?)"; exit 0; }
+# One name apt cannot find (a third-party source, a local .deb) fails the whole batch:
+# then each goes alone, so the rest still come back.
+if ! apt_install $want; then
+  for pkg in $want; do
+    apt_install "$pkg" >/dev/null 2>&1 || echo "coder-apt-restore: could not reinstall $pkg"
+  done
+fi
+echo "coder-apt-restore: done"

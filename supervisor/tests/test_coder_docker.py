@@ -1004,7 +1004,7 @@ def test_core_gateways_are_the_labelled_gateways_holding_an_address(
     }
 
 
-SYSTEM_ARGS = ["--systemd-cgroup", "--allow-suid", "--overlay2=root:self,size=4g"]
+SYSTEM_ARGS = ["--systemd-cgroup", "--allow-suid", "--overlay2=root:self,size=2g"]
 
 
 def test_a_session_owns_its_system_when_runsc_allows_it(
@@ -1038,7 +1038,7 @@ def _raise() -> dict[str, Any]:
     [
         lambda: {"Runtimes": {"runsc": {"runtimeArgs": ["--allow-suid"]}}},
         lambda: {
-            "Runtimes": {"runsc": {"runtimeArgs": ["--overlay2=root:self,size=4g"]}}
+            "Runtimes": {"runsc": {"runtimeArgs": ["--overlay2=root:self,size=2g"]}}
         },
         lambda: {"Runtimes": {"runsc": {"runtimeArgs": "--allow-suid"}}},
         lambda: {"Runtimes": {"runsc": "x"}},

@@ -1354,8 +1354,9 @@ The agent spent whole turns rebuilding libraries from source because it could no
 
 - **runsc** is registered (`deploy/coder-runtime.sh`, on Ops → Update) with
   `--allow-suid` (gVisor otherwise ignores set-uid, so `sudo` cannot work) and
-  `--overlay2=root:self,size=4g`, which caps the root's writable layer at 4 GB per
-  sandbox; it lives in the container's own storage and goes with the container.
+  `--overlay2=root:self,size=2g`, which caps the root's writable layer at 2 GB per
+  sandbox; it lives in Docker's data root, goes with the container, and is not counted in
+  the coder disk budget (16 GB at the eight-session ceiling, inside the 50 GB reserve).
 - **The supervisor** checks that the daemon lists exactly those args
   (`CoderDockerOps.system_writable`; any doubt reads as no). Then a session sandbox runs
   with a writable root, without `no-new-privileges`, and with `cap_drop: ALL` plus only
@@ -1367,6 +1368,8 @@ The agent spent whole turns rebuilding libraries from source because it could no
   `~/.coder/apt-packages`. At each start `coder-relay` runs `coder-apt-restore` in the
   background, which reinstalls what that list has and the fresh root lacks (log:
   `~/.coder/apt-restore.log`).
+- **Not yet**: the hostile smoke still runs the unprivileged shape, so it does not prove
+  the fence for a root-capable session; the apt and pip proxy come from the environment.
 - **What it costs.** Root inside the sandbox reaches nothing new outside it. gVisor is the
   kernel boundary, as before, and the network fence, the gateway and the disk are the
   same. The sandbox has no secret for root to read. The agent could already kill or
@@ -1449,7 +1452,7 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 
 | Asset | Protection |
 |---|---|
-| The host kernel | gVisor's Sentry intercepts every syscall; no devices or host mounts beyond its own disk image. A session sandbox where runsc is registered with `--allow-suid` and a capped root overlay is root-capable inside gVisor (`sudo`, a writable root, only the file-ownership and uid-switching capabilities); everything else keeps no capabilities, `no-new-privileges` and a read-only root. |
+| The host kernel | gVisor's Sentry intercepts every syscall; no devices or host mounts beyond its own disk image. A session sandbox where runsc is registered with `--allow-suid` and a capped root overlay is root-capable inside gVisor (`sudo`, a writable root, only the file-ownership and uid-switching capabilities); the smoke and the desktop probe keep no capabilities and `no-new-privileges`. |
 | The host's own listeners | The INPUT drop on `jbc+` for IPv4 and IPv6, ordered before Docker and re-asserted per create; IPv6 off on session networks; proven by C1's smoke. |
 | Other sessions | Own container, own network, own disk; the gateways' control side needs each session's relay secret. |
 | The api and box services | Not reachable: the sandbox's only peer is its gateway, whose exact allowlist builds upstream URLs from constants. The coder routes accept only a coder token from a `coder_core` peer, and Caddy 404s them from outside. `coder_core` is internal, so a gateway bug still has no route off the box. |

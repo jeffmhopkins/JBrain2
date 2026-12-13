@@ -48,6 +48,7 @@ import struct
 import subprocess
 import sys
 import termios
+import threading
 from collections.abc import Mapping, Sequence
 from urllib.parse import urlsplit
 
@@ -1083,13 +1084,15 @@ def start_apt_restore(config: Config) -> bool:
     try:
         os.makedirs(log_dir, exist_ok=True)
         with open(os.path.join(log_dir, "apt-restore.log"), "ab") as out:
-            subprocess.Popen(  # noqa: S603 — a fixed path in the image, no shell
+            proc = subprocess.Popen(  # noqa: S603 — a fixed path in the image, no shell
                 [config.apt_restore],
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+        # The relay is the sandbox's pid 1: reaped here, or it stays a zombie.
+        threading.Thread(target=proc.wait, daemon=True).start()
     except OSError as exc:
         log.warning("could not start the apt restore: %s", exc)
         return False

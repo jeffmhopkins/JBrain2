@@ -28,7 +28,7 @@ RUNSC_ARCHIVE="gvisor-$RUNSC_RELEASE-x86_64.tar.bz2"
 
 # What a session's own system needs from runsc (see the install below); the supervisor
 # matches these strings exactly, so they change together.
-RUNSC_SESSION_FLAGS="--allow-suid --overlay2=root:self,size=4g"
+RUNSC_SESSION_FLAGS="--allow-suid --overlay2=root:self,size=2g"
 
 CODER_IMAGE="jbrain2-coder:local"
 # The per-session gateway (C1): trusted code, built beside the sandbox image.
@@ -384,7 +384,7 @@ coder_runtime_main() {
   # --allow-suid and a capped root overlay let a session own its system (`sudo apt-get`)
   # inside gVisor; the supervisor gives a session a writable root only when the daemon
   # lists both (supervisor/coder_host.py CODER_ALLOW_SUID_FLAG, CODER_ROOT_OVERLAY_FLAG).
-  # Every other runsc container keeps no-new-privileges and a read-only root.
+  # The smoke and the desktop probe keep no-new-privileges, so set-uid stays inert there.
   if [ "$_driver" = systemd ]; then
     _bak=$(host_exec sh -c "$_RUNSC_INSTALL" -- "$CODER_BIN_DIR/runsc" \
       "$CODER_DAEMON_JSON" -- --systemd-cgroup $RUNSC_SESSION_FLAGS)

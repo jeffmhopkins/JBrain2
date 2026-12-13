@@ -4,7 +4,9 @@
 # them after a restart. The root layer does not outlive the container; this list does.
 set -u
 dir=/home/coder/.coder
-mkdir -p "$dir" || exit 0
+# coder-relay makes it at a session's start; an image build (the desktop's apt runs FROM
+# this image) has none, and must not bake a list into the image.
+[ -d "$dir" ] || exit 0
 apt-mark showmanual 2>/dev/null | LC_ALL=C sort > "$dir/apt-packages.tmp" || exit 0
 chown 1000:1000 "$dir" "$dir/apt-packages.tmp" 2>/dev/null
 mv -f "$dir/apt-packages.tmp" "$dir/apt-packages"
