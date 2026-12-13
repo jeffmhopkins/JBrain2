@@ -188,7 +188,7 @@ async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker
 async def test_a_described_call_settles_with_its_usage_and_speeds(
     wired: async_sessionmaker,
 ) -> None:
-    """Migration 0296: the row says what the call was for and carries what the server
+    """Migration 0297: the row says what the call was for and carries what the server
     reported, and the window reads speeds and per-feature totals back from it."""
     with model_calls.about(
         activity=model_calls.GAMES, kind="Campaign GM", subject="The Sunken Keep", ref="campaign:7"

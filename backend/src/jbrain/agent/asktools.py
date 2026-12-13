@@ -125,6 +125,10 @@ def _clip_candidates(q: AskedQuestion, n: int) -> AskedQuestion:
     return replace(q, candidates=q.candidates[:n])
 
 
+def _clip_recommended(q: AskedQuestion, n: int) -> AskedQuestion:
+    return replace(q, recommended=q.recommended[:n])
+
+
 def _clip_blocks(q: AskedQuestion, n: int) -> AskedQuestion:
     return replace(q, blocks=q.blocks[:n])
 
@@ -164,7 +168,13 @@ def _fit(asked: list[AskedQuestion]) -> list[AskedQuestion]:
     in one tap, the question is what he has to be able to read at all. And no question is
     ever dropped — a dropped one is a question the thread waits on that nothing records,
     which is the failure the budget exists to prevent, arrived at by another road."""
-    for clip, floor in ((_clip_candidates, 0), (_clip_blocks, 0), (_clip_question, 1)):
+    steps = (
+        (_clip_recommended, 0),
+        (_clip_candidates, 0),
+        (_clip_blocks, 0),
+        (_clip_question, 1),
+    )
+    for clip, floor in steps:
         if _serialized(asked) <= ASK_ARGS_BUDGET:
             break
         asked = _shrink(asked, clip, floor)
@@ -191,6 +201,14 @@ async def open_questions(
     calls = await repo.tool_calls(session, session_id)
     newest = next((c for c in reversed(calls) if c.name == ASK_OWNER_TOOL and c.ok), None)
     return questions_from_args(newest.args) if newest is not None else []
+
+
+def _recommended(fields: Mapping[str, object]) -> str:
+    """The recommended candidate, kept only when it is one of the candidates: the card marks
+    an option, so a recommendation naming no option has nothing to mark."""
+    pick = _clean(fields.get("recommended"))[:MAX_QUESTION_CHARS]
+    options = [c.strip().casefold() for c in _clean(fields.get("candidates")).split(",")]
+    return pick if pick and pick.casefold() in options else ""
 
 
 def _asked(arguments: Mapping[str, object]) -> list[AskedQuestion]:
@@ -220,6 +238,7 @@ def _asked(arguments: Mapping[str, object]) -> list[AskedQuestion]:
                 question=question,
                 blocks=_clean(fields.get("blocks"))[:MAX_QUESTION_CHARS],
                 candidates=_clean(fields.get("candidates"))[:MAX_QUESTION_CHARS],
+                recommended=_recommended(fields),
             )
         )
     return _fit(asked)

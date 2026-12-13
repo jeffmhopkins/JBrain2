@@ -235,6 +235,12 @@ deferred.)*
   *Residual:* `teacher` and `summarize` now enforce restraint by prompt where an empty
   allowlist used to enforce it structurally — worth watching in live use.
 
+- **Jerv plans as tasks** 🟡 (`plans/JERV_PLANS_AND_TASKS_PLAN.md`, P1 ✅) — `plan` writes a
+  task list with sub-tasks and one-line results, `task_note` keeps each task's findings, a
+  rewrite that changes approved work goes back for approval, and Jerv can `ask_owner` with a
+  recommended option. Next: one keep-going rule (P2), research as a plan beside
+  `deep_research` (P3), and deleting the old pipeline only once the owner confirms (P4).
+
 ## Phase 7 — Outer ring — Mostly shipped
 
 The location + family + intake slices shipped; build records are under

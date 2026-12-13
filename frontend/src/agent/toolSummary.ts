@@ -148,8 +148,8 @@ const STEP_LABELS: Record<string, string> = {
   read_appointment: "Read an appointment",
   read_appointments: "Read your appointments",
   read_plan: "Read the plan",
-  write_plan: "Wrote the plan",
-  write_plan_result: "Logged a plan step",
+  plan: "Updated the plan",
+  task_note: "Noted a task's findings",
   read_artifact: "Read an artifact",
   // Location + time + home
   current_location: "Checked your location",
@@ -448,8 +448,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   create_list: ["title"],
   add_list_item: ["body"],
   manage_appointment: ["action", "title"],
-  write_plan: ["status"],
-  write_plan_result: ["heading", "note"],
+  plan: ["title"],
+  task_note: ["task_id"],
   current_location: ["detail"],
   current_time: ["timezone"],
   // The expression itself is the "what" — a row reading `Worked out a number ·

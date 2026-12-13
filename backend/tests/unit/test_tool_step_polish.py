@@ -284,8 +284,8 @@ _AUTHORS_BRIEF = {
     "web_fetch",
     "where_is",
     "where_was_i",
-    "write_plan",
-    "write_plan_result",
+    "plan",
+    "task_note",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and

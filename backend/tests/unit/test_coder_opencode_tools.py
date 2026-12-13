@@ -68,6 +68,17 @@ def test_recorded_set_is_within_the_route_caps() -> None:
     assert {"bash", "read", "edit", "write", "glob", "grep"} <= set(tools)
 
 
+def test_recorded_with_the_shipped_shell_server() -> None:
+    # The background-command server's tools reach the model as `shell_*` (opencode.json's
+    # local MCP server `shell`); its schemas are its own, so editing it is a re-record.
+    server = _ROOT / "deploy" / "coder" / "shell" / "shell_mcp.py"
+    rec = _recorded()
+    sha = hashlib.sha256(server.read_bytes()).hexdigest()
+    assert rec["recorded_with"]["shell_mcp_sha256"] == sha, _RERECORD
+    shell = {n for n in rec["tools"] if n.startswith("shell_")}
+    assert shell == {f"shell_{n}" for n in ("start", "read", "send", "stop", "list")}
+
+
 # --- C6b: what a desktop session adds ---------------------------------------------------------
 
 _DESKTOP = _ROOT / "deploy" / "coder" / "desktop"

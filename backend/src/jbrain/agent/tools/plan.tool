@@ -1,0 +1,82 @@
+---
+name: plan
+version: 2
+permission: web
+side_effecting: true
+params:
+  type: object
+  properties:
+    title:
+      type: string
+      description: A short name for the whole plan, e.g. "Compare carry-on backpacks".
+    tasks:
+      type: array
+      description: >-
+        The WHOLE task list, every time: this replaces the list, so send every task you want
+        kept, with its current status. Times are recorded for you.
+      items:
+        type: object
+        properties:
+          id:
+            type: string
+            description: >-
+              A short stable id, "t1", "t2", and "t2.1" for a sub-task. Keep a task's id the
+              same on every rewrite; that is how its notes and times stay attached.
+          title:
+            type: string
+            description: One concrete action, e.g. "Find every candidate on the ballot".
+          status:
+            type: string
+            description: >-
+              One of todo, active, done, blocked, skipped. Exactly one task is active while
+              you work on it.
+          result:
+            type: string
+            description: >-
+              When the task is done, its outcome in one line, e.g. "5 candidates found". The
+              full findings go in task_note.
+          subtasks:
+            type: array
+            description: Optional sub-tasks, one level deep, with the same fields.
+            items:
+              type: object
+              properties:
+                id:
+                  type: string
+                title:
+                  type: string
+                status:
+                  type: string
+                result:
+                  type: string
+              required: [title]
+        required: [title]
+    new_plan:
+      type: boolean
+      description: >-
+        true starts a separate new plan for a different goal instead of rewriting the current
+        one. Leave it out to update the current plan. A finished plan always starts a new one.
+  required: [tasks]
+examples:
+  - title: Compare carry-on backpacks
+    tasks:
+      - {id: t1, title: Find the most-recommended 35-45 L carry-ons, status: active}
+      - {id: t2, title: Compare capacity, weight and warranty, status: todo}
+      - {id: t3, title: Write the comparison, status: todo}
+---
+Write the plan for THIS conversation as tasks, and keep it current as you work. Use it for
+work with several real steps, so the owner can see where you are: mark the task you start
+`active`, mark it `done` with a one-line `result` when it is finished, and record its
+findings with `task_note`. Rewrite the list whenever you learn something that changes it.
+If the items are not known until an early task finds them, say so in the plan before the
+owner approves it (for example "Profile each candidate found in t1"), so the work it covers
+is already approved; adding tasks later sends the plan back for approval.
+
+You may write and work a plan in this turn without asking. To have it keep going on its own
+across turns, the owner taps Approve on the plan card; you can never approve it yourself.
+Changing the work of an approved plan (a new task, rewording any task, or renaming the
+plan) sends it back for approval, so tell the owner what changed when that happens. If you need the owner's
+answer before you can go on, ask with `ask_owner`.
+
+Keep tasks to concrete actions, a tool call or a deliverable. No ceremony tasks ("confirm",
+"review", "deliver"), and no caveats in task titles: those belong in your reply.

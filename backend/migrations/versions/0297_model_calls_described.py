@@ -14,15 +14,15 @@ and wrote (owner, 2026-12-13). Each row now carries:
 Retention goes from a day to thirty (the page's widest range is seven days). The existing
 start-time index serves the wider reads; no new index.
 
-Revision ID: 0296
-Revises: 0295
+Revision ID: 0297
+Revises: 0296
 Create Date: 2026-12-13
 """
 
 from alembic import op
 
-revision = "0296"
-down_revision = "0295"
+revision = "0297"
+down_revision = "0296"
 branch_labels = None
 depends_on = None
 

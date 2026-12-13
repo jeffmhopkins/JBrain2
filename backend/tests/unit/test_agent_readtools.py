@@ -934,8 +934,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # jerv's per-conversation planning tools are `web`-classed (jerv-only), over the
         # owner-only agent_session_plans table, never offered to the curator wildcard.
         "read_plan",
-        "write_plan",
-        "write_plan_result",
+        "plan",
+        "task_note",
     }
     shipped = {
         "search",
@@ -1723,20 +1723,21 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "929e5c7f2db8bd613c4a96825eaa3d7e23098c1f6d561f01195b0b39f0939543",
         ),
+        # v2 and the two below are JERV_PLANS_AND_TASKS_PLAN.md P1: the plan as tasks.
         "read_plan.tool": (
             "read_plan",
-            1,
-            "709a63ba44346dde6e78bfc03aa5ae1da11bab37d77d317a12cb7f011c7f0c1a",
-        ),
-        "write_plan.tool": (
-            "write_plan",
-            3,
-            "59a3f04336339861ff313355d11cc8a054c9bae0b53e0a445add210e8d6ddbc5",
-        ),
-        "write_plan_result.tool": (
-            "write_plan_result",
             2,
-            "faacc3283d5a575dbdebc51208425ee156058715009853f09e5b8c3767c09486",
+            "4d5bc258625ce8d7c8c5650e73b7d6e4d07ddf4eb05b52c3bb4496dd50786750",
+        ),
+        "plan.tool": (
+            "plan",
+            2,
+            "1b98702fe3bbbf8ba4665f812f774ed6f0eb966f048908f6fc5a0ec7aedfc500",
+        ),
+        "task_note.tool": (
+            "task_note",
+            1,
+            "584291701ccb4440c4653d16290fa302e986b489ea555f6d63e0f87ba079e307",
         ),
         "render_html.tool": (
             "render_html",
@@ -1814,10 +1815,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             6,
             "3ad7ec37ebafb6761049576b8d844af86da652186a9791fe4ec1e8b048cdf3aa",
         ),
+        # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         "ask_owner.tool": (
             "ask_owner",
-            5,
-            "9c4f4d5fc993e5c31dd048c0c1cf03250fb8e03898d1a8b0d5fec69e5b582380",
+            6,
+            "8f8bf2931f5799253b08ccf7e2181efb0d0d4e95a0811d3b01791aa52c0c6581",
         ),
         # Minecraft_Dave's tools (MINECRAFT_BEDROCK_PLAN.md §P1).
         # v2: an optional `item` and `count`, "I need 23 iron blocks" (§M24).

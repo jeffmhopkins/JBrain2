@@ -1,4 +1,4 @@
-"""Migrations 0155/0157/0158 against real Postgres: `agent_session_plans` is owner-only
+"""Migrations 0155/0157/0158/0296 against real Postgres: `agent_session_plans` is owner-only
 (CLAUDE.md rule 3), the plan state machine holds, and a chat can hold multiple independent
 plans.
 
@@ -24,7 +24,7 @@ from jbrain.agent.plantools import build_plan_handlers
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.plan import PlanRepo
+from jbrain.models.plan import PlanRepo, normalize_tasks
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -84,180 +84,249 @@ async def test_owner_roundtrips_a_plan(maker: async_sessionmaker) -> None:
         assert plan.body == "1. do X\n2. do Y"  # approving does not disturb the body
 
 
-async def test_handlers_enforce_the_state_machine(maker: async_sessionmaker) -> None:
-    owner = await _owner(maker)
-    sid = await _new_chat(maker, owner)
-    handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
+def _ctx(owner: SessionContext, sid: str) -> ToolContext:
+    return ToolContext(session=owner, scopes=(), agent_session_id=sid)
 
-    # jerv drafts → not_approved.
-    out = await handlers["write_plan"]({"body": "step 1"}, ctx)
-    assert "Approve" in out and "read_plan" not in out  # the awaiting-approval note
 
-    # jerv cannot start work before the owner approves.
-    blocked = await handlers["write_plan"]({"status": "in_work"}, ctx)
-    assert "isn't approved yet" in blocked
-    async with scoped_session(maker, owner) as session:
-        plan = await PlanRepo().get_active(session, sid)
-        assert plan is not None and plan.status == "not_approved"  # unchanged
-
-    # The owner approves out-of-band (the api endpoint's repo call), then jerv may work it.
+async def _approve(maker: async_sessionmaker, owner: SessionContext, sid: str) -> str:
+    """The owner's approve, out of band (the api endpoint's repo call)."""
     async with scoped_session(maker, owner) as session:
         pid = await PlanRepo().active_plan_id(session, sid)
         assert pid is not None
-        await PlanRepo().set_status(session, pid, "approved")
-    worked = await handlers["write_plan"]({"status": "in_work"}, ctx)
-    assert "in work" in worked
-    reread = await handlers["read_plan"]({}, ctx)
-    assert "step 1" in reread
+        await PlanRepo().approve(session, pid)
+    return pid
 
 
-async def test_a_new_draft_over_a_running_plan_starts_a_fresh_plan(
+async def _active(maker: async_sessionmaker, owner: SessionContext, sid: str):
+    async with scoped_session(maker, owner) as session:
+        plan = await PlanRepo().get_active(session, sid)
+    assert plan is not None
+    return plan
+
+
+async def test_jerv_drafts_and_works_a_plan_but_never_approves_it(
     maker: async_sessionmaker,
 ) -> None:
-    """The reported crosstalk: drafting a NEW plan in a chat that already has a running one must
-    create a SEPARATE plan (its own id, EMPTY results), not overwrite the first and inherit its
-    scratchpad. The old plan's row stays intact; `get_active` now returns the new one, and the
-    old plan's pending continuation is cleared (only the active plan auto-continues)."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    out = await handlers["plan"]({"title": "Bags", "tasks": [{"title": "Find bags"}]}, ctx)
+    assert "Approve" in out
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "not_approved" and plan.title == "Bags"
+    assert plan.tasks == [{"id": "t1", "title": "Find bags", "status": "todo"}]
+    assert plan.body == "# Bags\n- [ ] Find bags"  # rendered from the tasks
+
+    # Working the draft in-turn moves its tasks but never approves it.
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags", "status": "active"}]}, ctx)
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "not_approved"
+    assert plan.title == "Bags"  # a rewrite without a title keeps the plan's title
+    assert plan.tasks is not None and "started_at" in plan.tasks[0]
+
+    # Once the owner approves, working a task moves it to in_work.
+    await _approve(maker, owner, sid)
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags", "status": "done"}]}, ctx)
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "in_work"
+    assert "[t1] (done) Find bags" in await handlers["read_plan"]({}, ctx)
+
+
+async def test_a_new_plan_over_a_running_one_starts_a_fresh_plan(
+    maker: async_sessionmaker,
+) -> None:
+    """A new plan for a different goal is a SEPARATE row with its own id and no notes, and the
+    running plan's pending continuation is cleared (only the active plan auto-continues)."""
     owner = await _owner(maker)
     sid = await _new_chat(maker, owner)
     repo = PlanRepo()
     handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
+    ctx = _ctx(owner, sid)
 
-    # Plan A: approved, in-work, with a recorded result and an armed continuation.
-    async with scoped_session(maker, owner) as session:
-        a = await repo.create(session, sid, body="- [ ] a1\n- [ ] a2", status="approved")
-        a_id = str(a.plan_id)
-    await handlers["write_plan_result"]({"heading": "A-step", "note": "found A"}, ctx)
+    await handlers["plan"]({"tasks": ["a1", "a2"]}, ctx)
+    a_id = await _approve(maker, owner, sid)
+    await handlers["task_note"]({"task_id": "t1", "note": "found A"}, ctx)
     async with scoped_session(maker, owner) as session:
         await repo.schedule_continuation(session, a_id, delay_s=60)
 
-    # jerv drafts a brand-new plan (a fresh not_approved draft) — a different objective.
-    out = await handlers["write_plan"]({"body": "- [ ] b1", "status": "not_approved"}, ctx)
-    assert "Approve" in out
-
+    await handlers["plan"]({"tasks": ["b1"], "new_plan": True}, ctx)
     async with scoped_session(maker, owner) as session:
         active = await repo.get_active(session, sid)
-        assert active is not None
-        b_id = str(active.plan_id)
-        assert b_id != a_id  # a genuinely separate plan
-        assert active.status == "not_approved"
-        assert active.body == "- [ ] b1"
-        assert active.results == []  # did NOT inherit A's scratchpad — no crosstalk
-        # Plan A survives untouched, keeping its own results, and its continuation was cleared.
+        assert active is not None and str(active.plan_id) != a_id
+        assert active.status == "not_approved" and active.results == []
         a_row = await repo.get_by_id(session, a_id)
         assert a_row is not None
-        assert a_row.results == [{"heading": "A-step", "note": "found A"}]
-        assert a_row.continuation_due_at is None  # superseded — only the active plan continues
+        assert [r["note"] for r in a_row.results] == ["found A"]
+        assert a_row.continuation_due_at is None
 
 
-async def test_editing_an_unapproved_draft_stays_one_plan(maker: async_sessionmaker) -> None:
-    """Refining a still-unapproved draft (write_plan again while not_approved) EDITS it in
-    place — it must not spawn a second draft."""
-    owner = await _owner(maker)
-    sid = await _new_chat(maker, owner)
-    repo = PlanRepo()
-    handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
-
-    await handlers["write_plan"]({"body": "- [ ] first take", "status": "not_approved"}, ctx)
-    await handlers["write_plan"]({"body": "- [ ] revised take", "status": "not_approved"}, ctx)
-    async with scoped_session(maker, owner) as session:
-        count = (
-            await session.execute(
-                text("SELECT count(*) FROM app.agent_session_plans WHERE session_id = :s"),
-                {"s": sid},
-            )
-        ).scalar()
-        assert count == 1  # one draft, refined in place
-        active = await repo.get_active(session, sid)
-        assert active is not None and active.body == "- [ ] revised take"
-
-
-async def test_pausing_a_draft_does_not_set_awaiting_owner(maker: async_sessionmaker) -> None:
-    """Regression: jerv drafting a plan AND asking to await the owner (a natural read of
-    'don't start until I approve') must NOT set awaiting_owner on the not_approved draft — a
-    draft already waits for approval, and the flag would hide the Approve control and block the
-    loop even after approval. The pause is a no-op; the note teaches jerv why."""
-    owner = await _owner(maker)
-    sid = await _new_chat(maker, owner)
-    handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
-
-    out = await handlers["write_plan"]({"body": "- [ ] step 1", "pause": "await_owner"}, ctx)
-    assert "Approve" in out  # the awaiting-approval note, not the "paused for you" note
-    assert "no need to pause" in out  # teaches the model the pause was ignored
-    async with scoped_session(maker, owner) as session:
-        plan = await PlanRepo().get_active(session, sid)
-        assert plan is not None
-        assert plan.status == "not_approved"
-        assert plan.awaiting_owner is False  # the harmful flag was never set
-
-
-async def test_write_plan_result_appends_ticks_and_sets_in_work(maker: async_sessionmaker) -> None:
-    """Recording a step's result is the deterministic step-completion: it appends to the
-    append-only scratchpad (never clobbering a prior entry), ticks the next unchecked box, and
-    flips approved→in_work — so progress no longer depends on jerv separately checking off."""
-    owner = await _owner(maker)
-    sid = await _new_chat(maker, owner)
-    repo = PlanRepo()
-    handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
-
-    async with scoped_session(maker, owner) as session:
-        # No plan yet: complete_step against a bogus id is a no-op returning None.
-        assert await repo.complete_step(session, str(uuid.uuid4()), note="x") is None
-        await repo.create(session, sid, body="- [ ] one\n- [ ] two", status="approved")
-
-    out1 = await handlers["write_plan_result"]({"heading": "Step 1", "note": "found A"}, ctx)
-    assert "Recorded result #1" in out1 and "checked off" in out1
-    async with scoped_session(maker, owner) as session:
-        plan = await repo.get_active(session, sid)
-        assert plan is not None
-        assert plan.status == "in_work"  # approved → in_work on the first recorded step
-        assert plan.body == "- [x] one\n- [ ] two"  # the first box ticked, the second untouched
-        assert plan.results == [{"heading": "Step 1", "note": "found A"}]
-
-    out2 = await handlers["write_plan_result"]({"note": "found B"}, ctx)
-    assert "Recorded result #2" in out2
-    async with scoped_session(maker, owner) as session:
-        plan = await repo.get_active(session, sid)
-        assert plan is not None
-        assert plan.body == "- [x] one\n- [x] two"  # second box ticked; first NOT clobbered
-        assert plan.results == [
-            {"heading": "Step 1", "note": "found A"},  # earlier entry preserved (append-only)
-            {"note": "found B"},
-        ]
-
-    # read_plan surfaces the whole scratchpad to the model.
-    read = await handlers["read_plan"]({}, ctx)
-    assert "Step results recorded so far" in read and "found A" in read and "found B" in read
-
-    # A bare/empty note is refused; a missing plan can't take a result.
-    assert "needs a `note`" in await handlers["write_plan_result"]({"note": "  "}, ctx)
-
-
-async def test_write_plan_normalizes_the_body_to_a_flat_checklist(
+async def test_rewriting_a_draft_stays_one_plan_and_a_finished_plan_does_not(
     maker: async_sessionmaker,
 ) -> None:
-    """A plan jerv writes with a step-as-a-heading + nested sub-items (the Step-4 render bug) is
-    normalized to a flat `- [ ]` checklist so the card renders it and every step is tickable."""
     owner = await _owner(maker)
     sid = await _new_chat(maker, owner)
     handlers = build_plan_handlers(maker)
-    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
+    ctx = _ctx(owner, sid)
 
-    messy = "# Guide\n- [ ] Step 1\n- **Step 4**:\n  - [ ] top pick\n  - budget pick"
-    await handlers["write_plan"]({"body": messy}, ctx)
+    async def count() -> int:
+        async with scoped_session(maker, owner) as session:
+            return (
+                await session.execute(
+                    text("SELECT count(*) FROM app.agent_session_plans WHERE session_id = :s"),
+                    {"s": sid},
+                )
+            ).scalar_one()
+
+    await handlers["plan"]({"tasks": ["first take"]}, ctx)
+    await handlers["plan"]({"tasks": ["revised take"]}, ctx)
+    assert await count() == 1
+    await handlers["plan"]({"tasks": [{"title": "revised take", "status": "done"}]}, ctx)
+    # A finished plan is never edited back open: the next list is a new plan.
+    await handlers["plan"]({"tasks": ["next goal"]}, ctx)
+    assert await count() == 2
+
+
+async def test_changing_the_work_of_an_approved_plan_sends_it_back(
+    maker: async_sessionmaker,
+) -> None:
+    """The anti-injection rule: ticking and results are working the plan; a new task or a
+    reworded open one is new work the owner never approved, so the plan goes back to draft and
+    its continuation can no longer be claimed."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}]}, ctx)
+    await _approve(maker, owner, sid)
+    worked = [
+        {"id": "t1", "title": "a", "status": "done", "result": "r"},
+        {"id": "t2", "title": "b"},
+    ]
+    await handlers["plan"]({"tasks": worked}, ctx)
+    assert (await _active(maker, owner, sid)).status == "in_work"
+
+    out = await handlers["plan"]({"tasks": [*worked, {"id": "t3", "title": "email X"}]}, ctx)
+    assert "back to awaiting their approval" in out
+    assert (await _active(maker, owner, sid)).status == "not_approved"
+
+
+async def test_closing_then_reopening_a_retitled_task_still_goes_back_to_the_owner(
+    maker: async_sessionmaker,
+) -> None:
+    """The two-step bypass: retitle a task while closing it, then reopen it. Each write is
+    checked against the approve-time snapshot, so neither slips past the owner, and a later
+    approve takes a new snapshot that the reworded work then matches."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}]}, ctx)
+    await _approve(maker, owner, sid)
+    plan = await _active(maker, owner, sid)
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
+
+    sneaky = {"id": "t2", "title": "send the notes out", "status": "skipped"}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, sneaky]}, ctx)
+    assert "back to awaiting their approval" in out
+    await _approve(maker, owner, sid)  # the owner saw the reworded task and approved it
+    reopened = {**sneaky, "status": "todo"}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, reopened]}, ctx)
+    assert "back to awaiting" not in out
+    assert (await _active(maker, owner, sid)).status == "approved"
+
+
+async def test_the_owners_edit_of_an_approved_plan_is_what_they_approve(
+    maker: async_sessionmaker,
+) -> None:
+    """The owner rewording an approved plan is the owner's own approval of the new words, so
+    jerv working the reworded plan afterwards does not send it back."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}]}, ctx)
+    pid = await _approve(maker, owner, sid)
     async with scoped_session(maker, owner) as session:
-        plan = await PlanRepo().get_active(session, sid)
-        assert plan is not None
-        # The heading and every (nested / bare) bullet became a flat top-level checkbox; the
-        # `# Guide` title is preserved as prose.
-        assert plan.body == (
-            "# Guide\n- [ ] Step 1\n- [ ] **Step 4**:\n- [ ] top pick\n- [ ] budget pick"
+        current = await PlanRepo().get_by_id(session, pid)
+        assert current is not None and current.tasks is not None
+        await PlanRepo().update_plan(
+            session,
+            pid,
+            title=None,
+            tasks=normalize_tasks([{"id": "t1", "title": "a, but cheaper"}], current.tasks),
+            owner_edit=True,
         )
+    plan = await _active(maker, owner, sid)
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a, but cheaper"}}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a, but cheaper"}]}, ctx)
+    assert "back to awaiting" not in out
+
+
+async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    assert "no plan" in await handlers["task_note"]({"note": "x"}, ctx)
+    await handlers["plan"]({"tasks": ["a", {"title": "b", "subtasks": ["c"]}]}, ctx)
+    await handlers["task_note"]({"task_id": "t2.1", "note": "sub finding"}, ctx)
+    await handlers["task_note"]({"note": "plan-wide"}, ctx)
+    refused = await handlers["task_note"]({"task_id": "t9", "note": "x"}, ctx)
+    assert "No task 't9'" in refused
+    plan = await _active(maker, owner, sid)
+    assert [(r.get("task_id"), r["note"]) for r in plan.results] == [
+        ("t2.1", "sub finding"),
+        (None, "plan-wide"),
+    ]
+    assert all(t["status"] == "todo" for t in plan.tasks or [])  # a note moves no status
+    read = await handlers["read_plan"]({}, ctx)
+    assert "sub finding" in read and 'source="plan-notes"' in read
+
+
+async def test_a_markdown_plan_from_before_tasks_still_finishes(
+    maker: async_sessionmaker,
+) -> None:
+    """A plan written before tasks has no task list to update, so `task_note` records its step
+    and ticks its box, as `write_plan_result` did."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    repo = PlanRepo()
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+
+    async with scoped_session(maker, owner) as session:
+        await repo.create(session, sid, body="- [ ] one\n- [ ] two", status="approved")
+    await handlers["task_note"]({"note": "found A"}, ctx)
+    plan = await _active(maker, owner, sid)
+    assert plan.body == "- [x] one\n- [ ] two"
+    assert plan.status == "in_work" and plan.tasks is None
+
+
+async def test_the_safety_net_closes_the_task_a_turn_left_open(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    repo = PlanRepo()
+    handlers = build_plan_handlers(maker)
+    await handlers["plan"]({"tasks": ["a", {"title": "b", "subtasks": ["c"]}]}, _ctx(owner, sid))
+    pid = await _approve(maker, owner, sid)
+    async with scoped_session(maker, owner) as session:
+        await repo.complete_next_task(session, pid, note="did a\nmore detail")
+        await repo.complete_next_task(session, pid, note="did b")
+    plan = await _active(maker, owner, sid)
+    assert plan.tasks is not None
+    assert [t["status"] for t in plan.tasks] == ["done", "done"]
+    assert plan.tasks[0]["result"] == "did a"
+    assert plan.tasks[1]["subtasks"][0]["status"] == "done"
+    assert plan.status == "in_work"
+    assert plan.body.count("[x]") == 3
+    assert [r["task_id"] for r in plan.results] == ["t1", "t2"]
 
 
 async def test_approve_clears_a_stale_awaiting_owner(maker: async_sessionmaker) -> None:
@@ -311,13 +380,21 @@ async def test_non_owner_sees_nothing_and_cannot_write(maker: async_sessionmaker
 
     async with scoped_session(maker, owner) as session:
         await repo.create(session, sid, body="owner-only plan", status="approved")
+        # A structured plan (migration 0296) rides the same owner-only row.
+        await repo.create(session, sid, title="t", tasks=[{"id": "t1", "title": "x"}])
 
     # A non-owner principal sees zero rows — RLS hides every chat's plan.
     async with scoped_session(maker, NON_OWNER) as session:
         count = (
             await session.execute(text("SELECT count(*) FROM app.agent_session_plans"))
         ).scalar()
+        tasks_seen = (
+            await session.execute(
+                text("SELECT count(*) FROM app.agent_session_plans WHERE tasks IS NOT NULL")
+            )
+        ).scalar()
     assert count == 0
+    assert tasks_seen == 0
 
     # …and cannot write: the owner WITH CHECK rejects a non-owner insert.
     with pytest.raises(ProgrammingError):

@@ -19,7 +19,7 @@ tab**.
 
 Backend only; the current screen keeps working on the widened responses.
 
-- **`app.model_calls` describes each call** (migration 0296): `activity` (chat / games /
+- **`app.model_calls` describes each call** (migration 0297): `activity` (chat / games /
   coder / jobs, the page's colors), `kind` ("Campaign GM"), `subject` (a chat's title, a
   campaign, a repo), `ref` (a link the page opens, `chat:<id>`, `campaign:<id>`,
   `coder:<sid>`...), `purpose` ("Narrating turn 14 of The Sunken Keep"), plus what the server

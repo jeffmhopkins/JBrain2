@@ -339,9 +339,9 @@ Images launcher, `api/images_render.py`, not in an agent tool) ·
 URL, live or on-demand, via yt-dlp + ffmpeg; a second SSRF-guarded outbound leg) ·
 **Gmail** (`gmail_*`) · **web**
 (`web_search`/`web_fetch`) · **sub-agents** (`spawn_subagent`) · **planning**
-(`read_plan`/`write_plan` — an owner-approved, per-conversation plan jerv executes
-across turns; owner-initiated, owner-only approval, auto-continued between steps; see
-`../archive/JERV_PLANNING_TOOL_PLAN.md`) · **deep research** (`deep_research` /
+(`plan`/`task_note`/`read_plan` — a per-conversation plan of tasks jerv works across
+turns once the owner approves it, auto-continued between tasks; see
+`../plans/JERV_PLANS_AND_TASKS_PLAN.md`) · **deep research** (`deep_research` /
 `deepest_research` / `decompose_research` / `deep_produce` — the multi-agent
 fans) · **research reports** (`research_report` + show/remove — the stored
 report library) · **news / reference** (`news_search`, `science_search`,

@@ -421,4 +421,4 @@ async def test_a_call_with_no_reported_usage_keeps_its_streamed_estimate(writes:
         call.progress(55)
     await _drain()
     assert writes[-1][1]["live_tokens"] == 55
-    assert "COALESCE(:output_tokens, :live_tokens)" in writes[-1][0]
+    assert "CAST(:live_tokens AS integer)" in writes[-1][0]
