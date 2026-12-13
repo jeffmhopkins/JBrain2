@@ -67,11 +67,10 @@ export interface GpuBusy {
 
 const UNKNOWN: GpuBusy = { percent: null, state: "unknown" };
 
-/** Seconds of history kept for the detail surface's 1/5/15-minute ranges. One sample a
- *  second, so 15 minutes is 900 — small enough to hold in memory, and the reason the
- *  ranges need no backend at all. The history is CLIENT-side, so it starts empty on a
- *  reload; surviving that would need a server-side ring. */
-const HISTORY_SAMPLES = 900;
+/** Seconds of history kept for the detail surface's one-second ranges (15m and 1h): an
+ *  hour, matching the box's own ring that seeds it after a reload. Wider ranges read the
+ *  box's host history instead of this ring. */
+const HISTORY_SAMPLES = 3600;
 
 /** One second of the box, as the detail graph plots it. Either channel is null
  *  wherever there was no reading — a gap, never a zero, which would read as an idle

@@ -6,7 +6,7 @@ three phones; open a file directly, no build step, and hover the graphs.
 
 **Chosen: `a-timeline.html` plus the Speed tab from `c-ledger.html`** (phone 3), with
 prefill speed shown beside decode speed everywhere a call's speed is. Build plan:
-`docs/plans/BOX_VITALS_V2_PLAN.md`; the design reasoning lands in
+`docs/archive/BOX_VITALS_V2_PLAN.md`; the design reasoning lands in
 `docs/reference/DESIGN.md` under "Vitals detail" with wave V2.
 
 | Mock | Direction | Outcome |

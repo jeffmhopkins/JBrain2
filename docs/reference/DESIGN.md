@@ -1,6 +1,6 @@
 # JBrain2 — GUI Design System
 
-> **Status:** Living · **Last verified:** 2026-12-13 — A Coder session with the desktop gets a **Desktop** tab: the live screen, view-only until **Take control**, in a sandboxed frame ('Coder — sessions in a sandbox'). Prior: The `plan_card` renders a structured plan as tasks with sub-tasks, results, times and per-task notes, and the question card marks the agent's recommended option. Prior: The Coder desktop switch: Desktop Off | On in the new-session sheet and above a stopped session's Start again, and Restart with (or without) the desktop in a running session's ⋯ ('Coder — sessions in a sandbox'). Prior: The Pooled reasoning card, its Keep earlier thinking hint and the Code mode line name the model the Pooled engine serves (Flash-Next or a Qwen4 build), or *the pooled model* when the server names none ('Flash-Next reasoning card'). Prior: A **Coder** launcher tile opens the Coder list (Today / Older), and a session is its own full-screen overlay: slim header with the network chip and ⋯, tabs Chat | Terminal | Preview (Preview not built yet), jerv's transcript with the one omnibox minus its mode row, a read-only plan card, Coder tool rows grouped by kind and edits' diffs in their step ('Coder — sessions in a sandbox'). Prior: A Traveller space fight shows a card under the combat tracker (ships in initiative order with hull, armor, Thrust, range strip and criticals; *Your guns*; stations), and the ship sheet gains Armor and a Combat section ('Traveller'). Prior: Only Traveller shows in the RPG: the home lists only Traveller games, campaigns and characters, *New campaign* offers only Traveller settings, *New Traveller* is the only way to make a character, and import takes only a Traveller's backup; the dice-pool character sheet and intake chat are gone ('Around the table'). Prior: Back climbs one level everywhere: leaving a card lands on the launcher it was picked from, a card opened from another card returns to it, and the top-bar chevron walks back through a card's own screens (an RPG game to its campaign, a lifepath step to the one before) ('Navigation'). Prior: An Ask that shows the GM's last words were a mistake has the GM take them back: struck through in the stream, then said again ('RPG'). Prior: The play composer is *Turn | Table | Ask*: table talk with a *To* row, answered by the AI seats and GM it names, and Ask's answers kept for the GM ('RPG'). Prior: The dice sheet waits for the player's tap, and the thinking line names the GM once a seat has moved ('RPG'). Prior: A next job's pitch reads at full width and reading size under its row, a long one folded behind *Read more*; a crew seat in the play strip opens its character's sheet; a Traveller's *Say* ends the turn; the GM's back-to-back lines are one message ('Around the table'). Prior: A Traveller game and campaign open the ship sheet (tiles only for the numbers the ship has) and the worlds the crew has seen, each a UWP decoded row by row in the rules pack's words ('Traveller'). Prior: A Traveller game plays on the RPG's play screen with its own cards: the seat strip reads each Traveller's condition, a check reads its dice, DMs, total and Effect, the owner's roll shows the dice he needs before he picks them, and a fight shows its round's coach card and the tracker, the one acting tinted amber ('Traveller'). Prior: The ⓘ is always the drawn icon, never a typed letter, so the i sits centered ('Traveller'). Prior: Traveller screens follow mock B: a coach card on every step and an ⓘ on every term ('Traveller'). Prior: A guest seat whose link expired or spent its turns offers *Take back* on the play screen, and the guest page shows how the game ended ('Seat links'). Prior: A JControl click card shows the screenshot with the point ringed ('Inline approval card'). Prior: The RPG's seats can be shared: *Share* in the Seats sheet mints a link shown once, and a guest plays that one seat at `/rpg/seat` ('Seat links'). Prior: The RPG's game master is its own persona, Vesper, and the GM and crew-seat pickers list only personas allowed at the table ('Around the table'). Prior: The RPG's player-facing text names the role, *the GM*, not Jerv: the ⓘ rules boxes, the character intake, the next-job and Set the table lines ('RPG'). Prior: Every RPG mechanic has an ⓘ that floats its rule in plain words, and a roll card's reads that roll's own dice ('RPG'). Prior: The RPG never closes on a swipe down (its stream scrolls inside it), every RPG list row shows a ⋯ that opens its rail, a campaign has a ⋯ menu of its own and a character's Edit sheet deletes it ('RPG', 'Around the table'). Prior: The RPG's pickers read one way: every option a bordered row, steel with a check when picked; the roll card's choices grouped (*Add a die*, *Trade position for effect*) with a check on each picked chip; Set the table a block per seat; downtime's open action lifted out; advancement and xp as meters ('RPG', 'Around the table'). Prior: Around the RPG's table (mock D, the campaign is the hub): the RPG home, a campaign, a character, the intake chat and seat setup, every list on a swipe rail ('RPG'). Prior: An RPG tile and game screen: the director's view with the chat's composer, and the dice sheet where the owner picks his own dice ("RPG"). Prior: A Drills tile and screen: jerv through a crisis on decoy tools, watched turn by turn, then the judge's ratings worst first ("Drills"). Prior: The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
+> **Status:** Living · **Last verified:** 2026-12-13 — The Box vitals screen is reimagined (mock A plus C's Speed tab): ranges to 7 days, the GPU graph stacked by the feature holding a model, every call saying what, where, why, and its prefill and decode speed, a call's own page, and a Speed tab ("Vitals detail"). Prior: A Coder session with the desktop gets a **Desktop** tab: the live screen, view-only until **Take control**, in a sandboxed frame ('Coder — sessions in a sandbox'). Prior: The `plan_card` renders a structured plan as tasks with sub-tasks, results, times and per-task notes, and the question card marks the agent's recommended option. Prior: The Coder desktop switch: Desktop Off | On in the new-session sheet and above a stopped session's Start again, and Restart with (or without) the desktop in a running session's ⋯ ('Coder — sessions in a sandbox'). Prior: The Pooled reasoning card, its Keep earlier thinking hint and the Code mode line name the model the Pooled engine serves (Flash-Next or a Qwen4 build), or *the pooled model* when the server names none ('Flash-Next reasoning card'). Prior: A **Coder** launcher tile opens the Coder list (Today / Older), and a session is its own full-screen overlay: slim header with the network chip and ⋯, tabs Chat | Terminal | Preview (Preview not built yet), jerv's transcript with the one omnibox minus its mode row, a read-only plan card, Coder tool rows grouped by kind and edits' diffs in their step ('Coder — sessions in a sandbox'). Prior: A Traveller space fight shows a card under the combat tracker (ships in initiative order with hull, armor, Thrust, range strip and criticals; *Your guns*; stations), and the ship sheet gains Armor and a Combat section ('Traveller'). Prior: Only Traveller shows in the RPG: the home lists only Traveller games, campaigns and characters, *New campaign* offers only Traveller settings, *New Traveller* is the only way to make a character, and import takes only a Traveller's backup; the dice-pool character sheet and intake chat are gone ('Around the table'). Prior: Back climbs one level everywhere: leaving a card lands on the launcher it was picked from, a card opened from another card returns to it, and the top-bar chevron walks back through a card's own screens (an RPG game to its campaign, a lifepath step to the one before) ('Navigation'). Prior: An Ask that shows the GM's last words were a mistake has the GM take them back: struck through in the stream, then said again ('RPG'). Prior: The play composer is *Turn | Table | Ask*: table talk with a *To* row, answered by the AI seats and GM it names, and Ask's answers kept for the GM ('RPG'). Prior: The dice sheet waits for the player's tap, and the thinking line names the GM once a seat has moved ('RPG'). Prior: A next job's pitch reads at full width and reading size under its row, a long one folded behind *Read more*; a crew seat in the play strip opens its character's sheet; a Traveller's *Say* ends the turn; the GM's back-to-back lines are one message ('Around the table'). Prior: A Traveller game and campaign open the ship sheet (tiles only for the numbers the ship has) and the worlds the crew has seen, each a UWP decoded row by row in the rules pack's words ('Traveller'). Prior: A Traveller game plays on the RPG's play screen with its own cards: the seat strip reads each Traveller's condition, a check reads its dice, DMs, total and Effect, the owner's roll shows the dice he needs before he picks them, and a fight shows its round's coach card and the tracker, the one acting tinted amber ('Traveller'). Prior: The ⓘ is always the drawn icon, never a typed letter, so the i sits centered ('Traveller'). Prior: Traveller screens follow mock B: a coach card on every step and an ⓘ on every term ('Traveller'). Prior: A guest seat whose link expired or spent its turns offers *Take back* on the play screen, and the guest page shows how the game ended ('Seat links'). Prior: A JControl click card shows the screenshot with the point ringed ('Inline approval card'). Prior: The RPG's seats can be shared: *Share* in the Seats sheet mints a link shown once, and a guest plays that one seat at `/rpg/seat` ('Seat links'). Prior: The RPG's game master is its own persona, Vesper, and the GM and crew-seat pickers list only personas allowed at the table ('Around the table'). Prior: The RPG's player-facing text names the role, *the GM*, not Jerv: the ⓘ rules boxes, the character intake, the next-job and Set the table lines ('RPG'). Prior: Every RPG mechanic has an ⓘ that floats its rule in plain words, and a roll card's reads that roll's own dice ('RPG'). Prior: The RPG never closes on a swipe down (its stream scrolls inside it), every RPG list row shows a ⋯ that opens its rail, a campaign has a ⋯ menu of its own and a character's Edit sheet deletes it ('RPG', 'Around the table'). Prior: The RPG's pickers read one way: every option a bordered row, steel with a check when picked; the roll card's choices grouped (*Add a die*, *Trade position for effect*) with a check on each picked chip; Set the table a block per seat; downtime's open action lifted out; advancement and xp as meters ('RPG', 'Around the table'). Prior: Around the RPG's table (mock D, the campaign is the hub): the RPG home, a campaign, a character, the intake chat and seat setup, every list on a swipe rail ('RPG'). Prior: An RPG tile and game screen: the director's view with the chat's composer, and the dice sheet where the owner picks his own dice ("RPG"). Prior: A Drills tile and screen: jerv through a crisis on decoy tools, watched turn by turn, then the judge's ratings worst first ("Drills"). Prior: The Context sheet's Live slots tab on the pooled engine is the release queue (warm slot pool S2, mock C): warm chips, idle conversations oldest first with time left, working slots below a line, and the idle-timeout control; the KV pool sheet reads twenty floating slots ("Conversation-surface foot", "KV pool view"). Prior: The pooled engine's slots float (warm slot pool S1a): the KV pool sheet's rows are per role until S2, and the Context sheet's slot rows carry state, owner and last use. Prior: The Context sheet's Disk cache tab reads per engine, and its prefixes expand to show what they hold ("Conversation-surface foot"). Prior: Tapping the composer's context meter opens the Context sheet: Live slots (this chat vs whole KV pool, every slot, checkpoint saves/restores) and Disk cache (saved conversations and prefixes) ("Conversation-surface foot"). Prior: The engine is named "Pooled" everywhere it is named (the owner: Qwen4 isn't Flash), its log names engines and models rather than ids, and the Model row tells the Qwen4 builds apart ("UD-Q4_K_XL + Q8 engram"). Prior: Tapping the composer's context meter lists every engine slot the chat engaged (chat, plan steps, research agents), each against its own cap ("Conversation-surface foot"). Prior: The engine reads "Flash" everywhere it is named (it serves Flash-Next or Qwen4, so the old "Flash-Next" label misnamed it). Prior: Pictures an agent fetched to check its own work (`step_images`) render inside the expanded tool step, not the bubble. Prior: Ops → Engine gains the Pooled engine's Model row and model sheet (Flash-Next or Qwen4, with each model's pool). Prior: the vitals detail lists every model call (creature thinks, code mode, background jobs, the assistant) above the box events, and the empty roster stops guessing at an image or a load. Prior: a persona's page gains a *Map* tab, its sketch map of the house. Prior: the Trained walks sheet folds the walks a master learned from under it. Prior: the GrowBot Body tab is redesigned as a remote plus rows (one walk row and sheet, Tap a move | Steer live in place of the second Drive, tricks on one sideways line, Follow me, Body test and Legs as sheets, the robot's key and Who wears in its sheet, developer tools folded away). Prior: the Jobs Runs list keeps spawn order (newest on top) instead of jumping on every update. Prior: the Ops vitals gain a CPU busy % tile, and the load average reads as threads, not a percent. Prior: leaving Jobs returns to the launcher, and its tile dots while a run is live. Prior: the Body tab drives trained walks; picking a launcher tile closes the launcher; the Math tile is now Jobs
 
 Binding reference for all UI work. Derived from the owner-supplied JBrain v1
 reference screens (dark composer, knowledge hub, calendar, medical entry).
@@ -333,11 +333,15 @@ cloud model answered, not the box.** The first round (A/B/C) folded the launcher
 into the readout as a tap target; the owner ruled that out — the bolt is gone
 entirely and nothing in the cluster is tappable.
 
-**Vitals detail** (settled in a three-way GUI gate — chosen **I "drill-down"** over
-G "instrument panel" and H "dossier"; binding mock
-`docs/mocks/vitals-detail/i-drilldown.html`). Tapping the top bar's vitals chart opens
-a **full-screen card** — the paradigm table's answer for a graph plus a drillable list
-plus expandable detail — with **two levels**:
+**Vitals detail** (first settled in a three-way GUI gate — **I "drill-down"** over
+G "instrument panel" and H "dossier", `docs/mocks/vitals-detail/i-drilldown.html`; level 1
+reimagined in a second three-way gate, owner 2026-12-13 — chosen **A "who's using the
+GPU" plus C's Speed tab** over B "lanes", binding mocks `docs/mocks/vitals-v2/a-timeline.html`
+and `c-ledger.html`, rivals in `docs/mocks/vitals-v2/README.md`). Tapping the top bar's
+vitals chart opens a **full-screen card** — the paradigm table's answer for a graph plus a
+drillable list plus expandable detail — with **two levels**. Its job: a busy GPU is never
+unexplained, and every model call says what it is, where it came from, why it ran, and how
+fast it read and wrote.
 
 - **One gauge, one sampler, every surface** [decided]. Inside the API there is exactly
   ONE reader of `gpu_busy_percent`: `vitals_ring.sample_loop`, once a second, on a thread
@@ -359,19 +363,34 @@ plus expandable detail — with **two levels**:
   on an interval: at 1 Hz a read slower than the period would stack requests, and the
   moment the box is busiest is exactly when this screen is being watched. Bounded by being
   owner-only, open-only and foreground-only.
-- **Level 1** is the graph at **1 / 5 / 15 minutes** plus a roster of the turns in that
-  **same window**, children indented under the turn that spawned them, split into
-  *Running now* and *Finished, last N*. The range drives **both halves** [decided]: the
-  roster first shipped as "runs in flight" only, which emptied within seconds of a turn
-  settling and left fifteen minutes of GPU history sitting above a list with nothing in
-  it. A settled row shows its **total duration** rather than a ticking elapsed time, and
-  a hollow dot rather than a filled one — on a 15-minute window most rows are finished,
-  and a screen of solid dots reads as "all of this is running right now".
+- **Level 1** is a headline (GPU busy now; the range's average, peak and how long models
+  were held), the **GPU graph stacked by feature** over **15m / 1h / 6h / 24h / 7d**, a
+  legend that doubles as each feature's share, and two tabs: **Calls** (running calls, one
+  row per thing across the window, each call on request, then *On the box* and the agent
+  runs) and **Speed**. 15m and 1h plot the browser's 1 Hz ring (seeded from the box's
+  hour-long ring); 6h and up read the box's host history (30-second samples, hourly past
+  two days) averaged per column, with each column's **peak** dotted above it so a spike is
+  not averaged away [decided]. The owner's complaint was that the page stopped at fifteen
+  minutes.
+- **The colors split the GPU reading by who held a model, never by GPU share** [decided].
+  Four features in a fixed order and color — *Chat & assistant* steel, *Games & creatures*
+  amber, *Coder* violet, *Background jobs* green — each bucket's reading colored in
+  proportion to the seconds each feature's local calls held a model in it
+  (`/api/ops/vitals/attribution`), and only up to how much of the bucket was held at all.
+  The rest stays **gray**: a load, an image render, work no call accounts for. A GPU
+  percentage cannot honestly be divided between concurrent calls; model-busy time can.
+  Hovering or scrubbing a column names the calls in flight at short ranges and each
+  feature's share at long ones.
+- **The run log and the box's events answer for the moment** [decided]. *Agent runs* and
+  *On the box* read at most fifteen minutes and say *last 15m* on a wider range, since
+  they are the detail behind a turn or a load, not a week's history. The agent-run list
+  has **no empty state**: it used to say *No agent turns* under running model calls, a
+  contradiction the owner saw; the calls list now answers what the GPU is doing.
 - **Under load, every list is capped at four rows** (settled in a second three-way GUI
   gate — chosen **J "capped lists"** over K "collapsing graph header" and L "segmented
   lists"; binding mock `docs/mocks/vitals-scrolling/j-capped-lists.html`) [decided]. At
   the 15-minute range a working box posts thirty model loads above a roster nobody can
-  reach, so each section — the box's own work, *Running now*, *Finished, last N* — shows
+  reach, so each section — the calls, the box's own work, the agent runs — shows
   four rows and offers the rest on a **"Show all N" footer row** inside the list, with a
   **"Show fewer"** to put it back. The cap counts ROWS but never splits a parent from the
   fan it spawned, and one fan always survives however wide: half a research fan reads as a
@@ -411,7 +430,8 @@ plus expandable detail — with **two levels**:
   read from it is two points, and writing a row a second to serve a fifteen-minute view
   would multiply that table thirtyfold for a question that stops mattering a quarter of
   an hour later. The **token rate stays session-local**: it is measured in the browser
-  off the chat stream, so its trace still begins empty after a reload.
+  off the chat stream, so its trace still begins empty after a reload; it feeds the top
+  bar only, since this screen's speeds now come from the calls themselves.
 - **One sample per wall-clock second, stamped on the box** [decided]. The trace showed
   occasional one-second dropouts — a gap in a line where nothing had actually failed to
   record. Nothing was dropping frames; the second was being *aliased away*. The plot gives
@@ -430,7 +450,7 @@ plus expandable detail — with **two levels**:
   than zeroes. The screen also re-reads the box's ring on a slow timer, because the
   seconds a *reconnect* costs are seconds the box recorded and the browser did not.
 - **The box narrates what it is doing, not just how loaded it is** [decided]. Between the
-  graph and the roster sits *On the box, last N* — model loads, the evictions that made
+  calls and the agent runs sits *On the box, last N* — model loads, the evictions that made
   room for them, image renders — because the surface's commonest reading was a trace
   pinned at 94% above an empty roster, and the heaviest work this box does is not a turn.
   Three properties make it an explanation rather than a log. It is **written when the work
@@ -452,21 +472,35 @@ plus expandable detail — with **two levels**:
   figure before the first sample lands, or on a box with no device probe (never a `0%`,
   which reads as stuck), and none on a settled row — "loaded gpt-oss-120b 100%" would put a
   progress figure on a row whose point is that it is over.
-- **Every model call is listed, not only agent turns** [decided, owner 2026-11-18]. Above
-  *On the box* sit *Model calls running now* and *Model calls, last N*: one row per caller,
-  purpose and model for the window ("Dave thinking · 214 calls · qwen3-vl", with the time
-  it held the model and when it last ran), busiest first and capped like every list here,
-  and on request the newest calls one by one. The reading that forced it: 98% busy, two
-  GrowBot creatures thinking, and a page that said *No agent turns* and guessed "an image,
-  or loading a model", because creature thinks, code mode and the worker's jobs reach the
-  model without an agent turn around them. Recorded where every caller passes (the router
-  and the proxies to the gateway, `app.model_calls`), cross-process like the events. Cloud
-  calls are listed with a *cloud* chip because they do not use the GPU. The running list
-  is every open call however old, not a filter of the newest rows, so a long video job is
-  never crowded off by a creature's thinks; a call cut off by a restart settles as
-  *stopped* when the process comes back rather than reading as running. The empty roster
-  now points at whichever list explains the trace, and when none does it says the box
-  recorded nothing rather than inventing a cause.
+- **Every model call is listed and describes itself** [decided, owner 2026-11-18, extended
+  2026-12-13]. Creature thinks, code mode, Coder sessions, the worker's jobs and every
+  feature that runs through the generic `agent.turn` task (campaigns, research, briefings,
+  tasks) reach the model with no agent turn around them, so the page once said *assistant
+  turn* or *No agent turns* at 98% busy. Each call now carries, from an ambient scope its
+  feature opens (`model_calls.about`): the **feature**, **what** it is (*Campaign GM*,
+  *Coder*, *Creature*, *Wiki*), **where** it came from (the chat's title, the campaign,
+  the repo, the article), **why** it ran (*Narrating turn 14 of The Sunken Keep*), and a
+  link to its thing. A call with no scope falls back on its caller and task label. Each
+  row reads tokens in (with the cached share), tokens out, and **prefill** and **decode**
+  speed; a running call shows *reading the prompt…* or *writing · N t/s* live, from
+  output counted every two seconds. Recorded where every caller passes (the router, the
+  gateway proxies, Coder's route), cross-process, kept thirty days. Cloud calls carry a
+  *cloud* chip and add no GPU time. The running list is every open call however old; a
+  call cut off by a restart settles as *stopped*.
+- **Prefill and decode are timed by the engine when it can** [decided, owner 2026-12-13].
+  llama-server reports its own prompt and generation times; those win. Otherwise the call
+  is split at its first token, which counts a cold model load as prefill, and the call's
+  page says so. Prefill speed counts only the prompt read fresh, since a cached prefix
+  costs almost nothing and would inflate it.
+- **A call has its own level 2** [decided]. Tapping a call pushes it alone: status, the
+  feature badge, what / where / why, a bar of where the time went (prefill, writing), the
+  numbers (prompt in, from cache, prefill speed, written, decode speed, first word), and
+  what it ran on (model, task, caller, process, what it belongs to). A chat call whose turn
+  is in the run log links to that turn's level 2.
+- **The Speed tab tracks speed per model** [decided, from mock C]. One card per model:
+  median decode and prefill, time to first word, cache reuse, tokens read and written, a
+  decode line with a band from the slowest to the fastest tenth, and a prefill line, over
+  the range; then the range's five slowest calls. Read only while the tab is open.
 - **A load says so in the chat too, on the line above the composer** [decided]. The same
   reading, deliberately duplicated onto the conversation surface's status line
   (`AgentStatusLine`): *Loading **gpt-oss-120b**… 43% · 12s*. A cold 120B takes the better

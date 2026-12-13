@@ -3,14 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   BoxEvent,
+  CallAttribution,
+  CallSpeed,
   LiveTurn,
   LiveTurns,
   ModelCall,
   ModelCallGroup,
   ModelCalls,
+  VitalsRangeHistory,
 } from "../api/client";
 import { perSecond } from "../hostVitals";
-import { VitalsScreen, formatElapsed } from "./VitalsScreen";
+import { VitalsScreen, buildColumns, formatElapsed } from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
@@ -25,6 +28,9 @@ vi.mock("../api/client", async (importOriginal) => ({
     opsVitalsHistory,
     opsVitalsEvents,
     opsVitalsCalls,
+    opsVitalsAttribution,
+    opsVitalsRangeHistory,
+    opsVitalsSpeed,
     opsReportClientVitals,
   },
 }));
@@ -41,7 +47,16 @@ const opsTurnDetail = vi.hoisted(() => vi.fn());
 const opsVitalsHistory = vi.hoisted(() => vi.fn());
 const opsVitalsEvents = vi.hoisted(() => vi.fn());
 const noCalls = vi.hoisted(
-  () => async (): Promise<ModelCalls> => ({ groups: [], running: [], calls: [] }),
+  () => async (): Promise<ModelCalls> => ({ groups: [], activities: [], running: [], calls: [] }),
+);
+const opsVitalsAttribution = vi.hoisted(() =>
+  vi.fn(async (_s: number, _b: number): Promise<CallAttribution | null> => null),
+);
+const opsVitalsRangeHistory = vi.hoisted(() =>
+  vi.fn(async (_s: number): Promise<VitalsRangeHistory | null> => null),
+);
+const opsVitalsSpeed = vi.hoisted(() =>
+  vi.fn(async (_s: number, _b: number): Promise<CallSpeed | null> => null),
 );
 const opsVitalsCalls = vi.hoisted(() => vi.fn(noCalls));
 const seedSpy = vi.hoisted(() => vi.fn());
@@ -110,7 +125,7 @@ describe("VitalsScreen", () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
     expect(await screen.findByText("synthesizing 6 sources")).toBeInTheDocument();
-    expect(screen.getByText("Running now")).toBeInTheDocument();
+    expect(screen.getByText("Agent runs, running")).toBeInTheDocument();
   });
 
   it("nests a fan's children under the turn that spawned them", async () => {
@@ -154,17 +169,15 @@ describe("VitalsScreen", () => {
     expect(await screen.findByText(/Not recorded for this turn/)).toBeInTheDocument();
   });
 
-  it("tells the truth when the GPU is busy with no turns running", async () => {
-    // GPU busy covers the whole box — image generation, model loads — so this is a
-    // real state, not a bug, and the screen has to say which it is.
+  it("draws no agent-run list on a quiet run log", async () => {
+    // The old empty state said "No agent turns" under running model calls. The calls list
+    // answers what the GPU is doing now; an empty run log has nothing to add.
     opsTurns.mockResolvedValue(roster([], 94));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText(/No agent turns in the last/)).toBeInTheDocument();
-    expect(screen.getByText(/94%/)).toBeInTheDocument();
-    // With nothing recorded it says so, rather than guessing at an image or a model load.
-    expect(screen.getByText(/recorded no model call, load or render/)).toBeInTheDocument();
-    expect(screen.queryByText(/generating an image/)).not.toBeInTheDocument();
+    expect(await screen.findByText("94%")).toBeInTheDocument();
+    expect(screen.queryByText(/No agent turns/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Agent runs/)).not.toBeInTheDocument();
   });
 
   it("renders a run that carries no call stamp", async () => {
@@ -263,20 +276,6 @@ describe("VitalsScreen", () => {
     expect(opsTurnDetail.mock.calls.length).toBe(calls);
   });
 
-  it("plots the token rate as its own channel on the same axis", () => {
-    const now = Date.now();
-    const samples = [
-      { at: now - 500, gpu: 90, tps: 48 },
-      { at: now - 400, gpu: 91, tps: null },
-    ];
-
-    // A 2s window, because sub-second offsets straddle the whole-second grid depending
-    // on where `now` falls inside its second.
-    expect(perSecond(samples, 2, (x) => x.tps, now)).toContain(48);
-    // The GPU channel is unaffected by a gap in the other one.
-    expect(perSecond(samples, 2, (x) => x.gpu, now)).toContain(91);
-  });
-
   it("seeds the graph from the server's recorded history", async () => {
     // Without this the plot starts empty after a reload — you could not open the screen
     // to look at the spike you had just felt.
@@ -296,14 +295,14 @@ describe("VitalsScreen", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(opsVitalsHistory).toHaveBeenCalledWith(900); // the whole ring, on arrival
+    expect(opsVitalsHistory).toHaveBeenCalledWith(3600); // the whole ring, on arrival
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
 
     // …and only the recent past on the timer: it is patching a reconnect, not reloading
-    // a quarter of an hour of history every half minute.
+    // an hour of history every half minute.
     expect(opsVitalsHistory).toHaveBeenLastCalledWith(120);
     vi.useRealTimers();
   });
@@ -313,7 +312,7 @@ describe("VitalsScreen", () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
     // The graph still fills from the live stream; a missing past is not an error state.
-    expect(await screen.findByText("Running now")).toBeInTheDocument();
+    expect(await screen.findByText("Agent runs, running")).toBeInTheDocument();
   });
 
   it("shows the prompt the model actually received, behind a toggle", async () => {
@@ -717,21 +716,16 @@ describe("what the box was doing", () => {
     expect(screen.queryByText(/On the box, last/)).not.toBeInTheDocument();
   });
 
-  it("points the empty roster at the work that explains the GPU", async () => {
-    opsTurns.mockResolvedValue(roster([], 94));
-    opsVitalsEvents.mockResolvedValue([event({ kind: "image_render", subject: "qwen-image" })]);
+  it("answers for the moment, not the week, on a long range", async () => {
+    opsVitalsEvents.mockResolvedValue([event({ status: "ok", ended_ms: Date.now() - 2000 })]);
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
-
-    expect(await screen.findByText(/because of the work listed above/)).toBeInTheDocument();
-  });
-
-  it("asks for the window the graph is showing", async () => {
-    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
-    await waitFor(() => expect(opsVitalsEvents).toHaveBeenCalledWith(60));
-
-    fireEvent.click(screen.getByRole("button", { name: "15m" }));
-
     await waitFor(() => expect(opsVitalsEvents).toHaveBeenCalledWith(900));
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+
+    // Loads and renders are the moment's detail; a week of them is not what this list is for.
+    expect(await screen.findByText(/On the box, last 15m/)).toBeInTheDocument();
+    expect(opsVitalsEvents).not.toHaveBeenCalledWith(7 * 86_400);
   });
 
   it("survives the box having nothing to say about itself", async () => {
@@ -751,16 +745,16 @@ describe("the roster over a window", () => {
     opsVitalsEvents.mockReset().mockResolvedValue([]);
   });
 
-  it("asks the server for the window the graph is showing", async () => {
+  it("asks the server for the window the graph is showing, up to 15 minutes", async () => {
     opsTurns.mockResolvedValue(roster([]));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
-    await waitFor(() => expect(opsTurns).toHaveBeenCalledWith(60));
-
-    fireEvent.click(screen.getByRole("button", { name: "15m" }));
-
-    // The list used to ignore the range entirely, so a 15-minute graph sat above a
-    // roster that only ever showed what was running in that instant.
     await waitFor(() => expect(opsTurns).toHaveBeenCalledWith(900));
+
+    fireEvent.click(screen.getByRole("button", { name: "24h" }));
+
+    // The run log is the detail behind a turn: a day of it is not what this list is for.
+    expect(screen.getByRole("button", { name: "24h" })).toHaveAttribute("aria-pressed", "true");
+    expect(opsTurns).not.toHaveBeenCalledWith(86_400);
   });
 
   it("separates turns that are running from turns that merely ran", async () => {
@@ -778,8 +772,8 @@ describe("the roster over a window", () => {
     );
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText("Running now")).toBeInTheDocument();
-    expect(screen.getByText(/^Finished, last/)).toBeInTheDocument();
+    expect(await screen.findByText("Agent runs, running")).toBeInTheDocument();
+    expect(screen.getByText("Agent runs, last 15m")).toBeInTheDocument();
   });
 
   it("does not age a turn that has already finished", async () => {
@@ -820,8 +814,8 @@ describe("a payload that omits ended_at", () => {
     opsTurns.mockResolvedValue(roster([withoutField as LiveTurn]));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText("Running now")).toBeInTheDocument();
-    expect(screen.queryByText(/^Finished, last/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Agent runs, running")).toBeInTheDocument();
+    expect(screen.queryByText(/^Agent runs, last/)).not.toBeInTheDocument();
   });
 });
 
@@ -962,6 +956,10 @@ describe("a list under load", () => {
 
 function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
   return {
+    activity: "games",
+    kind: "Creature",
+    subject: "",
+    ref: "persona:1",
     caller: "creature",
     who: "Dave",
     label: "think",
@@ -971,6 +969,11 @@ function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
     running: 0,
     failed: 0,
     busy_ms: 580_000,
+    input_tokens: 400_000,
+    cached_tokens: 380_000,
+    output_tokens: 18_000,
+    prefill_tps: 380,
+    decode_tps: 44,
     last_ms: Date.now() - 3000,
     ...over,
   };
@@ -987,14 +990,51 @@ function call(over: Partial<ModelCall> = {}): ModelCall {
     caller: "creature",
     who: "Dave",
     label: "think",
+    task: "",
     model: "qwen3-vl-30b",
     local: true,
     status: "running",
     error: "",
     source: "api",
+    activity: "games",
+    kind: "Creature",
+    subject: "",
+    ref: "persona:1",
+    purpose: "Choosing its next move",
+    input_tokens: null,
+    cached_tokens: null,
+    output_tokens: null,
+    live_tokens: null,
+    first_token_ms: null,
+    prefill_tps: null,
+    decode_tps: null,
+    timed_by_engine: false,
     ...over,
   };
 }
+
+function calls(over: Partial<ModelCalls> = {}): ModelCalls {
+  return { groups: [], activities: [], running: [], calls: [], ...over };
+}
+
+const gm = (): ModelCall =>
+  call({
+    started_ms: Date.now() - 413_000,
+    caller: "assistant",
+    who: "",
+    label: "assistant turn",
+    task: "agent.turn",
+    kind: "Campaign GM",
+    subject: "The Sunken Keep",
+    ref: "campaign:7",
+    purpose: "Narrating turn 14 of The Sunken Keep",
+    input_tokens: 38_204,
+    cached_tokens: 35_100,
+    live_tokens: 1212,
+    first_token_ms: Date.now() - 320_000,
+    prefill_tps: 410,
+    decode_tps: 31,
+  });
 
 describe("every model call", () => {
   beforeEach(() => {
@@ -1004,100 +1044,202 @@ describe("every model call", () => {
     opsVitalsHistory.mockReset().mockResolvedValue([]);
     opsVitalsEvents.mockReset().mockResolvedValue([]);
     opsVitalsCalls.mockReset().mockImplementation(noCalls);
+    opsVitalsAttribution.mockReset().mockResolvedValue(null);
+    opsVitalsRangeHistory.mockReset().mockResolvedValue(null);
+    opsVitalsSpeed.mockReset().mockResolvedValue(null);
     seedSpy.mockReset();
   });
 
-  it("names the creatures keeping the GPU busy when no agent turn ran", async () => {
-    // The report this came from: 98% busy, two Daves thinking, and a page that said "No agent
-    // turns" and guessed at an image render.
-    opsVitalsCalls.mockResolvedValue({
-      groups: [
-        group({ running: 1 }),
-        group({ who: "Tamsin's Dave", calls: 120, busy_ms: 300_000 }),
-        group({
-          caller: "background",
-          who: "",
-          label: "reading text in an image",
-          local: false,
-          calls: 3,
-        }),
-      ],
-      running: [call()],
-      calls: [call(), call({ status: "ok", ended_ms: Date.now() - 1000, who: "Tamsin's Dave" })],
-    });
+  it("says what a running call is, where it came from, why, and how fast", async () => {
+    // The report this came from: "assistant turn" with no run row, under "No agent turns".
+    opsVitalsCalls.mockResolvedValue(calls({ groups: [group({ running: 1 })], running: [gm()] }));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText("Model calls running now")).toBeInTheDocument();
-    expect(screen.getAllByText("Dave thinking").length).toBeGreaterThan(0);
-    expect(screen.getByText("Tamsin's Dave thinking")).toBeInTheDocument();
-    expect(screen.getByText(/214 calls/)).toBeInTheDocument();
-    expect(screen.getByText("cloud")).toBeInTheDocument();
-    expect(screen.getByText(/because of the model calls listed above/)).toBeInTheDocument();
-    expect(screen.queryByText(/generating an image/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Campaign GM")).toBeInTheDocument();
+    expect(screen.getByText("The Sunken Keep")).toBeInTheDocument();
+    expect(screen.getByText("Narrating turn 14 of The Sunken Keep")).toBeInTheDocument();
+    expect(screen.getByText("prefill 410 t/s")).toBeInTheDocument();
+    expect(screen.getByText("decode 31 t/s")).toBeInTheDocument();
+    expect(screen.getByText(/92% cached/)).toBeInTheDocument();
+    expect(screen.queryByText("assistant turn")).not.toBeInTheDocument();
   });
 
-  it("lists each call on request", async () => {
-    opsVitalsCalls.mockResolvedValue({
-      groups: [group({ caller: "code", who: "", label: "coding", calls: 1 })],
-      running: [],
-      calls: [
-        call({
-          caller: "code",
-          who: "",
-          label: "coding",
-          status: "failed",
-          error: "gateway HTTP 500",
-          ended_ms: Date.now(),
-        }),
-      ],
-    });
+  it("names an undescribed call by its caller rather than leaving it blank", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({
+        groups: [group({ kind: "", running: 1 })],
+        running: [call({ kind: "", purpose: "" })],
+      }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect((await screen.findAllByText("Dave thinking")).length).toBeGreaterThan(0);
+  });
+
+  it("lists each call on request, with why one failed", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({
+        groups: [group({ activity: "coder", kind: "Coder", subject: "JBrain2", calls: 1 })],
+        calls: [
+          call({
+            activity: "coder",
+            kind: "Coder",
+            subject: "JBrain2",
+            status: "failed",
+            error: "gateway HTTP 500",
+            ended_ms: Date.now(),
+          }),
+        ],
+      }),
+    );
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole("button", { name: /Show each call/ }));
 
-    expect(screen.getByText(/failed: gateway HTTP 500/)).toBeInTheDocument();
-    expect(screen.getAllByText("code mode: coding")).toHaveLength(2);
+    expect(screen.getByText(/gateway HTTP 500/)).toBeInTheDocument();
   });
 
-  it("keeps a long call in the running list when newer calls crowd the window", async () => {
-    // The server's newest rows are all creature thinks; the video job started long before.
-    opsVitalsCalls.mockResolvedValue({
-      groups: [group(), group({ caller: "background", who: "", label: "summarizing a video" })],
-      running: [call({ caller: "background", who: "", label: "summarizing a video" })],
-      calls: [call({ status: "ok", ended_ms: Date.now() })],
-    });
-    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+  it("opens one call as its own level", async () => {
+    const onSelectTurn = vi.fn();
+    const running = gm();
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ running: 1 })], running: [running] }),
+    );
+    const { rerender } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={onSelectTurn} />);
 
-    expect(await screen.findByText("Model calls running now")).toBeInTheDocument();
-    expect(screen.getAllByText("summarizing a video")).toHaveLength(2);
+    fireEvent.click(await screen.findByText("Narrating turn 14 of The Sunken Keep"));
+    expect(onSelectTurn).toHaveBeenCalledWith(`call:${running.id}`);
+    rerender(<VitalsScreen selectedTurnId={`call:${running.id}`} onSelectTurn={onSelectTurn} />);
+
+    expect(await screen.findByText("Prefill speed")).toBeInTheDocument();
+    expect(screen.getByText("Decode speed")).toBeInTheDocument();
+    expect(screen.getByText("Written so far")).toBeInTheDocument();
+    expect(screen.getByText("Where the time went")).toBeInTheDocument();
   });
 
-  it("asks for the window the graph is showing", async () => {
+  it("asks for the whole range, past 15 minutes", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
-    await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalledWith(60));
-
-    fireEvent.click(screen.getByRole("button", { name: "15m" }));
-
     await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalledWith(900));
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+
+    await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalledWith(7 * 86_400));
+    await waitFor(() => expect(opsVitalsAttribution).toHaveBeenCalledWith(7 * 86_400, 168));
+    // A week is read from the box's history, not the browser's hour-long ring.
+    await waitFor(() => expect(opsVitalsRangeHistory).toHaveBeenCalledWith(7 * 86_400));
   });
 
-  it("does not blame the GPU on a cloud call", async () => {
-    opsVitalsCalls.mockResolvedValue({
-      groups: [
-        group({ caller: "background", who: "", label: "captioning an image", local: false }),
-      ],
-      running: [],
-      calls: [],
-    });
+  it("splits the legend by each feature's share of model time", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({
+        activities: [
+          { activity: "games", calls: 10, busy_ms: 750_000, output_tokens: 1, cloud: 0 },
+          { activity: "coder", calls: 2, busy_ms: 250_000, output_tokens: 1, cloud: 0 },
+        ],
+      }),
+    );
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    expect(await screen.findByText(/recorded no model call, load or render/)).toBeInTheDocument();
+    expect(await screen.findByText("75%")).toBeInTheDocument();
+    expect(screen.getByText("25%")).toBeInTheDocument();
   });
 
-  it("draws nothing on a window with no calls", async () => {
+  it("says a quiet window had no calls", async () => {
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("No model calls in the last 15m.")).toBeInTheDocument();
+  });
+});
+
+describe("the Speed tab", () => {
+  beforeEach(() => {
+    opsTurns.mockReset().mockResolvedValue(roster([]));
+    opsVitalsCalls.mockReset().mockImplementation(noCalls);
+    opsVitalsEvents.mockReset().mockResolvedValue([]);
+    opsVitalsSpeed.mockReset();
+  });
+
+  it("is only read while it is open", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
     await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalled());
+    expect(opsVitalsSpeed).not.toHaveBeenCalled();
+  });
 
-    expect(screen.queryByText(/Model calls, last/)).not.toBeInTheDocument();
+  it("shows prefill and decode speed per model, and the slowest calls", async () => {
+    opsVitalsSpeed.mockResolvedValue({
+      start_ms: Date.now() - 900_000,
+      step_ms: 10_000,
+      models: [
+        {
+          model: "qwen4-35b",
+          local: true,
+          calls: 120,
+          prefill_tps: 420,
+          decode_tps: 38,
+          ttft_ms: 1300,
+          cache_reuse: 0.91,
+          input_tokens: 1_000_000,
+          output_tokens: 50_000,
+          series: {
+            prefill: [400, 420, null],
+            decode_lo: [30, 31, null],
+            decode: [37, 38, null],
+            decode_hi: [42, 43, null],
+          },
+        },
+      ],
+      slowest: [gm()],
+    });
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Speed" }));
+
+    expect(await screen.findByText("qwen4-35b")).toBeInTheDocument();
+    expect(screen.getAllByText("420 t/s").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("38 t/s").length).toBeGreaterThan(0);
+    expect(screen.getByText("Slowest calls, last 15m")).toBeInTheDocument();
+    expect(screen.getByText("Campaign GM")).toBeInTheDocument();
+    expect(opsVitalsSpeed).toHaveBeenCalledWith(900, 90);
+  });
+});
+
+describe("buildColumns", () => {
+  const range = { seconds: 600, buckets: 2, live: false };
+  const at = 1_800_000_000_000;
+
+  it("colors the GPU reading by the share of time each feature held a model", () => {
+    const { columns } = buildColumns(
+      range,
+      [],
+      { step_seconds: 30, samples: [{ at_ms: at - 500_000, gpu: 80, gpu_max: 95 }] },
+      {
+        start_ms: at - 600_000,
+        step_ms: 300_000,
+        busy_s: { chat: [0, 0], games: [225, 0], coder: [75, 0], jobs: [0, 0] },
+      },
+      at,
+    );
+    const [first, second] = columns;
+    // Held for the whole bucket: all 80% is colored, 3:1 games to coder.
+    expect(first?.parts).toEqual([0, 60, 20, 0]);
+    expect(first?.peak).toBe(95);
+    expect(second?.gpu).toBeNull();
+  });
+
+  it("leaves GPU work no call explains uncolored", () => {
+    const { columns } = buildColumns(
+      range,
+      [],
+      { step_seconds: 30, samples: [{ at_ms: at - 500_000, gpu: 80 }] },
+      {
+        start_ms: at - 600_000,
+        step_ms: 300_000,
+        busy_s: { chat: [30, 0], games: [0, 0], coder: [0, 0], jobs: [0, 0] },
+      },
+      at,
+    );
+    // A model held for a tenth of the bucket colors a tenth of the reading; the rest was a
+    // load or a render, and is not blamed on chat.
+    expect(columns[0]?.parts[0]).toBeCloseTo(8);
   });
 });
