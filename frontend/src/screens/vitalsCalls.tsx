@@ -14,6 +14,7 @@ import {
   api,
 } from "../api/client";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
+import { vitalsClockOffset } from "../hostVitals";
 
 /** The features the page colors by, in a fixed order so a color always means one thing. */
 export const ACTIVITIES = [
@@ -552,7 +553,8 @@ export function CallSpeedGraph({ call, now }: { call: ModelCall; now: number }) 
   const running = call.ended_ms === null;
   const trace = useCallTrace(call.id, running);
   if (trace === null) return null;
-  const total = Math.max((trace.ended_ms ?? now) - trace.started_ms, 1);
+  // A running call's end is now on the box's clock, which its stamps are on.
+  const total = Math.max((trace.ended_ms ?? now - vitalsClockOffset()) - trace.started_ms, 1);
   const prefillEnd =
     trace.first_token_ms !== null
       ? trace.first_token_ms - trace.started_ms
@@ -658,9 +660,9 @@ function SpeedDots({
         {median !== null && shown.length > 0 && (
           <line x1={0} x2={100} y1={y(median)} y2={y(median)} className="median" />
         )}
-        {shown.map((p) => (
+        {shown.map((p, i) => (
           <line
-            key={p.at}
+            key={`${p.at}-${i}`}
             x1={x(p.at)}
             x2={x(p.at)}
             y1={y(p.v)}
@@ -732,14 +734,14 @@ function ModelSpeedCard({
 export function SpeedSection({
   speed,
   rangeLabel,
-  seconds,
+  edges,
   now,
   onOpen,
 }: {
   speed: CallSpeed | null;
   rangeLabel: string;
-  /** The graph's window, so these charts share its left and right edges. */
-  seconds: number;
+  /** The graph's column grid on the box's clock, so these charts share its edges. */
+  edges: { startMs: number; endMs: number };
   now: number;
   onOpen: (call: ModelCall) => void;
 }) {
@@ -750,7 +752,7 @@ export function SpeedSection({
   return (
     <>
       {speed.models.map((m) => (
-        <ModelSpeedCard key={m.model} model={m} startMs={now - seconds * 1000} endMs={now} />
+        <ModelSpeedCard key={m.model} model={m} startMs={edges.startMs} endMs={edges.endMs} />
       ))}
       {speed.slowest.length > 0 && (
         <>

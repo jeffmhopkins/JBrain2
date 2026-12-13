@@ -1296,7 +1296,8 @@ class CallTraceOut(BaseModel):
     prompt_ms: float | None
     input_tokens: int | None
     cached_tokens: int | None
-    # [ms since the call started, output tokens so far], oldest first, about every 2 s.
+    # [ms since the call started, output tokens so far], oldest first: every 2 s, coarser
+    # on a long call (kept to a few hundred pairs, evenly spaced).
     points: list[tuple[int, int]]
 
 

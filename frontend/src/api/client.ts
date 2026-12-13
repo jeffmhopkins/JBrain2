@@ -361,7 +361,8 @@ export interface CallTrace {
   prompt_ms: number | null;
   input_tokens: number | null;
   cached_tokens: number | null;
-  /** [ms since the call started, output tokens so far], oldest first, about every 2 s. */
+  /** [ms since the call started, output tokens so far], oldest first: every 2 s, coarser
+   *  on a long call (a few hundred pairs at most, evenly spaced). */
   points: [number, number][];
 }
 

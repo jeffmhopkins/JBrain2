@@ -424,17 +424,22 @@ async def test_a_call_with_no_reported_usage_keeps_its_streamed_estimate(writes:
     assert "CAST(:live_tokens AS integer)" in writes[-1][0]
 
 
-def test_a_long_call_keeps_its_whole_trace_at_a_coarser_step() -> None:
+def test_a_long_call_keeps_its_whole_trace_evenly_spaced() -> None:
     from datetime import UTC, datetime, timedelta
 
     started = datetime(2026, 12, 13, tzinfo=UTC)
-    trace: list[list[int]] = []
-    for k in range(1000):
-        model_calls._traced(trace, started + timedelta(seconds=2 * k), started, k)  # noqa: SLF001
-    assert len(trace) <= model_calls._TRACE_MAX  # noqa: SLF001
-    # Its start and its end both survive the thinning.
-    assert trace[0] == [0, 0]
-    assert trace[-1] == [1_998_000, 999]
+    trace = model_calls._Trace(started)  # noqa: SLF001
+    for k in range(1800):
+        trace.add(started + timedelta(seconds=2 * k), k)
+    trace.add(started + timedelta(seconds=3600), 1800, final=True)
+    points = trace.points
+    assert len(points) <= model_calls._TRACE_MAX  # noqa: SLF001
+    # Its start and its end both survive, and the gaps are one step wide throughout, not
+    # sparse at the start and dense at the end.
+    assert points[0] == [0, 0]
+    assert points[-1] == [3_600_000, 1800]
+    gaps = {b[0] - a[0] for a, b in zip(points[:-2], points[1:-1], strict=True)}
+    assert len(gaps) == 1
 
 
 def test_a_settled_trace_ends_on_the_servers_count_without_a_jump() -> None:
@@ -447,3 +452,9 @@ def test_a_settled_trace_ends_on_the_servers_count_without_a_jump() -> None:
     assert scaled is not None
     assert json.loads(scaled) == [[2000, 60], [4000, 150]]
     assert model_calls._settled_trace([], {"output_tokens": 5}) is None  # noqa: SLF001
+    # A re-asked stream restarted its count: left as read rather than scaled by both attempts.
+    fell = model_calls._settled_trace(  # noqa: SLF001
+        [[2000, 80], [4000, 20], [6000, 60]], {"output_tokens": 140}
+    )
+    assert fell is not None
+    assert json.loads(fell) == [[2000, 80], [4000, 20], [6000, 60]]

@@ -14,7 +14,7 @@ import type {
   VitalsRangeHistory,
 } from "../api/client";
 import { perSecond } from "../hostVitals";
-import { VitalsScreen, buildColumns, formatElapsed } from "./VitalsScreen";
+import { VitalsScreen, buildColumns, columnGrid, formatElapsed } from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
@@ -1254,6 +1254,37 @@ describe("buildColumns", () => {
     );
     expect(a.startMs).toBe(b.startMs);
     expect(b.columns[0]?.parts[1]).toBe(80);
+  });
+
+  it("colors the column holding now against the time it has lived, not a whole step", () => {
+    // Two minutes into a five-minute column, held throughout: all of it is colored.
+    const now = at + 120_000;
+    const current = {
+      start_ms: at - 300_000,
+      step_ms: 300_000,
+      busy_s: {
+        chat: [0, 0],
+        games: [0, 120],
+        coder: [0, 0],
+        jobs: [0, 0],
+      },
+    };
+    const { columns } = buildColumns(
+      range,
+      [],
+      { step_seconds: 30, samples: [{ at_ms: at + 60_000, gpu: 90, gpu_max: null }] },
+      current,
+      now,
+    );
+    expect(columns[1]?.parts[1]).toBe(90);
+  });
+
+  it("gives the Speed tab the graph's own edges", () => {
+    expect(columnGrid({ seconds: 600, buckets: 2 }, at + 1)).toEqual({
+      startMs: at - 300_000,
+      stepMs: 300_000,
+      endMs: at + 300_000,
+    });
   });
 
   it("does not draw another range's attribution onto this one's grid", () => {

@@ -257,25 +257,44 @@ async def _write(sql: str, params: dict[str, Any]) -> None:
         log.warning("model_calls.write_failed", exc_info=True)
 
 
-# The most pairs a call's trace keeps. Past it every other pair is dropped, so a long call
-# keeps its whole shape at a coarser step instead of losing its start or its end.
+# The most pairs a call's trace keeps. Past it the trace keeps every other reading and only
+# takes every second one after (then every fourth...), so a long call stays evenly spaced at
+# a coarser step instead of thinning its start ever further than its end.
 _TRACE_MAX = 400
 
 
-def _traced(trace: list[list[int]], at: datetime, started: datetime, tokens: int) -> None:
-    trace.append([max(0, round((at - started).total_seconds() * 1000)), tokens])
-    if len(trace) > _TRACE_MAX:
-        del trace[1:-1:2]
+class _Trace:
+    def __init__(self, started: datetime) -> None:
+        self.started = started
+        self.points: list[list[int]] = []
+        self._stride = 1
+        self._seen = 0
+
+    def add(self, at: datetime, tokens: int, *, final: bool = False) -> None:
+        self._seen += 1
+        if not final and (self._seen - 1) % self._stride:
+            return
+        # Thinned before the append, so the newest reading (the settle above all) is kept.
+        if len(self.points) >= _TRACE_MAX:
+            del self.points[1::2]
+            self._stride *= 2
+        self.points.append([max(0, round((at - self.started).total_seconds() * 1000)), tokens])
+
+    def json(self) -> str | None:
+        return json.dumps(self.points) if self.points else None
 
 
 def _settled_trace(trace: list[list[int]], outcome: dict[str, Any]) -> str | None:
     """The trace with its last point at the settle. The live count is an estimate (characters
     over four); the server's count replaces it at the end, so the whole trace is rescaled to
-    it rather than ending in a jump that would read as a burst of speed."""
+    it rather than ending in a jump that would read as a burst of speed. A trace whose count
+    fell (a re-asked stream restarts its count while the usage adds both) is left as read:
+    one ratio would overstate all of it."""
     if not trace:
         return None
     reported, estimate = outcome.get("output_tokens"), trace[-1][1]
-    if reported is not None and estimate > 0:
+    rising = all(a[1] <= b[1] for a, b in zip(trace, trace[1:], strict=False))
+    if reported is not None and estimate > 0 and rising:
         trace = [[ms, round(tokens * reported / estimate)] for ms, tokens in trace]
     return json.dumps(trace)
 
@@ -285,31 +304,31 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
     # live update can never land after it.
     await _write(_INSERT, row)
     written: tuple[Any, Any] = (None, None)
-    trace: list[list[int]] = []
+    trace = _Trace(row["started_at"])
     while not done.is_set():
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(done.wait(), _LIVE_EVERY_SECONDS)
         live = (outcome["first_token_at"], outcome["live_tokens"])
         if not done.is_set() and live != written and live[0] is not None:
             if live[1] is not None:
-                _traced(trace, datetime.now(tz=UTC), row["started_at"], live[1])
+                trace.add(datetime.now(tz=UTC), live[1])
             await _write(
                 _LIVE,
                 {
                     "id": row["id"],
                     "first_token_at": live[0],
                     "live_tokens": live[1],
-                    "token_trace": json.dumps(trace) if trace else None,
+                    "token_trace": trace.json(),
                 },
             )
             written = live
     if outcome["live_tokens"] is not None and outcome["ended_at"] is not None:
-        _traced(trace, outcome["ended_at"], row["started_at"], outcome["live_tokens"])
+        trace.add(outcome["ended_at"], outcome["live_tokens"], final=True)
     await _write(
         _SETTLE,
         {
             "id": row["id"],
-            "token_trace": _settled_trace(trace, outcome),
+            "token_trace": _settled_trace(trace.points, outcome),
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
