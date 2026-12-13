@@ -270,7 +270,7 @@ existing had to move at once:
 
 **P2 as built (2026-12-13), the budget half.** `continuation.py` is adapted, not replaced:
 - A chain now stops on any of three budgets, not hops alone (`ChainLimits` in
-  `models/plan.py`, migration 0297): 20 steps, 3M tokens or 3 hours since its first step in
+  `models/plan.py`, migration 0298): 20 steps, 3M tokens or 3 hours since its first step in
   the foreground; 60 steps, 12M tokens or 24 hours for a plan the owner approved with **Run
   in background** (the ceilings are in the button's hint). The owner approving or writing
   anything starts a fresh budget. A spent plan's card says why it stopped.

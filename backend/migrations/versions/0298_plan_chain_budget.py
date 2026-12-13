@@ -6,15 +6,15 @@ owner approves or writes), and `background` marks a plan the owner approved to r
 own with the larger ceilings shown at Approve. All ride the existing owner-only row, so the
 FORCE RLS on `agent_session_plans` governs them (no new table, no new policy).
 
-Revision ID: 0297
-Revises: 0296
+Revision ID: 0298
+Revises: 0297
 Create Date: 2026-12-13
 """
 
 from alembic import op
 
-revision = "0297"
-down_revision = "0296"
+revision = "0298"
+down_revision = "0297"
 branch_labels = None
 depends_on = None
 

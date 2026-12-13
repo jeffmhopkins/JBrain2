@@ -484,7 +484,7 @@ class AgentSessionPlan(Base):
     )
     awaiting_owner: Mapped[bool] = mapped_column(default=False)
     continuations_used: Mapped[int] = mapped_column(default=0)
-    # The chain's other budgets (migration 0297, `chain_spent`): tokens its turns spent and
+    # The chain's other budgets (migration 0298, `chain_spent`): tokens its turns spent and
     # when its first turn began, both reset with `continuations_used`. `background` is the
     # owner's choice at Approve, which raises the ceilings.
     chain_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
