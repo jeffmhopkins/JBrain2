@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain import model_calls
 from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.clock import _CLOCK_FRAME
@@ -497,6 +498,42 @@ def test_chat_streams_text_then_done(
     assert sessions_store.touched == ["sess-1"]
     assert runlog.finished == [
         {"status": "done", "stop_reason": "end_turn", "step_count": 1, "cost_tokens": 10}
+    ]
+
+
+class _ScopeSpyClient(FakeLlmClient):
+    """Notes the Box vitals scope each streamed call runs under."""
+
+    def __init__(self) -> None:
+        super().__init__(stream_chunks=[["ok"]])
+        self.scopes: list[model_calls.About] = []
+
+    async def converse_stream(self, **kw):  # type: ignore[no-untyped-def, override]
+        self.scopes.append(model_calls.current())
+        async for part in super().converse_stream(**kw):
+            yield part
+
+
+def test_a_chat_turns_model_calls_list_under_its_chat(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Garden plans", "active", ("general",), (), NOW, NOW)
+    )
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"xai": spy}, {"agent.turn": ("xai", "grok-4.3")}
+    )
+    assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
+    assert spy.scopes == [
+        model_calls.About(
+            activity=model_calls.CHAT,
+            kind="Chat",
+            subject="Garden plans",
+            ref="chat:sess-1",
+            purpose="Answering your message",
+        )
     ]
 
 

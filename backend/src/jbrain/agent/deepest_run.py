@@ -32,6 +32,7 @@ from types import ModuleType
 import structlog
 
 from jbrain.agent.agents import DEEPEST_RUN_TOOLS
+from jbrain.agent.deep_research import about_research
 from jbrain.agent.deepest_progress import DeepestProgressChannel
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.session import read_context
@@ -163,12 +164,13 @@ async def run_deepest(
     status = "failed"
     try:
         try:
-            await service.research(  # type: ignore[attr-defined]
-                ctx,
-                {"question": question, "mode": "deepest"},
-                on_round=on_round,
-                require_persist=True,  # the report's ONLY delivery is the library write
-            )
+            with about_research({}):
+                await service.research(  # type: ignore[attr-defined]
+                    ctx,
+                    {"question": question, "mode": "deepest"},
+                    on_round=on_round,
+                    require_persist=True,  # the report's ONLY delivery is the library write
+                )
             status = "done"
         except asyncio.CancelledError:
             # The lane's wall-clock watchdog fired (or an explicit cancel). Record a terminal

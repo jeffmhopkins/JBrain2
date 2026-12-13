@@ -51,6 +51,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm.router import LlmRouter
 from jbrain.queue import SYSTEM_CTX
@@ -740,10 +741,16 @@ class WikiLinter:
         if not decision.allowed:
             log.info("wiki_lint_budget_refused", reason=decision.reason)
             return None
+        stale = task.endswith(".stale")
         try:
-            result = await self._router.complete(
-                task, system=system, user_text=user_text, json_schema=schema
-            )
+            with model_calls.about(
+                activity=model_calls.JOBS,
+                kind="Wiki",
+                purpose="Looking for stale wiki claims" if stale else "Looking for contradictions",
+            ):
+                result = await self._router.complete(
+                    task, system=system, user_text=user_text, json_schema=schema
+                )
         except Exception:  # noqa: BLE001 — a verifier failure must not abort the whole sweep
             log.warning("wiki_lint_verify_failed", task=task)
             return None

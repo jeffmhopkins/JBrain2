@@ -32,6 +32,7 @@ from typing import Any, Final, Protocol
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.toolfile import load_tool
 from jbrain.db.session import SessionContext
 from jbrain.llm import local_catalog
@@ -469,6 +470,23 @@ class _Ctx:
     adventure: Any = None
     # The facts standing in this game (its own and the campaign's kept ones), newest first.
     facts: list[Any] = field(default_factory=list)
+    # The campaign's name, which Box vitals lists the game's model calls under.
+    title: str = ""
+
+    def about(self, kind: str, purpose: str) -> contextlib.AbstractContextManager[None]:
+        return model_calls.about(
+            activity=model_calls.GAMES,
+            kind=kind,
+            subject=self.title,
+            ref=f"campaign:{self.campaign_id}",
+            purpose=purpose,
+        )
+
+
+def _called(state: dict[str, Any], seat: str) -> str:
+    """A seat by its character's name alone, as Box vitals words a call's purpose."""
+    found = next((s for s in state["seats"] if s["seat"] == seat and s.get("sheet")), None)
+    return str(found["sheet"]["name"]) if found else seat_name(state, seat)
 
 
 class RpgRunner:
@@ -836,6 +854,7 @@ class RpgRunner:
             stories=stories,
             brief=brief,
             game_id=row.id,
+            title=campaign.title if campaign else "",
         )
         if isinstance(table, TravellerTable) and setting is not None:
             await self._traveller_ctx(ctx, info, setting, table, row.title)
@@ -1012,11 +1031,15 @@ class RpgRunner:
                 return
             budget["turns"] += 1
             if actor == "gm":
-                await self._gm_turn(ctx, game, table, info, sent)
-                await self._fold_scenes(table)
+                gm = "Referee" if isinstance(table, TravellerTable) else "Campaign GM"
+                with info.about(gm, f"Narrating turn {budget['turns']} of {row.title}"):
+                    await self._gm_turn(ctx, game, table, info, sent)
+                    await self._fold_scenes(table)
             else:
                 assert seat is not None
-                await self._seat_turn(ctx, game, table, seat, info)
+                who = _called(table.state, seat)
+                with info.about("Player", f"Playing {who}'s turn {budget['turns']}"):
+                    await self._seat_turn(ctx, game, table, seat, info)
             if table.ended is not None:
                 await self._finish(ctx, game, table, info.campaign_id, sent)
                 return
@@ -2304,23 +2327,26 @@ class RpgRunner:
             " is there or how anything turns out. Plain text, no quotation marks, no tool."
         )
         try:
-            turn = await self._llm.converse(
-                _TASK,
-                system=(
-                    tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
-                    if ref
-                    else tuning.system("player", _PLAYER_PROMPT)
+            with model_calls.about(
+                kind="Table talk", purpose=f"{_called(table.state, seat)} answering a crewmate"
+            ):
+                turn = await self._llm.converse(
+                    _TASK,
+                    system=(
+                        tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+                        if ref
+                        else tuning.system("player", _PLAYER_PROMPT)
+                    )
+                    + _voice(me.get("persona"), guest=table.had_guest),
+                    messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
+                    # The seat turn's own tools, so the prompt matches that turn's up to the ask
+                    # and the seat's warm slot reuses it instead of reading the game again.
+                    tools=[_TOOLS["declare"]],
+                    max_tokens=REPLY_MAX_TOKENS,
+                    slot_role=SlotRole.RESEARCH,
+                    chat_key=f"rpg-seat-{game}-{seat}",
+                    effort_override=tuning.effort("seat"),
                 )
-                + _voice(me.get("persona"), guest=table.had_guest),
-                messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
-                # The seat turn's own tools, so the prompt matches that turn's up to the ask
-                # and the seat's warm slot reuses it instead of reading the game again.
-                tools=[_TOOLS["declare"]],
-                max_tokens=REPLY_MAX_TOKENS,
-                slot_role=SlotRole.RESEARCH,
-                chat_key=f"rpg-seat-{game}-{seat}",
-                effort_override=tuning.effort("seat"),
-            )
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
             log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
             return
@@ -2431,7 +2457,9 @@ class RpgRunner:
         live = self._writebacks.get(game)
         if live is not None and not live.done():
             return live
-        task = asyncio.create_task(self._write_back(ctx, game, table, campaign_id))
+        # The story fold it ends with runs on its own, outside any game turn's scope.
+        with model_calls.about(activity=model_calls.GAMES, ref=f"campaign:{campaign_id}"):
+            task = asyncio.create_task(self._write_back(ctx, game, table, campaign_id))
         self._writebacks[game] = task
         return task
 
@@ -2492,18 +2520,20 @@ class RpgRunner:
         §4). Its text is the model's and reads into later prompts, so it is made one tag-safe
         block here; a guest's share stays fenced where the caller stores it."""
         listed = "\n".join(f"- {x}" for x in pending)
-        turn = await self._llm.converse(
-            _TASK,
-            system=_FOLD_PROMPT.render(),
-            messages=[
-                UserMessage(
-                    f"THE ACCOUNT SO FAR\n{earlier or '(none yet)'}\n\nTHE GAMES AFTER IT\n{listed}"
-                )
-            ],
-            tools=[],
-            max_tokens=FOLD_MAX_TOKENS,
-            slot_role=SlotRole.SCHEDULED,
-        )
+        with model_calls.about(kind="Story fold", purpose="Folding earlier play into a recap"):
+            turn = await self._llm.converse(
+                _TASK,
+                system=_FOLD_PROMPT.render(),
+                messages=[
+                    UserMessage(
+                        f"THE ACCOUNT SO FAR\n{earlier or '(none yet)'}\n\n"
+                        f"THE GAMES AFTER IT\n{listed}"
+                    )
+                ],
+                tools=[],
+                max_tokens=FOLD_MAX_TOKENS,
+                slot_role=SlotRole.SCHEDULED,
+            )
         return " ".join(safe(turn.text or "").split())
 
     async def _fold_story(self, ctx: SessionContext, service: Any, campaign_id: int) -> None:
@@ -2668,20 +2698,21 @@ class RpgRunner:
                 and pending["type"] == "move"
                 and table.seat(pending["seat"])["kind"] == "owner"
             )
-            turn = await self._llm.converse(
-                _TASK,
-                system=f"{ask_prompt}\n\n{setting}"
-                + _voice(gm.get("persona"), guest=table.had_guest),
-                messages=[
-                    UserMessage(
-                        f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"
-                    )
-                ],
-                tools=[_TOOLS["take_back"]] if mine_waiting else [],
-                max_tokens=ASK_MAX_TOKENS,
-                slot_role=SlotRole.SCHEDULED,
-                effort_override=ask_tuning.effort("ask"),
-            )
+            with info.about("Question to the GM", f"Answering your question about {row.title}"):
+                turn = await self._llm.converse(
+                    _TASK,
+                    system=f"{ask_prompt}\n\n{setting}"
+                    + _voice(gm.get("persona"), guest=table.had_guest),
+                    messages=[
+                        UserMessage(
+                            f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n<question>{fenced}</question>"
+                        )
+                    ],
+                    tools=[_TOOLS["take_back"]] if mine_waiting else [],
+                    max_tokens=ASK_MAX_TOKENS,
+                    slot_role=SlotRole.SCHEDULED,
+                    effort_override=ask_tuning.effort("ask"),
+                )
         finally:
             self._asking.discard(game)
         answer = (turn.text or "").strip()
@@ -2876,22 +2907,23 @@ class RpgRunner:
                     else f"You play {seat_name(table.state, seat)}."
                 )
                 talk_tuning = await self._tuning(ctx)
-                turn = await self._llm.converse(
-                    _TASK,
-                    system=talk_tuning.system("table_talk", _TALK_PROMPT)
-                    + f"\n\n{setting}"
-                    + _voice(me.get("persona"), guest=table.had_guest),
-                    messages=[
-                        UserMessage(
-                            f"THE GAME SO FAR\n{story}\n\n{public}\n\n{role} Answer the"
-                            " player's last table talk."
-                        )
-                    ],
-                    tools=[],
-                    max_tokens=TALK_MAX_TOKENS,
-                    slot_role=SlotRole.SCHEDULED,
-                    effort_override=talk_tuning.effort("talk"),
-                )
+                with info.about("Table talk", f"{_called(table.state, seat)} answering you"):
+                    turn = await self._llm.converse(
+                        _TASK,
+                        system=talk_tuning.system("table_talk", _TALK_PROMPT)
+                        + f"\n\n{setting}"
+                        + _voice(me.get("persona"), guest=table.had_guest),
+                        messages=[
+                            UserMessage(
+                                f"THE GAME SO FAR\n{story}\n\n{public}\n\n{role} Answer the"
+                                " player's last table talk."
+                            )
+                        ],
+                        tools=[],
+                        max_tokens=TALK_MAX_TOKENS,
+                        slot_role=SlotRole.SCHEDULED,
+                        effort_override=talk_tuning.effort("talk"),
+                    )
                 try:
                     async with self._held(game):
                         row, table = await self._load(ctx, game)

@@ -24,9 +24,13 @@ and every failure is swallowed. A database hiccup can cost a row, never a reply.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import uuid
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
@@ -48,9 +52,25 @@ EXTERNAL = "external"
 PET = "pet"
 BACKGROUND = "background"
 
-# How long rows are kept. The page's widest window is fifteen minutes; a day leaves the record
-# readable after the fact.
-RETENTION = timedelta(days=1)
+# What the page groups and colors by: the feature a call served, in the owner's words. Set
+# by an `about` scope where the work starts; a call outside any scope falls back on its caller.
+CHAT = "chat"
+GAMES = "games"
+CODER = "coder"
+JOBS = "jobs"
+ACTIVITIES = (CHAT, GAMES, CODER, JOBS)
+_CALLER_ACTIVITY = {
+    ASSISTANT: CHAT,
+    CREATURE: GAMES,
+    PET: GAMES,
+    CODE: CODER,
+    EXTERNAL: CODER,
+    BACKGROUND: JOBS,
+}
+
+# How long rows are kept: the page's widest range is seven days, and its Speed tab compares a
+# week against the one before it, so a month leaves room for both.
+RETENTION = timedelta(days=30)
 
 # A row still open after this belongs to a process that died under it, and is no longer listed.
 # Far past any real call (a long generation runs minutes), so a call that is still running is
@@ -64,6 +84,9 @@ RECENT_LIMIT = 60
 
 _WRITE_TIMEOUT_SECONDS = 5.0
 _TEXT_MAX = 200
+# How often a running call's live token count is written. The page polls at 1 Hz, but a row
+# per second per streaming call is write load for a number the eye reads as a rate anyway.
+_LIVE_EVERY_SECONDS = 2.0
 
 _maker: async_sessionmaker[AsyncSession] | None = None
 _source = ""
@@ -120,6 +143,56 @@ def router_caller(task: str) -> tuple[str, str]:
     return BACKGROUND, label
 
 
+@dataclass(frozen=True)
+class About:
+    """What a call is for, as the page names it: the feature (`activity`), what kind of work
+    (`kind`, "Campaign GM"), the thing it belongs to (`subject`, a chat's title, a campaign,
+    a Coder session), a link the page can open (`ref`, "chat:<uuid>"), and why it ran
+    (`purpose`, "Narrating round 14")."""
+
+    activity: str = ""
+    kind: str = ""
+    subject: str = ""
+    ref: str = ""
+    purpose: str = ""
+
+
+_NOWHERE = About()
+# None outside any scope (B039: a ContextVar default must not be an instance).
+_about: ContextVar[About | None] = ContextVar("model_call_about", default=None)
+
+
+@contextmanager
+def about(
+    *,
+    activity: str = "",
+    kind: str = "",
+    subject: str = "",
+    ref: str = "",
+    purpose: str = "",
+) -> Iterator[None]:
+    """Name every model call made inside the block.
+
+    Ambient, like `box_events.because`, so the feature that starts the work names it once and
+    every call underneath (a turn's rounds, a sub-agent's, a tool's vision call) is listed
+    under it without each call site threading the description through. Nested scopes refine:
+    a field left empty keeps the outer value, so a campaign names itself and its runner adds
+    the round."""
+    outer = _about.get() or _NOWHERE
+    given = {"activity": activity, "kind": kind, "subject": subject, "ref": ref}
+    given["purpose"] = purpose
+    token = _about.set(replace(outer, **{k: _clip(v) for k, v in given.items() if v}))
+    try:
+        yield
+    finally:
+        _about.reset(token)
+
+
+def current() -> About:
+    """The scope a call made here would be listed under."""
+    return _about.get() or _NOWHERE
+
+
 def _clip(value: str) -> str:
     return value if len(value) <= _TEXT_MAX else value[: _TEXT_MAX - 1] + "…"
 
@@ -129,15 +202,34 @@ def _clip(value: str) -> str:
 # stamped by its write would start late and end with a near-zero duration.
 _INSERT = """
     INSERT INTO app.model_calls
-        (id, started_at, caller, label, task, model, local, persona_id, robot, source)
+        (id, started_at, caller, label, task, model, local, persona_id, robot, source,
+         activity, kind, subject, ref, purpose)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source)
+            :source, :activity, :kind, :subject, :ref, :purpose)
+"""
+
+_LIVE = """
+    UPDATE app.model_calls SET first_token_at = :first_token_at, live_tokens = :live_tokens
+    WHERE id = :id AND ended_at IS NULL
 """
 
 _SETTLE = """
-    UPDATE app.model_calls SET ended_at = :ended_at, status = :status, error = :error
+    UPDATE app.model_calls SET ended_at = :ended_at, status = :status, error = :error,
+        first_token_at = :first_token_at, input_tokens = :input_tokens,
+        cached_tokens = :cached_tokens, output_tokens = :output_tokens,
+        prompt_ms = :prompt_ms, decode_ms = :decode_ms, live_tokens = NULL
     WHERE id = :id
 """
+
+# What a settled row's usage reads as before (or without) a report: unknown, never zero.
+_NO_USAGE: dict[str, Any] = {
+    "first_token_at": None,
+    "input_tokens": None,
+    "cached_tokens": None,
+    "output_tokens": None,
+    "prompt_ms": None,
+    "decode_ms": None,
+}
 
 _ORPHANS = """
     UPDATE app.model_calls SET ended_at = started_at, status = 'stopped',
@@ -158,10 +250,23 @@ async def _write(sql: str, params: dict[str, Any]) -> None:
 
 
 async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, Any]) -> None:
-    # One task per call, so the settle can never land before the insert it updates.
+    # One task per call, so the settle can never land before the insert it updates, and a
+    # live update can never land after it.
     await _write(_INSERT, row)
-    await done.wait()
-    await _write(_SETTLE, {"id": row["id"], **outcome})
+    written: tuple[Any, Any] = (None, None)
+    while not done.is_set():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(done.wait(), _LIVE_EVERY_SECONDS)
+        live = (outcome["first_token_at"], outcome["live_tokens"])
+        if not done.is_set() and live != written and live[0] is not None:
+            await _write(
+                _LIVE, {"id": row["id"], "first_token_at": live[0], "live_tokens": live[1]}
+            )
+            written = live
+    await _write(_SETTLE, {"id": row["id"], **{k: outcome[k] for k in _SETTLE_KEYS}})
+
+
+_SETTLE_KEYS = ("ended_at", "status", "error", *_NO_USAGE)
 
 
 async def settle_orphans() -> None:
@@ -175,9 +280,23 @@ async def settle_orphans() -> None:
     await _write(_ORPHANS, {"source": _source})
 
 
+def _described(caller: str, **given: str) -> dict[str, str]:
+    """The row's description: what the call site says itself, over its ambient scope."""
+    scope = current()
+    return {
+        "activity": scope.activity or _CALLER_ACTIVITY.get(caller, JOBS),
+        "kind": _clip(given["kind"] or scope.kind),
+        "subject": _clip(given["subject"] or scope.subject),
+        "ref": _clip(given["ref"] or scope.ref),
+        "purpose": _clip(given["purpose"] or scope.purpose),
+    }
+
+
 class Call:
-    """The open call, for a caller whose failure arrives in-band (a proxy writes the gateway's
-    refusal into a 200 body) rather than as an exception through the block."""
+    """The open call. A caller reports what only it sees: a failure that arrives in-band (a
+    proxy writes the gateway's refusal into a 200 body), the first token, the running output
+    count, and the usage the server reports at the end. Every report is a dict write, so a
+    stream can make one per chunk."""
 
     def __init__(self, outcome: dict[str, Any]) -> None:
         self._outcome = outcome
@@ -185,6 +304,152 @@ class Call:
     def failed(self, reason: str) -> None:
         self._outcome["status"] = "failed"
         self._outcome["error"] = _clip(reason)
+
+    def first_token(self) -> None:
+        """The model started answering: everything before this was reading the prompt."""
+        if self._outcome.get("first_token_at") is None:
+            self._outcome["first_token_at"] = datetime.now(tz=UTC)
+
+    def progress(self, tokens: int) -> None:
+        """Output written so far (an estimate is fine: the settle replaces it)."""
+        self.first_token()
+        self._outcome["live_tokens"] = max(0, int(tokens))
+
+    def usage(
+        self,
+        *,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cached_tokens: int | None = None,
+        prompt_ms: float | None = None,
+        decode_ms: float | None = None,
+    ) -> None:
+        """What the server reported. Several reports (a re-ask) add up, so the row carries
+        everything the call spent. The engine's own timings, when it sends them, are the
+        honest prefill and decode speeds; the page falls back on the first-token time."""
+        out = self._outcome
+        for key, value in (
+            ("input_tokens", input_tokens),
+            ("output_tokens", output_tokens),
+            ("cached_tokens", cached_tokens),
+            ("prompt_ms", prompt_ms),
+            ("decode_ms", decode_ms),
+        ):
+            if value is None or value < 0:
+                continue
+            out[key] = value if out.get(key) is None else out[key] + value
+
+    def report(
+        self,
+        *,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        cached_tokens: int | None = None,
+        prompt_ms: float | None = None,
+        decode_ms: float | None = None,
+    ) -> None:
+        """Like `usage`, but the latest report replaces the last: a proxied stream may repeat
+        its running usage on several events, and those are one call's, not several."""
+        for key, value in (
+            ("input_tokens", input_tokens),
+            ("output_tokens", output_tokens),
+            ("cached_tokens", cached_tokens),
+            ("prompt_ms", prompt_ms),
+            ("decode_ms", decode_ms),
+        ):
+            if value is not None:
+                self._outcome[key] = value
+
+
+class Tap:
+    """Reads a proxied OpenAI-style response as it passes, for the call's row: the first
+    token, the output so far, and the usage and engine timings at the end. The three
+    proxies forward the gateway's bytes verbatim, so this only looks; whatever it cannot
+    parse it ignores, and it holds no more than one unfinished line (or, for a whole-JSON
+    body, the body up to a cap)."""
+
+    _BODY_CAP = 4 << 20
+
+    def __init__(self, call: Call) -> None:
+        self._call = call
+        self._pending = b""
+        self._chars = 0
+        self._sse: bool | None = None
+
+    def feed(self, chunk: bytes) -> None:
+        try:
+            self._feed(chunk)
+        except Exception:  # noqa: BLE001 - narration must never break the stream it reads
+            log.debug("model_calls.tap_failed", exc_info=True)
+
+    def close(self) -> None:
+        """The body ended: a whole-JSON response is read now."""
+        if self._sse is False and self._pending:
+            with contextlib.suppress(ValueError, TypeError):
+                self._event(json.loads(self._pending))
+        self._pending = b""
+
+    def _feed(self, chunk: bytes) -> None:
+        if self._sse is None:
+            head = (self._pending + chunk).lstrip()
+            if not head:
+                return
+            self._sse = not head.startswith(b"{")
+        if not self._sse:
+            if len(self._pending) + len(chunk) <= self._BODY_CAP:
+                self._pending += chunk
+            return
+        lines = (self._pending + chunk).split(b"\n")
+        self._pending = lines.pop()[-self._BODY_CAP :]
+        for line in lines:
+            line = line.strip()
+            if not line.startswith(b"data:"):
+                continue
+            data = line[5:].strip()
+            if not data or data == b"[DONE]":
+                continue
+            with contextlib.suppress(ValueError, TypeError):
+                self._event(json.loads(data))
+
+    def _event(self, event: Any) -> None:
+        if not isinstance(event, dict):
+            return
+        for choice in event.get("choices") or ():
+            part = choice.get("delta") or choice.get("message") or {}
+            for key in ("content", "reasoning_content"):
+                value = part.get(key)
+                if isinstance(value, str) and value:
+                    self._chars += len(value)
+            for tc in part.get("tool_calls") or ():
+                args = (tc.get("function") or {}).get("arguments")
+                if isinstance(args, str):
+                    self._chars += len(args)
+        if self._chars:
+            self._call.progress(self._chars // 4)
+        usage = event.get("usage")
+        timings = event.get("timings")
+        if isinstance(usage, dict) or isinstance(timings, dict):
+            usage = usage if isinstance(usage, dict) else {}
+            timings = timings if isinstance(timings, dict) else {}
+            details = usage.get("prompt_tokens_details")
+            cached = details.get("cached_tokens") if isinstance(details, dict) else None
+            self._call.report(
+                input_tokens=_int(usage.get("prompt_tokens")),
+                output_tokens=_int(usage.get("completion_tokens")),
+                cached_tokens=_int(cached) if cached is not None else _int(timings.get("cache_n")),
+                prompt_ms=_num(timings.get("prompt_ms")),
+                decode_ms=_num(timings.get("predicted_ms")),
+            )
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        return None
+    return float(value)
 
 
 @asynccontextmanager
@@ -197,6 +462,10 @@ async def track(
     local: bool = True,
     persona_id: str | None = None,
     robot: str = "",
+    kind: str = "",
+    subject: str = "",
+    ref: str = "",
+    purpose: str = "",
 ) -> AsyncIterator[Call]:
     """Record one model call for the duration of the block.
 
@@ -205,7 +474,13 @@ async def track(
     a phone hanging up, a caller's timeout) settles as `stopped` rather than being left open
     to age out, because setting the event below is synchronous and still works inside a
     canceled scope."""
-    outcome: dict[str, Any] = {"status": "ok", "error": "", "ended_at": None}
+    outcome: dict[str, Any] = {
+        "status": "ok",
+        "error": "",
+        "ended_at": None,
+        "live_tokens": None,
+        **_NO_USAGE,
+    }
     if _maker is None:
         yield Call(outcome)
         return
@@ -221,6 +496,7 @@ async def track(
         "persona_id": persona_id,
         "robot": robot,
         "source": _source,
+        **_described(caller, kind=kind, subject=subject, ref=ref, purpose=purpose),
     }
     narration = asyncio.get_running_loop().create_task(_narrate(row, done, outcome))
     _TASKS.add(narration)
@@ -268,16 +544,68 @@ _WINDOW = """
 _WHO = "COALESCE(p.name, NULLIF(m.robot, ''), '')"
 
 _ROW = f"""
-    SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.model, m.local,
-           m.status, m.error, m.source
+    SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.task, m.model,
+           m.local, m.status, m.error, m.source, m.activity, m.kind, m.subject, m.ref,
+           m.purpose, m.first_token_at, m.input_tokens, m.cached_tokens, m.output_tokens,
+           m.live_tokens, m.prompt_ms, m.decode_ms
 """
+
+# Seconds a call spent reading its prompt and writing its answer. The engine's own timings
+# when it sent them; otherwise the first token splits the call's wall time, which also counts
+# a cold load as prefill (said on the page as "includes loading").
+_PREFILL_S = """COALESCE(m.prompt_ms / 1000.0,
+    extract(epoch FROM m.first_token_at - m.started_at))"""
+_DECODE_S = """COALESCE(m.decode_ms / 1000.0,
+    extract(epoch FROM COALESCE(m.ended_at, :now) - m.first_token_at))"""
+_PREFILL_TOKENS = "GREATEST(COALESCE(m.input_tokens, 0) - COALESCE(m.cached_tokens, 0), 0)"
+_DECODE_TOKENS = "COALESCE(m.output_tokens, m.live_tokens, 0)"
 
 
 def _ms(at: datetime | None) -> int | None:
     return int(at.timestamp() * 1000) if at is not None else None
 
 
-def _call(r: Any) -> dict[str, Any]:
+def _rate(tokens: float | None, seconds: float | None) -> float | None:
+    """Tokens a second, or None when either side is unknown or too small to mean anything:
+    a 3-token prefill in 2 ms is a quirk of the clock, not a speed."""
+    if not tokens or seconds is None or seconds < 0.05:
+        return None
+    return round(float(tokens) / float(seconds), 1)
+
+
+def _speeds(r: Any, now: datetime) -> dict[str, Any]:
+    first = r.first_token_at
+    prefill_s = (
+        r.prompt_ms / 1000.0
+        if r.prompt_ms is not None
+        else (first - r.started_at).total_seconds()
+        if first is not None
+        else None
+    )
+    decode_s = (
+        r.decode_ms / 1000.0
+        if r.decode_ms is not None
+        else ((r.ended_at or now) - first).total_seconds()
+        if first is not None
+        else None
+    )
+    prefill_tokens = (
+        max(0, (r.input_tokens or 0) - (r.cached_tokens or 0))
+        if r.input_tokens is not None
+        else None
+    )
+    decode_tokens = r.output_tokens if r.output_tokens is not None else r.live_tokens
+    return {
+        "first_token_ms": _ms(first),
+        "prefill_tps": _rate(prefill_tokens, prefill_s),
+        "decode_tps": _rate(decode_tokens, decode_s),
+        # Whether the speeds came from the engine (exact) or the first-token split (an
+        # estimate that counts a cold load as reading).
+        "timed_by_engine": r.prompt_ms is not None,
+    }
+
+
+def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
     return {
         "id": str(r.id),
         "started_ms": _ms(r.started_at),
@@ -285,12 +613,27 @@ def _call(r: Any) -> dict[str, Any]:
         "caller": r.caller,
         "who": r.who,
         "label": r.label,
+        "task": r.task,
         "model": r.model,
         "local": bool(r.local),
         "status": r.status,
         "error": r.error,
         "source": r.source,
+        "activity": r.activity or _CALLER_ACTIVITY.get(r.caller, JOBS),
+        "kind": r.kind,
+        "subject": r.subject,
+        "ref": r.ref,
+        "purpose": r.purpose,
+        "input_tokens": r.input_tokens,
+        "cached_tokens": r.cached_tokens,
+        "output_tokens": r.output_tokens,
+        "live_tokens": r.live_tokens,
+        **_speeds(r, now or datetime.now(tz=UTC)),
     }
+
+
+def _sum_rate(tokens: Any, seconds: Any) -> float | None:
+    return _rate(float(tokens or 0), float(seconds) if seconds is not None else None)
 
 
 async def window(
@@ -301,29 +644,42 @@ async def window(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """The model calls overlapping the trailing window: every one still running (on its own,
-    so a long call is never pushed out by a busy creature's newer ones), a group per (caller,
-    who, label, model) with how many ran and how long they held a model inside the window, and
-    the newest RECENT_LIMIT rows one by one. Times are epoch milliseconds, like the vitals
+    so a long call is never pushed out by a busy creature's newer ones), a group per thing a
+    call belonged to (feature, kind, subject, label, model) with how many ran, how long they
+    held a model, what they read and wrote and how fast, one total per feature, and the
+    newest RECENT_LIMIT rows one by one. Times are epoch milliseconds, like the vitals
     history the page plots them against."""
     moment = now or datetime.now(tz=UTC)
     cut = moment - timedelta(seconds=seconds)
     stale = moment - STALE_AFTER
     params = {"cut": cut, "stale": stale, "now": moment}
+    busy = """sum(extract(epoch FROM
+                   LEAST(COALESCE(m.ended_at, :now), :now) - GREATEST(m.started_at, :cut)))"""
+    activity = f"COALESCE(NULLIF(m.activity, ''), {_ACTIVITY_SQL})"
     async with scoped_session(maker, ctx) as session:
         groups = (
             await session.execute(
                 text(
                     f"""
-                    SELECT m.caller, {_WHO} AS who, m.label, m.model, bool_or(m.local) AS local,
+                    SELECT {activity} AS activity, m.kind, m.subject, max(m.ref) AS ref,
+                           m.caller, {_WHO} AS who, m.label, m.model,
+                           bool_or(m.local) AS local,
                            count(*) AS calls,
                            count(*) FILTER (WHERE m.ended_at IS NULL) AS running,
                            count(*) FILTER (WHERE m.status = 'failed') AS failed,
-                           sum(extract(epoch FROM
-                               LEAST(COALESCE(m.ended_at, :now), :now)
-                               - GREATEST(m.started_at, :cut))) AS busy_s,
+                           {busy} AS busy_s,
+                           sum(m.input_tokens) AS input_tokens,
+                           sum(m.cached_tokens) AS cached_tokens,
+                           sum({_DECODE_TOKENS}) AS output_tokens,
+                           sum({_PREFILL_TOKENS}) FILTER (WHERE {_PREFILL_S} IS NOT NULL)
+                               AS prefill_tokens,
+                           sum({_PREFILL_S}) AS prefill_s,
+                           sum({_DECODE_TOKENS}) FILTER (WHERE {_DECODE_S} IS NOT NULL)
+                               AS decode_tokens,
+                           sum({_DECODE_S}) AS decode_s,
                            max(m.started_at) AS last_at
                     {_WINDOW}
-                    GROUP BY m.caller, who, m.label, m.model
+                    GROUP BY 1, m.kind, m.subject, m.caller, who, m.label, m.model
                     ORDER BY last_at DESC
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
@@ -360,6 +716,10 @@ async def window(
 
     out_groups = [
         {
+            "activity": g.activity,
+            "kind": g.kind,
+            "subject": g.subject,
+            "ref": g.ref or "",
             "caller": g.caller,
             "who": g.who,
             "label": g.label,
@@ -369,12 +729,213 @@ async def window(
             "running": int(g.running),
             "failed": int(g.failed),
             "busy_ms": max(0, round(float(g.busy_s or 0) * 1000)),
+            "input_tokens": int(g.input_tokens or 0),
+            "cached_tokens": int(g.cached_tokens or 0),
+            "output_tokens": int(g.output_tokens or 0),
+            "prefill_tps": _sum_rate(g.prefill_tokens, g.prefill_s),
+            "decode_tps": _sum_rate(g.decode_tokens, g.decode_s),
             "last_ms": _ms(g.last_at),
         }
         for g in groups
     ]
+    totals: dict[str, dict[str, Any]] = {}
+    for g in out_groups:
+        t = totals.setdefault(
+            g["activity"],
+            {"activity": g["activity"], "calls": 0, "busy_ms": 0, "output_tokens": 0, "cloud": 0},
+        )
+        t["calls"] += g["calls"]
+        t["output_tokens"] += g["output_tokens"]
+        # A cloud call holds no GPU: it counts as a call, never as busy time on the box.
+        if g["local"]:
+            t["busy_ms"] += g["busy_ms"]
+        else:
+            t["cloud"] += g["calls"]
     return {
         "groups": out_groups,
-        "running": [_call(r) for r in running],
-        "calls": [_call(r) for r in rows],
+        "activities": sorted(totals.values(), key=lambda t: -t["busy_ms"]),
+        "running": [_call(r, moment) for r in running],
+        "calls": [_call(r, moment) for r in rows],
+    }
+
+
+# The caller fallback in SQL, for rows written before `activity` existed.
+_ACTIVITY_SQL = (
+    "CASE m.caller "
+    + " ".join(f"WHEN '{c}' THEN '{a}'" for c, a in _CALLER_ACTIVITY.items())
+    + f" ELSE '{JOBS}' END"
+)
+
+
+async def attribution(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    seconds: float,
+    buckets: int,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """How long each feature held an on-box model, per bucket of the trailing window.
+
+    The page colors its GPU graph with this: a bucket's height is the GPU reading, split
+    between features by their share of model-busy seconds in it. A GPU reading cannot be
+    divided between concurrent calls honestly, so the split is by time held, and what no
+    call accounts for (a load, an image render) stays uncolored. Each call is expanded only
+    into the buckets it overlaps, so the cost follows the rows, not rows x buckets. Cloud
+    calls are left out: they hold no GPU."""
+    moment = now or datetime.now(tz=UTC)
+    buckets = max(1, min(buckets, 1000))
+    step = seconds / buckets
+    start = moment - timedelta(seconds=seconds)
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    f"""
+                    WITH c AS (
+                        SELECT COALESCE(NULLIF(m.activity, ''), {_ACTIVITY_SQL}) AS activity,
+                               extract(epoch FROM GREATEST(m.started_at, :start) - :start) AS a,
+                               extract(epoch FROM LEAST(COALESCE(m.ended_at, :now), :now)
+                                   - :start) AS b
+                        {_WINDOW.replace(":cut", ":start")}
+                          AND m.local
+                    )
+                    SELECT i, c.activity,
+                           sum(LEAST(c.b, (i + 1) * :step) - GREATEST(c.a, i * :step)) AS s
+                    FROM c
+                    CROSS JOIN LATERAL generate_series(
+                        LEAST(floor(c.a / :step)::int, :last),
+                        LEAST(floor(GREATEST(c.b - 1e-6, c.a) / :step)::int, :last)) AS i
+                    WHERE c.b > c.a
+                    GROUP BY i, c.activity
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                {
+                    "start": start,
+                    "now": moment,
+                    "stale": moment - STALE_AFTER,
+                    "step": step,
+                    "last": buckets - 1,
+                },
+            )
+        ).all()
+    series: dict[str, list[float]] = {a: [0.0] * buckets for a in ACTIVITIES}
+    for r in rows:
+        lane = series.setdefault(r.activity, [0.0] * buckets)
+        lane[int(r.i)] += max(0.0, float(r.s or 0))
+    return {
+        "start_ms": _ms(start),
+        "step_ms": round(step * 1000),
+        "busy_s": {k: [round(v, 2) for v in vals] for k, vals in series.items()},
+    }
+
+
+async def speed(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    seconds: float,
+    buckets: int,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Prefill and decode speed per model over the trailing window: each model's medians,
+    cache reuse and time to first token, its median speeds per bucket (with the 10th and
+    90th percentile so a slow stretch shows as a band, not a dot), and the slowest calls by
+    decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
+    but still counted."""
+    moment = now or datetime.now(tz=UTC)
+    buckets = max(1, min(buckets, 500))
+    step = seconds / buckets
+    start = moment - timedelta(seconds=seconds)
+    rate = f"""
+        SELECT m.*, {_WHO} AS who,
+               CASE WHEN {_PREFILL_S} >= 0.05 AND {_PREFILL_TOKENS} >= 32
+                    THEN {_PREFILL_TOKENS} / {_PREFILL_S} END AS prefill_tps,
+               CASE WHEN {_DECODE_S} >= 0.05 AND {_DECODE_TOKENS} >= 16
+                    THEN {_DECODE_TOKENS} / {_DECODE_S} END AS decode_tps,
+               extract(epoch FROM m.first_token_at - m.started_at) AS ttft_s,
+               floor(extract(epoch FROM m.started_at - :start) / :step)::int AS i
+        FROM app.model_calls m
+        LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
+        WHERE m.started_at >= :start AND m.ended_at IS NOT NULL AND m.status = 'ok'
+    """
+    params = {"start": start, "now": moment, "step": step}
+    pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"
+    async with scoped_session(maker, ctx) as session:
+        models = (
+            await session.execute(
+                text(
+                    f"""
+                    WITH r AS ({rate})
+                    SELECT model, bool_or(local) AS local, count(*) AS calls,
+                           {pct.format(q=0.5, col="prefill_tps")} AS prefill,
+                           {pct.format(q=0.5, col="decode_tps")} AS decode,
+                           {pct.format(q=0.5, col="ttft_s")} AS ttft,
+                           sum(cached_tokens)::float / NULLIF(sum(input_tokens), 0) AS reuse,
+                           sum(output_tokens) AS output_tokens,
+                           sum(input_tokens) AS input_tokens
+                    FROM r GROUP BY model ORDER BY count(*) DESC
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                params,
+            )
+        ).all()
+        per_bucket = (
+            await session.execute(
+                text(
+                    f"""
+                    WITH r AS ({rate})
+                    SELECT model, i,
+                           {pct.format(q=0.5, col="prefill_tps")} AS prefill,
+                           {pct.format(q=0.1, col="decode_tps")} AS decode_lo,
+                           {pct.format(q=0.5, col="decode_tps")} AS decode,
+                           {pct.format(q=0.9, col="decode_tps")} AS decode_hi
+                    FROM r WHERE i < :buckets GROUP BY model, i
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                {**params, "buckets": buckets},
+            )
+        ).all()
+        slowest = (
+            await session.execute(
+                text(
+                    f"""
+                    WITH r AS ({rate})
+                    SELECT * FROM r WHERE decode_tps IS NOT NULL AND local
+                    ORDER BY decode_tps LIMIT 5
+                    """  # noqa: S608 - fixed SQL fragments, every value is bound
+                ),
+                params,
+            )
+        ).all()
+
+    def _f(v: Any) -> float | None:
+        return round(float(v), 1) if v is not None else None
+
+    lanes: dict[str, dict[str, list[float | None]]] = {}
+    for b in per_bucket:
+        lane = lanes.setdefault(
+            b.model, {k: [None] * buckets for k in ("prefill", "decode_lo", "decode", "decode_hi")}
+        )
+        for k in ("prefill", "decode_lo", "decode", "decode_hi"):
+            lane[k][int(b.i)] = _f(getattr(b, k))
+    return {
+        "start_ms": _ms(start),
+        "step_ms": round(step * 1000),
+        "models": [
+            {
+                "model": m.model,
+                "local": bool(m.local),
+                "calls": int(m.calls),
+                "prefill_tps": _f(m.prefill),
+                "decode_tps": _f(m.decode),
+                "ttft_ms": round(float(m.ttft) * 1000) if m.ttft is not None else None,
+                "cache_reuse": round(float(m.reuse), 3) if m.reuse is not None else None,
+                "input_tokens": int(m.input_tokens or 0),
+                "output_tokens": int(m.output_tokens or 0),
+                "series": lanes.get(m.model),
+            }
+            for m in models
+        ],
+        "slowest": [_call(r, moment) for r in slowest],
     }

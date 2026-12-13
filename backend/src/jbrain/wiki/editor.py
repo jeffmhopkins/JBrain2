@@ -22,6 +22,7 @@ from typing import Any
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.loop import AgentLoop
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
@@ -112,16 +113,23 @@ async def run_editor_turn(
     loop = AgentLoop(router, registry, recorder=tally, slot_role=SlotRole.WORKSHOP)
     text = ""
     try:
-        result = await asyncio.wait_for(
-            loop.run(
-                session=ctx,
-                scopes=ALL_DOMAINS,
-                conversation=conversation,
-                timezone=timezone,
-                system=system,
-            ),
-            timeout=EDITOR_TIMEOUT_S,
-        )
+        # The article's title stays off Box vitals: it may name a firewalled subject.
+        with model_calls.about(
+            activity=model_calls.CHAT,
+            kind="Wiki editor",
+            ref=f"wiki:{article_id}",
+            purpose="Answering you on an article's talk page",
+        ):
+            result = await asyncio.wait_for(
+                loop.run(
+                    session=ctx,
+                    scopes=ALL_DOMAINS,
+                    conversation=conversation,
+                    timezone=timezone,
+                    system=system,
+                ),
+                timeout=EDITOR_TIMEOUT_S,
+            )
         text = result.text.strip()
     except Exception:  # noqa: BLE001 — best-effort turn; a committed lever still reports below
         log.warning("wiki_editor_turn_failed", article_id=article_id)

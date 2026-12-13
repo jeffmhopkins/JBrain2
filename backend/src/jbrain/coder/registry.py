@@ -96,6 +96,8 @@ class CoderSession:
     repo_host: str | None = None
     # The desktop (C6b), read off the row like the mode: its tools are allowed only then.
     desktop: bool = False
+    # The repo's name, which Box vitals lists the session's model calls under.
+    repo: str = ""
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

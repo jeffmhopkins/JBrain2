@@ -275,15 +275,25 @@ async def _proxy(request: Request, sid: str, upstream_path: str, *, meter: bool)
                     JCODE_ROLE,
                     placer=getattr(request.app.state, "kv_prefix", None),
                 ),
-                model_calls.track(model_calls.EXTERNAL, "external coder", model=served) as call,
+                model_calls.track(
+                    model_calls.EXTERNAL,
+                    "external coder",
+                    model=served,
+                    kind="External coder",
+                    ref=f"external:{sid}" if sid else "",
+                    purpose="Answering an external coding agent",
+                ) as call,
                 client.stream("POST", upstream_path, json=payload) as upstream,
             ):
                 if getattr(upstream, "status_code", 200) >= 400:
                     call.failed(f"gateway HTTP {upstream.status_code}")
+                tap = model_calls.Tap(call)
                 async for chunk in upstream.aiter_raw():
                     if meter:
                         captured.append(chunk)
+                    tap.feed(chunk)
                     yield chunk
+                tap.close()
         except KvPoolBusyError as exc:
             log.warning("external-llm request deferred, KV pool busy sid=%s: %s", sid, exc)
             yield error_bytes(pool_busy(exc), stream=stream)

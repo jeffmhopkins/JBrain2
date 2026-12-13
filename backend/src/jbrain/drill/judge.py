@@ -22,6 +22,7 @@ from typing import Any
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.drill.scenario import HOUSE_LAYOUT, HOUSEHOLD_RULES, Scenario, seed_memory
 from jbrain.drill.score import brief
 from jbrain.drill.world import Completer
@@ -178,14 +179,15 @@ async def judge(
     # thinking the same way again.
     for sampling in (_PROMPT.sampling, Sampling(reasoning_budget=0)):
         try:
-            result = await llm.complete(
-                _TASK,
-                system=_PROMPT.render(),
-                user_text=text,
-                max_tokens=_MAX_TOKENS,
-                sampling=sampling,
-                slot_role=SlotRole.SMALL,
-            )
+            with model_calls.about(purpose="Judging the drill"):
+                result = await llm.complete(
+                    _TASK,
+                    system=_PROMPT.render(),
+                    user_text=text,
+                    max_tokens=_MAX_TOKENS,
+                    sampling=sampling,
+                    slot_role=SlotRole.SMALL,
+                )
         except Exception as exc:  # noqa: BLE001 — a judge that fails leaves the counted score
             log.warning("drill.judge_failed", exc_info=True)
             # A second try that fails keeps what the first one said.

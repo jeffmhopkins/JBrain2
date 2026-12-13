@@ -23,6 +23,7 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
+from jbrain import model_calls
 from jbrain.agent.proposals import NodeSpec, ProposalRepo, ProposalSpec
 from jbrain.db.session import SessionContext
 from jbrain.intake.service import IntakeRepo
@@ -61,14 +62,20 @@ async def materialize_submission(
     if link is None:
         return None
 
-    result = await router.complete(
-        "intake.materialize",
-        system=_PROMPT.body,
-        user_text=_transcript_text(submission.transcript or []),
-        json_schema=_PROMPT.output_schema,
-        max_tokens=_MATERIALIZE_MAX_TOKENS,
-        strength=_PROMPT.strength,
-    )
+    with model_calls.about(
+        activity=model_calls.JOBS,
+        kind="Intake",
+        ref=f"intake-submission:{submission_id}",
+        purpose="Turning an intake submission into a note to review",
+    ):
+        result = await router.complete(
+            "intake.materialize",
+            system=_PROMPT.body,
+            user_text=_transcript_text(submission.transcript or []),
+            json_schema=_PROMPT.output_schema,
+            max_tokens=_MATERIALIZE_MAX_TOKENS,
+            strength=_PROMPT.strength,
+        )
     parsed = result.parsed if isinstance(result.parsed, dict) else {}
     title = str(parsed.get("title", "")).strip() or "Intake submission"
     body = str(parsed.get("body", "")).strip()

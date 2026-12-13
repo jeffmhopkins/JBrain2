@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from starlette.requests import ClientDisconnect
 
+from jbrain import model_calls
 from jbrain.api import nudge, panel_agent, panel_stream, panel_ws
 from jbrain.api.deps import OwnerDep, PanelDep, SettingsDep
 from jbrain.api.devices import DeviceRepoDep
@@ -2488,12 +2489,18 @@ async def _jerv_turn(
     reply = ""
     llm_started = time.monotonic()
     try:
-        result = await cast(LlmRouter, request.app.state.llm_router).complete(
-            "pet.turn",
-            system=_jerv_with_history(_panel_history(key, started)),
-            user_text=heard[:500],
-            max_tokens=256,
-        )
+        with model_calls.about(
+            activity=model_calls.CHAT,
+            kind="Desk panel",
+            subject="Jerv",
+            purpose="Answering what you said at the desk panel",
+        ):
+            result = await cast(LlmRouter, request.app.state.llm_router).complete(
+                "pet.turn",
+                system=_jerv_with_history(_panel_history(key, started)),
+                user_text=heard[:500],
+                max_tokens=256,
+            )
         reply = (result.text or "").strip()
     except Exception as exc:  # noqa: BLE001 — the panel gets an answer, never a hang
         log.warning("endpoint.converse_llm_error", persona="jerv", error=repr(exc))
@@ -2797,12 +2804,15 @@ async def converse(
     turns = _panel_history(principal.id, started)
     llm_started = time.monotonic()
     try:
-        result = await cast(LlmRouter, request.app.state.llm_router).complete(
-            "pet.turn",
-            system=_with_history(turns),
-            user_text=heard[:500],
-            max_tokens=256,
-        )
+        with model_calls.about(
+            activity=model_calls.GAMES, kind="Pet", purpose="Answering a child at the panel"
+        ):
+            result = await cast(LlmRouter, request.app.state.llm_router).complete(
+                "pet.turn",
+                system=_with_history(turns),
+                user_text=heard[:500],
+                max_tokens=256,
+            )
         reply = (result.text or "").strip()
     except Exception as exc:  # noqa: BLE001
         log.warning("endpoint.converse_llm_error", error=repr(exc))

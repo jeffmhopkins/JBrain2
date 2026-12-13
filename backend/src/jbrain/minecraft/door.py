@@ -42,6 +42,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import model_calls
 from jbrain.agent.agents import MINECRAFT_DAVE_AGENT, agent_for, narrow_for_ingame
 from jbrain.agent.clock import now_block
 from jbrain.agent.loop import ToolContext, ToolHandler
@@ -385,7 +386,16 @@ class DaveDoor:
         )
         status, stop_reason, steps, cost = "error", "error", 0, 0
         try:
-            with asking(session_id, q.asker):
+            with (
+                asking(session_id, q.asker),
+                model_calls.about(
+                    activity=model_calls.GAMES,
+                    kind="Dave in Minecraft",
+                    subject=q.asker.gamertag,
+                    ref=f"chat:{session_id}",
+                    purpose=f"Answering {q.asker.gamertag} in game",
+                ),
+            ):
                 executed = await self._executor.run_turn(
                     profile=profile,
                     read_ctx=read_context(pid, ()),

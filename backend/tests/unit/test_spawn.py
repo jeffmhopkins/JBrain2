@@ -8,6 +8,7 @@ from dataclasses import replace
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS, MATH_TOOLS
 from jbrain.agent.briefs import FEED_OPEN
@@ -1505,3 +1506,31 @@ async def test_decompose_caps_the_subfan_at_K(service: SpawnService) -> None:
     )
     assert "refused" in out.lower()
     assert not _FakeLoop.calls
+
+
+async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
+    service: SpawnService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scopes: list[model_calls.About] = []
+
+    class _ScopeLoop(_FakeLoop):
+        async def run(self, **kw):  # noqa: ANN003
+            scopes.append(model_calls.current())
+            return await super().run(**kw)
+
+    monkeypatch.setattr(spawn_mod, "AgentLoop", _ScopeLoop)
+    with model_calls.about(
+        activity=model_calls.CHAT, kind="Chat", subject="Trip", ref="chat:parent-sess"
+    ):
+        await service.spawn_fan(
+            _ctx(), {"tasks": [{"persona": "research", "brief": "x", "label": "Find flights"}]}
+        )
+    assert scopes == [
+        model_calls.About(
+            activity=model_calls.CHAT,
+            kind="Sub-agent",
+            subject="Trip",
+            ref="chat:sess-1",
+            purpose="Find flights",
+        )
+    ]
