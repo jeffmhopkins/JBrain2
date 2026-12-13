@@ -118,8 +118,9 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         row = await store.game(ctx, game)
         if row is None:
             raise HTTPException(404, "There is no such game.")
-        live = painter.painting(game)
+        # Rows first: a picture starting between the two reads is then already live.
         out = [_out(game, p) for p in await store.pictures(ctx, game)]
+        live = painter.painting(game)
         if not live:
             # A row left painting with no render behind it (its finish failed to save) would
             # keep the screen polling for good; the boot sweep marks it failed in the store.

@@ -527,7 +527,8 @@ class RpgRunner:
         # The GM's picture asks this turn, started only once the turn's lines are saved: a
         # turn cut off (a pause, an error) is thrown away, and a picture anchored to one of its
         # lines would show under whatever line later took that place.
-        self._queued_pictures: dict[int, list[dict[str, Any]]] = {}
+        # Kept with the table the turn played on, so only that table's save starts them.
+        self._queued_pictures: dict[int, tuple[Table, list[dict[str, Any]]]] = {}
         self._rng = rng
         self._now = now
         self._slot = asyncio.Lock()
@@ -751,7 +752,7 @@ class RpgRunner:
             status=status,
             sessions=sessions,
         )
-        await self._start_pictures(ctx, game, len(table.transcript))
+        await self._start_pictures(ctx, game, table)
         events: list[dict[str, Any]] = [
             {"index": i, "entry": e} for i, e in enumerate(table.transcript) if i >= sent
         ]
@@ -1440,6 +1441,7 @@ class RpgRunner:
             return
         self._queue_picture(
             game,
+            table,
             at=len(table.transcript) - 1,
             source="scene",
             words=str(args.get("text", "")),
@@ -1458,11 +1460,12 @@ class RpgRunner:
         painter = self._pictures()
         if painter is None or not await painter.wanted(ctx, game):
             return "Pictures are off for this game; go on without one.", False
-        if painter.painting(game) or self._queued_pictures.get(game):
+        if painter.painting(game) or game in self._queued_pictures:
             return "A picture is already coming; go on without another.", False
         scene = table.state.get("scene") or {}
         self._queue_picture(
             game,
+            table,
             at=max(0, len(table.transcript) - 1),
             source="moment",
             words=what,
@@ -1470,18 +1473,27 @@ class RpgRunner:
         )
         return _PAINTING, False
 
-    def _queue_picture(self, game: int, **request: Any) -> None:
-        self._queued_pictures.setdefault(game, []).append(request)
+    def _queue_picture(self, game: int, table: Table, **request: Any) -> None:
+        """One picture a turn. A new scene takes the place of a moment asked before it: the
+        place the crew is now in is the better picture."""
+        _, queued = self._queued_pictures.get(game, (table, []))
+        if request["source"] == "scene":
+            queued = [q for q in queued if q["source"] != "moment"]
+        self._queued_pictures[game] = (table, [*queued, request])
 
-    async def _start_pictures(self, ctx: SessionContext, game: int, saved: int) -> None:
-        """Start the pictures the GM asked for, now that their lines are saved. One paints at a
-        time, so a moment asked in the same turn as a scene is skipped by the painter."""
-        queued = self._queued_pictures.pop(game, [])
+    async def _start_pictures(self, ctx: SessionContext, game: int, table: Table) -> None:
+        """Start the pictures the GM asked for, now that their lines are saved, and only from
+        the table that turn played on: another route's save of a freshly loaded table (after a
+        failed turn, before its queue is dropped) must not anchor them to its own lines."""
+        held = self._queued_pictures.get(game)
+        if held is None or held[0] is not table:
+            return
+        del self._queued_pictures[game]
         painter = self._pictures()
         if painter is None:
             return
-        for request in queued:
-            if request["at"] < saved:
+        for request in held[1]:
+            if request["at"] < len(table.transcript):
                 await painter.try_paint(ctx, game, **request)
 
     async def _referee_call(

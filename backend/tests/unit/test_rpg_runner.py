@@ -2049,3 +2049,21 @@ async def test_deleting_a_game_lets_go_of_its_pictures() -> None:
     # A game already gone frees nothing.
     assert not await r.delete(CTX, number)
     assert painter.forgot == [["a" * 64]]
+
+
+async def test_only_the_turn_s_own_table_starts_its_pictures_and_a_scene_wins() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, turn = await r._load(CTX, number)
+    await r._gm_call(CTX, number, turn, None, "show_picture", {"what": "A wreck."})  # type: ignore[arg-type]
+    # Another route saving a freshly loaded table never starts the turn's pictures.
+    _row, other = await r._load(CTX, number)
+    await r._save(CTX, number, other, "paused", sent=0, campaign_id=7)
+    assert painter.painted == []
+    # A scene framed after a moment in the same turn takes its place.
+    await r._gm_call(CTX, number, turn, None, "frame_scene", {"title": "Bay", "text": "Cold."})  # type: ignore[arg-type]
+    await r._save(CTX, number, turn, "paused", sent=0, campaign_id=7)
+    assert [p["source"] for p in painter.painted] == ["scene"]
