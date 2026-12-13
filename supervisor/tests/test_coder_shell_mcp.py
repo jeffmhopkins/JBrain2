@@ -152,7 +152,7 @@ def _alive(pid: int) -> bool:
         return f.read().split()[2] != "Z"
 
 
-def test_stop_signals_only_a_running_command(
+def test_stop_signals_a_command_until_it_is_reaped_and_never_after(
     shell: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kills: list[int] = []
@@ -164,13 +164,39 @@ def test_stop_signals_only_a_running_command(
 
     monkeypatch.setattr(sm.os, "killpg", spy)
     shell.start({"command": "true", "name": "done", "wait": 5})
-    # Its pid may be a newer command's group by now: a finished one is not signalled.
+    # Exited but not yet reaped, its group id is still its own, so it is signalled.
     assert shell.stop({"name": "done"}).startswith("done: exited with code 0")
-    assert kills == []
-    # bash exits on TERM; the group still gets the final KILL, which finds it gone.
+    assert kills == [signal.SIGTERM, signal.SIGKILL]
+    # Reaped, its pid may be a newer command's group by now: never signalled again.
+    shell.stop({"name": "done"})
+    assert kills == [signal.SIGTERM, signal.SIGKILL]
     shell.start({"command": "sleep 30", "name": "s", "wait": 0})
     shell.stop({"name": "s"})
-    assert kills == [signal.SIGTERM, signal.SIGKILL]
+    assert kills[2:] == [signal.SIGTERM, signal.SIGKILL]
+
+
+def test_stop_ends_what_an_exited_command_left_in_its_group(shell: Any) -> None:
+    out = shell.start({"command": "sleep 77 & echo $!", "name": "bg", "wait": 10})
+    child = int(out.splitlines()[-1])
+    assert "bg: exited with code 0" in shell.list_({})
+    assert _alive(child)
+    shell.stop({"name": "bg"})
+    _until(lambda: not _alive(child))
+
+
+def test_an_evicted_command_takes_its_group_with_it(
+    shell: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sm, "MAX_KEPT", 1)
+    out = shell.start({"command": "sleep 77 & echo $!", "name": "a", "wait": 10})
+    child = int(out.splitlines()[-1])
+    shell.start({"command": "true", "name": "b", "wait": 5})
+    assert list(shell.procs) == ["b"]
+    _until(lambda: not _alive(child))
+    out = shell.start({"command": "sleep 77 & echo $!", "name": "b", "wait": 10})
+    child = int(out.splitlines()[-1])
+    shell.start({"command": "true", "name": "b", "wait": 5})
+    _until(lambda: not _alive(child))
 
 
 def test_a_detached_daemon_does_not_keep_the_command_running(shell: Any) -> None:
@@ -179,7 +205,7 @@ def test_a_detached_daemon_does_not_keep_the_command_running(shell: Any) -> None
     )
     daemon = int(out.splitlines()[1])
     try:
-        assert "exited with code 0; a detached process still writes its output" in out
+        assert "exited with code 0; a process it started still holds its output" in out
         assert "d: exited with code 0" in shell.list_({})
         began = time.monotonic()
         shell.stop({"name": "d"})
@@ -196,10 +222,10 @@ def test_a_send_to_a_command_that_never_reads_is_refused_not_stuck(
 ) -> None:
     shell.start({"command": "sleep 30", "name": "s", "wait": 0})
     began = time.monotonic()
-    with pytest.raises(sm.ArgError, match="not reading its input fast enough"):
+    with pytest.raises(sm.ArgError, match="not reading its input: only the first"):
         for _ in range(100):
             shell.send({"name": "s", "input": "x" * 4000, "wait": 0})
-    with pytest.raises(sm.ArgError, match="4001 of 4001 bytes were not sent"):
+    with pytest.raises(sm.ArgError, match="only the first 0 of 4001 bytes were sent"):
         shell.send({"name": "s", "input": "x" * 4000, "wait": 0})
     assert time.monotonic() - began < 5
     assert "s: running" in shell.list_({})
@@ -209,9 +235,9 @@ def test_reads_never_split_a_character(shell: Any) -> None:
     # Two bytes of a three-byte character, then the third after a pause.
     assert shell.start(
         {
-            "command": r"printf 'a\xe2\x82'; sleep 0.5; printf '\xacb'; sleep 30",
+            "command": r"printf 'a\xe2\x82'; sleep 2; printf '\xacb'; sleep 30",
             "name": "u",
-            "wait": 0.3,
+            "wait": 10,
         }
     ).endswith("a")
     assert shell.read({"name": "u", "wait": 5}).endswith("\u20acb")
@@ -498,3 +524,20 @@ def test_term_stops_the_commands_of_the_real_process(tmp_path: Path) -> None:
     proc.send_signal(signal.SIGTERM)
     assert proc.wait(10) == 0
     _until(lambda: not _alive(child))
+
+
+def test_a_closed_output_while_bash_runs_still_reads_as_running(shell: Any) -> None:
+    out = shell.start({"command": "exec >&- 2>&-; sleep 30", "name": "q", "wait": 10})
+    assert out == f"Started q: running (pid {shell.procs['q'].proc.pid})"
+
+
+def test_a_group_already_gone_is_not_an_error(
+    shell: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell.start({"command": "true", "name": "t", "wait": 5})
+
+    def gone(_pid: int, _sig: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(sm.os, "killpg", gone)
+    assert shell.stop({"name": "t"}).startswith("t: exited with code 0")

@@ -26,6 +26,7 @@ import json
 import math
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -97,6 +98,11 @@ class Proc:
         self._seen = 0
         self._last_output = self.started
         self._eof = False
+        # bash's exit status, read without reaping it: until `stop_all` reaps it, the
+        # exited leader keeps its pid, and so its process group's id, from being reused,
+        # so a stop can still signal what it left running in the group.
+        self._code: int | None = None
+        self._reaped = False
         self.proc = subprocess.Popen(
             ["/bin/bash", "-lc", command],
             cwd=cwd,
@@ -130,20 +136,30 @@ class Proc:
             self._eof = True
             self._cond.notify_all()
 
+    def exit_code(self) -> int | None:
+        if self._reaped:
+            return self.proc.returncode
+        if self._code is None:
+            info = os.waitid(os.P_PID, self.proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if info is not None:
+                exited = info.si_code == os.CLD_EXITED
+                self._code = info.si_status if exited else -info.si_status
+        return self._code
+
     @property
     def running(self) -> bool:
         # bash's own exit, not the pipe's end: a daemon that left the group may hold the
         # pipe open for good, and must not keep a slot and a name taken.
-        return self.proc.poll() is None
+        return self.exit_code() is None
 
     def status(self) -> str:
-        code = self.proc.poll()
+        code = self.exit_code()
         if code is None:
             return f"running (pid {self.proc.pid})"
         done = f"killed by signal {-code}" if code < 0 else f"exited with code {code}"
         with self._cond:
             held = not self._eof
-        return f"{done}; a detached process still writes its output" if held else done
+        return f"{done}; a process it started still holds its output" if held else done
 
     def read(self, wait: float) -> str:
         """New output since the last read. With `wait`, block until output arrives and
@@ -172,6 +188,11 @@ class Proc:
             # The cut may land inside a character: start at the next one.
             while piece and piece[0] & 0xC0 == 0x80:
                 piece = piece[1:]
+        # The pipe closes a moment before bash can be waited for; a read that saw the
+        # end should report the exit, not "running".
+        settle = time.monotonic() + QUIET_S
+        while self._eof and self.running and time.monotonic() < settle:
+            time.sleep(0.01)
         text = ANSI_RE.sub("", piece.decode("utf-8", errors="replace"))
         text = text.replace("\r\n", "\n").rstrip("\n")
         notes = [f"[{skipped} earlier bytes skipped]"] if skipped else []
@@ -180,17 +201,23 @@ class Proc:
     def send(self, data: bytes) -> None:
         if not self.running:
             raise ArgError(f"{self.name} is not running")
-        try:
-            sent = os.write(self._stdin, data)
-        except BlockingIOError:
-            sent = 0
-        except OSError as exc:
-            raise ArgError(f"{self.name} is not reading its input") from exc
-        if sent < len(data):
-            raise ArgError(
-                f"{self.name} is not reading its input fast enough: "
-                f"{len(data) - sent} of {len(data)} bytes were not sent"
-            )
+        sent = 0
+        deadline = time.monotonic() + SEND_WAIT_S
+        while sent < len(data):
+            try:
+                sent += os.write(self._stdin, data[sent:])
+                continue
+            except BlockingIOError:
+                pass
+            except OSError as exc:
+                raise ArgError(f"{self.name} is not reading its input") from exc
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise ArgError(
+                    f"{self.name} is not reading its input: only the first {sent} of "
+                    f"{len(data)} bytes were sent"
+                )
+            select.select([], [self._stdin], [], left)
 
     def kill(self, sig: int) -> None:
         try:
@@ -200,24 +227,22 @@ class Proc:
 
 
 def stop_all(procs: list[Proc]) -> None:
-    """TERM each whole group, then KILL what is left after one shared grace period: a dev
-    server's children (a bundler's workers) go with it, not orphaned in the sandbox, and
-    eight stubborn commands take one grace period, not eight. Only a command still
-    running is signalled, so a finished one's recycled pid is never hit."""
-    live = [p for p in procs if p.running]
+    """TERM each whole group, then KILL what is left after one shared grace period, then
+    reap: a dev server's children (a bundler's workers, a `cmd &` bash left behind) go
+    with it, not orphaned in the sandbox, and eight stubborn commands take one grace
+    period, not eight. A reaped command is never signalled again, so its recycled pid is
+    never hit."""
+    live = [p for p in procs if not p._reaped]
     for p in live:
         p.kill(signal.SIGTERM)
     deadline = time.monotonic() + STOP_GRACE_S
+    while any(p.running for p in live) and time.monotonic() < deadline:
+        time.sleep(0.02)
     for p in live:
-        try:
-            p.proc.wait(max(0.0, deadline - time.monotonic()))
-        except subprocess.TimeoutExpired:
-            pass
-    for p in live:
-        # bash may be gone while a child that ignored TERM still holds the group.
         p.kill(signal.SIGKILL)
     for p in live:
         p.proc.wait()
+        p._reaped = True
 
 
 def _str(args: dict[str, Any], key: str, cap: int, required: bool = True) -> str | None:
@@ -289,11 +314,14 @@ class Shell:
             running = sum(p.running for p in self.procs.values())
             if running >= MAX_RUNNING:
                 raise ArgError(f"{MAX_RUNNING} commands are running: stop one first")
-            self.procs.pop(name, None)
+            evicted = [self.procs.pop(name)] if old is not None else []
             for gone in [n for n, p in self.procs.items() if not p.running]:
                 if len(self.procs) < MAX_KEPT:
                     break
-                del self.procs[gone]
+                evicted.append(self.procs.pop(gone))
+            # Whatever an evicted command left in its group goes with it: nothing could
+            # reach it once its name is gone.
+            stop_all(evicted)
             try:
                 proc = Proc(name, command, cwd)
             except (OSError, ValueError) as exc:
@@ -521,6 +549,8 @@ def serve(stdin: IO[bytes], stdout: IO[bytes], server: Server | None = None) -> 
 
 
 def _terminate(_sig: int, _frame: Any) -> None:
+    # A second TERM must not cut short the cleanup this one starts.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     raise SystemExit(0)
 
 

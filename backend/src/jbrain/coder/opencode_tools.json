@@ -16,7 +16,7 @@
     ],
     "mcp_tools_sha256": "7a806e3a6502b618bc6a6c863fd36a8632a142acf9e8479c10fc1e4b46b65879",
     "model": "qwen3.8-flash-next",
-    "shell_mcp_sha256": "33bb711cb8b42b0120395681d760d6aab15a99766373b5092999981fbede0141"
+    "shell_mcp_sha256": "211a9cda2aa57764ef763faad114c8a78aba64123b83176c168bcd5d3b05f886"
   },
   "tools": {
     "bash": {
