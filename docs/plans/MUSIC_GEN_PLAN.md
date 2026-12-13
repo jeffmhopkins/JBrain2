@@ -1,0 +1,196 @@
+# Music generation: one-off tracks and looping RPG soundtracks, on the box
+
+> **Status:** Scheduled · **Last verified:** 2026-12-13 · **Waves:** M0◻️ M1◻️ M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
+
+The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
+background music for the Traveller and sci-fi RPG tables. It should loop and change with the
+scene's intensity (calm, tension, combat). The music is pre-generated, not made live at the
+table. Jerv also gets tools to make one-off tracks from chat, as well as the loops. No lyrics,
+no vocals. This plan runs it the same way pictures run: ComfyUI on the box, the shared render
+core's memory rules, the BlobStore, and a background task that marks each piece ready or
+failed.
+
+## 1. Model choice
+
+Research of 2026-12-13 (sources in §9). Of the open models, two fit:
+
+| | ACE-Step 1.5 (Feb 2026), 1.5 XL (Apr 2026) | Stable Audio 3 Small / Medium (May 2026) |
+|---|---|---|
+| License | MIT, commercial output allowed | Stability Community License: free under $1M a year in revenue. HF-gated, plus Gemma terms for its text encoder |
+| Size | under 4 GB with the LM planner off. XL: 4B decoder, 12 GB minimum, 20 GB recommended | Small 0.5B. Medium 2B, peaks around 6.5 GB |
+| Length | 10 s to 10 min | Small up to 120 s, Medium up to about 380 s |
+| Controls | BPM, key/scale, time signature and duration as metadata, plus tags | text prompt only (BPM written in the prompt) |
+| Editing | repaint (regenerate a time range), extend, cover (restyle keeping the structure), lego (add a track over an existing one), extract (stems). Lego and extract are base-model only | inpainting and continuation |
+| ComfyUI | native text-to-music. Native docs still say repaint and cover are not supported. The community `ComfyUI-AceMusic` pack claims them all | official workflow, may need a nightly |
+| Fit | **primary** | second, for drones and textured ambient |
+
+**Decision:** ACE-Step 1.5 is the model. Its BPM and key controls and its repaint and lego modes
+are what loops and intensity layers need. Stable Audio 3 is a later add (M7), only after a
+spike shows it runs on this box: Medium asks for Flash Attention 2, which is not a given on ROCm
+gfx1151. MusicGen (2023, non-commercial) and the song models (YuE, LeVo, DiffRhythm) are out.
+Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode, not planned.
+
+## 2. Constraints carried over
+
+- **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
+  floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
+  room, and this plan keeps that: a music render that will not fit beside a warm klein is refused
+  like any other, and a queued one (M4) waits and retries once klein's keep-warm lapses. With
+  keep-warm set to "never" (the RPG-session setting) klein never lapses, so the queue does not
+  wait silently: it holds the set and tells the owner it is waiting for image memory to be
+  freed. Whether
+  XL fits beside Qwen4 at all is an M0 measurement, not an assumption.
+- **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
+  as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
+  `deploy/image-models-sync.sh` reading it, the supervisor's provision one-shot, On-box models.
+  Anything the `comfyui` image needs that it lacks (a custom node pack) means building our own
+  layer over the third-party image, shipped through Ops → Update, never a manual step on the box.
+- **Rules 1 to 3.** No LLM call in the render path. Bytes go through the BlobStore. Every new table
+  is owner-only under RLS, with its isolation test.
+- **Rule 8.** A Python dependency arrives through `uv sync` with no setup line. A new tool or
+  Dockerfile layer (the ComfyUI image layer, a sidecar) updates `scripts/dev-setup.sh` in the
+  same PR.
+- **Mocks first** (`reference/PROCESS.md`, GUI gate). Every new GUI surface gets three mocks and
+  the owner's pick before it is built: the chat audio card, the set library, the table's player
+  and music switch.
+- **Licenses** are recorded in the catalog entry, like klein's Apache-2.0 note.
+
+## 3. What gets built
+
+- **Catalog, provisioning and driver.** The image catalog gains an audio kind (or `music_gen/`
+  becomes a sibling; M0 decides) with an ACE-Step 1.5 turbo entry (and base, for lego and
+  extract), measured `coload_gb`, and workflow templates. The ComfyUI driver learns to read
+  `audio` outputs as well as `images`.
+- **The editing route.** Repaint and lego through whichever of three routes M0 shows working:
+  native ComfyUI nodes, the `ComfyUI-AceMusic` pack (our own image layer), or ACE-Step's own
+  `acestep-api` as a sidecar on the same ROCm base (its own profile and install button).
+- **Loop toolkit** (pure Python and numpy, no GPU). Snaps a clip to whole bars at its BPM,
+  rotates it so the join sits mid-clip, crossfades with equal power, scores the seam (a level
+  jump, a spectral jump, clicks), and reads and writes FLAC and Ogg Opus through `soundfile`
+  (bundled libsndfile, a new backend dependency).
+- **The seam repair**, which uses both. Rotate, repaint the window around the join, rotate back,
+  re-score, and retry once.
+- **Intensity sets.** One mood (for example a starport) is a calm bed plus layers (tension,
+  combat), all sharing BPM, key and bar length, so they play in sync. Layers come from lego over
+  the bed, or from cover when a whole alternate version is wanted.
+- **Storage.** A `generated_audio` table (one row per rendered clip: prompt, model, seed, BPM,
+  key, bars, duration, blob key, status). A `music_sets` table with its layers, owned per game or
+  per setting, and a queue that renders a set's pieces when memory allows. Both owner-only.
+- **A per-game music switch** (owner, 2026-12-13): `rpg_games.music`, beside the `pictures`
+  switch scene pictures already have, toggled the same way. Off means the GM is not offered
+  `set_music`, nothing is queued for the game, and the player stays silent.
+- **Jerv tools.** `generate_music` makes a one-off clip with a chat audio card. `make_loop` turns
+  a clip, or a new prompt, into a seamless loop. `add_music_layer` adds a tension or combat
+  layer to a loop. `build_music_set` queues a full set.
+- **The table.** A looping Web Audio player on the play screen that fades layers on a bar line.
+  A `set_music(mood, intensity)` tool for the GM (Vesper), beside `show_picture` in
+  `rpg/runner.py`, plus the owner's override and mute.
+
+## 4. Waves
+
+**M0: Install path and spike.** Just enough plumbing to run the model with no terminal: the
+ACE-Step catalog entry, the setup and sync scripts reading it, the driver reading `audio`
+outputs, and the debug probe (`api/debug_image.py`) accepting an audio catalog model. Then, on the
+box from the PWA and the debug API: install, render, and measure resident memory beside Qwen4,
+render time per minute of audio, and quality on three ambient prompts (turbo, base, and XL if
+it may fit). Try the three editing routes. Done when a 60 s instrumental renders on the box,
+the measurements are written into §1 and §2, and the editing route is chosen in §3.
+
+**M1: Render path and clip storage.** A music render service on the shared memory rules, the
+`generated_audio` table with its RLS test, the chosen editing route built (templates, and the
+image layer or sidecar if needed), and fakes for tests. Done when a render from the debug API
+lands a `generated_audio` row and a playable blob, and repaint and lego run from it.
+
+**M2: Loop toolkit.** The DSP module and the `soundfile` dependency, with fixture-based tests
+(synthetic tones and noise, no model). Done at 100% on the seam scorer and bar math.
+
+**M3: Seam repair and layers.** Repaint-the-seam, lego layers and cover variants on top of M1
+and M2, with the seam-score retry. Done when a generated loop plays 10 minutes back to back with
+no audible join, judged by the scorer and by the owner's ear.
+
+**M4: Sets and the queue.** The `music_sets` store and its RLS test, the `rpg_games.music`
+switch (store and API), and the queue that renders a set's pieces when memory allows, against a
+fake renderer first. Done when a set's bed, queued through the API, renders on the box; its
+layers join once M3 lands.
+
+**M5: Jerv tools.** `generate_music`, `make_loop`, `add_music_layer`, `build_music_set`, and the
+chat audio card (play, loop toggle, download) from its three mocks. Done when the owner asks
+Jerv in chat for an ambient loop, and for a full set, and gets them.
+
+**M6: The library and the table.** From three mocks each: a set library (per game or setting,
+re-roll one layer, delete), and the play screen's layered player, the music switch beside the
+pictures switch, and the owner's override and mute. `set_music` for the GM. Done when a session
+plays with music that follows the GM's intensity calls, and turning the switch off silences it.
+
+**M7: Later.** A house-sound LoRA trained on a few owner-picked tracks (ACE-Step trains one in
+about an hour on 8 tracks on a 12 GB GPU). The Stable Audio 3 spike and catalog entry if it
+runs on ROCm.
+
+## 5. What can run in parallel
+
+Four tracks start on day one. Each track's work belongs to a wave, so landing it ticks that
+wave.
+
+| Track | Waves | Needs | Can start |
+|---|---|---|---|
+| **A. Model and render** (backend, supervisor, deploy) | M0 → M1 | the box and the owner's install tap for M0's measurements | now |
+| **B. Loop toolkit** (pure Python) | M2 | nothing, uses synthetic fixtures | now |
+| **C. Screens** (frontend) | the three mock rounds for M5's audio card and M6's library and table, shown to the owner; then M6's layered player built against fixture loops | the owner's picks before any build | mocks now |
+| **D. Sets and contracts** (backend) | M4: `music_sets`, the music switch, the queue on a fake renderer; plus the `set_music` and tool contracts M5 and M6 build on | the `generated_audio` row shape, agreed with track A at the start | now |
+
+**Joins:**
+
+- **M3** needs M1 and M2.
+- **M4** finishes on the box once M1 lands (the queue's real renderer). Its layers need M3.
+- **M5** needs M3 (loops and layers) and M4 (`build_music_set` queues a set), plus C's card pick.
+- **M6** needs C's picks and player, M4's sets and switch, and real sets made through M5's tools
+  or M4's queue. Until then it is tested on fixture loops.
+- **M7** is independent once M1 lands.
+
+The critical path is **M0 → M1 → M3 → M5 → M6**. M2 and M4 run beside it and must be done by
+the time M3 and M5 need them. C's mocks should be picked before M5 starts so the card is not
+the hold-up.
+
+## 6. Non-goals
+
+Lyrics and vocals. Live, per-beat generation during play (the sets are made ahead). Music
+leaving the box (no hosted music APIs). Training on owner-supplied copyrighted soundtracks
+beyond the owner's own use.
+
+## 7. Risks and open questions
+
+- **ROCm on gfx1151.** ACE-Step is shown on AMD (the Ryzen AI and Radeon blog), not on this chip
+  specifically. M0 decides.
+- **Editing modes.** If neither native nodes nor the community pack give repaint and lego, the
+  `acestep-api` sidecar adds a container with its own install path.
+- **Memory beside klein.** Pictures and music share ComfyUI, and `_admit` never unloads a warm
+  model, so a music render right after a picture is refused until klein's keep-warm lapses.
+  That is fine for queued sets. If it bites jerv's one-off `generate_music`, freeing ComfyUI's own
+  warm model (never the LLM) to make room would be a change to `_admit`, argued against its
+  current reasoning and put to the owner, not assumed here.
+- **Quality for ambient.** Unmeasured on this box until M0. Stable Audio 3 is the fallback for
+  pure texture.
+
+## 8. Where it touches the code
+
+- `backend/src/jbrain/image_gen/`: `render.py` (admission for audio models), `catalog.py`,
+  `comfyui.py` (output parsing reads `images` only today), `workflows/`.
+- `backend/src/jbrain/api/image_settings.py` (provisioning) and `api/debug_image.py` (probe).
+- `scripts/comfyui-setup.sh`, `deploy/image-models-sync.sh`, and the `comfyui` service in
+  `deploy/docker-compose.yml`, if it gains a build layer or a sidecar.
+- `backend/src/jbrain/agent/imagemaketools.py` (the jerv tool pattern).
+- `backend/src/jbrain/rpg/pictures.py`, `rpg/store.py` (the `pictures` switch) and
+  `rpg/runner.py` (`show_picture`), the patterns for the table side.
+- `scripts/dev-setup.sh` if a tool or image layer is added.
+
+## 9. Sources (2026-12-13)
+
+- ACE-Step 1.5 paper: https://arxiv.org/abs/2602.00744
+- ACE-Step 1.5 README (variants, metadata, editing modes, MIT): https://huggingface.co/TTS-AGI/ACE-Step-1.5-Backup/blob/main/code/README.md
+- ComfyUI ACE-Step 1.5 docs: https://docs.comfy.org/tutorials/audio/ace-step/ace-step-v1-5
+- ACE-Step 1.5 XL: https://gigazine.net/gsc_news/en/20260409-ace-step-1-5-xl
+- ACE-Step on AMD: https://www.amd.com/en/blogs/2026/commercial-grade-ai-music-generation-on-amd-ryzen-ai-and-radeon-ace-step-1-5.html
+- Stable Audio 3 Medium: https://huggingface.co/stabilityai/stable-audio-3-medium
+- Stable Audio 3 memory and license: https://stability.ai/explainers/self-hosted-vs-api-generative-audio-choosing-a-deployment-model
+- Stable Audio 3 in ComfyUI: https://docs.comfy.org/tutorials/audio/stable-audio/stable-audio-3.md
+- Magenta RealTime 2: https://huggingface.co/google/magenta-realtime-2
