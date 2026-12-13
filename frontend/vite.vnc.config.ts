@@ -5,19 +5,7 @@
 // and the owner site refuses every request without one. Inline, nothing is fetched.
 
 import { type Plugin, defineConfig } from "vite";
-
-/** `html` with each module script that names one of `chunks` replaced by the chunk's code. */
-export function inlineScripts(html: string, chunks: Record<string, string>): string {
-  return html.replace(
-    /<script type="module" crossorigin src="\/([^"]+)"><\/script>/g,
-    (tag, file: string) => {
-      const code = chunks[file];
-      if (code === undefined) throw new Error(`coder-vnc: no chunk for ${file} (${tag})`);
-      // `</script` inside the code would end the element early.
-      return `<script type="module">${code.replace(/<\/script/gi, "<\\/script")}</script>`;
-    },
-  );
-}
+import { inlineScripts } from "./src/coder/vncInline";
 
 function inlineViewer(): Plugin {
   return {
