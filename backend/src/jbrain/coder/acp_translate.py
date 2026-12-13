@@ -85,6 +85,13 @@ MAX_PLAN_TEXT: Final = 2000
 _STATUSES: Final = frozenset({"pending", "in_progress", "completed", "failed"})
 _PLAN_STATUSES: Final = frozenset({"pending", "in_progress", "completed"})
 _PRIORITIES: Final = frozenset({"high", "medium", "low"})
+# OpenCode's own tool names, as the first title of a call (before its input names a file):
+# its ACP sends no `plan` update and no diff for a whole-file `write`, so the translator reads
+# both from those tools' own input instead.
+TODO_TOOL: Final = "todowrite"
+WRITE_TOOL: Final = "write"
+# How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
+MAX_KEPT_INPUTS: Final = 8
 
 
 class TurnCapExceeded(Exception):
@@ -223,6 +230,12 @@ class Translator:
         self.resulted: set[str] = set()
         self.skipped: Counter[str] = Counter()
         self.diffs = 0
+        # A call's OpenCode tool, when it is one read here (`TODO_TOOL`, `WRITE_TOOL`).
+        self.tools: dict[str, str] = {}
+        # What a call's latest `rawInput` said, of the fields read here, until it settles.
+        self.inputs: dict[str, dict[str, Any]] = {}
+        # Calls that already showed a diff, in any update.
+        self.diffed: set[str] = set()
 
     def _charge(self, events: list[ChatEvent]) -> list[ChatEvent]:
         self.size += sum(len(e.model_dump_json()) for e in events)
@@ -280,6 +293,8 @@ class Translator:
             return await self._tool_update(update)
         name, args, _ = self._label(update, None)
         self.calls[call_id] = (name, args)
+        if update.get("title") in (TODO_TOOL, WRITE_TOOL):
+            self.tools[call_id] = update["title"]
         events: list[ChatEvent] = [ToolCallEvent(id=call_id, name=name, arguments=args)]
         return events + await self._settle(call_id, update)
 
@@ -308,11 +323,62 @@ class Translator:
                 )
         return events + await self._settle(call_id, update)
 
+    def _keep_input(self, call_id: str, update: dict[str, Any]) -> None:
+        """The fields of a read-here tool's `rawInput` (model-written: checked, and a write's
+        content kept only up to the diff side cap)."""
+        tool = self.tools.get(call_id)
+        raw = update.get("rawInput")
+        if tool is None or not isinstance(raw, dict):
+            return
+        if call_id not in self.inputs and len(self.inputs) >= MAX_KEPT_INPUTS:
+            self.skipped["kept_inputs"] += 1
+            return
+        if tool == TODO_TOOL and isinstance(raw.get("todos"), list):
+            # Checked and cut now, so what is kept is the plan's own bounded shape.
+            self.inputs[call_id] = {"plan": self._plan({"entries": raw["todos"]})}
+        elif tool == WRITE_TOOL and isinstance(raw.get("content"), str):
+            body = raw["content"]
+            self.inputs[call_id] = {
+                "path": _text(raw.get("filePath"), MAX_PATH),
+                "content": body[:DIFF_SIDE_CAP],
+                "whole": len(body) < DIFF_SIDE_CAP,
+            }
+
+    def _todo_plan(self, call_id: str, texts: list[str]) -> list[ChatEvent]:
+        """A finished `todowrite` as the plan card: its input's list, else the list it
+        answered with (OpenCode echoes it as JSON)."""
+        kept = self.inputs.get(call_id, {}).get("plan")
+        if kept is not None:
+            return kept
+        try:
+            todos = json.loads("".join(texts)[:OUTPUT_TAIL])
+        except (ValueError, RecursionError):
+            # A nesting bomb raises RecursionError, not ValueError.
+            self.skipped["plan"] += 1
+            return []
+        if not isinstance(todos, list):
+            return []
+        return self._plan({"entries": todos})
+
+    async def _write_view(self, call_id: str) -> list[ChatEvent]:
+        """A whole-file write as the file it wrote: OpenCode sends no old text for one."""
+        kept = self.inputs.get(call_id)
+        if kept is None:
+            return []
+        path, body = kept["path"], kept["content"]
+        if kept["whole"] and self.diffs < DIFFS_PER_TURN:
+            self.diffs += 1
+            data = await diff_payload(path, "", body, self.diff_budget_s)
+        else:
+            data = too_large(path, "", body)
+        return [ToolViewEvent(tool_call_id=call_id, view=ViewPayload(view="diff", data=data))]
+
     async def _settle(self, call_id: str, update: dict[str, Any]) -> list[ChatEvent]:
         """The diff views and the result an update carries."""
         events: list[ChatEvent] = []
         texts: list[str] = []
         diffed = 0
+        self._keep_input(call_id, update)
         content = update.get("content")
         for block in content if isinstance(content, list) else []:
             if not isinstance(block, dict):
@@ -330,6 +396,7 @@ class Translator:
                     data = await diff_payload(path, old or "", new, self.diff_budget_s)
                 else:
                     data = too_large(path, old or "", new)
+                self.diffed.add(call_id)
                 events.append(
                     ToolViewEvent(tool_call_id=call_id, view=ViewPayload(view="diff", data=data))
                 )
@@ -338,8 +405,15 @@ class Translator:
             elif block.get("type") == "terminal":
                 texts.append("(terminal output)")
         status = update.get("status")
+        if status == "completed" and call_id not in self.resulted:
+            tool = self.tools.get(call_id)
+            if tool == TODO_TOOL:
+                events.extend(self._todo_plan(call_id, texts))
+            elif tool == WRITE_TOOL and call_id not in self.diffed:
+                events.extend(await self._write_view(call_id))
         if status in ("completed", "failed") and call_id not in self.resulted:
             self.resulted.add(call_id)
+            self.inputs.pop(call_id, None)
             summary = tail("\n".join(t for t in texts if t))
             events.append(
                 ToolResultEvent(tool_call_id=call_id, ok=status == "completed", summary=summary)
@@ -372,6 +446,7 @@ class Translator:
         """Results for every call left open when a turn is cut, so no row spins forever."""
         open_ids = [c for c in self.calls if c not in self.resulted]
         self.resulted.update(open_ids)
+        self.inputs.clear()
         return [
             ToolResultEvent(tool_call_id=c, ok=False, summary="(interrupted)") for c in open_ids
         ]

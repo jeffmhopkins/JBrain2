@@ -373,3 +373,131 @@ async def test_malformed_locations_are_none() -> None:
     t = Translator()
     events = await t.feed({"sessionUpdate": "tool_call", "toolCallId": "c1", "locations": "x"})
     assert events[0].arguments["locations"] == []  # type: ignore[union-attr]
+
+
+# --- what OpenCode's ACP leaves out: the to-do list as a plan, a whole-file write's diff ----
+
+
+def _call(call_id: str, title: str, **fields: Any) -> dict[str, Any]:
+    return {"sessionUpdate": "tool_call", "toolCallId": call_id, "title": title, **fields}
+
+
+def _done(call_id: str, text: str = "", **fields: Any) -> dict[str, Any]:
+    return {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": call_id,
+        "status": "completed",
+        "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+        **fields,
+    }
+
+
+async def test_a_todowrite_becomes_the_plan_from_its_input() -> None:
+    t = Translator()
+    await t.feed(_call("t1", "todowrite", kind="other", rawInput={}))
+    todos = [{"content": "fix it", "status": "in_progress", "priority": "high"}]
+    running = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "t1",
+        "status": "in_progress",
+        "rawInput": {"todos": todos},
+    }
+    await t.feed(running)
+    out = await t.feed(_done("t1", "not json", title="1 todos"))
+    plans = [e for e in out if isinstance(e, PlanEvent)]
+    assert [(p.content, p.status, p.priority) for p in plans[0].entries] == [
+        ("fix it", "in_progress", "high")
+    ]
+    assert isinstance(out[-1], ToolResultEvent)
+    assert t.inputs == {}
+
+
+async def test_a_todowrite_without_input_is_read_from_its_answer() -> None:
+    t = Translator()
+    await t.feed(_call("t1", "todowrite"))
+    out = await t.feed(_done("t1", json.dumps([{"content": "a", "status": "completed"}])))
+    assert [e.entries[0].status for e in out if isinstance(e, PlanEvent)] == ["completed"]
+    # An answer that is not a list, or not JSON, gives no plan.
+    for text in ("{}", "nope"):
+        t = Translator()
+        await t.feed(_call("t2", "todowrite", rawInput="junk"))
+        assert not [e for e in await t.feed(_done("t2", text)) if isinstance(e, PlanEvent)]
+    # A failed one gives none either.
+    t = Translator()
+    await t.feed(_call("t3", "todowrite", rawInput={"todos": [{"content": "a"}]}))
+    failed = {"sessionUpdate": "tool_call_update", "toolCallId": "t3", "status": "failed"}
+    assert not [e for e in await t.feed(failed) if isinstance(e, PlanEvent)]
+
+
+async def test_a_whole_file_write_shows_the_file_it_wrote() -> None:
+    t = Translator()
+    raw = {"filePath": "/home/coder/work/notes.txt", "content": "hi\nthere\n"}
+    await t.feed(_call("w1", "write", kind="edit", rawInput=raw))
+    out = await t.feed(_done("w1", "Wrote file successfully."))
+    view = out[0]
+    assert isinstance(view, ToolViewEvent) and view.view.view == "diff"
+    assert view.view.data["path"] == "/home/coder/work/notes.txt"
+    assert view.view.data["added"] == 2 and view.view.data["removed"] == 0
+    assert isinstance(out[1], ToolResultEvent) and t.diffs == 1
+
+
+async def test_a_write_past_the_caps_is_too_large_and_one_without_input_shows_nothing() -> None:
+    t = Translator()
+    big = "x" * tr.DIFF_SIDE_CAP
+    await t.feed(_call("w1", "write", rawInput={"filePath": "big.txt", "content": big}))
+    assert t.inputs["w1"]["whole"] is False and len(t.inputs["w1"]["content"]) == len(big)
+    out = await t.feed(_done("w1"))
+    assert isinstance(out[0], ToolViewEvent) and out[0].view.data["too_large"] is True
+    t = Translator()
+    t.diffs = tr.DIFFS_PER_TURN
+    await t.feed(_call("w2", "write", rawInput={"filePath": "a", "content": "a\n"}))
+    out = await t.feed(_done("w2"))
+    assert isinstance(out[0], ToolViewEvent) and out[0].view.data["too_large"] is True
+    t = Translator()
+    await t.feed(_call("w3", "write", rawInput={"filePath": "a"}))
+    assert [type(e) for e in await t.feed(_done("w3"))] == [ToolResultEvent]
+
+
+async def test_a_write_that_carried_its_own_diff_is_not_shown_twice() -> None:
+    t = Translator()
+    await t.feed(_call("w1", "write", rawInput={"filePath": "a", "content": "new\n"}))
+    diff = {"type": "diff", "path": "a", "oldText": "old\n", "newText": "new\n"}
+    done = _done("w1")
+    done["content"].append(diff)
+    out = await t.feed(done)
+    assert [type(e) for e in out] == [ToolViewEvent, ToolResultEvent]
+
+
+async def test_a_nesting_bomb_in_a_todo_answer_is_skipped_not_raised() -> None:
+    t = Translator()
+    await t.feed(_call("t1", "todowrite"))
+    out = await t.feed(_done("t1", "[" * 5000))
+    assert [type(e) for e in out] == [ToolResultEvent]
+    assert t.skipped["plan"] == 1
+
+
+async def test_kept_inputs_are_bounded_checked_and_dropped_on_a_cut() -> None:
+    t = Translator()
+    huge = [{"content": "y" * 10_000, "extra": list(range(100))}] * 500
+    await t.feed(_call("t1", "todowrite", rawInput={"todos": huge}))
+    plan = t.inputs["t1"]["plan"][0]
+    assert isinstance(plan, PlanEvent) and len(plan.entries) == tr.MAX_PLAN_ENTRIES
+    assert len(plan.entries[0].content) == tr.MAX_PLAN_TEXT
+    for i in range(tr.MAX_KEPT_INPUTS + 3):
+        await t.feed(_call(f"w{i}", "write", rawInput={"filePath": "a", "content": "a"}))
+    assert len(t.inputs) == tr.MAX_KEPT_INPUTS and t.skipped["kept_inputs"] == 4
+    t.interrupted()
+    assert t.inputs == {}
+
+
+async def test_a_write_whose_diff_came_earlier_is_not_shown_again() -> None:
+    t = Translator()
+    await t.feed(_call("w1", "write", rawInput={"filePath": "a", "content": "new\n"}))
+    early = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "w1",
+        "status": "in_progress",
+        "content": [{"type": "diff", "path": "a", "oldText": "old\n", "newText": "new\n"}],
+    }
+    assert [type(e) for e in await t.feed(early)] == [ToolViewEvent]
+    assert [type(e) for e in await t.feed(_done("w1"))] == [ToolResultEvent]
