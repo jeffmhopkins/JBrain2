@@ -42,6 +42,62 @@ async def test_message_and_thought_chunks() -> None:
     assert await t.feed(image) == []
 
 
+def _exec(call_id: str) -> dict[str, Any]:
+    return {"sessionUpdate": "tool_call", "toolCallId": call_id, "kind": "execute"}
+
+
+async def _said(t: Translator, text: str) -> str:
+    (event,) = await t.feed(_text("agent_message_chunk", text))
+    assert isinstance(event, TextDelta)
+    return event.text
+
+
+async def test_prose_after_a_tool_call_starts_a_new_paragraph() -> None:
+    t = Translator()
+    # A call before any prose adds nothing: there is no paragraph to leave.
+    await t.feed(_exec("c0"))
+    assert await _said(t, "- a list item") == "- a list item"
+    assert await _said(t, " goes on") == " goes on"
+    await t.feed(_exec("c1"))
+    await t.feed(_exec("c2"))
+    assert await _said(t, "Next.") == "\n\nNext."
+    # Only the first chunk after the call is broken, and only as far as it needs.
+    assert await _said(t, " More") == " More"
+    assert await _said(t, "\n") == "\n"
+    await t.feed(_exec("c3"))
+    assert await _said(t, "Then.") == "\nThen."
+    assert await _said(t, "\n\n") == "\n\n"
+    await t.feed(_exec("c4"))
+    assert await _said(t, "Last.") == "Last."
+    # A repeated tool_call for a known id is an update, not a new call.
+    await t.feed(_exec("c4"))
+    assert await _said(t, " end") == " end"
+
+
+@pytest.mark.parametrize(
+    ("raw", "ok", "summary"),
+    [
+        ({"output": "hi\n", "metadata": {"output": "hi\n", "exit": 3}}, False, "hi\n\n(exit 3)"),
+        ({"metadata": {"exit": 0}}, True, "hi\n"),
+        ({"metadata": {"exit": True}}, True, "hi\n"),
+        ({"metadata": {"exit": "3"}}, True, "hi\n"),
+        ({"metadata": "x"}, True, "hi\n"),
+        ("x", True, "hi\n"),
+    ],
+)
+async def test_a_command_that_exits_non_zero_is_not_ok(raw: Any, ok: bool, summary: str) -> None:
+    t = Translator()
+    await t.feed(_exec("c1"))
+    done = {
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "c1",
+        "status": "completed",
+        "content": [{"type": "content", "content": {"type": "text", "text": "hi\n"}}],
+        "rawOutput": raw,
+    }
+    assert await t.feed(done) == [ToolResultEvent(tool_call_id="c1", ok=ok, summary=summary)]
+
+
 async def test_a_tool_call_and_its_result() -> None:
     t = Translator()
     call = {

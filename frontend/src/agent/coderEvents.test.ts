@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { groupSteps } from "./stepGroups";
-import { stepLabel, toolStep } from "./toolSummary";
+import { coderTodos, stepLabel, toolStep } from "./toolSummary";
 import { type TranscriptMessage, applyEvent, streamingAssistant } from "./transcript";
 import type { ChatEvent, TranscriptTurn, ViewPayload } from "./types";
 import { fromTurn } from "./useFullBrain";
@@ -194,5 +194,25 @@ describe("Coder step labels", () => {
     const edits = items[2];
     expect(edits?.kind === "group" && edits.arg).toBe("fetch.py, test_fetch.py");
     expect(edits?.kind === "group" && edits.result).toBe("+4 −2");
+  });
+});
+
+describe("coderTodos", () => {
+  it("reads only a well-formed todo list off a Coder call", () => {
+    const ok = JSON.stringify([
+      { content: "a", status: "completed", priority: "low" },
+      { content: "b", status: "in_progress" },
+    ]);
+    expect(coderTodos("coder.other", ok)).toEqual([
+      { content: "a", status: "completed", priority: "low" },
+      { content: "b", status: "in_progress", priority: "medium" },
+    ]);
+    expect(coderTodos("search", ok)).toBeUndefined();
+    expect(coderTodos("coder.other", undefined)).toBeUndefined();
+    expect(coderTodos("coder.other", "[not json")).toBeUndefined();
+    expect(coderTodos("coder.other", "[]")).toBeUndefined();
+    expect(coderTodos("coder.other", "[1]")).toBeUndefined();
+    expect(coderTodos("coder.other", '[{"status":"pending"}]')).toBeUndefined();
+    expect(coderTodos("coder.other", '[{"content":"a","status":"later"}]')).toBeUndefined();
   });
 });

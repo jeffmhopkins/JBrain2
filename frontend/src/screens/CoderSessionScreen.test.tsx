@@ -93,6 +93,33 @@ const TURNS: TranscriptTurn[] = [
     ],
     tools: [
       {
+        id: "t1",
+        name: "coder.other",
+        ok: true,
+        args: { title: "2 todos", locations: [] },
+        summary: JSON.stringify([
+          { content: "Install rust", status: "completed", priority: "high" },
+          { content: "Build it", status: "pending", priority: "high" },
+        ]),
+        sources: [],
+      },
+      {
+        id: "x1",
+        name: "coder.execute",
+        ok: true,
+        args: { title: "cargo build", locations: [] },
+        summary: "Compiling jc v0.1",
+        sources: [],
+      },
+      {
+        id: "x2",
+        name: "coder.execute",
+        ok: false,
+        args: { title: "cargo test", locations: [] },
+        summary: "1 failed\n\n(exit 101)",
+        sources: [],
+      },
+      {
         id: "r1",
         name: "coder.read",
         ok: true,
@@ -155,10 +182,16 @@ describe("CoderSessionScreen", () => {
     const { container } = render(
       <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />,
     );
-    expect(await screen.findByText("Add a test")).toBeInTheDocument();
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
-    expect(screen.getByText("1 of 3 done")).toBeInTheDocument();
     expect(screen.getByText("in progress")).toBeInTheDocument();
+    // The plan line over the composer keeps it in reach once the card scrolls away.
+    const line = screen.getByRole("button", { name: /^Plan/ });
+    expect(line).toHaveTextContent("Add a test");
+    expect(line).toHaveTextContent("1 of 3 done");
+    fireEvent.click(line);
+    expect(await screen.findByRole("dialog", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.getAllByText("Run the suite")).toHaveLength(2);
     // The plan is read-only: nothing to approve.
     expect(screen.queryByRole("button", { name: /approve/i })).toBeNull();
     // An agent-written link names the host it really goes to.
@@ -166,6 +199,17 @@ describe("CoderSessionScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Worked/ }));
     expect(screen.getByText("Read 2 files")).toBeInTheDocument();
+    // The todo tool's call reads as the plan it wrote, not as its JSON.
+    fireEvent.click(screen.getByText("Updated the plan"));
+    expect(screen.getAllByText("1 of 2 done").length).toBeGreaterThan(0);
+    expect(screen.getByText("Install rust")).toBeInTheDocument();
+    // A run of commands opens as one terminal: prompt lines with their output under them,
+    // a failed one marked.
+    fireEvent.click(screen.getByText("Ran 2 commands"));
+    const term = screen.getByRole("log", { name: "Commands" });
+    expect(term).toHaveTextContent("$cargo build");
+    expect(term).toHaveTextContent("Compiling jc v0.1");
+    expect(term.querySelector(".fb-term-run.bad")).toHaveTextContent("(exit 101)");
     fireEvent.click(screen.getByText("Edited a file"));
     expect(container.querySelector(".cdiff-ln.add")).toHaveTextContent("new");
     expect(container.querySelector(".cdiff-ln.del")).toHaveTextContent("old");
@@ -211,7 +255,7 @@ describe("CoderSessionScreen", () => {
 
   it("dials no terminal until its tab is first opened", async () => {
     render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />);
-    await screen.findByText("Add a test");
+    await screen.findByText("Find the loop");
     expect(sockets).toHaveLength(0);
     fireEvent.click(screen.getByRole("tab", { name: "Terminal" }));
     await waitFor(() => expect(sockets).toHaveLength(1));
@@ -275,7 +319,7 @@ describe("CoderSessionScreen", () => {
     const { container } = render(
       <CoderSessionScreen initial={row({ state: "stopped" })} onClose={vi.fn()} fbDeps={deps()} />,
     );
-    expect(await screen.findByText("Add a test")).toBeInTheDocument();
+    expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(container.querySelector(".omnibox")).toBeNull();
     expect(screen.getAllByText(/Stopped · the disk is kept/)[0]).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Start again" })[0] as HTMLElement);

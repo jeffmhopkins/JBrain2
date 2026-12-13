@@ -3,7 +3,7 @@
 // docs/mocks/browse-trace/inline-tool-marks.html, owner request 2026-10-06). Pure, so the
 // placement and the wording are testable without rendering a bubble.
 
-import { stepLabel } from "./toolSummary";
+import { coderCount, coderLabel, coderTodos, isCoderTool, stepLabel } from "./toolSummary";
 import type { ToolActivity } from "./transcript";
 
 export interface ToolMarkGroup {
@@ -24,25 +24,39 @@ export interface ToolMarkGroup {
  * already lists it. One at the end of the text shown so far gets its mark at once (owner,
  * 2026-10-06: the latest tool should show the same way while the model goes on thinking),
  * and one past it waits until the paced reveal reaches it. Consecutive tools at the same offset share one mark:
- * "Searched the web ×2" when they are the same tool, "3 tools used" when not. */
-export function toolMarks(tools: readonly ToolActivity[], textLength: number): ToolMarkGroup[] {
-  const groups: { offset: number; tools: ToolActivity[] }[] = [];
+ * "Searched the web ×2" when they are the same tool, "3 tools used" when not. `spot` is
+ * where an offset's mark will actually sit (`snapBreak`): offsets with only thinking, or
+ * nothing that can take a mark, between them land together and share one mark too
+ * (owner, 2026-12-13: one "Ran 23 commands", not a stack of "×2"s). */
+export function toolMarks(
+  tools: readonly ToolActivity[],
+  textLength: number,
+  spot: (offset: number) => number = (offset) => offset,
+): ToolMarkGroup[] {
+  const groups: { offset: number; at: number; tools: ToolActivity[] }[] = [];
   for (const tool of tools) {
     const offset = tool.textOffset;
     if (offset === undefined || offset <= 0 || offset > textLength) continue;
+    const at = spot(offset);
     const last = groups.at(-1);
-    if (last && last.offset === offset) last.tools.push(tool);
-    else groups.push({ offset, tools: [tool] });
+    if (last && last.at === at) last.tools.push(tool);
+    else groups.push({ offset, at, tools: [tool] });
   }
   return groups.map(({ offset, tools: group }) => {
     const first = group[0] as ToolActivity;
     const same = group.every((t) => t.name === first.name);
-    const label =
-      group.length === 1
-        ? stepLabel(first.name)
-        : same
-          ? `${stepLabel(first.name)} ×${group.length}`
-          : `${group.length} tools used`;
+    const label = group.every((t) => coderTodos(t.name, t.summary))
+      ? "Updated the plan"
+      : same && isCoderTool(first.name)
+        ? coderLabel(
+            first.name,
+            group.reduce((n, t) => n + coderCount(t.name, t.args), 0),
+          )
+        : group.length === 1
+          ? stepLabel(first.name)
+          : same
+            ? `${stepLabel(first.name)} ×${group.length}`
+            : `${group.length} tools used`;
     const brief = group.length === 1 ? browseBrief(first) : undefined;
     return {
       key: first.id,

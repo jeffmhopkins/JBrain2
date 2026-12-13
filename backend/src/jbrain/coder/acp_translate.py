@@ -75,7 +75,8 @@ DIFF_PROCS: Final = 4
 DIFFS_PER_UPDATE: Final = 8
 DIFFS_PER_TURN: Final = 200
 OUTPUT_TAIL: Final = 64 * 1024
-TRANSLATED_CAP: Final = 8 * 1024 * 1024
+# Each streamed token is its own event, envelope and all: room for an hour's turn.
+TRANSLATED_CAP: Final = 32 * 1024 * 1024
 MAX_TITLE: Final = 300
 MAX_PATH: Final = 1024
 MAX_LOCATIONS: Final = 20
@@ -129,6 +130,15 @@ def _tool_id(value: object) -> str | None:
     if isinstance(value, str) and 0 < len(value) <= MAX_ID and value.isprintable():
         return value
     return None
+
+
+def _exit_code(update: dict[str, Any]) -> int | None:
+    """A command's exit status, from OpenCode's `rawOutput.metadata.exit`. ACP says only that
+    the call ran (`completed`), so a command that failed would otherwise read as ok."""
+    raw = update.get("rawOutput")
+    meta = raw.get("metadata") if isinstance(raw, dict) else None
+    code = meta.get("exit") if isinstance(meta, dict) else None
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
 
 
 def changed_lines(old: str, new: str) -> int:
@@ -236,6 +246,10 @@ class Translator:
         self.inputs: dict[str, dict[str, Any]] = {}
         # Calls that already showed a diff, in any update.
         self.diffed: set[str] = set()
+        # The answer so far ends how (its last two characters), and whether a tool was
+        # called since: see `_text_delta`.
+        self.text_end = ""
+        self.tool_since_text = False
 
     def _charge(self, events: list[ChatEvent]) -> list[ChatEvent]:
         self.size += sum(len(e.model_dump_json()) for e in events)
@@ -251,7 +265,7 @@ class Translator:
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
             text = _content_text(update.get("content"))
-            return self._charge([TextDelta(text=text)]) if text else []
+            return self._charge([self._text_delta(text)]) if text else []
         if kind == "agent_thought_chunk":
             text = _content_text(update.get("content"))
             return self._charge([ReasoningDelta(text=text)]) if text else []
@@ -268,6 +282,18 @@ class Translator:
         self.skipped[label] += 1
         log.info("coder.acp_unknown_update kind=%s", label)
         return []
+
+    def _text_delta(self, text: str) -> TextDelta:
+        """OpenCode streams each stretch of prose between tool calls with no break of its
+        own, so the next stretch would run on in the last one's paragraph (or list item),
+        and the chat's inline tool marks, which sit at a block's end, would all pile up
+        after it. A stretch that follows a tool call starts a new paragraph."""
+        if self.tool_since_text and self.text_end:
+            trailing = len(self.text_end) - len(self.text_end.rstrip("\n"))
+            text = "\n" * (2 - trailing) + text
+        self.tool_since_text = False
+        self.text_end = (self.text_end + text)[-2:]
+        return TextDelta(text=text)
 
     @staticmethod
     def _label(update: dict[str, Any], fallback: tuple[str, dict[str, Any]] | None):
@@ -293,6 +319,7 @@ class Translator:
             return await self._tool_update(update)
         name, args, _ = self._label(update, None)
         self.calls[call_id] = (name, args)
+        self.tool_since_text = True
         if update.get("title") in (TODO_TOOL, WRITE_TOOL):
             self.tools[call_id] = update["title"]
         events: list[ChatEvent] = [ToolCallEvent(id=call_id, name=name, arguments=args)]
@@ -414,10 +441,12 @@ class Translator:
         if status in ("completed", "failed") and call_id not in self.resulted:
             self.resulted.add(call_id)
             self.inputs.pop(call_id, None)
+            exit_code = _exit_code(update)
+            if exit_code:
+                texts.append(f"(exit {exit_code})")
             summary = tail("\n".join(t for t in texts if t))
-            events.append(
-                ToolResultEvent(tool_call_id=call_id, ok=status == "completed", summary=summary)
-            )
+            ok = status == "completed" and not exit_code
+            events.append(ToolResultEvent(tool_call_id=call_id, ok=ok, summary=summary))
         elif status is not None and status not in _STATUSES:
             self.skipped["status"] += 1
         return events
