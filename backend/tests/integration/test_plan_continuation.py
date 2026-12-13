@@ -204,6 +204,35 @@ async def test_a_step_charges_its_tokens_and_the_owner_resets_the_budget(
         assert plan is not None and plan.background and plan.chain_tokens == 0
 
 
+async def test_approve_takes_only_the_write_the_owner_saw(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    _, pid = await _chat(maker, owner, body=_OPEN, status="not_approved")
+    repo = PlanRepo()
+    async with scoped_session(maker, owner) as s:
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None
+        seen = plan.updated_at
+        await repo.update_plan(s, pid, body="- [ ] something else")  # jerv rewrote it
+    async with scoped_session(maker, owner) as s:
+        assert await repo.approve(s, pid, seen=seen) is None
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None and plan.status == "not_approved"
+        approved = await repo.approve(s, pid, seen=plan.updated_at)
+        assert approved is not None and approved.status == "approved"
+
+
+async def test_the_settle_stops_a_chain_that_spent_its_budget(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    sid, pid = await _chat(maker, owner, body=_OPEN, status="in_work")
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text("UPDATE app.agent_session_plans SET chain_tokens = :t WHERE plan_id = :id"),
+            {"t": FOREGROUND_LIMITS.tokens, "id": pid},
+        )
+    await maybe_schedule_continuation(maker, owner, sid, agent="jerv", stop_reason="end_turn")
+    assert not await _due(maker, owner, sid)
+
+
 async def _due(maker: async_sessionmaker, owner: SessionContext, sid: str) -> bool:
     async with scoped_session(maker, owner) as s:
         plan = await PlanRepo().get_active(s, sid)

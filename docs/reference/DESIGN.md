@@ -2857,7 +2857,10 @@ in the results list below. The foot counts tasks rather than steps. An older Mar
 (`tasks` null) keeps the checklist rendering described next. A draft's foot carries
 **Edit**, **Run in background** (a quiet `plan-mini` button whose hint names the larger
 ceilings) and **Approve**; a plan whose chain used its budget shows the `plan-await` line
-"Paused: this plan used its budget of steps, tokens or time. Send a message to keep going."
+"Paused: this plan used its (background) budget of steps, tokens or time. Send a message to
+keep going." An Approve refused because jerv rewrote the plan after the owner opened it (409)
+re-reads the card and shows "Jerv changed this plan after you opened it. Review it, then
+approve again."
  One registered, data-only view;
 the model authors **no markup, URL, or color** (invariants #1/#9) — the tool result fills
 `{session_id, body, status, updated_at}` only, `status` a **flag enum** (`not_approved |

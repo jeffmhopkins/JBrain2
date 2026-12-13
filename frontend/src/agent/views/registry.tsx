@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import {
+  ApiError,
   type MetricPoint,
   type PlanOut,
   type PlanResult,
@@ -3409,6 +3410,8 @@ export function usePlanState(
   // suppress the poll so it doesn't spin forever on a plan that won't advance until the
   // owner acts again. Cleared by any non-Stop action or once the server re-arms a window.
   const [halted, setHalted] = useState(false);
+  // Approve was refused because jerv rewrote the plan after the owner looked (409).
+  const [stale, setStale] = useState(false);
   // Pause the poll while the tab is backgrounded; reconcile on return so a window armed
   // while away is caught without hammering in the background.
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
@@ -3492,7 +3495,10 @@ export function usePlanState(
   // The plan is "live" (working the checklist) while in_work/approved and neither paused
   // for the owner nor finished — that's when the card polls and can show a countdown.
   const live =
-    (plan.status === "in_work" || plan.status === "approved") && !plan.awaiting && !allDone;
+    (plan.status === "in_work" || plan.status === "approved") &&
+    !plan.awaiting &&
+    !allDone &&
+    !plan.budgetSpent;
 
   // Reconcile the local state with server truth. Guarded three ways: dropped after unmount,
   // dropped while an in-card action is outstanding, and dropped if an action bumped the
@@ -3604,10 +3610,12 @@ export function usePlanState(
       setPlan(planFromOut(out));
       setNow(Date.now()); // re-anchor so an approve/continue armed due-now reads ~0 (no flash)
       setHalted(opts?.halt === true);
+      setStale(false);
       onPlanChanged?.();
-    } catch {
+    } catch (e) {
       // Leave the card for a retry, and re-read it: a 409 on Approve means jerv rewrote the
-      // plan since the owner looked, so show them the newer version.
+      // plan since the owner looked, so show them the newer version and say why.
+      if (e instanceof ApiError && e.status === 409) setStale(true);
       void reconcile();
     } finally {
       busyRef.current = false;
@@ -3628,8 +3636,8 @@ export function usePlanState(
     busyRef.current = true;
     setBusy(true);
     try {
-      await api.editPlan(id, draft);
-      const out = await api.approvePlan(id);
+      const edited = await api.editPlan(id, draft);
+      const out = await api.approvePlan(id, { seenUpdatedAt: edited.updated_at });
       if (!alive.current) return;
       setPlan(planFromOut(out));
       setNow(Date.now()); // re-anchor so the approve-armed due-now start reads ~0 (no flash)
@@ -3647,6 +3655,7 @@ export function usePlanState(
   return {
     sessionId,
     plan,
+    stale,
     state,
     title,
     prose,
@@ -3822,6 +3831,7 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
     countdownVisible,
     countdown,
     plan,
+    stale,
     approve,
     approveBackground,
     startEdit,
@@ -4019,6 +4029,14 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
           </span>
           <span className="plan-await-txt">
             Waiting for you — I won't auto-continue until you reply.
+          </span>
+        </div>
+      )}
+
+      {stale && draftState && !editing && (
+        <div className="plan-await">
+          <span className="plan-await-txt">
+            Jerv changed this plan after you opened it. Review it, then approve again.
           </span>
         </div>
       )}

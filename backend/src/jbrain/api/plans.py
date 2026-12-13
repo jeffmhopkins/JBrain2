@@ -152,14 +152,6 @@ async def get_plan(request: Request, principal: OwnerDep, plan_id: str) -> PlanO
     return _out(plan)
 
 
-def _same_instant(stored: datetime, seen: str) -> bool | None:
-    """Whether the client's `updated_at` names the stored write; None if it can't be read."""
-    try:
-        return datetime.fromisoformat(seen) == stored
-    except ValueError:
-        return None
-
-
 @router.post("/{plan_id}/approve")
 async def approve_plan(
     request: Request, principal: OwnerDep, plan_id: str, body: ApproveIn | None = None
@@ -174,17 +166,19 @@ async def approve_plan(
         # `approve` also clears any stale await-owner (jerv may have paused the draft), so the
         # continuation armed below can actually be claimed — otherwise the approved plan sits.
         opts = body or ApproveIn()
+        seen = None
         if opts.seen_updated_at is not None:
-            current = await _repo.get_by_id(db, plan_id)
-            if current is None:
-                raise HTTPException(status_code=404, detail="no such plan")
-            if _same_instant(current.updated_at, opts.seen_updated_at) is False:
-                raise HTTPException(
-                    status_code=409, detail="the plan changed since you looked; review it again"
-                )
-        approved = await _repo.approve(db, plan_id, background=opts.background)
+            try:
+                seen = datetime.fromisoformat(opts.seen_updated_at)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="unreadable seen_updated_at") from exc
+        approved = await _repo.approve(db, plan_id, background=opts.background, seen=seen)
         if approved is None:
-            raise HTTPException(status_code=404, detail="no such plan")
+            if await _repo.get_by_id(db, plan_id) is None:
+                raise HTTPException(status_code=404, detail="no such plan")
+            raise HTTPException(
+                status_code=409, detail="the plan changed since you looked; review it again"
+            )
         # Only ARM the loop if this is the conversation's ACTIVE plan. Approving a superseded
         # plan (a newer plan was drafted after this card) would arm a continuation the sweep's
         # active-plan guard then drops — a countdown that silently never runs. The plan still

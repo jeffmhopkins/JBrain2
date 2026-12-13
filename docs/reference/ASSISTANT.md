@@ -692,7 +692,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   boundary, and a bounded, owner-interruptible auto-continuation loop works one task per
   turn: it stops on 20 steps, 3M tokens or 3 hours (60 steps, 12M tokens or 24 hours when
   the owner chose **Run in background** at Approve; `ChainLimits`), pauses 10 s between
-  steps while the owner watches and 60 s otherwise, and an Approve that names an older
+  steps it runs on its own while the owner watches and 60 s otherwise, and an Approve that names an older
   write than the stored one is refused (409). Jerv also holds `ask_owner`: the turn ends on the question and the plan waits for
   the answer. See `../plans/JERV_PLANS_AND_TASKS_PLAN.md` (and the original
   `../archive/JERV_PLANNING_TOOL_PLAN.md`).

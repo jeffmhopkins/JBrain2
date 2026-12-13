@@ -620,7 +620,12 @@ class PlanRepo:
         return await self.update_plan(session, plan_id, status=status)
 
     async def approve(
-        self, session: AsyncSession, plan_id: str, *, background: bool = False
+        self,
+        session: AsyncSession,
+        plan_id: str,
+        *,
+        background: bool = False,
+        seen: datetime | None = None,
     ) -> AgentSessionPlan | None:
         """The owner's approve transition on a specific plan: move it to `approved` AND clear any
         stale `awaiting_owner`. jerv may have paused the draft (a not_approved plan is already
@@ -633,9 +638,14 @@ class PlanRepo:
         if plan is None:
             return None
         tasks = plan.tasks if plan.tasks is not None else tasks_from_body(plan.body)
+        # With `seen`, only the write the owner looked at is approved: a rewrite that landed
+        # since (even between this read and the UPDATE) matches no row, and returns None.
         stmt = (
             update(AgentSessionPlan)
-            .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
+            .where(
+                AgentSessionPlan.plan_id == uuid.UUID(plan_id),
+                AgentSessionPlan.updated_at == (seen or plan.updated_at),
+            )
             .values(
                 status="approved",
                 awaiting_owner=False,

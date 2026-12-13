@@ -72,17 +72,6 @@ def test_cancel_live_turn_is_a_no_op_without_a_registry() -> None:
     _cancel_live_turn(_req({}), "sess-1")
 
 
-def test_approve_compares_the_write_the_owner_saw() -> None:
-    from datetime import UTC, datetime
-
-    from jbrain.api.plans import _same_instant
-
-    stored = datetime(2026, 12, 13, 16, 0, 0, 123456, tzinfo=UTC)
-    assert _same_instant(stored, stored.isoformat()) is True
-    assert _same_instant(stored, "2026-12-13T16:00:01+00:00") is False
-    assert _same_instant(stored, "not a time") is None
-
-
 def test_a_chain_is_spent_on_hops_tokens_or_time() -> None:
     from datetime import UTC, datetime, timedelta
 

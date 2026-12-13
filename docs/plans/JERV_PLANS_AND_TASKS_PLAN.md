@@ -274,10 +274,14 @@ existing had to move at once:
   the foreground; 60 steps, 12M tokens or 24 hours for a plan the owner approved with **Run
   in background** (the ceilings are in the button's hint). The owner approving or writing
   anything starts a fresh budget. A spent plan's card says why it stopped.
-- The pause between steps is 10 s while the owner is watching the plan stream (they can Stop
-  at any moment), and stays 60 s otherwise.
-- Approve names the write the owner was looking at (`seen_updated_at`); a newer rewrite
-  answers 409 and the card re-reads the plan, so nothing is approved unseen.
+- Between steps the plan runs on its own, the pause is 10 s while the owner is watching the
+  plan stream (they can Stop at any moment), and stays 60 s otherwise. The step after the
+  owner's own chat turn keeps the 60 s window.
+- Approve names the write the owner was looking at (`seen_updated_at`, also after an edit).
+  The approving UPDATE matches only that write, so a rewrite that lands even between the read
+  and the write answers 409, and the card re-reads the plan and says it changed.
+- A step that errors or is stopped charges no tokens: an error ends the chain (it never
+  re-arms) and a Stop halts it for the owner, so neither can run up the budget unseen.
 - Already true before P2, so not rebuilt: every step is a fresh context seeded only with
   the plan, its results and notes (the hand-off, for plan steps); the next step is a due
   time on the row, so an Ops → Update only delays it; and each finished step sends the
