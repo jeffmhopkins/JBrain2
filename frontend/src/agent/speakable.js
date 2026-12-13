@@ -334,11 +334,12 @@ const MONEY_SUFFIX = { k: "thousand", m: "million", b: "billion", bn: "billion",
 // nobody wants a slug spelled out. www. is dropped.
 const URL_RE = /\bhttps?:\/\/(?:www\.)?([^/\s)]+)[^\s)]*/gi;
 const WWW_RE = /\bwww\.([^/\s)]+)[^\s)]*/gi;
-// A scheme-less "example.org/some/path": only well-known TLDs, so a file name ("speakable.js") or
+// Both lookbehinds anchor a run's start, so a long "a-a-a-…" or "a.a.a.…" is scanned once, not
+// once per character (quadratic, a frozen tab on ~100 KB). A scheme-less "example.org/some/path": only well-known TLDs, so a file name ("speakable.js") or
 // a decimal never matches, and never the domain half of an email address. The path is dropped.
 const BARE_DOMAIN_RE =
-  /(?<![@\w.\/])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b(?:\/[^\s)]*)?/gi;
-const EMAIL_RE = /\b([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi;
+  /(?<![@\w.\/-])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b(?:\/[^\s)]*)?/gi;
+const EMAIL_RE = /(?<![\w.+-])([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b/gi;
 const domainWords = (host) => host.replace(/\.+$/, "").split(".").join(" dot ");
 
 // --- tables → sentences ----------------------------------------------------------------

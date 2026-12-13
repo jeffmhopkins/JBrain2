@@ -165,9 +165,7 @@ RUN ( uv python install 3.12 \
 # on the regex passes alone.
 RUN ( [ -x /opt/tts-venv/bin/python ] \
    && uv pip freeze --python /opt/tts-venv > /tmp/tts-venv.before \
-   && uv pip install --python /opt/tts-venv --no-cache \
-        --extra-index-url https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
-        nemo-text-processing==1.2.0 \
+   && uv pip install --python /opt/tts-venv --no-cache nemo-text-processing==1.2.0 \
    && /opt/tts-venv/bin/python -c "import kokoro_onnx, misaki.en, misaki.espeak, en_core_web_sm" \
    && /opt/tts-venv/bin/python -c "from nemo_text_processing.text_normalization.normalize import Normalizer; n = Normalizer(input_case='cased', lang='en', cache_dir='/opt/nemo-tn'); assert n.normalize('Port St. John', punct_post_process=True) == 'Port Saint John'" ) \
  || { echo >&2 "!!!!! [nemo-tn] ==========================================================="; \

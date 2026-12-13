@@ -670,9 +670,9 @@ def _date_sub(m: "re.Match[str]") -> str:
 # leave only the host in words. Bare domains need a well-known TLD so "speakable.js" never matches.
 _URL_RE = re.compile(r"\bhttps?://(?:www\.)?([^/\s)\]]+)[^\s)\]]*", re.IGNORECASE)
 _WWW_RE = re.compile(r"\bwww\.([^/\s)\]]+)[^\s)\]]*", re.IGNORECASE)
-_EMAIL_RE = re.compile(r"\b([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"(?<![\w.+-])([\w.+-]+)@((?:[a-z0-9-]+\.)+[a-z]{2,})\b", re.IGNORECASE)
 _BARE_DOMAIN_RE = re.compile(
-    r"(?<![@\w./])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b"
+    r"(?<![@\w./-])((?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|dev|app|info|co|us|uk|tv))\b"
     r"(?:/[^\s)\]]*)?",
     re.IGNORECASE,
 )
