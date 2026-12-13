@@ -1,6 +1,6 @@
 # JBrain2 — Daily News v2 (Briefing Engine) Plan
 
-> **Status:** In progress · **Last verified:** 2026-08-14 · **Waves:** V1✅ V2◻️ V3✅
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** V1✅ V2◻️ V3✅
 
 A lean, deterministic-gather → single-writer engine for the daily-news briefing. It was built
 side-by-side with the fan pipeline for a risk-free A/B (V1); the briefing engine won decisively
@@ -145,6 +145,27 @@ emitted no visible briefing, so a **chars=0 report** was persisted while the PWA
 Note: the writer rides the shared `agent.turn` task, so swapping the agent chat model silently
 swaps the news writer too. Giving the writer its own routable task (or a forced non-thinking
 config) is a natural follow-up, called out in the failure_detail remedy.
+
+## Tuned for the local Qwen writer (no absence commentary)
+
+After the switch to the local Qwen models (Qwen4 35B-A3B on the Pooled engine), a week of
+briefings (December 8–13) read aloud a running list of what they *didn't* have: "the sources
+gathered did not include a launch window", "one gap to flag: no new SpaceX reporting", "one note
+on sourcing", and a spoken Scope note at the end. Qwen was following the shared synthesizer's
+research-report rules (name every gap, close on a Scope note) and the objective's topic lists
+literally, as a checklist to account for. Fixed in the writer prompt, without touching the
+pipeline:
+
+- **Empty beats leave the outline.** A beat that gathered nothing is dropped from the headings
+  the writer is given and from the article block, and is not a repair case. Only sections with
+  articles are required; the repair note asks for their stories, never a "nothing new" line.
+- **Spoken briefing rules override the system prompt.** The writer prompt says to report only
+  what the articles contain, never what is missing; that the objective's topics are what to
+  include, not a checklist; no sourcing commentary; and no Scope or production note. A short
+  reminder repeats it after the SOURCES list, where Qwen weighs a long prompt most.
+- **A `## Scope` section is stripped** from the briefing as a backstop.
+- The preset objective drops "always surface SpaceX", "say so in one short sentence" for an empty
+  section, and spells out that a missing launch or weather alert is simply not mentioned.
 
 ## Tradeoffs / open risks
 

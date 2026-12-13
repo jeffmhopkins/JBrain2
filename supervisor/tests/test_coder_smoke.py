@@ -198,6 +198,7 @@ class FakeOps:
         relay_secret: str | None = None,
         core_ip: str | None = None,
         build: str | None = None,
+        desktop: bool = False,
     ) -> str:
         self.calls.append(("gateway", sid, model_token, net.gateway, core_ip))
         self._maybe_fail("run_gateway")

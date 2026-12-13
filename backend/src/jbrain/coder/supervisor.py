@@ -410,3 +410,30 @@ async def egress_modes(
     resp = await _call(client, "POST", "/coder/egress_modes", token, json={"sessions": sessions})
     listed = _json(resp, 200).get("listed")
     return listed if isinstance(listed, int) else 0
+
+
+# A screenshot is re-encoded in a container that starts, decodes and is removed: seconds,
+# with room for a cold desktop image and the supervisor's two-slot queue (C6b).
+REENCODE_TIMEOUT_S = 60.0
+
+
+async def reencode(client: httpx.AsyncClient, token: str, png: bytes) -> bytes:
+    """A desktop session's screenshot, decoded in a throwaway container and written anew
+    by the supervisor: the only PNG llama-server sees. 422 when it is not a screenshot
+    the decoder takes (with why), 503 while the decoder is busy or not built, 504 when
+    the supervisor cannot be reached."""
+    try:
+        resp = await client.post(
+            "/coder/reencode",
+            content=png,
+            headers={**_headers(token), "Content-Type": "application/octet-stream"},
+            timeout=REENCODE_TIMEOUT_S,
+        )
+    except httpx.TransportError as exc:
+        raise CoderSupervisorError(504, f"supervisor: {type(exc).__name__}") from None
+    if resp.status_code == 200 and resp.headers.get("content-type") == "image/png":
+        return resp.content
+    if resp.status_code in (413, 422):
+        raise CoderSupervisorError(422, f"supervisor: {_detail(resp)}")
+    status = 503 if resp.status_code == 503 else 502
+    raise CoderSupervisorError(status, f"supervisor: {_detail(resp)}")

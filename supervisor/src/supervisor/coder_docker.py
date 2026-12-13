@@ -431,6 +431,7 @@ class CoderDockerOps:
         relay_secret: str | None = None,
         core_ip: str | None = None,
         build: str | None = None,
+        desktop: bool = False,
     ) -> str:
         """Create and start `jbc-<sid>-gw` on `jbc<sid>` (fixed address) and on
         coder_core at `core_ip`, and return the latter. The address is picked and its
@@ -446,6 +447,9 @@ class CoderDockerOps:
             "CODER_EGRESS": "coder-egress:3128",
             "CODER_LISTEN_IP": net.gateway,
         }
+        if desktop:
+            # Larger completions: the history carries the session's screenshots (C6b).
+            environment["CODER_DESKTOP"] = "1"
         kind = CODER_SMOKE_KIND
         if core_ip is not None and (
             ipaddress.ip_address(core_ip) not in CODER_CORE_GW_RANGE

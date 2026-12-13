@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { emitReadAloudSettings } from "./readAloudBus";
-import { useReadAloud } from "./useReadAloud";
+import { RENDER_TIMEOUT_MS, sealedLength, useReadAloud } from "./useReadAloud";
 
 vi.mock("../api/client", () => ({
   api: { getSettings: vi.fn(), brainVoices: vi.fn(), brainTts: vi.fn() },
@@ -189,6 +189,42 @@ describe("useReadAloud auto-play", () => {
       "Grass is green.",
       "And done.", // pause-authoring gives the punctuation-less tail a terminal period
     ]);
+  });
+
+  it("speaks a stretch the moment a tool call or thinking follows it", () => {
+    // Qwen interleaves: "…may take a while):" then a tool runs for minutes. Nothing new reaches
+    // the answer until it ends, and the stretch has no sentence boundary of its own.
+    const { result } = renderHook(() => useReadAloud());
+    const said = () => synth.speak.mock.calls.map((c) => c[0].text);
+    const first = "Now the lint, which may take a while:";
+    act(() => result.current.feed("1", first, false));
+    expect(said()).toEqual([]);
+    act(() => result.current.feed("1", first, false, first.length));
+    expect(said()).toEqual(["Now the lint, which may take a while:"]);
+    // The next stretch speaks on its own, never re-speaking or swallowing the sealed one.
+    const both = `${first}\n\nLint passed. Next the tests`;
+    act(() => result.current.feed("1", both, false, first.length));
+    expect(said().slice(1)).toEqual(["Lint passed."]);
+    act(() => result.current.feed("1", both, true, first.length));
+    expect(said().slice(2)).toEqual(["Next the tests."]);
+  });
+
+  it("does not skip new text when the answer shrinks under the cursor", () => {
+    const { result } = renderHook(() => useReadAloud());
+    const said = () => synth.speak.mock.calls.map((c) => c[0].text);
+    act(() => result.current.feed("1", "Kept. Leaked analysis here. ", false));
+    expect(said()).toEqual(["Kept.", "Leaked analysis here."]);
+    // The leaked round moved back into the thinking: the answer is shorter than what was read.
+    act(() => result.current.feed("1", "Kept. ", false));
+    act(() => result.current.feed("1", "Kept. The answer.", true));
+    expect(said().slice(2)).toEqual(["The answer."]);
+  });
+
+  it("seals a turn up to its last tool call, or all of it while thinking", () => {
+    const tools = [{ textOffset: 0 }, { textOffset: 5 }, {}, { textOffset: 99 }];
+    expect(sealedLength({ text: "Hi.\n\nMore text", thinking: false, tools })).toBe(5);
+    expect(sealedLength({ text: "Hi.\n\nMore text", thinking: true, tools: [] })).toBe(14);
+    expect(sealedLength({ text: "", thinking: false, tools: [] })).toBe(0);
   });
 
   it("clears playing once the final fed chunk finishes", () => {
@@ -385,6 +421,24 @@ describe("useReadAloud piper engine", () => {
     await waitFor(() => expect(synth.speak).toHaveBeenCalledTimes(1));
     expect(brainTts).toHaveBeenCalledTimes(1); // tried piper first
     expect(synth.speak.mock.calls[0]?.[0].text).toBe("read me."); // then the device voice
+  });
+
+  it("carries on in the device voice when a piper render never answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { result } = renderHook(() => useReadAloud());
+      await waitFor(() => expect(result.current.available).toBe(true));
+      brainTts.mockImplementation(() => new Promise<Blob>(() => {}));
+      stubNative();
+      act(() => result.current.feed("1", "First one. Second one. ", false));
+      expect(synth.speak).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(RENDER_TIMEOUT_MS + 1);
+      });
+      expect(synth.speak.mock.calls.map((c) => c[0].text)).toEqual(["First one.", "Second one."]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses the device voice when the engine is native even with box voices", async () => {

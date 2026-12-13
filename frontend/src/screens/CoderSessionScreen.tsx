@@ -16,6 +16,7 @@ import type { PlanEntry } from "../agent/types";
 import { type FullBrainDeps, useFullBrain } from "../agent/useFullBrain";
 import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
+import { DesktopSwitch } from "../coder/DesktopSwitch";
 import {
   MOVING_STATES,
   NETWORK_MODES,
@@ -77,6 +78,9 @@ export function CoderSessionScreen({
   const [netOpen, setNetOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  // The desktop a Start again asks for: one value for the chat's and the terminal's copy
+  // of the stopped panel, back to the row's own whenever the row changes it.
+  const [startDesktop, setStartDesktop] = useState(initial.desktop);
   // The terminal dials `/pty` (a shell and one of the session's four terminal slots) only
   // once the owner first opens its tab, then stays mounted so its scrollback survives.
   const [termOpened, setTermOpened] = useState(false);
@@ -125,7 +129,12 @@ export function CoderSessionScreen({
     return () => clearInterval(timer);
   }, [moving, fb.busy, held, reread]);
 
+  useEffect(() => {
+    setStartDesktop(row.desktop);
+  }, [row.desktop]);
+
   async function act(run: () => Promise<CoderSession>) {
+    if (acting) return;
     setRefusal(null);
     setActing(true);
     try {
@@ -140,10 +149,40 @@ export function CoderSessionScreen({
   const startAgain = () => {
     setTermNote(null);
     setTermNonce((n) => n + 1);
-    void act(() => api.coderStart(row.sid));
+    // Sent only when changed: left out, the session keeps what it had.
+    const desktop = startDesktop === row.desktop ? undefined : startDesktop;
+    void act(() => api.coderStart(row.sid, { desktop }));
+  };
+  // A running sandbox's limits are not changed live (C6b): the desktop rides a restart
+  // onto the same disk. Written out rather than one `act`, so a start refused after the
+  // stop (no vision, the memory budget) leaves the screen on the stopped row it now is.
+  const restartSwitchingDesktop = async () => {
+    setMenu(false);
+    if (acting) return;
+    setRefusal(null);
+    setActing(true);
+    const desktop = !row.desktop;
+    try {
+      setRow(await api.coderStop(row.sid));
+    } catch (err) {
+      setRefusal(detailOf(err));
+      setActing(false);
+      return;
+    }
+    try {
+      setRow(await api.coderStart(row.sid, { desktop }));
+      setTermNote(null);
+      setTermNonce((n) => n + 1);
+    } catch (err) {
+      setStartDesktop(desktop);
+      setRefusal(`Stopped, but not started again: ${detailOf(err)}`);
+    } finally {
+      setActing(false);
+    }
   };
   const stop = () => {
     setMenu(false);
+    if (acting) return;
     void act(() => api.coderStop(row.sid));
   };
   const remove = async () => {
@@ -200,6 +239,10 @@ export function CoderSessionScreen({
           <SessionMenu
             canStop={row.state === "running" || row.state === "creating"}
             onStop={stop}
+            desktop={row.desktop}
+            canRestart={row.state === "running"}
+            acting={acting}
+            onRestart={() => void restartSwitchingDesktop()}
             onDelete={() => {
               setMenu(false);
               setConfirmDelete(true);
@@ -283,7 +326,13 @@ export function CoderSessionScreen({
               onOpenLauncher={() => {}}
             />
           ) : (
-            <NotRunning row={row} acting={acting} onStart={startAgain} />
+            <NotRunning
+              row={row}
+              acting={acting}
+              desktop={startDesktop}
+              onDesktop={setStartDesktop}
+              onStart={startAgain}
+            />
           )}
         </div>
         <div
@@ -322,7 +371,13 @@ export function CoderSessionScreen({
               </button>
             </div>
           ) : (
-            <NotRunning row={row} acting={acting} onStart={startAgain} />
+            <NotRunning
+              row={row}
+              acting={acting}
+              desktop={startDesktop}
+              onDesktop={setStartDesktop}
+              onStart={startAgain}
+            />
           )}
         </div>
       </div>
@@ -435,10 +490,14 @@ function HoldLine({ hold }: { hold: CoderHold }): ReactNode {
 function NotRunning({
   row,
   acting,
+  desktop,
+  onDesktop,
   onStart,
 }: {
   row: CoderSession;
   acting: boolean;
+  desktop: boolean;
+  onDesktop: (on: boolean) => void;
   onStart: () => void;
 }): ReactNode {
   if (row.state === "creating") {
@@ -477,6 +536,7 @@ function NotRunning({
         The clone and its changes are still here. Starting again boots a fresh sandbox on the same
         disk.
       </p>
+      <DesktopSwitch on={desktop} onChange={onDesktop} disabled={acting} />
       <button type="button" className="coder-btn pri" disabled={acting} onClick={onStart}>
         {acting ? "Starting…" : "Start again"}
       </button>
@@ -487,11 +547,19 @@ function NotRunning({
 function SessionMenu({
   canStop,
   onStop,
+  desktop,
+  canRestart,
+  acting,
+  onRestart,
   onDelete,
   onDismiss,
 }: {
   canStop: boolean;
   onStop: () => void;
+  desktop: boolean;
+  canRestart: boolean;
+  acting: boolean;
+  onRestart: () => void;
   onDelete: () => void;
   onDismiss: () => void;
 }): ReactNode {
@@ -511,9 +579,15 @@ function SessionMenu({
           <small>Coming soon</small>
         </button>
         {canStop && (
-          <button type="button" role="menuitem" onClick={onStop}>
+          <button type="button" role="menuitem" disabled={acting} onClick={onStop}>
             <span>Stop</span>
             <small>Ends the sandbox; the disk is kept</small>
+          </button>
+        )}
+        {canRestart && (
+          <button type="button" role="menuitem" disabled={acting} onClick={onRestart}>
+            <span>{desktop ? "Restart without the desktop" : "Restart with the desktop"}</span>
+            <small>A fresh sandbox on the same disk; a running turn ends</small>
           </button>
         )}
         <hr />

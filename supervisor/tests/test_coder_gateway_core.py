@@ -211,6 +211,22 @@ def test_a_session_gateway_gets_its_core_inputs() -> None:
     assert config.relay_port == 7000
 
 
+def test_a_desktop_gateway_takes_larger_completions_with_fewer_waiting() -> None:
+    plain = gw.Gateway(gw.load_config(core_env()))
+    assert plain.config.desktop is False and plain.llm_body == 8 * 1024 * 1024
+    desktop = gw.Gateway(gw.load_config(core_env(CODER_DESKTOP="1")))
+    assert desktop.config.desktop is True and desktop.llm_body == 24 * 1024 * 1024
+    # 1 in flight + 2 waiting: the bodies held stay well inside the gateway's 256 MB.
+    assert desktop.lanes["llm"]._cap == 3  # pyright: ignore[reportPrivateUsage]
+    assert desktop.lanes["mcp"]._cap == plain.lanes["mcp"]._cap  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("value", ["0", "yes", "true", " 1"])
+def test_a_malformed_desktop_switch_refuses_to_start(value: str) -> None:
+    with pytest.raises(gw.ConfigError, match="CODER_DESKTOP"):
+        gw.load_config(core_env(CODER_DESKTOP=value))
+
+
 def test_a_smoke_gateway_has_no_core_listener() -> None:
     config = gw.load_config(env())
     assert (config.relay_secret, config.sandbox_ip, config.core_ip) == (

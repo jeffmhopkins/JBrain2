@@ -24,6 +24,7 @@ function row(over: Partial<CoderSession> & Pick<CoderSession, "sid">): CoderSess
     last_owner_activity_at: iso(MINUTE),
     started_at: iso(30 * MINUTE),
     stopped_reason: null,
+    desktop: false,
     hold: null,
     ...over,
   };
@@ -258,7 +259,12 @@ export function mockCoder(path: string, method: string, body: unknown): Response
     return json(sessionsNow());
   }
   if (path === "/api/coder/sessions" && method === "POST") {
-    const b = body as { repo_url: string; branch: string; network_mode: NetworkMode };
+    const b = body as {
+      repo_url: string;
+      branch: string;
+      network_mode: NetworkMode;
+      desktop?: boolean;
+    };
     if (b.repo_url && !b.repo_url.startsWith("https://")) {
       return json({ detail: "only public https repositories" }, 422);
     }
@@ -273,6 +279,7 @@ export function mockCoder(path: string, method: string, body: unknown): Response
       repo_url: b.repo_url,
       branch: b.branch,
       network_mode: b.network_mode,
+      desktop: b.desktop === true,
       model: live?.model ?? "Flash-Next",
       created_at: iso(0),
       last_owner_activity_at: iso(0),
@@ -297,8 +304,9 @@ export function mockCoder(path: string, method: string, body: unknown): Response
       );
     }
     startPolls = 0;
+    const desktop = (body as { desktop?: boolean } | null)?.desktop ?? found.desktop;
     return json(
-      put({ ...found, state: "creating", started_at: iso(0), stopped_reason: null }),
+      put({ ...found, state: "creating", started_at: iso(0), stopped_reason: null, desktop }),
       202,
     );
   }
