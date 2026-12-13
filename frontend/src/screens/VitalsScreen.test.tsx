@@ -1300,18 +1300,16 @@ describe("a turn opened from a call", () => {
       activity: "chat",
     });
     opsVitalsCalls.mockReset().mockResolvedValue(calls({ running: [chat] }));
-    opsTurns
-      .mockReset()
-      .mockResolvedValue(
-        roster([
-          turn({
-            id: "run_old",
-            started_at: "2026-08-16T07:30:00Z",
-            ended_at: "2026-08-16T07:31:00Z",
-          }),
-          turn({ id: "run_parent" }),
-        ]),
-      );
+    opsTurns.mockReset().mockResolvedValue(
+      roster([
+        turn({
+          id: "run_old",
+          started_at: "2026-08-16T07:30:00Z",
+          ended_at: "2026-08-16T07:31:00Z",
+        }),
+        turn({ id: "run_parent" }),
+      ]),
+    );
     opsTurnDetail.mockReset().mockResolvedValue({ steps: [], output: null, prompt: null });
     const onSelectTurn = vi.fn();
     const { rerender } = render(
