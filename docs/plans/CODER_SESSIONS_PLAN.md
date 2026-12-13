@@ -1075,12 +1075,12 @@ targeted-only `coder` mode of `useFullBrain` under the one omnibox without its m
 renders the `plan` card (read-only), `tool_call_patch` in place, the `diff` view in its edit
 step, `coder.<kind>` labels grouped by kind, the hold line from `hold`, the host beside an
 agent-written link, and a stopped session's Start again. Terminal is jcode's xterm glue,
-generalized (URL and resize-frame shape), on `/pty`. C4 still owes: the **Preview** tab and
+generalized (URL and resize-frame shape), on `/pty`. A stored turn keeps its plan (the
+`plan` column on `app.agent_turns`) and every file's diff of an edit (`diffs` on the step),
+so a reopened chat shows both as they were live. C4 still owes: the **Preview** tab and
 all of its hardening above (the tab is drawn disabled); **Download changes** (a disabled
 menu item); **External LLM in Settings**; **chat share links** for a Coder transcript and
-the share renderer for the new events; **storing the plan with the turn** and **every diff
-of an edit** (`TranscriptAccumulator` keeps the plan only in the live snapshot and one
-`view` per step, so a reopened turn shows no plan and only an edit's last diff); starting a
+the share renderer for the new events; starting a
 **lost** session again (the api starts only `stopped`); and the on-box sign-off.*
 
 - Mocks first, under `../mocks/coder-session/`, per `../reference/DESIGN.md`.

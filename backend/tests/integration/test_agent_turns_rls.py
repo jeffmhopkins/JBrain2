@@ -102,6 +102,19 @@ async def test_record_answer_persists_the_answer_only(maker: async_sessionmaker)
         ("assistant", "Here's the breakdown outline:\n- Point one"),
     ]
     assert turns[0].tools[0]["name"] == "read_external_video"
+    assert turns[0].plan is None
+
+
+async def test_a_coder_turns_plan_round_trips(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    info = await AgentSessionRepo(maker).create(owner, domain_scopes=["general"], title="c")
+    store = AgentTranscript(maker)
+    plan = [{"content": "fix it", "status": "completed", "priority": "high"}]
+    await store.record_answer(
+        owner, session_id=info.id, run_id=None, assistant_text="done", tools=[], plan=plan
+    )
+    turns = await store.load(owner, info.id)
+    assert turns[0].plan == plan
 
 
 async def test_child_tool_steps_and_reasoning_round_trip(maker: async_sessionmaker) -> None:

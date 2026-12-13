@@ -185,7 +185,15 @@ class TranscriptAccumulator:
             # tool-result views replay on reopen.
             step = self._steps.get(event.tool_call_id)
             if step is not None:
-                step["view"] = event.view.model_dump()
+                view = event.view.model_dump()
+                if view.get("view") == "diff":
+                    # A Coder edit can change several files, one diff each: keep them all,
+                    # a later diff of a path replacing the earlier (the live reducer's shape).
+                    path = view["data"].get("path")
+                    kept = [d for d in step.get("diffs", []) if d["data"].get("path") != path]
+                    step["diffs"] = [*kept, view]
+                else:
+                    step["view"] = view
         elif event.type == "done":
             self.stop_reason = event.stop_reason
             self.done = True

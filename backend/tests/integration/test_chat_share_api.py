@@ -143,11 +143,19 @@ async def test_chat_share_api_end_to_end(
         assert shared["turns"] == owner_turns
 
         # A turn the owner adds later shows on the visitor's next load.
+        plan = [{"content": "look it up", "status": "completed", "priority": "medium"}]
         await transcript.record_answer(
-            owner, session_id=sid, run_id=None, assistant_text="A follow-up.", tools=[]
+            owner,
+            session_id=sid,
+            run_id=None,
+            assistant_text="A follow-up.",
+            tools=[],
+            plan=plan,
         )
         later = public.get(f"/api/chat-share/{token}").json()
         assert [t["content"] for t in later["turns"]][-1] == "A follow-up."
+        # A Coder turn's plan is the owner's own working state: a share leaves it out.
+        assert later["turns"][-1]["plan"] is None
 
         # Favicons: a host the chat reached is served (either spelling); any other 404s
         # without the box fetching it.
@@ -163,6 +171,9 @@ async def test_chat_share_api_end_to_end(
         assert public.get(f"/api/sessions/{sid}/transcript").status_code in (401, 403)
 
         assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+        # The owner's own reopen does show it.
+        mine = client.get(f"/api/sessions/{sid}/transcript").json()
+        assert mine[-1]["plan"] == plan
         # Two page loads counted; favicon lookups are not views.
         assert client.get(f"/api/sessions/{sid}/shares").json()[0]["view_count"] == 2
 

@@ -89,7 +89,8 @@ async def view_chat_share(
         title=chat.title,
         agent=chat.agent,
         last_active_at=chat.last_active_at,
-        turns=[turn_out(t) for t in chat.turns],
+        # A Coder turn's plan stays out, as jerv's plan card does ("Plan not included").
+        turns=[turn_out(t).model_copy(update={"plan": None}) for t in chat.turns],
     )
 
 

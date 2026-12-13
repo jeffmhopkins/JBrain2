@@ -312,11 +312,14 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
       // A step view replays onto its own step; the bubble's list below skips the same set,
       // so a reopened turn puts the code listing back exactly where it was live. A Coder
       // diff goes to the step's diff list, the shape the live reducer builds.
-      ...(tool.view?.view === "diff"
-        ? { diffs: [tool.view] }
-        : tool.view && STEP_VIEWS.has(tool.view.view)
-          ? { view: tool.view }
-          : {}),
+      // (`diffs` since every diff was stored; a turn stored before keeps its last in `view`.)
+      ...(tool.diffs?.length
+        ? { diffs: tool.diffs }
+        : tool.view?.view === "diff"
+          ? { diffs: [tool.view] }
+          : tool.view && STEP_VIEWS.has(tool.view.view)
+            ? { view: tool.view }
+            : {}),
       ...(tool.text_offset !== undefined ? { textOffset: tool.text_offset } : {}),
       ...(tool.reasoning_offset !== undefined ? { reasoningOffset: tool.reasoning_offset } : {}),
     })),
