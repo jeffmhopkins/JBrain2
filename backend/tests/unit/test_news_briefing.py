@@ -147,8 +147,18 @@ async def test_deep_research_daily_news_delegates_and_keeps_its_row(saved: list[
         feeds=_FakeFeeds(_FEEDS),  # type: ignore[arg-type]
     )
     out = await svc._run_briefing(CTX, rp)
-    assert "DEEP RESEARCH REPORT" in str(out)
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert str(out).startswith(f"DEEP RESEARCH REPORT — {rp.question}\n")
+    assert "\n(complexity: deep; 1 sub-agent finding(s); gap round skipped" in str(out)
     assert [r["tool"] for r in saved] == ["deep_research"]
+    row = saved[0]
+    assert (row["complexity"], row["rounds"], row["sub_agents"]) == ("deep", 1, 1)
+    assert (row["analyzed"], row["revised"], row["truncated"]) == (False, False, False)
+    assert (row["source_mode"], row["retention_days"]) == ("web", 7)
+    assert [s["read"] for s in row["sources"]] == [True]
+    data = out.view.data
+    assert (data["sub_agents"], data["rounds"]) == (1, 1)
+    assert data["children"][0]["persona"] == "research_fetch"
 
 
 async def test_an_unbound_ref_refuses() -> None:

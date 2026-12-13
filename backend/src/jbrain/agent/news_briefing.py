@@ -128,6 +128,10 @@ class NewsBriefingService:
             rp = render_preset(name, rendered)
         except PresetError as exc:
             return _refuse(str(exc))
+        # The framing and finding count assume a web briefing; a library-mode one would need
+        # the pipeline's source labels, so it is refused until one exists.
+        if rp.source_mode != "web":
+            return _refuse(f"briefing {name!r} is not a web briefing.")
         with model_calls.about(
             activity=model_calls.JOBS,
             kind="Daily briefing",
@@ -174,7 +178,7 @@ class NewsBriefingService:
             result.report_md,
         )
         report = finalize_sources(body, result.sources)
-        findings = sum(1 for r in result.roster if r.ok)
+        findings = sum(1 for r in result.roster if r.ok and r.persona == "research_fetch")
         truncated = any(r.truncated for r in result.roster)
         await self._persist(
             ctx,
