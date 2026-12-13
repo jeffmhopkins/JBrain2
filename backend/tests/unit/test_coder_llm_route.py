@@ -1084,9 +1084,12 @@ def test_a_refused_screenshot_becomes_text_and_is_counted() -> None:
 def test_a_docker_failure_is_text_never_a_hold() -> None:
     from jbrain.coder.supervisor import CoderSupervisorError
 
-    app, _, up, _, _ = _desktop_app(CoderSupervisorError(502, "supervisor: could not start"))
-    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    app, session, up, _, _ = _desktop_app(CoderSupervisorError(502, "supervisor: could not start"))
+    client = _client(app)
+    r = client.post(URL, json=_shot_body(SHOT), headers=AUTH)
     assert r.status_code == 200 and "could not start" in _sent_parts(up)[1]["text"]
+    # Not kept: a failure that may not repeat is asked again on the next call.
+    assert session.screenshots == {}
 
 
 @pytest.mark.parametrize("status", [503, 504])

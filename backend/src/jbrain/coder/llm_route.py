@@ -292,9 +292,9 @@ class _ScreenshotAnswer:
 async def _screenshot(
     session: CoderSession, png: bytes, reencode: Reencoder | None
 ) -> _ScreenshotAnswer:
-    """The answer for one screenshot, from the session's cache or the supervisor. A
-    refusal is cached like a success: OpenCode resends it every call, and asking again
-    would start another container for the same answer."""
+    """The answer for one screenshot, from the session's cache or the supervisor. The
+    decoder's refusal is cached like a success: OpenCode resends it every call, and
+    asking again would start another container for the same answer."""
     key = hashlib.sha256(png).hexdigest()
     cached = session.screenshots.get(key)
     if cached is not None:
@@ -302,6 +302,7 @@ async def _screenshot(
         return cached
     if reencode is None:
         raise Busy("the screenshot decoder is not wired")
+    exc_status = 0
     try:
         out = await reencode(png)
     except coder_sup.CoderSupervisorError as exc:
@@ -309,10 +310,14 @@ async def _screenshot(
         # answer, and holding the call would never change it.
         if exc.status in (503, 504):
             raise Busy(f"the screenshot decoder is unavailable: {exc.detail}") from None
+        exc_status = exc.status
         answer = _ScreenshotAnswer(None, exc.detail.removeprefix("supervisor: ")[:200])
     else:
         answer = _ScreenshotAnswer(PNG_DATA_PREFIX + base64.b64encode(out).decode())
-    session.screenshots[key] = answer
+    if answer.url is not None or exc_status == 422:
+        # Only the decoder's own answer is kept; a 502 (docker, an update's restart, a
+        # supervisor error) may not repeat, so the next call asks again.
+        session.screenshots[key] = answer
     while len(session.screenshots) > SCREENSHOT_CACHE or (
         len(session.screenshots) > 1 and _cache_bytes(session) > SCREENSHOT_CACHE_BYTES
     ):

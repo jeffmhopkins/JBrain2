@@ -43,6 +43,7 @@ import contextlib
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -144,12 +145,14 @@ class ConfigError(ValueError):
 
 
 class HttpError(Exception):
-    """A refusal answered before any response byte has gone to the sandbox."""
+    """A refusal answered before any response byte has gone to the sandbox. `overflow`
+    answers in OpenAI's context-overflow shape instead, which OpenCode compacts on."""
 
-    def __init__(self, status: int, detail: str) -> None:
+    def __init__(self, status: int, detail: str, *, overflow: bool = False) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        self.overflow = overflow
 
 
 class _Cut(Exception):
@@ -453,8 +456,22 @@ def hold_reason(head: bytes) -> str | None:
     return ""
 
 
-def error_response(status: int, detail: str) -> bytes:
-    body = ('{"detail":"' + detail + '"}').encode()
+# A completion over the body cap is a history grown too large (a desktop session's
+# screenshots, C6b): answered as a context overflow so OpenCode compacts it, rather than
+# a 413 it would resend unchanged on every later call.
+OVERFLOW_DETAIL = "the conversation is over the size this session sends; compact it"
+
+
+def error_response(status: int, detail: str, *, overflow: bool = False) -> bytes:
+    if overflow:
+        error = {
+            "message": detail,
+            "type": "invalid_request_error",
+            "code": "context_length_exceeded",
+        }
+        body = json.dumps({"error": error}).encode()
+    else:
+        body = ('{"detail":"' + detail + '"}').encode()
     head = (
         f"HTTP/1.1 {status} {REASONS[status]}\r\n"
         "Content-Type: application/json\r\n"
@@ -612,7 +629,9 @@ class Gateway:
         except HttpError as exc:
             log.info("refused %d %s", exc.status, exc.detail)
             with contextlib.suppress(ConnectionError):
-                writer.write(error_response(exc.status, exc.detail))
+                writer.write(
+                    error_response(exc.status, exc.detail, overflow=exc.overflow)
+                )
                 await writer.drain()
         except (_Cut, ConnectionError, asyncio.IncompleteReadError, TimeoutError):
             pass
@@ -645,7 +664,13 @@ class Gateway:
             if expect:
                 writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                 await writer.drain()
-            body = await self._read_body(reader, request, cap)
+            try:
+                body = await self._read_body(reader, request, cap)
+            except HttpError as exc:
+                if exc.status != 413 or lane_name != "llm":
+                    raise
+                await self._discard(reader, request, cap)
+                raise HttpError(400, OVERFLOW_DETAIL, overflow=True) from None
             log.info("%s %s (%d bytes)", request.method, request.target, len(body))
             watcher = asyncio.create_task(self._watch_client(reader))
             work = asyncio.create_task(
@@ -694,6 +719,30 @@ class Gateway:
             )
         except TimeoutError as exc:
             raise HttpError(408, "body timeout") from exc
+
+    async def _discard(
+        self, reader: asyncio.StreamReader, request: Request, cap: int
+    ) -> None:
+        """Read and drop an over-cap body declared by its length (up to four caps, in
+        the body timeout), so the client gets the answer instead of a reset while it is
+        still sending. Never held: each chunk is dropped as it arrives."""
+        lengths = _header_values(request.headers, "content-length")
+        if len(lengths) != 1 or not lengths[0].isdigit() or len(lengths[0]) > 12:
+            return
+        left = int(lengths[0])
+        if left > 4 * cap:
+            return
+
+        async def drop() -> None:
+            nonlocal left
+            while left > 0:
+                chunk = await reader.read(min(left, self.limits.chunk))
+                if not chunk:
+                    return
+                left -= len(chunk)
+
+        with contextlib.suppress(TimeoutError, ConnectionError):
+            await asyncio.wait_for(drop(), self.limits.body_timeout_s)
 
     async def _read_chunked(self, reader: asyncio.StreamReader, cap: int) -> bytes:
         body = bytearray()

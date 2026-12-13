@@ -1445,7 +1445,9 @@ The agent spent whole turns rebuilding libraries from source because it could no
   call. Because that history carries every screenshot, a desktop session's completion
   body may be 24 MiB (8 otherwise), at the api and at its gateway (`CODER_DESKTOP=1`,
   which also lets only two completions wait, so the bodies held stay inside the gateway's
-  256 MB). Each kept screenshot goes to the supervisor's `POST /coder/reencode`
+  256 MB). A completion over the cap is answered as OpenAI's context overflow
+  (`context_length_exceeded`), the body drained first, so OpenCode compacts the history
+  (which drops the old screenshots) rather than resending it unchanged. Each kept screenshot goes to the supervisor's `POST /coder/reencode`
   (`supervisor/src/supervisor/coder_reencode.py`, at 100%): a decoder slot taken first
   (two, 10 s wait, then 503), the IHDR read at fixed offsets (at most 1920×1200), then
   `coder-png-decode` (`deploy/coder/desktop/png_decode.py`, stdlib, 8-bit RGB or RGBA, no
@@ -1456,7 +1458,8 @@ The agent spent whole turns rebuilding libraries from source because it could no
   unfiltered PNG. The api keeps each answer, a refusal's text too, by the source's
   SHA-256 (16 per session, 48 MiB at most), since OpenCode resends the history every
   call, and asks for one session's screenshots one call at a time. A refused screenshot
-  or a docker failure (502) becomes text and counts in `image_refusals`; only a busy or
+  or a docker failure (502) becomes text and counts in `image_refusals` (a 502 is not
+  kept, so the next call asks again); only a busy or
   unreachable decoder holds the call as `busy`. The prompt is sized with each image at
   `VISION_MAX_IMAGE_TOKENS`, and the desktop is refused at create and start while the
   session's model has no vision. The vision projector is already in every vision model's
