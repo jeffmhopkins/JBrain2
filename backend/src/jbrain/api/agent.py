@@ -702,7 +702,9 @@ async def _tool_artifact_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, DEEP_RESEARCH_TOOL, "plan", "task_note", "save_report"})
+_NO_REPLAY_TOOLS = frozenset(
+    {SPAWN_TOOL, DEEP_RESEARCH_TOOL, "plan", "task_note", "save_report", "news_briefing"}
+)
 
 
 async def _plan_blocks(

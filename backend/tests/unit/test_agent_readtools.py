@@ -937,6 +937,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "plan",
         "task_note",
         "save_report",
+        "news_briefing",
     }
     shipped = {
         "search",
@@ -1701,8 +1702,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "deep_research.tool": (
             "deep_research",
-            13,
-            "9f1a573d104d5be41469fabee7436d7d8c8a204c148c70c7bb86a452acbc0057",
+            14,
+            "318354cbad0b7a5a8581fc158cbb249cb384a30038f00104e567e38b40888198",
+        ),
+        # The daily briefing on its own engine (JERV_PLANS_AND_TASKS_PLAN.md P3).
+        "news_briefing.tool": (
+            "news_briefing",
+            1,
+            "806b99e8f004ae00f05486792861155e9d4bf590cb0438e81f83e2ca1be5fb5f",
         ),
         "deep_produce.tool": (
             "deep_produce",

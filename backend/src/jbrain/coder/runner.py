@@ -39,7 +39,7 @@ import contextlib
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -53,6 +53,7 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.coder.acp_client import (
     FRAME_CAP,
     FROM_NOW,
+    LINE_CAP,
     MAX_QUEUE,
     AcpConnection,
     AcpError,
@@ -139,10 +140,21 @@ def context_window(model: str) -> int:
 REASON_CHARS = 1000
 
 
+# Room on the prompt's ACP line for its envelope and a resumed session's note.
+PROMPT_HEADROOM = 64 * 1024
+
+
+def prompt_fits(text: str, images: Sequence[str]) -> bool:
+    """Whether the prompt fits one ACP line: the relay drops a longer one, and the turn
+    with it. The text is measured as it is sent (JSON, non-ASCII escaped)."""
+    size = len(json.dumps(text)) + sum(len(i) + 64 for i in images)
+    return size + PROMPT_HEADROOM <= LINE_CAP
+
+
 class Attachments(Protocol):
     """The owner's files for one turn (`jbrain.coder.attachments`)."""
 
-    async def upload(self, row: SandboxRow) -> str: ...
+    async def upload(self, row: SandboxRow) -> tuple[str, list[str]]: ...
 
     async def bind(self, turn_id: str) -> None: ...
 
@@ -384,8 +396,8 @@ class CoderRunner:
     ) -> tuple[str, CoderTurn]:
         """Open a run and start driving one owner message. CoderRefused-like ValueError
         texts are the caller's 409 details. `attach` puts the owner's files into the
-        sandbox once the turn is sure to start, and its note rides the prompt (not the
-        recorded message, which keeps the files as its attachments instead)."""
+        sandbox once the turn is sure to start, and its note and images ride the prompt
+        (not the recorded message, which keeps the files as its attachments instead)."""
         ctx = owner_ctx(principal_id)
         row = await self.deps.repo.by_session(ctx, session_id)
         if row is None:
@@ -405,11 +417,13 @@ class CoderRunner:
         self.opening.add(row.sid)
         try:
             try:
-                note = await attach.upload(row) if attach is not None else ""
+                note, images = await attach.upload(row) if attach is not None else ("", [])
             except CoderRefused as exc:
                 raise TurnRefused(exc.status, exc.detail) from None
+            if not prompt_fits(message + note, images):
+                raise TurnRefused(413, "this message is too long to send to the agent")
             return await self._open(
-                ctx, row, session_id, message, prompt=message + note, attach=attach
+                ctx, row, session_id, message, prompt=message + note, images=images, attach=attach
             )
         finally:
             self.opening.discard(row.sid)
@@ -422,6 +436,7 @@ class CoderRunner:
         message: str,
         *,
         prompt: str,
+        images: Sequence[str] = (),
         attach: Attachments | None,
     ) -> tuple[str, CoderTurn]:
         limits = await self.deps.limits()
@@ -449,7 +464,7 @@ class CoderRunner:
             )
             if attach is not None:
                 await attach.bind(turn_id)
-        self._register(turn, self._drive(turn, row, message=prompt))
+        self._register(turn, self._drive(turn, row, message=prompt, images=images))
         return run_id, live
 
     def _register(self, turn: _Turn, driver: Awaitable[None]) -> None:
@@ -483,7 +498,13 @@ class CoderRunner:
             turn.ended.set()
 
     async def _drive(
-        self, turn: _Turn, row: SandboxRow, *, message: str | None, reattach_seq: int | None = None
+        self,
+        turn: _Turn,
+        row: SandboxRow,
+        *,
+        message: str | None,
+        images: Sequence[str] = (),
+        reattach_seq: int | None = None,
     ) -> None:
         """One turn, from its first frame to its close; see the module docstring."""
         live = turn.live
@@ -543,7 +564,13 @@ class CoderRunner:
                         "method": "session/prompt",
                         "params": {
                             "sessionId": turn.acp_id,
-                            "prompt": [{"type": "text", "text": text}],
+                            "prompt": [
+                                {"type": "text", "text": text},
+                                *(
+                                    {"type": "image", "mimeType": "image/png", "data": image}
+                                    for image in images
+                                ),
+                            ],
                         },
                     }
                 )

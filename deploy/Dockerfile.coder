@@ -91,6 +91,9 @@ COPY deploy/coder/coder_probe.py /usr/local/bin/coder-probe
 COPY deploy/coder/coder_smoke.py /usr/local/bin/coder-smoke
 COPY deploy/coder/relay/coder_relay.py /usr/local/bin/coder-relay
 COPY deploy/coder/shell/shell_mcp.py /usr/local/bin/coder-shell-mcp
+# The image decoder the supervisor runs in a throwaway container (C6b), never in a
+# session's own: it decodes a session's PNG so llama-server only decodes the supervisor's.
+COPY deploy/coder/decode/png_decode.py /usr/local/bin/coder-png-decode
 COPY deploy/coder/opencode.json /opt/coder/opencode.json
 COPY deploy/coder/AGENTS.md /opt/coder/AGENTS.md
 # The session owns its system: passwordless sudo for `coder`, apt through the gateway's
@@ -116,8 +119,9 @@ COPY deploy/coder/fixture /opt/coder/fixture
 RUN printf '%s\n' 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/bin:$PATH"' \
       > /etc/profile.d/coder-path.sh
 RUN chmod 0755 /usr/local/bin/coder-probe /usr/local/bin/coder-smoke /usr/local/bin/coder-relay \
-      /usr/local/bin/coder-shell-mcp \
+      /usr/local/bin/coder-shell-mcp /usr/local/bin/coder-png-decode \
  && coder-relay --check \
+ && { /usr/bin/python3 -I /usr/local/bin/coder-png-decode 2>&1 || true; } | grep -q usage \
  && coder-shell-mcp --check \
  && node /opt/coder/fixture/gen.mjs \
  && install -d -o coder -g coder /opt/coder/npm-cache /opt/coder/opencode-deps

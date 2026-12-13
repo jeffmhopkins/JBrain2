@@ -208,14 +208,13 @@ def test_messages_must_be_a_non_empty_list_of_known_roles() -> None:
 @pytest.mark.parametrize(
     "part",
     [
-        {"type": "image_url", "image_url": {"url": "http://192.168.1.1/x.png"}},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}},
         {"type": "input_audio", "input_audio": {"data": "", "format": "wav"}},
         {"type": "file", "file": {}},
+        {"type": "image", "image": "x"},
         "text",
     ],
 )
-def test_any_content_part_but_text_is_refused(part: object) -> None:
+def test_any_content_part_but_text_or_an_image_is_refused(part: object) -> None:
     payload = _body(messages=[{"role": "user", "content": [{"type": "text", "text": "a"}, part]}])
     exc = _refused(payload)
     assert exc.kind == "image" and exc.status == 400
@@ -382,7 +381,7 @@ def test_the_checked_in_desktop_tool_set_loads() -> None:
     assert not set(tools) & set(rc.recorded_tools())
 
 
-# --- C6b: a desktop session's screenshots ----------------------------------------------------
+# --- A session's images (C6b's screenshots, the owner's attachments) --------------------------
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"rest"
 
@@ -393,12 +392,12 @@ def _shot(data: bytes = PNG, prefix: str = rc.PNG_DATA_PREFIX) -> dict[str, Any]
     return {"type": "image_url", "image_url": {"url": prefix + base64.b64encode(data).decode()}}
 
 
-def _desktop(*messages: dict[str, Any]) -> rc.Checked:
-    return check_completion(_body(messages=list(messages)), MODEL, ALLOWED, desktop=True)
+def _with_images(*messages: dict[str, Any]) -> rc.Checked:
+    return check_completion(_body(messages=list(messages)), MODEL, ALLOWED)
 
 
-def test_a_desktop_sessions_screenshot_is_kept_for_reencoding_with_its_url_emptied() -> None:
-    checked = _desktop(
+def test_a_sessions_png_is_kept_for_reencoding_with_its_url_emptied() -> None:
+    checked = _with_images(
         {"role": "user", "content": "go"},
         {"role": "user", "content": [{"type": "text", "text": "Attached"}, _shot()]},
     )
@@ -422,8 +421,8 @@ def test_a_desktop_sessions_screenshot_is_kept_for_reencoding_with_its_url_empti
         {"type": "image_url", "image_url": {"url": rc.PNG_DATA_PREFIX + "A" * 5_600_000}},
     ],
 )
-def test_any_other_image_in_a_desktop_session_becomes_a_line_of_text(part: object) -> None:
-    checked = _desktop({"role": "user", "content": [part]})
+def test_any_other_image_becomes_a_line_of_text(part: object) -> None:
+    checked = _with_images({"role": "user", "content": [part]})
     assert checked.images == ()
     assert checked.payload["messages"][0]["content"] == [
         {"type": "text", "text": rc.OTHER_IMAGE_TEXT}
@@ -432,8 +431,8 @@ def test_any_other_image_in_a_desktop_session_becomes_a_line_of_text(part: objec
 
 
 @pytest.mark.parametrize("role", ["system", "assistant", "tool"])
-def test_an_image_outside_a_user_message_becomes_text_on_the_desktop(role: str) -> None:
-    checked = _desktop({"role": role, "content": [_shot()]})
+def test_an_image_outside_a_user_message_becomes_text(role: str) -> None:
+    checked = _with_images({"role": role, "content": [_shot()]})
     assert checked.images == () and checked.left_out == 1
     assert checked.payload["messages"][0]["content"] == [
         {"type": "text", "text": rc.OTHER_IMAGE_TEXT}
@@ -441,19 +440,21 @@ def test_an_image_outside_a_user_message_becomes_text_on_the_desktop(role: str) 
 
 
 def test_the_left_out_text_typed_by_the_sandbox_is_not_counted() -> None:
-    checked = _desktop({"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]})
+    checked = _with_images(
+        {"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]}
+    )
     assert checked.left_out == 0
 
 
-def test_a_non_image_part_is_still_refused_on_the_desktop() -> None:
+def test_a_non_image_part_is_still_refused_beside_images() -> None:
     with pytest.raises(Refused):
-        _desktop({"role": "user", "content": [{"type": "file", "file": {}}]})
+        _with_images({"role": "user", "content": [{"type": "file", "file": {}}]})
 
 
-def test_only_the_newest_screenshots_are_kept() -> None:
+def test_only_the_newest_images_are_kept() -> None:
     shots = [bytes([i]) * 3 for i in range(rc.MAX_IMAGES + 2)]
     messages = [{"role": "user", "content": [_shot(PNG + s)]} for s in shots]
-    checked = _desktop(*messages)
+    checked = _with_images(*messages)
     assert [i.png for i in checked.images] == [PNG + s for s in shots[2:]]
     kept = checked.payload["messages"]
     assert kept[0]["content"] == [{"type": "text", "text": rc.OLDER_IMAGE_TEXT}]

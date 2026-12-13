@@ -1,4 +1,4 @@
-"""The screenshot decoder the throwaway container runs (deploy/coder/desktop).
+"""The screenshot decoder the throwaway container runs (deploy/coder/decode).
 
 It reads hostile bytes, so what is pinned is that it answers pixels only for the PNGs
 the desktop's screenshots are, refuses everything else with a reason, and never
@@ -17,12 +17,12 @@ from typing import Any
 
 import pytest
 
-DESKTOP = Path(__file__).resolve().parents[2] / "deploy" / "coder" / "desktop"
+DECODE = Path(__file__).resolve().parents[2] / "deploy" / "coder" / "decode"
 
 
 def _load() -> Any:
     spec = importlib.util.spec_from_file_location(
-        "png_decode", DESKTOP / "png_decode.py"
+        "png_decode", DECODE / "png_decode.py"
     )
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

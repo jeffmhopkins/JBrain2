@@ -160,6 +160,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "plan",
             "task_note",
             "save_report",
+            "news_briefing",
             "ask_owner",
             "spawn_subagent",
             "deep_research",

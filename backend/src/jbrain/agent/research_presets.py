@@ -25,7 +25,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
 import yaml
@@ -342,3 +344,40 @@ def render_preset(name: str, variables: dict[str, str]) -> RenderedPreset:
         else "",
         lean_tail=preset.lean_tail,
     )
+
+
+def owner_zone(tz_name: str | None):  # -> ZoneInfo
+    """The owner's IANA zone, or UTC when unset/unrecognized. A bad zone must never crash a
+    render (mirrors SettingsStore.owner_timezone's fail-safe), so any error falls back to UTC."""
+    if tz_name:
+        try:
+            return ZoneInfo(tz_name)
+        except (ZoneInfoNotFoundError, ValueError):
+            pass
+    return ZoneInfo("UTC")
+
+
+def today_str(now_local: datetime) -> str:
+    """The run date as a spoken, human date string (e.g. "Friday, August 09, 2026"), auto-supplied
+    as the `{{today}}` preset variable. It dates a daily preset's question so each day is a distinct
+    dedup row, and gives the writer the day to voice. Computed in the OWNER's local timezone — an
+    evening run in US Eastern is already the next calendar day in UTC, so a UTC date would be a day
+    ahead and split the dedup row (REPORT_PRESET_PLAN.md)."""
+    return now_local.strftime("%A, %B %d, %Y")
+
+
+def now_str(now_local: datetime) -> str:
+    """The current LOCAL date + time of day, auto-supplied as `{{now}}`. It lets a time-sensitive
+    preset frame its window relative to the ACTUAL moment (a "last 24 hours up to now" briefing run
+    at 6 a.m. is really yesterday's news; run at 8 p.m., today's), rather than a bare calendar date
+    that reads the same morning or night. Zone abbreviation included so the model knows the
+    offset."""
+    stamp = now_local.strftime("%A, %B %-d, %Y at %-I:%M %p")
+    zone = now_local.strftime("%Z") or "UTC"
+    return f"{stamp} {zone}"
+
+
+def date_variables(tz_name: str | None) -> dict[str, str]:
+    """The auto-supplied `{{today}}` and `{{now}}` for a run started now, in the owner's zone."""
+    now_local = datetime.now(owner_zone(tz_name))
+    return {"today": today_str(now_local), "now": now_str(now_local)}

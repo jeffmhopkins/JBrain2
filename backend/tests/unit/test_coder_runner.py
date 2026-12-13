@@ -325,16 +325,17 @@ async def test_a_turn_runs_from_connect_to_close() -> None:
 
 
 class Attach:
-    def __init__(self, refuse: Exception | None = None) -> None:
+    def __init__(self, refuse: Exception | None = None, images: list[str] | None = None) -> None:
         self.refuse = refuse
+        self.images = images or []
         self.rows: list[Any] = []
         self.bound: list[str] = []
 
-    async def upload(self, row: Any) -> str:
+    async def upload(self, row: Any) -> tuple[str, list[str]]:
         self.rows.append(row)
         if self.refuse is not None:
             raise self.refuse
-        return "\n\nThe owner attached: /home/coder/uploads/a.txt"
+        return "\n\nThe owner attached: /home/coder/uploads/a.txt", self.images
 
     async def bind(self, turn_id: str) -> None:
         self.bound.append(turn_id)
@@ -356,6 +357,34 @@ async def test_a_turn_s_files_reach_the_prompt_and_bind_to_its_message() -> None
     assert prompt["params"]["prompt"] == [
         {"type": "text", "text": "read it\n\nThe owner attached: /home/coder/uploads/a.txt"}
     ]
+
+
+async def test_a_turn_s_images_follow_its_words_as_acp_image_blocks() -> None:
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    attach = Attach(images=["UE5HMQ==", "UE5HMg=="])
+    _, live = await runner.start_turn(OWNER, CHAT, "look", max_live=2, attach=attach)
+    await _finish(live)
+    assert agent.prompt is not None
+    assert agent.prompt["params"]["prompt"] == [
+        {"type": "text", "text": "look\n\nThe owner attached: /home/coder/uploads/a.txt"},
+        {"type": "image", "mimeType": "image/png", "data": "UE5HMQ=="},
+        {"type": "image", "mimeType": "image/png", "data": "UE5HMg=="},
+    ]
+
+
+async def test_a_prompt_past_one_acp_line_is_refused_before_the_turn_opens() -> None:
+    agent = Agent()
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    attach = Attach(images=["A" * (rn.LINE_CAP // 2), "A" * (rn.LINE_CAP // 2)])
+    with pytest.raises(rn.TurnRefused) as exc:
+        await runner.start_turn(OWNER, CHAT, "look", max_live=2, attach=attach)
+    assert exc.value.status == 413
+    assert runlog.runs == {} and runner.opening == set() and agent.prompt is None
+    # Measured as sent: escaped non-ASCII counts six bytes a character.
+    assert rn.prompt_fits("x" * 1000, [])
+    assert not rn.prompt_fits("\u00e9" * (rn.LINE_CAP // 6), [])
 
 
 async def test_a_file_the_sandbox_refuses_refuses_the_turn() -> None:

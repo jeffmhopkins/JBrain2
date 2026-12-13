@@ -51,9 +51,6 @@ RUN mkdir /tmp/snapshot.d \
 COPY deploy/coder/desktop/coder_desktop.py /usr/local/bin/coder-desktop
 COPY deploy/coder/desktop/desktop_mcp.py /usr/local/bin/coder-desktop-mcp
 COPY deploy/coder/desktop/desktop_probe.py /usr/local/bin/coder-desktop-probe
-# The screenshot decoder the supervisor runs in a throwaway container (C6b), never in a
-# session's own: it decodes a session's PNG so llama-server only decodes the supervisor's.
-COPY deploy/coder/desktop/png_decode.py /usr/local/bin/coder-png-decode
 # The relay hands this to OpenCode as OPENCODE_CONFIG_CONTENT in a desktop session (C6b):
 # the desktop's MCP server, merged over the image's config.
 COPY deploy/coder/desktop/opencode-desktop.json /opt/coder/opencode-desktop.json
@@ -61,8 +58,7 @@ COPY deploy/coder/desktop/opencode-desktop.json /opt/coder/opencode-desktop.json
 # where it expects them, so a broken file or a missing package fails the build, not the
 # first desktop session.
 RUN chmod 0755 /usr/local/bin/coder-desktop /usr/local/bin/coder-desktop-mcp \
-      /usr/local/bin/coder-desktop-probe /usr/local/bin/coder-png-decode \
- && { coder-png-decode 2>&1 || true; } | grep -q usage \
+      /usr/local/bin/coder-desktop-probe \
  && coder-desktop --check >/dev/null \
  && coder-desktop-mcp --check | grep -q '"screenshot"' \
  && command -v Xvfb matchbox-window-manager x11vnc xdotool scrot chromium >/dev/null \
