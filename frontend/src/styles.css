@@ -3471,6 +3471,16 @@ a.devices-primary {
   align-items: center;
   gap: 7px;
 }
+.llm-img-keepwarm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.llm-img-keepwarm .llm-img-meta {
+  margin-left: 0;
+  text-align: left;
+  flex: 1;
+}
 .llm-img-meta {
   margin-left: auto;
   font-size: var(--fs-micro);

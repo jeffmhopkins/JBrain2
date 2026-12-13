@@ -292,6 +292,10 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # reading a run's transcript and scorecard, and stopping it. Every drill tool is a
             # decoy, so a run reaches nothing outside its own row. Listed for the same reason.
             "drills.run",
+            # On-box image generation (`/image/*`): the service and memory-budget read,
+            # starting/stopping ComfyUI, and one budgeted, unstored render that reports what
+            # it cost (`POST /image/probe`). Listed for the same reason as the rest.
+            "image.probe",
         ],
     )
 

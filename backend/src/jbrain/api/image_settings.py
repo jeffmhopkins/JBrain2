@@ -16,10 +16,16 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
-from jbrain.api.deps import SettingsDep, owner_only
+from jbrain.api.deps import OwnerDep, SettingsDep, owner_only
+from jbrain.api.notes import ctx_for
 from jbrain.config import Settings
 from jbrain.image_gen import catalog, weights
 from jbrain.image_gen.gateway import ComfyUiGatewayClient, ComfyUiGatewayError
+from jbrain.settings_store import (
+    IMAGE_KEEP_WARM_FOREVER,
+    IMAGE_KEEP_WARM_MAX,
+    SqlSettingsStore,
+)
 
 # The compose service name this surface controls (the `comfyui` profile service).
 COMFYUI_SERVICE = "comfyui"
@@ -78,7 +84,7 @@ def _enabled(settings: Settings) -> bool:
 
 
 def _model_info(settings: Settings, m: catalog.ImageModel) -> ImageModelInfo:
-    enabled = _enabled(settings) and m.id in settings.comfyui_models
+    enabled = _enabled(settings) and weights.is_provisioned(settings.comfyui_models_dir, m)
     disk = weights.weights_size_gb(settings.comfyui_models_dir, m) if _enabled(settings) else None
     return ImageModelInfo(
         id=m.id,
@@ -114,7 +120,9 @@ async def read_image_settings(settings: SettingsDep, gateway: GatewayDep) -> Ima
 
 
 @router.post("/free")
-async def free_image_memory(settings: SettingsDep, gateway: GatewayDep) -> ImageSettingsOut:
+async def free_image_memory(
+    request: Request, settings: SettingsDep, gateway: GatewayDep
+) -> ImageSettingsOut:
     """Unload cached models and free the service's memory. 409 when image hosting
     is off; 502 if ComfyUI rejects or can't be reached."""
     if not (gateway and _enabled(settings)):
@@ -123,6 +131,11 @@ async def free_image_memory(settings: SettingsDep, gateway: GatewayDep) -> Image
         await gateway.free()
     except ComfyUiGatewayError as exc:
         raise HTTPException(status_code=502, detail=f"comfyui free failed: {exc}") from exc
+    # The render service may be holding the model warm on its idle timer; it is gone now, so
+    # the next render must budget for a full load again.
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        render.mark_cold()
     return await _snapshot(settings, gateway)
 
 
@@ -153,7 +166,7 @@ def _sup_headers(settings: Settings) -> dict[str, str]:
     return {"Authorization": f"Bearer {settings.supervisor_token}"}
 
 
-async def _toggle_service(request: Request, settings: Settings, action: str) -> ServiceActionOut:
+async def toggle_service(request: Request, settings: Settings, action: str) -> ServiceActionOut:
     """Proxy a start/stop of the comfyui compose service to the supervisor (the
     only holder of the Docker socket). 409 when image hosting is off; 404 when the
     service was never provisioned (no container to toggle)."""
@@ -168,13 +181,48 @@ async def _toggle_service(request: Request, settings: Settings, action: str) -> 
     return ServiceActionOut(service=COMFYUI_SERVICE, action=action)
 
 
+class KeepWarmIn(BaseModel):
+    # Seconds the model stays loaded after a render: 0 frees it at once, -1 keeps it until
+    # freed (an RPG session), anything else up to a day is a timer.
+    seconds: int
+
+
+class KeepWarmOut(BaseModel):
+    seconds: int
+
+
+def _settings_store(request: Request) -> SqlSettingsStore:
+    return cast(SqlSettingsStore, request.app.state.settings_store)
+
+
+@router.get("/keep-warm")
+async def read_keep_warm(request: Request, principal: OwnerDep) -> KeepWarmOut:
+    return KeepWarmOut(seconds=await _settings_store(request).image_keep_warm_s(ctx_for(principal)))
+
+
+@router.put("/keep-warm")
+async def set_keep_warm(request: Request, principal: OwnerDep, body: KeepWarmIn) -> KeepWarmOut:
+    """Store the keep-warm time and re-time a model that is warm right now, so "never" holds
+    the one already loaded and a shorter time frees it on the new schedule."""
+    if body.seconds != IMAGE_KEEP_WARM_FOREVER and not 0 <= body.seconds <= IMAGE_KEEP_WARM_MAX:
+        raise HTTPException(
+            status_code=422,
+            detail=f"keep-warm must be 0..{IMAGE_KEEP_WARM_MAX} seconds, or -1 for never",
+        )
+    await _settings_store(request).set_image_keep_warm_s(ctx_for(principal), body.seconds)
+    render = getattr(request.app.state, "image_render", None)
+    if render is not None:
+        await render.apply_keep_warm()
+    return KeepWarmOut(seconds=body.seconds)
+
+
 @router.post("/service/start", status_code=202)
 async def start_image_service(request: Request, settings: SettingsDep) -> ServiceActionOut:
     """Start the (provisioned, stopped) ComfyUI service via the supervisor."""
-    return await _toggle_service(request, settings, "start")
+    return await toggle_service(request, settings, "start")
 
 
 @router.post("/service/stop", status_code=202)
 async def stop_image_service(request: Request, settings: SettingsDep) -> ServiceActionOut:
     """Stop the ComfyUI service via the supervisor (frees its memory by halting it)."""
-    return await _toggle_service(request, settings, "stop")
+    return await toggle_service(request, settings, "stop")

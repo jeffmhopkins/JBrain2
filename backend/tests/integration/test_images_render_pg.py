@@ -26,13 +26,14 @@ from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.image_gen import catalog
 from jbrain.image_gen.fake import FakeImageGen
 from jbrain.image_gen.render import ImageRenderService
 from jbrain.main import create_app
 from jbrain.models.images import GeneratedImageRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
-from tests.unit.fakes import FakeComfyUiGateway, FakeLocalGateway
+from tests.unit.fakes import FakeComfyUiGateway
 
 pytestmark = [
     pytest.mark.integration,
@@ -150,7 +151,7 @@ def db_url(database_url: str) -> str:  # noqa: F811
 
 @pytest.fixture
 def app_client(
-    db_url: str,
+    db_url: str, tmp_path: Path
 ) -> Iterator[tuple[TestClient, FastAPI, FakeImageGen, MemBlobStore]]:
     """An app with image hosting configured (so the render router mounts), then its render
     service swapped for one over FakeImageGen + an in-memory blob store sharing the app's serve
@@ -171,14 +172,10 @@ def app_client(
             blobs,
             app.state.generated_image_repo,
             app.state.session_maker,
-            FakeLocalGateway(),
             FakeComfyUiGateway(),
-            provisioned_models=(
-                "qwen-image",
-                "qwen-image-lightning",
-                "qwen-image-edit",
-                "qwen-image-edit-lightning",
-            ),
+            _provision(tmp_path),
+            # Plenty of room: the budget itself is unit-tested; here it must simply admit.
+            read_memory=lambda: (121.0, 21.0),
         )
         owner_key = _run(_rotate_owner_key(db_url))
         login = client.post(
@@ -188,16 +185,18 @@ def app_client(
         yield client, app, fake, blobs
 
 
+def _provision(root: Path) -> str:
+    """Put klein's weight files on disk — what makes the model installed."""
+    model = catalog.get("flux2-klein-4b")
+    assert model is not None
+    for f in model.files:
+        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    return str(root)
+
+
 def _gen_body(**over: object) -> dict:
-    body = {
-        "prompt": "a red bicycle",
-        "speed": "quality",
-        "aspect": "square",
-        "resolution": "medium",
-        "steps": 20,
-        "seed": None,
-        "negativePrompt": "",
-    }
+    body = {"prompt": "a red bicycle", "aspect": "square", "resolution": "medium", "seed": None}
     body.update(over)
     return body
 
@@ -212,7 +211,7 @@ def test_generate_inserts_row_and_returns_summary(
     body = resp.json()
     assert body["kind"] == "generate"
     assert (body["width"], body["height"]) == (768, 1024)  # portrait preset
-    assert body["model"] == "qwen-image-2512"
+    assert body["model"] == "flux2-klein-4b"
     assert isinstance(body["seed"], int)
     assert set(body) == {"id", "kind", "prompt", "width", "height", "model", "seed", "created_at"}
 
@@ -228,6 +227,30 @@ def test_generate_inserts_row_and_returns_summary(
         )
     )
     assert isinstance(blob_sha, str) and _run(blobs.get(blob_sha))[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_an_older_client_sending_the_retired_knobs_still_renders(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, MemBlobStore],
+) -> None:
+    """speed/steps/negativePrompt went with the Qwen models; a cached PWA that still sends them
+    renders klein's fixed schedule instead of failing."""
+    client, _app, fake, _ = app_client
+    legacy = _gen_body(speed="quality", steps=30, negativePrompt="blurry")
+    assert client.post("/api/images/generate", json=legacy).status_code == 200
+    assert fake.last_gen is not None and fake.last_gen.steps == 4
+
+
+def test_a_render_without_room_is_503_and_names_the_numbers(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, MemBlobStore],
+    db_url: str,
+) -> None:
+    client, app, fake, _ = app_client
+    service = app.state.image_render
+    service._read_memory = lambda: (121.0, 110.0)  # 11 GB free: 5 above the floor
+    resp = client.post("/api/images/generate", json=_gen_body())
+    assert resp.status_code == 503
+    assert "5.0 GB free above the 6 GB floor" in resp.json()["detail"]
+    assert fake.last_gen is None and _run(_count(db_url)) == 0
 
 
 def test_generate_bad_aspect_is_400_no_row(
@@ -255,7 +278,7 @@ def test_edit_by_uploaded_source_records_source_sha(
 ) -> None:
     client, _app, fake, _ = app_client
     upload = b"\x89PNG\r\n\x1a\nuploaded-source"
-    spec = {"prompt": "make it night", "resolution": "medium", "negativePrompt": ""}
+    spec = {"prompt": "make it night", "resolution": "medium"}
     resp = client.post(
         "/api/images/edit",
         data={"spec": json.dumps(spec)},

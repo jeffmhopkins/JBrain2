@@ -467,7 +467,7 @@ class Settings(BaseSettings):
     # Future-GPU escape hatch: any OpenAI-compatible server (the llama-swap gateway
     # the local-llm profile runs, or an Ollama default).
     local_llm_url: str = "http://localhost:11434/v1"
-    # OPT-IN on-box image generation: a ComfyUI service (Qwen-Image on the owner's
+    # OPT-IN on-box image generation: a ComfyUI service (FLUX.2 klein on the owner's
     # Strix Halo box) JBrain manages through the `comfyui` compose profile, the
     # sibling of the local-llm gateway (docs/archive/IMAGE_GEN_SERVICE_PLAN.md). EMPTY URL
     # DISABLES the feature: main.py wires no client and the tools never reach the
@@ -476,20 +476,16 @@ class Settings(BaseSettings):
     # parity with local_llm_enabled. scripts/comfyui-setup.sh sets both.
     comfyui_url: str = ""
     comfyui_enabled: bool = False
-    # Catalog ids (jbrain.image_gen.catalog) the operator has provisioned and wants
-    # offered in settings (Wave G5/G6). Set by the setup path alongside the weights.
-    comfyui_models: list[str] = []
-    # Read-only mount of the provisioned image weights (scripts/comfyui-setup.sh's
-    # ./comfyui-models), so the settings screen can report each model's real on-disk
-    # footprint for the shared RAM meter. The API only stats files here — host/infra
+    # Read-only mount of the provisioned image weights (./comfyui-models): a model is
+    # installed when its files are here, and the settings screen reports each model's real
+    # on-disk footprint for the shared RAM meter. The API only stats files here — host/infra
     # files, not application blobs, so the read sits outside the storage abstraction
     # (same rationale as local_models_dir / host_metrics' /proc read).
     comfyui_models_dir: str = "/data/comfyui-models"
     # Overall budget for ONE render (cold model load + sampling + tiled VAE decode).
-    # On the iGPU a large/high-step image — 1536x1536 at 45 steps — plus a cold model
-    # load (we free ComfyUI between renders) runs well past the 1024x1024/20-step base,
-    # so this is generous: it's the ceiling for a render that genuinely hung, not the
-    # expected duration. Raise it for even larger jobs.
+    # klein's 4-step render takes seconds once warm, but a cold ~16 GB load on a busy box
+    # can take minutes, so this is generous: it's the ceiling for a render that genuinely
+    # hung, not the expected duration.
     comfyui_timeout: float = 1800.0
     # Local models on one box are far slower than the cloud APIs — a 30B+ doing a
     # long OCR/extraction at a few dozen tok/s can run for minutes. The 120s cloud

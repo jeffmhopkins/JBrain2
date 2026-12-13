@@ -1,0 +1,161 @@
+"""`/api/debug/image/*` — on-box image generation, measured from a debug token.
+
+The owner has no terminal (CLAUDE.md #10), and the co-load budget in `image_gen.render` is only
+as good as the `coload_gb` it is checked against — an estimate until it is measured on the box.
+This surface is how that measurement happens without them: read the service and the budget,
+start or stop ComfyUI, and run one render through the SAME budgeted path the owner's renders
+take (`ImageRenderService.render_generate`) and get back what it cost.
+
+A probe render is not stored: no blob, no `generated_images` row, so a measurement session
+leaves nothing in the owner's gallery. It is still refused when the box has no room, exactly
+like a real render — the probe can measure the budget, never bypass it.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import Literal, cast
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from jbrain.api.deps import DebugDep, SettingsDep
+from jbrain.api.image_settings import COMFYUI_SERVICE, toggle_service
+from jbrain.image_gen import catalog
+from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.gateway import ComfyUiGatewayClient
+from jbrain.image_gen.render import (
+    ImageRenderService,
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
+from jbrain.llm import gpu_guard
+
+router = APIRouter(prefix="/debug/image")
+
+
+class ImageModelState(BaseModel):
+    id: str
+    installed: bool
+    coload_gb: float
+
+
+class ImageStatusOut(BaseModel):
+    enabled: bool
+    reachable: bool
+    models: list[ImageModelState]
+    # Page cache counted as used, as the budget counts it (`host_metrics.read_memory_gb`).
+    free_gb: float | None
+    floor_gb: float
+    # What a render could use right now: free memory above the floor.
+    room_gb: float | None
+
+
+class ProbeRequest(BaseModel):
+    prompt: str = "a portrait of a weathered starship engineer, painted, dramatic light"
+    aspect: str = "square"
+    resolution: str = "medium"
+    seed: int | None = None
+    # The PNG is ~1-2 MB as base64; leave it out when only the numbers matter.
+    include_png: bool = False
+
+
+class ProbeOut(BaseModel):
+    model: str
+    width: int
+    height: int
+    seed: int
+    seconds: float
+    free_before_gb: float
+    min_free_gb: float
+    peak_gb: float
+    coload_gb: float
+    page_cache_dropped_gb: float
+    # Free memory sampled about once a second through the render, oldest first.
+    samples: list[float]
+    png_base64: str | None = None
+
+
+def _render(request: Request) -> ImageRenderService | None:
+    return cast("ImageRenderService | None", getattr(request.app.state, "image_render", None))
+
+
+def _gateway(request: Request) -> ComfyUiGatewayClient | None:
+    return cast("ComfyUiGatewayClient | None", getattr(request.app.state, "comfyui_gateway", None))
+
+
+@router.get("")
+async def image_status(request: Request, settings: SettingsDep, _p: DebugDep) -> ImageStatusOut:
+    """The service, the installed models and the memory budget in one read."""
+    request.state.debug_detail = "image status"
+    render, gateway = _render(request), _gateway(request)
+    status = await gateway.status() if gateway is not None else None
+    # The service's own reading, not a second reader: a status that disagreed with the
+    # admission it describes would be worse than none. No service, no reading.
+    free, floor = render.headroom() if render is not None else (None, gpu_guard.MIN_FREE_GTT_GB)
+    return ImageStatusOut(
+        enabled=render is not None,
+        reachable=bool(status and status.reachable),
+        models=[
+            ImageModelState(
+                id=m.id,
+                installed=render is not None and render.installed(m.id),
+                coload_gb=m.coload_gb,
+            )
+            for m in catalog.CATALOG
+        ],
+        free_gb=free,
+        floor_gb=floor,
+        room_gb=None if free is None else round(free - floor, 1),
+    )
+
+
+@router.post("/service/{action}", status_code=202)
+async def image_service(
+    action: Literal["start", "stop"], request: Request, settings: SettingsDep, _p: DebugDep
+) -> dict[str, str]:
+    """Start or stop the ComfyUI container — the Settings toggle, from a token. Stopping it is
+    also the hard way to hand every byte it holds back to the box."""
+    request.state.debug_detail = f"image service {action}"
+    await toggle_service(request, settings, action)
+    return {"service": COMFYUI_SERVICE, "action": action}
+
+
+@router.post("/probe")
+async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> ProbeOut:
+    """One budgeted generate, not stored, and what it cost. 409 when image hosting is off;
+    400 for a bad preset or missing weights; 503 when the budget refuses it (the message has
+    the numbers); 502 when ComfyUI fails. A cold render reads ~16 GB first, so allow for it
+    against the tunnel's ~100 s edge limit."""
+    request.state.debug_detail = f"image probe {body.resolution} {body.aspect}"
+    render = _render(request)
+    if render is None:
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    try:
+        png, spec, stats = await render.render_generate(
+            prompt=body.prompt, aspect=body.aspect, resolution=body.resolution, seed=body.seed
+        )
+    except (RenderValidationError, ModelNotInstalledError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ImageGenInterrupted as exc:
+        raise HTTPException(status_code=409, detail="the render was stopped") from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=502, detail=f"the image model failed: {exc}") from exc
+    model = catalog.get(spec.model)
+    return ProbeOut(
+        model=spec.model,
+        width=spec.width,
+        height=spec.height,
+        seed=spec.seed,
+        seconds=stats.seconds,
+        free_before_gb=stats.free_before_gb,
+        min_free_gb=stats.min_free_gb,
+        peak_gb=stats.peak_gb,
+        coload_gb=model.coload_gb if model else 0.0,
+        page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
+        samples=stats.samples,
+        png_base64=base64.b64encode(png).decode() if body.include_png else None,
+    )

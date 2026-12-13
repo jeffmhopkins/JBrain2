@@ -3011,6 +3011,55 @@ function InstallRow({
 // The image section's service control row: ComfyUI's reachability status plus its
 // Start / Stop / Free controls. The catalog rows render below it in the card's tab
 // body; provisioning (the weight download) stays the on-box comfyui-setup.sh step.
+// How long the image model stays loaded after a render. "Never" is for an RPG
+// session's run of scene art: it holds ~16 GB until Free, Stop or a shorter time.
+const KEEP_WARM_CHOICES: Array<[number, string]> = [
+  [0, "Unload right away"],
+  [120, "2 minutes"],
+  [300, "5 minutes"],
+  [600, "10 minutes"],
+  [1800, "30 minutes"],
+  [3600, "1 hour"],
+  [14400, "4 hours"],
+  [-1, "Never (until freed)"],
+];
+
+function KeepWarmRow() {
+  const [seconds, setSeconds] = useState<number | null>(null);
+  useEffect(() => {
+    api
+      .getImageKeepWarm()
+      .then(setSeconds)
+      .catch(() => {});
+  }, []);
+  if (seconds === null) return null;
+  const known = KEEP_WARM_CHOICES.some(([v]) => v === seconds);
+  return (
+    <div className="llm-img-keepwarm">
+      <span className="llm-img-meta">keep loaded after a render</span>
+      <select
+        className="llm-select"
+        aria-label="Keep the image model loaded after a render"
+        value={seconds}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          api
+            .setImageKeepWarm(next)
+            .then(setSeconds)
+            .catch(() => {});
+        }}
+      >
+        {!known && <option value={seconds}>{seconds} s</option>}
+        {KEEP_WARM_CHOICES.map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function ImageServiceRow({
   image,
   onFree,
@@ -3045,6 +3094,7 @@ function ImageServiceRow({
           ) : null}
         </div>
       </div>
+      {image.enabled && <KeepWarmRow />}
     </div>
   );
 }

@@ -33,11 +33,13 @@ class ComfyUiGatewayError(Exception):
 
 
 class ComfyUiMemory(Protocol):
-    """The free-memory capability the image tool depends on, so it takes the action
-    rather than the concrete HTTP client (the in-memory test fake satisfies it — the
-    same seam as the `LocalGateway` / `ImageGen` protocols)."""
+    """The memory controls the render service depends on — free after a render, interrupt one
+    that hits the floor — so it takes the actions rather than the concrete HTTP client (the
+    in-memory test fake satisfies it, the same seam as the `ImageGen` protocol)."""
 
     async def free(self, *, unload_models: bool = True, free_memory: bool = True) -> None: ...
+
+    async def interrupt(self) -> None: ...
 
 
 @dataclass(frozen=True)

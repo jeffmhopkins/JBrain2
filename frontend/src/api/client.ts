@@ -3821,7 +3821,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   }
   if (!response.ok) {
     // Surface the backend's actionable message (FastAPI's `{detail}`) instead of a
-    // bare status — e.g. "the dreamshaper image model isn't installed…". Falls back
+    // bare status — e.g. "the FLUX.2 [klein] image model isn't installed…". Falls back
     // to the status when the body isn't a JSON detail.
     throw new ApiError(response.status, await errorDetail(response));
   }
@@ -4038,20 +4038,16 @@ export interface GeneratedImageOut {
   created_at: string;
 }
 
-export type ImageSpeed = "dreamshaper" | "fast" | "quality";
 export type ImageAspect = "square" | "portrait" | "landscape" | "tall" | "wide";
-export type ImageResolution = "small" | "medium" | "large";
+export type ImageResolution = "tiny" | "small" | "medium" | "large";
 
-/** The generate form's config (speed implies the model; aspect+resolution imply
- * the dims). `seed` blank = random; `negativePrompt` blank = none. */
+/** The generate form's config: one model (FLUX.2 [klein] 4B) at a fixed step
+ * count, so aspect + resolution are the only shape knobs. `seed` null = random. */
 export interface GenerateImageRequest {
   prompt: string;
-  speed: ImageSpeed;
   aspect: ImageAspect;
   resolution: ImageResolution;
-  steps: number;
   seed: number | null;
-  negativePrompt: string;
 }
 
 /** The edit form's config. The source is a prior render (by id) or an uploaded
@@ -4059,11 +4055,8 @@ export interface GenerateImageRequest {
  * source, so it carries no aspect knob. */
 export interface EditImageRequest {
   prompt: string;
-  speed: ImageSpeed;
   resolution: ImageResolution;
-  steps: number;
   seed: number | null;
-  negativePrompt: string;
   /** A prior render to edit, when the source isn't an uploaded file. */
   sourceImageId: string | null;
 }
@@ -7197,6 +7190,23 @@ export const api = {
   async freeImageMemory(): Promise<ImageSettings> {
     const response = await request("/api/settings/image/free", { method: "POST" });
     return (await response.json()) as ImageSettings;
+  },
+
+  /** Seconds the image model stays loaded after a render: 0 = unload at once,
+   * -1 = never (until freed), else a timer up to a day. */
+  async getImageKeepWarm(): Promise<number> {
+    const response = await request("/api/settings/image/keep-warm");
+    return ((await response.json()) as { seconds: number }).seconds;
+  },
+
+  /** Store the keep-warm time; a model loaded right now is re-timed to it at once. */
+  async setImageKeepWarm(seconds: number): Promise<number> {
+    const response = await request("/api/settings/image/keep-warm", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ seconds }),
+    });
+    return ((await response.json()) as { seconds: number }).seconds;
   },
 
   /** Start the (provisioned) ComfyUI service via the supervisor. */

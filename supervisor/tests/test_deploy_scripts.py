@@ -641,15 +641,50 @@ def test_the_host_cli_delegates_to_the_one_update_script() -> None:
 
 
 def test_host_only_steps_are_gated_not_duplicated() -> None:
-    """The callers differ in CAPABILITY, not intent — mDNS, on-box image models
-    and OOM hardening need systemd/sysctls/apt, which the updater container has no
-    route to. They live in the shared script behind a flag, not a second copy."""
+    """The callers differ in CAPABILITY, not intent — mDNS and OOM hardening need
+    systemd/sysctls/apt, which the updater container has no route to. They live in the
+    shared script behind a flag, not a second copy."""
     text = (DEPLOY / "update-inner.sh").read_text()
 
     assert 'HOST_UPDATE="${JBRAIN_HOST_UPDATE:-}"' in text
-    for host_only in ("lan-setup.sh", "comfyui-setup.sh", "oom-hardening.sh"):
+    for host_only in ("lan-setup.sh", "oom-hardening.sh"):
         assert host_only in text, f"{host_only} must live in the shared script"
-    assert text.count('[ -n "$HOST_UPDATE" ]') >= 3, "each host-only step must be gated"
+    assert text.count('[ -n "$HOST_UPDATE" ]') >= 2, "each host-only step must be gated"
+
+
+def test_image_models_sync_runs_from_the_pwa_update_too() -> None:
+    """The image-model sync is NOT host-only: it was, and a PWA update (the owner's
+    only route, CLAUDE.md #10) then never pulled a new image model or pruned a retired
+    one. It runs ungated, and it is the POSIX sync rather than the bash setup script,
+    which the bash-less updater container cannot run."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    sync = text.index("src/deploy/image-models-sync.sh")
+    block = text[text.rindex("\nif ", 0, sync) : sync]
+
+    assert "HOST_UPDATE" not in block, "the image sync must run from the updater too"
+    assert "comfyui-setup.sh" not in text, "the update must not call the bash setup"
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    assert script.startswith("#!/bin/sh"), "the updater container has no bash"
+    host_side = script.split("docker run", 1)[0].splitlines()
+    code = [ln for ln in host_side if not ln.lstrip().startswith("#")]
+    assert not any("python3" in ln for ln in code), "the updater has no python3"
+
+
+def test_image_models_sync_prunes_before_it_downloads() -> None:
+    """Retiring a model is what frees the disk its replacement needs, so the prune must
+    come first; and it walks every managed subdir, or a retired layout (the SDXL
+    `checkpoints`) would never be reclaimed."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+
+    assert script.index("os.remove(path)") < script.index('"hf", "download"')
+    managed = script.split('MANAGED_SUBDIRS="', 1)[1].split('"', 1)[0].split()
+    assert set(managed) == {
+        "diffusion_models",
+        "text_encoders",
+        "vae",
+        "loras",
+        "checkpoints",
+    }, "keep in step with jbrain.image_gen.catalog.MODEL_SUBDIRS"
 
 
 def test_update_releases_models_and_removes_the_gateway_before_building() -> None:

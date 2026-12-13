@@ -500,6 +500,14 @@ LLM_KV_CONVERSATION_CACHE_DEFAULT = True
 # How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
 # it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
 # 2026-12-06). Warm role prefixes never time out. Applied live.
+# How long the image model stays loaded after a render before it frees itself, in seconds
+# (owner, 2026-12-13): 0 frees it at once, IMAGE_KEEP_WARM_FOREVER keeps it until something
+# frees it (an RPG session's scene art), anything else is a timer. Applied live.
+IMAGE_KEEP_WARM_KEY = "image_keep_warm_s"
+IMAGE_KEEP_WARM_DEFAULT = 300
+IMAGE_KEEP_WARM_FOREVER = -1
+IMAGE_KEEP_WARM_MAX = 24 * 3600
+
 LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
 LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
 LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
@@ -1433,6 +1441,23 @@ class SqlSettingsStore:
         ):
             return stored
         return LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
+
+    async def image_keep_warm_s(self, ctx: SessionContext) -> int:
+        """Seconds the image model stays loaded after a render (-1 = until freed). A stored
+        value outside the bounds reads as the default, so junk never pins ~16 GB for good."""
+        stored = await self.get(ctx, IMAGE_KEEP_WARM_KEY, IMAGE_KEEP_WARM_DEFAULT)
+        if (
+            isinstance(stored, int)
+            and not isinstance(stored, bool)
+            and (stored == IMAGE_KEEP_WARM_FOREVER or 0 <= stored <= IMAGE_KEEP_WARM_MAX)
+        ):
+            return stored
+        return IMAGE_KEEP_WARM_DEFAULT
+
+    async def set_image_keep_warm_s(self, ctx: SessionContext, seconds: int) -> int:
+        """Store the keep-warm time. Bounds are the API's job, as everywhere else here."""
+        await self.upsert(ctx, IMAGE_KEEP_WARM_KEY, seconds)
+        return seconds
 
     async def set_llm_slot_idle_timeout_min(self, ctx: SessionContext, minutes: int) -> int:
         """Store the timeout. Bounds are the API's job, as everywhere else here."""
