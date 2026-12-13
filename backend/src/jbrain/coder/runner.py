@@ -624,7 +624,7 @@ class CoderRunner:
         self._emit(turn, translator.interrupted())
         note = END_NOTES.get(stop_reason)
         if note is not None:
-            lead = "\n\n" if acc.answer_text else ""
+            lead = "\n\n" if any(acc.answer) else ""
             self._emit(turn, [TextDelta(text=f"{lead}_({note})_")])
         self._emit(turn, [DoneEvent(stop_reason=stop_reason)])
         with contextlib.suppress(Exception):

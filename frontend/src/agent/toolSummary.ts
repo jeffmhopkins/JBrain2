@@ -302,7 +302,8 @@ export function coderCount(name: string, args: Record<string, unknown> | undefin
  * `other` ("Took a step"), but its result is the todo list as JSON, which is shown as the
  * checklist it is (owner, 2026-12-13) rather than as the JSON. */
 export function coderTodos(name: string, summary: string | undefined): PlanEntry[] | undefined {
-  if (!isCoderTool(name) || !summary?.trimStart().startsWith("[")) return undefined;
+  // `other` alone: a command that printed a todo-shaped JSON file is still a command.
+  if (name !== "coder.other" || !summary?.trimStart().startsWith("[")) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(summary);

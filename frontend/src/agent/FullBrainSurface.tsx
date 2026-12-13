@@ -56,6 +56,7 @@ import {
   type CalcTarget,
   type CiteTarget,
   Markdown,
+  markSpots,
   snapBreak,
   stripModelCitations,
 } from "./markdown";
@@ -1063,11 +1064,8 @@ function Bubble({
   const calcTargets = computations(message);
   // Where the model stopped to use a tool, the answer says so (inline-tool-marks.html). Only
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
-  const markGroups = toolMarks(
-    message.tools,
-    shownText.length,
-    (offset) => snapBreak(shownText, offset).at,
-  );
+  // One parse of the text for every tool's spot (`markSpots`), not one per tool.
+  const markGroups = toolMarks(message.tools, shownText.length, markSpots(shownText));
   const markNodes = (base: number, length: number) =>
     markGroups
       .filter((g) => g.offset > base && g.offset <= base + length)

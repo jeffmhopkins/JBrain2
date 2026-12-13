@@ -50,7 +50,8 @@ EXIT_REASON_CHARS: Final = 600
 KIND_AGENT, KIND_RELAY = 0, 1
 FROM_NOW: Final = -1
 # A frame is one streamed token as often as not (a thought or a word), so the count
-# allows an hour's turn at full speed; the byte cap is the one that binds a flood.
+# allows an hour's turn at full speed; the byte cap binds a token flood, and the
+# translator's call cap a call flood.
 TURN_MAX_FRAMES: Final = 400_000
 TURN_MAX_BYTES: Final = 48 * 1024 * 1024
 CLIENT_CAPABILITIES: Final = {

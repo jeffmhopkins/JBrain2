@@ -77,6 +77,9 @@ DIFFS_PER_TURN: Final = 200
 OUTPUT_TAIL: Final = 64 * 1024
 # Each streamed token is its own event, envelope and all: room for an hour's turn.
 TRANSLATED_CAP: Final = 32 * 1024 * 1024
+# The byte caps bound a token flood, not a call flood: every call costs the api and the
+# owner's chat far more than its bytes (a step held all turn, a row in the Worked list).
+MAX_CALLS_PER_TURN: Final = 5_000
 MAX_TITLE: Final = 300
 MAX_PATH: Final = 1024
 MAX_LOCATIONS: Final = 20
@@ -317,6 +320,8 @@ class Translator:
         if call_id in self.calls:
             # A repeated `tool_call` for an id already shown is an update to it.
             return await self._tool_update(update)
+        if len(self.calls) >= MAX_CALLS_PER_TURN:
+            raise TurnCapExceeded
         name, args, _ = self._label(update, None)
         self.calls[call_id] = (name, args)
         self.tool_since_text = True

@@ -85,6 +85,19 @@ class TranscriptAccumulator:
     _resulted: set[str] = field(default_factory=set)
     # A Coder turn's latest plan (§7's `plan` event), replayed with the snapshot.
     plan: list[dict[str, Any]] | None = None
+    # Running lengths of `answer` and `reasoning` for each tool call's offsets: joining the
+    # whole text per call is quadratic, and a hostile Coder sandbox picks the call count.
+    _lens: dict[str, tuple[int, int, int]] = field(default_factory=dict)
+
+    def _length(self, key: str, parts: list[str]) -> int:
+        """`len("".join(parts))`, counting only the parts appended since the last ask. A
+        list replaced since (`reasoning_reclassify`) is counted afresh."""
+        ident, seen, total = self._lens.get(key, (0, 0, 0))
+        if ident != id(parts) or len(parts) < seen:
+            seen, total = 0, 0
+        total += sum(len(p) for p in parts[seen:])
+        self._lens[key] = (id(parts), len(parts), total)
+        return total
 
     def feed(self, event: ChatEvent) -> None:
         if event.type == "text_delta":
@@ -101,6 +114,7 @@ class TranscriptAccumulator:
             if joined.endswith(event.text):
                 remaining = joined[: len(joined) - len(event.text)]
                 self.answer = [remaining] if remaining else []
+                self._lens.pop("answer", None)
             self.reasoning.append(event.text)
         elif event.type == "tool_call":
             self._steps[event.id] = {
@@ -112,12 +126,12 @@ class TranscriptAccumulator:
                 # the turn's prose splits around the tool. The PWA uses it to render an
                 # image turn as preamble → image → reply, and persisting it replays the
                 # same split on reopen.
-                "text_offset": len("".join(self.answer)),
+                "text_offset": self._length("answer", self.answer),
                 # The length of the reasoning trace streamed BEFORE this call — the point
                 # the tool falls inside the thinking. The PWA interleaves tool calls into
                 # the "Thinking" disclosure where they happened (like a sub-agent's trace);
                 # persisting it replays the same interleave on reopen.
-                "reasoning_offset": len("".join(self.reasoning)),
+                "reasoning_offset": self._length("reasoning", self.reasoning),
                 # The call's arguments, so an expanded step replays what it ran on
                 # reopen — the web tools' url/query especially, which carry no
                 # NoteSource to stand in for them. Empty args stay omitted (noise).

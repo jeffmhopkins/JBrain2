@@ -98,6 +98,17 @@ async def test_a_command_that_exits_non_zero_is_not_ok(raw: Any, ok: bool, summa
     assert await t.feed(done) == [ToolResultEvent(tool_call_id="c1", ok=ok, summary=summary)]
 
 
+async def test_a_call_flood_truncates_the_turn(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tr, "MAX_CALLS_PER_TURN", 2)
+    t = Translator()
+    await t.feed(_exec("c1"))
+    await t.feed(_exec("c2"))
+    # A repeated id is an update, not a new call.
+    await t.feed(_exec("c2"))
+    with pytest.raises(TurnCapExceeded):
+        await t.feed(_exec("c3"))
+
+
 async def test_a_tool_call_and_its_result() -> None:
     t = Translator()
     call = {
