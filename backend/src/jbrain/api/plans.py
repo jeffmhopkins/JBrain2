@@ -1,7 +1,7 @@
 """The per-conversation Plan API — the owner's approve/edit surface for a jerv plan
 (docs/archive/JERV_PLANNING_TOOL_PLAN.md). Owner-only.
 
-jerv drafts and rewrites plans through its `write_plan` tool, but the `approved`
+jerv drafts and rewrites plans through its `plan` tool, but the `approved`
 transition is the OWNER's alone — so web content jerv reads can never talk it into
 self-approving. A conversation can hold several plans over its life; each is addressed by
 its own `plan_id`, so an old plan's inline card keeps operating on its own row while the
@@ -20,7 +20,7 @@ from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import scoped_session
-from jbrain.models.plan import AgentSessionPlan, PlanRepo
+from jbrain.models.plan import AgentSessionPlan, PlanRepo, TaskError, tasks_from_markdown
 
 router = APIRouter(prefix="/plans", dependencies=[Depends(owner_only)])
 
@@ -57,6 +57,10 @@ class PlanOut(BaseModel):
     # conversation it belongs to (many plans may share one).
     plan_id: str
     session_id: str
+    # The structured plan (null on a Markdown plan from before tasks); `body` is rendered
+    # from it, and stays for cards drawn before tasks existed.
+    title: str | None = None
+    tasks: list[dict] | None = None
     body: str
     status: str
     updated_at: str
@@ -81,6 +85,8 @@ def _out(plan: AgentSessionPlan) -> PlanOut:
     return PlanOut(
         plan_id=str(plan.plan_id),
         session_id=str(plan.session_id),
+        title=plan.title,
+        tasks=plan.tasks,
         body=plan.body,
         status=plan.status,
         updated_at=plan.updated_at.isoformat(),
@@ -150,9 +156,20 @@ async def edit_plan(request: Request, principal: OwnerDep, plan_id: str, body: E
     """Correct the plan text in place before approving. 404 if there is no such plan —
     the owner corrects jerv's draft, they don't author one from scratch here."""
     async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
-        plan = await _repo.update_plan(db, plan_id, body=body.body)
-    if plan is None:
-        raise HTTPException(status_code=404, detail="no such plan")
+        current = await _repo.get_by_id(db, plan_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail="no such plan")
+        if current.tasks is None:
+            plan = await _repo.update_plan(db, plan_id, body=body.body)
+        else:
+            # A structured plan: the edited checklist becomes its task list, keeping each
+            # unchanged task's id so its notes and times stay attached.
+            try:
+                tasks = tasks_from_markdown(body.body, current.tasks)
+            except TaskError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            plan = await _repo.update_plan(db, plan_id, title=current.title, tasks=tasks)
+    assert plan is not None
     return _out(plan)
 
 

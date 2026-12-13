@@ -6,6 +6,7 @@
 // component is a deliberate change here, like adding a tool.
 
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useContext,
@@ -18,6 +19,7 @@ import {
   type MetricPoint,
   type PlanOut,
   type PlanResult,
+  type PlanTask,
   api,
   attachmentUrl,
   chatAttachmentThumbUrl,
@@ -3281,6 +3283,24 @@ function formatDuration(secs: number): string {
   return remM ? `${h}h ${remM}m` : `${h}h`;
 }
 
+// A task needs no more work once done or skipped; an open sub-task keeps its parent open.
+function taskClosed(t: PlanTask): boolean {
+  return t.status === "done" || t.status === "skipped";
+}
+function taskOpen(t: PlanTask): boolean {
+  return !taskClosed(t) || (t.subtasks ?? []).some((st) => !taskClosed(st));
+}
+
+// How long a task took, from the server's own start and finish stamps (or start to now while
+// it runs). Null when it never started.
+function taskSecs(t: PlanTask, nowMs: number): number | null {
+  if (!t.started_at) return null;
+  const start = Date.parse(t.started_at);
+  const end = t.finished_at ? Date.parse(t.finished_at) : nowMs;
+  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  return Math.max(0, (end - start) / 1000);
+}
+
 // The clipboard-with-check plan glyph (the mock's header icon). Neutral stroke; the
 // theme owns the color.
 function PlanIcon(): ReactNode {
@@ -3302,6 +3322,9 @@ function PlanIcon(): ReactNode {
 
 interface PlanLocal {
   body: string;
+  /** The structured plan; null on an older Markdown plan, which `body` alone describes. */
+  title: string | null;
+  tasks: PlanTask[] | null;
   status: string;
   results: PlanResult[];
   dueAt: string | null;
@@ -3313,6 +3336,8 @@ interface PlanLocal {
 function planFromOut(out: PlanOut): PlanLocal {
   return {
     body: out.body,
+    title: out.title ?? null,
+    tasks: Array.isArray(out.tasks) ? out.tasks : null,
     status: planStatus(out.status),
     results: out.results ?? [],
     dueAt: out.continuation_due_at,
@@ -3334,6 +3359,8 @@ export function usePlanState(
   seed?: {
     planId?: string | undefined;
     body?: string;
+    title?: string | null;
+    tasks?: PlanTask[] | null;
     status?: string;
     results?: PlanResult[];
   },
@@ -3341,6 +3368,8 @@ export function usePlanState(
 ) {
   const [plan, setPlan] = useState<PlanLocal>(() => ({
     body: seed?.body ?? "",
+    title: seed?.title ?? null,
+    tasks: seed?.tasks ?? null,
     status: planStatus(seed?.status),
     results: seed?.results ?? [],
     dueAt: null,
@@ -3395,6 +3424,8 @@ export function usePlanState(
     planIdRef.current = seed?.planId ?? null;
     setPlan({
       body: seed?.body ?? "",
+      title: seed?.title ?? null,
+      tasks: seed?.tasks ?? null,
       status: planStatus(seed?.status),
       results: seed?.results ?? [],
       dueAt: null,
@@ -3405,11 +3436,21 @@ export function usePlanState(
     // seed is read fresh on a session switch, not tracked as a dep (it changes identity
     // every render); the switch is keyed off sessionId alone (the guard above early-returns
     // unless it changed, so the seed deps only pacify the linter — they never re-fire it).
-  }, [sessionId, seed?.planId, seed?.body, seed?.status, seed?.results]);
+  }, [sessionId, seed?.planId, seed?.body, seed?.title, seed?.tasks, seed?.status, seed?.results]);
 
-  const { title, steps, prose } = parsePlanBody(plan.body);
+  const parsed = parsePlanBody(plan.body);
+  // A structured plan counts its top-level tasks and reads its title and prose from the task
+  // list; an older Markdown plan reads all three from its body.
+  const tasks = plan.tasks;
+  const title = tasks ? (plan.title ?? "") : parsed.title;
+  const prose = tasks ? "" : parsed.prose;
+  const steps: PlanStep[] = tasks
+    ? tasks.map((t) => ({ text: t.title, checked: taskClosed(t) }))
+    : parsed.steps;
   const doneCount = steps.filter((s) => s.checked).length;
-  const allDone = steps.length > 0 && doneCount === steps.length;
+  const allDone = tasks
+    ? tasks.length > 0 && !tasks.some(taskOpen)
+    : steps.length > 0 && doneCount === steps.length;
   // The display state folds the two derived states over the server status. `not_approved`
   // DOMINATES: a draft is always a draft (its foot is Approve/Edit), even if a stray
   // `awaiting_owner` is set on it — a draft is already waiting for the owner to approve, so
@@ -3571,6 +3612,7 @@ export function usePlanState(
     title,
     prose,
     steps,
+    tasks,
     results: plan.results,
     doneCount,
     allDone,
@@ -3602,6 +3644,117 @@ export function usePlanState(
 
 export type PlanStateHook = ReturnType<typeof usePlanState>;
 
+// One task row of a structured plan, the Overview look: its status box, title, one-line
+// result and time, its sub-tasks beneath, and its notes folded in place behind a tap.
+function PlanTaskRow({
+  task,
+  notes,
+  nowMs,
+  sub,
+}: {
+  task: PlanTask;
+  notes: PlanResult[];
+  nowMs: number;
+  sub?: boolean;
+}): ReactNode {
+  const [open, setOpen] = useState(false);
+  const secs = taskSecs(task, nowMs);
+  const head = (
+    <>
+      <span className="plan-box" aria-hidden="true">
+        {task.status === "done" && (
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12l4 4L19 7" />
+          </svg>
+        )}
+        {task.status === "blocked" && "!"}
+        {task.status === "skipped" && "–"}
+      </span>
+      <span className="plan-task-main">
+        <span className="plan-tx">
+          <Markdown text={task.title} />
+        </span>
+        {task.result && <span className="plan-task-res">{task.result}</span>}
+      </span>
+      {secs != null && <span className="plan-result-time">{formatDuration(secs)}</span>}
+      {notes.length > 0 && (
+        <svg
+          className={`plan-results-chevron${open ? " open" : ""}`}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M9 6l6 6-6 6" />
+        </svg>
+      )}
+    </>
+  );
+  const cls = `plan-step plan-task ${task.status === "skipped" ? "done skipped" : task.status}${sub ? " sub" : ""}`;
+  return (
+    <li className={cls}>
+      {notes.length > 0 ? (
+        <button
+          type="button"
+          className="plan-task-head"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {head}
+        </button>
+      ) : (
+        <div className="plan-task-head">{head}</div>
+      )}
+      {open &&
+        notes.map((n, i) => (
+          // Notes are append-only and index-ordered; the position is the stable key.
+          // biome-ignore lint/suspicious/noArrayIndexKey: append-only ordered notes
+          <div key={i} className="plan-result-body plan-task-note">
+            <Markdown text={n.note} />
+          </div>
+        ))}
+    </li>
+  );
+}
+
+/** A structured plan's tasks, each with its sub-tasks and its own notes. */
+function PlanTasks({ tasks, results }: { tasks: PlanTask[]; results: PlanResult[] }): ReactNode {
+  // Re-read the clock each 15 s while a task runs, so its time keeps moving.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const running = tasks.some(
+    (t) => t.status === "active" || (t.subtasks ?? []).some((st) => st.status === "active"),
+  );
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(id);
+  }, [running]);
+  const notesFor = (id: string) => results.filter((r) => r.task_id === id);
+  return (
+    <ul className="plan-steps plan-tasks">
+      {tasks.map((t) => (
+        <Fragment key={t.id}>
+          <PlanTaskRow task={t} notes={notesFor(t.id)} nowMs={nowMs} />
+          {(t.subtasks ?? []).map((st) => (
+            <PlanTaskRow key={st.id} task={st} notes={notesFor(st.id)} nowMs={nowMs} sub />
+          ))}
+        </Fragment>
+      ))}
+    </ul>
+  );
+}
+
 /** The plan body — head + flag-enum status chip, prose, the live checklist (or the
  * editor), the auto-resume countdown, the await-owner notice, and the owner foot.
  * Rendered inline while the plan is a draft (PlanCard) and inside the omnibox popover once
@@ -3612,7 +3765,8 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
     title,
     prose,
     steps,
-    results,
+    tasks,
+    results: allResults,
     doneCount,
     allDone,
     draftState,
@@ -3635,6 +3789,9 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
   // own), defaulting to CLOSED (inline card and omnibox modal alike), so a long run's results
   // don't dominate the card until the owner opens the step they care about.
   const [openResults, setOpenResults] = useState<ReadonlySet<number>>(() => new Set<number>());
+  // A structured plan's task notes fold under their task; only notes about the whole plan
+  // stay in the results list below.
+  const results = tasks ? allResults.filter((r) => !r.task_id) : allResults;
   const toggleResult = useCallback((i: number) => {
     setOpenResults((prev) => {
       const next = new Set(prev);
@@ -3666,6 +3823,8 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
           onChange={(e) => setDraft(e.target.value)}
           aria-label="Correct the plan"
         />
+      ) : tasks ? (
+        <PlanTasks tasks={tasks} results={allResults} />
       ) : (
         steps.length > 0 && (
           <ul className="plan-steps">
@@ -3841,7 +4000,7 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
       ) : draftState ? (
         <div className="plan-foot">
           <span className="plan-prog">
-            {doneCount} of {steps.length} steps
+            {doneCount} of {steps.length} {tasks ? "tasks" : "steps"}
           </span>
           <span className="plan-acts">
             <span className="plan-you">you</span>
@@ -3856,7 +4015,9 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
       ) : (
         <div className="plan-foot">
           <span className="plan-prog">
-            {allDone ? "Plan complete" : `${doneCount} of ${steps.length} steps done`}
+            {allDone
+              ? "Plan complete"
+              : `${doneCount} of ${steps.length} ${tasks ? "tasks" : "steps"} done`}
           </span>
         </div>
       )}
@@ -3875,6 +4036,8 @@ function PlanCard({ data, onPlanChanged }: ViewProps): ReactNode {
       // a later plan supersedes it in the conversation (no crosstalk with the newer plan).
       planId: data.plan_id ? String(data.plan_id) : undefined,
       body: String(data.body ?? ""),
+      title: typeof data.title === "string" ? data.title : null,
+      tasks: Array.isArray(data.tasks) ? (data.tasks as PlanTask[]) : null,
       status: planStatus(data.status),
       results: Array.isArray(data.results) ? (data.results as PlanResult[]) : [],
     },

@@ -1,16 +1,18 @@
 # Jerv plans and tasks — one plan tool, research as a plan
 
-> **Status:** Proposed · **Last verified:** 2026-12-13 · **Waves:** P1◻️ P2◻️ P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** P1✅ P2◻️ P3◻️ P4◻️
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
 and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
 **one keep-going rule**. Open-ended deep research stops being a separate pipeline and becomes
 a kind of plan whose last task saves a report.
 
-The owner raised this on 2026-12-13. His view: with a 1M context window, Jerv's tools for
+The owner raised this on 2026-12-13. The owner's view: with a 1M context window, Jerv's tools for
 plans, sub-researchers and deep research are in contention for usefulness, plans and tasks
-look like the better shape, and Jerv's tools feel clunky next to the newer Coder work. He
-chose to have it written up before anything is built.
+look like the better shape, and Jerv's tools feel clunky next to the newer Coder work. The owner
+chose to have it written up first, then (same day) to build it, with research run as a
+parallel pipeline beside today's and the old one deleted only once the owner confirms the
+new one works.
 
 **Coder stays separate.** The owner ruled on 2026-12-13 that coding happens only in the
 Coder agent view. Nothing here is served to Coder or shares code with it. This plan borrows
@@ -221,6 +223,21 @@ P1, P2 and P4 touch security paths, so each also gets the security-only review a
 
 ## 8. Waves
 
+**P1 as built (2026-12-13).** Narrower than the list below, on purpose, so nothing
+existing had to move at once:
+- The columns are `title` and `tasks` on `agent_session_plans` (migration 0296). No row is
+  converted: a plan with `tasks` null is a legacy Markdown plan and keeps working as before
+  (its `task_note` ticks the next box). `body` is rendered from `tasks`, so the pill's sheet,
+  old cards and `read_plan` keep reading it; old cards keep polling and still render.
+- Statuses stay `not_approved | approved | in_work`; `draft/working/waiting/done/stopped`
+  wait for P2, where the keep-going rule needs them.
+- Notes reuse the `results` list, each entry tagged with a `task_id`; no per-task notes
+  column yet. `worker`, `tools`, `background`, `template` and `sources` are not built.
+- `write_plan` and `write_plan_result` are gone; `read_plan` stays (v2) for the owner's
+  edits.
+- `ask_owner` carries `recommended`, shown as a quiet badge. One-tap send and the per-task
+  zoom into its own steps are not built (§9 Q4 still open).
+
 **P1: the new plan.**
 - The model and migration:
   - each existing plan keeps its `plan_id`
@@ -244,9 +261,9 @@ P1, P2 and P4 touch security paths, so each also gets the security-only review a
 - Templates for `candidate_profile`, `candidate_profile_v2` and `compare_candidates`.
 - `news_briefing`, with the briefing save path and progress view moved out of `deep_research.py`, and the news Task moved onto it.
 - Jerv's research guidance in its prompt.
-- An A/B against the pipeline on `candidate_profile` and a set of open questions, over a week. It compares report quality, citations that check out, wall clock and tokens. The pipeline stays until P3 passes.
+- Runs as a parallel pipeline beside `deep_research` (owner, 2026-12-13): both stay offered while an A/B on `candidate_profile` and a set of open questions compares report quality, citations that check out, wall clock and tokens. The pipeline stays until the owner confirms the new one works.
 
-**P4: delete.**
+**P4: delete, only after the owner confirms P3 works.**
 - Remove:
   - the deep-research pipeline
   - `deepest_research`, `deepest_run`, `deepest_lane`, `deepest_progress` and `DEEPEST_RUN_TOOLS`

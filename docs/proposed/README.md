@@ -42,16 +42,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   than fire on a timer, and quiet hours cut luminance. Cheapest first slice: the egg alone,
   no hatching.
 
-- `JERV_PLANS_AND_TASKS_PLAN.md` — replace Jerv's plan, sub-agent and research tools with
-  **one structured plan of tasks and sub-tasks** worked in Jerv's own large context: `plan`,
-  `task_note`, `ask_owner` with one-tap options, and `save_report` with citations checked
-  against a ledger of what tools actually read. Deep research and deepest become research plans, the fan presets
-  become plan templates, sub-agents shrink to a `worker` flag on one task, and one keep-going
-  rule hands off to a fresh context seeded by the plan instead of summarizing. Approval still
-  gates any plan that runs past the turn. `daily_news` keeps its deterministic briefing engine.
-  Coder stays separate by owner decision; only its Overview and question-card look is
-  borrowed. The pipeline is deleted only after a week's A/B on `candidate_profile`.
-
 - `JERV_CONTEXT_BUDGET_PLAN.md` — rebalance what a jerv turn spends its context on
   (44 tools ≈ 28.7k tokens of schema per turn, nothing carried across sessions). W1 fixes the
   identity paragraph that made the on-box model discount its own prompt; W2 adds a

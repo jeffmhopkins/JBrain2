@@ -1,4 +1,4 @@
-"""jerv's per-conversation plan ORM + repo (migrations 0155, 0157, 0158).
+"""jerv's per-conversation plan ORM + repo (migrations 0155, 0157, 0158, 0296).
 
 `agent_session_plans` holds MANY owner-only plans per chat, each keyed by its own
 `plan_id`: the plan `body` jerv authors and rewrites, a `status` lifecycle
@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Text, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -69,8 +71,8 @@ def has_open_checklist_item(body: str) -> bool:
 
 def tick_next_step(body: str) -> str:
     """Flip the FIRST unchecked `- [ ]` to `- [x]` — the deterministic step check-off that
-    `write_plan_result` does when jerv records a step's result, so progress no longer depends
-    on jerv remembering to rewrite the body. No-op if nothing is unchecked."""
+    `task_note` does when jerv records a step on a pre-task Markdown plan, so progress never
+    depends on jerv remembering to rewrite the body. No-op if nothing is unchecked."""
     return _FIRST_UNCHECKED.sub(r"\1x\3", body or "", count=1)
 
 
@@ -114,6 +116,208 @@ def normalize_plan_body(body: str) -> str:
     return "\n".join(out)
 
 
+# --- structured tasks (migration 0296, JERV_PLANS_AND_TASKS_PLAN.md P1) -------------------
+
+TASK_STATUSES = ("todo", "active", "done", "blocked", "skipped")
+# Closed: the task needs no more work. Everything else keeps the plan open, and a closed task
+# renders `[x]` in the derived body so the continuation gate reads the same answer.
+_CLOSED = frozenset({"done", "skipped"})
+MAX_TASKS = 30
+MAX_SUBTASKS = 15
+MAX_TASK_TITLE = 300
+MAX_TASK_RESULT = 300
+MAX_PLAN_TITLE = 200
+
+
+class TaskError(ValueError):
+    """A task list the handler refuses, with a reason the model can act on."""
+
+
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def _clip(value: object, cap: int) -> str:
+    return " ".join(str(value or "").split())[:cap]
+
+
+def _stamp(task: dict[str, Any], prior: Mapping[str, Any] | None) -> None:
+    """Carry a task's times across rewrites and move them on status changes. Times come from
+    the server, never the model: a task's time in the card is what it actually took."""
+    status = task["status"]
+    started = prior.get("started_at") if prior else None
+    finished = prior.get("finished_at") if prior else None
+    if status in ("active", *_CLOSED) and not started:
+        started = _now_iso()
+    finished = (finished or _now_iso()) if status in _CLOSED else None
+    if status == "todo":
+        started = None
+    if started:
+        task["started_at"] = started
+    if finished:
+        task["finished_at"] = finished
+
+
+def _one_task(
+    raw: object, default_id: str, prior: Mapping[str, Mapping[str, Any]], seen: set[str]
+) -> dict[str, Any]:
+    fields: Mapping[str, object] = raw if isinstance(raw, Mapping) else {"title": raw}
+    title = _clip(fields.get("title"), MAX_TASK_TITLE)
+    if not title:
+        raise TaskError("every task needs a `title` — a short, concrete action.")
+    tid = _clip(fields.get("id"), 20) or default_id
+    if tid in seen:
+        raise TaskError(f"task id {tid!r} is used twice; give every task its own id.")
+    seen.add(tid)
+    status = str(fields.get("status") or "todo").strip().lower()
+    if status not in TASK_STATUSES:
+        raise TaskError(
+            f"task {tid!r} has status {status!r}; use one of " + ", ".join(TASK_STATUSES) + "."
+        )
+    task: dict[str, Any] = {"id": tid, "title": title, "status": status}
+    result = _clip(fields.get("result"), MAX_TASK_RESULT)
+    if result:
+        task["result"] = result
+    _stamp(task, prior.get(tid))
+    return task
+
+
+def _index(tasks: list | None) -> dict[str, Mapping[str, Any]]:
+    out: dict[str, Mapping[str, Any]] = {}
+    for t in tasks or []:
+        if isinstance(t, Mapping) and t.get("id"):
+            out[str(t["id"])] = t
+            for st in t.get("subtasks") or []:
+                if isinstance(st, Mapping) and st.get("id"):
+                    out[str(st["id"])] = st
+    return out
+
+
+def normalize_tasks(raw: object, prior: list | None = None) -> list[dict[str, Any]]:
+    """Validate and clean a model-written task list: ids (minted `t1`, `t1.2` when absent),
+    titles, statuses, one-line results and one level of sub-tasks, with times carried over
+    from `prior` by id. Raises `TaskError` with a reason the model can fix."""
+    if not isinstance(raw, list) or not raw:
+        raise TaskError("`tasks` must be a non-empty list of tasks.")
+    if len(raw) > MAX_TASKS:
+        raise TaskError(f"a plan holds at most {MAX_TASKS} tasks; merge some.")
+    before = _index(prior)
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(raw, start=1):
+        task = _one_task(item, f"t{i}", before, seen)
+        subs = item.get("subtasks") if isinstance(item, Mapping) else None
+        if subs:
+            if not isinstance(subs, list):
+                raise TaskError(f"task {task['id']!r}: `subtasks` must be a list.")
+            if len(subs) > MAX_SUBTASKS:
+                raise TaskError(f"task {task['id']!r} has more than {MAX_SUBTASKS} sub-tasks.")
+            task["subtasks"] = [
+                _one_task(st, f"{task['id']}.{j}", before, seen) for j, st in enumerate(subs, 1)
+            ]
+        out.append(task)
+    return out
+
+
+def tasks_open(tasks: list | None) -> bool:
+    """Whether any task or sub-task still needs work."""
+    return any(
+        t.get("status") not in _CLOSED
+        or any(st.get("status") not in _CLOSED for st in t.get("subtasks") or [])
+        for t in tasks or []
+    )
+
+
+def render_tasks_body(title: str | None, tasks: list) -> str:
+    """The Markdown body derived from a task list: the title as a heading, a top-level checkbox
+    per task and an indented one per sub-task, each with its one-line result. Every older
+    reader of `body` (the continuation gate, an old card's poll) keeps reading a checklist."""
+    lines = [f"# {title}"] if title else []
+    for t in tasks:
+        mark = "x" if t.get("status") in _CLOSED else " "
+        res = f" — {t['result']}" if t.get("result") else ""
+        lines.append(f"- [{mark}] {t['title']}{res}")
+        for st in t.get("subtasks") or []:
+            smark = "x" if st.get("status") in _CLOSED else " "
+            sres = f" — {st['result']}" if st.get("result") else ""
+            lines.append(f"  - [{smark}] {st['title']}{sres}")
+    return "\n".join(lines)
+
+
+def tasks_from_body(body: str) -> list[dict[str, Any]]:
+    """An older Markdown plan read as tasks (one per checkbox line), for display only."""
+    out: list[dict[str, Any]] = []
+    for line in (body or "").split("\n"):
+        cb = _CHECKBOX.match(line)
+        if cb:
+            status = "done" if cb.group(1).lower() == "x" else "todo"
+            out.append({"id": f"t{len(out) + 1}", "title": cb.group(2), "status": status})
+    return out
+
+
+def tasks_from_markdown(body: str, prior: list | None) -> list[dict[str, Any]]:
+    """The owner's edited checklist read back as a task list: a top-level checkbox per task,
+    an indented one per sub-task, " — " before a one-line result. A line whose title matches
+    a prior task keeps that task's id (and so its notes and times); a new line gets a new id.
+    Raises `TaskError` when nothing in it is a task."""
+    by_title = {str(t.get("title")): t for t in _index(prior).values()}
+    used = set(_index(prior))
+    out: list[dict[str, Any]] = []
+    for line in (body or "").split("\n"):
+        cb = re.match(r"^(\s*)[-*+]\s+\[([ xX])\]\s+(.*?)\s*$", line)
+        if not cb:
+            continue
+        title, _, result = cb.group(3).partition(" — ")
+        old = by_title.get(title.strip())
+        status = "done" if cb.group(2).lower() == "x" else "todo"
+        if old is not None and status == "todo" and old.get("status") in ("active", "blocked"):
+            status = str(old["status"])
+        item: dict[str, Any] = {"title": title.strip(), "status": status}
+        if old is not None:
+            item["id"] = old["id"]
+        if result.strip():
+            item["result"] = result.strip()
+        if cb.group(1) and out:
+            out[-1].setdefault("subtasks", []).append(item)
+        else:
+            out.append(item)
+    n = 0
+    for t in out:
+        for item in [t, *t.get("subtasks", [])]:
+            if "id" not in item:
+                while f"t{n + 1}" in used:
+                    n += 1
+                n += 1
+                item["id"] = f"t{n}"
+                used.add(item["id"])
+    return normalize_tasks(out, prior)
+
+
+def needs_reapproval(old: list | None, new: list) -> bool:
+    """Whether a rewrite of an APPROVED plan changes the work the owner signed off: a task or
+    sub-task the approved plan did not have, or an open one retitled. Ticking statuses and
+    writing results do not count. An approved plan is a sanctioned instruction, so text a web
+    page talked jerv into adding must go back past the owner before it runs on its own."""
+    before = _index(old)
+    for t in new:
+        for item in [t, *(t.get("subtasks") or [])]:
+            prior = before.get(item["id"])
+            if prior is None:
+                return True
+            if item.get("status") not in _CLOSED and prior.get("title") != item["title"]:
+                return True
+    return False
+
+
+def first_open_task(tasks: list) -> dict[str, Any] | None:
+    """The task the plan is on: the first active one, else the first not closed."""
+    for want in ("active", None):
+        for t in tasks:
+            if (t.get("status") == want) if want else (t.get("status") not in _CLOSED):
+                return t
+    return None
+
+
 class AgentSessionPlan(Base):
     """One plan of a conversation — the active (latest) one is re-injected each jerv turn as
     the operating plan, rewritten by jerv, approved by the owner. Many rows may share a
@@ -133,11 +337,16 @@ class AgentSessionPlan(Base):
         # `(session_id, created_at DESC)` index — no separate single-column index.
     )
     body: Mapped[str] = mapped_column(Text, default="")
+    # The structured plan (migration 0296). When `tasks` is set it is the truth and `body` is
+    # rendered from it (`render_tasks_body`); NULL is an older Markdown-only plan.
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tasks: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     status: Mapped[str] = mapped_column(Text, default="not_approved")
     # The append-only step-results scratchpad (migration 0157): a JSONB array of
-    # `{heading?, note}` entries, one per `write_plan_result` call, in append order. A later
-    # step can add an entry but never overwrite an earlier one, so no turn erases prior
-    # results; `read_plan` and the per-turn re-injection return the whole array.
+    # `{heading?, note}` entries, one per recorded step, in append order (a structured
+    # plan's entries carry `task_id`, `append_note`). A later step can add an entry but
+    # never overwrite an earlier one, so no turn erases prior results; `read_plan` and the
+    # per-turn re-injection return the whole array.
     results: Mapped[list] = mapped_column(JSONB, default=list)
     # Auto-continuation bookkeeping (see the migration). due_at NULL = no continuation
     # pending; awaiting_owner suppresses it; continuations_used caps the chain.
@@ -195,6 +404,8 @@ class PlanRepo:
         *,
         body: str = "",
         status: str = "not_approved",
+        title: str | None = None,
+        tasks: list | None = None,
     ) -> AgentSessionPlan:
         """Start a NEW plan for the conversation (its own plan_id, empty results). Creating it
         SUPERSEDES the prior plan: any pending continuation on the session's other plans is
@@ -202,7 +413,13 @@ class PlanRepo:
         never fires an older plan while a newer one is active."""
         stmt = (
             pg_insert(AgentSessionPlan)
-            .values(session_id=uuid.UUID(session_id), body=body, status=status)
+            .values(
+                session_id=uuid.UUID(session_id),
+                body=render_tasks_body(title, tasks) if tasks is not None else body,
+                status=status,
+                title=title,
+                tasks=tasks,
+            )
             .returning(AgentSessionPlan)
         )
         plan = (await session.execute(stmt)).scalar_one()
@@ -224,13 +441,19 @@ class PlanRepo:
         *,
         body: str | None = None,
         status: str | None = None,
+        title: str | None = None,
+        tasks: list | None = None,
     ) -> AgentSessionPlan | None:
         """Update an EXISTING plan by id, changing only the fields provided (the tools editing
-        the active plan in place, and the owner's edit-before-approve). Returns None if the
-        plan is gone."""
+        the active plan in place, and the owner's edit-before-approve). Writing `tasks`
+        re-renders `body` from them. Returns None if the plan is gone."""
         values: dict[str, object] = {"updated_at": func.now()}
         if body is not None:
             values["body"] = body
+        if tasks is not None:
+            values["tasks"] = tasks
+            values["title"] = title
+            values["body"] = render_tasks_body(title, tasks)
         if status is not None:
             values["status"] = status
         stmt = (
@@ -300,6 +523,63 @@ class PlanRepo:
                 # Consume the start stamp — the next step stamps its own, so a step that records
                 # no result (or a foreground turn) never inherits a stale start.
                 step_started_at=None,
+                updated_at=func.now(),
+            )
+            .returning(AgentSessionPlan)
+            .execution_options(populate_existing=True)
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def append_note(
+        self, session: AsyncSession, plan_id: str, *, note: str, task_id: str | None
+    ) -> AgentSessionPlan | None:
+        """Append a note to the plan's append-only `results`, tied to one task (`task_id`) or,
+        with None, to the plan as a whole. Unlike `complete_step` it changes no status: in a
+        structured plan, statuses move only through the task list. Returns None if gone."""
+        plan = await self.get_by_id(session, plan_id)
+        if plan is None:
+            return None
+        entry: dict[str, str] = {"note": note, "at": datetime.now(UTC).isoformat()}
+        if task_id:
+            entry["task_id"] = task_id
+        stmt = (
+            update(AgentSessionPlan)
+            .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
+            .values(results=[*(plan.results or []), entry], updated_at=func.now())
+            .returning(AgentSessionPlan)
+            .execution_options(populate_existing=True)
+        )
+        return (await session.execute(stmt)).scalar_one_or_none()
+
+    async def complete_next_task(
+        self, session: AsyncSession, plan_id: str, *, note: str
+    ) -> AgentSessionPlan | None:
+        """The structured plan's "step never checked off" safety net: close the task the plan
+        is on, with the turn's answer as its note and first line as its result, so a turn that
+        did the work but never updated the list cannot make the loop re-run it forever."""
+        plan = await self.get_by_id(session, plan_id)
+        if plan is None or not plan.tasks:
+            return plan
+        tasks = [dict(t) for t in plan.tasks]
+        current = first_open_task(tasks)
+        if current is None:
+            return plan
+        for st in current.get("subtasks") or []:
+            if st.get("status") not in _CLOSED:
+                st["status"] = "done"
+                _stamp(st, st)
+        current["status"] = "done"
+        current.setdefault("result", _clip(note.strip().split("\n", 1)[0], MAX_TASK_RESULT))
+        _stamp(current, current)
+        entry = {"note": note, "task_id": current["id"], "at": datetime.now(UTC).isoformat()}
+        stmt = (
+            update(AgentSessionPlan)
+            .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
+            .values(
+                tasks=tasks,
+                body=render_tasks_body(plan.title, tasks),
+                results=[*(plan.results or []), entry],
+                status="in_work" if plan.status == "approved" else plan.status,
                 updated_at=func.now(),
             )
             .returning(AgentSessionPlan)

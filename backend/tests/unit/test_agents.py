@@ -155,8 +155,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
             "read_plan",
-            "write_plan",
-            "write_plan_result",
+            "plan",
+            "task_note",
+            "ask_owner",
             "spawn_subagent",
             "deep_research",
             "deep_produce",
@@ -912,8 +913,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v64",
-            "a135b7502eba8359079fd4add30c80fc0fee8b33c8e6ba75cf5014b7327c2c13",
+            "agent-jerv-v65",
+            "54643528a10077ce1e33ab938883f1d26894d1afb9304fa3660242a64d1b9f9d",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -1079,7 +1080,7 @@ def test_asking_stays_a_deliberate_grant_rather_than_a_class() -> None:
         for name, profile in AGENTS.items()
         if "ask_owner" in (profile.tools or frozenset()) | (profile.extra_tools or frozenset())
     )
-    assert holders == ["curator", "note_ingest", "teacher"]
+    assert holders == ["curator", "jerv", "note_ingest", "teacher"]
 
 
 def test_cites_computations_matches_the_prompts() -> None:

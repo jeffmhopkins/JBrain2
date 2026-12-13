@@ -1,6 +1,6 @@
 ---
 name: ask_owner
-version: 5
+version: 6
 permission: mutate
 side_effecting: true
 params:
@@ -35,6 +35,12 @@ params:
               The candidates as a short comma-separated list, where the resolver handed
               you any — "Sarah Whitfield (sister, 12 notes), Sarah Chen (work, 3
               notes)". This is what lets Jeff answer with one tap instead of typing.
+          recommended:
+            type: string
+            description: >-
+              The one candidate you would pick, copied exactly from `candidates`, when you
+              have a view. It is marked as recommended on his card. Leave it out when you
+              have none.
         required: [question]
   required: [questions]
 examples:
