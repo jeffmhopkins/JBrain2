@@ -568,3 +568,66 @@ async def test_a_write_whose_diff_came_earlier_is_not_shown_again() -> None:
     }
     assert [type(e) for e in await t.feed(early)] == [ToolViewEvent]
     assert [type(e) for e in await t.feed(_done("w1"))] == [ToolResultEvent]
+
+
+# --- the agent's question for the owner (jbrain_ask) -------------------------------------
+
+ASK = {
+    "question": "Which  storage?",
+    "options": [{"label": "SQLite", "description": "One file."}, {"label": "Postgres"}],
+    "recommended": 1,
+}
+
+
+async def test_an_answered_ask_becomes_its_card() -> None:
+    t = Translator()
+    await t.feed(_call("q1", "jbrain_ask", kind="other", rawInput={}))
+    await t.feed(
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "q1",
+            "status": "in_progress",
+            "rawInput": ASK,
+        }
+    )
+    out = await t.feed(_done("q1", "Your question is on the owner's screen."))
+    views = [e for e in out if isinstance(e, ToolViewEvent)]
+    assert views[0].view.view == "coder_ask"
+    assert views[0].view.data == {
+        "question": "Which storage?",
+        "options": [
+            {"label": "SQLite", "description": "One file."},
+            {"label": "Postgres", "description": ""},
+        ],
+        "recommended": 1,
+    }
+    assert t.skipped["ask"] == 0 and t.inputs == {}
+
+
+async def test_a_malformed_or_refused_ask_shows_no_card() -> None:
+    t = Translator()
+    await t.feed(_call("q1", "jbrain_ask", rawInput={"question": "x", "options": []}))
+    bad = {"question": "x", "options": []}
+    await t.feed(
+        {
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "q1",
+            "status": "in_progress",
+            "rawInput": bad,
+        }
+    )
+    assert not [e for e in await t.feed(_done("q1", rawInput=bad)) if isinstance(e, ToolViewEvent)]
+    assert t.skipped["ask"] == 1
+    t = Translator()
+    await t.feed(_call("q2", "jbrain_ask", rawInput=ASK))
+    failed = {"sessionUpdate": "tool_call_update", "toolCallId": "q2", "status": "failed"}
+    assert not [e for e in await t.feed(failed) if isinstance(e, ToolViewEvent)]
+
+
+async def test_an_ask_gets_its_card_with_every_input_slot_taken() -> None:
+    t = Translator()
+    for n in range(tr.MAX_KEPT_INPUTS):
+        await t.feed(_call(f"w{n}", "write", rawInput={"filePath": "a", "content": "x"}))
+    await t.feed(_call("q1", "jbrain_ask", rawInput=ASK))
+    out = await t.feed(_done("q1"))
+    assert [e.view.view for e in out if isinstance(e, ToolViewEvent)] == ["coder_ask"]
