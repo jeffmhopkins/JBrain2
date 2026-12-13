@@ -1882,3 +1882,146 @@ async def test_each_model_call_lists_under_its_campaign_and_role() -> None:
         "Debts",
         "Playing Rook's turn 2",
     )
+
+
+@dataclass
+class FakePainter:
+    """The scene painter (`rpg/pictures.py`) as the runner sees it."""
+
+    on: bool = True
+    busy: bool = False
+    painted: list[dict[str, Any]] = field(default_factory=list)
+    forgot: list[list[str]] = field(default_factory=list)
+    cancelled: list[int] = field(default_factory=list)
+    stopped: bool = False
+
+    async def wanted(self, ctx: SessionContext, game: int) -> bool:
+        return self.on
+
+    def painting(self, game: int) -> bool:
+        return self.busy
+
+    async def try_paint(self, ctx: SessionContext, game: int, **kw: Any) -> int | None:
+        self.painted.append({"game": game, **kw})
+        return len(self.painted)
+
+    async def cancel(self, game: int) -> None:
+        self.cancelled.append(game)
+
+    async def forget(self, keys: list[str]) -> None:
+        self.forgot.append(keys)
+
+    async def shutdown(self) -> None:
+        self.stopped = True
+
+
+def painted_runner(llm: FakeLlm, store: FakeStore, painter: FakePainter) -> RpgRunner:
+    return RpgRunner(
+        router=llm,
+        store=store,  # type: ignore[arg-type]
+        campaigns=lambda: None,
+        pictures=lambda: painter,
+        now=lambda: AT,
+    )
+
+
+async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    llm = FakeLlm(
+        [
+            [
+                call("frame_scene", title="Dock nine", text="The airlock hisses open."),
+                call("show_picture", what="A hauler's broken spine drifting past the dock."),
+                call("spotlight", seat="s1"),
+            ],
+            [call("end_game", summary="done")],
+        ]
+    )
+    r = painted_runner(llm, store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    transcript = store.games_[number]["transcript"]
+    scene, moment = painter.painted
+    # The scene's picture shows under its framing, painted from the framing's own words.
+    assert scene["source"] == "scene" and scene["place"] == "Dock nine"
+    assert scene["words"] == "The airlock hisses open."
+    assert transcript[scene["at"]]["text"].startswith("The airlock hisses open.")
+    assert moment["source"] == "moment" and moment["place"] == "Dock nine"
+    assert moment["words"].startswith("A hauler's broken spine")
+    gm_calls = [c for c in llm.calls if "game master" in c["system"]]
+    assert "show_picture" in [t.name for t in gm_calls[0]["tools"]]
+    results = [m for m in gm_calls[0]["messages"] if isinstance(m, ToolResultMessage)]
+    said = [x.content for m in results for x in m.results]
+    assert any("being painted" in s for s in said)
+    await r.shutdown()
+    assert painter.stopped
+
+
+async def test_pictures_off_offers_no_picture_tool_and_paints_nothing() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter(on=False)
+    llm = FakeLlm(
+        [
+            [
+                call("frame_scene", title="Dock", text="Dust."),
+                call("show_picture", what="A wreck."),
+                call("spotlight", seat="s1"),
+            ],
+            [call("end_game", summary="done")],
+        ]
+    )
+    r = painted_runner(llm, store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert painter.painted == []
+    gm_calls = [c for c in llm.calls if "game master" in c["system"]]
+    assert "show_picture" not in [t.name for t in gm_calls[0]["tools"]]
+    results = [m for m in gm_calls[0]["messages"] if isinstance(m, ToolResultMessage)]
+    refused = [x for m in results for x in m.results if x.is_error]
+    assert any("Pictures are off" in x.content for x in refused)
+
+
+async def test_a_picture_still_painting_or_an_empty_ask_is_refused_to_the_gm() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter(busy=True)
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, table = await r._load(CTX, number)
+    said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "x"})  # type: ignore[arg-type]
+    assert error and "still being painted" in said
+    said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "  "})  # type: ignore[arg-type]
+    assert error and "Say what" in said
+    painter.busy = False
+
+    async def none(*_: Any, **__: Any) -> None:
+        return None
+
+    painter.try_paint = none  # type: ignore[method-assign]
+    said, error = await r._gm_call(CTX, number, table, None, "show_picture", {"what": "x"})  # type: ignore[arg-type]
+    assert error and "No picture can be painted" in said
+    assert painter.painted == []
+
+
+async def test_deleting_a_game_lets_go_of_its_pictures() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    keys = {1: ["a" * 64]}
+
+    async def picture_keys(ctx: SessionContext, game: int) -> list[str]:
+        return keys.get(game, [])
+
+    store.picture_keys = picture_keys  # type: ignore[attr-defined]
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    assert await r.delete(CTX, number)
+    assert painter.cancelled == [number] and painter.forgot == [["a" * 64]]
+    # A game already gone frees nothing.
+    assert not await r.delete(CTX, number)
+    assert painter.forgot == [["a" * 64]]

@@ -5707,6 +5707,26 @@ export type RpgEffortName = "gm" | "seat" | "ask" | "talk";
 export type RpgEffortLevel = "none" | "low" | "medium" | "high";
 
 /** Whether every game call's thinking is kept for the owner, and each kind of call's level. */
+/** A scene picture the box painted for a game (or is painting, or could not paint). It shows
+ *  under transcript line `at`; `url` is set once it is ready. */
+export interface RpgPicture {
+  id: number;
+  at: number;
+  source: "scene" | "moment" | "asked";
+  status: "painting" | "ready" | "failed";
+  reason: string | null;
+  url: string | null;
+  created_at: string;
+}
+
+/** A game's pictures, whether the box can paint at all, and the game's own switch. */
+export interface RpgPictures {
+  available: boolean;
+  on: boolean;
+  painting: boolean;
+  pictures: RpgPicture[];
+}
+
 export interface RpgThinking {
   show: boolean;
   efforts: Record<
@@ -10309,6 +10329,23 @@ export const api = {
   ): Promise<{ answer: string; retracted: boolean; thinking?: string }> {
     const response = await request(`/api/rpg/games/${id}/ask`, jsonInit("POST", { text }));
     return (await response.json()) as { answer: string; retracted: boolean; thinking?: string };
+  },
+
+  async rpgPictures(id: number): Promise<RpgPictures> {
+    return (await (await request(`/api/rpg/games/${id}/pictures`)).json()) as RpgPictures;
+  },
+
+  /** The game's switch for the pictures the GM paints; from the GM's next turn on. */
+  async rpgSetPictures(id: number, on: boolean): Promise<boolean> {
+    const response = await request(`/api/rpg/games/${id}/pictures/on`, jsonInit("PUT", { on }));
+    return ((await response.json()) as { on: boolean }).on;
+  },
+
+  /** "Picture this": paint `what`, or the GM's newest words when empty. 409 while one is still
+   *  painting, 503 when the box can't paint. */
+  async rpgAskPicture(id: number, what = ""): Promise<RpgPicture> {
+    const response = await request(`/api/rpg/games/${id}/pictures`, jsonInit("POST", { what }));
+    return (await response.json()) as RpgPicture;
   },
 
   /** Whether every game call's thinking is kept for the owner, and each call's level. */

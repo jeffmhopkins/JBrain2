@@ -137,6 +137,9 @@ GM_TOOLS: Final = (
     "end_scene",
     "end_game",
 )
+_PAINTING: Final = "The picture is being painted for the players. Go on; never describe it again."
+# The GM's picture tool, added to either ruleset's list only while a game's pictures are on.
+PICTURE_TOOL: Final = "show_picture"
 _TOOLS: Final[dict[str, LlmTool]] = {
     name: LlmTool(name=f.spec.name, description=f.description, input_schema=f.spec.params)
     for name, f in ((p.stem, load_tool(p)) for p in sorted((_DIR / "tools").glob("*.tool")))
@@ -501,6 +504,7 @@ class RpgRunner:
         settings: dict[str, Setting] | None = None,
         rules: Callable[[], Any] = lambda: None,
         books: Callable[[], Any] = lambda: None,
+        pictures: Callable[[], Any] = lambda: None,
         rng: Callable[[], random.Random] = random.SystemRandom,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -517,6 +521,9 @@ class RpgRunner:
         # Traveller's rules library and book corpus (TRAVELLER_PLAN.md §2), read when needed.
         self._rules = rules
         self._books = books
+        # The scene painter (rpg/pictures.py), read when needed: it exists only on a box that
+        # can render, and a game without it simply plays without pictures.
+        self._pictures = pictures
         self._rng = rng
         self._now = now
         self._slot = asyncio.Lock()
@@ -1205,6 +1212,11 @@ class RpgRunner:
             # Shown once on this sheet: this turn's narration is judged afresh.
             table.state["table"].pop("off_book", None)
         tools = [_TOOLS[n] for n in (REFEREE_TOOLS if ref else GM_TOOLS)]
+        # Offered only while the game's pictures are on and the box can paint: a tool the GM
+        # can't use would only teach it to narrate pictures that never come.
+        painter = self._pictures()
+        if painter is not None and await painter.wanted(ctx, game):
+            tools.append(_TOOLS[PICTURE_TOOL])
         tuning = await self._tuning(ctx)
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
         opening = table.state["scene"].get("number", 0) == 0
@@ -1327,6 +1339,8 @@ class RpgRunner:
         args: dict[str, Any],
     ) -> tuple[str, bool]:
         a = args if isinstance(args, dict) else {}
+        if name == PICTURE_TOOL:
+            return await self._show_picture(ctx, game, table, a)
         if isinstance(table, TravellerTable):
             if name not in REFEREE_TOOLS:
                 return f"There is no tool {name!r}.", True
@@ -1341,7 +1355,9 @@ class RpgRunner:
         try:
             match name:
                 case "frame_scene":
-                    return table.frame_scene(a.get("title", ""), a.get("text", "")), False
+                    framed = table.frame_scene(a.get("title", ""), a.get("text", ""))
+                    await self._scene_picture(ctx, game, table, a)
+                    return framed, False
                 case "spotlight":
                     return table.spotlight(str(a.get("seat", "")), str(a.get("ask") or "")), False
                 case "call_for_roll":
@@ -1406,6 +1422,47 @@ class RpgRunner:
             return str(exc), True
         except (TypeError, ValueError):
             return "Those arguments do not fit the tool; check its description.", True
+
+    async def _scene_picture(
+        self, ctx: SessionContext, game: int, table: Table, args: dict[str, Any]
+    ) -> None:
+        """A new scene is a new place: paint it under its framing, when the game wants one."""
+        painter = self._pictures()
+        if painter is None or not await painter.wanted(ctx, game):
+            return
+        await painter.try_paint(
+            ctx,
+            game,
+            at=len(table.transcript) - 1,
+            source="scene",
+            words=str(args.get("text", "")),
+            place=str(args.get("title", "")),
+        )
+
+    async def _show_picture(
+        self, ctx: SessionContext, game: int, table: Table, args: dict[str, Any]
+    ) -> tuple[str, bool]:
+        """The GM's own `show_picture`: a big moment, painted under the newest line."""
+        what = " ".join(str(args.get("what", "")).split())
+        if not what:
+            return "Say what the picture shows.", True
+        painter = self._pictures()
+        if painter is None or not await painter.wanted(ctx, game):
+            return "Pictures are off for this game; go on without one.", True
+        if painter.painting(game):
+            return "A picture is still being painted; go on without another.", True
+        scene = table.state.get("scene") or {}
+        made = await painter.try_paint(
+            ctx,
+            game,
+            at=max(0, len(table.transcript) - 1),
+            source="moment",
+            words=what,
+            place=str(scene.get("title") or ""),
+        )
+        if made is None:
+            return "No picture can be painted right now; go on without one.", True
+        return _PAINTING, False
 
     async def _referee_call(
         self,
@@ -3145,9 +3202,16 @@ class RpgRunner:
     async def delete(self, ctx: SessionContext, game: int) -> bool:
         await self._cancel(game)
         await self._settle_write_back(game)
+        painter = self._pictures()
+        if painter is not None:
+            await painter.cancel(game)
         async with self._lock(game):
+            # Read before the delete cascades the rows away, so their files go with them.
+            keys = await self._store.picture_keys(ctx, game) if painter is not None else []
             gone = await self._store.delete_game(ctx, game)
         self._locks.pop(game, None)
+        if gone and painter is not None:
+            await painter.forget(keys)
         return gone
 
     # ---------- the process ----------
@@ -3167,6 +3231,9 @@ class RpgRunner:
 
     async def shutdown(self) -> None:
         self._stopping = True
+        painter = self._pictures()
+        if painter is not None:
+            await painter.shutdown()
         tasks = [t for t in (*self._tasks.values(), *self._talks.values()) if not t.done()]
         for task in tasks:
             task.cancel()

@@ -42,6 +42,21 @@ async function openGame(title: string) {
 }
 
 describe("RpgScreen", () => {
+  it("paints the scene on ask and switches the game's pictures off", async () => {
+    await openGame("The Lantern job");
+    fireEvent.click(await screen.findByRole("button", { name: /Picture this/ }));
+    const img = await screen.findByAltText("The picture you asked for");
+    expect(img.getAttribute("src")).toContain("data:image/svg+xml");
+    expect(calls.some((c) => c.path.endsWith("/pictures") && c.method === "POST")).toBe(true);
+    // One picture under the newest words: the ask goes away once it is there.
+    expect(screen.queryByRole("button", { name: /Picture this/ })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Scene pictures" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("false"));
+    expect(calls.find((c) => c.path.endsWith("/pictures/on"))?.body).toEqual({ on: false });
+  });
+
   it("lists the games, marking the one with the owner's seat", async () => {
     render(<RpgScreen />);
     const games = await screen.findByLabelText("Games");

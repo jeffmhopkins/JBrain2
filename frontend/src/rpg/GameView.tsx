@@ -10,6 +10,8 @@ import {
   type RpgGame,
   type RpgPending,
   type RpgPersona,
+  type RpgPicture,
+  type RpgPictures,
   type RpgRollEntry,
   type RpgSeat,
   type RpgSeatLink,
@@ -20,7 +22,7 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
-import { CheckIcon } from "../components/icons";
+import { CheckIcon, ImageIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { MOVE_MODES, RpgComposer } from "./RpgComposer";
@@ -110,6 +112,18 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
   // Whether thinking is shown, and each call's level: the context sheet reads and sets them.
   const [thinkingCfg, setThinkingCfg] = useState<RpgThinking | null>(null);
   const [ctxOpen, setCtxOpen] = useState(false);
+  // The game's scene pictures, read beside the game: they live apart from its transcript, so
+  // a picture that lands a minute after its line still finds it.
+  const [pics, setPics] = useState<RpgPictures | null>(null);
+  const [picError, setPicError] = useState("");
+  const loadPics = useCallback(async () => {
+    try {
+      const p = await api.rpgPictures(id);
+      if (live.current) setPics(p);
+    } catch {
+      // Unread: the game plays on without its pictures until the next poll.
+    }
+  }, [id]);
   useEffect(() => {
     let stale = false;
     api
@@ -189,6 +203,10 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     };
   }, [load]);
 
+  useEffect(() => {
+    void loadPics();
+  }, [loadPics]);
+
   const active = game !== null && game.status !== "done" && game.status !== "paused";
   useEffect(() => {
     if (!foreground || !active) return;
@@ -198,6 +216,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     }, POLL_MS);
     return () => clearInterval(t);
   }, [foreground, active, load]);
+  // A picture still painting is waited on even in a paused game: it lands all the same.
+  const painting = Boolean(pics?.painting || pics?.pictures.some((p) => p.status === "painting"));
+  useEffect(() => {
+    if (!foreground || !(active || painting)) return;
+    const t = setInterval(() => void loadPics(), POLL_MS);
+    return () => clearInterval(t);
+  }, [foreground, active, painting, loadPics]);
 
   const pickNow = game ? pickPending(game) : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pick is a new id; polls re-create the object
@@ -247,6 +272,34 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
 
   const terms = useTerms(game);
   const taken = useMemo(() => takenBack(entries), [entries]);
+  // "Picture this" sits under the GM's newest words still standing, once.
+  const lastGm = useMemo(() => {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      if (e?.t === "narration" && e.seat === "gm" && !taken.has(i)) return i;
+    }
+    return -1;
+  }, [entries, taken]);
+
+  async function askPicture() {
+    setPicError("");
+    try {
+      const made = await api.rpgAskPicture(id);
+      setPics((p) => (p ? { ...p, painting: true, pictures: [...p.pictures, made] } : p));
+    } catch (e) {
+      setPicError(errorText(e));
+    }
+  }
+
+  async function switchPictures(on: boolean) {
+    setPicError("");
+    try {
+      const now = await api.rpgSetPictures(id, on);
+      setPics((p) => (p ? { ...p, on: now } : p));
+    } catch (e) {
+      setPicError(errorText(e));
+    }
+  }
 
   // Never through act(): a question takes no turn and changes nothing, so there is nothing to
   // reload, and the table's own buttons stay live while the DM answers. The box clears at once
@@ -333,6 +386,25 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           {lifecycle === "start" ? "Start" : lifecycle === "resume" ? "Resume" : "Pause"}
         </button>
       )}
+      {pics && (
+        <button
+          type="button"
+          className={`rpg-btn rpg-pic-switch${pics.on ? " on" : ""}${mine ? " sm" : ""}`}
+          aria-pressed={pics.on}
+          aria-label="Scene pictures"
+          title={
+            pics.available
+              ? pics.on
+                ? "The GM paints new scenes and big moments. Tap to turn off."
+                : "Pictures are off. Tap to have the GM paint new scenes and big moments."
+              : "This box can't paint yet: download the image model in Settings → Images."
+          }
+          onClick={() => void switchPictures(!pics.on)}
+        >
+          <ImageIcon size={16} />
+          {pics.on ? "On" : "Off"}
+        </button>
+      )}
       <button
         type="button"
         className={`rpg-btn pri${mine ? " sm" : ""}`}
@@ -407,6 +479,25 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
                 taken={taken.has(i)}
                 showThinking={thinkingCfg?.show ?? false}
               />
+              {pics?.pictures
+                .filter((p) => p.at === i)
+                .map((p) => (
+                  <ScenePicture key={`pic-${p.id}`} picture={p} />
+                ))}
+              {i === lastGm &&
+                pics?.available &&
+                game.status !== "done" &&
+                !pics.pictures.some((p) => p.at >= i) && (
+                  <button
+                    type="button"
+                    className="rpg-pic-ask"
+                    disabled={painting}
+                    onClick={() => void askPicture()}
+                  >
+                    <ImageIcon size={14} />
+                    {painting ? "Painting a picture…" : "Picture this"}
+                  </button>
+                )}
               {asides
                 .filter((a) => a.at === i + 1)
                 .map((a) => (
@@ -465,6 +556,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           />
         )}
         {askError && <p className="rpg-msg bad">{askError}</p>}
+        {picError && <p className="rpg-msg bad">{picError}</p>}
         {(actError || error) && <p className="rpg-msg bad">{actError || error}</p>}
         <div ref={streamEnd} />
       </div>
@@ -1486,5 +1578,34 @@ function TalkTo({ to, onTo, dm }: { to: RpgTalkTo; onTo: (to: RpgTalkTo) => void
         </button>
       ))}
     </fieldset>
+  );
+}
+
+/** A scene picture under the line it shows: painting, painted, or why it could not be. */
+function ScenePicture({ picture }: { picture: RpgPicture }) {
+  const label =
+    picture.source === "scene"
+      ? "The new scene"
+      : picture.source === "moment"
+        ? "A moment the GM pictured"
+        : "The picture you asked for";
+  if (picture.status === "failed") {
+    return (
+      <p className="rpg-pic-failed">
+        No picture this time{picture.reason ? `: ${picture.reason}` : "."}
+      </p>
+    );
+  }
+  if (picture.status === "painting" || !picture.url) {
+    return (
+      <output className="rpg-pic rpg-pic-wait" aria-label={`${label}, painting`}>
+        <span>Painting the picture…</span>
+      </output>
+    );
+  }
+  return (
+    <figure className="rpg-pic">
+      <img src={picture.url} alt={label} width={768} height={448} loading="lazy" />
+    </figure>
   );
 }
