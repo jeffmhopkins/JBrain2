@@ -71,6 +71,16 @@ afterEach(() => {
   localStorage.clear();
 });
 
+// jsdom has no blob URLs; a preview only needs one to show.
+let blobUrls = 0;
+function stubBlobUrls(): void {
+  Object.defineProperty(URL, "createObjectURL", {
+    configurable: true,
+    value: () => `blob:preview-${++blobUrls}`,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: () => {} });
+}
+
 describe("TravellerCreate", () => {
   it("opens a step with its coach card and the pack's own ⓘ, which folds away", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view());
@@ -1557,53 +1567,89 @@ describe("TravellerSheet", () => {
       "Grew up on a dusty world. Flew.",
     );
   });
-  it("has no portrait until one is uploaded, then shows it", async () => {
-    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
-    const up = vi.spyOn(api, "rpgUploadPortrait").mockResolvedValue("/p/7.webp?v=1");
-    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Upload a portrait" }));
-    expect(screen.queryByRole("img")).toBeNull();
-    const file = new File(["x"], "face.png", { type: "image/png" });
-    fireEvent.change(screen.getByLabelText("Portrait file"), { target: { files: [file] } });
-    await waitFor(() => expect(up).toHaveBeenCalledWith(7, file));
-    expect(await screen.findByRole("img", { name: /portrait/ })).toHaveAttribute(
-      "src",
-      "/p/7.webp?v=1",
-    );
-    expect(screen.getByRole("button", { name: "Change portrait" })).toBeInTheDocument();
-  });
-  it("paints a portrait on the box and shows it, or says why it could not", async () => {
-    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
-    const paint = vi
-      .spyOn(api, "rpgPaintPortrait")
-      .mockRejectedValueOnce(new Error("Not enough memory beside the language model."))
-      .mockResolvedValueOnce("/p/7-painted.webp?v=2");
-    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Paint a portrait" }));
-    expect(await screen.findByText(/Not enough memory/)).toBeInTheDocument();
-    expect(screen.queryByRole("img")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Paint a portrait" }));
-    await waitFor(() => expect(paint).toHaveBeenCalledTimes(2));
-    expect(paint).toHaveBeenCalledWith(7);
-    expect(await screen.findByRole("img", { name: /portrait/ })).toHaveAttribute(
-      "src",
-      "/p/7-painted.webp?v=2",
-    );
-  });
-  it("asks for a second tap before painting over an existing portrait", async () => {
+  it("shows the face as an avatar beside the name, with no buttons in the header", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
     );
-    const paint = vi.spyOn(api, "rpgPaintPortrait").mockResolvedValue("/p/7-new.webp?v=3");
     render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Paint a portrait" }));
-    expect(paint).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Tap again to replace" }));
-    await waitFor(() => expect(paint).toHaveBeenCalledWith(7));
-    expect(await screen.findByRole("img", { name: /portrait/ })).toHaveAttribute(
-      "src",
-      "/p/7-new.webp?v=3",
+    const avatar = await screen.findByRole("button", { name: /Open .*'s portrait/ });
+    expect(avatar.querySelector("img")).toHaveAttribute("src", "/p/7.webp?v=1");
+    expect(screen.queryByRole("button", { name: /Paint/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change portrait/ })).toBeNull();
+    fireEvent.click(avatar);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Paint a new one" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose a picture" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Change something" })).toBeInTheDocument();
+  });
+  it("keeps a chosen picture only when the owner says so", async () => {
+    stubBlobUrls();
+    vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));
+    const up = vi.spyOn(api, "rpgUploadPortrait").mockResolvedValue("/p/7.webp?v=1");
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a portrait" }));
+    const file = new File(["x"], "face.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Portrait file"), { target: { files: [file] } });
+    expect(await screen.findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    expect(up).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Keep this portrait" }));
+    await waitFor(() => expect(up).toHaveBeenCalledWith(7, file));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(
+      screen.getByRole("button", { name: /Open .*'s portrait/ }).querySelector("img"),
+    ).toHaveAttribute("src", "/p/7.webp?v=1");
+  });
+  it("paints a preview, says why when it cannot, and closing keeps the old face", async () => {
+    stubBlobUrls();
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
     );
+    const painted = new Blob(["png"], { type: "image/webp" });
+    const paint = vi
+      .spyOn(api, "rpgPaintPortrait")
+      .mockRejectedValueOnce(new Error("Not enough memory beside the language model."))
+      .mockResolvedValueOnce(painted);
+    const up = vi.spyOn(api, "rpgUploadPortrait");
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Open .*'s portrait/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    expect(await screen.findByText(/Not enough memory/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    await waitFor(() => expect(paint).toHaveBeenCalledTimes(2));
+    expect(paint).toHaveBeenCalledWith(7);
+    expect(await screen.findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(up).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: /Open .*'s portrait/ }).querySelector("img"),
+    ).toHaveAttribute("src", "/p/7.webp?v=1");
+  });
+  it("edits the stored face, then stacks a second edit on the unkept preview", async () => {
+    stubBlobUrls();
+    vi.spyOn(api, "traveller").mockResolvedValue(
+      view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
+    );
+    const first = new Blob(["a"], { type: "image/webp" });
+    const second = new Blob(["b"], { type: "image/webp" });
+    const edit = vi
+      .spyOn(api, "rpgEditPortrait")
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    const up = vi.spyOn(api, "rpgUploadPortrait").mockResolvedValue("/p/7.webp?v=9");
+    render(<TravellerSheet id={7} onLifepath={() => {}} onClose={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Open .*'s portrait/ }));
+    const box = screen.getByRole("textbox", { name: "Change something" });
+    expect(screen.getByRole("button", { name: "Edit the picture" })).toBeDisabled();
+    fireEvent.change(box, { target: { value: "give her a scar" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit the picture" }));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith(7, "give her a scar", undefined));
+    expect(await screen.findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    fireEvent.change(box, { target: { value: "make the parrot green" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit the picture" }));
+    await waitFor(() => expect(edit).toHaveBeenCalledWith(7, "make the parrot green", first));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep this portrait" }));
+    await waitFor(() => expect(up).toHaveBeenCalledWith(7, second));
   });
   it("drafts and saves a finished Traveller's personality on the sheet", async () => {
     vi.spyOn(api, "traveller").mockResolvedValue(view({ step: "done" }));

@@ -327,6 +327,34 @@ class ImageRenderService:
             png = await self._imagegen.generate(spec, on_progress)
         return png, spec, stats
 
+    async def render_edit(
+        self,
+        *,
+        prompt: str,
+        source_bytes: bytes,
+        resolution: str | None,
+        extra_sources: Sequence[bytes] = (),
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> tuple[bytes, EditSpec]:
+        """The edit without the store, for a caller that keeps the picture elsewhere (an RPG
+        portrait lives in its own namespace, not the owner's image gallery)."""
+        model = self._require(EDIT_MODEL)
+        if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
+            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
+        spec = EditSpec(
+            prompt=prompt,
+            steps=model.steps,
+            seed=_resolve_seed(seed),
+            model=model.id,
+            megapixels=_megapixels(resolution),
+        )
+        async with self._budgeted(model, f"edit · {spec.steps} steps"):
+            png = await self._imagegen.edit(
+                spec, source_bytes, on_progress, extra_sources=list(extra_sources)
+            )
+        return png, spec
+
     async def edit(
         self,
         ctx: SessionContext,
@@ -342,20 +370,14 @@ class ImageRenderService:
         """Image→image: the primary source bytes (+sha) and any extra references are ALREADY
         resolved by the caller (who also enforces the MAX_EDIT_IMAGES cap). Renders within the
         co-load budget and records the edit row carrying the source sha."""
-        model = self._require(EDIT_MODEL)
-        if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
-            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
-        spec = EditSpec(
+        png, spec = await self.render_edit(
             prompt=prompt,
-            steps=model.steps,
-            seed=_resolve_seed(seed),
-            model=model.id,
-            megapixels=_megapixels(resolution),
+            source_bytes=source_bytes,
+            resolution=resolution,
+            extra_sources=extra_sources,
+            seed=seed,
+            on_progress=on_progress,
         )
-        async with self._budgeted(model, f"edit · {spec.steps} steps"):
-            png = await self._imagegen.edit(
-                spec, source_bytes, on_progress, extra_sources=list(extra_sources)
-            )
         # The edit keeps the source's aspect at the megapixel budget, so the output dims are
         # only known from the result; the row's dims drive the card's aspect.
         out_w, out_h = _png_dims(png) or (0, 0)
@@ -363,7 +385,7 @@ class ImageRenderService:
             ctx,
             png=png,
             kind="edit",
-            model=model.id,
+            model=spec.model,
             prompt=prompt,
             source_sha256=source_sha,
             width=out_w,

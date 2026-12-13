@@ -3,7 +3,7 @@
 // lifepath shows the same sheet under its steps (`TravellerSummary`); once made, the roster
 // opens it here, with a way back into the lifepath for the group steps.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   type TravellerLifepath,
   type TravellerTerm,
@@ -12,10 +12,10 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
-import { Portrait } from "../CharacterView";
 import { SavePoints } from "../SavePoints";
 import { errorText } from "../bits";
 import { GearEditor } from "./Gear";
+import { TravellerPortrait } from "./TravellerPortrait";
 import { DraftButton, TermInfo, characteristicDm, skillTerm, storyLine } from "./bits";
 
 const CHARS = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -551,77 +551,6 @@ function SheetTermNote({
         </button>
       )}
     </div>
-  );
-}
-
-/** The Traveller's face: blank (the initial) until the owner uploads one or has the box paint
- * one from the Traveller's appearance (a 512 px render beside the language model). */
-function TravellerPortrait({
-  view,
-  onSaved,
-}: {
-  view: TravellerView;
-  onSaved: (url: string) => void;
-}) {
-  const file = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState<"" | "upload" | "paint">("");
-  const [error, setError] = useState("");
-  const run = async (kind: "upload" | "paint", work: () => Promise<string>) => {
-    setBusy(kind);
-    setError("");
-    try {
-      onSaved(await work());
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy("");
-    }
-  };
-  const upload = (f: File) => run("upload", () => api.rpgUploadPortrait(view.id, f));
-  // A painted face is a fresh random render and replacing one lets the old file go, so an
-  // existing portrait takes a second tap (DESIGN.md: destructive actions confirm inline).
-  const [armed, setArmed] = useState(false);
-  const paint = () => {
-    if (view.portrait_url && !armed) {
-      setArmed(true);
-      return;
-    }
-    setArmed(false);
-    void run("paint", () => api.rpgPaintPortrait(view.id));
-  };
-  return (
-    <section className="rpg-hero">
-      <Portrait c={{ name: view.name, portrait_url: view.portrait_url ?? null }} size="lg" />
-      <button
-        type="button"
-        className="rpg-btn sm"
-        disabled={busy !== ""}
-        onClick={() => file.current?.click()}
-      >
-        {busy === "upload"
-          ? "Uploading…"
-          : view.portrait_url
-            ? "Change portrait"
-            : "Upload a portrait"}
-      </button>
-      <button type="button" className="rpg-btn sm" disabled={busy !== ""} onClick={paint}>
-        {busy === "paint" ? "Painting…" : armed ? "Tap again to replace" : "Paint a portrait"}
-      </button>
-      <input
-        ref={file}
-        type="file"
-        accept="image/png,image/jpeg,image/gif,image/webp"
-        hidden
-        aria-label="Portrait file"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void upload(f);
-          e.target.value = "";
-        }}
-      />
-      <span className="rpg-hero-name">{view.name}</span>
-      {error && <p className="rpg-msg bad">{error}</p>}
-    </section>
   );
 }
 

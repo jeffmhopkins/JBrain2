@@ -966,6 +966,58 @@
   font-size: var(--fs-title);
   font-weight: 500;
 }
+/* The Traveller sheet's header: a profile-picture avatar beside the name; the avatar opens
+   the portrait sheet, so no buttons sit here. */
+.tv-head-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 8px;
+}
+.tv-avatar {
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.tv-avatar .rpg-portrait {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  font-size: 28px;
+  box-shadow: 0 0 0 2px var(--border);
+}
+.tv-pic {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tv-pic-img {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: var(--r-card);
+  object-fit: cover;
+  font-size: 96px;
+  transition: opacity 0.2s;
+}
+.tv-pic-img.busy {
+  opacity: 0.5;
+}
+.tv-pic-row {
+  display: flex;
+  gap: 8px;
+}
+.tv-pic-row > .rpg-btn {
+  flex: 1;
+}
 .rpg-attr {
   display: flex;
   align-items: baseline;

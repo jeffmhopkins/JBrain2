@@ -366,6 +366,14 @@ const PROPOSAL: RpgBuild = {
   voice: "Fast and cocky.",
 };
 
+// A painted or edited preview: a flat 1 px SVG stands in for the box's WebP, enough for the
+// phone to show and keep it.
+function mockPortrait(): Response {
+  const hue = Math.floor(Math.random() * 360);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1" fill="hsl(${hue} 40% 40%)"/></svg>`;
+  return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+}
+
 export function rpgCampaignRoute(
   path: string,
   method: string,
@@ -430,8 +438,13 @@ export function rpgCampaignRoute(
   if (paint && method === "POST") {
     const found = chars.find((c) => c.id === Number(paint[1]));
     if (!found) return json({ detail: "There is no such character." }, 404);
-    found.portrait_url = `/mock/portrait/${found.id}?painted=${Date.now()}`;
-    return json({ portrait_url: found.portrait_url });
+    return mockPortrait();
+  }
+  const edit = path.match(/^\/api\/rpg\/characters\/(\d+)\/portrait\/edit$/);
+  if (edit && method === "POST") {
+    if (!chars.some((c) => c.id === Number(edit[1])))
+      return json({ detail: "There is no such character." }, 404);
+    return mockPortrait();
   }
   const ch = path.match(/^\/api\/rpg\/characters\/(\d+)(?:\/(portrait|advance))?$/);
   if (ch) {

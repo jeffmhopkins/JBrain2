@@ -10615,10 +10615,11 @@ export const api = {
     await request(`/api/rpg/characters/${id}`, { method: "DELETE" });
   },
 
-  /** An image of 8 MB at most; the box resizes it to a 512 px WebP. */
-  async rpgUploadPortrait(id: number, file: File): Promise<string> {
+  /** An image of 8 MB at most; the box resizes it to a 512 px WebP. A painted or edited
+   * preview is kept this same way. */
+  async rpgUploadPortrait(id: number, file: Blob): Promise<string> {
     const form = new FormData();
-    form.append("file", file);
+    form.append("file", file, file instanceof File ? file.name : "portrait.webp");
     const response = await request(`/api/rpg/characters/${id}/portrait`, {
       method: "PUT",
       body: form,
@@ -10626,15 +10627,29 @@ export const api = {
     return ((await response.json()) as { portrait_url: string }).portrait_url;
   },
 
-  /** Paint the portrait on the box (square, 512 px) from the character's appearance, or from
-   * `prompt` when given. Refused with a sentence when there is no room beside the language
-   * model or no image model; the old portrait stays. */
-  async rpgPaintPortrait(id: number, prompt = ""): Promise<string> {
+  /** Paint a portrait preview on the box (square, 512 px WebP) from the character's
+   * appearance, or from `prompt` when given. Nothing is saved: keep it with
+   * `rpgUploadPortrait`. Refused with a sentence when there is no room beside the language
+   * model or no image model. */
+  async rpgPaintPortrait(id: number, prompt = ""): Promise<Blob> {
     const response = await request(
       `/api/rpg/characters/${id}/portrait/paint`,
       jsonInit("POST", { prompt }),
     );
-    return ((await response.json()) as { portrait_url: string }).portrait_url;
+    return response.blob();
+  },
+
+  /** Change a face by `prompt` with the box's edit model, into a preview like a paint's.
+   * `source` is an unsaved preview to edit; without it the stored portrait is edited. */
+  async rpgEditPortrait(id: number, prompt: string, source?: Blob): Promise<Blob> {
+    const form = new FormData();
+    form.append("prompt", prompt);
+    if (source) form.append("file", source, source instanceof File ? source.name : "preview.webp");
+    const response = await request(`/api/rpg/characters/${id}/portrait/edit`, {
+      method: "POST",
+      body: form,
+    });
+    return response.blob();
   },
 
   async rpgCampaigns(): Promise<RpgCampaignRow[]> {

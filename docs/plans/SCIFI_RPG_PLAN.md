@@ -106,7 +106,9 @@ be reused for multiple games"). The **roster** (`app.rpg_characters`) holds each
 sheet (playbook, action dots, stress, trauma, harm, experience, abilities), its story (a
 look, a drive, a flaw, a voice, a short history) and a **portrait** the owner uploads, or has
 the box paint from the character's look (`POST /api/rpg/characters/{n}/portrait/paint`: FLUX.2
-[klein] at the 512 preset through the shared render core, stored exactly like an upload). A
+[klein] at the 512 preset through the shared render core) or edit by the owner's words (`POST
+…/portrait/edit`, klein's edit model). Both answer an unsaved preview; keeping one is the
+ordinary upload, so backing out leaves the old portrait. A
 campaign enrolls characters from the roster; a game seats them. What happens in play is written
 back to the character, so it carries its advances, scars and history into the next game. A
 persona seat plays a roster character (the persona is who plays it, the character is who it
