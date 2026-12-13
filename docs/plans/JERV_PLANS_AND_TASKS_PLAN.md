@@ -1,6 +1,6 @@
 # Jerv plans and tasks — one plan tool, research as a plan
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** P1✅ P2🟡 P3◻️ P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** P1✅ P2🟡 P3🟡 P4◻️
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
 and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
@@ -294,6 +294,23 @@ existing had to move at once:
 - The module in §5 replaces `continuation.py`, including `tasks/runner.py`'s `root_tree` opt-in for plan hops.
 - Background flag, push on a question or `done`, and the hand-off.
 - Measure prefill time and answer quality at 25%, 50% and 75% of the window, on Qwen4 and Flash-Next, to set the hand-off share. The numbers go in this plan.
+
+**P3 as built so far (2026-12-13): `save_report` and the guidance.** Runs beside
+`deep_research`, which stays the default:
+- The sources ledger is what the tools already record: every `read=True` web source (a
+  `web_fetch`, a `browse` page, a video transcript), from this turn
+  (`ToolContext.read_pages`) and from the chat's earlier turns (the transcript's stored
+  steps), so it survives continuation hops without a column of its own. A search hit is not
+  a read.
+- `save_report(question, markdown, sources, retention_days?)` refuses a source nobody read, a
+  `[^n]` that names no source, a source never cited, or sources with no markers, naming each.
+  It files through `persist_report` under tool `plan_report`, so it dedups per question and
+  sits beside a `deep_research` report on the same question for the comparison, and shows
+  the same report card captioned "research plan".
+- Jerv's prompt (`agent-jerv-v66`) describes research as a plan and keeps `deep_research` the
+  default, using a plan when the owner asks for one or the question needs steering.
+- Not yet: a library report as a citable source, templates for the candidate presets,
+  `news_briefing`, and the A/B.
 
 **P3: research as a plan.**
 - The sources ledger and `save_report` with citation checks, dedup and expiry.

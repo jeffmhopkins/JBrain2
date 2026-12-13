@@ -936,6 +936,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "read_plan",
         "plan",
         "task_note",
+        "save_report",
     }
     shipped = {
         "search",
@@ -1738,6 +1739,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "task_note",
             1,
             "584291701ccb4440c4653d16290fa302e986b489ea555f6d63e0f87ba079e307",
+        ),
+        "save_report.tool": (
+            "save_report",
+            1,
+            "2f1152803f6129be663971bf434795084ad15fc520d6ef61a9da48871ac4377e",
         ),
         "render_html.tool": (
             "render_html",
