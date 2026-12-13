@@ -884,13 +884,23 @@ function ReportRow({
           <span className="rl-title rl-title-report">{row.title || row.question}</span>
           {/* One muted meta line: complexity (colored word) · agents · rounds · date. */}
           <span className="rl-subline">
-            <span className={`rl-cxword rl-cxword-${row.complexity}`}>{row.complexity}</span>
-            {" · "}
-            <span>{row.sub_agents} agents</span>
-            {" · "}
-            <span>
-              {row.rounds} round{row.rounds === 1 ? "" : "s"}
-            </span>
+            {row.complexity === "plan" ? (
+              // A report jerv filed from a research plan (`save_report`): no grade or rounds,
+              // and its count is the pages it cites.
+              <span>
+                research plan · {row.sub_agents} source{row.sub_agents === 1 ? "" : "s"}
+              </span>
+            ) : (
+              <>
+                <span className={`rl-cxword rl-cxword-${row.complexity}`}>{row.complexity}</span>
+                {" · "}
+                <span>{row.sub_agents} agents</span>
+                {" · "}
+                <span>
+                  {row.rounds} round{row.rounds === 1 ? "" : "s"}
+                </span>
+              </>
+            )}
             {" · "}
             <span>{fmtDate(row.created_at)}</span>
             {/* An opt-in TTL (daily_news et al.) — muted amber, rose in its final day. */}

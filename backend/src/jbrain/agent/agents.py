@@ -292,9 +292,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # findings, `read_plan` reads it back. Jerv may never approve a plan (the owner's alone),
         # and a rewrite that changes an approved plan's work sends it back for approval. The
         # approved plan and its notes are re-injected each turn, the notes as untrusted data.
+        # `save_report` files a research plan's report once its citations check out (P3).
         "read_plan",
         "plan",
         "task_note",
+        "save_report",
         # The question card: one set of questions, the turn ends on it, and the plan waits for
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,

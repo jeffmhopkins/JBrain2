@@ -286,6 +286,7 @@ _AUTHORS_BRIEF = {
     "where_was_i",
     "plan",
     "task_note",
+    "save_report",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and
