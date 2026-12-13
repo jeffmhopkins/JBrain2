@@ -2378,6 +2378,9 @@ export interface EngineEffortTask {
 
 export interface EngineEffortInfo {
   label: string;
+  /** The catalog label of the one model the engine serves, or null when it serves a roster.
+   * Absent from an older server. */
+  model_label?: string | null | undefined;
   /** This engine is serving now. */
   active: boolean;
   /** The levels its model honors, in display order. */

@@ -1735,7 +1735,7 @@ const ENGINE_STATE: EngineState = {
   flash_models: [
     {
       id: "qwen3.8-flash-next",
-      label: "Qwen3.8 Flash-Next · vision + reasoning (own engine)",
+      label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
       quant: "UD-IQ4_XS",
       installed: true,
       pool_cells: 524288,
@@ -1940,7 +1940,7 @@ const LLM_SETTINGS: LlmSettings = {
     // its row shows the pool's caps (what it will use) instead of window/slot selects.
     {
       id: "qwen3.8-flash-next",
-      label: "Qwen3.8 Flash-Next · vision + reasoning (own engine)",
+      label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
       enabled: true,
       available: true,
       queued: false,
@@ -2106,6 +2106,7 @@ function mockEngineEfforts(): Record<string, EngineEffortInfo> {
   return {
     "flash-next": {
       label: "Pooled",
+      model_label: "Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
       active,
       levels: ["none", "low", "medium", "high"],
       // Qwen3.8's template thinks hard when no level is sent.

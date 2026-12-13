@@ -875,7 +875,7 @@ export function LLMSettingsScreen() {
           info={info}
           tasks={settings.tasks}
           codeEnabled={settings.jcode.enabled}
-          modelLabel={settings.local_models.find((m) => m.engine === engine)?.label ?? null}
+          modelLabel={info.model_label ?? null}
           providerLabel={(id) => byId.get(id)?.label ?? id}
           isLocalProvider={isLocalProvider}
           open={fxOpen[engine] ?? info.active}
@@ -1076,9 +1076,7 @@ export function LLMSettingsScreen() {
           servingOn={
             servingFx
               ? {
-                  model:
-                    settings.local_models.find((m) => m.engine === servingFx[0])?.label ??
-                    servingFx[1].label,
+                  model: servingFx[1].model_label ?? POOLED_MODEL,
                   engine: servingFx[1].label,
                   onGo: () => goToFxTier(servingFx[0], CODE_TIER),
                 }
@@ -1092,7 +1090,11 @@ export function LLMSettingsScreen() {
   );
 }
 
-// ---- Per-engine reasoning (the Flash-Next reasoning card, GUI gate B) ----
+// ---- Per-engine reasoning (the Pooled reasoning card, GUI gate B) ----
+
+// Said where the server names no model (an older server): the engine serves one of several
+// catalog entries, so no single name can be assumed.
+const POOLED_MODEL = "the pooled model";
 
 // Tasks the server places in no tier ride in an "Other" row, matching the tier cards' own
 // synthesized group; they can be set one by one but have no tier level of their own.
@@ -1317,11 +1319,12 @@ function EngineEffortCard({
   const replayKey = fxRowKey(engine, "replay", "on");
   const replayOn = info.replay_reasoning ?? true;
   const replaySupported = info.replay_supported ?? false;
-  const modelName = modelLabel ?? info.label;
+  const modelName = modelLabel ?? POOLED_MODEL;
+  const subject = modelLabel ?? "The pooled model";
   const replayHint = !replaySupported
-    ? `${modelName}'s template can't be shown its earlier thinking, so this changes nothing.`
+    ? `${subject}'s template can't be shown its earlier thinking, so this changes nothing.`
     : replayOn
-      ? `${modelName} sees its own reasoning from earlier steps, as its model card recommends.`
+      ? `${subject} sees its own reasoning from earlier steps.`
       : "Off: earlier steps go back to the model without their thinking.";
 
   const cloudLine = (cloud: EngineEffortTask[]) => {
@@ -1371,9 +1374,8 @@ function EngineEffortCard({
           )}
         </span>
         <span className="llm-group-desc llm-fxc-desc" id={ids.desc}>
-          While {info.label} serves, every local task runs on <b>{modelLabel ?? info.label}</b> —
-          the model is fixed, so only the reasoning level is set here. Kept apart from your Standard
-          picks.
+          While {info.label} serves, every local task runs on <b>{modelName}</b> — the model is
+          fixed, so only the reasoning level is set here. Kept apart from your Standard picks.
         </span>
         <span className="llm-fxc-sum">
           {setCount > 0

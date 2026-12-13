@@ -2497,6 +2497,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     seed.engine_efforts = {
       "flash-next": {
         label: "Flash-Next",
+        model_label: "Qwen3.8 Flash-Next",
         active,
         levels: ["none", "low", "medium", "high"],
         tiers: [
@@ -2656,6 +2657,36 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       within(fxRow(fx, "low")).getByLabelText("JPet — reply on Flash-Next"),
     ).toBeInTheDocument();
     expect(fxRow(fx, "other")).toBeNull();
+  });
+
+  it("names the model the engine serves, not the first catalog entry on it", async () => {
+    const seed = fxSeed();
+    seed.local_models = [
+      ...seed.local_models,
+      lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "flash-next" }),
+      lm({ id: "qwen4-35b-a3b", label: "Qwen4 35B-A3B", engine: "flash-next" }),
+    ];
+    fxInfo(seed).model_label = "Qwen4 35B-A3B";
+    fxInfo(seed).replay_reasoning = true;
+    fxInfo(seed).replay_supported = true;
+    stubFx(seed);
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    expect(fx).toHaveTextContent("every local task runs on Qwen4 35B-A3B");
+    expect(fx).toHaveTextContent("Qwen4 35B-A3B sees its own reasoning from earlier steps.");
+    expect(fx).not.toHaveTextContent("Qwen3.8 Flash-Next");
+  });
+
+  it("says the pooled model when an older server names none", async () => {
+    const seed = fxSeed();
+    fxInfo(seed).model_label = undefined;
+    fxInfo(seed).replay_reasoning = true;
+    fxInfo(seed).replay_supported = true;
+    stubFx(seed);
+    render(<LLMSettingsScreen />);
+    const fx = await card();
+    expect(fx).toHaveTextContent("every local task runs on the pooled model");
+    expect(fx).toHaveTextContent("The pooled model sees its own reasoning from earlier steps.");
   });
 
   it("turns Keep earlier thinking off and back on from the card", async () => {
