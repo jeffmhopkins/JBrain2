@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
     image_dimensions,
@@ -244,6 +245,7 @@ def build_crop_handlers(
                 images=[LlmImage(media_type="image/png", data=_b64(data))],
                 spec_override=spec,
                 strength="vision",
+                max_tokens=VISION_READ_MAX_TOKENS,
             )
         except LlmError as exc:
             return f"Couldn't look at that image: {exc}"

@@ -43,6 +43,12 @@ PROVENANCE_JCONTROL = "jcontrol"
 # Bound the DECODED image so a decompression bomb can't OOM the worker — the encoded
 # byte cap (e.g. fetch_image's 2 MB) does not bound this: a flat ~2 MB PNG decodes to
 # gigapixels. Checked from the header dimensions, before any full pixel decode.
+# Room for a thinking vision model's locate pass. At the adapter default (4096) Qwen4 asked
+# for boxes around ~20 ornaments on a tree spent the whole budget thinking (11k chars of
+# reasoning, 4096 tokens out) and answered nothing, so the canvas look came back empty and
+# jerv guessed coordinates it could not see. A local model's extra room costs only time.
+VISION_READ_MAX_TOKENS = 16_384
+
 MAX_IMAGE_PIXELS = 40_000_000  # ~40 MP — far above any real frame/photo, well under OOM
 
 

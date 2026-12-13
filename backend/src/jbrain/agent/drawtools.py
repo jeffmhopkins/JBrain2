@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -54,7 +55,7 @@ from jbrain.agent.loop import (
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.draw.compose import compose_png
 from jbrain.draw.scene import Background, Element, Scene, SceneError, apply_ops
-from jbrain.htmlrender import HtmlRenderClient
+from jbrain.htmlrender import MAX_HTML_BYTES, HtmlRenderClient
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
 from jbrain.models.images import GeneratedImageRepo
@@ -176,19 +177,27 @@ def build_canvas_handlers(
     async def _inline_blocks(ctx: ToolContext, scene: Scene) -> tuple[Scene, list[str]]:
         """The scene with each html block's `jbrain-image:<id>` swapped for the picture's
         bytes, for this render only: the saved scene keeps the short refs. A block whose
-        ref won't resolve is dropped from this render with a note, like a block that fails
-        to render, so the rest of the figure still draws."""
+        ref won't resolve, or that would push the figure's inlined pictures past one
+        render_html page's worth, is dropped from this render with a note, like a block
+        that fails to render, so the rest of the figure still draws."""
+        if not htmlrender.configured:
+            return scene, []  # compose skips every block and says so
         elements: list[Element] = []
         notes: list[str] = []
+        total = 0
         for element in scene.elements:
             if element.kind == "html" and "jbrain-image:" in element.html:
                 inlined = await inline_image_refs(
                     element.html, ctx.session, maker=maker, images=images, blobs=blobs
                 )
-                if inlined.error:
-                    notes.append(f"{element.id} (html) did not render: {inlined.error}")
+                error = inlined.error
+                if not error and total + len(inlined.html) > MAX_HTML_BYTES:
+                    error = "the figure's pictures are too large together; use fewer"
+                if error:
+                    notes.append(f"{element.id} (html) did not render: {error}")
                     element = replace(element, html="")
                 else:
+                    total += len(inlined.html)
                     element = replace(element, html=inlined.html)
             elements.append(element)
         return replace(scene, elements=tuple(elements)), notes
@@ -197,8 +206,8 @@ def build_canvas_handlers(
         background = await _background_bytes(ctx, scene)
         if isinstance(background, str):
             return background
-        scene, inline_notes = await _inline_blocks(ctx, scene)
         try:
+            scene, inline_notes = await _inline_blocks(ctx, scene)
             png, notes = await compose_png(scene, background, htmlrender)
             return png, [*inline_notes, *notes]
         except Exception as exc:  # noqa: BLE001 - a render failure is recoverable
@@ -227,10 +236,19 @@ def build_canvas_handlers(
                 images=[LlmImage(media_type="image/png", data=_b64(png))],
                 spec_override=spec,
                 strength="vision",
+                max_tokens=VISION_READ_MAX_TOKENS,
             )
         except LlmError as exc:
             return f"\n\nCouldn't look at the canvas: {exc}"
         left = budget.remaining if budget is not None else LOOK_BUDGET
+        if not result.text.strip():
+            # A thinking model that spent the whole budget reasoning answers nothing; an
+            # empty "Looking at it:" read as "nothing there" and sent jerv guessing.
+            return (
+                "\n\nThe look came back empty: the vision model ran out of room before it"
+                " answered. Ask about fewer things at once (one region, or a few objects)."
+                f"\n({budget.remaining if budget is not None else LOOK_BUDGET} look(s) left)"
+            )
         prose = result.text.strip()[:_LOOK_MAX_CHARS]
         pixels = await _boxes_in_canvas_pixels(result.text, scene, spec)
         return f"\n\nLooking at it: {prose}{pixels}\n({left} look(s) left)"

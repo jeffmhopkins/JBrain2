@@ -15,6 +15,7 @@ from typing import Any, cast
 import pytest
 from PIL import Image
 
+from jbrain.agent.chat_images import VISION_READ_MAX_TOKENS
 from jbrain.agent.drawtools import (
     ARTIFACT_KIND,
     CALL_BUDGET,
@@ -538,3 +539,27 @@ async def test_an_unresolvable_picture_drops_only_its_block(monkeypatch) -> None
     # The rest of the figure still draws; the note names the block and the reason.
     assert persisted and renderer.markup == []
     assert "(html) did not render: No image" in out
+
+
+@pytest.mark.asyncio
+async def test_a_look_has_room_for_a_thinking_model(monkeypatch) -> None:
+    """Live: Qwen4 asked to box ~20 ornaments thought through the adapter's 4096-token
+    default and answered nothing. The look asks for the vision-read budget instead."""
+    router = _Router("they are at the top")
+    handlers, _b, _a, _p = _build(monkeypatch, router=router)
+    await handlers["canvas"](
+        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert router.calls[0]["max_tokens"] == VISION_READ_MAX_TOKENS
+
+
+@pytest.mark.asyncio
+async def test_an_empty_look_says_so_instead_of_reading_as_nothing_there(monkeypatch) -> None:
+    handlers, _b, _a, _p = _build(monkeypatch, router=_Router(""))
+    out = await handlers["canvas"](
+        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
+    )
+    assert "came back empty" in out and "fewer things at once" in out
+    assert "Looking at it:" not in out
