@@ -22,13 +22,22 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentTurn, Run
 
 # How far back an earlier image is carried forward inline so a vision-capable turn can
-# re-see it without an analyze_image round-trip (docs/reference/ASSISTANT.md). A UNION, not
-# an intersection: the last CARRY_TURN_WINDOW user turns (so a rapid back-and-forth keeps the
-# picture in view) OR any user turn within CARRY_TIME_WINDOW (so a slow-but-recent discussion
-# keeps it too). An image drops from view only once it is BOTH more than N turns back AND
-# older than the time window — bounding the re-paid vision tokens.
+# re-see it without an analyze_image round-trip (docs/reference/ASSISTANT.md). Each carried
+# image is ANCHORED at its own turn, so dropping one rewrites every token after it and the
+# whole conversation is read again (the owner's 92k-token "Reading your prompt" on
+# 2026-12-13, when three images aged past a window measured from now). So the window only
+# ever lets go at a pause or in rare chunks: it holds every turn of the current ACTIVE run
+# (no gap over CARRY_TIME_WINDOW between consecutive turns, or between the newest and now)
+# plus the CARRY_TURN_WINDOW turns before that run began. That set is fixed for the run's
+# life, so a fast back-and-forth never drops anything; the drop lands once, on the first
+# turn after a pause.
 CARRY_TURN_WINDOW = 4
 CARRY_TIME_WINDOW = timedelta(minutes=15)
+# A long active run would otherwise carry without bound. Past CARRY_MAX_TURNS the oldest
+# CARRY_DROP_STEP turns go at once, so the cut (and its full re-read) moves once per step
+# turns instead of every turn.
+CARRY_MAX_TURNS = 16
+CARRY_DROP_STEP = 8
 # A ceiling on the user turns scanned for the time-window arm, so a pathological session
 # can't unbounded-scan. Far above any real rate (200 user turns inside 15 minutes).
 _CARRY_SCAN_LIMIT = 200
@@ -56,18 +65,28 @@ def _carry_forward_turn_ids(
     now: datetime,
     turn_window: int = CARRY_TURN_WINDOW,
     time_window: timedelta = CARRY_TIME_WINDOW,
+    max_turns: int = CARRY_MAX_TURNS,
+    drop_step: int = CARRY_DROP_STEP,
 ) -> list[str]:
     """From the session's user turns NEWEST-first (by seq) as `(id, created_at)` pairs, the ids
-    eligible to carry an image forward: the newest `turn_window` (always) UNION any whose
-    `created_at` is within `time_window` of `now`. Returned OLDEST-first so re-injected images
-    read chronologically. Pure — the DB query wraps it; unit-tested for the union/boundary."""
-    cutoff = now - time_window
-    eligible = [
-        turn_id
-        for i, (turn_id, created_at) in enumerate(rows)
-        if i < turn_window or (created_at is not None and created_at >= cutoff)
-    ]
-    return [str(turn_id) for turn_id in reversed(eligible)]
+    eligible to carry an image forward: the active run (each turn within `time_window` of the
+    next newer one, the newest within it of `now`) plus the `turn_window` turns before it, cut
+    in `drop_step` chunks past `max_turns`. Returned OLDEST-first so re-injected images read
+    chronologically. Pure — the DB query wraps it; unit-tested for the boundaries."""
+    run = 0
+    newer = now
+    for _, created_at in rows:
+        if created_at is None or newer - created_at > time_window:
+            break
+        run += 1
+        newer = created_at
+    eligible = list(rows[: run + turn_window])
+    over = len(eligible) - max_turns
+    if over > 0:
+        # Keep a count that climbs from max_turns - drop_step + 1 back to max_turns as the run
+        # grows, so the oldest kept turn stays put between cuts.
+        eligible = eligible[: max_turns - drop_step + 1 + (over - 1) % drop_step]
+    return [str(turn_id) for turn_id, _ in reversed(eligible)]
 
 
 @dataclass(frozen=True)
@@ -195,7 +214,7 @@ class AgentTranscript:
     ) -> list[tuple[str, list[AttachmentInfo]]]:
         """`(turn content, image attachments)` for the session's RECENT user turns that
         carried an image — what a vision-capable follow-up turn should still see. "Recent"
-        is the `_carry_forward_turn_ids` union (last N turns OR within the time window).
+        is the `_carry_forward_turn_ids` window (the active run plus the turns before it).
         The content is the key the caller uses to ANCHOR the image at its own turn in the
         client-supplied history, so the bytes sit at a byte-stable position the gateway's
         KV prefix cache can hold through (llama-server matches a media chunk by content
