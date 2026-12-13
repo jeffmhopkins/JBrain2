@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -44,6 +45,7 @@ import {
   typedAside,
 } from "./asked";
 import { attachmentKind } from "./attachmentKind";
+import { type CoderTask, type CoderTurnTasks, coderTasks } from "./coderTasks";
 import {
   type LedgerRow,
   ledgerRows,
@@ -81,7 +83,7 @@ import {
   nextAutoSection,
   reconcileFoot,
 } from "./transcript";
-import type { ChatAttachment, EntityRef, ProposalRef, WebSource } from "./types";
+import type { ChatAttachment, EntityRef, PlanEntry, ProposalRef, WebSource } from "./types";
 import type { FullBrain } from "./useFullBrain";
 import { usePacedText } from "./usePacedText";
 import { STEP_VIEWS, ToolView } from "./views/registry";
@@ -175,6 +177,9 @@ interface TranscriptProps extends Props {
 
 interface Props {
   fb: FullBrain;
+  /** A Coder chat read as its plan (`CoderOverviewTurn`): each assistant turn shows its
+   * tasks and prose, its steps one tap away, instead of every call inline. */
+  overview?: boolean | undefined;
   /** Open a source note by id (from a Worked-block card). */
   onOpenNote?: ((noteId: string) => void) | undefined;
   /** Open an entity page by id (from a response entity chip). */
@@ -239,6 +244,7 @@ export function AgentTranscript({
   modelLoad,
   noSessionText = "Choose a session to start asking about your brain.",
   emptyText = "Talk it out below — full tool access.",
+  overview = false,
 }: TranscriptProps): ReactNode {
   const chatRef = useRef<HTMLElement | null>(null);
 
@@ -376,6 +382,7 @@ export function AgentTranscript({
   // an armed plan continuation take the line over with its interruptible countdown; absent
   // that, the settled turn's own "Answered/Stopped" status shows as before.
   const turnStatus = agentStatus(fb.messages, fb.active?.id);
+  const priors = useMemo(() => (overview ? coderPriors(fb.messages) : []), [overview, fb.messages]);
   // The note this thread is about, by domain, for turn 0's rule (§3b I3). Read off the
   // session's own read scopes, which a note conversation sets from its note and nothing
   // else can widen (`analysis/converse.note_read_scopes`).
@@ -414,60 +421,69 @@ export function AgentTranscript({
           ref={attachChat}
           onScroll={onChatScroll}
         >
-          {fb.messages.map((m, i) => (
-            <Bubble
-              // Transcript is append-only; the positional key is stable.
-              // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-              key={i}
-              message={m}
-              // A turn that ended on `ask_owner` carries its question block. It is LIVE
-              // only while it is the last turn — a reply after it is what settles the
-              // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
-              // its answers back out of that reply's own Q/A rendering, so nothing the
-              // owner answered lives only in a component.
-              ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
-              noteDomainCode={threadDomain}
-              onOpenNote={onOpenNote}
-              onOpenEntity={onOpenEntity}
-              onOpenProposal={(id) => {
-                fb.setOpenProposal(id);
-                fb.setPanel("proposals");
-              }}
-              onProposalEnacted={onProposalEnacted}
-              onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
-              onDeferredComplete={(msg) => {
-                void fb.send(msg, { deferredOutcome: true });
-              }}
-              onPlanChanged={fb.reloadSessions}
-              chatBusy={fb.busy}
-              onStop={fb.stop}
-              onOpenSession={fb.requestOpen}
-              // The positional key doubles as the read-aloud turn key (append-only,
-              // so it stays put for the turn's lifetime).
-              audio={
-                readAloud
-                  ? {
-                      playing: readAloud.playing === String(i),
-                      autoPlay: readAloud.autoPlay,
-                      onToggle: () => readAloud.onToggle(String(i), m.text),
-                      onToggleAuto: readAloud.onToggleAuto,
-                    }
-                  : undefined
-              }
-              // The raw keyed capability (not the turn-bound `audio`) so a card inside the
-              // turn — the deep-research report — can play its own text under its own key.
-              readAloud={
-                readAloud
-                  ? {
-                      playing: readAloud.playing,
-                      onToggle: readAloud.onToggle,
-                      playSections: readAloud.playSections,
-                      progress: readAloud.progress,
-                    }
-                  : undefined
-              }
-            />
-          ))}
+          {fb.messages.map((m, i) =>
+            overview && m.role === "assistant" && m.views.every((v) => v.view === "diff") ? (
+              <CoderOverviewTurn
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                key={i}
+                message={m}
+                prior={priors[i] ?? []}
+              />
+            ) : (
+              <Bubble
+                // Transcript is append-only; the positional key is stable.
+                // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                key={i}
+                message={m}
+                // A turn that ended on `ask_owner` carries its question block. It is LIVE
+                // only while it is the last turn — a reply after it is what settles the
+                // set, live and on reopen alike (§3b I8/I9) — and a settled block reads
+                // its answers back out of that reply's own Q/A rendering, so nothing the
+                // owner answered lives only in a component.
+                ask={ask(fb.messages, i, fb.answers, fb.setAnswer)}
+                noteDomainCode={threadDomain}
+                onOpenNote={onOpenNote}
+                onOpenEntity={onOpenEntity}
+                onOpenProposal={(id) => {
+                  fb.setOpenProposal(id);
+                  fb.setPanel("proposals");
+                }}
+                onProposalEnacted={onProposalEnacted}
+                onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
+                onDeferredComplete={(msg) => {
+                  void fb.send(msg, { deferredOutcome: true });
+                }}
+                onPlanChanged={fb.reloadSessions}
+                chatBusy={fb.busy}
+                onStop={fb.stop}
+                onOpenSession={fb.requestOpen}
+                // The positional key doubles as the read-aloud turn key (append-only,
+                // so it stays put for the turn's lifetime).
+                audio={
+                  readAloud
+                    ? {
+                        playing: readAloud.playing === String(i),
+                        autoPlay: readAloud.autoPlay,
+                        onToggle: () => readAloud.onToggle(String(i), m.text),
+                        onToggleAuto: readAloud.onToggleAuto,
+                      }
+                    : undefined
+                }
+                // The raw keyed capability (not the turn-bound `audio`) so a card inside the
+                // turn — the deep-research report — can play its own text under its own key.
+                readAloud={
+                  readAloud
+                    ? {
+                        playing: readAloud.playing,
+                        onToggle: readAloud.onToggle,
+                        playSections: readAloud.playSections,
+                        progress: readAloud.progress,
+                      }
+                    : undefined
+                }
+              />
+            ),
+          )}
           {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
         </main>
       ) : (
@@ -2689,6 +2705,177 @@ function StepRow({
 // command on a prompt line, its output under it, one block for a whole run, rather than a
 // row per call with a "result" rung and the arguments behind a toggle.
 const TERM_LINES = 14;
+
+/** The plan each turn began with: the newest one an earlier turn wrote. One pass, with a
+ * settled turn's own reading cached on its message, since this reruns on every token. */
+function coderPriors(messages: readonly TranscriptMessage[]): (readonly PlanEntry[])[] {
+  const out: (readonly PlanEntry[])[] = [];
+  // The raw entries, cached with their turn: the same array next time, so a later turn's
+  // cache entry (keyed on this prior) still hits while another turn streams.
+  let carry: readonly PlanEntry[] = [];
+  for (const m of messages) {
+    out.push(carry);
+    if (m.role !== "assistant") continue;
+    const { entries } = turnTasks(m, carry);
+    if (entries.length > 0) carry = entries;
+  }
+  return out;
+}
+
+const turnTaskCache = new WeakMap<
+  TranscriptMessage,
+  { prior: readonly PlanEntry[]; tasks: CoderTurnTasks }
+>();
+
+function turnTasks(m: TranscriptMessage, prior: readonly PlanEntry[]): CoderTurnTasks {
+  const hit = turnTaskCache.get(m);
+  if (hit && hit.prior === prior) return hit.tasks;
+  const tasks = coderTasks(m.tools, m.plan, prior);
+  turnTaskCache.set(m, { prior, tasks });
+  return tasks;
+}
+
+/** Steps as the Worked list shows them: runs of one kind grouped, commands as a terminal. */
+function CoderStepList({ steps, live }: { steps: ToolStep[]; live: boolean }): ReactNode {
+  return (
+    <div className="fb-steps coder-ov-steps">
+      {groupSteps(steps).map((item) =>
+        item.kind === "step" ? (
+          <StepRow key={item.step.id} step={item.step} />
+        ) : (
+          <StepGroup
+            key={item.id}
+            name={item.name}
+            label={item.label}
+            arg={item.arg}
+            result={item.result}
+            steps={item.steps}
+            live={live}
+            focus={null}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+function stepsWord(n: number): string {
+  return `${n} step${n === 1 ? "" : "s"}`;
+}
+
+// One task of the Overview: its line, and its steps in place when tapped (the "zoom").
+function CoderTaskRow({ task, live }: { task: CoderTask; live: boolean }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const n = task.steps.length;
+  return (
+    <li className={`coder-ov-task ${task.status}${task.sub ? " sub" : ""}${open ? " open" : ""}`}>
+      <button
+        type="button"
+        className="coder-ov-row"
+        disabled={n === 0}
+        aria-expanded={n > 0 ? open : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="coder-plan-box" aria-hidden="true">
+          {task.status === "completed" ? "✓" : ""}
+        </span>
+        <span className="coder-ov-text">{task.content}</span>
+        <span className="coder-ov-n">
+          {n > 0 ? stepsWord(n) : ""}
+          {task.failed > 0 && <span className="fbl-bad"> · {task.failed} failed</span>}
+        </span>
+        {n > 0 && <ChevronGlyph className="fb-step-caret" />}
+      </button>
+      {open && <CoderStepList steps={task.steps} live={live} />}
+    </li>
+  );
+}
+
+/** A Coder turn as its plan (the Overview, owner 2026-12-13): the tasks with their step
+ * counts, each opening to its steps; what ran outside any task as one line; then the prose
+ * with no inline marks. Detail (the ordinary bubble) is one toggle away. */
+function CoderOverviewTurn({
+  message,
+  prior,
+}: {
+  message: TranscriptMessage;
+  prior: readonly PlanEntry[];
+}): ReactNode {
+  const { tasks, loose, current } = turnTasks(message, prior);
+  const [looseOpen, setLooseOpen] = useState(false);
+  const live = message.streaming;
+  const done = tasks.filter((t) => t.status === "completed").length;
+  const lastTool = message.tools.at(-1);
+  const last = lastTool ? toolStep(lastTool) : null;
+  const hasText = message.text.trim() !== "";
+  return (
+    <>
+      {(tasks.length > 0 || loose.length > 0) && (
+        <section className="coder-ov" aria-label="Tasks">
+          {tasks.length > 0 && (
+            <>
+              <div className="coder-plan-head">
+                <b>Tasks</b>
+                <span>
+                  {done} of {tasks.length} done
+                </span>
+              </div>
+              <ul>
+                {tasks.map((t, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the plan is replaced whole
+                  <CoderTaskRow key={i} task={t} live={live} />
+                ))}
+              </ul>
+            </>
+          )}
+          {loose.length > 0 && (
+            <div className={`coder-ov-loose${looseOpen ? " open" : ""}`}>
+              <button
+                type="button"
+                className="coder-ov-row"
+                aria-expanded={looseOpen}
+                onClick={() => setLooseOpen((o) => !o)}
+              >
+                <span className="coder-ov-text">
+                  {tasks.length > 0 ? "Outside the tasks" : "Worked"}
+                </span>
+                <span className="coder-ov-n">{stepsWord(loose.length)}</span>
+                <ChevronGlyph className="fb-step-caret" />
+              </button>
+              {looseOpen && <CoderStepList steps={loose} live={live} />}
+            </div>
+          )}
+          {live && (current || last) && (
+            <p className="coder-ov-now">
+              <b>Now</b>
+              <span>
+                {current ? current.content : ""}
+                {current && last ? " · " : ""}
+                {last ? last.label : ""}
+              </span>
+            </p>
+          )}
+        </section>
+      )}
+      {(hasText || message.reasoning !== "" || message.thinking) && (
+        <div className="bubble ai">
+          {hasText && <Markdown text={message.text} streaming={live} />}
+          {/* The thinking, the copy button and the turn's time, as Detail has them; the
+              steps are the task card's, so none ride here. */}
+          <ActivityLine
+            reasoning={message.reasoning}
+            thinking={message.thinking}
+            streaming={live}
+            answerLength={message.text.length}
+            tools={[]}
+            turnMs={live ? undefined : message.elapsedMs}
+            copyText={!live && hasText ? message.text : ""}
+          />
+        </div>
+      )}
+    </>
+  );
+}
 
 export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactNode {
   const [full, setFull] = useState(false);
