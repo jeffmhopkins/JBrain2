@@ -863,6 +863,7 @@ def test_session_gateway_shape(ops: CoderDockerOps, client: FakeClient) -> None:
     assert env["CODER_RELAY_SECRET"] == RELAY
     assert env["CODER_SANDBOX_IP"] == "10.231.0.19"
     assert env["CODER_CORE_IP"] == CORE_IP
+    assert "CODER_DESKTOP" not in env
     assert kw["labels"] == {
         "jbrain.coder": SID,
         "jbrain.coder.kind": "session",
@@ -870,6 +871,16 @@ def test_session_gateway_shape(ops: CoderDockerOps, client: FakeClient) -> None:
         "jbrain.coder.build": "h1",
     }
     assert core.connect_kwargs == {"ipv4_address": CORE_IP}
+
+
+def test_a_desktop_sessions_gateway_is_told(
+    ops: CoderDockerOps, client: FakeClient
+) -> None:
+    client.networks.by_name[CORE] = _net(CORE, "10.230.0.0/24")
+    client.containers.next = FakeContainer(f"jbc-{SID}-gw")
+    client.containers.next.on_reload = _gw_attrs(CORE_IP)
+    ops.run_gateway(SID, SECRET, NET, relay_secret=RELAY, core_ip=CORE_IP, desktop=True)
+    assert client.containers.created[0].kwargs["environment"]["CODER_DESKTOP"] == "1"
 
 
 @pytest.mark.parametrize(

@@ -43,6 +43,7 @@ import contextlib
 import hashlib
 import hmac
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -144,12 +145,14 @@ class ConfigError(ValueError):
 
 
 class HttpError(Exception):
-    """A refusal answered before any response byte has gone to the sandbox."""
+    """A refusal answered before any response byte has gone to the sandbox. `overflow`
+    answers in OpenAI's context-overflow shape instead, which OpenCode compacts on."""
 
-    def __init__(self, status: int, detail: str) -> None:
+    def __init__(self, status: int, detail: str, *, overflow: bool = False) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
+        self.overflow = overflow
 
 
 class _Cut(Exception):
@@ -170,6 +173,8 @@ class Config:
     sandbox_ip: str | None = None
     core_ip: str | None = None
     relay_port: int = RELAY_PORT
+    # A desktop session's (C6b): OpenCode resends every screenshot in the history.
+    desktop: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,6 +182,10 @@ class Limits:
     """Every cap and timeout; fixed in production, shrunk by the tests."""
 
     llm_body: int = 8 * 1024 * 1024
+    # A desktop session's history carries its screenshots (C6b), so its completions are
+    # larger; fewer of them may wait, so the bodies held stay inside the gateway's 256 MB.
+    desktop_llm_body: int = 24 * 1024 * 1024
+    desktop_llm_waiting: int = 2
     mcp_body: int = 256 * 1024
     response_cap: int = 32 * 1024 * 1024
     head_bytes: int = 16 * 1024
@@ -260,8 +269,19 @@ def load_config(env: Mapping[str, str]) -> Config:
     if listen.is_unspecified:
         raise ConfigError("CODER_LISTEN_IP must name one interface")
     core = _core_config(env)
+    desktop = env.get("CODER_DESKTOP", "")
+    if desktop not in ("", "1"):
+        raise ConfigError("CODER_DESKTOP must be 1 or unset")
     return Config(
-        sid, token, api_host, api_port, egress_host, egress_port, str(listen), *core
+        sid,
+        token,
+        api_host,
+        api_port,
+        egress_host,
+        egress_port,
+        str(listen),
+        *core,
+        desktop=desktop == "1",
     )
 
 
@@ -436,8 +456,22 @@ def hold_reason(head: bytes) -> str | None:
     return ""
 
 
-def error_response(status: int, detail: str) -> bytes:
-    body = ('{"detail":"' + detail + '"}').encode()
+# A completion over the body cap is a history grown too large (a desktop session's
+# screenshots, C6b): answered as a context overflow so OpenCode compacts it, rather than
+# a 413 it would resend unchanged on every later call.
+OVERFLOW_DETAIL = "the conversation is over the size this session sends; compact it"
+
+
+def error_response(status: int, detail: str, *, overflow: bool = False) -> bytes:
+    if overflow:
+        error = {
+            "message": detail,
+            "type": "invalid_request_error",
+            "code": "context_length_exceeded",
+        }
+        body = json.dumps({"error": error}).encode()
+    else:
+        body = ('{"detail":"' + detail + '"}').encode()
     head = (
         f"HTTP/1.1 {status} {REASONS[status]}\r\n"
         "Content-Type: application/json\r\n"
@@ -507,8 +541,10 @@ class Gateway:
         self.config = config
         self.limits = limits or Limits()
         lim = self.limits
+        llm_waiting = lim.desktop_llm_waiting if config.desktop else lim.waiting
+        self.llm_body = lim.desktop_llm_body if config.desktop else lim.llm_body
         self.lanes = {
-            "llm": Lane(lim.in_flight, lim.waiting),
+            "llm": Lane(lim.in_flight, llm_waiting),
             "mcp": Lane(lim.in_flight, lim.waiting),
             "mcp_stream": Lane(lim.stream_in_flight, 0),
         }
@@ -593,7 +629,9 @@ class Gateway:
         except HttpError as exc:
             log.info("refused %d %s", exc.status, exc.detail)
             with contextlib.suppress(ConnectionError):
-                writer.write(error_response(exc.status, exc.detail))
+                writer.write(
+                    error_response(exc.status, exc.detail, overflow=exc.overflow)
+                )
                 await writer.drain()
         except (_Cut, ConnectionError, asyncio.IncompleteReadError, TimeoutError):
             pass
@@ -617,7 +655,7 @@ class Gateway:
     ) -> None:
         request = await self._read_head(reader)
         api_path, lane_name = route_for(request.method, request.target)
-        cap = self.limits.llm_body if lane_name == "llm" else self.limits.mcp_body
+        cap = self.llm_body if lane_name == "llm" else self.limits.mcp_body
         expect = _header_values(request.headers, "expect")
         if expect and [v.lower() for v in expect] != ["100-continue"]:
             raise HttpError(417, "unsupported expectation")
@@ -626,7 +664,13 @@ class Gateway:
             if expect:
                 writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
                 await writer.drain()
-            body = await self._read_body(reader, request, cap)
+            try:
+                body = await self._read_body(reader, request, cap)
+            except HttpError as exc:
+                if exc.status != 413 or lane_name != "llm":
+                    raise
+                await self._discard(reader, request, cap)
+                raise HttpError(400, OVERFLOW_DETAIL, overflow=True) from None
             log.info("%s %s (%d bytes)", request.method, request.target, len(body))
             watcher = asyncio.create_task(self._watch_client(reader))
             work = asyncio.create_task(
@@ -675,6 +719,30 @@ class Gateway:
             )
         except TimeoutError as exc:
             raise HttpError(408, "body timeout") from exc
+
+    async def _discard(
+        self, reader: asyncio.StreamReader, request: Request, cap: int
+    ) -> None:
+        """Read and drop an over-cap body declared by its length (up to four caps, in
+        the body timeout), so the client gets the answer instead of a reset while it is
+        still sending. Never held: each chunk is dropped as it arrives."""
+        lengths = _header_values(request.headers, "content-length")
+        if len(lengths) != 1 or not lengths[0].isdigit() or len(lengths[0]) > 12:
+            return
+        left = int(lengths[0])
+        if left > 4 * cap:
+            return
+
+        async def drop() -> None:
+            nonlocal left
+            while left > 0:
+                chunk = await reader.read(min(left, self.limits.chunk))
+                if not chunk:
+                    return
+                left -= len(chunk)
+
+        with contextlib.suppress(TimeoutError, ConnectionError):
+            await asyncio.wait_for(drop(), self.limits.body_timeout_s)
 
     async def _read_chunked(self, reader: asyncio.StreamReader, cap: int) -> bytes:
         body = bytearray()

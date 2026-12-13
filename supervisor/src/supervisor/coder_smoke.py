@@ -126,6 +126,7 @@ class SmokeDocker(Protocol):
         relay_secret: str | None = ...,
         core_ip: str | None = ...,
         build: str | None = ...,
+        desktop: bool = ...,
     ) -> str: ...
 
     def run_sandbox(

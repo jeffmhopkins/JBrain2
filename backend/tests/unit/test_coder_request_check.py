@@ -380,3 +380,82 @@ def test_the_checked_in_desktop_tool_set_loads() -> None:
     }
     # Never a plain tool: a desktop session's set is the plain one plus these.
     assert not set(tools) & set(rc.recorded_tools())
+
+
+# --- C6b: a desktop session's screenshots ----------------------------------------------------
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"rest"
+
+
+def _shot(data: bytes = PNG, prefix: str = rc.PNG_DATA_PREFIX) -> dict[str, Any]:
+    import base64
+
+    return {"type": "image_url", "image_url": {"url": prefix + base64.b64encode(data).decode()}}
+
+
+def _desktop(*messages: dict[str, Any]) -> rc.Checked:
+    return check_completion(_body(messages=list(messages)), MODEL, ALLOWED, desktop=True)
+
+
+def test_a_desktop_sessions_screenshot_is_kept_for_reencoding_with_its_url_emptied() -> None:
+    checked = _desktop(
+        {"role": "user", "content": "go"},
+        {"role": "user", "content": [{"type": "text", "text": "Attached"}, _shot()]},
+    )
+    assert checked.images == (rc.Image(1, 1, PNG),)
+    assert checked.payload["messages"][1]["content"][1] == {
+        "type": "image_url",
+        "image_url": {"url": ""},
+    }
+    assert checked.left_out == 0
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"type": "image_url", "image_url": {"url": "http://192.168.1.1/x.png"}},
+        {"type": "image_url", "image_url": "data:image/png;base64,AAAA"},
+        {"type": "image_url", "image_url": {"url": 7}},
+        _shot(prefix="data:image/jpeg;base64,"),
+        _shot(b"GIF89a"),
+        {"type": "image_url", "image_url": {"url": rc.PNG_DATA_PREFIX + "!!not base64"}},
+        {"type": "image_url", "image_url": {"url": rc.PNG_DATA_PREFIX + "A" * 5_600_000}},
+    ],
+)
+def test_any_other_image_in_a_desktop_session_becomes_a_line_of_text(part: object) -> None:
+    checked = _desktop({"role": "user", "content": [part]})
+    assert checked.images == ()
+    assert checked.payload["messages"][0]["content"] == [
+        {"type": "text", "text": rc.OTHER_IMAGE_TEXT}
+    ]
+    assert checked.left_out == 1
+
+
+@pytest.mark.parametrize("role", ["system", "assistant", "tool"])
+def test_an_image_outside_a_user_message_becomes_text_on_the_desktop(role: str) -> None:
+    checked = _desktop({"role": role, "content": [_shot()]})
+    assert checked.images == () and checked.left_out == 1
+    assert checked.payload["messages"][0]["content"] == [
+        {"type": "text", "text": rc.OTHER_IMAGE_TEXT}
+    ]
+
+
+def test_the_left_out_text_typed_by_the_sandbox_is_not_counted() -> None:
+    checked = _desktop({"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]})
+    assert checked.left_out == 0
+
+
+def test_a_non_image_part_is_still_refused_on_the_desktop() -> None:
+    with pytest.raises(Refused):
+        _desktop({"role": "user", "content": [{"type": "file", "file": {}}]})
+
+
+def test_only_the_newest_screenshots_are_kept() -> None:
+    shots = [bytes([i]) * 3 for i in range(rc.MAX_IMAGES + 2)]
+    messages = [{"role": "user", "content": [_shot(PNG + s)]} for s in shots]
+    checked = _desktop(*messages)
+    assert [i.png for i in checked.images] == [PNG + s for s in shots[2:]]
+    kept = checked.payload["messages"]
+    assert kept[0]["content"] == [{"type": "text", "text": rc.OLDER_IMAGE_TEXT}]
+    assert kept[1]["content"] == [{"type": "text", "text": rc.OLDER_IMAGE_TEXT}]
+    assert kept[2]["content"][0]["type"] == "image_url"
