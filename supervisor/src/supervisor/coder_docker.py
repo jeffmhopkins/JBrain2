@@ -514,7 +514,10 @@ class CoderDockerOps:
             "extra_hosts": {"gw": net.gateway},
             "dns": ["127.0.0.1"],
             "mounts": [Mount(target=mount_target, source=disk_mount(sid), type="bind")],
-            "tmpfs": {"/tmp": "size=1g,mode=1777"},
+            # `exec`: Docker mounts a tmpfs noexec by default, and installers (rustup, a
+            # downloaded release binary) run what they unpack in $TMPDIR. The disk at
+            # /home/coder already runs anything the agent writes, so this adds nothing.
+            "tmpfs": {"/tmp": "size=1g,mode=1777,exec"},
             "mem_limit": CODER_SANDBOX_MEM,
             # Equal to mem_limit: no swap, so a runaway build dies in its own limit.
             "memswap_limit": CODER_SANDBOX_MEM,
