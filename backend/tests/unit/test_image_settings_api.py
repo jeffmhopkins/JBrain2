@@ -270,3 +270,50 @@ def test_a_junk_stored_keep_warm_reads_as_the_default(
     for junk in (-5, True, "never", 10**9):
         app.state.settings_store = FakeSettingsStore(values={"image_keep_warm_s": junk})
         assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": 300}
+
+
+def _install_provisioner(
+    app: FastAPI, status_code: int, seen: list[tuple[str, str]], body: dict[str, Any]
+) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        return httpx.Response(status_code, json=body)
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+
+
+def test_download_image_model_runs_the_supervisor_oneshot(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The Settings "Download image model": the image-provision one-shot, and its status."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+    _install_provisioner(app, 202, seen, {"oneshot": "jbrain-image-provision-1"})
+    render = _FakeRender()
+    app.state.image_render = render
+    resp = test_client.post("/api/settings/image/provision")
+    assert resp.status_code == 202 and resp.json()["oneshot"] == "jbrain-image-provision-1"
+    assert seen == [("POST", "/image-provision")]
+    # The weights and container change under the render core: the next render loads cold.
+    assert render.cold == 1
+    _install_provisioner(app, 200, seen, {"state": "running", "exit_code": None, "log_tail": "x"})
+    status = test_client.get("/api/settings/image/provision/status")
+    assert status.status_code == 200 and status.json()["state"] == "running"
+    assert seen[-1] == ("GET", "/image-provision/status")
+
+
+def test_download_image_model_409s(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    # Hosting off: nothing to provision, and the supervisor is never asked.
+    seen: list[tuple[str, str]] = []
+    _install_provisioner(app, 202, seen, {})
+    assert test_client.post("/api/settings/image/provision").status_code == 409
+    assert seen == []
+    # Another one-shot (an update, an LLM download) holds the guard.
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    _install_provisioner(app, 409, seen, {"detail": "another one-shot is running"})
+    resp = test_client.post("/api/settings/image/provision")
+    assert resp.status_code == 409 and "another operation" in resp.json()["detail"]

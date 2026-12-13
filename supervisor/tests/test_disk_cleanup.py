@@ -578,6 +578,7 @@ def _app_with(cleanup: DiskCleanup, gateway: FakeGateway) -> TestClient:
         ("/import", {"archive": "import-20261004-120000.jbrain.tar"}),
         ("/reset", None),
         ("/provision", None),
+        ("/image-provision", None),
     ],
 )
 def test_no_one_shot_starts_while_a_cleanup_applies(

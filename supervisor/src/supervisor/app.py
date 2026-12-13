@@ -1075,6 +1075,29 @@ def create_app(
             state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
         )
 
+    @authed.post("/image-provision", status_code=202)
+    def start_image_provision() -> OneshotStartResponse:
+        # The PWA "Download image model": the image-weight sync on demand, then
+        # ComfyUI up. The same one-shot guard as /provision, so it 409s during an
+        # update or a download.
+        with engine_lock:
+            _refuse_while_switching()
+            try:
+                return OneshotStartResponse(oneshot=gateway.start_image_provision())
+            except UpdateInProgressError:
+                raise HTTPException(
+                    status_code=409, detail="another one-shot is running"
+                ) from None
+
+    @authed.get("/image-provision/status")
+    def image_provision_status(
+        tail: Annotated[int, Query(ge=1)] = 80,
+    ) -> UpdateStatusResponse:
+        status = gateway.oneshot_status("image-provision", min(tail, MAX_LOG_TAIL))
+        return UpdateStatusResponse(
+            state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
+        )
+
     @authed.post("/rebuild", status_code=202)
     def start_rebuild(body: RebuildRequest) -> OneshotStartResponse:
         # Rebuild ONE service (compose build + up -d) — the PWA's per-service Rebuild

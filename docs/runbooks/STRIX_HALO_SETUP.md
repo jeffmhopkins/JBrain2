@@ -1495,6 +1495,13 @@ downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and 
 `comfyui` profile. That one-time `.env` write is the remaining terminal dependency. After it,
 everything is PWA-operable:
 
+- **Settings → Image models → Download image model** fetches them on demand. The row shows
+  while a catalog model is missing; it runs the supervisor's `image-provision` one-shot
+  (`deploy/image-models-sync.sh`, then a bounded `docker compose pull` of the ComfyUI image,
+  then the `comfyui` service up) with the last log line as progress. The debug twin is
+  `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
+  It exists because the first update after a catalog change runs the updater script it
+  STARTED with, from before the pull, so that update never syncs the new model.
 - **Ops → Update keeps the weights in sync.** Every update on a box with
   `COMFYUI_ENABLED=true` runs `deploy/image-models-sync.sh` (POSIX `sh`, so it runs inside the
   PWA's bash-less updater too). It **prunes first** (every weight file under the managed

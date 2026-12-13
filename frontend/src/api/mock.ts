@@ -2021,6 +2021,11 @@ const LLM_SETTINGS: LlmSettings = {
 // The on-box image service for the drawer's image subsection + shared meter. On,
 // reachable, with klein installed (VRAM used = 128 - 96) so the unified bar shows
 // an image segment beside the LLMs.
+let imageProvision: { state: string; exit_code: number | null; log_tail: string } = {
+  state: "none",
+  exit_code: null,
+  log_tail: "",
+};
 let imageKeepWarm = 300;
 const IMAGE_SETTINGS: ImageSettings = {
   enabled: true,
@@ -6731,6 +6736,17 @@ export const mockFetch: typeof fetch = async (input, init) => {
       headers: { "Content-Type": "application/json" },
     });
   }
+  if (path === "/api/settings/image/provision" && method === "POST") {
+    // Instant in mock: the weights are "in" and ComfyUI is up.
+    imageProvision = { state: "exited", exit_code: 0, log_tail: "[image-models] done\n" };
+    for (const m of IMAGE_SETTINGS.models) m.disk_gb = m.size_gb;
+    IMAGE_SETTINGS.reachable = true;
+    return new Response(JSON.stringify({ oneshot: "jbrain-image-provision-1" }), {
+      status: 202,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (path === "/api/settings/image/provision/status") return json(imageProvision);
   if (path === "/api/settings/image/service/stop" && method === "POST") {
     IMAGE_SETTINGS.reachable = false;
     IMAGE_SETTINGS.memory = null;

@@ -61,6 +61,7 @@
 #   scripts/debug-connect.sh drop-cache [ids]          # reclaim stale weights page cache
 #   scripts/debug-connect.sh image                     # image gen: installed, reachable, room
 #   scripts/debug-connect.sh image-service start|stop  # the comfyui service
+#   scripts/debug-connect.sh image-provision [status]  # download the image model, start comfyui
 #   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] "prompt"
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
@@ -706,6 +707,15 @@ except Exception: print("")')
   image-service) # start|stop — the comfyui service, through the supervisor
     case "${1:-}" in start|stop) ;; *) echo "usage: image-service start|stop" >&2; exit 2 ;; esac
     _call POST "/api/debug/image/service/$1" | _pp
+    ;;
+
+  image-provision) # [status] — download the catalog's image model and start comfyui (a
+    # supervisor one-shot, ~16 GB the first time); `status` reads its state and log tail
+    case "${1:-}" in
+      "") _call POST /api/debug/image/provision | _pp ;;
+      status) _call GET /api/debug/image/provision/status | _pp ;;
+      *) echo "usage: image-provision [status]" >&2; exit 2 ;;
+    esac
     ;;
 
   image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] "prompt" — one render, nothing stored

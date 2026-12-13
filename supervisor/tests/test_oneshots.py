@@ -88,6 +88,40 @@ def test_provision_excludes_others(client: TestClient, gateway) -> None:  # type
     assert client.post("/provision", headers=AUTH).status_code == 409
 
 
+def test_image_provision_requires_token(client: TestClient) -> None:
+    assert client.post("/image-provision").status_code == 401
+    assert client.get("/image-provision/status").status_code == 401
+
+
+def test_image_provision_is_its_own_guarded_oneshot(
+    client: TestClient, gateway
+) -> None:  # type: ignore[no-untyped-def]
+    """The PWA's "Download image model": its own status, and the same one-shot guard as
+    the LLM download, so it never races an update over the weights or .env."""
+    resp = client.post("/image-provision", headers=AUTH)
+    assert resp.status_code == 202
+    assert resp.json()["oneshot"].startswith("jbrain-image-provision-")
+    running = client.get("/image-provision/status", headers=AUTH).json()
+    assert running["state"] == "running"
+    assert client.get("/provision/status", headers=AUTH).json()["state"] == "none"
+    assert client.post("/image-provision", headers=AUTH).status_code == 409
+    assert client.post("/update", headers=AUTH).status_code == 409
+    gateway.oneshot_running = None
+    gateway.updater_running = True
+    assert client.post("/image-provision", headers=AUTH).status_code == 409
+
+
+def test_image_provision_syncs_then_starts_comfyui() -> None:
+    """The command: the weight sync first (its failure stops the chain), a bounded,
+    best-effort image pull, then the profile-gated service up."""
+    from supervisor.gateway import IMAGE_PROVISION_COMMAND
+
+    sync, rest = IMAGE_PROVISION_COMMAND.split(" && ", 1)
+    assert sync == "sh src/deploy/image-models-sync.sh"
+    assert "timeout 1800 docker compose --profile comfyui pull comfyui || true" in rest
+    assert rest.endswith("exec docker compose --profile comfyui up -d comfyui")
+
+
 def test_oneshots_and_update_exclude_each_other(client: TestClient, gateway) -> None:  # type: ignore[no-untyped-def]
     assert client.post("/export", headers=AUTH).status_code == 202
     assert client.post("/export", headers=AUTH).status_code == 409

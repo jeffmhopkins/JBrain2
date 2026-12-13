@@ -150,6 +150,13 @@ class FakeGateway:
         self.oneshots_started.append(("provision", None))
         return f"jbrain-provision-{len(self.oneshots_started)}"
 
+    def start_image_provision(self) -> str:
+        if self._busy():
+            raise UpdateInProgressError
+        self.oneshot_running = "image-provision"
+        self.oneshots_started.append(("image-provision", None))
+        return f"jbrain-image-provision-{len(self.oneshots_started)}"
+
     def start_rebuild(self, service: str) -> str:
         if self._busy():
             raise UpdateInProgressError

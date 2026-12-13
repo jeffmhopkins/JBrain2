@@ -325,6 +325,14 @@ def test_image_service_refuses_anything_but_start_or_stop_before_calling(box: st
 
 
 @pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_image_provision_starts_or_reads_and_refuses_anything_else(box: str) -> None:
+    assert _run(box, "image-provision").returncode == 0
+    assert _run(box, "image-provision", "status").returncode == 0
+    refused = _run(box, "image-provision", "now")
+    assert refused.returncode == 2 and refused.stdout == ""
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
 def test_browse_submits_the_goal_and_polls_to_the_trace(box: str) -> None:
     """A browse run takes minutes, so like `sweep` it is a job the CLI must redeem — and the
     flags have to reach the route as the typed fields, not as strings or not at all."""
