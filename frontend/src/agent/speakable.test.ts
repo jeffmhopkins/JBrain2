@@ -282,6 +282,13 @@ describe("speakable", () => {
     expect(speakable("It's at 4 Main St. Next to the bank")).toBe(
       "It's at four Main Street. Next to the bank.",
     );
+    expect(speakable("I live on Main St. The house is red")).toBe(
+      "I live on Main Street. The house is red.",
+    );
+    // A year before a saint's name is no house number.
+    expect(speakable("The 1980 Mount St. Helens eruption")).toContain("Mount Saint Helens");
+    // "ft." and "Jr." often end a sentence, so they never hold the committer.
+    expect(chunkStream("It was 9 ft. Then we ", false).chunks).toHaveLength(1);
     expect(chunkStream("We drove to Port St. John on Sunday", false).chunks).toEqual([]);
     expect(chunkStream("King Jr. was born. ", false).chunks).toEqual(["King Junior was born."]);
   });

@@ -284,6 +284,10 @@ const SYMBOL_WORDS = [
 // pause ("Mister" ⏸ "Lee"); dropping the period here keeps the clause together. vs/approx: espeak
 // reads "vs"→"V S" and "approx"→"approx", so we say the words. Ordinals (1st→first) and repeated
 // "!!!"/"..." need no rule — espeak already handles them; verified against espeak-ng 1.51.
+// Words that start a new sentence far more often than they follow "St." in a saint's name.
+const SENTENCE_OPENERS =
+  "The|A|An|It|Its|I|We|He|She|They|This|That|These|Those|There|Then|And|But|So|Our|My|You|Your";
+
 const ABBREVIATIONS = [
   [/\be\.g\.\s*,?/gi, "for example, "],
   [/\bi\.e\.\s*,?/gi, "that is, "],
@@ -292,10 +296,15 @@ const ABBREVIATIONS = [
   [/\bMs\.\s*/g, "Miz "],
   [/\bDr\.\s*/g, "Doctor "],
   [/\bProf\.\s*/g, "Professor "],
-  // "St." is a street after a numbered address ("12 Main St.") and a saint before a name ("Port
-  // St. John", "St. Louis"); left alone, its period reads as a sentence end mid-name.
-  [/(\b\d+\s+(?:[A-Z][\w'-]*\s+){1,3})St\.(?=\s+[A-Z]|\s*$)/g, "$1Street."],
-  [/(\b\d+\s+(?:[A-Z][\w'-]*\s+){1,3})St\.(?=\s)/g, "$1Street"],
+  // "St." is a street after a house number ("12 Main St.") or when a new sentence starts right
+  // after it ("on Main St. The house…"), and a saint before a name ("Port St. John", "St.
+  // Louis"); left alone, its period reads as a sentence end mid-name. A year is no house number.
+  [
+    /(\b(?!(?:1[5-9]|20)\d\d\b)\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})St\.(?=\s+[A-Z]|\s*$)/g,
+    "$1Street.",
+  ],
+  [/(\b(?!(?:1[5-9]|20)\d\d\b)\d{1,5}\s+(?:[A-Z][\w'-]*\s+){1,2})St\.(?=\s)/g, "$1Street"],
+  [new RegExp(`\\bSt\\.(?=\\s+(?:${SENTENCE_OPENERS})\\b)`, "g"), "Street."],
   [/\bSt\.\s*(?=[A-Z])/g, "Saint "],
   [/\bMt\.\s*(?=[A-Z])/g, "Mount "],
   [/\bFt\.\s*(?=[A-Z])/g, "Fort "],
@@ -666,7 +675,7 @@ function splitClips(norm) {
 // dotted initialism ("U.S.", "a.m.", "D.C.") so the committer holds "The U.S. economy" whole instead
 // of cutting at "U.S." (the utterance pass collapses it to "U S"). Never-sentence-final tokens only.
 const ABBREV_NO_BREAK =
-  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|ft|gen|gov|sen|rep|capt|lt|sgt|jr|sr|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
+  /(?:^|[\s("'‘“])(?:mr|mrs|ms|dr|prof|st|mt|gov|sen|capt|lt|sgt|vs|approx|e\.g|i\.e|(?:[a-z]\.)*[a-z])\.$/i;
 
 /** In the trailing (newline-less) line, the length up to the last COMPLETE sentence — so a
  * partial final sentence is held for the next delta. A terminator is only a boundary when
