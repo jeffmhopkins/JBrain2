@@ -65,8 +65,10 @@ export interface ReadAloud {
    * done=true on settle to flush the tail. A no-op unless auto-play armed (the caller
    * gates on that). Never auto-starts an already-settled turn. When a NEW turn starts
    * streaming it cuts off whatever's speaking (a prior turn or a manual playback) and
-   * takes over — the next turn always wins. */
-  feed: (key: string, textSoFar: string, done: boolean) => void;
+   * takes over — the next turn always wins. `sealed` is how much of the text is a finished
+   * stretch even mid-turn: the model called a tool or went back to thinking there, so the
+   * sentence it ended on is spoken now, not held until the next stretch. */
+  feed: (key: string, textSoFar: string, done: boolean, sealed?: number) => void;
   /** Stop any in-flight speech at once. */
   stop: () => void;
   /** Play a report story by story (the drive-mode player): `sections` are Markdown
@@ -79,9 +81,29 @@ export interface ReadAloud {
   progress: ReadAloudProgress | null;
 }
 
+/** How much of a streaming turn's answer is a finished stretch (`feed`'s `sealed`): up to the
+ * last tool call, or all of it while the model is back to thinking. Models that interleave
+ * (Qwen writes, calls a tool, thinks, writes again) leave a stretch that may end on no sentence
+ * boundary at all, and nothing more arrives in the answer until the tools and thinking finish. */
+export function sealedLength(turn: {
+  text: string;
+  thinking: boolean;
+  tools: readonly { textOffset?: number }[];
+}): number {
+  if (turn.thinking) return turn.text.length;
+  let sealed = 0;
+  for (const t of turn.tools) {
+    if (t.textOffset !== undefined && t.textOffset <= turn.text.length)
+      sealed = Math.max(sealed, t.textOffset);
+  }
+  return sealed;
+}
+
 const canPlayPiper = (): boolean => typeof window !== "undefined" && "Audio" in window;
 const READ_RETRIES = 5;
 const READ_RETRY_MS = 5_000;
+// Far past a sentence's render on the box, cold model load included.
+export const RENDER_TIMEOUT_MS = 45_000;
 
 const canSpeakNative = (): boolean => typeof window !== "undefined" && "speechSynthesis" in window;
 
@@ -392,7 +414,7 @@ export function useReadAloud(): ReadAloud {
       // touch slower than a markup answer, relative to the chosen base). Pitch/chorus/robot ride
       // as fx; the trail beat comes from the classifier.
       const fx = fxRef.current;
-      item.blobP = api.brainTts(
+      const render = api.brainTts(
         answerVoiceRef.current,
         item.text,
         item.first ? undefined : 0,
@@ -400,6 +422,14 @@ export function useReadAloud(): ReadAloud {
         paceRef.current.trail,
         { pitch: fx.pitch, chorus: fx.chorus, robot: fx.robot },
       );
+      // A render that never answers (the box busy, a dropped tunnel) held the whole queue:
+      // every later sentence waited behind it in silence. Past the deadline it counts as a
+      // failed render, so the turn carries on in the device's voice.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("tts render timed out")), RENDER_TIMEOUT_MS);
+      });
+      item.blobP = Promise.race([render, deadline]).finally(() => clearTimeout(timer));
     }
     return item.blobP;
   }, []);
@@ -621,7 +651,7 @@ export function useReadAloud(): ReadAloud {
   );
 
   const feed = useCallback(
-    (key: string, textSoFar: string, done: boolean) => {
+    (key: string, textSoFar: string, done: boolean, sealed = 0) => {
       if (!canVoice()) return;
       if (suppressedRef.current.has(key)) return;
       if (feedKeyRef.current !== key) {
@@ -640,14 +670,26 @@ export function useReadAloud(): ReadAloud {
       // COMPLETE units (a whole sentence / table / code block), normalizes each with
       // speakable(), and reports how many raw chars it consumed — stable across deltas, so
       // a half-received table or a mid-token "." never speaks early.
-      const pending = textSoFar.slice(spokenLenRef.current);
-      const { chunks, consumed } = chunkStream(
-        pending,
-        done,
-        engineForVoice(answerVoiceRef.current),
-      );
+      // The answer can shrink under the cursor (a tool round's leaked analysis moved back into
+      // the thinking): never let the cursor sit past it, or the next stretch would be skipped.
+      spokenLenRef.current = Math.min(spokenLenRef.current, textSoFar.length);
+      const engine = engineForVoice(answerVoiceRef.current);
+      // A stretch the model has stopped writing (a tool call or more thinking came next) is
+      // complete even if it ends on "…a while):" or a bare full stop with nothing after it:
+      // flush it now. Otherwise it would wait out every tool run until the next stretch, then
+      // glue onto that stretch's first sentence.
+      const seal = Math.min(sealed, textSoFar.length);
+      const units: string[] = [];
+      if (seal > spokenLenRef.current) {
+        units.push(
+          ...chunkStream(textSoFar.slice(spokenLenRef.current, seal), true, engine).chunks,
+        );
+        spokenLenRef.current = seal;
+      }
+      const { chunks, consumed } = chunkStream(textSoFar.slice(spokenLenRef.current), done, engine);
+      units.push(...chunks);
       try {
-        for (const c of chunks) speakChunk(key, c);
+        for (const c of units) speakChunk(key, c);
       } catch {
         stop();
         return;
