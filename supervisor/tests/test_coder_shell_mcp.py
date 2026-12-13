@@ -541,3 +541,15 @@ def test_a_group_already_gone_is_not_an_error(
 
     monkeypatch.setattr(sm.os, "killpg", gone)
     assert shell.stop({"name": "t"}).startswith("t: exited with code 0")
+
+
+def test_a_command_reaped_behind_popen_is_finished_and_never_signalled(
+    shell: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell.start({"command": "true", "name": "t", "wait": 5})
+    proc = shell.procs["t"]
+    os.waitpid(proc.proc.pid, 0)
+    proc._code = None
+    assert proc.exit_code() == 0
+    monkeypatch.setattr(sm.os, "killpg", lambda *_a: pytest.fail("signalled"))
+    shell.stop({"name": "t"})

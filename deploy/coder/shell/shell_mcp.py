@@ -102,7 +102,6 @@ class Proc:
         # exited leader keeps its pid, and so its process group's id, from being reused,
         # so a stop can still signal what it left running in the group.
         self._code: int | None = None
-        self._reaped = False
         self.proc = subprocess.Popen(
             ["/bin/bash", "-lc", command],
             cwd=cwd,
@@ -137,10 +136,19 @@ class Proc:
             self._cond.notify_all()
 
     def exit_code(self) -> int | None:
-        if self._reaped:
+        # Popen's own returncode is the record of the reap: a flag set after it could be
+        # missed by a TERM landing between the two.
+        if self.proc.returncode is not None:
             return self.proc.returncode
         if self._code is None:
-            info = os.waitid(os.P_PID, self.proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            try:
+                info = os.waitid(
+                    os.P_PID, self.proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
+                )
+            except ChildProcessError:
+                # Reaped behind Popen's back (an inherited SIGCHLD ignore): Popen turns
+                # that into a return code, and the pid is never signalled again.
+                return self.proc.wait()
             if info is not None:
                 exited = info.si_code == os.CLD_EXITED
                 self._code = info.si_status if exited else -info.si_status
@@ -232,7 +240,7 @@ def stop_all(procs: list[Proc]) -> None:
     with it, not orphaned in the sandbox, and eight stubborn commands take one grace
     period, not eight. A reaped command is never signalled again, so its recycled pid is
     never hit."""
-    live = [p for p in procs if not p._reaped]
+    live = [p for p in procs if p.proc.returncode is None]
     for p in live:
         p.kill(signal.SIGTERM)
     deadline = time.monotonic() + STOP_GRACE_S
@@ -242,7 +250,6 @@ def stop_all(procs: list[Proc]) -> None:
         p.kill(signal.SIGKILL)
     for p in live:
         p.proc.wait()
-        p._reaped = True
 
 
 def _str(args: dict[str, Any], key: str, cap: int, required: bool = True) -> str | None:
