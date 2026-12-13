@@ -187,19 +187,23 @@ async def test_a_step_charges_its_tokens_and_the_owner_resets_the_budget(
         await repo.bump_continuation(s, pid)
         await repo.add_chain_tokens(s, pid, 1234)
         await repo.add_chain_tokens(s, pid, 0)
+        s.expire_all()  # the bulk UPDATEs above don't refresh an object this session holds
         plan = await repo.get_by_id(s, pid)
         assert plan is not None
         assert plan.chain_tokens == 1234 and plan.chain_started_at is not None
         started = plan.chain_started_at
         await repo.bump_continuation(s, pid)  # the chain's start stays its FIRST step's
+        s.expire_all()  # the bulk UPDATEs above don't refresh an object this session holds
         plan = await repo.get_by_id(s, pid)
         assert plan is not None and plan.chain_started_at == started
         await repo.cancel_and_reset(s, pid)
+        s.expire_all()  # the bulk UPDATEs above don't refresh an object this session holds
         plan = await repo.get_by_id(s, pid)
         assert plan is not None
         assert (plan.chain_tokens, plan.chain_started_at, plan.continuations_used) == (0, None, 0)
         await repo.add_chain_tokens(s, pid, 99)
         await repo.approve(s, pid, background=True)
+        s.expire_all()  # the bulk UPDATEs above don't refresh an object this session holds
         plan = await repo.get_by_id(s, pid)
         assert plan is not None and plan.background and plan.chain_tokens == 0
 
