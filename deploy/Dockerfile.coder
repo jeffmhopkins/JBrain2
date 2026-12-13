@@ -45,7 +45,8 @@ FROM ${BASE}
 # time: what a coding session ordinarily reaches for is installed here. A C toolchain,
 # cmake and the libc and OpenSSL headers are what native builds need (a Rust crate's
 # `build.rs`, a Python wheel's sdist, node-gyp); curl and wget are how installers such as
-# rustup fetch themselves. None widens what leaves the box: every request still goes
+# rustup fetch themselves. Xvfb (and xauth for `xvfb-run`) gives a GUI project's tests a
+# display: the first session spent its turn assembling one from extracted .debs. None widens what leaves the box: every request still goes
 # through the gateway's proxy and the session's network mode, and python3 could already
 # fetch anything those can.
 RUN apt-get update \
@@ -71,6 +72,8 @@ RUN apt-get update \
       ripgrep=14.1.1-1+b4 \
       unzip=6.0-29+deb13u1 \
       wget=1.25.0-2 \
+      xauth=1:1.1.2-1.1 \
+      xvfb=2:21.1.16-1.3+deb13u4 \
       xz-utils=5.8.1-1+deb13u2 \
       zip=3.0-15+deb13u1 \
  && rm -rf /var/lib/apt/lists/*
