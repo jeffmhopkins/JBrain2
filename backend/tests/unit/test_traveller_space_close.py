@@ -41,6 +41,13 @@ def test_dogfight_other_dms_and_overloads() -> None:
     assert sp.weapon(FIXED)["mount"] == "fixed" and sp.gunner_skill("fixed") == "gunner (turret)"
 
 
+def test_a_capital_ship_is_more_than_5000_tons() -> None:
+    """p142, p226: small craft under 100 tons, capital ships more than 5,000."""
+    assert sp.pilot_skill(99) == "pilot (small craft)"
+    assert sp.pilot_skill(100) == sp.pilot_skill(5000) == "pilot (spacecraft)"
+    assert sp.pilot_skill(5001) == "pilot (capital ships)"
+
+
 # ---------- dogfights ----------
 
 
@@ -160,6 +167,25 @@ def test_a_willing_dock_and_the_referee_s_ship_docking(monkeypatch: pytest.Monke
     t.state["space"]["docked"] = []
     sx.action(t, "ship", "dock", "Friendly.", target="corsair", willing=True)
     assert changes(t, "dock")
+
+
+def test_docking_is_a_routine_pilot_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """p143: docking is Routine (6+); p156's combat docking names no other difficulty."""
+    t = armed()
+    start(t, range="adjacent")
+    asked: list[Any] = []
+
+    def npc(*_a: Any, **k: Any) -> Any:
+        asked.append(k.get("target"))
+        return got(2)
+
+    monkeypatch.setattr(sx, "_npc_pilot", npc)
+    sx.action(t, "corsair", "dock", "It hails, then docks.", target="ship", willing=True)
+    assert asked == [sp.DOCK] and sp.DOCK.value == 6
+    t.state["space"]["docked"] = []
+    sx.action(t, "ship", "dock", "Friendly.", target="corsair", willing=True)
+    roll = next(e for e in reversed(t.transcript) if "dock with" in e.get("why", ""))
+    assert roll["difficulty"] == "Routine" and roll["target"] == 6
 
 
 # ---------- the engineer and the captain ----------
