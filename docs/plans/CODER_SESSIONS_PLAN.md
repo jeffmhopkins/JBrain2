@@ -1343,6 +1343,9 @@ are the whole of C6; C6a's own list follows them.
   in which the overlay changed any plain tool. The coder route allows them on top of the
   plain set only for a token whose row has the desktop on; a backend test fails if the
   overlay, the MCP server or the OpenCode pin moves without a re-record.
+- **Known edges**: the owner's smallest coder memory budget (7 GB) holds a plain session
+  but never a desktop one (7.25 GB); a desktop session whose sandbox container is gone
+  while its gateway runs is counted at the plain 6.25 GB until the sweep removes it.
 - **Still to come in C6b**: images through the coder route (the vision check, PNG only,
   the throwaway re-encode, `modalities.input` gaining `image` for desktop sessions; until
   then OpenCode keeps a screenshot from the model, which sees only the tool's text), the

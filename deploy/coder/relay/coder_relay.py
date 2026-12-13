@@ -83,13 +83,14 @@ PREVIEW_PORTS = range(5173, 5200)
 # The optional desktop (C6b): its launcher, kept running beside the relay, and the
 # OpenCode config overlay that adds its MCP server, handed to the agent as
 # OPENCODE_CONFIG_CONTENT (merged over the image's config and a repo's own).
-DESKTOP_ARGV = ("coder-desktop",)
+DESKTOP_ARGV = ("/usr/local/bin/coder-desktop",)
 DESKTOP_CONFIG = "/opt/coder/opencode-desktop.json"
 DESKTOP_CONFIG_CAP = 16 * 1024
 # A launcher that ran this long before it died starts its backoff again.
 DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
-DESKTOP_STOP_S = 5.0
+# Past the launcher's own shutdown (half a second to notice, five for its children).
+DESKTOP_STOP_S = 10.0
 PREVIEW_BODY = 1024 * 1024
 PREVIEW_RESPONSE_CAP = 32 * 1024 * 1024
 PREVIEW_CONNECT_TIMEOUT_S = 10.0
@@ -687,7 +688,8 @@ class Desktop:
         proc = self.proc
         if proc is None or proc.returncode is not None:
             return
-        # Its children are in its process group: Chromium must not outlive it.
+        # SIGTERM lets the launcher stop its children (each in a session of its own, so a
+        # group signal would not reach them); SIGKILL is the last resort.
         with contextlib.suppress(ProcessLookupError):
             os.killpg(proc.pid, signal.SIGTERM)
         try:

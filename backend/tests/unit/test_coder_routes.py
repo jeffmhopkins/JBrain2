@@ -335,7 +335,8 @@ def test_create_and_start_take_the_desktop_switch() -> None:
         assert r.status_code == 202 and r.json()["desktop"] is True
         r = client.post(f"/api/coder/sessions/{sid}/start", json={"desktop": True})
         assert r.status_code == 202 and r.json()["desktop"] is True
-        assert client.post(
-            f"/api/coder/sessions/{sid}/start", json={"desktop": "maybe"}
-        ).status_code in (409, 422)
+        assert (
+            client.post(f"/api/coder/sessions/{sid}/start", json={"desktop": "maybe"}).status_code
+            == 422
+        )
     assert deps.repo.rows[sid].desktop is True

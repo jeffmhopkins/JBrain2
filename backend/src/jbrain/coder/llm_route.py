@@ -195,7 +195,8 @@ async def chat_completions(request: Request) -> Response:
         payload = await parse_object(raw)
         allowed = getattr(request.app.state, "coder_tools", None) or recorded_tools()
         if session.desktop:
-            allowed = {**allowed, **recorded_tools(DESKTOP_TOOLS_FILE)}
+            # The plain set last: a desktop file can never change a plain tool's schema.
+            allowed = {**recorded_tools(DESKTOP_TOOLS_FILE), **allowed}
         checked = check_completion(payload, session.model, allowed)
     except Refused as exc:
         _count_refusal(session, exc)
