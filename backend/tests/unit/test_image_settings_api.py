@@ -350,3 +350,41 @@ def test_a_start_that_fails_recreates_through_the_provision_oneshot(
     resp = test_client.post("/api/settings/image/service/start")
     assert resp.status_code == 202 and resp.json() == {"service": "comfyui", "action": "start"}
     assert seen == [("POST", "/start"), ("POST", "/image-provision")]
+
+
+def _install_failing_start(
+    app: FastAPI, seen: list[tuple[str, str]], provision: httpx.Response
+) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        seen.append((req.method, req.url.path))
+        if req.url.path in ("/start", "/stop"):
+            return httpx.Response(500, text="network not found")
+        return provision
+
+    app.state.supervisor_client = httpx.AsyncClient(
+        base_url="http://supervisor:9000", transport=httpx.MockTransport(handle)
+    )
+
+
+def test_the_start_fallback_passes_a_busy_supervisor_through(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
+    seen: list[tuple[str, str]] = []
+    busy = httpx.Response(409, json={"detail": "an update is running"})
+    _install_failing_start(app, seen, busy)
+    resp = test_client.post("/api/settings/image/service/start")
+    assert resp.status_code == 409 and resp.json()["detail"] == "an update is running"
+
+
+def test_a_stop_that_fails_does_not_fall_back(client: tuple[TestClient, FastAPI]) -> None:
+    """Only Start recovers through the one-shot: a forced recreate would START the service
+    the owner asked to stop."""
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True)))
+    seen: list[tuple[str, str]] = []
+    _install_failing_start(app, seen, httpx.Response(202, json={}))
+    with pytest.raises(httpx.HTTPStatusError):
+        test_client.post("/api/settings/image/service/stop")
+    assert seen == [("POST", "/stop")]

@@ -65,7 +65,7 @@ PROVISION_COMMAND = "exec sh src/deploy/local-models-sync.sh"
 # when the box has none.
 IMAGE_PROVISION_COMMAND = (
     "sh src/deploy/image-models-sync.sh"
-    " && exec docker compose --profile comfyui up -d comfyui"
+    "; exec docker compose --profile comfyui up -d --force-recreate comfyui"
 )
 
 

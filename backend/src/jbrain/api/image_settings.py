@@ -15,6 +15,7 @@ needs it, not on command.
 from typing import Annotated, cast
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
@@ -31,6 +32,8 @@ from jbrain.settings_store import (
 
 # The compose service name this surface controls (the `comfyui` profile service).
 COMFYUI_SERVICE = "comfyui"
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/settings/image", dependencies=[Depends(owner_only)])
 
@@ -182,8 +185,9 @@ async def toggle_service(request: Request, settings: Settings, action: str) -> S
     if action == "start" and resp.status_code >= 500:
         # A plain container start fails when an update recreated the compose network under
         # a stopped container ("network … not found"), and no button could recover it. The
-        # image-provision one-shot ends in `compose up`, which recreates the container; with
-        # the weights already in, its sync is a no-op.
+        # image-provision one-shot ends in a forced `compose up`, which recreates it; the
+        # Settings poll shows it reachable once it is up.
+        log.warning("comfyui.start_failed", status=resp.status_code, body=resp.text[:500])
         await start_provision(request, settings)
         return ServiceActionOut(service=COMFYUI_SERVICE, action=action)
     resp.raise_for_status()

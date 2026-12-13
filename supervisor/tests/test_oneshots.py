@@ -112,14 +112,15 @@ def test_image_provision_is_its_own_guarded_oneshot(
 
 
 def test_image_provision_syncs_then_starts_comfyui() -> None:
-    """The command: the weight sync first (its failure stops the chain), then the
-    profile-gated service up. Never a pull: the image is a floating tag, and moving it
+    """The command: the weight sync first (best-effort, so its failure still starts
+    the service), then a forced recreate, which is what rebuilds a container left on a
+    network an update removed. Never a pull: the image is a floating tag, and moving it
     under a working box has no smoke test and no rollback."""
     from supervisor.gateway import IMAGE_PROVISION_COMMAND
 
-    assert IMAGE_PROVISION_COMMAND.split(" && ") == [
+    assert IMAGE_PROVISION_COMMAND.split("; ") == [
         "sh src/deploy/image-models-sync.sh",
-        "exec docker compose --profile comfyui up -d comfyui",
+        "exec docker compose --profile comfyui up -d --force-recreate comfyui",
     ]
     assert "pull" not in IMAGE_PROVISION_COMMAND
 

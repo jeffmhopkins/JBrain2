@@ -1497,12 +1497,16 @@ everything is PWA-operable:
 
 - **Settings → Image models → Download image model** fetches them on demand. The row shows
   while a catalog model is missing; it runs the supervisor's `image-provision` one-shot
-  (`deploy/image-models-sync.sh`, then the `comfyui` service up; it never pulls the floating
-  ComfyUI image tag) with the last log line as progress. A download cut off by the sync's
+  (`deploy/image-models-sync.sh`, best-effort, then the `comfyui` container force-recreated;
+  it never pulls the floating ComfyUI image tag) with the last log line as progress. A download cut off by the sync's
   one-hour bound resumes on Retry, from its staging folder. The debug twin is
   `POST /api/debug/image/provision` (`scripts/debug-connect.sh image-provision [status]`).
   It exists because the first update after a catalog change runs the updater script it
   STARTED with, from before the pull, so that update never syncs the new model.
+- **Start recovers a stale container.** An update recreates the compose network, and a
+  stopped `comfyui` container still points at the old one, so a plain start fails
+  ("network … not found"). The Start toggle (and `image-service start`) then falls back to
+  the same one-shot, whose forced recreate rebuilds the container on the current network.
 - **Ops → Update keeps the weights in sync.** Every update on a box with
   `COMFYUI_ENABLED=true` runs `deploy/image-models-sync.sh` (POSIX `sh`, so it runs inside the
   PWA's bash-less updater too). It **prunes first** (every weight file under the managed
