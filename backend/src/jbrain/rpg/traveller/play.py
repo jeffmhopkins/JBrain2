@@ -2923,16 +2923,56 @@ class TravellerTable(Table):
             "training", seat, {**detail, "period": "won" if succeeded else "lost", "raised": raised}
         )
 
-    def encounter(self, table: str, why: str) -> dict[str, Any]:
+    def encounter(
+        self,
+        table: str,
+        why: str,
+        *,
+        dms: Any = None,
+        daily_check: Any = False,
+        distance: Any = False,
+        distance_dms: Any = None,
+    ) -> dict[str, Any]:
         """The referee's roll on one of the pack's random encounter tables. Its result is the
-        referee's to bring in through the story, so it goes to the run log, not the table."""
+        referee's to bring in through the story, so it goes to the run log, not the table.
+
+        `daily_check` rolls the book's daily 1D for space first (p145), and only a 6 goes on to
+        the table. `dms` are the location's (on a D66 table, on its first die only). `distance`
+        also rolls the Encounter Distance table (p79) with `distance_dms`."""
         if self.rules is None:
             raise TableError("This game's rules pack is not on the box.")
+        extra = _dms(dms)
+        far = _dms(distance_dms)
         try:
             found = encounters.encounter_table(self.rules, str(table or ""))
-            got = encounters.roll_on(found, encounters.throw(found, self.rng))
+            # Found before any dice fall, so a refusal never spends a roll.
+            reach = encounters.distance_table(self.rules) if _flag(distance) else None
+            if _flag(daily_check):
+                face = d.throw(1, self.rng)[0]
+                if not encounters.met_today(face):
+                    got: dict[str, Any] = {
+                        "table": found.id,
+                        "table_name": found.name,
+                        "pages": found.pages,
+                        "daily_check": face,
+                        "met": False,
+                        "why": _one_line(why, 300),
+                    }
+                    self.roll_log.append({"roll": "encounter", **got})
+                    return got
+            else:
+                face = None
+            got = encounters.roll_on(found, encounters.throw(found, self.rng), extra)
+            if face is not None:
+                got["daily_check"] = face
+            then = encounters.follow(self.rules, got, self.rng)
+            if then:
+                got["then"] = then
+            if reach is not None:
+                got["distance"] = encounters.roll_on(reach, encounters.throw(reach, self.rng), far)
         except RuleError as exc:
             raise TableError(str(exc)) from None
+        got["met"] = True
         got["why"] = _one_line(why, 300)
         self.roll_log.append({"roll": "encounter", **got})
         return got

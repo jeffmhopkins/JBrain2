@@ -1,6 +1,6 @@
 ---
 name: pass_time
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -20,4 +20,6 @@ params:
   - why
 ---
 Move the game's clock on when time passes in the story: a task's timeframe, a journey, a jump
-(about a week), a rest.
+(about a week), a rest. When about six hours pass, an encounter check is due (p86, more often
+for long journeys or a crew drawing attention); each day in space, an encounter with
+daily_check (p145).
