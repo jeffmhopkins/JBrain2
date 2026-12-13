@@ -43,8 +43,9 @@ def surgery_cost(face: int, tl: int) -> int:
 
 
 def care_cost(days: int, tl: int) -> int:
-    """Hospital care's bill for `days`, the book's monthly rate shared out by the day (p108)."""
-    return round(CARE_MONTHLY_PER_TL * tl * days / DAYS_PER_MONTH)
+    """Hospital care's bill for `days`, the book's monthly rate shared out by the day (p108),
+    rounded down as every division in the book is (p5)."""
+    return CARE_MONTHLY_PER_TL * tl * days // DAYS_PER_MONTH
 
 
 def needs_surgery(body: Characteristics) -> bool:

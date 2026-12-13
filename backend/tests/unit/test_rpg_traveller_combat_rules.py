@@ -194,6 +194,14 @@ def test_armour_without_its_skill_costs_every_check() -> None:
     wear(t, "Hard Suit")
     t.call_for_check("s1", "Star Reading", "INT", "Average", "Reading charts in the suit.")
     assert sources(rolls(t, "check")[-1])["armor without vacc suit"] == -3
+    # p94's "usual DM-3 unskilled penalty" is cut by Jack-of-all-Trades like any other (p66).
+    t._sheet("s1")["lifepath"]["skills"]["base"]["jack of all trades"] = 2
+    t.call_for_check("s1", "Star Reading", "INT", "Average", "Jack of all trades.")
+    assert sources(rolls(t, "check")[-1])["armor without vacc suit"] == -1
+    t._sheet("s1")["lifepath"]["skills"]["base"]["jack of all trades"] = 3
+    t.call_for_check("s1", "Star Reading", "INT", "Average", "Jack of all trades 3.")
+    assert not any(k.startswith("armor") for k in sources(rolls(t, "check")[-1]))
+    del t._sheet("s1")["lifepath"]["skills"]["base"]["jack of all trades"]
     t._sheet("s1")["lifepath"]["skills"]["base"]["vacc suit"] = 1
     t.call_for_check("s1", "Star Reading", "INT", "Average", "Again.")
     assert sources(rolls(t, "check")[-1])["armor needs vacc suit 2"] == -1

@@ -318,11 +318,12 @@ def test_initiative_order_ties_to_dex_then_simultaneous() -> None:
         (10, combat.Range.SHORT),
         (50, combat.Range.NORMAL),
         (90, combat.Range.LONG),
-        (100, combat.Range.LONG),
-        (101, combat.Range.EXTREME),
+        (99.5, combat.Range.LONG),
+        # p73: Long is "less than twice" the Range and Extreme "less than four times".
+        (100, combat.Range.EXTREME),
         (161, combat.Range.EXTREME),
-        (200, combat.Range.EXTREME),
-        (201, combat.Range.OUT_OF_RANGE),
+        (199, combat.Range.EXTREME),
+        (200, combat.Range.OUT_OF_RANGE),
     ],
 )
 def test_pistol_ranges(distance, band) -> None:
@@ -467,6 +468,8 @@ def test_implants_ahead_of_the_facility_and_what_a_hospital_bills() -> None:
     assert healing.augment_dm(12, 11) == 0
     assert healing.surgery_cost(4, 9) == 4 * 50 * 9
     assert healing.care_cost(30, 10) == 1000 and healing.care_cost(3, 10) == 100
+    # p5: a division rounds down, so a TL8 day (Cr26.67) and two (Cr53.33) are Cr26 and Cr53.
+    assert healing.care_cost(1, 8) == 26 and healing.care_cost(2, 8) == 53
 
 
 def test_medical_care_and_natural_healing() -> None:

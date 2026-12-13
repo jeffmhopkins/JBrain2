@@ -126,7 +126,9 @@ def weapon_range(
         return Range.CLOSE_COMBAT if distance_m <= CLOSE_COMBAT_M else Range.OUT_OF_RANGE
     if weapon_m <= 0:
         raise RuleError("A ranged weapon's range is above 0 meters.")
-    if distance_m > 4 * weapon_m:
+    # p73 bounds Long and Extreme as "less than" twice and four times the Range, so a target at
+    # exactly twice is Extreme and one at exactly four times is out of reach.
+    if distance_m >= 4 * weapon_m:
         return Range.OUT_OF_RANGE
     limit = NO_SCOPE_LIMIT_M if under_stress else NO_STRESS_LIMIT_M
     if distance_m > limit and not (scope and aimed):
@@ -135,7 +137,7 @@ def weapon_range(
         return Range.SHORT
     if distance_m <= weapon_m:
         return Range.NORMAL
-    if distance_m <= 2 * weapon_m:
+    if distance_m < 2 * weapon_m:
         return Range.LONG
     return Range.EXTREME
 
@@ -386,14 +388,17 @@ def required_skill(text: str | None) -> tuple[str, int] | None:
     return fold(found.group(1)), int(found.group(2))
 
 
-def armour_skill_dm(required: tuple[str, int] | None, held: int | None) -> DM | None:
+def armour_skill_dm(
+    required: tuple[str, int] | None, held: int | None, *, unskilled: int = UNSKILLED_DM
+) -> DM | None:
     """p94: DM-1 on every check in the armor per missing level of its skill, or the usual
-    unskilled DM-3 without the skill at all."""
+    unskilled penalty without the skill at all. `unskilled` is that penalty as the wearer has
+    it, since Jack-of-all-Trades cuts it like any other (p66)."""
     if required is None:
         return None
     skill, need = required
     if held is None:
-        return DM(f"armor without {skill}", UNSKILLED_DM)
+        return DM(f"armor without {skill}", unskilled) if unskilled else None
     gap = need - held
     return DM(f"armor needs {skill} {need}", -gap) if gap > 0 else None
 

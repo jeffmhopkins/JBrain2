@@ -655,7 +655,7 @@ function EventPromotion({ ctx, commission }: { ctx: StepContext; commission?: bo
     <section className="rpg-card rpg-pad tv-col">
       <p className="rpg-f">
         {commission
-          ? "An event this term gives an automatic promotion or commission, so neither is rolled. Take the commission now (then there's no advancement roll this term), or keep it as the promotion."
+          ? "An event this term gives an automatic promotion or commission, so neither is rolled. Take the commission now (advancement is still rolled after it), or keep it as the promotion."
           : "An event this term gives an automatic promotion, so advancement isn't rolled."}
         <TermInfo term={ctx.terms[commission ? "commission" : "advancement"]} />
       </p>
