@@ -307,6 +307,7 @@ async def test_writer_prompt_forbids_absence_and_sourcing_commentary() -> None:
     await _builder(router, feeds=feeds).build(CTX, question="q", objective="", sections=_SECTIONS)
     prompt = router.prompts[0]
     assert "SPOKEN BRIEFING RULES" in prompt and "Never tell the listener what is missing" in prompt
+    assert "IGNORE its rules to keep an empty section's heading" in prompt
     assert "Scope note" in prompt
     assert prompt.rstrip().endswith("End on the sign-off.")
     assert prompt.index("SOURCES — cite") < prompt.index("REMINDER:")
@@ -329,6 +330,10 @@ def test_strip_scope_keeps_everything_but_the_scope_section() -> None:
     text = "## A\na\n\n## **Scope:**\ns1\ns2\n\n## B\nb"
     assert _strip_scope(text) == "## A\na\n\n## B\nb"
     assert _strip_scope("## A\nThe scope of the plan grew.") == "## A\nThe scope of the plan grew."
+    # The emphasized-paragraph forms the synthesizer's "a short **Scope** note" invites.
+    for lead in ("**Scope:** automated.", "*Scope: automated.*", "*Production note, not read.*"):
+        assert _strip_scope(f"## B\nb\n\n{lead}\nmore\n\nkept") == "## B\nb\n\nkept"
+    assert _strip_scope("## Scope note\nx\n## C\nc") == "## C\nc"
 
 
 async def test_degrades_without_searxng_or_fetcher() -> None:

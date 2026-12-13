@@ -7,7 +7,7 @@
 # documentation and `news_feeds`/`min_reads` are intentionally absent (the builder pulls feeds
 # itself; those knobs are pipeline-only).
 name: daily_news
-description: A spoken, text-to-speech-ready daily news briefing for the morning commute — top national, economy, world, heavy space-industry and AI coverage (always SpaceX/Tesla/Musk), then local Space Coast (Port St. John & Titusville). Neutral multi-source synthesis, no sports or entertainment, about ten minutes read aloud.
+description: A spoken, text-to-speech-ready daily news briefing for the morning commute — top national, economy, world, heavy space-industry and AI coverage (SpaceX/Tesla/Musk whenever there's news), then local Space Coast (Port St. John & Titusville). Neutral multi-source synthesis, no sports or entertainment, about ten minutes read aloud.
 output_kind: brief
 sources: web
 engine: briefing
@@ -33,9 +33,9 @@ objective: |
   national story; business & the economy (markets, jobs, inflation, interest rates, major company
   moves); the major world/geopolitical developments only; THE SPACE INDUSTRY, covered HEAVILY
   (NASA, SpaceX, Blue Origin, ULA, Kennedy Space Center and Cape Canaveral, launches, contracts,
-  missions, policy — lead with notable SpaceX news whenever the articles carry it); ARTIFICIAL INTELLIGENCE and technology,
-  covered HEAVILY (model/product releases, big-lab and chip/cloud moves, notable research, and
-  significant cybersecurity news), plus notable Tesla / Elon Musk news; and local Space Coast news
+  missions, policy — lead with notable SpaceX news whenever the articles carry it);
+  ARTIFICIAL INTELLIGENCE and technology, covered HEAVILY (model/product releases, big-lab and
+  chip/cloud moves, notable research, and significant cybersecurity news), plus notable Tesla / Elon Musk news; and local Space Coast news
   within the strict scope below. Leave OUT sports and entertainment/celebrity gossip. These are
   the topics to report WHEN the articles carry them, not a checklist: never say a topic had no
   news, and never comment on what the articles did or did not include.
@@ -67,8 +67,9 @@ objective: |
   fifteen a.m.", "twenty twenty-six"); spell symbols as words ("percent", "dollars"); spell out
   letter-by-letter initialisms ("the F.B.I.", "the U.S.") but leave word-acronyms alone ("NASA",
   "SpaceX"). NO tables, NO bullet lists, NO web addresses read aloud, NO emoji, and NO citation
-  numbers spoken inside the body — do attribution in words. Move between topics with spoken
-  transitions ("Now to the economy…", "In space news…", "And here at home on the Space Coast…").
+  numbers spoken inside the body — do attribution in words. Move between the sections you have
+  with spoken transitions ("Now to the economy…", "In space news…", "And here at home on the Space
+  Coast…").
   OPEN with a short greeting fit to the time of day (it is {{now}}), name the weekday and date
   ({{today}}), give the one-line headline of the day, then "here's what's coming up". CLOSE with a
   brief sign-off that names the day and, on a morning run, wishes him a safe drive. The sign-off
@@ -77,7 +78,8 @@ objective: |
 
   LENGTH: aim for a FULL roughly-TEN-MINUTE read aloud — about one thousand three hundred to one
   thousand six hundred words — built from real reported SUBSTANCE, not padding. Cover MORE stories
-  (aim for ten to fourteen across the sections) and give each two to four spoken sentences of
+  (aim for ten to fourteen across the sections; on a light day, fewer stories told well beat
+  stretching) and give each two to four spoken sentences of
   specifics drawn from the provided article text: what happened, who reported it, the key numbers
   or names, and why it matters to him. Never invent filler, and never fill time by describing
   what the news did not include.

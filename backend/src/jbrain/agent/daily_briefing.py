@@ -96,7 +96,10 @@ _FETCH_CONCURRENCY = 6
 # and a spoken Scope note. Qwen weighs the end of a long prompt most, so a short reminder repeats
 # the core rule after the article text.
 _SPOKEN_RULES = (
-    "SPOKEN BRIEFING RULES — these override the system prompt wherever they differ:\n"
+    "SPOKEN BRIEFING RULES — these override the system prompt wherever they differ. In"
+    " particular, IGNORE its rules to keep an empty section's heading and say so, to say plainly"
+    " what could not be established or confirmed, to add or split sections, and to close with a"
+    " Scope note.\n"
     "- Report ONLY what the articles below contain. Never tell the listener what is missing: no"
     " sentence about what the sources did not include, what was not found, which topics had no"
     " news, or what you cannot tell him (no launch window, no weather alert, no SpaceX news, no"
@@ -115,6 +118,9 @@ _SPOKEN_REMINDER = (
     "\nREMINDER: report what the articles say, and stay silent about anything they don't cover."
     " No gap notes, no sourcing notes, no Scope note. End on the sign-off."
 )
+
+# The lead-in of a Scope or production note written as an emphasized paragraph, not a heading.
+_SCOPE_PARA = re.compile(r"^\s*[*_]{1,2}\s*(scope|production note)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -686,15 +692,22 @@ def _repair_note(missing: list[str]) -> str:
 
 
 def _strip_scope(report: str) -> str:
-    """Drop a `## Scope` section. The shared synthesizer system prompt asks every report to close
-    with one, but in a briefing read aloud it is spoken provenance about "the sources gathered" —
-    the meta commentary the owner asked to be rid of. The prompt says so too; this catches a model
-    that writes one anyway."""
+    """Drop a Scope note. The shared synthesizer system prompt asks every report to close with one,
+    but in a briefing read aloud it is spoken provenance about "the sources gathered", the meta
+    commentary the owner asked to be rid of. The prompt says so too; this catches a model that
+    writes one anyway, as a heading (`## Scope`, `## Scope note`, running to the next heading) or
+    as a bold or italic lead-in paragraph (`**Scope:** …`, `*Production note …*`, running to the
+    next blank line)."""
     out: list[str] = []
-    skipping = False
+    mode = ""
     for line in report.splitlines():
         if line.lstrip().startswith("#"):
-            skipping = _normalize_heading(line) == "scope"
-        if not skipping:
+            mode = "heading" if _normalize_heading(line) in ("scope", "scopenote") else ""
+        elif _SCOPE_PARA.match(line):
+            mode = "para"
+        elif mode == "para" and not line.strip():
+            mode = ""
+            continue  # the paragraph's own closing blank goes with it
+        if not mode:
             out.append(line)
     return "\n".join(out).rstrip()
