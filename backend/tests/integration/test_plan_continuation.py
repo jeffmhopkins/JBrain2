@@ -3,8 +3,8 @@
 Covers the continuation bookkeeping on `agent_session_plans`: scheduling + atomic
 claim, the guards that keep a claim from firing (awaiting-owner, not-in-work, over the
 cap), the shared settle decision (`maybe_schedule_continuation`), the owner-message
-reset, jerv's `await_owner` opt-out through the write_plan handler, and that only a
-session's ACTIVE plan is run (a superseded plan is skipped).
+reset, a turn that ends on `ask_owner` not re-arming, the safety net on both plan shapes,
+and that only a session's ACTIVE plan is run (a superseded plan is skipped).
 """
 
 import asyncio
@@ -622,7 +622,7 @@ async def test_complete_step_without_a_start_records_no_time(maker: async_sessio
     assert "secs" not in plan.results[-1]
 
 
-async def test_autorecords_a_step_when_jerv_skips_write_plan_result(
+async def test_autorecords_a_step_when_jerv_skips_recording_it(
     maker: async_sessionmaker,
 ) -> None:
     """The 'step never checked off' loop: jerv finished the step's work (a visible answer) but did
@@ -807,23 +807,97 @@ async def test_stop_cancels_the_running_step_and_halts_the_loop(maker: async_ses
     assert live_turns == {}  # the registry drained — no leak
 
 
-async def test_write_plan_await_owner_stops_the_loop(maker: async_sessionmaker) -> None:
+async def test_a_turn_that_ends_on_a_question_does_not_continue(
+    maker: async_sessionmaker,
+) -> None:
+    """`ask_owner` ends the turn with AWAITING_OWNER: the plan waits for the answer, which
+    resets the loop when it arrives, instead of arming the next step over the question."""
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="in_work")
+    await maybe_schedule_continuation(maker, owner, sid, agent="jerv", stop_reason="awaiting_owner")
+    async with scoped_session(maker, owner) as s:
+        plan = await PlanRepo().get_by_id(s, pid)
+    assert plan is not None and plan.continuation_due_at is None
+
+
+async def test_autorecords_a_structured_task_when_jerv_leaves_it_open(
+    maker: async_sessionmaker,
+) -> None:
+    """The same safety net on a plan written as tasks: the turn answered but never moved the
+    task list, so the task it was on is closed with the answer as its note."""
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body="", status="not_approved")
     handlers = build_plan_handlers(maker)
     ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
-
+    await handlers["plan"]({"tasks": ["one", "two"], "new_plan": True}, ctx)
     async with scoped_session(maker, owner) as s:
+        pid = await PlanRepo().active_plan_id(s, sid)
+        assert pid is not None
+        await PlanRepo().approve(s, pid)
         await PlanRepo().schedule_continuation(s, pid, delay_s=0)
 
-    out = await handlers["write_plan"]({"pause": "await_owner"}, ctx)
-    assert "wait for your reply" in out
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=_FakeExecutor(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
 
     async with scoped_session(maker, owner) as s:
         plan = await PlanRepo().get_by_id(s, pid)
-        assert plan is not None
-        assert plan.awaiting_owner is True
-        assert plan.continuation_due_at is None  # await_owner also cancels a pending fire
-        # …and a due sweep now skips it.
-        claimed = await PlanRepo().claim_due_continuations(s, max_continuations=MAX_CONTINUATIONS)
-        assert claimed == []
+    assert plan is not None and plan.tasks is not None
+    assert [t["status"] for t in plan.tasks] == ["done", "todo"]
+    assert plan.results[0]["task_id"] == "t1"
+    assert plan.results[0]["note"] == _FakeResult.text
+
+
+class _AskingResult(_FakeResult):
+    text = "Which city should I price flights from?"
+    stop_reason = "awaiting_owner"
+
+
+class _AskingExecuted(_FakeExecuted):
+    result = _AskingResult()
+
+
+class _AskingExecutor(_FakeExecutor):
+    async def run_turn(self, **kwargs: object) -> _FakeExecuted:
+        await super().run_turn(**kwargs)
+        return _AskingExecuted()
+
+
+async def test_a_continuation_that_asks_leaves_its_task_open(
+    maker: async_sessionmaker,
+) -> None:
+    """A step that stops to ask the owner wrote the question, not the task's work: the
+    safety net must not close the task with the question as its result."""
+    owner = await _owner(maker)
+    sid, _ = await _chat(maker, owner, body="", status="not_approved")
+    handlers = build_plan_handlers(maker)
+    ctx = ToolContext(session=owner, scopes=(), agent_session_id=sid)
+    await handlers["plan"]({"tasks": ["one", "two"], "new_plan": True}, ctx)
+    async with scoped_session(maker, owner) as s:
+        pid = await PlanRepo().active_plan_id(s, sid)
+        assert pid is not None
+        await PlanRepo().approve(s, pid)
+        await PlanRepo().schedule_continuation(s, pid, delay_s=0)
+
+    runner = PlanContinuationRunner(
+        maker=maker,
+        executor=_AskingExecutor(),  # type: ignore[arg-type]
+        runlog=_FakeRunLog(),  # type: ignore[arg-type]
+        transcript=_FakeTranscript(),  # type: ignore[arg-type]
+        live_turns={},
+        owner_principal_id=lambda: _owner_principal_id(maker),
+    )
+    await runner.tick()
+
+    async with scoped_session(maker, owner) as s:
+        plan = await PlanRepo().get_by_id(s, pid)
+    assert plan is not None and plan.tasks is not None
+    assert [t["status"] for t in plan.tasks] == ["todo", "todo"]
+    assert plan.results == []
+    assert plan.continuation_due_at is None

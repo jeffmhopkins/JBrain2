@@ -44,6 +44,11 @@
       "url": "http://gw:8080/mcp",
       "oauth": false,
       "enabled": true
+    },
+    "shell": {
+      "type": "local",
+      "command": ["/usr/local/bin/coder-shell-mcp"],
+      "enabled": true
     }
   },
   "instructions": ["/opt/coder/AGENTS.md"],

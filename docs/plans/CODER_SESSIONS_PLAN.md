@@ -1410,6 +1410,32 @@ The agent spent whole turns rebuilding libraries from source because it could no
   same. The sandbox has no secret for root to read. The agent could already kill or
   replace the relay running as its own user.
 
+#### Background commands (2026-12-13)
+
+OpenCode's `bash` runs a command to completion under a timeout, so the agent could not keep
+a dev server, a test watcher or a REPL up while it worked: it either blocked the turn or
+died with it. The image now ships `coder-shell-mcp` (`deploy/coder/shell/shell_mcp.py`), a
+stdio MCP server in the image's config as `shell`, so the model gets `shell_start`,
+`shell_read`, `shell_send`, `shell_stop` and `shell_list`:
+
+- A command runs as `bash -lc` in its own process group, as the sandbox user (nothing
+  `bash` could not already do), and keeps running across turns for as long as the agent
+  process does. Stopping one, or the server exiting, TERMs the whole group and KILLs what
+  is left after one shared grace period, so no orphan in the group outlives it (a daemon
+  that left the group, as `bash` could start too, is reported but not chased).
+- Input to a command that is not reading it is refused rather than blocking, since the
+  server answers one call at a time; a NUL or broken text in an argument, or a fault of the
+  server's own, is a tool error the model reads, never an exit that would take every
+  command down with it.
+- The model's input is bounded: at most eight running (sixteen kept), the command and
+  input 4000 characters, a read at most 16 KB (the newest; more than that unread says how
+  much was skipped), colour codes stripped, a wait at most 30 s and cut short once output
+  goes quiet.
+- The tools are recorded into the coder route's allowlist like the rest
+  (`record_tools.py` runs the server from the checkout; a backend test fails if it moves
+  without a re-record), and `AGENTS.md` tells the agent when to use them.
+- **Not yet**: the chat shows these calls as generic sandbox steps, not as a terminal.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model, and the PWA switch.*

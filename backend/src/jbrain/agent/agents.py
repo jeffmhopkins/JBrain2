@@ -121,7 +121,7 @@ DEEPEST_RESEARCH_TOOL = "deepest_research"
 # explicit allowlist regardless of class.
 DEEP_PRODUCE_TOOL = "deep_produce"
 
-# The question tool, named here because three personas grant it and one must NEVER: see
+# The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
 # third-party set.
 ASK_OWNER_TOOL = "ask_owner"
@@ -287,15 +287,17 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # (JPANEL_C6_PLAN.md §2). `web`-gated for the gate, not for egress: it reaches only the
         # owner's own panel, and the panel's own switches and night hours can refuse it.
         "panel_notify",
-        # Per-conversation planning (JERV_PLANNING_TOOL_PLAN.md): draft a plan for a
-        # multi-step task, let the owner approve it, then execute against it. read_plan
-        # reads this chat's plan (body + status + the step-results scratchpad); write_plan
-        # drafts/rewrites it and moves its status — but jerv may only set not_approved/in_work,
-        # never `approved` (the owner's alone); write_plan_result appends a step's synthesis to
-        # the append-only scratchpad. The approved plan + scratchpad are re-injected each turn.
+        # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
+        # whole task list (sub-tasks, statuses, one-line results), `task_note` appends a task's
+        # findings, `read_plan` reads it back. Jerv may never approve a plan (the owner's alone),
+        # and a rewrite that changes an approved plan's work sends it back for approval. The
+        # approved plan and its notes are re-injected each turn, the notes as untrusted data.
         "read_plan",
-        "write_plan",
-        "write_plan_result",
+        "plan",
+        "task_note",
+        # The question card: one set of questions, the turn ends on it, and the plan waits for
+        # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
+        ASK_OWNER_TOOL,
         # The spawn primitive — jerv is the spawner (docs/archive/SUBAGENT_SPAWNING_PLAN.md).
         SPAWN_TOOL,
         # The deep-research primitive — jerv orchestrates a bounded research run over the

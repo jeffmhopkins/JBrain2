@@ -400,6 +400,8 @@ class AskedQuestion:
     question: str
     blocks: str = ""
     candidates: str = ""
+    # The candidate the asker recommends, shown as the recommended option. Empty when none.
+    recommended: str = ""
 
 
 def questions_from_args(args: Mapping[str, Any] | None) -> list[AskedQuestion]:
@@ -432,6 +434,7 @@ def questions_from_args(args: Mapping[str, Any] | None) -> list[AskedQuestion]:
                 question=question,
                 blocks=_one_line(item.get("blocks")),
                 candidates=_one_line(item.get("candidates")),
+                recommended=_one_line(item.get("recommended")),
             )
         )
     return asked

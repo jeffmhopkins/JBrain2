@@ -5,6 +5,7 @@ import {
   answersFromReply,
   askStep,
   askedQuestions,
+  markRecommended,
   openQuestions,
   ownerTurnText,
   parseCandidates,
@@ -55,6 +56,20 @@ const ARGS = {
 function askTool(over: Partial<ToolActivity> = {}): ToolActivity {
   return { id: "t1", name: "ask_owner", ok: true, args: ARGS, ...over };
 }
+
+describe("markRecommended", () => {
+  it("marks the recommended candidate by its name and leaves the rest", () => {
+    const marked = markRecommended(parseCandidates("Sarah W (sister), Sarah C (work)"), "sarah c");
+    expect(marked.map((c) => c.recommended === true)).toEqual([false, true]);
+  });
+
+  it("reads `recommended` off the recorded ask", () => {
+    const [q] = askedQuestions({
+      questions: [{ id: "q1", question: "Which?", candidates: "A, B", recommended: "B" }],
+    });
+    expect(q?.candidates.find((c) => c.recommended)?.label).toBe("B");
+  });
+});
 
 describe("parseCandidates", () => {
   // The model writes the list as prose, and the detail's own punctuation is the same

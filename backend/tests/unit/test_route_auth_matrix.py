@@ -87,6 +87,9 @@ COOKIE_EXEMPT: dict[tuple[str, str], str] = {
     ("GET", "/api/coder/llm/inflight"): (
         "a count of in-flight Coder completions for an update's unload; Caddy 404s it outside"
     ),
+    (_WS, "/api/coder/sessions/{sid}/vnc"): (
+        "the Coder desktop viewer: a one-time ticket from an owner session is the first message"
+    ),
     ("POST", "/api/auth/session"): "login: the owner key in the body is the credential",
     ("POST", "/api/session/mint"): "device key in the body mints the member cookie",
     ("POST", "/api/pairing/redeem"): "pairing code in the body; rate-limited",

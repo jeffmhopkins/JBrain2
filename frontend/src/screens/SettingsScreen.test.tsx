@@ -638,6 +638,17 @@ describe("SettingsScreen read-aloud voice picker", () => {
     await waitFor(() => expect(puts).toContainEqual({ brain_answer_speed: 1.5 }));
   });
 
+  it("steps the pitch slider in quarter semitones and saves the fractional value", async () => {
+    const { puts } = stubSettingsFetch();
+    setup("Voice");
+    const slider = await screen.findByLabelText("Pitch");
+    expect(slider).toHaveAttribute("step", "0.25");
+    fireEvent.change(slider, { target: { value: "-1.75" } });
+    expect(screen.getByText(/-1\.75 semitones/)).toBeInTheDocument();
+    fireEvent.pointerUp(slider);
+    await waitFor(() => expect(puts).toContainEqual({ brain_answer_pitch: -1.75 }));
+  });
+
   it("hides the chorus/robot toggles on the Native model (on-box-only effects)", async () => {
     stubSettingsFetch();
     setup("Voice");
