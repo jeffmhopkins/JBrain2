@@ -41,6 +41,7 @@ from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -230,7 +231,10 @@ def build_html_handlers(
             picture = await asyncio.to_thread(model_view, rendered.png)
             if picture is not None:
                 seen = (picture,)
-                summary += "\nThe render is attached; look at it yourself to check the layout."
+                summary += (
+                    "\nThe render is attached; look at it yourself to check the layout."
+                    + THIS_TURN_ONLY
+                )
         if question and not seen:
             summary += await _look(rendered.png, question, ctx)
         # "clipped" is the one outcome a reader must not have to expand the step to see:

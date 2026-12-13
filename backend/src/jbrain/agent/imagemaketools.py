@@ -26,6 +26,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
     chat_image_view,
     model_view,
     resolve_source,
@@ -267,7 +268,10 @@ async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobSt
             picture = None
         if picture is not None:
             seen = (picture,)
-            summary += " It is attached: look at it before you describe it or build on it."
+            summary += (
+                " It is attached: look at it before you describe it or build on it."
+                + THIS_TURN_ONLY
+            )
     return ToolOutput(
         summary,
         view=chat_image_view(row),

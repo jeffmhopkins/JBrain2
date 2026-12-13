@@ -27,6 +27,7 @@ from jbrain.agent import url_provenance
 from jbrain.agent.brainevents import BrainEmit
 from jbrain.agent.chat_images import (
     PROVENANCE_FETCHED,
+    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -94,6 +95,7 @@ def build_fetch_image_handlers(
         if picture is not None:
             summary = (
                 f"Fetched that image (image_id {image_id}). It is attached: look at it yourself."
+                + THIS_TURN_ONLY
             )
         else:
             summary = (

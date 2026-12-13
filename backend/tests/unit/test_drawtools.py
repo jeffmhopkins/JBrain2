@@ -603,3 +603,27 @@ async def test_an_unknown_unit_is_refused(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
     out = await handlers["canvas"]({"units": "inches", "ops": []}, _ctx())
     assert "norm1000" in out
+
+
+@pytest.mark.asyncio
+async def test_norm1000_scales_string_numbers_and_moves(monkeypatch) -> None:
+    handlers, blobs, artifacts, _p = _build(monkeypatch, source=_photo(2000, 1000))
+    first = await handlers["canvas"](
+        {
+            "on_attachment_id": "att-1",
+            "units": "norm1000",
+            "ops": [{"op": "rect", "x": "100", "y": "100", "w": "100", "h": "100"}],
+        },
+        _ctx(),
+    )
+    canvas_id = first.split()[1]
+    await handlers["canvas"](
+        {
+            "canvas_id": canvas_id,
+            "units": "norm1000",
+            "ops": [{"op": "move", "id": "e1", "dx": 50}],
+        },
+        _ctx(),
+    )
+    rect = _scene_of(blobs, artifacts)["elements"][0]["at"]
+    assert rect == pytest.approx({"x": 0.15, "y": 0.1, "x2": 0.25, "y2": 0.2})

@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Protocol
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.agent.chat_images import model_view, resolve_source, vision_read_spec
+from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
+    model_view,
+    resolve_source,
+    vision_read_spec,
+)
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.ingest.ocr import OCR_MAX_TOKENS, OCR_STRENGTH
 from jbrain.llm import LlmImage, LlmRouter
@@ -215,7 +220,7 @@ def build_image_handlers(
             # here; only the verbatim text pass below still runs, because a transcription
             # read at full resolution is what it cannot do by eye.
             description, has_text = (
-                f"The image is attached: look at it yourself to answer: {prompt}",
+                f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
                 await _detect_text(source_bytes, media_type),
             )
         else:

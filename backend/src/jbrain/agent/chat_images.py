@@ -271,16 +271,24 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
     return buf.getvalue()
 
 
+# Said with every picture a tool hands the turn model: the bytes are never stored, so a later
+# turn replays only the result's words (`ToolResult.images`), and it must not be told the
+# picture is still there.
+THIS_TURN_ONLY = (
+    " The picture rides this result for this turn only: put what matters about it in your"
+    " reply, because a later turn gets only these words (re-read it then with analyze_image)."
+)
+
 # The long side a tool's picture is shown to a vision-capable turn model at. Big enough to
-# tell one ornament from the branch beside it, small enough that a canvas redrawn ten
-# times stays near 10k tokens (about 1.3k each at 32 px per vision token).
+# tell one ornament from the branch beside it. Each picture costs the slot-fit estimate a
+# flat image charge (4096 tokens) whatever its size, so tools attach sparingly.
 MODEL_VIEW_SIDE = 1280
 
 
 def model_view(data: bytes, *, side: int = MODEL_VIEW_SIDE) -> LlmImage | None:
     """The picture as the turn model itself sees it beside a tool result (`ToolOutput.
-    images`): EXIF-upright, long side at most `side`, JPEG (PNG when translucent, so a cut-out
-    keeps its edges). None for bytes that won't decode: the tool's text still stands."""
+    images`): EXIF-upright, long side at most `side`, JPEG. None for bytes that won't decode:
+    the tool's text still stands."""
     try:
         with Image.open(io.BytesIO(data)) as opened:
             opened.load()
@@ -288,13 +296,9 @@ def model_view(data: bytes, *, side: int = MODEL_VIEW_SIDE) -> LlmImage | None:
             if max(img.size) > side:
                 img.thumbnail((side, side))
             out = io.BytesIO()
-            if img.mode in ("RGBA", "LA", "P") and img.has_transparency_data:
-                img.convert("RGBA").save(out, format="PNG")
-                media_type = "image/png"
-            else:
-                img.convert("RGB").save(out, format="JPEG", quality=88)
-                media_type = "image/jpeg"
+            # JPEG always: a PNG of a photo at 2048 px can pass a provider's per-image cap.
+            img.convert("RGB").save(out, format="JPEG", quality=88)
     # Pillow reports a corrupt body as OSError, SyntaxError or ValueError by codec.
     except Exception:  # noqa: BLE001
         return None
-    return LlmImage(media_type=media_type, data=base64.b64encode(out.getvalue()).decode())
+    return LlmImage(media_type="image/jpeg", data=base64.b64encode(out.getvalue()).decode())

@@ -307,8 +307,12 @@ def _from_norm1000(raw: list, width: int, height: int) -> list:
         box = dict(entry)
         for key, extent in (("x", width), ("w", width), ("y", height), ("h", height)):
             value = box.get(key)
-            if isinstance(value, int | float) and not isinstance(value, bool):
-                box[key] = value * extent / 1000
+            if isinstance(value, bool):
+                continue
+            try:
+                box[key] = float(value) * extent / 1000  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                continue  # left for _explicit_boxes to count as malformed
         out.append(box)
     return out
 

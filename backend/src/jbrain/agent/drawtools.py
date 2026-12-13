@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    THIS_TURN_ONLY,
     VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
@@ -343,7 +344,8 @@ def build_canvas_handlers(
             # A model that can see gets the canvas itself, every call: it aims and checks
             # with its own eyes, and a `look` needs no second model.
             seen, picture = await _view(ctx, scene)
-            out = "\n".join([head, *body]) + seen + tail
+            asked = f"\nAnswer from it: {question}" if question else ""
+            out = "\n".join([head, *body]) + seen + asked + tail
             return ToolOutput(out, images=(picture,)) if picture is not None else out
         looked = await _look(ctx, scene, question) if question else ""
         return "\n".join([head, *body]) + looked + tail
@@ -363,7 +365,7 @@ def build_canvas_handlers(
             f"{noted}\n\nThe canvas as it stands is attached; look at it yourself. To aim, point"
             ' at what you see with units="norm1000": x and w run 0-1000 across its width, y'
             " and h 0-1000 down its height (0,0 top-left), whatever its pixel size, so no"
-            " conversion is needed.",
+            " conversion is needed." + THIS_TURN_ONLY,
             picture,
         )
 
@@ -464,11 +466,22 @@ def _from_norm1000(ops: list, width: int, height: int) -> list:
         out = dict(op)
         for keys, extent in ((_X_KEYS, width), (_Y_KEYS, height)):
             for key in keys:
-                value = out.get(key)
-                if isinstance(value, int | float) and not isinstance(value, bool):
-                    out[key] = value * extent / 1000
+                scaled = _scaled(out.get(key), extent)
+                if scaled is not None:
+                    out[key] = scaled
         converted.append(out)
     return converted
+
+
+def _scaled(value: object, extent: int) -> float | None:
+    """A 0-1000 coordinate in pixels of `extent`, accepting a numeric string as the fold
+    does (a "412" left unscaled would draw at pixel 412 with no error); None otherwise."""
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value) * extent / 1000  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
 
 
 def _source(canvas_id: str) -> str:
