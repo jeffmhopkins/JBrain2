@@ -327,7 +327,9 @@ existing had to move at once:
   writes briefs: a brief rides its task id across rewrites only while the task keeps its
   title, a renamed plan loses every brief, and the model's own `brief` field is ignored, so the
   instructions an approval covered cannot be rewritten or hidden behind clean titles. Template
-  variables are only the preset's declared ones, each one line of at most 120 characters, and
+  variables are only the preset's declared ones, each one line of at most 120 visible
+  characters (no separators, zero-width, bidi or tag characters, already NFKC), the rendered
+  title must fit uncut so the owner sees every name the briefs carry, and
   `{{today}}`/`{{now}}` cannot be overridden. A template never replaces a plan with open work
   unless `new_plan` is set. Only the brief of the
   task the plan is on is re-fed, boundary-defanged, and briefs never reach the PWA

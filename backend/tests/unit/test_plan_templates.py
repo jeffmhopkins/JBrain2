@@ -141,6 +141,34 @@ async def test_plan_from_a_template_saves_a_draft_with_briefs(created: list) -> 
         ({"template": "candidate_profile", "variables": {**_VARS, "office": "a\nb"}}, "one line"),
         ({"template": "candidate_profile", "variables": {**_VARS, "office": "x" * 121}}, "120"),
         ({"template": "candidate_profile", "variables": {**_VARS, "office": " "}}, "1 to"),
+        (
+            {"template": "candidate_profile", "variables": {**_VARS, "office": "a\u2028b"}},
+            "visible",
+        ),
+        (
+            {"template": "candidate_profile", "variables": {**_VARS, "office": "a\u200bb"}},
+            "visible",
+        ),
+        (
+            {"template": "candidate_profile", "variables": {**_VARS, "office": "a\u202eb"}},
+            "visible",
+        ),
+        (
+            {"template": "candidate_profile", "variables": {**_VARS, "office": "a\U000e0041"}},
+            "visible",
+        ),
+        (
+            {"template": "candidate_profile", "variables": {**_VARS, "office": "a\ufe0fb"}},
+            "visible",
+        ),
+        ({"template": "candidate_profile", "variables": {**_VARS, "office": "\uff21"}}, "visible"),
+        (
+            {
+                "template": "candidate_profile",
+                "variables": {"candidate": "c" * 100, "office": "o" * 100},
+            },
+            "too long to show",
+        ),
         ({"template": "candidate_profile", "variables": _VARS, "tasks": ["a"]}, "not both"),
         ({}, "give `tasks`, or `template`"),
     ],
@@ -222,3 +250,11 @@ def test_the_owners_edit_keeps_briefs_on_unchanged_lines() -> None:
     prior[0]["brief"] = "brief one"
     edited = tasks_from_markdown(render_tasks_body("T", prior) + "\n- [ ] Extra", prior)
     assert edited[0]["brief"] == "brief one"
+
+
+def test_an_accented_name_is_fine() -> None:
+    from jbrain.agent.plantools import _variable_problem
+
+    assert (
+        _variable_problem("candidate_profile", {"candidate": "José Núñez", "office": "x"}) is None
+    )

@@ -12,6 +12,7 @@ sends it back to the owner (`needs_reapproval`).
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -224,6 +225,17 @@ MAX_VARIABLE_CHARS = 120
 _DATE_VARIABLES = frozenset({"today", "now"})
 
 
+# Line and paragraph separators, controls, format characters (zero-width, bidi, tag
+# characters) and unassigned or private code points: anything the owner would not see in the
+# plan title but the model would read in the brief.
+_HIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cn", "Zl", "Zp"})
+
+
+def _hidden(c: str) -> bool:
+    o = ord(c)
+    return unicodedata.category(c) in _HIDDEN_CATEGORIES or 0xFE00 <= o <= 0xFE0F or o >= 0xE0100
+
+
 def _variable_problem(name: str, variables: object) -> str | None:
     preset = get(name)
     declared = set(preset.variables if preset else ()) - _DATE_VARIABLES
@@ -238,8 +250,8 @@ def _variable_problem(name: str, variables: object) -> str | None:
         text = str(value)
         if not text.strip() or len(text) > MAX_VARIABLE_CHARS:
             return f"`{key}` must be 1 to {MAX_VARIABLE_CHARS} characters."
-        if any(ord(c) < 32 or ord(c) == 127 for c in text):
-            return f"`{key}` must be one line of plain text."
+        if text != unicodedata.normalize("NFKC", text) or any(_hidden(c) for c in text):
+            return f"`{key}` must be one line of plain, visible text."
     return None
 
 
@@ -383,7 +395,12 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         tasks = normalize_tasks(drafted)
         for task, src in zip(tasks, drafted, strict=True):
             task["brief"] = src["brief"][:MAX_TASK_BRIEF]
-        title = " ".join(rp.question.split())[:MAX_PLAN_TITLE]
+        # The title is where the owner reads the names the briefs carry, so it is never cut.
+        title = " ".join(rp.question.split())
+        if len(title) > MAX_PLAN_TITLE:
+            return (
+                "Nothing saved: the names are too long to show in the plan's title; shorten them."
+            )
         async with scoped_session(maker, ctx.session) as session:
             saved = await repo.create(session, sid, title=title, tasks=tasks, status="not_approved")
         label = _STATUS_LABEL.get(saved.status, saved.status)
