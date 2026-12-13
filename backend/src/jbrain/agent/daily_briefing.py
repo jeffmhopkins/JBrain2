@@ -120,7 +120,9 @@ _SPOKEN_REMINDER = (
 )
 
 # The lead-in of a Scope or production note written as an emphasized paragraph, not a heading.
-_SCOPE_PARA = re.compile(r"^\s*[*_]{1,2}\s*(scope|production note)\b", re.IGNORECASE)
+# The emphasis sits against the word and "Scope" takes a colon or closes the emphasis, so a story's
+# `* Scope creep…` bullet or `**Scope of the outage:**` lead-in is never mistaken for one.
+_SCOPE_PARA = re.compile(r"^\s*(\*\*|\*|__|_)(scope\s*(:|\1)|production note\b)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -703,7 +705,7 @@ def _strip_scope(report: str) -> str:
     for line in report.splitlines():
         if line.lstrip().startswith("#"):
             mode = "heading" if _normalize_heading(line) in ("scope", "scopenote") else ""
-        elif _SCOPE_PARA.match(line):
+        elif mode != "heading" and _SCOPE_PARA.match(line):
             mode = "para"
         elif mode == "para" and not line.strip():
             mode = ""

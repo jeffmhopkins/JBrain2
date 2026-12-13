@@ -334,6 +334,13 @@ def test_strip_scope_keeps_everything_but_the_scope_section() -> None:
     for lead in ("**Scope:** automated.", "*Scope: automated.*", "*Production note, not read.*"):
         assert _strip_scope(f"## B\nb\n\n{lead}\nmore\n\nkept") == "## B\nb\n\nkept"
     assert _strip_scope("## Scope note\nx\n## C\nc") == "## C\nc"
+    # A heading-led Scope section stays dropped to the next heading, lead-in paragraph or not.
+    assert _strip_scope("## Scope\n\n**Scope:** s.\n\nMore.\n## C\nc") == "## C\nc"
+    # Story content that merely starts with the word is kept.
+    story = (
+        "## S\n* Scope creep delays Artemis.\n* SpaceX launches.\n\n**Scope of the outage:** big."
+    )
+    assert _strip_scope(story) == story
 
 
 async def test_degrades_without_searxng_or_fetcher() -> None:
