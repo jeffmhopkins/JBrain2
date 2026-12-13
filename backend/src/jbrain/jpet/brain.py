@@ -16,6 +16,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from jbrain import model_calls
 from jbrain.jpet.service import (
     EMOTIONS,
     LOCATIONS,
@@ -470,18 +471,24 @@ async def pet_turn(
     action script. Runs `pet.turn` through the adapter; a null/unparseable response
     degrades to a friendly babble with no script."""
     objs = objects if objects is not None else dict(OBJECT_HOMES)
-    result = await router.complete(
-        "pet.turn",
-        system=_system_prompt(state, memories or [], objs),
-        user_text=message.strip()[:1000] or "(the child waves at you)",
-        json_schema=PET_TURN_SCHEMA,
-        # A local reasoning model (e.g. Qwen3.5-4B) emits ~1.2k tokens of thinking BEFORE the
-        # closing JSON even at low effort; a tight cap truncates the reply mid-thought, so the
-        # JSON never closes → invalid → the turn falls back to a canned line. Budget for the
-        # thinking + the JSON so the real answer actually lands. (Snappier still: route pet.turn
-        # at "none" reasoning, which drops the thinking entirely.)
-        max_tokens=2048,
-    )
+    with model_calls.about(
+        activity=model_calls.GAMES,
+        kind="Pet",
+        subject=str(getattr(state, "name", "") or ""),
+        purpose="Answering a child",
+    ):
+        result = await router.complete(
+            "pet.turn",
+            system=_system_prompt(state, memories or [], objs),
+            user_text=message.strip()[:1000] or "(the child waves at you)",
+            json_schema=PET_TURN_SCHEMA,
+            # A local reasoning model (e.g. Qwen3.5-4B) emits ~1.2k tokens of thinking BEFORE the
+            # closing JSON even at low effort; a tight cap truncates the reply mid-thought, so the
+            # JSON never closes → invalid → the turn falls back to a canned line. Budget for the
+            # thinking + the JSON so the real answer actually lands. (Snappier still: route pet.turn
+            # at "none" reasoning, which drops the thinking entirely.)
+            max_tokens=2048,
+        )
     return _clean(result.parsed, state, objs)
 
 
@@ -489,14 +496,15 @@ async def statue_voxels(router: PetRouter, *, subject: str) -> list[Voxel]:
     """Design `subject` as colored primitives via the LLM, then voxelize them here into the
     hollow-shell model the wall builds. Runs the reasoning-bound `pet.statue` task. Raises on an
     unusable (no primitives / empty) model so the caller can tell the wall it couldn't imagine."""
-    result = await router.complete(
-        "pet.statue",
-        system=_statue_system_prompt(),
-        user_text=(subject.strip()[:80] or "a friendly robot"),
-        json_schema=STATUE_PRIM_SCHEMA,
-        # A handful of primitives is tiny output; budget mainly for the reasoning trace.
-        max_tokens=8000,
-    )
+    with model_calls.about(activity=model_calls.GAMES, kind="Pet", purpose="Designing a statue"):
+        result = await router.complete(
+            "pet.statue",
+            system=_statue_system_prompt(),
+            user_text=(subject.strip()[:80] or "a friendly robot"),
+            json_schema=STATUE_PRIM_SCHEMA,
+            # A handful of primitives is tiny output; budget mainly for the reasoning trace.
+            max_tokens=8000,
+        )
     voxels = voxelize(_clean_primitives(result.parsed))
     if not voxels:
         raise ValueError("statue model was empty")

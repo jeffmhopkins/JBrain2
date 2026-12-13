@@ -431,6 +431,18 @@ def _reading(messages: Sequence[LlmMessage]) -> str:
     return "what the tool returned" if len(last.results) == 1 else "what the tools returned"
 
 
+def _report(call: model_calls.Call, usage: LlmUsage) -> None:
+    """Hand the server's usage to this call's vitals row. A zero is a provider that sent no
+    usage, recorded as unknown rather than as an empty call."""
+    call.usage(
+        input_tokens=usage.input_tokens or None,
+        output_tokens=usage.output_tokens or None,
+        cached_tokens=usage.cached_tokens if usage.input_tokens else None,
+        prompt_ms=usage.prompt_ms,
+        decode_ms=usage.decode_ms,
+    )
+
+
 class LlmRouter:
     """The single entry point for application LLM calls.
 
@@ -1373,7 +1385,7 @@ class LlmRouter:
                 video_tokens=sum(slot_roles.video_tokens_charge(v.seconds) for v in videos),
                 slot=slot,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model),
+            self._tracked(task, provider, model) as call,
         ):
             # Only when pinned: test fakes and older clients do not take the keyword.
             slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
@@ -1396,6 +1408,7 @@ class LlmRouter:
             # Recorded per provider call (the re-ask spends tokens too): the
             # ledger tracks what was billed, not what was usable.
             await self._record(task, provider, model, result.usage)
+            _report(call, result.usage)
             if json_schema is not None and result.parsed is None:
                 log.warning("llm.json_reask", task=task, provider=provider, model=model)
                 result = await client.complete(
@@ -1410,6 +1423,7 @@ class LlmRouter:
                     **slot_kw,
                 )
                 await self._record(task, provider, model, result.usage)
+                _report(call, result.usage)
                 if result.parsed is None:
                     raise LlmBadResponseError(
                         f"{provider}: invalid JSON for task {task!r} after re-ask"
@@ -1540,7 +1554,7 @@ class LlmRouter:
                 slot=slot,
                 fill_slot=fill_slot,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model),
+            self._tracked(task, provider, model) as call,
         ):
             turn = await client.converse(
                 model=model,
@@ -1553,6 +1567,7 @@ class LlmRouter:
                 **({} if id_slot is None else {"id_slot": id_slot}),
                 **_replay_kw(replay),
             )
+            _report(call, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
         # A clip's frames are image tokens with no characters behind them.
@@ -1731,7 +1746,7 @@ class LlmRouter:
                 fill_slot=fill_slot,
                 watch=pin,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model),
+            self._tracked(task, provider, model) as call,
             box_events.lazy_span(box_events.PREFILL, model, detail=_reading(messages)) as (
                 publish,
                 prefill_done,
@@ -1752,6 +1767,9 @@ class LlmRouter:
             # renders as transient thinking, not the answer.
             answered = False
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
+            # Characters streamed on either channel: the vitals row's live output, at ~4 a
+            # token until the server's own count settles it.
+            written = 0
             # Only a stream let run past the base budget is watched: below it the cap stops a
             # loop soon enough, and the watch costs a string compare per thousand characters.
             watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
@@ -1782,11 +1800,16 @@ class LlmRouter:
                             part, model=model, replayed_tokens=replayed_tokens
                         )
                         final = part
+                        _report(call, part.usage)
                     elif isinstance(part, TextChunk):
                         answered = True
                         said.append(part.text)
+                        written += len(part.text)
+                        call.progress(written // 4)
                     elif isinstance(part, ReasoningChunk):
                         reasoned += len(part.text)
+                        written += len(part.text)
+                        call.progress(written // 4)
                         if watch is not None:
                             thought.append(part.text)
                     yield part
@@ -1813,6 +1836,7 @@ class LlmRouter:
                             model=model,
                             replayed_tokens=replayed_tokens,
                         )
+                        _report(call, final.usage)
                         yield final
                         break
             except LlmStreamTruncatedError:
@@ -1849,6 +1873,7 @@ class LlmRouter:
                 if turn.text:
                     yield TextChunk(text=turn.text)
                 final = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
+                _report(call, turn.usage)
                 yield final
             finally:
                 # A stream the owner STOPS never reaches the tail below: GeneratorExit is

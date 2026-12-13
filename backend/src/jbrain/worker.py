@@ -99,6 +99,37 @@ HEARTBEAT_SECONDS = 60
 METRICS_SAMPLE_SECONDS = 30
 METRICS_MAINTENANCE_SECONDS = 300
 
+# What Box vitals lists a job's model calls under: the kind of work in the owner's words, and
+# why it ran. A kind missing here still lists, under its own name made readable.
+_JOB_ABOUT: dict[str, tuple[str, str]] = {
+    "ingest_note": ("Note intake", "Reading a new note"),
+    "note_converse": ("Note reading", "Reading a note"),
+    "ocr_attachment": ("Attachment", "Reading text in an attachment"),
+    "transcribe_attachment": ("Attachment", "Transcribing a recording"),
+    "analyze_video_attachment": ("Video", "Summarizing a video"),
+    "analyze_stream_url": ("Stream", "Watching a stream"),
+    "emr_import": ("Medical records", "Importing medical records"),
+    "emr_parse": ("Medical records", "Reading medical records"),
+    "title_research_report": ("Research report", "Titling a report"),
+    "triage_inbox": ("Inbox triage", "Sorting the inbox"),
+    "entity_hygiene": ("Entity cleanup", "Tidying entities"),
+    "wiki_refresh": ("Wiki", "Refreshing the wiki"),
+    "wiki_rebuild": ("Wiki", "Rebuilding the wiki"),
+    "wiki_reindex": ("Wiki", "Reindexing the wiki"),
+    "wiki_prune": ("Wiki", "Pruning the wiki"),
+    "wiki_lint": ("Wiki", "Checking the wiki's health"),
+}
+
+
+def about_job(job: queue.Job) -> contextlib.AbstractContextManager[None]:
+    """The scope a job's model calls run under; a handler that knows more refines it."""
+    readable = job.kind.replace("_", " ").capitalize()
+    kind, purpose = _JOB_ABOUT.get(job.kind, (readable, readable))
+    return model_calls.about(
+        activity=model_calls.JOBS, kind=kind, ref=f"job:{job.id}", purpose=purpose
+    )
+
+
 # A handler runs one job. The six shipped kinds take only the payload (they manage
 # their own SYSTEM_CTX internally — system pipelines that legitimately cross every
 # domain), which is the type the action registry's dispatch table produces. An
@@ -212,7 +243,7 @@ async def process_one(
     # Tally the LLM tokens AND capture the structured-log trace this job emits, so its
     # run-log step shows the real cost + duration + a reviewable "full logs" view —
     # not the 0-token placeholder. logs.events is the tap; toks.total the token sum.
-    with TokenScope() as toks, LogScope() as logs:
+    with TokenScope() as toks, LogScope() as logs, about_job(job):
         try:
             result = await _invoke(handler, job.payload, exec_ctx, report_progress)
         except queue.PermanentJobError as exc:

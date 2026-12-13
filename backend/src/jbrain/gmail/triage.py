@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 import structlog
 from sqlalchemy import text
 
+from jbrain import model_calls
 from jbrain.db.session import scoped_session
 from jbrain.gmail.body import render_body
 from jbrain.gmail.client import GmailApi, GmailMessage
@@ -249,18 +250,23 @@ class InboxTriage:
         is the owner's correction block (possibly empty), injected into every call's
         system prompt."""
         verdicts: dict[str, str] = {}
-        for i, msg in enumerate(batch):
-            result = await self._router.complete(
-                task="triage.classify",
-                system=_PROMPT.render(clarifications=clarifications),
-                user_text=self._render_email(msg),
-                json_schema=_SCHEMA,
-                max_tokens=int(_PROMPT.config.get("max_tokens", 4096)),
-            )
-            bucket = self._resolve_bucket(result.parsed)
-            if bucket is not None:
-                verdicts[msg.id] = bucket
-            await self._note(progress, f"processed {i + 1} of {len(batch)} emails")
+        with model_calls.about(
+            activity=model_calls.JOBS,
+            kind="Inbox triage",
+            purpose=f"Sorting {len(batch)} inbox emails",
+        ):
+            for i, msg in enumerate(batch):
+                result = await self._router.complete(
+                    task="triage.classify",
+                    system=_PROMPT.render(clarifications=clarifications),
+                    user_text=self._render_email(msg),
+                    json_schema=_SCHEMA,
+                    max_tokens=int(_PROMPT.config.get("max_tokens", 4096)),
+                )
+                bucket = self._resolve_bucket(result.parsed)
+                if bucket is not None:
+                    verdicts[msg.id] = bucket
+                await self._note(progress, f"processed {i + 1} of {len(batch)} emails")
         return verdicts
 
     @staticmethod

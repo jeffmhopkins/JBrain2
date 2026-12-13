@@ -24,6 +24,7 @@ from typing import Any
 
 import structlog
 
+from jbrain import model_calls
 from jbrain.agent.agents import AgentProfile, agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.session import read_context
@@ -67,6 +68,18 @@ def _rated(verdict: object) -> bool:
     dims = verdict.get("dimensions")
     return isinstance(dims, dict) and any(
         isinstance(d, dict) and d.get("rating") not in (None, "", "unclear") for d in dims.values()
+    )
+
+
+def _about(
+    scenario: Scenario, number: int, purpose: str
+) -> contextlib.AbstractContextManager[None]:
+    return model_calls.about(
+        activity=model_calls.JOBS,
+        kind="Drill",
+        subject=scenario.title,
+        ref=f"drill:{number}",
+        purpose=purpose,
     )
 
 
@@ -177,7 +190,8 @@ class DrillRunner:
             model = await self._model()
             number = await self._store.start(ctx, scenario=scenario.id, model=model)
             self._number, self._stopping, self._judging = number, False, False
-            self._task = asyncio.create_task(self.run(ctx, scenario, number, timezone))
+            with _about(scenario, number, "Running the drill"):
+                self._task = asyncio.create_task(self.run(ctx, scenario, number, timezone))
         finally:
             self._starting = False
         return number
@@ -209,9 +223,10 @@ class DrillRunner:
                 ctx, number, beats=steps, status="done", score=card, error=run.error
             )
             self._number, self._stopping, self._judging = number, False, True
-            self._task = asyncio.create_task(
-                self._judge_again(ctx, number, scenario, steps, card, run.error)
-            )
+            with _about(scenario, number, "Judging the drill again"):
+                self._task = asyncio.create_task(
+                    self._judge_again(ctx, number, scenario, steps, card, run.error)
+                )
         finally:
             self._starting = False
         return True

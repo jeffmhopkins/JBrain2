@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from jbrain import queue, worker
+from jbrain import model_calls, queue, worker
 from jbrain.llm import gpu_guard
 from jbrain.llm.residency import ResidencyError
 from jbrain.queue import Job
@@ -168,6 +168,25 @@ async def test_process_one_runs_handler_and_completes(monkeypatch: pytest.Monkey
     assert seen == [{"note_id": "n1"}]
     assert fake.completed == ["job-1"]
     assert fake.failed == []
+
+
+async def test_a_jobs_model_calls_list_under_its_kind(monkeypatch: pytest.MonkeyPatch) -> None:
+    install(monkeypatch, FakeQueue([job("triage_inbox")]))
+    seen: list[model_calls.About] = []
+
+    async def handler(payload: dict[str, Any]) -> None:
+        seen.append(model_calls.current())
+
+    assert await worker.process_one(None, {"triage_inbox": handler}) is True  # type: ignore[arg-type]
+    assert seen == [
+        model_calls.About(
+            activity=model_calls.JOBS,
+            kind="Inbox triage",
+            ref="job:job-1",
+            purpose="Sorting the inbox",
+        )
+    ]
+    assert model_calls.current() == model_calls.About()
 
 
 def _spy_reap(monkeypatch: pytest.MonkeyPatch) -> list[str]:
