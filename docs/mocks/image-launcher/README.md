@@ -1,5 +1,11 @@
 # Image launcher — screen-path generate/edit (mock gate)
 
+> **Superseded knobs (2026-12-13):** the shipped screen renders with FLUX.2 [klein] 4B
+> *beside* the loaded language model, and its config card is aspect, resolution and seed
+> only. The speed / steps / negative-prompt knobs and the "language models stay unloaded"
+> line below are this mock round's record, not the current design (see `DESIGN.md`,
+> "The image launcher").
+
 Four interactive directions for a **standalone image generation/editing screen** — a
 new **card-launcher destination** that drives the on-box ComfyUI image model
 **directly**, so the **language models stay unloaded**. Today image gen only happens

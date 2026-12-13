@@ -21,7 +21,7 @@ from jbrain.devices.repo import DeviceInfo, DeviceRole, DeviceScope
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.engine_effort import invalidate_cached as invalidate_engine_effort_cache
 from jbrain.locations.pairing import CODE_TTL, RedeemedDevice
-from jbrain.settings_store import LLM_ENGINE_REPLAY_OFF_KEY
+from jbrain.settings_store import LLM_ENGINE_REPLAY_OFF_KEY, SqlSettingsStore
 
 
 @dataclass
@@ -855,6 +855,14 @@ class FakeSettingsStore:
         # Default ON when unset; anything but a real True reads as off (mirrors the SQL store).
         return self.values.get("llm_kv_conversation_cache", True) is True
 
+    async def image_keep_warm_s(self, ctx: object) -> int:
+        # The real bounds check, run over this fake's `get`.
+        return await SqlSettingsStore.image_keep_warm_s(self, ctx)  # type: ignore[arg-type]
+
+    async def set_image_keep_warm_s(self, ctx: object, seconds: int) -> int:
+        self.values["image_keep_warm_s"] = seconds
+        return seconds
+
     async def llm_slot_idle_timeout_min(self, ctx: object) -> int:
         stored = self.values.get("llm_slot_idle_timeout_min", 720)
         return stored if isinstance(stored, int) and 360 <= stored <= 1440 else 720
@@ -1326,11 +1334,15 @@ class FakeLocalGateway:
 
 
 class FakeComfyUiGateway:
-    """In-memory stand-in for the ComfyUI management client (free-memory only)."""
+    """In-memory stand-in for the ComfyUI management client: free and interrupt."""
 
     def __init__(self, *, fail_free: bool = False) -> None:
         self.fail_free = fail_free
         self.frees: list[tuple[bool, bool]] = []
+        self.interrupts = 0
+
+    async def interrupt(self) -> None:
+        self.interrupts += 1
 
     async def free(self, *, unload_models: bool = True, free_memory: bool = True) -> None:
         from jbrain.image_gen.gateway import ComfyUiGatewayError

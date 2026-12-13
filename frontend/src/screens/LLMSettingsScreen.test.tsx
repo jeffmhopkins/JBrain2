@@ -1466,8 +1466,8 @@ describe("LLMSettingsScreen", () => {
       reachable: true,
       models: [
         {
-          id: "qwen-image",
-          label: "Qwen-Image · generate (fp8)",
+          id: "flux2-klein-4b",
+          label: "FLUX.2 [klein] 4B · generate",
           kind: "generate",
           enabled: true,
           recommended: true,
@@ -1477,8 +1477,8 @@ describe("LLMSettingsScreen", () => {
           note: "",
         },
         {
-          id: "qwen-image-edit",
-          label: "Qwen-Image-Edit · edit",
+          id: "flux2-klein-4b-edit",
+          label: "FLUX.2 [klein] 4B · edit",
           kind: "edit",
           enabled: false,
           recommended: false,
@@ -1510,6 +1510,10 @@ describe("LLMSettingsScreen", () => {
           calls.push("stop");
           return resp({ service: "comfyui", action: "stop" }, 202);
         }
+        if (path === "/api/settings/image/keep-warm") {
+          if (method === "PUT") calls.push(`keep-warm ${JSON.parse(String(init?.body)).seconds}`);
+          return resp({ seconds: method === "PUT" ? -1 : 300 });
+        }
         throw new Error(`Unexpected fetch: ${path}`);
       }),
     );
@@ -1528,13 +1532,22 @@ describe("LLMSettingsScreen", () => {
     ) as HTMLElement;
     expect(within(section).getByText("running")).toBeInTheDocument();
     // The Installed tab (default) shows the enabled image model.
-    expect(await screen.findByText("Qwen-Image · generate (fp8)")).toBeInTheDocument();
+    expect(await screen.findByText("FLUX.2 [klein] 4B · generate")).toBeInTheDocument();
 
     // Free unloads the resident model; Stop halts the service — both proxy through.
     fireEvent.click(within(section).getByText("Free"));
     await waitFor(() => expect(calls).toContain("free"));
     fireEvent.click(within(section).getByText("Stop"));
     await waitFor(() => expect(calls).toContain("stop"));
+
+    // Keep-warm: five minutes by default, "Never" for an RPG session.
+    const keep = (await within(section).findByLabelText(
+      "Keep the image model loaded after a render",
+    )) as HTMLSelectElement;
+    expect(keep.value).toBe("300");
+    fireEvent.change(keep, { target: { value: "-1" } });
+    await waitFor(() => expect(calls).toContain("keep-warm -1"));
+    await waitFor(() => expect(keep.value).toBe("-1"));
   });
 
   it("renders the shared meter, two sections, and omnibox tabs", async () => {

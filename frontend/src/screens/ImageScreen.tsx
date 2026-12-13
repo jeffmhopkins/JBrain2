@@ -1,13 +1,14 @@
 // The image launcher (docs/archive/IMAGE_LAUNCHER_PLAN.md "Wave L1", reference mock
 // docs/mocks/image-launcher/launcher-b-gallery.html). A card-launcher destination
-// that drives on-box renders DIRECTLY — the headline property is that the language
-// models stay UNLOADED (the honest residency line). Not a chat surface: only a
-// one-line "ask jerv in chat" note, never a chat affordance. Violet image accent.
+// that drives on-box renders DIRECTLY with FLUX.2 [klein] 4B, beside the loaded
+// language model (nothing is unloaded to make room; a render that won't fit is
+// refused with the reason). Not a chat surface: only a one-line "ask jerv in chat"
+// note, never a chat affordance. Violet image accent.
 //
 // Renders go through api.generateImage/editImage — the L3 direct-render API in
 // production, api/mock.ts fixtures under dev:mock. The by-id <img> srcs come from
 // the client URL builders (invariant #9: never a hand-authored URL). A failed
-// render (uninstalled speed tier, ComfyUI down) surfaces the backend's message
+// render (model not installed, no room, ComfyUI down) surfaces the backend's message
 // with a retry rather than spinning forever.
 
 import {
@@ -27,7 +28,6 @@ import {
   type GeneratedImageOut,
   type ImageAspect,
   type ImageResolution,
-  type ImageSpeed,
   api,
   generatedImageUrl,
 } from "../api/client";
@@ -35,53 +35,26 @@ import { EngineBanner } from "../components/EngineBanner";
 import { ChevronLeftIcon, ImageIcon, PlusIcon, XIcon } from "../components/icons";
 import { useArmed } from "../review/useArmed";
 
-// speed implies the model + a fixed step count off the quality path (the mock's
-// SPEED table). Only the quality path exposes the 20–40 steps slider.
-const SPEED: Record<ImageSpeed, { label: string; model: string; steps: number; note: string }> = {
-  dreamshaper: {
-    label: "dreamshaper",
-    model: "dreamshaper",
-    steps: 8,
-    note: "tiny SDXL · seconds",
-  },
-  fast: {
-    label: "fast",
-    model: "qwen-image-lightning",
-    steps: 4,
-    note: "4-step Lightning · quick",
-  },
-  quality: {
-    label: "quality",
-    model: "qwen-image",
-    steps: 30,
-    note: "full model · 20–40 steps · ~1min+",
-  },
+// Mirrors the backend's presets (jbrain.image_gen.render): the long edge is the
+// resolution's square edge, the short edge scales by the ratio, both snapped to 64.
+const ASPECT: Record<ImageAspect, { label: string; frac: [number, number] }> = {
+  square: { label: "1:1", frac: [1, 1] },
+  portrait: { label: "3:4", frac: [0.75, 1] },
+  landscape: { label: "4:3", frac: [1, 0.75] },
+  tall: { label: "9:16", frac: [0.5625, 1] },
+  wide: { label: "16:9", frac: [1, 0.5625] },
 };
-const ASPECT: Record<ImageAspect, { label: string; dims: [number, number] }> = {
-  square: { label: "1:1", dims: [1024, 1024] },
-  portrait: { label: "3:4", dims: [896, 1152] },
-  landscape: { label: "4:3", dims: [1152, 896] },
-  tall: { label: "9:16", dims: [768, 1344] },
-  wide: { label: "16:9", dims: [1344, 768] },
-};
-const RESMUL: Record<ImageResolution, number> = { small: 0.75, medium: 1, large: 1.4 };
-const SPEEDS = Object.keys(SPEED) as ImageSpeed[];
+const EDGE: Record<ImageResolution, number> = { tiny: 512, small: 768, medium: 1024, large: 1280 };
 const ASPECTS = Object.keys(ASPECT) as ImageAspect[];
-const RESOLUTIONS: ImageResolution[] = ["small", "medium", "large"];
+const RESOLUTIONS: ImageResolution[] = ["tiny", "small", "medium", "large"];
 
 interface GenConfig {
-  speed: ImageSpeed;
   aspect: ImageAspect;
   resolution: ImageResolution;
-  steps: number;
-  negative: string;
   seed: string;
 }
 interface EditConfig {
-  speed: ImageSpeed;
   resolution: ImageResolution;
-  steps: number;
-  negative: string;
   seed: string;
 }
 
@@ -101,14 +74,12 @@ interface EditSource {
 
 // queued → rendering, then the reveal — an honest phased sequence (no fake
 // progress bar). reduced-motion shows the same text without the shimmer/spinner.
-const PHASES = [
-  "queued — ComfyUI is free, starting…",
-  "rendering… the language models stay unloaded",
-];
+const PHASES = ["queued — ComfyUI is free, starting…", "rendering… beside the language model"];
 const PHASE_MS = 700;
 
 // The owner-facing reason a render failed. The API carries an actionable detail
-// (e.g. an uninstalled speed tier names `comfyui-setup.sh …`); anything else is a
+// (the model isn't installed yet, or there's no room beside the language model);
+// anything else is a
 // reachability problem, stated plainly.
 function renderErrorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -121,13 +92,11 @@ type RenderState =
   | { phase: "done"; result: GeneratedImageOut; beforeSrc: string | null }
   | { phase: "error"; message: string };
 
-function effSteps(speed: ImageSpeed, steps: number): number {
-  return speed === "quality" ? steps : SPEED[speed].steps;
-}
 function genDims(c: GenConfig): [number, number] {
-  const [w, h] = ASPECT[c.aspect].dims;
-  const m = RESMUL[c.resolution];
-  return [Math.round((w * m) / 8) * 8, Math.round((h * m) / 8) * 8];
+  const [fw, fh] = ASPECT[c.aspect].frac;
+  const edge = EDGE[c.resolution];
+  const snap = (v: number): number => Math.max(64, Math.round(v / 64) * 64);
+  return [snap(edge * fw), snap(edge * fh)];
 }
 function seedLabel(seed: string): string {
   return seed.trim() ? seed.trim() : "random";
@@ -154,18 +123,12 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   const [zoom, setZoom] = useState<string | null>(null);
 
   const [genCfg, setGenCfg] = useState<GenConfig>({
-    speed: "quality",
     aspect: "square",
     resolution: "medium",
-    steps: 30,
-    negative: "",
     seed: "",
   });
   const [editCfg, setEditCfg] = useState<EditConfig>({
-    speed: "quality",
     resolution: "medium",
-    steps: 30,
-    negative: "",
     seed: "",
   });
   const [genCardOpen, setGenCardOpen] = useState(true);
@@ -267,12 +230,9 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     if (mode === "generate") {
       const req: GenerateImageRequest = {
         prompt: genPrompt,
-        speed: genCfg.speed,
         aspect: genCfg.aspect,
         resolution: genCfg.resolution,
-        steps: effSteps(genCfg.speed, genCfg.steps),
         seed: parseSeed(genCfg.seed),
-        negativePrompt: genCfg.negative,
       };
       request = api.generateImage(req);
     } else {
@@ -280,11 +240,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       beforeSrc = editSource.previewUrl;
       const req: EditImageRequest = {
         prompt: editPrompt,
-        speed: editCfg.speed,
         resolution: editCfg.resolution,
-        steps: effSteps(editCfg.speed, editCfg.steps),
         seed: parseSeed(editCfg.seed),
-        negativePrompt: editCfg.negative,
         sourceImageId: editSource.id,
       };
       const files = refs.filter((r): r is File => r !== null);
@@ -302,7 +259,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       setRender({ phase: "done", result, beforeSrc });
     } catch (err) {
       // A swallowed rejection would leave the spinner up forever (e.g. an
-      // uninstalled speed tier → 400, or ComfyUI down → 502). Surface the
+      // model not installed → 400, no room → 503, ComfyUI down → 502). Surface the
       // backend's message and let the owner retry.
       setRender({ phase: "error", message: renderErrorMessage(err) });
     }
@@ -347,8 +304,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
           <span
             className="imgscreen-dot"
             role="status"
-            aria-label="ComfyUI ready, language models unloaded"
-            title="ComfyUI ready · LLMs unloaded"
+            aria-label="ComfyUI ready, renders beside the language model"
+            title="ComfyUI ready · renders beside the LLM"
           />
           <button
             type="button"
@@ -369,7 +326,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       <div className="screen-body imgscreen-body">
         <div className="imgscreen-residency">
           <span>
-            <b>renders on-box</b> · language models stay unloaded
+            <b>renders on-box</b> · FLUX.2 klein, beside the language model
           </span>
         </div>
 
@@ -409,15 +366,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={genCardOpen}
               onToggle={() => setGenCardOpen((v) => !v)}
-              summary={`${SPEED[genCfg.speed].label} · ${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · ${effSteps(genCfg.speed, genCfg.steps)} steps · seed ${seedLabel(genCfg.seed)}`}
+              summary={`${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · seed ${seedLabel(genCfg.seed)}`}
             >
-              <Knob label="speed" hint={SPEED[genCfg.speed].note}>
-                <MiniSeg
-                  options={SPEEDS.map((k) => ({ value: k, label: SPEED[k].label }))}
-                  value={genCfg.speed}
-                  onChange={(v) => setGenCfg((c) => ({ ...c, speed: v }))}
-                />
-              </Knob>
               <Knob label="aspect" hint="ratio of the frame">
                 <MiniSeg
                   five
@@ -431,19 +381,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                   options={RESOLUTIONS.map((k) => ({ value: k, label: k }))}
                   value={genCfg.resolution}
                   onChange={(v) => setGenCfg((c) => ({ ...c, resolution: v }))}
-                />
-              </Knob>
-              <StepsRow
-                speed={genCfg.speed}
-                steps={genCfg.steps}
-                onChange={(v) => setGenCfg((c) => ({ ...c, steps: v }))}
-              />
-              <Knob label="negative prompt" hint="keep out">
-                <input
-                  type="text"
-                  placeholder="things to avoid — blur, text, extra fingers"
-                  value={genCfg.negative}
-                  onChange={(e) => setGenCfg((c) => ({ ...c, negative: e.target.value }))}
                 />
               </Knob>
               <Knob label="seed" hint="blank = random">
@@ -557,15 +494,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={editCardOpen}
               onToggle={() => setEditCardOpen((v) => !v)}
-              summary={`${SPEED[editCfg.speed].label} · ${effSteps(editCfg.speed, editCfg.steps)} steps · seed ${seedLabel(editCfg.seed)}`}
+              summary={`${editCfg.resolution} · seed ${seedLabel(editCfg.seed)}`}
             >
-              <Knob label="speed" hint={SPEED[editCfg.speed].note}>
-                <MiniSeg
-                  options={SPEEDS.map((k) => ({ value: k, label: SPEED[k].label }))}
-                  value={editCfg.speed}
-                  onChange={(v) => setEditCfg((c) => ({ ...c, speed: v }))}
-                />
-              </Knob>
               <Knob label="aspect" hint="inherited from source">
                 <div className="imgmseg">
                   <button type="button" className="on" disabled>
@@ -578,19 +508,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                   options={RESOLUTIONS.map((k) => ({ value: k, label: k }))}
                   value={editCfg.resolution}
                   onChange={(v) => setEditCfg((c) => ({ ...c, resolution: v }))}
-                />
-              </Knob>
-              <StepsRow
-                speed={editCfg.speed}
-                steps={editCfg.steps}
-                onChange={(v) => setEditCfg((c) => ({ ...c, steps: v }))}
-              />
-              <Knob label="negative prompt" hint="keep out">
-                <input
-                  type="text"
-                  placeholder="things to avoid — blur, text, extra fingers"
-                  value={editCfg.negative}
-                  onChange={(e) => setEditCfg((c) => ({ ...c, negative: e.target.value }))}
                 />
               </Knob>
               <Knob label="seed" hint="blank = random">
@@ -725,46 +642,6 @@ function MiniSeg<T extends string>({
           {o.label}
         </button>
       ))}
-    </div>
-  );
-}
-
-// The steps slider VISIBLY LOCKS off the quality path: the row dims, the slider
-// is inert, and a "fixed N steps" hint appears (the mock's lock behavior).
-function StepsRow({
-  speed,
-  steps,
-  onChange,
-}: {
-  speed: ImageSpeed;
-  steps: number;
-  onChange: (value: number) => void;
-}): ReactNode {
-  const locked = speed !== "quality";
-  const shown = locked ? SPEED[speed].steps : steps;
-  return (
-    <div className={`imgrow imgsteps${locked ? " locked" : ""}`}>
-      <div className="imgrow-head">
-        <span className="imgrow-label">steps</span>
-        <span className="imgrow-hint">20–40 · quality path only</span>
-      </div>
-      <div className="imgslider">
-        <input
-          type="range"
-          min={20}
-          max={40}
-          value={shown}
-          disabled={locked}
-          aria-label="steps"
-          onChange={(e) => onChange(Number(e.target.value))}
-        />
-        <span className="imgstepval">{shown}</span>
-      </div>
-      {locked && (
-        <div className="imglockhint">
-          fixed {SPEED[speed].steps} steps on the {speed} path
-        </div>
-      )}
     </div>
   );
 }

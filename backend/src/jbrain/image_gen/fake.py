@@ -16,6 +16,9 @@ _PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"
 )
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+# An edit has no requested dims (the graph keeps the source aspect), so the fake answers with a
+# fixed ~1 MP size unless a test overrides it.
+_EDIT_DIMS = (1024, 1024)
 
 
 def _png_with_dims(width: int, height: int) -> bytes:
@@ -74,4 +77,4 @@ class FakeImageGen:
         self.last_source = source
         self.last_sources = [source, *extra_sources]
         self._emit(on_progress, spec.steps)
-        return _png_with_dims(*(self.out_dims or (spec.width, spec.height)))
+        return _png_with_dims(*(self.out_dims or _EDIT_DIMS))

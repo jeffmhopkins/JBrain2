@@ -1,6 +1,6 @@
 # Model-access inventory
 
-> **Status:** Living · **Last verified:** 2026-11-10 (A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
+> **Status:** Living · **Last verified:** 2026-12-13 (§B.3 ComfyUI marked superseded by the klein cutover; A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
 >
 > **Citation form:** the KV prompt-cache rows (§A.1d W11-W13, §B.5) cite a SYMBOL, not a
 > `file:line`. All nine of their line numbers had rotted by 2026-09-18, silently, because a
@@ -57,7 +57,7 @@
 | 1 | **LLM gateway** (llama-swap) | `settings.local_llm_url` | the main model pool; §A |
 | 2 | **Whisper gateway** (a second llama-swap) | `settings.whisper_url` | separate container `tts-stt`, separate models dir, `ttl: 300`; §B |
 | 3 | **Embeddings / TEI** | `settings.embed_url` | `mem_limit: 1g`, CPU image, no load/unload in our code; §B |
-| 4 | **ComfyUI / image generation** | `image_gen/` | competes for the same pool; evicts LLMs, is never evicted by them; §B |
+| 4 | **ComfyUI / image generation** | `image_gen/` | competes for the same pool; since 2026-12-13 co-loads beside the LLMs under a budget and floor watchdog and never evicts them; §B |
 | 5 | **Kokoro TTS** | baked into `tts-stt` | *"the warm server holds the model resident"* (`deploy/docker-compose.yml:474`); no memory accounting found in `backend/src`; §B |
 
 Consumer 5 was not in the original scope of this sweep. It was found while proving consumer 2's
@@ -1501,6 +1501,15 @@ and `deploy/update-inner.sh:274-277`:
 ---
 
 ## 3. ComfyUI / image generation
+
+> **Superseded 2026-12-13.** The citations below predate the FLUX.2 [klein] cutover. Since then
+> the render service never frees LLMs (`_free_local_llms` is gone): it admits a render only if
+> free memory above the floor covers the catalog's `coload_gb`, watches the floor while it runs,
+> keeps the model warm `IDLE_UNLOAD_S` after success and then frees ComfyUI. `comfyui_models` is
+> gone (installed = files on disk, `weights.is_provisioned`), the catalog holds only
+> `flux2-klein-4b` and `flux2-klein-4b-edit`, and Ops → Update syncs weights via
+> `deploy/image-models-sync.sh`. Re-verify the table rows against those symbols, not the line
+> numbers quoted here.
 
 ### 3.1 Wiring proof
 

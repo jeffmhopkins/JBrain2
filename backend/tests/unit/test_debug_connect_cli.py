@@ -100,7 +100,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, {"id": "n-1", "state": "answered", "answer": "Yes"})
             return
         status = 422 if "refuse" in self.path else 200
-        if "/disk/cleanup" in self.path or "/debug/minecraft/" in self.path:
+        if (
+            "/disk/cleanup" in self.path
+            or "/debug/minecraft/" in self.path
+            or "/debug/image/probe" in self.path
+        ):
             # Echoes the request body, so a test reads exactly what the CLI sent.
             length = int(self.headers.get("Content-Length") or 0)
             payload: dict[str, object] = {"received": json.loads(self.rfile.read(length))}
@@ -291,6 +295,33 @@ def test_disk_clean_refuses_an_unknown_action_before_calling(box: str) -> None:
     assert result.returncode == 2
     assert result.stdout == ""
     assert "unknown action" in result.stderr
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_image_probe_starts_small_and_sends_only_what_was_asked(box: str) -> None:
+    # The progressive test starts small, so a bare probe must never default to large.
+    result = _run(box, "image-probe", "a red flower")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["received"] == {
+        "prompt": "a red flower",
+        "resolution": "tiny",
+    }
+    result = _run(
+        box, "image-probe", "--resolution", "large", "--aspect", "wide", "--seed", "7", "x"
+    )
+    assert json.loads(result.stdout)["received"] == {
+        "prompt": "x",
+        "resolution": "large",
+        "aspect": "wide",
+        "seed": 7,
+    }
+
+
+@pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")
+def test_image_service_refuses_anything_but_start_or_stop_before_calling(box: str) -> None:
+    result = _run(box, "image-service", "restart")
+    assert result.returncode == 2
+    assert result.stdout == ""
 
 
 @pytest.mark.skipif(not _SCRIPT.exists(), reason="the console script is not in this checkout")

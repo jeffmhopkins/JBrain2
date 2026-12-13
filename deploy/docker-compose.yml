@@ -138,11 +138,10 @@ services:
       # lower it for more co-residence room at a thinner margin.
       JBRAIN_LOCAL_LLM_FREE_RAM_FRACTION: ${LOCAL_LLM_FREE_RAM_FRACTION:-0.15}
       # On-box image generation — OFF unless the operator opted in at install. When
-      # enabled, points at the `comfyui` gateway (below) and lists the provisioned
-      # catalog ids the settings screen may offer. Empty URL = feature off.
+      # enabled, points at the `comfyui` gateway (below); a model counts as installed when
+      # its files are under the comfyui-models mount. Empty URL = feature off.
       JBRAIN_COMFYUI_URL: ${COMFYUI_URL:-}
       JBRAIN_COMFYUI_ENABLED: ${COMFYUI_ENABLED:-false}
-      JBRAIN_COMFYUI_MODELS: ${COMFYUI_MODELS:-[]}
       # Bot-challenge solver web_fetch escalates to when the reader can't clear a wall (the
       # stock `byparr` service below). DEFAULT-ON: empty here falls back to the on-box default
       # (env_ignore_empty), so the tier is active out of the box; set SOLVER_URL to override, or
@@ -660,7 +659,7 @@ services:
       internal:
         aliases: [local-llm]
 
-  # OPT-IN on-box image generation: a ROCm ComfyUI serving Qwen-Image, the sibling
+  # OPT-IN on-box image generation: a ROCm ComfyUI serving FLUX.2 [klein] 4B, the sibling
   # of the local-llm gateway. Guarded by the `comfyui` compose profile so it NEVER
   # starts on a stock deploy — `scripts/comfyui-setup.sh` provisions the weights and
   # flips the profile on. Validated on a Strix Halo (gfx1151) box: unlike the

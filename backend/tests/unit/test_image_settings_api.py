@@ -3,6 +3,7 @@ image service — with the gateway faked (no network, no GPU)."""
 
 import asyncio
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -12,9 +13,10 @@ from fastapi.testclient import TestClient
 
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
+from jbrain.image_gen import catalog
 from jbrain.image_gen.gateway import ComfyUiGatewayError, GatewayStatus
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo
+from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 
 def _settings(**kw: Any) -> Settings:
@@ -64,10 +66,22 @@ def client() -> Iterator[tuple[TestClient, FastAPI]]:
         yield test_client, app
 
 
-def _enable(app: FastAPI, gateway: _FakeGateway, models: list[str]) -> None:
+def _enable(app: FastAPI, gateway: _FakeGateway, models_dir: str = "") -> None:
     """Flip image hosting on for one test (SettingsDep reads app.state.settings)."""
-    app.state.settings = _settings(comfyui_url="http://comfyui:8188", comfyui_models=models)
+    app.state.settings = _settings(
+        comfyui_url="http://comfyui:8188", comfyui_models_dir=models_dir or "/nonexistent"
+    )
     app.state.comfyui_gateway = gateway
+
+
+def _provision(root: Path, model_id: str) -> str:
+    """Put a model's weight files on disk — what makes it installed."""
+    model = catalog.get(model_id)
+    assert model is not None
+    for f in model.files:
+        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    return str(root)
 
 
 def test_requires_auth() -> None:
@@ -85,7 +99,7 @@ def test_disabled_lists_catalog_but_reports_off(client: tuple[TestClient, FastAP
     # The catalog is still shown (so the operator sees what they could provision),
     # but nothing is enabled and disk sizes are absent off-box.
     ids = {m["id"] for m in body["models"]}
-    assert "qwen-image" in ids
+    assert {"flux2-klein-4b", "flux2-klein-4b-edit"} <= ids
     assert all(m["enabled"] is False and m["disk_gb"] is None for m in body["models"])
 
 
@@ -94,24 +108,36 @@ def test_free_409_when_disabled(client: tuple[TestClient, FastAPI]) -> None:
     assert test_client.post("/api/settings/image/free").status_code == 409
 
 
-def test_enabled_lists_models_and_real_vram(client: tuple[TestClient, FastAPI]) -> None:
+def test_enabled_lists_models_and_real_vram(
+    client: tuple[TestClient, FastAPI], tmp_path: Path
+) -> None:
     test_client, app = client
     _enable(
         app,
         _FakeGateway(GatewayStatus(reachable=True, vram_total_gb=128.0, vram_free_gb=96.0)),
-        models=["qwen-image"],
+        _provision(tmp_path, "flux2-klein-4b"),
     )
     body = test_client.get("/api/settings/image").json()
     assert body["enabled"] is True and body["reachable"] is True
     assert body["memory"] == {"total_gb": 128.0, "free_gb": 96.0}
     by_id = {m["id"]: m for m in body["models"]}
-    assert by_id["qwen-image"]["enabled"] is True
-    assert by_id["qwen-image-edit"]["enabled"] is False  # not in the provisioned set
+    # Generate and edit share the files, so both read as installed once they're on disk.
+    assert by_id["flux2-klein-4b"]["enabled"] is True
+    assert by_id["flux2-klein-4b-edit"]["enabled"] is True
+
+
+def test_a_model_whose_files_are_missing_is_not_enabled(
+    client: tuple[TestClient, FastAPI], tmp_path: Path
+) -> None:
+    test_client, app = client
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True)), str(tmp_path))
+    body = test_client.get("/api/settings/image").json()
+    assert all(m["enabled"] is False for m in body["models"])
 
 
 def test_enabled_but_unreachable_has_no_memory(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
-    _enable(app, _FakeGateway(GatewayStatus(reachable=False)), models=["qwen-image"])
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     body = test_client.get("/api/settings/image").json()
     assert body["enabled"] is True and body["reachable"] is False and body["memory"] is None
 
@@ -119,14 +145,14 @@ def test_enabled_but_unreachable_has_no_memory(client: tuple[TestClient, FastAPI
 def test_free_calls_gateway(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
     gw = _FakeGateway(GatewayStatus(reachable=True, vram_total_gb=128.0, vram_free_gb=128.0))
-    _enable(app, gw, models=["qwen-image"])
+    _enable(app, gw)
     assert test_client.post("/api/settings/image/free").status_code == 200
     assert gw.freed is True
 
 
 def test_free_502_on_gateway_error(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
-    _enable(app, _FakeGateway(GatewayStatus(reachable=True), fail_free=True), models=["qwen-image"])
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True), fail_free=True))
     assert test_client.post("/api/settings/image/free").status_code == 502
 
 
@@ -150,19 +176,23 @@ def test_service_toggle_proxies_to_supervisor(
     client: tuple[TestClient, FastAPI], action: str
 ) -> None:
     test_client, app = client
-    _enable(app, _FakeGateway(GatewayStatus(reachable=True)), models=["qwen-image"])
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True)))
     seen: list[tuple[str, Any]] = []
     _install_supervisor(app, 202, seen)
+    render = _FakeRender()
+    app.state.image_render = render
     resp = test_client.post(f"/api/settings/image/service/{action}")
     assert resp.status_code == 202
     assert resp.json() == {"service": "comfyui", "action": action}
     # Proxied to the matching supervisor command for the comfyui service.
     assert seen == [(f"/{action}", {"service": "comfyui"})]
+    # A stopped or restarted ComfyUI holds nothing: the next render budgets a cold load.
+    assert render.cold == 1
 
 
 def test_service_start_404_when_not_provisioned(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
-    _enable(app, _FakeGateway(GatewayStatus(reachable=False)), models=["qwen-image"])
+    _enable(app, _FakeGateway(GatewayStatus(reachable=False)))
     _install_supervisor(app, 404, [])
     assert test_client.post("/api/settings/image/service/start").status_code == 404
 
@@ -175,7 +205,7 @@ def test_service_start_409_when_disabled(client: tuple[TestClient, FastAPI]) -> 
 def test_interrupt_calls_gateway(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
     gw = _FakeGateway(GatewayStatus(reachable=True))
-    _enable(app, gw, models=["qwen-image"])
+    _enable(app, gw)
     resp = test_client.post("/api/settings/image/interrupt")
     assert resp.status_code == 202 and resp.json() == {"status": "interrupted"}
     assert gw.interrupted is True
@@ -188,7 +218,55 @@ def test_interrupt_409_when_disabled(client: tuple[TestClient, FastAPI]) -> None
 
 def test_interrupt_502_on_gateway_error(client: tuple[TestClient, FastAPI]) -> None:
     test_client, app = client
-    _enable(
-        app, _FakeGateway(GatewayStatus(reachable=True), fail_interrupt=True), models=["qwen-image"]
-    )
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True), fail_interrupt=True))
     assert test_client.post("/api/settings/image/interrupt").status_code == 502
+
+
+class _FakeRender:
+    def __init__(self) -> None:
+        self.applied = 0
+        self.cold = 0
+
+    def mark_cold(self) -> None:
+        self.cold += 1
+
+    async def apply_keep_warm(self) -> None:
+        self.applied += 1
+
+
+def test_keep_warm_defaults_to_two_minutes_and_is_settable(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+    render = _FakeRender()
+    app.state.image_render = render
+
+    assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": 300}
+    # "Never" for an RPG session, then back to a timer; each change re-times a warm model.
+    for seconds in (-1, 0, 3600):
+        resp = test_client.put("/api/settings/image/keep-warm", json={"seconds": seconds})
+        assert resp.status_code == 200 and resp.json() == {"seconds": seconds}
+        assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": seconds}
+    assert render.applied == 3
+
+
+def test_keep_warm_refuses_out_of_range(client: tuple[TestClient, FastAPI]) -> None:
+    test_client, app = client
+    app.state.settings_store = FakeSettingsStore()
+    app.state.image_render = None
+    for seconds in (-2, 24 * 3600 + 1):
+        resp = test_client.put("/api/settings/image/keep-warm", json={"seconds": seconds})
+        assert resp.status_code == 422
+    # Nothing was stored, so the default still reads back.
+    assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": 300}
+
+
+def test_a_junk_stored_keep_warm_reads_as_the_default(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """A bad stored value must never pin ~16 GB forever."""
+    test_client, app = client
+    for junk in (-5, True, "never", 10**9):
+        app.state.settings_store = FakeSettingsStore(values={"image_keep_warm_s": junk})
+        assert test_client.get("/api/settings/image/keep-warm").json() == {"seconds": 300}
