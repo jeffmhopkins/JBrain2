@@ -97,6 +97,7 @@ from jbrain.api import (
     debug,
     debug_cast,
     debug_expiry,
+    debug_image,
     debug_jlaunch,
     debug_minecraft,
     debug_panel,
@@ -1293,22 +1294,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.comfyui_gateway = ComfyUiGatewayClient(settings.comfyui_url)
             # The render core (Wave L2): the direct owner API (api/images_render) drives this
             # one path — image generation/editing lives in the Images launcher, not in an
-            # agent tool. It owns the unified-memory time-share (free the LLM before /
-            # ComfyUI after a render), the blob put, and the RLS-scoped row insert.
+            # agent tool. It owns the co-load budget (render beside the resident LLM or
+            # refuse, never evict it), the blob put, and the RLS-scoped row insert.
             app.state.image_render = ImageRenderService(
                 app.state.image_gen,
                 app.state.blob_store,
                 app.state.generated_image_repo,
                 maker,
-                app.state.local_gateway,
                 app.state.comfyui_gateway,
-                settings.comfyui_models,
-                # Freeing the LLMs for a render is a displacement: record what it evicts so the
-                # end-of-turn restore puts the box back to its pre-render steady state.
-                on_evicted=app.state.residency.note_evicted,
-                # Lets a finished render drop the page-cache copy of the diffusion weights it
-                # read; without it that residue reads as a full box to the memory budget.
+                # The weights mount: a model is installed when its files are here, and a
+                # render drops their page-cache copy so it never counts against the budget.
                 models_dir=settings.comfyui_models_dir,
+                keep_warm_loader=lambda: settings_store.image_keep_warm_s(SYSTEM_CTX),
             )
         else:
             app.state.image_gen = None
@@ -2312,6 +2309,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.debug_access_enabled:
         app.include_router(debug.router, prefix="/api")
         app.include_router(debug_minecraft.router, prefix="/api")
+        app.include_router(debug_image.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")

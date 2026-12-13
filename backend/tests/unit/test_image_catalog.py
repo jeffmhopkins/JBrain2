@@ -1,9 +1,15 @@
-"""The image-model catalog and the provisioning manifest it feeds the setup script."""
+"""The image-model catalog and the provisioning manifest it feeds the sync script."""
 
 import json
 from importlib import resources
+from pathlib import Path
 
-from jbrain.image_gen import catalog
+from jbrain.image_gen import catalog, weights
+
+# The box's free memory above its floor with Qwen4 35B-A3B (Q8 engram) resident, measured
+# 2026-12-13 (121.2 GB total, 87.0 used counting page cache, 6 GB floor). A catalog model must
+# fit inside it, or it could only render by evicting the LLM — the thing the owner ruled out.
+_ROOM_BESIDE_QWEN4_GB = 28.2
 
 
 def test_catalog_entries_are_well_formed() -> None:
@@ -12,11 +18,19 @@ def test_catalog_entries_are_well_formed() -> None:
     for m in catalog.CATALOG:
         assert m.kind in {"generate", "edit"}
         assert m.files, "a model must download at least one file"
-        assert 0 < m.fast_steps <= m.quality_steps
+        assert m.steps > 0
         # Every file lands in a ComfyUI subdir the server actually reads.
         for f in m.files:
             assert f.dest_subdir in catalog.MODEL_SUBDIRS
             assert f.repo_path and f.hf_repo
+
+
+def test_every_model_fits_beside_the_resident_llm() -> None:
+    """The co-load budget covers more than the weights (a page-cache copy mid-load, the
+    activations, the decode), and still fits the room the box has with the LLM loaded."""
+    for m in catalog.CATALOG:
+        assert m.coload_gb > m.vram_gb, f"{m.id}: the budget must exceed the weights alone"
+        assert m.coload_gb <= _ROOM_BESIDE_QWEN4_GB, f"{m.id} would not fit beside the LLM"
 
 
 def test_every_model_references_a_real_workflow_template() -> None:
@@ -26,68 +40,26 @@ def test_every_model_references_a_real_workflow_template() -> None:
         assert (workflows / m.workflow).is_file(), f"{m.id} -> missing {m.workflow}"
 
 
-def test_recommended_set_covers_both_tools_fast_and_quality() -> None:
-    # A default provision downloads generate + edit and both 4-step Lightning siblings, so
-    # the launcher's `fast` and `quality` generate AND edit paths all work after one run.
-    assert catalog.recommended_ids() == (
-        "qwen-image",
-        "qwen-image-lightning",
-        "qwen-image-edit",
-        "qwen-image-edit-lightning",
-    )
-    # DreamShaper is the only opt-in entry now (it's no longer the fast path).
-    assert not catalog.get("dreamshaper").recommended  # type: ignore[union-attr]
+def test_recommended_set_is_klein_generate_and_edit() -> None:
+    assert catalog.recommended_ids() == ("flux2-klein-4b", "flux2-klein-4b-edit")
 
 
-def test_lightning_models_add_the_shared_step_distill_lora() -> None:
-    # The fast generate + edit paths are the base models plus the SAME Lightning LoRA (lightx2v),
-    # fixed at 4 steps. The LoRA lands in `loras`, and both fast models reference the same file.
-    gen = catalog.get("qwen-image-lightning")
-    edit = catalog.get("qwen-image-edit-lightning")
+def test_generate_and_edit_are_the_same_weights() -> None:
+    """Edit is a second graph over the same files, so it adds no download."""
+    gen, edit = catalog.get("flux2-klein-4b"), catalog.get("flux2-klein-4b-edit")
     assert gen is not None and edit is not None
-    assert gen.workflow == "qwen_image_lightning.json" and gen.fast_steps == 4
-    assert edit.workflow == "qwen_image_edit_lightning.json" and edit.kind == "edit"
-    gen_lora = next(f for f in gen.files if f.dest_subdir == "loras")
-    edit_lora = next(f for f in edit.files if f.dest_subdir == "loras")
-    assert gen_lora == edit_lora
-    assert gen_lora.hf_repo == "lightx2v/Qwen-Image-Edit-2511-Lightning"
-    assert gen_lora.repo_path == "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors"
-    # Each fast model reuses its base model's weights, so it only adds the LoRA download.
-    base_gen = catalog.get("qwen-image")
-    assert base_gen is not None
-    assert {f.repo_path for f in base_gen.files} < {f.repo_path for f in gen.files}
+    assert gen.files == edit.files
+    assert gen.kind == "generate" and edit.kind == "edit"
 
 
-def test_dreamshaper_is_a_single_all_in_one_checkpoint() -> None:
-    # A lightweight standalone (no longer the fast path): ONE checkpoint file (model+CLIP+baked
-    # VAE) in the `checkpoints` subdir — no separate encoder/VAE, unlike the Qwen split layout.
-    m = catalog.get("dreamshaper")
-    assert m is not None
-    assert m.kind == "generate" and m.workflow == "dreamshaper_xl.json"
-    (only,) = m.files
-    assert only.dest_subdir == "checkpoints"
-    assert only.hf_repo == "Lykon/dreamshaper-xl-lightning"
-    assert only.repo_path == "DreamShaperXL_Lightning.safetensors"
-    # Distilled: a tight low step band (its sweet spot through its ceiling).
-    assert m.fast_steps == 4 and m.quality_steps == 8
-    # Opt-in, so a quality-only box stays lean.
-    assert not m.recommended
-
-
-def test_generate_and_edit_share_the_text_encoder_and_vae() -> None:
-    gen = catalog.get("qwen-image")
-    edit = catalog.get("qwen-image-edit")
-    assert gen is not None and edit is not None
-    shared = {(f.repo_path, f.dest_subdir) for f in gen.files} & {
-        (f.repo_path, f.dest_subdir) for f in edit.files
-    }
-    # The CLIP encoder + VAE are common to both graphs.
-    assert {sub for _, sub in shared} == {"text_encoders", "vae"}
+def test_the_retired_models_are_gone() -> None:
+    for retired in ("qwen-image", "qwen-image-lightning", "qwen-image-edit", "dreamshaper"):
+        assert catalog.get(retired) is None
 
 
 def test_selected_keeps_catalog_order_and_drops_unknown() -> None:
-    got = catalog.selected(["qwen-image-edit", "nope", "qwen-image"])
-    assert [m.id for m in got] == ["qwen-image", "qwen-image-edit"]
+    got = catalog.selected(["flux2-klein-4b-edit", "qwen-image", "flux2-klein-4b"])
+    assert [m.id for m in got] == ["flux2-klein-4b", "flux2-klein-4b-edit"]
 
 
 def test_get_returns_none_for_unknown() -> None:
@@ -95,15 +67,29 @@ def test_get_returns_none_for_unknown() -> None:
 
 
 def test_manifest_is_json_with_files_and_subdirs() -> None:
-    manifest = json.loads(catalog._manifest(["qwen-image"]))
+    manifest = json.loads(catalog._manifest(["flux2-klein-4b"]))
     (entry,) = manifest
-    assert entry["kind"] == "generate" and entry["workflow"] == "qwen_image.json"
-    subdirs = {f["dest_subdir"] for f in entry["files"]}
-    assert subdirs == {"diffusion_models", "text_encoders", "vae"}
-    diffusion = next(f for f in entry["files"] if f["dest_subdir"] == "diffusion_models")
-    assert diffusion["repo_path"].endswith("qwen_image_2512_bf16.safetensors")
+    assert entry["kind"] == "generate" and entry["workflow"] == "flux2_klein_4b.json"
+    by_subdir = {f["dest_subdir"]: f["repo_path"] for f in entry["files"]}
+    assert set(by_subdir) == {"diffusion_models", "text_encoders", "vae"}
+    assert by_subdir["diffusion_models"].endswith("flux-2-klein-4b.safetensors")
 
 
 def test_empty_ids_manifest_dumps_the_whole_catalog() -> None:
     manifest = json.loads(catalog._manifest([]))
     assert {e["id"] for e in manifest} == {m.id for m in catalog.CATALOG}
+
+
+def test_a_model_is_provisioned_only_when_every_file_is_on_disk(tmp_path: Path) -> None:
+    model = catalog.get("flux2-klein-4b")
+    assert model is not None
+    assert not weights.is_provisioned(str(tmp_path), model)
+    assert not weights.is_provisioned("", model)
+    *rest, last = model.files
+    for f in rest:
+        (tmp_path / f.dest_subdir).mkdir(exist_ok=True)
+        (tmp_path / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    assert not weights.is_provisioned(str(tmp_path), model), "a missing file is not installed"
+    (tmp_path / last.dest_subdir).mkdir(exist_ok=True)
+    (tmp_path / last.dest_subdir / Path(last.repo_path).name).write_bytes(b"w")
+    assert weights.is_provisioned(str(tmp_path), model)

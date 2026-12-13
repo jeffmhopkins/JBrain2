@@ -110,55 +110,22 @@ def test_analyze_image_is_jerv_only_not_curator() -> None:
 # Images launcher still drives the same core, so the helper contracts stay pinned here.
 
 
-def test_resolve_gen_speed_maps_each_tier_to_its_model_and_steps() -> None:
-    """The three generate tiers resolve to their model + fixed step count; quality uses the
-    band (None), and an unknown/absent speed falls back to quality — never a silent downgrade."""
-    from jbrain.image_gen.render import _GEN_SPEEDS, _resolve_gen_speed
-
-    assert _resolve_gen_speed("dreamshaper") == "dreamshaper"
-    assert _resolve_gen_speed("FAST") == "fast" and _resolve_gen_speed(" Quality ") == "quality"
-    assert _resolve_gen_speed(None) == "quality" and _resolve_gen_speed("turbo") == "quality"
-    assert _GEN_SPEEDS["dreamshaper"] == ("dreamshaper", 6)
-    assert _GEN_SPEEDS["fast"] == ("qwen-image-lightning", 4)
-    assert _GEN_SPEEDS["quality"] == ("qwen-image-2512", None)  # None → the quality steps band
-
-
-def test_fast_path_is_a_fixed_four_steps() -> None:
-    """The fast (Lightning) path is a fixed 4 steps regardless of the `steps` argument — the
-    distilled schedule isn't tunable, so the knob can't drift it off its sweet spot."""
-    from jbrain.image_gen.render import _FAST_STEPS, _resolve_steps
-
-    assert _FAST_STEPS == 4
-    assert _resolve_steps({}, fast=True) == 4
-    assert _resolve_steps({"steps": 30}, fast=True) == 4  # an explicit steps is ignored when fast
-
-
-def test_resolve_fast_only_opts_in_on_exact_fast() -> None:
-    """Only "fast" (any case) selects the distilled model; absent/quality/garbage all stay
-    on the quality default, so an unknown speed never silently degrades the render."""
-    from jbrain.image_gen.render import _resolve_fast, _resolve_steps
-
-    assert _resolve_fast("fast") and _resolve_fast("FAST") and _resolve_fast(" fast ")
-    assert not _resolve_fast("quality") and not _resolve_fast(None) and not _resolve_fast("turbo")
-    # fast is a fixed 4 steps; quality defaults to the 20-step band floor.
-    assert _resolve_steps({}, fast=True) == 4
-    assert _resolve_steps({}, fast=False) == 20
-
-
 def test_dims_scale_with_resolution_and_stay_multiples_of_64() -> None:
     """aspect sets the ratio, resolution the size; medium is the 1024 default and the
-    three presets all land on the multiples of 64 Qwen's latent grid expects."""
+    three presets all land on multiples of 64 (FLUX.2's 16-px latent patch, with margin)."""
     from jbrain.image_gen.render import _dims
 
     assert _dims("square", "medium") == (1024, 1024)  # the default size
     assert _dims(None, None) == (1024, 1024)  # square + medium are the fallbacks
     assert _dims("portrait", "small") == (576, 768)
     assert _dims("landscape", "large") == (1280, 960)
+    assert _dims("square", "tiny") == (512, 512)  # the portrait/scene-thumbnail size
+    assert _dims("portrait", "tiny") == (384, 512)
     # 16:9 presets: the long edge is the resolution edge, the short snapped to a /64.
-    assert _dims("wide", "medium") == (1024, 576)  # exact 16:9
+    assert _dims("wide", "medium") == (1024, 576)
     assert _dims("tall", "medium") == (576, 1024)
     for aspect in ("square", "portrait", "landscape", "tall", "wide"):
-        for resolution in ("small", "medium", "large"):
+        for resolution in ("tiny", "small", "medium", "large"):
             w, h = _dims(aspect, resolution)  # type: ignore[misc]
             assert w % 64 == 0 and h % 64 == 0
 
@@ -171,56 +138,14 @@ def test_dims_reject_unknown_aspect_or_resolution() -> None:
     assert _dims("square", "gigantic") is None
 
 
-def test_resolve_steps_takes_the_quality_band_and_defaults_to_twenty() -> None:
-    """The quality path reads `steps` directly, clamped into the 20–40 band, and defaults to
-    the 20-step floor when absent or nonsensical."""
-    from jbrain.image_gen.render import _resolve_steps
+def test_megapixels_match_the_generate_pixel_counts() -> None:
+    """One resolution is one activation/decode cost whichever way the image is made, so the
+    edit budget tracks the generate edge squared."""
+    from jbrain.image_gen.render import _RESOLUTIONS, _megapixels
 
-    assert _resolve_steps({}) == 20  # absent → the band floor / default
-    assert _resolve_steps({"steps": "lots"}) == 20  # non-int → default
-    assert _resolve_steps({"steps": 33}) == 33  # an in-band value passes through
-    assert _resolve_steps({"steps": 40}) == 40  # the band ceiling
-    # Out-of-band values are clamped, never escaping 20–40.
-    assert _resolve_steps({"steps": 5}) == 20 and _resolve_steps({"steps": 100}) == 40
-
-
-def test_megapixels_track_resolution_for_the_edit_path() -> None:
-    """The edit graph scales the source to a total-pixel budget; medium keeps the
-    graph's authored 1.6 MP, small/large step it down/up."""
-    from jbrain.image_gen.render import _megapixels
-
-    assert _megapixels("medium") == 1.6
-    assert _megapixels(None) == 1.6  # medium is the fallback
-    assert _megapixels("small") < _megapixels("large")
-
-
-async def test_free_local_llms_unloads_every_resident_model() -> None:
-    """Before a render, the launcher frees the unified-memory the LLM holds."""
-    from jbrain.image_gen.render import _free_local_llms
-    from tests.unit.fakes import FakeLocalGateway
-
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b", "gpt-oss-120b"})
-    await _free_local_llms(gw)
-    assert set(gw.unloaded) == {"qwen3-vl-30b-a3b", "gpt-oss-120b"}
-
-
-async def test_free_local_llms_is_a_noop_when_nothing_is_loaded() -> None:
-    # A cloud-driven box (or hosting off) has nothing resident — no unloads.
-    from jbrain.image_gen.render import _free_local_llms
-    from tests.unit.fakes import FakeLocalGateway
-
-    gw = FakeLocalGateway(running=set())
-    await _free_local_llms(gw)
-    assert gw.unloaded == []
-
-
-async def test_free_local_llms_swallows_a_gateway_failure() -> None:
-    # Memory housekeeping must never fail the generation — a gateway error is logged.
-    from jbrain.image_gen.render import _free_local_llms
-    from tests.unit.fakes import FakeLocalGateway
-
-    gw = FakeLocalGateway(running={"gpt-oss-120b"}, fail_unload=True)
-    await _free_local_llms(gw)  # does not raise
+    assert _megapixels(None) == _megapixels("medium") == 1.0
+    for edge, megapixels in _RESOLUTIONS.values():
+        assert abs(edge * edge / 1e6 - megapixels) < 0.1
 
 
 def test_is_uuid_accepts_real_ids_and_rejects_a_guessed_one() -> None:
@@ -243,21 +168,3 @@ def test_png_dims_reads_the_ihdr_and_rejects_non_png() -> None:
     assert _png_dims(_png_with_dims(1264, 948)) == (1264, 948)
     assert _png_dims(b"not a png at all, just bytes") is None
     assert _png_dims(b"\x89PNG\r\n\x1a\n") is None  # signature only, no IHDR dims
-
-
-async def test_free_comfyui_model_unloads_and_frees() -> None:
-    """After a render the launcher unloads ComfyUI's model and frees its memory."""
-    from jbrain.image_gen.render import _free_comfyui_model
-    from tests.unit.fakes import FakeComfyUiGateway
-
-    gw = FakeComfyUiGateway()
-    await _free_comfyui_model(gw)
-    assert gw.frees == [(True, True)]
-
-
-async def test_free_comfyui_model_swallows_a_gateway_failure() -> None:
-    # The image is already in hand, so a free() failure is logged, never fatal.
-    from jbrain.image_gen.render import _free_comfyui_model
-    from tests.unit.fakes import FakeComfyUiGateway
-
-    await _free_comfyui_model(FakeComfyUiGateway(fail_free=True))  # does not raise

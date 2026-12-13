@@ -59,6 +59,10 @@
 #   scripts/debug-connect.sh gateway-logs --tail 200   # model engine's own slot lifecycle
 #   scripts/debug-connect.sh upstream-logs --tail 400  # llama-server's OWN log (slot lifecycle)
 #   scripts/debug-connect.sh drop-cache [ids]          # reclaim stale weights page cache
+#   scripts/debug-connect.sh image                     # image gen: installed, reachable, room
+#   scripts/debug-connect.sh image-service start|stop  # the comfyui service
+#   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] "prompt"
+#     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
 #   scripts/debug-connect.sh slots <model_id>          # per-slot state; is speculation drafting?
 #   scripts/debug-connect.sh spec-metrics <model_id>   # tokens/step + PROMPT-CACHE reuse
@@ -695,6 +699,36 @@ except Exception: print("")')
     tail=200
     [ "${1:-}" = "--tail" ] && { tail="$2"; shift 2; }
     _call GET "/api/debug/llm/gateway-logs?tail=$tail"
+    ;;
+
+  image) _call GET /api/debug/image | _pp ;;  # image gen: enabled/reachable/installed + room above the floor
+
+  image-service) # start|stop — the comfyui service, through the supervisor
+    case "${1:-}" in start|stop) ;; *) echo "usage: image-service start|stop" >&2; exit 2 ;; esac
+    _call POST "/api/debug/image/service/$1" | _pp
+    ;;
+
+  image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] "prompt" — one render, nothing stored
+    # The progressive co-load test's instrument: run it tiny → small → medium → large and read each
+    # result's free_before_gb / min_free_gb / peak_gb before trusting the catalog's coload_gb.
+    RES="tiny" ASPECT="" SEED=""
+    while [ "${1:-}" != "" ]; do
+      case "$1" in
+        --resolution) RES="$2"; shift 2 ;;
+        --aspect) ASPECT="$2"; shift 2 ;;
+        --seed) SEED="$2"; shift 2 ;;
+        --) shift; break ;;
+        -*) echo "unknown flag: $1" >&2; exit 2 ;;
+        *) break ;;
+      esac
+    done
+    body="$(RES="$RES" ASPECT="$ASPECT" SEED="$SEED" PROMPT="$*" python3 -c '
+import json, os
+b = {"prompt": os.environ["PROMPT"] or "a red flower on a white table", "resolution": os.environ["RES"]}
+if os.environ["ASPECT"]: b["aspect"] = os.environ["ASPECT"]
+if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+print(json.dumps(b))')"
+    _call POST /api/debug/image/probe "$body" | _pp
     ;;
 
   drop-cache) # [<id,id>] — release the page-cache copy of model weights (all models if omitted)

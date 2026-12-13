@@ -10,10 +10,12 @@ POSIX shell. Host-only scripts (restore.sh, install.sh) may stay bash.
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -641,15 +643,132 @@ def test_the_host_cli_delegates_to_the_one_update_script() -> None:
 
 
 def test_host_only_steps_are_gated_not_duplicated() -> None:
-    """The callers differ in CAPABILITY, not intent — mDNS, on-box image models
-    and OOM hardening need systemd/sysctls/apt, which the updater container has no
-    route to. They live in the shared script behind a flag, not a second copy."""
+    """The callers differ in CAPABILITY, not intent — mDNS and OOM hardening need
+    systemd/sysctls/apt, which the updater container has no route to. They live in the
+    shared script behind a flag, not a second copy."""
     text = (DEPLOY / "update-inner.sh").read_text()
 
     assert 'HOST_UPDATE="${JBRAIN_HOST_UPDATE:-}"' in text
-    for host_only in ("lan-setup.sh", "comfyui-setup.sh", "oom-hardening.sh"):
+    for host_only in ("lan-setup.sh", "oom-hardening.sh"):
         assert host_only in text, f"{host_only} must live in the shared script"
-    assert text.count('[ -n "$HOST_UPDATE" ]') >= 3, "each host-only step must be gated"
+    assert text.count('[ -n "$HOST_UPDATE" ]') >= 2, "each host-only step must be gated"
+
+
+def test_image_models_sync_runs_from_the_pwa_update_too() -> None:
+    """The image-model sync is NOT host-only: it was, and a PWA update (the owner's
+    only route, CLAUDE.md #10) then never pulled a new image model or pruned a retired
+    one. It runs ungated, and it is the POSIX sync rather than the bash setup script,
+    which the bash-less updater container cannot run."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    sync = text.index("src/deploy/image-models-sync.sh")
+    block = text[text.rindex("\nif ", 0, sync) : sync]
+
+    assert "HOST_UPDATE" not in block, "the image sync must run from the updater too"
+    assert "comfyui-setup.sh" not in text, "the update must not call the bash setup"
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    assert script.startswith("#!/bin/sh"), "the updater container has no bash"
+    host_side = script.split("docker run", 1)[0].splitlines()
+    code = [ln for ln in host_side if not ln.lstrip().startswith("#")]
+    assert not any("python3" in ln for ln in code), "the updater has no python3"
+
+
+def test_image_models_sync_prunes_before_it_downloads() -> None:
+    """Retiring a model is what frees the disk its replacement needs, so the prune must
+    come first; and it walks every managed subdir, or a retired layout (the SDXL
+    `checkpoints`) would never be reclaimed."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+
+    assert script.index("os.remove(path)") < script.index('"hf", "download"')
+    managed = script.split('MANAGED_SUBDIRS="', 1)[1].split('"', 1)[0].split()
+    assert set(managed) == {
+        "diffusion_models",
+        "text_encoders",
+        "vae",
+        "loras",
+        "checkpoints",
+    }, "keep in step with jbrain.image_gen.catalog.MODEL_SUBDIRS"
+
+
+def _sync_payload(root: Path) -> str:
+    """The python the sync runs in its container, pointed at a test dir."""
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    start = script.index("PY'\"'\"'\n") + len("PY'\"'\"'\n")
+    body = script[start : script.rindex("\nPY\n")]
+    return body.replace('root = "/models"', f"root = {str(root)!r}")
+
+
+def _run_sync(
+    root: Path, full: object, selected: object
+) -> subprocess.CompletedProcess[str]:
+    env = {
+        **os.environ,
+        "FULL": json.dumps(full),
+        "SELECTED": json.dumps(selected),
+        "MANAGED": "diffusion_models text_encoders vae loras checkpoints",
+    }
+    return subprocess.run(
+        [sys.executable, "-I", "-c", _sync_payload(root)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+_KLEIN = {
+    "id": "flux2-klein-4b",
+    "size_gb": 16.2,
+    "files": [
+        {
+            "hf_repo": "r",
+            "repo_path": "split/vae/flux2-vae.safetensors",
+            "dest_subdir": "vae",
+        }
+    ],
+}
+
+
+def test_image_models_sync_never_prunes_on_an_empty_manifest(tmp_path: Path) -> None:
+    """A broken catalog read must never mean "retire everything" (a review finding)."""
+    (tmp_path / "vae").mkdir()
+    weight = tmp_path / "vae" / "flux2-vae.safetensors"
+    weight.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [], [_KLEIN])
+
+    assert result.returncode == 1
+    assert weight.exists()
+
+
+def test_image_models_sync_prunes_only_retired_weights(tmp_path: Path) -> None:
+    for sub in ("vae", "checkpoints"):
+        (tmp_path / sub).mkdir()
+    kept = tmp_path / "vae" / "flux2-vae.safetensors"
+    retired = tmp_path / "checkpoints" / "dreamshaper.safetensors"
+    note = tmp_path / "checkpoints" / "README.txt"
+    for f in (kept, retired, note):
+        f.write_bytes(b"w")
+
+    result = _run_sync(tmp_path, [_KLEIN], [_KLEIN])
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert kept.exists() and note.exists() and not retired.exists()
+    assert "all weights present" in result.stdout
+
+
+def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
+    """A first ~16 GB download must never hold the LLM offline, nor hang forever."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    sync = text.index("src/deploy/image-models-sync.sh")
+    assert text.index('local_engine_start "$SELECTED_ENGINE"') < sync
+    # Bounded INSIDE the container: sh is its PID 1 and ignores SIGTERM, so a timeout
+    # around the caller would wait out a hung download anyway.
+    script = (DEPLOY / "image-models-sync.sh").read_text()
+    assert "timeout 3600 python -I -" in script
+    # ...and every docker step outside it is bounded on the caller's side.
+    assert "timeout 300 docker compose run" in script
+    assert "timeout 900 docker pull" in script and "--pull never" in script
 
 
 def test_update_releases_models_and_removes_the_gateway_before_building() -> None:

@@ -68,7 +68,7 @@ publishes a public results page when it finishes.
 **Your hardware, your data.** One Docker stack on Ubuntu. Cloud LLMs by default,
 or opt-in **on-box AI** on an AMD Strix Halo box: a catalog of local LLMs
 (llama.cpp/Vulkan, loaded and swapped on demand), image generation (ComfyUI /
-Qwen-Image), transcription (whisper), and neural **read-aloud** (Kokoro), so
+FLUX.2 [klein]), transcription (whisper), and neural **read-aloud** (Kokoro), so
 nothing leaves the machine. Self-hosted web search, page rendering, and OCR run in
 their own containers too.
 

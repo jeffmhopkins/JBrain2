@@ -1,70 +1,64 @@
-"""The shared image-render core (Wave L2): the resolution/seed/steps/speed→model logic,
-the unified-memory time-share (free the LLM → render → free ComfyUI), the blob put, and the
-RLS-scoped `generated_images` insert — extracted from `agent/imagegentools.py` so the jerv
-handlers AND the direct owner API (`api/images_render.py`) drive ONE render path and never
-diverge (docs/archive/IMAGE_LAUNCHER_PLAN.md, Wave L2).
+"""The shared image-render core: the resolution/seed logic, the co-load memory budget, the
+blob put, and the RLS-scoped `generated_images` insert — one render path for the direct owner
+API (`api/images_render.py`) and the debug console's probe (docs/archive/IMAGE_LAUNCHER_PLAN.md).
 
-The service takes an explicit `SessionContext` (the value the handlers pass as `ctx.session`
-to `scoped_session`), not a `ToolContext`: each caller owns source resolution and supplies its
-own RLS scope. Validation/not-installed surface as typed exceptions (`RenderValidationError`,
-`ModelNotInstalledError`) the caller maps to its own surface — the jerv handler to model-facing
-error strings, the API to HTTP — while `ImageGenError`/`ImageGenInterrupted` propagate untouched.
+**A render never evicts the LLM.** The owner's rule (2026-12-13): an image that costs the main
+model is useless to them. So the catalog is sized to fit beside it (FLUX.2 klein 4B), and this
+module enforces the fit three ways instead of making room:
 
-All LLM unloading rides the local gateway (no LLM call here — image gen isn't an LLM call,
-CLAUDE.md rule 1 n/a), all bytes go through the `BlobStore` (rule 2), and the insert runs on a
-caller-scoped session under the owner-only firewall (rule 3)."""
+  1. **Before** — the render starts only when the box's FREE memory (page cache counted as
+     used, `host_metrics.read_memory_gb`) clears the host floor by the model's `coload_gb`.
+     Otherwise it is refused with the numbers, and nothing is loaded.
+  2. **During** — a watchdog samples free memory every second, drops the page-cache copy the
+     weight load leaves behind (the second copy that made the old Qwen loads double-resident),
+     and interrupts ComfyUI if free memory ever falls to the floor.
+  3. **After** — a successful render leaves the model warm for the owner's keep-warm time
+     (Settings, default five minutes; "never" keeps it until freed, for an RPG session) so a
+     batch of portraits loads it once, then ComfyUI's models are freed and their page cache
+     dropped. A failed or floor-stopped render releases at once (owner, 2026-12-13).
+
+The service takes an explicit `SessionContext`, not a `ToolContext`: each caller owns source
+resolution and its own RLS scope. Validation/not-installed/no-room surface as typed exceptions
+the caller maps to its surface, while `ImageGenError`/`ImageGenInterrupted` propagate.
+
+No LLM call here (CLAUDE.md rule 1 n/a), all bytes go through the `BlobStore` (rule 2), and the
+insert runs on a caller-scoped session under the owner-only firewall (rule 3)."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import math
 import secrets
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.image_gen.comfyui import EditSpec, GenSpec, ImageGen, OnProgress
+from jbrain.host_metrics import read_memory_gb
+from jbrain.image_gen import catalog, weights
+from jbrain.image_gen.catalog import ImageModel
+from jbrain.image_gen.comfyui import (
+    EditSpec,
+    GenSpec,
+    ImageGen,
+    ImageGenError,
+    OnProgress,
+)
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
-from jbrain.llm import local_weights
-from jbrain.llm.local_gateway import LocalGateway, LocalGatewayError
+from jbrain.llm import gpu_guard, local_weights
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
-# The models behind the `speed` knob. Generate has three tiers — `quality` (the full Qwen
-# model, default), `fast` (its 4-step Lightning sibling), and `dreamshaper` (a tiny SDXL
-# checkpoint that renders in seconds). Edit has only `fast`/`quality` (DreamShaper can't edit).
-# The recorded `model` string is the graph key the driver routes on; the non-quality ids double
-# as the provisioned-catalog ids each tier is gated on (they coincide, so one id serves both).
-_GEN_MODEL = "qwen-image-2512"
-_FAST_MODEL = "qwen-image-lightning"
-_DREAMSHAPER_MODEL = "dreamshaper"
-_EDIT_MODEL = "qwen-image-edit"
-_FAST_EDIT_MODEL = "qwen-image-edit-lightning"
-
-# The quality path takes a direct `steps` count in the 20–40 band (default 20 — the band's
-# floor, a quick-but-finished render; raise toward 40 for more detail at more time). The `fast`
-# path ignores steps entirely: the distilled Lightning schedule is a fixed 4 steps (its sweet
-# spot — more steps add time, not detail). DreamShaper is likewise fixed at its sweet spot.
-_FAST_STEPS = 4
-_DREAMSHAPER_STEPS = 6  # DreamShaper XL Lightning's sweet spot in its tiny 4–8 band; not tunable
-
-# Generate's speed tiers -> (recorded model id, fixed step count or None to use the quality band).
-# The non-quality tiers also carry the human label + setup id for the not-installed message.
-_GEN_SPEEDS: dict[str, tuple[str, int | None]] = {
-    "dreamshaper": (_DREAMSHAPER_MODEL, _DREAMSHAPER_STEPS),
-    "fast": (_FAST_MODEL, _FAST_STEPS),
-    "quality": (_GEN_MODEL, None),
-}
-_GEN_SPEED_INSTALL_HINT: dict[str, tuple[str, str]] = {
-    "dreamshaper": ("DreamShaper XL (SDXL Lightning)", "dreamshaper"),
-    "fast": ("Qwen-Image 4-step Lightning", "qwen-image-lightning"),
-}
-_QUALITY_MIN_STEPS = 20
-_QUALITY_MAX_STEPS = 40
-_DEFAULT_QUALITY_STEPS = _QUALITY_MIN_STEPS
+GEN_MODEL = "flux2-klein-4b"
+EDIT_MODEL = "flux2-klein-4b-edit"
 
 # A bigint seed: positive and within the model's accepted range (random when absent).
 _SEED_BITS = 63
@@ -81,33 +75,73 @@ _ASPECTS: dict[str, tuple[float, float]] = {
 }
 _DEFAULT_ASPECT = "square"
 
-# resolution → (generate square-edge px, edit total-megapixels). Medium is the model's
-# native ~1 MP and the default; `small` cuts the activation/VAE-decode memory peak (the
-# weights are fixed, but decode memory scales with pixel count) for headroom on a tight
-# unified-memory box; `large` trades that headroom back for more detail.
+# resolution → (generate square-edge px, edit total-megapixels). The edit budgets match the
+# generate pixel counts (512² ≈ 0.26 MP, 768² ≈ 0.6 MP, 1024² ≈ 1 MP, 1280² ≈ 1.6 MP) so one
+# resolution means
+# one activation/decode cost whichever way the image is made — the cost `coload_gb` budgets.
+# There is no preset below 512: klein's faces and detail go to mush at 256 and the fixed costs
+# (prompt encode, model overhead) stop it being much faster, so a caller wanting 256 resizes a
+# 512 render where it shows it (owner, 2026-12-13).
 _RESOLUTIONS: dict[str, tuple[int, float]] = {
-    "small": (768, 0.9),
-    "medium": (1024, 1.6),
-    "large": (1280, 2.5),
+    "tiny": (512, 0.26),
+    "small": (768, 0.6),
+    "medium": (1024, 1.0),
+    "large": (1280, 1.6),
 }
 _DEFAULT_RESOLUTION = "medium"
 
+# How often the watchdog samples memory and drops the weights' page-cache copy. A load reads
+# ~16 GB at several GB/s, so a second keeps the cache copy to a few GB at any moment.
+_WATCH_INTERVAL_S = 1.0
+# How long a model stays loaded after a render before it unloads itself, when no keep-warm
+# setting is wired: long enough that a run of portraits pays the ~16 GB load once, short enough
+# that it is gone between sessions. A negative keep-warm (the setting's "never") arms no timer.
+IDLE_UNLOAD_S = 300.0
+
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+# (total_gb, used_gb) with page cache counted as used, or None when unreadable.
+MemoryReader = Callable[[], tuple[float, float] | None]
 
 
 class RenderValidationError(Exception):
     """A request the service refuses BEFORE any spend — a bad aspect/resolution. The message is
-    the model-facing/HTTP-facing reason; each caller maps it to its surface (string / 400)."""
+    the caller-facing reason; each caller maps it to its surface (string / 400)."""
 
 
 class ModelNotInstalledError(Exception):
-    """A non-quality speed tier whose model the operator never provisioned. The message names
-    the tier and the `comfyui-setup.sh` command to install it — actionable, not opaque."""
+    """The model's weight files are not on this box. The message says how to get them."""
+
+
+class NoRoomError(Exception):
+    """The render would not fit beside what is resident, or memory fell to the floor mid-render
+    and the watchdog stopped it. The message carries the numbers, because "not enough memory"
+    alone is the answer that sends the owner looking for a shell."""
+
+
+@dataclass
+class RenderStats:
+    """What one render cost, logged for every render and returned by the debug probe: the
+    measurement `coload_gb` is meant to be replaced by."""
+
+    model: str
+    free_before_gb: float
+    min_free_gb: float
+    seconds: float = 0.0
+    page_cache_dropped_gb: float = 0.0
+    samples: list[float] = field(default_factory=list)
+
+    @property
+    def peak_gb(self) -> float:
+        """The most memory the render took at once: how far free memory fell."""
+        return round(self.free_before_gb - self.min_free_gb, 1)
 
 
 def _snap64(value: float) -> int:
-    """Round to the nearest multiple of 64 (>=64) — the latent grid Qwen expects."""
-    return max(64, round(value / 64) * 64)
+    """Round to the nearest multiple of 64 (>=64), halves up: divisible by FLUX.2's 16-px
+    latent patch with margin. Halves up, not Python's half-to-even `round`, so the Images
+    screen's `Math.round` preview names the size this renders (tiny 9:16 is 320×512)."""
+    return max(64, math.floor(value / 64 + 0.5) * 64)
 
 
 def _dims(aspect: str | None, resolution: str | None) -> tuple[int, int] | None:
@@ -135,42 +169,10 @@ def _resolve_seed(raw: object) -> int:
     return secrets.randbits(_SEED_BITS)
 
 
-def _resolve_steps(arguments: dict, *, fast: bool = False) -> int:
-    """The step count for a request. The `fast` (Lightning) path is a FIXED 4 steps — its
-    distilled schedule isn't tunable, so `steps` is ignored there. The quality path takes the
-    `steps` argument clamped into the 20–40 band, defaulting to 20 when absent or nonsensical."""
-    if fast:
-        return _FAST_STEPS
-    raw_steps = arguments.get("steps")
-    if isinstance(raw_steps, int) and not isinstance(raw_steps, bool) and raw_steps > 0:
-        return max(_QUALITY_MIN_STEPS, min(_QUALITY_MAX_STEPS, raw_steps))
-    return _DEFAULT_QUALITY_STEPS
-
-
-def _resolve_fast(raw: object) -> bool:
-    """Whether the `fast` (4-step Lightning) model was asked for. Only the exact "fast" opts
-    in; anything else (absent, "quality", or a hallucinated value) is the quality default, so
-    an unknown speed never silently degrades the image. Used by the edit path (fast/quality)."""
-    return isinstance(raw, str) and raw.strip().lower() == "fast"
-
-
-def _resolve_gen_speed(raw: object) -> str:
-    """The generate speed tier: 'dreamshaper' | 'fast' | 'quality'. Only an exact
-    (case-insensitive) match opts into a non-default tier; anything else stays 'quality', so an
-    unknown/hallucinated speed never silently degrades the render."""
-    if isinstance(raw, str):
-        token = raw.strip().lower()
-        if token in _GEN_SPEEDS:
-            return token
-    return "quality"
-
-
 def _png_dims(data: bytes) -> tuple[int, int] | None:
-    """The (width, height) from a PNG's IHDR — the two big-endian uint32 at offset 16
-    — or None if it isn't a PNG we can read. Used to record the ACTUAL output size: an
-    edit scales the source to a megapixel budget preserving its aspect, so the rendered
-    image's dims differ from the requested aspect preset; recording the real dims keeps
-    the card's aspect (and meta) honest, no letterbox band in the compare frame."""
+    """The (width, height) from a PNG's IHDR, or None if it isn't a PNG we can read. Used to
+    record the ACTUAL output size: an edit scales the source to a megapixel budget preserving
+    its aspect, so the output dims differ from the requested preset."""
     if len(data) < 24 or data[:8] != _PNG_SIGNATURE:
         return None
     width = int.from_bytes(data[16:20], "big")
@@ -178,74 +180,36 @@ def _png_dims(data: bytes) -> tuple[int, int] | None:
     return (width, height) if width > 0 and height > 0 else None
 
 
-async def _free_local_llms(
-    gateway: LocalGateway, on_evicted: Callable[[Sequence[str]], None] | None = None
-) -> None:
-    """Time-share unified memory: unload any resident local LLM before a render.
-
-    On a single unified-memory box (Strix Halo) the LLM that drove this turn (~tens
-    of GB) and the diffusion model (~39 GB bf16 on ROCm) can't both fit alongside the
-    VAE decode, so the image OOMs. We free the LLM now; the agent loop's NEXT call —
-    to compose the reply after this tool returns — transparently reloads it via
-    llama-swap's on-demand loading (no explicit reload needed, so the image still
-    surfaces promptly and the reload is just the usual "composing" wait).
-
-    `on_evicted` records what we unloaded (jbrain.llm.residency.note_evicted) so the
-    end-of-turn restore returns the box to its pre-render steady state rather than
-    leaving the freed models cold.
-
-    Best-effort: a cloud-driven turn (nothing resident) or an unreachable gateway is a
-    clean no-op — never let memory housekeeping fail the generation."""
-    freed: list[str] = []
-    try:
-        # Narrated with its reason, because on the vitals graph this is the moment every
-        # model on the box vanishes at once — indistinguishable from the box misbehaving
-        # unless the screen can say an image render asked for the pool.
-        with box_events.because("an image render needs the whole memory pool"):
-            for served in await gateway.running():
-                await gateway.unload(served)
-                freed.append(served)
-    except LocalGatewayError as exc:
-        log.info("image_gen.llm_unload_skipped", error=str(exc))
-    if freed and on_evicted is not None:
-        on_evicted(freed)
+def _free_gb(read_memory: MemoryReader) -> float | None:
+    mem = read_memory()
+    return None if mem is None else round(mem[0] - mem[1], 1)
 
 
-async def _free_comfyui_model(gateway: ComfyUiMemory, models_dir: str = "") -> None:
-    """Time-share the other direction: after a render, unload ComfyUI's resident
-    diffusion model so the ~39 GB it pins returns to the unified pool. ComfyUI caches
-    the model for the next render by default, but on this box that 39 GB blocks the
-    reply's LLM reload, a follow-up edit (a *different* ~38 GB model), or switching
-    back to a large local model (gpt-oss-120b) — so we reclaim it now. The cost is a
-    cold model-load on the next image; the memory headroom is worth it here.
-
-    Best-effort: the image is already in hand, so a gateway hiccup is logged, never
-    fatal."""
-    try:
-        await gateway.free(unload_models=True, free_memory=True)
-    except ComfyUiGatewayError as exc:
-        log.info("image_gen.comfyui_free_skipped", error=str(exc))
-    # And the OTHER copy. Reading those weights off disk left them in the page cache too, and
-    # ComfyUI freeing the model does not touch that — same double residency `--no-mmap` gives
-    # the LLMs (jbrain.llm.local_weights). It matters more here: the model is deliberately
-    # unloaded after every render, so every render re-reads ~58 GB cold and leaves another
-    # copy. Since the memory budget now counts page cache as used, that residue would read as
-    # a full box and block the LLM restore this unload just made room for.
-    if models_dir:
-        freed = local_weights.drop_image_model_page_cache(models_dir)
-        if freed:
-            log.info("image_gen.weights_cache_dropped", freed_gb=freed)
+async def _to_completion(coro: Coroutine[Any, Any, None]) -> None:
+    """Await `coro` to the end even if this task is cancelled meanwhile, then re-raise the
+    cancel. Unlike a bare `shield`, the caller does not move on (and release its lock) while
+    the work is still running."""
+    task = asyncio.ensure_future(coro)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # Recorded even when the task finished in the same tick: the cancel is the
+            # caller's, and swallowing it would let a timed-out request carry on.
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+    task.result()
 
 
 class ImageRenderService:
-    """The shared generate/edit core. Constructed once (beside `build_image_handlers`, on the
-    same ComfyUI gate); both the jerv handlers and the owner API call it.
+    """The shared generate/edit core, constructed once in main.py on the ComfyUI gate.
 
-    `maker` opens the RLS-scoped transaction each insert runs under (the repo takes an
-    already-scoped `AsyncSession`); the firewall is Postgres', applied from the caller's
-    `SessionContext`. `provisioned_models` is the catalog ids the operator downloaded — the
-    non-quality speed tiers are gated on it so an uninstalled model fails actionably before
-    any spend, not with ComfyUI's opaque missing-checkpoint error."""
+    `maker` opens the RLS-scoped transaction each insert runs under. `models_dir` is the
+    read-only weights mount: a model is installed when its files are there, and the watchdog
+    drops their page cache. `read_memory`, `floor_gb`, `watch_interval` and `sleep` are the
+    seams the tests drive the budget through."""
 
     def __init__(
         self,
@@ -253,24 +217,56 @@ class ImageRenderService:
         blob_store: BlobStore,
         repo: GeneratedImageRepo,
         maker: async_sessionmaker[AsyncSession],
-        local_gateway: LocalGateway,
         comfyui_gateway: ComfyUiMemory,
-        provisioned_models: Sequence[str] = (),
-        on_evicted: Callable[[Sequence[str]], None] | None = None,
         models_dir: str = "",
+        *,
+        read_memory: MemoryReader = read_memory_gb,
+        floor_gb: float = gpu_guard.MIN_FREE_GTT_GB,
+        watch_interval: float = _WATCH_INTERVAL_S,
+        idle_unload_s: float = IDLE_UNLOAD_S,
+        keep_warm_loader: Callable[[], Awaitable[float]] | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._imagegen = imagegen
         self._blob_store = blob_store
         self._repo = repo
         self._maker = maker
-        self._local_gateway = local_gateway
         self._comfyui_gateway = comfyui_gateway
-        self._installed = set(provisioned_models)
-        # Records the LLMs a render frees so residency can restore them afterward.
-        self._on_evicted = on_evicted
-        # Where ComfyUI's weights live, so a finished render can drop their page-cache copy.
-        # Empty (a box with no image mount, the tests) skips the drop.
         self._models_dir = models_dir
+        self._read_memory = read_memory
+        self._floor_gb = floor_gb
+        self._watch_interval = watch_interval
+        self._idle_unload_s = idle_unload_s
+        # The owner's live setting, read after each render so a change applies to the next one
+        # without a restart; `idle_unload_s` is the fallback when unset or unreadable.
+        self._keep_warm_loader = keep_warm_loader
+        self._sleep = sleep
+        # ComfyUI runs one prompt at a time, and two renders admitted against the same free
+        # memory would each think they had all of it.
+        self._lock = asyncio.Lock()
+        # The catalog model ComfyUI holds from the last render, and the timer that unloads it.
+        # Generate and edit load the same weights, so either one warms the other.
+        self._warm: ImageModel | None = None
+        self._idle_task: asyncio.Task[None] | None = None
+        # Set when the owner changed keep-warm while a render held the lock: that render read
+        # the setting before the change, so it re-applies once it has armed its timer.
+        self._keep_changed = False
+
+    def mark_cold(self) -> None:
+        """Forget a warm model that something else freed (the Settings "free memory" action),
+        so the next render budgets for a full load rather than the warm remainder."""
+        self._warm = None
+        self._cancel_idle()
+
+    def headroom(self) -> tuple[float | None, float]:
+        """(free GB with page cache counted as used, the floor) — the two numbers `_admit`
+        decides on, from the same reader, so a status display can never disagree with it."""
+        return _free_gb(self._read_memory), self._floor_gb
+
+    def installed(self, model_id: str) -> bool:
+        """Whether every weight file for `model_id` is on this box."""
+        model = catalog.get(model_id)
+        return model is not None and weights.is_provisioned(self._models_dir, model)
 
     async def generate(
         self,
@@ -279,67 +275,53 @@ class ImageRenderService:
         prompt: str,
         aspect: str | None,
         resolution: str | None,
-        steps: object = None,
         seed: object = None,
-        speed: object = None,
-        negative_prompt: str = "",
         on_progress: OnProgress | None = None,
     ) -> GeneratedImage:
-        """Text→image: resolve dims/seed/steps/speed (raising the typed errors), free the LLM,
-        drive the image model, free ComfyUI, store the PNG, and record one immutable row under
-        the caller's RLS scope. Returns the inserted `GeneratedImage` (or raises)."""
-        dims = self._resolve_dims(aspect, resolution)
-        width, height = dims
-        resolved_seed = _resolve_seed(seed)
-        tier = _resolve_gen_speed(speed)
-        model, fixed_steps = _GEN_SPEEDS[tier]
-        if tier != "quality" and model not in self._installed:
-            # A non-quality tier is always offered, but its model is a separate install —
-            # say so plainly (and how to fix it) rather than letting ComfyUI 404 the checkpoint.
-            label, setup_id = _GEN_SPEED_INSTALL_HINT[tier]
-            raise ModelNotInstalledError(
-                f"The {tier} image model ({label}) isn't installed on this box yet. Generate at "
-                f"the default quality instead, or ask the owner to run `comfyui-setup.sh "
-                f"{setup_id}`."
-            )
-        # quality reads the `steps` band; the fixed tiers (fast/dreamshaper) ignore it.
-        resolved_steps = (
-            fixed_steps if fixed_steps is not None else _resolve_steps({"steps": steps})
+        """Text→image within the co-load budget, stored as one immutable row under the
+        caller's RLS scope. Returns the inserted row (or raises the typed errors)."""
+        png, spec, _stats = await self.render_generate(
+            prompt=prompt, aspect=aspect, resolution=resolution, seed=seed, on_progress=on_progress
         )
-        spec = GenSpec(
-            prompt=prompt,
-            width=width,
-            height=height,
-            steps=resolved_steps,
-            seed=resolved_seed,
-            model=model,
-            negative_prompt=negative_prompt.strip(),
-        )
-        # One event covering the whole GPU-hogging window — the eviction, the diffusion,
-        # and the reclaim — because that whole window is a pinned GPU with no agent turn to
-        # account for it, which is exactly the reading the vitals surface could not explain.
-        async with box_events.span(
-            box_events.IMAGE_RENDER, model, detail=f"{width}×{height}, {resolved_steps} steps"
-        ):
-            await _free_local_llms(self._local_gateway, self._on_evicted)
-            # An interrupt/error propagates here untouched (skipping the ComfyUI free + the
-            # row), exactly as the original handler did — the caller maps it to its own
-            # surface.
-            png = await self._imagegen.generate(spec, on_progress)
-            await _free_comfyui_model(self._comfyui_gateway, self._models_dir)
-        out_w, out_h = _png_dims(png) or (width, height)
+        out_w, out_h = _png_dims(png) or (spec.width, spec.height)
         return await self._store(
             ctx,
             png=png,
             kind="generate",
-            model=model,
+            model=spec.model,
             prompt=prompt,
             source_sha256=None,
             width=out_w,
             height=out_h,
-            steps=resolved_steps,
-            seed=resolved_seed,
+            steps=spec.steps,
+            seed=spec.seed,
         )
+
+    async def render_generate(
+        self,
+        *,
+        prompt: str,
+        aspect: str | None,
+        resolution: str | None,
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> tuple[bytes, GenSpec, RenderStats]:
+        """The render without the store: the debug probe measures through this, so what it
+        measures is exactly what the owner's renders do."""
+        model = self._require(GEN_MODEL)
+        width, height = self._resolve_dims(aspect, resolution)
+        spec = GenSpec(
+            prompt=prompt,
+            width=width,
+            height=height,
+            steps=model.steps,
+            seed=_resolve_seed(seed),
+            model=model.id,
+        )
+        detail = f"{width}×{height}, {spec.steps} steps"
+        async with self._budgeted(model, detail) as stats:
+            png = await self._imagegen.generate(spec, on_progress)
+        return png, spec, stats
 
     async def edit(
         self,
@@ -349,80 +331,277 @@ class ImageRenderService:
         source_bytes: bytes,
         source_sha: str,
         resolution: str | None,
-        aspect: str | None = None,
         extra_sources: Sequence[bytes] = (),
-        steps: object = None,
         seed: object = None,
-        speed: object = None,
-        negative_prompt: str = "",
         on_progress: OnProgress | None = None,
     ) -> GeneratedImage:
         """Image→image: the primary source bytes (+sha) and any extra references are ALREADY
-        resolved by the caller. Resolves dims/seed/steps/speed (raising the typed errors on a
-        bad preset or an uninstalled fast model), runs the unload→render→unload→store sequence,
-        and records the edit row (carrying the source sha). Returns the inserted row (or raises).
-
-        Reference-count validation (the MAX_EDIT_IMAGES cap) stays with each caller, since each
-        resolves its own references; the service trusts the list it's handed."""
-        dims = self._resolve_dims(aspect, resolution)
-        width, height = dims
-        resolved_seed = _resolve_seed(seed)
-        fast = _resolve_fast(speed)
-        if fast and _FAST_EDIT_MODEL not in self._installed:
-            # Same actionable bail as generate: the fast edit model is a separate install.
-            raise ModelNotInstalledError(
-                "The fast image model (Qwen-Image-Edit 4-step Lightning) isn't installed on "
-                "this box yet. Edit at the default quality instead, or ask the owner to run "
-                "`comfyui-setup.sh qwen-image-edit-lightning`."
-            )
-        model = _FAST_EDIT_MODEL if fast else _EDIT_MODEL
-        resolved_steps = _resolve_steps({"steps": steps}, fast=fast)
+        resolved by the caller (who also enforces the MAX_EDIT_IMAGES cap). Renders within the
+        co-load budget and records the edit row carrying the source sha."""
+        model = self._require(EDIT_MODEL)
+        if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
+            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         spec = EditSpec(
             prompt=prompt,
-            width=width,
-            height=height,
-            steps=resolved_steps,
-            seed=resolved_seed,
-            model=model,
+            steps=model.steps,
+            seed=_resolve_seed(seed),
+            model=model.id,
             megapixels=_megapixels(resolution),
-            negative_prompt=negative_prompt.strip(),
         )
-        async with box_events.span(
-            box_events.IMAGE_RENDER, model, detail=f"edit · {resolved_steps} steps"
-        ):
-            await _free_local_llms(self._local_gateway, self._on_evicted)
+        async with self._budgeted(model, f"edit · {spec.steps} steps"):
             png = await self._imagegen.edit(
                 spec, source_bytes, on_progress, extra_sources=list(extra_sources)
             )
-            await _free_comfyui_model(self._comfyui_gateway, self._models_dir)
-        # The edit scales the source to a megapixel budget preserving ITS aspect, so the output
-        # dims differ from the requested preset — record the real ones (the row's dims drive the
-        # card's aspect; a mismatch letterboxes the before/after frame).
-        out_w, out_h = _png_dims(png) or (width, height)
+        # The edit keeps the source's aspect at the megapixel budget, so the output dims are
+        # only known from the result; the row's dims drive the card's aspect.
+        out_w, out_h = _png_dims(png) or (0, 0)
         return await self._store(
             ctx,
             png=png,
             kind="edit",
-            model=model,
+            model=model.id,
             prompt=prompt,
             source_sha256=source_sha,
             width=out_w,
             height=out_h,
-            steps=resolved_steps,
-            seed=resolved_seed,
+            steps=spec.steps,
+            seed=spec.seed,
         )
+
+    def _require(self, model_id: str) -> ImageModel:
+        model = catalog.get(model_id)
+        if model is None or not weights.is_provisioned(self._models_dir, model):
+            raise ModelNotInstalledError(
+                "The image model (FLUX.2 klein 4B) isn't downloaded on this box yet. Run "
+                "Ops → Update: it downloads the image models (~16 GB)."
+            )
+        return model
+
+    @contextlib.asynccontextmanager
+    async def _budgeted(self, model: ImageModel, detail: str) -> AsyncIterator[RenderStats]:
+        """Admit one render against free memory, watch it, and schedule the unload after."""
+        async with self._lock:
+            self._cancel_idle()
+            try:
+                stats = await self._admit(model)
+            except BaseException:
+                # A refused (or cancelled) admission must not strand a warm model with no timer,
+                # at exactly the moment memory is tight: put it back on the current setting.
+                await _to_completion(self._retime_warm())
+                raise
+            started = time.monotonic()
+            breached = asyncio.Event()
+            watcher = asyncio.create_task(self._watch(stats, breached))
+            succeeded = False
+            try:
+                async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
+                    yield stats
+                succeeded = True
+            except ImageGenError as exc:
+                # Once the watchdog fired, whatever ComfyUI reports (an interrupt, or a node
+                # that died as memory ran out) is the floor stop, and is said as one.
+                if breached.is_set():
+                    raise NoRoomError(
+                        f"The render was stopped: free memory fell to {stats.min_free_gb:.1f} GB, "
+                        f"the {self._floor_gb:.0f} GB floor the box keeps for the language "
+                        "model. Nothing was saved."
+                    ) from exc
+                raise
+            finally:
+                watcher.cancel()
+                # Run to completion, still holding the lock, whatever cancels this task: a skipped
+                # cleanup strands the model with no timer, and one that outlives the lock frees
+                # ComfyUI under the next render.
+                await _to_completion(
+                    self._settle(
+                        model, stats, succeeded=succeeded, breached=breached, watcher=watcher
+                    )
+                )
+                stats.seconds = round(time.monotonic() - started, 1)
+                log.info(
+                    "image_gen.render",
+                    model=model.id,
+                    seconds=stats.seconds,
+                    free_before_gb=stats.free_before_gb,
+                    min_free_gb=stats.min_free_gb,
+                    peak_gb=stats.peak_gb,
+                    coload_gb=model.coload_gb,
+                    warm=self._warm is not None,
+                    page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
+                )
+
+    async def _settle(
+        self,
+        model: ImageModel,
+        stats: RenderStats,
+        *,
+        succeeded: bool,
+        breached: asyncio.Event,
+        watcher: asyncio.Task[None],
+    ) -> None:
+        """Under the lock, after a render: keep it warm on the owner's setting, or let it go."""
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
+        except Exception:  # a dead watchdog must not skip the keep-warm/release below
+            log.warning("image_gen.watchdog_failed", exc_info=True)
+        ok = succeeded and not breached.is_set()
+        self._keep_changed = False
+        keep = await self._keep_warm_s() if ok else 0
+        if keep != 0:
+            # The load's page-cache copy goes now; the weights stay for the next one.
+            await self._drop_cache(stats)
+            self._warm = model
+            self._arm_idle(keep)
+            if self._keep_changed:
+                await self._retime_warm()
+            return
+        if not succeeded and not breached.is_set():
+            # A cancelled or failed request must not leave its prompt running in ComfyUI under
+            # the next render's admission reading (the watchdog sends its own interrupt).
+            await self._interrupt_quietly()
+        await self._release(stats)
+
+    async def apply_keep_warm(self) -> None:
+        """Re-time a warm model after the owner changed the keep-warm setting: 0 frees it now,
+        "never" stops its timer, anything else restarts the countdown from now. A render in
+        flight re-reads the setting as it ends, so this returns at once rather than wait on it
+        (a Settings change must not hang for the length of a render)."""
+        self._keep_changed = True
+        if self._lock.locked():
+            return
+        try:
+            # Free right now can still mean queued behind a woken waiter; never wait out a render.
+            await asyncio.wait_for(self._lock.acquire(), timeout=1.0)
+        except TimeoutError:
+            return
+        try:
+            await self._retime_warm()
+        finally:
+            self._lock.release()
+
+    async def _retime_warm(self) -> None:
+        """Under the lock: put a warm model on the current keep-warm setting."""
+        while True:
+            self._keep_changed = False
+            if self._warm is None:
+                return
+            self._cancel_idle()
+            keep = await self._keep_warm_s()
+            if keep == 0:
+                await self._release(None)
+            else:
+                self._arm_idle(keep)
+            # A change saved during the read above found the lock held and only flagged it.
+            if not self._keep_changed:
+                return
+
+    async def _interrupt_quietly(self) -> None:
+        try:
+            await self._comfyui_gateway.interrupt()
+        except Exception:  # ComfyUI already gone or idle: nothing left running to stop
+            log.info("image_gen.interrupt_after_failure_failed", exc_info=True)
+
+    async def _keep_warm_s(self) -> float:
+        if self._keep_warm_loader is None:
+            return self._idle_unload_s
+        try:
+            return float(await self._keep_warm_loader())
+        except Exception:  # a settings read must never fail a render that already succeeded
+            log.warning("image_gen.keep_warm_unreadable", exc_info=True)
+            return self._idle_unload_s
+
+    def _arm_idle(self, keep: float) -> None:
+        # "Never" arms nothing: the model stays until a failed render, Settings "free memory",
+        # or a shorter keep-warm releases it.
+        if keep > 0:
+            self._idle_task = asyncio.create_task(self._unload_when_idle(keep))
+
+    def _cancel_idle(self) -> None:
+        if self._idle_task is not None and not self._idle_task.done():
+            self._idle_task.cancel()
+        self._idle_task = None
+
+    async def _unload_when_idle(self, after_s: float) -> None:
+        """Unload the warm model once no render has asked for it for `after_s`."""
+        await self._sleep(after_s)
+        async with self._lock:
+            await self._release(None)
+            log.info("image_gen.idle_unloaded", after_s=after_s)
+
+    async def _admit(self, model: ImageModel) -> RenderStats:
+        """Refuse unless free memory clears the floor by what this render still has to add:
+        the full `coload_gb` from cold, or only the part beyond the weights when the same
+        weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
+        and the reading taken again. A warm model is never unloaded here: unloading frees at most
+        its weights, which a cold render then needs back, so it could only lose the warm model
+        and still be refused."""
+        free = _free_gb(self._read_memory)
+        if free is not None and free - self._floor_gb < self._need_gb(model):
+            await self._drop_cache()
+            free = _free_gb(self._read_memory)
+        if free is None:
+            # With no reading there is no way to keep the promise this module makes.
+            raise NoRoomError("Can't read the box's free memory, so the render didn't start.")
+        room = round(free - self._floor_gb, 1)
+        need = self._need_gb(model)
+        if room < need:
+            raise NoRoomError(
+                f"Not enough free memory to render beside the loaded language model: "
+                f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and an image "
+                f"needs about {need:.0f} GB. Nothing was unloaded."
+            )
+        return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
+
+    def _need_gb(self, model: ImageModel) -> float:
+        warm = self._warm is not None and self._warm.files == model.files
+        return model.coload_gb - model.vram_gb if warm else model.coload_gb
+
+    async def _watch(self, stats: RenderStats, breached: asyncio.Event) -> None:
+        """Sample free memory, shed the weights' page-cache copy, and stop the render at the
+        floor. Runs until cancelled; an interrupt is sent once."""
+        while True:
+            await self._sleep(self._watch_interval)
+            await self._drop_cache(stats)
+            free = _free_gb(self._read_memory)
+            if free is None:
+                continue
+            stats.samples.append(free)
+            stats.min_free_gb = min(stats.min_free_gb, free)
+            if free < self._floor_gb and not breached.is_set():
+                breached.set()
+                log.warning("image_gen.render_floor_breached", free_gb=free, floor=self._floor_gb)
+                with contextlib.suppress(ComfyUiGatewayError):
+                    await self._comfyui_gateway.interrupt()
+
+    async def _release(self, stats: RenderStats | None) -> None:
+        """Free ComfyUI's models and drop their page cache: the box ends where it began.
+        Best-effort, because the image (if any) is already in hand."""
+        self._warm = None
+        try:
+            await self._comfyui_gateway.free(unload_models=True, free_memory=True)
+        except ComfyUiGatewayError as exc:
+            log.info("image_gen.comfyui_free_skipped", error=str(exc))
+        await self._drop_cache(stats)
+
+    async def _drop_cache(self, stats: RenderStats | None = None) -> None:
+        if not self._models_dir:
+            return
+        freed = await asyncio.to_thread(local_weights.drop_image_model_page_cache, self._models_dir)
+        if freed and stats is not None:
+            stats.page_cache_dropped_gb += freed
 
     @staticmethod
     def _resolve_dims(aspect: str | None, resolution: str | None) -> tuple[int, int]:
-        """The validated (w, h), or a `RenderValidationError` naming the offending axis — the
-        single place generate/edit reject a bad preset before any spend."""
+        """The validated (w, h), or a `RenderValidationError` naming the offending axis."""
         dims = _dims(aspect, resolution)
         if dims is None:
             if (aspect or _DEFAULT_ASPECT) not in _ASPECTS:
                 raise RenderValidationError(
                     "aspect must be one of: square, portrait, landscape, tall, wide."
                 )
-            raise RenderValidationError("resolution must be one of: small, medium, large.")
+            raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         return dims
 
     async def _store(
