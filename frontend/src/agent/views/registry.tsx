@@ -1642,11 +1642,14 @@ function DeepResearchReport({ data, onOpenSession, readAloud }: ViewProps): Reac
     },
   );
 
+  // A report jerv wrote by working a plan (`save_report`) rather than the pipeline: no
+  // complexity grade and no rounds, and its count is the pages it cites.
+  const fromPlan = complexity === "plan";
   const chips = [
-    complexity,
+    fromPlan ? "" : complexity,
     sourceLabel,
     `${subAgents} source${subAgents === 1 ? "" : "s"}`,
-    `${rounds} round${rounds === 1 ? "" : "s"}`,
+    fromPlan ? "" : `${rounds} round${rounds === 1 ? "" : "s"}`,
     analyzed ? "cross-checked" : "",
     revised ? "revised" : "",
   ].filter(Boolean);
@@ -1654,7 +1657,7 @@ function DeepResearchReport({ data, onOpenSession, readAloud }: ViewProps): Reac
   return (
     <div className="tv-dr">
       <div className="tv-dr-head">
-        <span className="tv-dr-cap">deep research</span>
+        <span className="tv-dr-cap">{fromPlan ? "research plan" : "deep research"}</span>
         {question && <span className="tv-dr-q">{question}</span>}
         {reportMd && (
           <div className="tv-dr-actions">

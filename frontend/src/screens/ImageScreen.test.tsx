@@ -12,7 +12,7 @@ function img(over: Partial<GeneratedImageOut>): GeneratedImageOut {
     prompt: "a teapot",
     width: 1024,
     height: 1024,
-    model: "qwen-image",
+    model: "flux2-klein-4b",
     seed: 418207733,
     created_at: new Date().toISOString(),
     ...over,
@@ -68,16 +68,18 @@ describe("ImageScreen", () => {
     expect(screen.getByText("upload an image, or pick from the gallery")).toBeInTheDocument();
   });
 
-  it("locks the steps control when speed is not quality", async () => {
+  it("offers only aspect, resolution and seed — no speed, steps or negative prompt", async () => {
     stubFetch([img({})]);
     render(<ImageScreen onClose={noop} />);
-    const steps = screen.getByRole("slider", { name: "steps" });
-    // Quality is the default — the slider is live.
-    expect(steps).not.toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "fast" }));
-    // Off the quality path the slider locks and a fixed-step hint appears.
-    expect(screen.getByRole("slider", { name: "steps" })).toBeDisabled();
-    expect(screen.getByText(/fixed 4 steps on the fast path/)).toBeInTheDocument();
+    // One model at a fixed step count: the old per-model knobs are gone.
+    expect(screen.queryByRole("slider", { name: "steps" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "fast" })).not.toBeInTheDocument();
+    expect(screen.queryByText("negative prompt")).not.toBeInTheDocument();
+    // The summary previews the backend's preset dims (long edge = the resolution's edge).
+    expect(screen.getByText(/1024×1024/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "large" }));
+    fireEvent.click(screen.getByRole("button", { name: "16:9" }));
+    expect(screen.getByText(/1280×704/)).toBeInTheDocument();
   });
 
   it("a generate adds a tile to the gallery and shows the result meta", async () => {
@@ -119,8 +121,8 @@ describe("ImageScreen", () => {
 
   it("arms then deletes a render from the lightbox, dropping the tile and count", async () => {
     stubFetch([
-      img({ id: "keep", model: "qwen-image", seed: 111, width: 1024, height: 1024 }),
-      img({ id: "doomed", model: "dreamshaper", seed: 12009654, width: 768, height: 1344 }),
+      img({ id: "keep", model: "flux2-klein-4b", seed: 111, width: 1024, height: 1024 }),
+      img({ id: "doomed", model: "flux2-klein-4b", seed: 12009654, width: 768, height: 1344 }),
     ]);
     render(<ImageScreen onClose={noop} />);
     await waitFor(() =>
@@ -162,7 +164,8 @@ describe("ImageScreen", () => {
         if (calls === 1) {
           return new Response(
             JSON.stringify({
-              detail: "The dreamshaper image model isn't installed on this box yet.",
+              detail:
+                "The FLUX.2 [klein] image model isn't installed on this box yet. Run Ops → Update.",
             }),
             { status: 400, headers: { "Content-Type": "application/json" } },
           );
@@ -180,7 +183,7 @@ describe("ImageScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     // The actionable detail is shown (not a stuck spinner) with a retry.
     await waitFor(() =>
-      expect(screen.getByText(/dreamshaper image model isn't installed/)).toBeInTheDocument(),
+      expect(screen.getByText(/klein\] image model isn't installed/)).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "try again" }));
     // The retry resolves and the result meta appears.
@@ -188,7 +191,7 @@ describe("ImageScreen", () => {
   });
 
   it("opens a gallery tile in the lightbox with its meta", async () => {
-    stubFetch([img({ id: "seed-1", model: "dreamshaper", seed: 12009654 })]);
+    stubFetch([img({ id: "seed-1", model: "flux2-klein-4b", seed: 12009654 })]);
     render(<ImageScreen onClose={noop} />);
     await waitFor(() =>
       expect(

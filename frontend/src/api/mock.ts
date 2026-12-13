@@ -2019,33 +2019,34 @@ const LLM_SETTINGS: LlmSettings = {
 };
 
 // The on-box image service for the drawer's image subsection + shared meter. On,
-// reachable, with a generate model resident (VRAM used = 128 - 96) so the unified
-// bar shows an image segment beside the LLMs.
+// reachable, with klein installed (VRAM used = 128 - 96) so the unified bar shows
+// an image segment beside the LLMs.
+let imageKeepWarm = 300;
 const IMAGE_SETTINGS: ImageSettings = {
   enabled: true,
   reachable: true,
   models: [
     {
-      id: "qwen-image",
-      label: "Qwen-Image · generate (fp8)",
+      id: "flux2-klein-4b",
+      label: "FLUX.2 [klein] 4B · generate",
       kind: "generate",
       enabled: true,
       recommended: true,
-      size_gb: 28,
-      disk_gb: 27.3,
-      vram_gb: 20,
-      note: "Validated on Strix Halo: 1328x1328, 20 steps, ~3.5 min on the iGPU.",
+      size_gb: 16.2,
+      disk_gb: 16.1,
+      vram_gb: 16.5,
+      note: "4 steps; renders beside the loaded language model.",
     },
     {
-      id: "qwen-image-edit",
-      label: "Qwen-Image-Edit · edit",
+      id: "flux2-klein-4b-edit",
+      label: "FLUX.2 [klein] 4B · edit",
       kind: "edit",
-      enabled: false,
-      recommended: false,
-      size_gb: 44,
-      disk_gb: null,
-      vram_gb: 38,
-      note: "Graph validated; bf16 weights await an on-box download.",
+      enabled: true,
+      recommended: true,
+      size_gb: 16.2,
+      disk_gb: 16.1,
+      vram_gb: 16.5,
+      note: "Same weights as generate; edits with up to 3 reference images.",
     },
   ],
   memory: { total_gb: 128, free_gb: 96 },
@@ -4397,7 +4398,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "a slate-blue ceramic teapot on a linen cloth, soft window light",
       width: 1024,
       height: 1024,
-      model: "qwen-image",
+      model: "flux2-klein-4b",
       seed: 418207733,
     },
     {
@@ -4405,7 +4406,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "turn the linen cloth deep forest green, keep the teapot unchanged",
       width: 1024,
       height: 1024,
-      model: "qwen-image-edit",
+      model: "flux2-klein-4b-edit",
       seed: 901338121,
     },
     {
@@ -4413,7 +4414,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "a rainy alley at night, neon reflections",
       width: 768,
       height: 1344,
-      model: "qwen-image-lightning",
+      model: "flux2-klein-4b",
       seed: 77410023,
     },
     {
@@ -4421,7 +4422,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "a foggy mountain ridge at dawn",
       width: 1344,
       height: 768,
-      model: "qwen-image",
+      model: "flux2-klein-4b",
       seed: 553201984,
     },
     {
@@ -4429,7 +4430,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "a single paper crane on dark wood",
       width: 896,
       height: 1152,
-      model: "dreamshaper",
+      model: "flux2-klein-4b",
       seed: 12009654,
     },
     {
@@ -4437,7 +4438,7 @@ function seedImageGallery(): GeneratedImageOut[] {
       prompt: "make the sky a warm dusk",
       width: 1152,
       height: 896,
-      model: "qwen-image-edit",
+      model: "flux2-klein-4b-edit",
       seed: 644120097,
     },
   ];
@@ -4455,27 +4456,16 @@ for (const g of imageGallery) GENERATED_IMAGES.add(g.id);
 // fabricated render's dims match what the screen previewed (the real service
 // owns these; here they only need to be plausible + varied).
 const MOCK_ASPECT: Record<string, [number, number]> = {
-  square: [1024, 1024],
-  portrait: [896, 1152],
-  landscape: [1152, 896],
-  tall: [768, 1344],
-  wide: [1344, 768],
+  square: [1, 1],
+  portrait: [0.75, 1],
+  landscape: [1, 0.75],
+  tall: [0.5625, 1],
+  wide: [1, 0.5625],
 };
-const MOCK_RESMUL: Record<string, number> = { small: 0.75, medium: 1, large: 1.4 };
-const MOCK_GEN_MODEL: Record<string, string> = {
-  dreamshaper: "dreamshaper",
-  fast: "qwen-image-lightning",
-  quality: "qwen-image",
-};
-const MOCK_EDIT_MODEL: Record<string, string> = {
-  dreamshaper: "qwen-image-edit-lightning",
-  fast: "qwen-image-edit-lightning",
-  quality: "qwen-image-edit",
-};
+const MOCK_EDGE: Record<string, number> = { tiny: 512, small: 768, medium: 1024, large: 1280 };
 
 interface MockGenSpec {
   prompt?: string;
-  speed?: string;
   aspect?: string;
   resolution?: string;
   seed?: number | null;
@@ -4483,13 +4473,13 @@ interface MockGenSpec {
 }
 
 function mockDims(aspect: string, resolution: string): [number, number] {
-  const [w, h] = MOCK_ASPECT[aspect] ?? [1024, 1024];
-  const m = MOCK_RESMUL[resolution] ?? 1;
-  return [Math.round((w * m) / 8) * 8, Math.round((h * m) / 8) * 8];
+  const [fw, fh] = MOCK_ASPECT[aspect] ?? [1, 1];
+  const edge = MOCK_EDGE[resolution] ?? 1024;
+  const snap = (v: number): number => Math.max(64, Math.round(v / 64) * 64);
+  return [snap(edge * fw), snap(edge * fh)];
 }
 
 function recordRender(kind: "generate" | "edit", spec: MockGenSpec): GeneratedImageOut {
-  const speed = spec.speed ?? "quality";
   let width = 1024;
   let height = 1024;
   if (kind === "generate") {
@@ -4508,10 +4498,7 @@ function recordRender(kind: "generate" | "edit", spec: MockGenSpec): GeneratedIm
     prompt: spec.prompt ?? "",
     width,
     height,
-    model:
-      kind === "edit"
-        ? (MOCK_EDIT_MODEL[speed] ?? "qwen-image-edit")
-        : (MOCK_GEN_MODEL[speed] ?? "qwen-image"),
+    model: kind === "edit" ? "flux2-klein-4b-edit" : "flux2-klein-4b",
     seed: spec.seed ?? Math.floor(Math.random() * 4_294_967_295),
     created_at: new Date().toISOString(),
   };
@@ -6727,6 +6714,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // The on-box image service (ComfyUI) surfaced in the LLM drawer.
   if (path === "/api/settings/image" && method === "GET") return json(IMAGE_SETTINGS);
+  if (path === "/api/settings/image/keep-warm") {
+    if (method === "PUT") imageKeepWarm = Number(JSON.parse(String(init?.body)).seconds);
+    return json({ seconds: imageKeepWarm });
+  }
   if (path === "/api/settings/image/free" && method === "POST") {
     // Freeing unloads the resident model: VRAM returns to fully free.
     IMAGE_SETTINGS.memory = { total_gb: 128, free_gb: 128 };
@@ -7447,8 +7438,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
           at_ms: now - 190_000,
           ended_ms: now - 121_000,
           kind: "image_render",
-          subject: "qwen-image",
-          detail: "1328×1328, 30 steps",
+          subject: "flux2-klein-4b",
+          detail: "1024×1024, 4 steps",
           status: "ok",
           source: "api",
         },

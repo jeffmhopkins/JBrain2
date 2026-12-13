@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-12
+> **Status:** Living · **Last verified:** 2026-12-13
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1225,8 +1225,8 @@ Three things follow, all now fixed in code:
 
 - **`local_weights.drop_weights_page_cache`** fadvises `DONTNEED` over the model's GGUFs as
   each load returns, from the load chokepoint. `drop_image_model_page_cache` does the same for
-  ComfyUI's weights after a render — that path re-reads ~58 GB cold every time, because the
-  render deliberately unloads the model afterwards.
+  ComfyUI's weights while a render loads them (a 1 s watchdog), so klein's ~16 GB is never
+  held twice.
 - **`host_metrics.read_memory_gb` stopped believing `MemAvailable`.** It now reports
   `MemTotal − MemFree − SReclaimable`: page cache counts as USED. Reclaiming it while the iGPU
   pins most of RAM as GTT is the livelock, not the escape from it.
@@ -1473,15 +1473,15 @@ app and `jbrain logs`, not `curl localhost:8080`.
 
 ---
 
-## Image generation — ComfyUI + Qwen-Image (optional, opt-in)
-Powers jerv's `generate_image` / `edit_image` tools
-(`docs/archive/IMAGE_GEN_SERVICE_PLAN.md`): text→image via **Qwen-Image** (native bf16),
-a near-instant **fast** path via the **Qwen-Image 4-step Lightning** LoRA (`generate_image`
-`speed: fast`), and image→image via **Qwen-Image-Edit**, served by a **ROCm ComfyUI JBrain manages
-as a compose service** — the sibling of the local-LLM gateway. Like that
-gateway, it is **opt-in**: a stock deploy never starts it, and JBrain only ever
-**POSTs a workflow graph** to it over HTTP (no new backend dependency). Leave it
-unprovisioned to keep the feature (and both tools) off.
+## Image generation — ComfyUI + FLUX.2 [klein] 4B (optional, opt-in)
+Powers the **Images** launcher (`/api/images/generate`, `/api/images/edit`) and every caller
+of the shared render service (`jbrain.image_gen.render.ImageRenderService`): text→image and
+image→image (with up to three reference images) through **FLUX.2 [klein] 4B**
+(Apache-2.0, `Comfy-Org/Flux-2-Klein-4B`), served by a **ROCm ComfyUI JBrain manages as a
+compose service** — the sibling of the local-LLM gateway. It is **opt-in**: a stock deploy
+never starts it, and JBrain only ever **POSTs a workflow graph** to it over HTTP (no new
+backend dependency). The older Qwen-Image (~58 GB per render) and DreamShaper models were
+retired 2026-12-13; klein is the only model, for both generate and edit.
 
 Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 6.18.4** (Phase 2) and a working GPU stack. Unlike the Vulkan LLM path, ComfyUI's
@@ -1489,61 +1489,64 @@ Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 `HSA_OVERRIDE_GFX_VERSION=11.5.1` (the `comfyui` compose service sets this) so
 ROCm treats the iGPU as gfx1151 — without it the stack silently CPU-falls-back.
 
-**One command provisions and enables it:**
-```bash
-sudo bash scripts/comfyui-setup.sh             # the recommended set: Qwen-Image generate +
-                                               # edit and both 4-step Lightning fast siblings
-sudo bash scripts/comfyui-setup.sh qwen-image  # or explicit catalog ids
-sudo bash scripts/comfyui-setup.sh dreamshaper # add the lightweight SDXL model (~7 GB)
-```
-The recommended set covers the `fast` and `quality` paths of both `generate_image`
-and `edit_image`: the generate + edit base models plus their 4-step Lightning LoRA
-siblings (the LoRA is shared, ~0.85 GB on top of the base weights). Models are
-additive: provisioning `dreamshaper` downloads only its ~7 GB checkpoint and leaves
-an already-installed Qwen-Image in place.
-The script (the sibling of `local-llm-setup.sh`) downloads the weight files named
-by the catalog (`jbrain.image_gen.catalog`) into `./comfyui-models/<subdir>`,
-writes `JBRAIN_COMFYUI_*` into `.env`, and starts the `comfyui` profile. The api
-reaches the service at `http://comfyui:8188` over the internal network — **no
-published host port**, mirroring the LLM gateway. The model catalog is the single
-source of truth for repos/filenames; add a model by adding a catalog entry, not by
-editing the script.
+**Turning it on the first time is a host step** (`sudo bash scripts/comfyui-setup.sh`): it
+downloads the weights, writes `COMFYUI_ENABLED` / `COMFYUI_URL` into `.env` and starts the
+`comfyui` profile. That one-time `.env` write is the remaining terminal dependency. After it,
+everything is PWA-operable:
 
-Once image generation is enabled, **`jbrain update` re-syncs the models for you**:
-after rebuilding it re-runs the provisioning step for the union of your current
-selection and the recommended set, so an update that introduces a new model (or new
-weight file) downloads it automatically — no manual re-run. It's idempotent, so an
-unchanged catalog is a no-op; it never drops a model you provisioned, and a sync
-failure is logged without aborting the update.
+- **Ops → Update keeps the weights in sync.** Every update on a box with
+  `COMFYUI_ENABLED=true` runs `deploy/image-models-sync.sh` (POSIX `sh`, so it runs inside the
+  PWA's bash-less updater too). It **prunes first** (every weight file under the managed
+  subdirs that the catalog no longer names), then downloads what is missing, staged and
+  renamed into place. So retiring a model frees its disk on the next update.
+- **Installed means "the files are on disk".** The api checks the catalog's files under the
+  read-only `comfyui-models` mount; there is no `.env` model list and no restart.
+- **Start/stop** is the Settings image toggle (supervisor-proxied), or the debug API below.
+- **Keep-warm** is the Settings image row's "keep loaded after a render" picker
+  (`GET`/`PUT /api/settings/image/keep-warm`, seconds; `-1` = never, max a day).
 
-- **Validated on-box.** A 1328×1328, 20-step Qwen-Image renders on the iGPU from
-  **native bf16** weights (~58 GB resident, the 2512 checkpoint). The renders
-  **time-share** the unified memory — the local LLMs are unloaded before a render
-  and ComfyUI's model is freed after — so the diffusion model has the box to itself
-  and bf16 costs no more RAM than the old fp8 build (gfx1151 upcast fp8 to bf16 at
-  load anyway), minus the quantization loss. The `qwen-image-edit` model ships
-  **recommended** (part of the default provisioned set) — its graph is validated
-  structurally (exported from the box).
-- **Fast path — Qwen-Image 4-step Lightning.** `generate_image` with `speed: fast`
-  routes to the Qwen-Image base model driven through the shared 4-step Lightning
-  LoRA at CFG 1 — the same ~58 GB Qwen family as the quality path, so it returns in
-  a fraction of the quality render time without a second large checkpoint.
-  **DreamShaper XL Lightning** is a separate opt-in tier (`speed: dreamshaper`): a
-  single all-in-one SDXL checkpoint (~6.7 GB, baked VAE) driven by the stock SDXL
-  graph at 4–8 steps that renders in **seconds** — lower fidelity than Qwen, but a
-  tiny standalone for quick or exploratory requests. It ships **non-recommended**
-  (opt in with `comfyui-setup.sh dreamshaper`; its standard SDXL graph is authored,
-  not yet box-exported); a first on-box render is the final confirmation.
-- **JBrain owns the graph, not the model.** The backend POSTs the workflow JSON in
-  `backend/src/jbrain/image_gen/workflows/` (`qwen_image.json`,
-  `qwen_image_edit.json`, `dreamshaper_xl.json`), filling typed slots (prompt,
-  seed, steps, dims, and — for edit — the uploaded input image). The driver picks the
-  graph from the requested model, so a model is a JSON + binding pair, not a code path.
+The weights (bf16; fp8 would be upcast to bf16 on gfx1151 anyway):
 
-✅ **Checkpoint:** after `comfyui-setup.sh`, ask jerv to generate an image; the
-result streams back inline in the chat turn (a chat-only artifact — never a note,
-never RAG-indexed). Watch the `comfyui` service logs (`docker compose logs
-comfyui`) for the submitted graph.
+| File | Subdir | Size |
+|---|---|---|
+| `flux-2-klein-4b.safetensors` | `diffusion_models` | 7.75 GB |
+| `qwen_3_4b.safetensors` (text encoder) | `text_encoders` | 8.05 GB |
+| `flux2-vae.safetensors` | `vae` | 0.34 GB |
+
+**Memory: it renders beside the loaded LLM, never by unloading it.** Before a render the
+service compares the box's free memory (page cache counted as used) minus the 6 GB floor
+against the catalog's `coload_gb` (the weights plus the text encoder, activations and the
+tiled VAE decode at the largest preset). Not enough room → the request is refused with the
+numbers (HTTP 503) and **nothing is unloaded**. During the render a 1 s watchdog drops the
+weights' page-cache copy and, if free memory falls to the floor, interrupts ComfyUI and frees
+it (the request fails with "Nothing was saved"). After a successful render the model stays
+warm for the **keep-warm** time (Settings → Image models, default 5 minutes; `0` frees it at
+once, **Never** holds it until Free, Stop or a shorter time, for an RPG session's scene art),
+so a run of portraits pays the ~16 GB load once. A change applies to a model already warm. The
+`coload_gb` figure is an estimate until the on-box progressive test (below) measures it.
+
+**Resolution is part of every request.** Four presets, the same pixel count whichever way an
+image is made: `tiny` (512² ≈ 0.26 MP, portraits and quick scene art; nothing smaller, since
+detail falls apart below it — resize a tiny render where it's shown), `small` (768² ≈ 0.6 MP), `medium` (1024² ≈ 1 MP, default), `large`
+(1280² ≈ 1.6 MP). Generate also takes an aspect (`square`, `portrait` 3:4, `landscape` 4:3,
+`tall` 9:16, `wide` 16:9); the long edge is the preset's edge, both sides snapped to 64.
+Edit keeps the source's aspect. klein runs 4 steps at CFG 1, with no negative prompt.
+
+**JBrain owns the graph, not the model.** The backend POSTs `flux2_klein_4b.json` or
+`flux2_klein_4b_edit.json` from `backend/src/jbrain/image_gen/workflows/`, filling typed
+slots (prompt, seed, steps, dims, and for edit the uploaded images, each wrapped in a
+`ReferenceLatent`). A model is a JSON + binding pair, not a code path.
+
+**Progressive on-box test (do this before trusting `coload_gb`).** With a debug token
+(`docs/runbooks/DEBUG_ACCESS.md`): unload the main LLM first, `POST /api/debug/image/service/start`,
+then `POST /api/debug/image/probe` at `tiny`, then `small`, `medium` and `large`, reading each
+response's `free_before_gb`, `min_free_gb` and `peak_gb`. Only then reload the LLM and repeat
+at `tiny` → `large` beside it. Set `coload_gb` in the catalog from the measured peak plus
+margin.
+
+✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids
+`installed`; a probe returns a PNG in seconds; the Images launcher renders with the language
+model still loaded.
 
 ---
 

@@ -2227,8 +2227,8 @@ const PREVIEW_ASPECT: Record<string, string> = {
 // advances, with a slim progress bar and a corner Stop. Replaced by the final
 // generated_image view the moment the tool's result lands.
 //
-// It spans the whole render, not just sampling: before the first tick (the LLM is
-// being unloaded and the diffusion model loaded) there's no `progress` yet, so it
+// It spans the whole render, not just sampling: before the first tick (the diffusion
+// model loading beside the LLM) there's no `progress` yet, so it
 // shows a "preparing…" placeholder; once the sampler reaches its last step the
 // preview is done but the VAE decode hasn't returned, so it shows "finalizing…".
 // Both bracket states drive an indeterminate bar; only mid-sampling shows a percent.

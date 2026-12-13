@@ -412,6 +412,10 @@ class ToolContext:
     # (agent/url_provenance.py). The loop seeds it from the conversation and adds every tool
     # result as it lands. None — a handler driven outside the loop — means no gate.
     seen_sites: SeenSites | None = None
+    # The pages this run actually opened and read (a tool's `read=True` web sources), url →
+    # title. `save_report` checks a report's citations against it and the chat's earlier
+    # turns, so a report can cite only what a tool really read, never a remembered address.
+    read_pages: dict[str, str] = field(default_factory=dict)
 
 
 def _initial_sites(
@@ -2258,6 +2262,9 @@ class AgentLoop:
             tool_ctx.seen_sites.add_text(without_echoes(result.content, call.arguments))
             for web_source in out.web_sources if out else ():
                 tool_ctx.seen_sites.add_url(web_source.url)
+        for web_source in out.web_sources if out else ():
+            if web_source.read:
+                tool_ctx.read_pages.setdefault(web_source.url, web_source.title)
         view = out.view if out else None
         cite_note = ""
         if tool_ctx.cite_computations and view is not None and is_computation(view):

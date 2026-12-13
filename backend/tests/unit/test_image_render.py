@@ -1,25 +1,40 @@
-"""The shared `ImageRenderService` (Wave L2) directly: dims/seed/steps/speed gating, the
-unload calls, and the typed error mapping — with `FakeImageGen` and an in-memory blob store,
-no Postgres. The agent path's behavior against real PG is covered unchanged in
-tests/integration/test_imagegentools_pg.py; here we exercise the extracted core in isolation."""
+"""The shared `ImageRenderService` directly: dims/seed resolution, the installed gate, the
+co-load budget (admit, watch, release), and the typed error mapping — with `FakeImageGen`, an
+in-memory blob store and a scripted memory reading, no Postgres. The owner API's behavior
+against real PG is in tests/integration/test_images_render_pg.py."""
 
+import asyncio
 import hashlib
+from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
 
 import pytest
 
 from jbrain.db.session import SessionContext
-from jbrain.image_gen import render
-from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
+from jbrain.image_gen import catalog
+from jbrain.image_gen.comfyui import (
+    EditSpec,
+    GenSpec,
+    ImageGenError,
+    ImageGenInterrupted,
+    OnProgress,
+)
 from jbrain.image_gen.fake import FakeImageGen
 from jbrain.image_gen.render import (
+    EDIT_MODEL,
+    GEN_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
+    NoRoomError,
     RenderValidationError,
 )
 from jbrain.models.images import GeneratedImage
-from tests.unit.fakes import FakeComfyUiGateway, FakeLocalGateway
+from tests.unit.fakes import FakeComfyUiGateway
 
 _OWNER = SessionContext(principal_id="owner-1", principal_kind="owner")
+_TOTAL_GB = 121.0
+_FLOOR_GB = 6.0
+_COLOAD_GB = catalog.get(GEN_MODEL).coload_gb  # type: ignore[union-attr]
 
 
 class MemBlobStore:
@@ -35,8 +50,7 @@ class MemBlobStore:
 
 
 class _FakeRepo:
-    """Records the inserted row without a DB. The service opens a scoped_session and passes the
-    yielded session to insert(); it is patched to a noop below, so the repo ignores it."""
+    """Records the inserted row without a DB (scoped_session is patched to a noop below)."""
 
     def __init__(self) -> None:
         self.inserted: dict | None = None
@@ -46,21 +60,15 @@ class _FakeRepo:
         return GeneratedImage(**kw)  # type: ignore[arg-type]
 
 
-class _NoopSession:
-    pass
-
-
 @pytest.fixture(autouse=True)
 def _patch_scoped_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace scoped_session with a noop async context manager so the unit test needs no
-    Postgres — the FakeRepo never touches the yielded session."""
     import jbrain.image_gen.render as render_mod
 
     class _Scoped:
         def __init__(self, _maker: object, _ctx: object) -> None: ...
 
-        async def __aenter__(self) -> _NoopSession:
-            return _NoopSession()
+        async def __aenter__(self) -> object:
+            return object()
 
         async def __aexit__(self, *exc: object) -> None:
             return None
@@ -68,235 +76,676 @@ def _patch_scoped_session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(render_mod, "scoped_session", _Scoped)
 
 
+@pytest.fixture
+def drops(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every page-cache drop the service asks for, without touching a real filesystem cache."""
+    seen: list[str] = []
+
+    def _drop(models_dir: str) -> float:
+        seen.append(models_dir)
+        return 0.5
+
+    monkeypatch.setattr("jbrain.llm.local_weights.drop_image_model_page_cache", _drop)
+    return seen
+
+
+def _provision(root: Path) -> str:
+    for f in catalog.get(GEN_MODEL).files:  # type: ignore[union-attr]
+        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    return str(root)
+
+
+def _free(*free_gb: float) -> Callable[[], tuple[float, float] | None]:
+    """A memory reader yielding these free figures in turn, then repeating the last."""
+    values = list(free_gb)
+
+    def read() -> tuple[float, float]:
+        free = values.pop(0) if len(values) > 1 else values[0]
+        return _TOTAL_GB, _TOTAL_GB - free
+
+    return read
+
+
+async def _tick(_: float) -> None:
+    await asyncio.sleep(0)
+
+
 def _service(
-    fake: FakeImageGen,
+    imagegen: object,
+    models_dir: str,
     *,
-    provisioned: tuple[str, ...] = (
-        "qwen-image",
-        "qwen-image-lightning",
-        "qwen-image-edit",
-        "qwen-image-edit-lightning",
-        "dreamshaper",
-    ),
-    on_evicted: object | None = None,
-) -> tuple[ImageRenderService, _FakeRepo, MemBlobStore, FakeLocalGateway, FakeComfyUiGateway]:
-    repo = _FakeRepo()
-    blobs = MemBlobStore()
-    lg = FakeLocalGateway(running={"gpt-oss-120b"})
-    cg = FakeComfyUiGateway()
+    read_memory: Callable[[], tuple[float, float] | None] | None = None,
+    idle_unload_s: float = 0.0,
+    keep_warm_loader: Callable[[], Awaitable[float]] | None = None,
+    sleep: Callable[[float], Awaitable[None]] = _tick,
+) -> tuple[ImageRenderService, _FakeRepo, MemBlobStore, FakeComfyUiGateway]:
+    repo, blobs, gateway = _FakeRepo(), MemBlobStore(), FakeComfyUiGateway()
     svc = ImageRenderService(
-        fake,
+        imagegen,  # type: ignore[arg-type]
         blobs,  # type: ignore[arg-type]
         repo,  # type: ignore[arg-type]
         object(),  # type: ignore[arg-type]  # maker — unused once scoped_session is patched
-        lg,
-        cg,
-        provisioned,
-        on_evicted=on_evicted,  # type: ignore[arg-type]
+        gateway,
+        models_dir,
+        read_memory=read_memory or _free(60.0),
+        floor_gb=_FLOOR_GB,
+        idle_unload_s=idle_unload_s,
+        keep_warm_loader=keep_warm_loader,
+        sleep=sleep,
     )
-    return svc, repo, blobs, lg, cg
+    return svc, repo, blobs, gateway
 
 
-async def test_generate_resolves_dims_seed_steps_and_stores() -> None:
+async def test_generate_resolves_dims_seed_and_stores(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
-    svc, repo, blobs, _, _ = _service(fake)
+    svc, repo, blobs, _ = _service(fake, _provision(tmp_path))
 
     row = await svc.generate(
-        _OWNER, prompt="a fox", aspect="portrait", resolution="medium", steps=35, seed=99
+        _OWNER, prompt="a fox", aspect="portrait", resolution="medium", seed=99
     )
 
     assert (row.width, row.height) == (768, 1024)  # portrait preset
-    assert row.kind == "generate" and row.model == "qwen-image-2512"
-    assert row.seed == 99 and row.steps == 35  # explicit seed + in-band steps recorded
-    assert fake.last_gen is not None and fake.last_gen.seed == 99 and fake.last_gen.steps == 35
+    assert row.kind == "generate" and row.model == GEN_MODEL
+    assert row.seed == 99 and row.steps == 4  # the distilled schedule, not a knob
+    assert fake.last_gen is not None and fake.last_gen.seed == 99 and fake.last_gen.steps == 4
     assert repo.inserted is not None and repo.inserted["blob_sha256"] in blobs.blobs
 
 
-async def test_generate_random_seed_is_recorded() -> None:
+async def test_generate_random_seed_is_recorded(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
+    svc, _, _, _ = _service(fake, _provision(tmp_path))
     row = await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     assert isinstance(row.seed, int)
-    assert fake.last_gen is not None and fake.last_gen.seed == row.seed  # the used seed is recorded
+    assert fake.last_gen is not None and fake.last_gen.seed == row.seed
 
 
-async def test_generate_unloads_llm_before_and_comfyui_after() -> None:
-    fake = FakeImageGen()
-    svc, _, _, lg, cg = _service(fake)
-    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
-    assert lg.unloaded == ["gpt-oss-120b"]  # the resident LLM was freed before the render
-    assert cg.frees == [(True, True)]  # ComfyUI's model freed after
-
-
-async def test_generate_reports_freed_llms_to_on_evicted() -> None:
-    # Freeing the LLMs for a render is a displacement: the freed models are reported so the
-    # residency coordinator can restore them at end of turn.
-    fake = FakeImageGen()
-    evicted: list[str] = []
-    svc, _, _, _, _ = _service(fake, on_evicted=evicted.extend)
-    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
-    assert evicted == ["gpt-oss-120b"]
-
-
-async def test_generate_bad_aspect_raises_validation() -> None:
-    fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
+async def test_generate_bad_aspect_or_resolution_raises_validation(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path))
     with pytest.raises(RenderValidationError, match="aspect"):
         await svc.generate(_OWNER, prompt="x", aspect="hexagon", resolution="medium")
-    assert fake.last_gen is None  # no spend
-
-
-async def test_generate_bad_resolution_raises_validation() -> None:
-    fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
     with pytest.raises(RenderValidationError, match="resolution"):
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="gigantic")
 
 
-async def test_generate_fast_not_installed_raises_with_setup_id() -> None:
+async def test_a_model_without_its_weights_is_not_installed(tmp_path: Path) -> None:
+    """The gate reads the disk: no files, no render — and the message names the PWA fix,
+    never a shell command."""
     fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake, provisioned=("qwen-image",))
-    with pytest.raises(ModelNotInstalledError, match="comfyui-setup.sh qwen-image-lightning"):
-        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium", speed="fast")
-    assert fake.last_gen is None  # bailed before any spend
+    svc, _, _, gateway = _service(fake, str(tmp_path))
+    assert not svc.installed(GEN_MODEL)
+    with pytest.raises(ModelNotInstalledError, match="Ops → Update"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is None and gateway.frees == []
 
 
-async def test_generate_fast_records_lightning_at_four_steps() -> None:
+async def test_the_render_never_unloads_the_llm(tmp_path: Path, drops: list[str]) -> None:
+    """The owner's rule: the service has no handle on the LLM gateway at all, so a render
+    can only fit beside the model or be refused."""
+    import inspect
+
+    params = inspect.signature(ImageRenderService.__init__).parameters
+    assert not any("local" in name or "evict" in name for name in params)
+
+
+async def test_a_render_that_fits_runs_and_puts_the_box_back(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Room above the floor covers `coload_gb`: it renders, then ComfyUI's models are freed
+    and the weights' page cache dropped, so the box ends where it began."""
     fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
-    row = await svc.generate(
-        _OWNER, prompt="x", aspect="square", resolution="medium", speed="fast", steps=30
+    models = _provision(tmp_path)
+    svc, _, _, gateway = _service(fake, models, read_memory=_free(_FLOOR_GB + _COLOAD_GB + 0.5))
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is not None
+    assert gateway.frees == [(True, True)]
+    assert drops and set(drops) == {models}
+
+
+async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Too little room: nothing is loaded, nothing is unloaded, and the refusal says how much
+    there was and how much it needed. A stale page-cache copy is dropped and re-read first."""
+    fake = FakeImageGen()
+    svc, _, _, gateway = _service(fake, _provision(tmp_path), read_memory=_free(20.0))
+    with pytest.raises(NoRoomError) as exc:
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    message = str(exc.value)
+    assert "14.0 GB free above the 6 GB floor" in message
+    assert f"about {_COLOAD_GB:.0f} GB" in message and "Nothing was unloaded" in message
+    assert fake.last_gen is None
+    # The one relief attempt drops only a stale page-cache copy; nothing is unloaded.
+    assert gateway.frees == [] and len(drops) == 1
+
+
+async def test_relief_that_makes_room_lets_the_render_run(tmp_path: Path, drops: list[str]) -> None:
+    """The first reading is short only because of an earlier render's page-cache residue;
+    once dropped, the second reading fits and the render goes ahead."""
+    fake = FakeImageGen()
+    roomy = _FLOOR_GB + _COLOAD_GB + 5
+    svc, _, _, _ = _service(fake, _provision(tmp_path), read_memory=_free(20.0, roomy))
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is not None
+
+
+async def test_an_unreadable_memory_reading_refuses(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path), read_memory=lambda: None)
+    with pytest.raises(NoRoomError, match="Can't read"):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert fake.last_gen is None
+
+
+class _SlowGen(FakeImageGen):
+    """A render that runs until ComfyUI is interrupted, as a real one does at the floor."""
+
+    def __init__(self, gateway_ref: list[FakeComfyUiGateway]) -> None:
+        super().__init__()
+        self._gateway_ref = gateway_ref
+
+    async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+        for _ in range(500):
+            if self._gateway_ref[0].interrupts:
+                raise ImageGenInterrupted("stopped")
+            await asyncio.sleep(0.01)
+        return await super().generate(spec, on_progress)
+
+
+async def test_the_watchdog_stops_a_render_that_reaches_the_floor(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Admitted with room, then free memory falls under the floor mid-render: ComfyUI is
+    interrupted, its models freed, and the caller gets the numbers rather than a bare stop."""
+    ref: list[FakeComfyUiGateway] = []
+    gen = _SlowGen(ref)
+    svc, repo, _, gateway = _service(
+        gen, _provision(tmp_path), read_memory=_free(_FLOOR_GB + _COLOAD_GB + 1, 30.0, 4.5)
     )
-    assert row.model == "qwen-image-lightning" and row.steps == 4  # fast ignores the steps knob
-
-
-async def test_generate_interrupt_propagates_and_skips_comfyui_free() -> None:
-    """An interrupt propagates untouched (the caller maps it) and the ComfyUI free is skipped —
-    behavior-identical to the original handler's bail before _free_comfyui_model."""
-
-    class _Interrupting(FakeImageGen):
-        async def generate(self, spec: object, on_progress: OnProgress | None = None) -> bytes:
-            raise ImageGenInterrupted("stopped")
-
-    fake = _Interrupting()
-    svc, repo, _, _, cg = _service(fake)
-    with pytest.raises(ImageGenInterrupted):
+    ref.append(gateway)
+    with pytest.raises(NoRoomError) as exc:
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
-    assert repo.inserted is None  # nothing stored
-    assert cg.frees == []  # ComfyUI not freed on the error path
-
-
-async def test_generate_error_propagates() -> None:
-    class _Failing(FakeImageGen):
-        async def generate(self, spec: object, on_progress: OnProgress | None = None) -> bytes:
-            raise ImageGenError("boom")
-
-    svc, repo, _, _, _ = _service(_Failing())
-    with pytest.raises(ImageGenError):
-        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.interrupts == 1
+    assert "fell to 4.5 GB" in str(exc.value) and "Nothing was saved" in str(exc.value)
+    assert gateway.frees == [(True, True)]  # released even on the failure path
     assert repo.inserted is None
 
 
-async def test_edit_records_source_and_real_output_dims() -> None:
-    fake = FakeImageGen(out_dims=(1264, 948))  # a megapixel-scaled, non-square output
-    svc, repo, _, _, _ = _service(fake)
+async def test_the_watchdog_records_what_the_render_cost(tmp_path: Path, drops: list[str]) -> None:
+    """The probe's numbers: free before, the lowest point, and the peak between them."""
+    ref: list[FakeComfyUiGateway] = []
 
+    class _Measured(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            # Long enough in real time for the watchdog's page-cache drop (a worker thread)
+            # and its samples to land.
+            await asyncio.sleep(0.3)
+            return await super().generate(spec, on_progress)
+
+    start = _FLOOR_GB + _COLOAD_GB + 2
+    svc, _, _, gateway = _service(
+        _Measured(), _provision(tmp_path), read_memory=_free(start, start - 10, start - 17)
+    )
+    ref.append(gateway)
+    png, spec, stats = await svc.render_generate(prompt="x", aspect="square", resolution="small")
+    assert png.startswith(b"\x89PNG") and (spec.width, spec.height) == (768, 768)
+    assert stats.free_before_gb == start and stats.min_free_gb == start - 17
+    assert stats.peak_gb == 17.0 and stats.samples
+    assert stats.page_cache_dropped_gb > 0
+    assert gateway.interrupts == 0
+
+
+async def test_an_interrupt_the_owner_asked_for_is_not_a_memory_refusal(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    class _Stopped(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            raise ImageGenInterrupted("owner stopped it")
+
+    svc, _, _, gateway = _service(_Stopped(), _provision(tmp_path))
+    with pytest.raises(ImageGenInterrupted):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees == [(True, True)]
+
+
+async def test_a_render_error_propagates_and_still_releases(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    class _Broken(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            raise ImageGenError("comfyui exploded")
+
+    svc, repo, _, gateway = _service(_Broken(), _provision(tmp_path))
+    with pytest.raises(ImageGenError):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert gateway.frees == [(True, True)] and repo.inserted is None
+
+
+async def test_a_failed_free_is_logged_not_fatal(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen()
+    svc, repo, _, gateway = _service(fake, _provision(tmp_path))
+    gateway.fail_free = True
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    assert repo.inserted is not None
+
+
+async def test_renders_are_serialized(tmp_path: Path, drops: list[str]) -> None:
+    """Two renders admitted against the same free memory would each think they had all of it,
+    so the second waits for the first to finish and release."""
+    running: list[int] = []
+    peak: list[int] = []
+
+    class _Counting(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            running.append(1)
+            peak.append(len(running))
+            await asyncio.sleep(0)
+            running.pop()
+            return await super().generate(spec, on_progress)
+
+    svc, _, _, _ = _service(_Counting(), _provision(tmp_path))
+    await asyncio.gather(
+        *(svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium") for _ in range(3))
+    )
+    assert max(peak) == 1
+
+
+async def test_edit_records_source_and_real_output_dims(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen(out_dims=(1184, 880))
+    svc, repo, _, _ = _service(fake, _provision(tmp_path))
     row = await svc.edit(
         _OWNER,
-        prompt="make it night",
-        source_bytes=b"\x89PNG\r\n\x1a\nsource",
-        source_sha="src-sha",
-        resolution="medium",
+        prompt="add a hat",
+        source_bytes=b"src",
+        source_sha="abc",
+        resolution="large",
+        seed=5,
     )
+    assert row.kind == "edit" and row.model == EDIT_MODEL and row.steps == 4
+    assert (row.width, row.height) == (1184, 880)  # the PNG's real dims, not a preset
+    assert repo.inserted is not None and repo.inserted["source_sha256"] == "abc"
+    spec = fake.last_edit
+    assert isinstance(spec, EditSpec) and spec.megapixels == 1.6 and spec.seed == 5
 
-    assert row.kind == "edit" and (row.width, row.height) == (1264, 948)  # the real PNG dims
-    assert row.source_sha256 == "src-sha"  # the source blob's sha recorded on the edit row
-    assert fake.last_source == b"\x89PNG\r\n\x1a\nsource"
 
-
-async def test_edit_passes_references_primary_first() -> None:
+async def test_edit_passes_references_primary_first(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
+    svc, _, _, _ = _service(fake, _provision(tmp_path))
+    refs: Sequence[bytes] = [b"ref-a", b"ref-b"]
     await svc.edit(
         _OWNER,
-        prompt="combine",
-        source_bytes=b"\x89PNG\r\n\x1a\nprimary",
+        prompt="x",
+        source_bytes=b"primary",
         source_sha="s",
         resolution="medium",
-        extra_sources=[b"\x89PNG\r\n\x1a\nref1", b"\x89PNG\r\n\x1a\nref2"],
+        extra_sources=refs,
     )
-    assert fake.last_sources[0] == b"\x89PNG\r\n\x1a\nprimary"  # primary stays first
-    assert len(fake.last_sources) == 3
+    assert fake.last_sources == [b"primary", b"ref-a", b"ref-b"]
 
 
-async def test_edit_fast_not_installed_raises() -> None:
+async def test_edit_bad_resolution_raises_validation(tmp_path: Path, drops: list[str]) -> None:
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path))
+    with pytest.raises(RenderValidationError):
+        await svc.edit(_OWNER, prompt="x", source_bytes=b"s", source_sha="s", resolution="gigantic")
+
+
+async def test_edit_is_budgeted_like_generate(tmp_path: Path, drops: list[str]) -> None:
     fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake, provisioned=("qwen-image", "qwen-image-edit"))
-    with pytest.raises(ModelNotInstalledError, match="qwen-image-edit-lightning"):
-        await svc.edit(
-            _OWNER,
-            prompt="x",
-            source_bytes=b"\x89PNG\r\n\x1a\ns",
-            source_sha="s",
-            resolution="medium",
-            speed="fast",
-        )
+    svc, _, _, _ = _service(fake, _provision(tmp_path), read_memory=_free(10.0))
+    with pytest.raises(NoRoomError):
+        await svc.edit(_OWNER, prompt="x", source_bytes=b"s", source_sha="s", resolution="medium")
     assert fake.last_edit is None
 
 
-async def test_edit_fast_records_lightning_edit_at_four_steps() -> None:
-    fake = FakeImageGen()
-    svc, _, _, _, _ = _service(fake)
-    row = await svc.edit(
-        _OWNER,
-        prompt="x",
-        source_bytes=b"\x89PNG\r\n\x1a\ns",
-        source_sha="s",
-        resolution="medium",
-        speed="fast",
-    )
-    assert row.model == "qwen-image-edit-lightning" and row.steps == 4
+class _IdleClock:
+    """Watchdog ticks pass at once; the idle-unload wait blocks until the test lets it go."""
+
+    def __init__(self, idle_s: float) -> None:
+        self.idle_s = idle_s
+        self.expire = asyncio.Event()
+
+    async def sleep(self, seconds: float) -> None:
+        if seconds == self.idle_s:
+            await self.expire.wait()
+        else:
+            await asyncio.sleep(0)
 
 
-async def test_a_finished_render_drops_the_diffusion_weights_page_cache(
-    monkeypatch: pytest.MonkeyPatch,
+async def _settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+async def test_a_finished_render_stays_warm_then_unloads_when_idle(
+    tmp_path: Path, drops: list[str]
 ) -> None:
-    """A render reads ~58 GB of diffusion weights and then unloads the model ON PURPOSE, so
-    the pool goes back to the LLMs. ComfyUI freeing the model does not touch the page-cache
-    copy that read left behind — the same double residency `--no-mmap` gives the LLMs.
-
-    It bites harder here: the model is freed after every render, so every render re-reads the
-    weights cold and leaves another copy. And since the memory budget now counts page cache as
-    used (`host_metrics.read_memory_gb`), that residue reads as a full box and would block the
-    end-of-turn LLM restore this unload just made room for."""
-    dropped: list[str] = []
-    monkeypatch.setattr(
-        "jbrain.llm.local_weights.drop_image_model_page_cache",
-        lambda models_dir: dropped.append(models_dir) or 41.0,
+    """The owner's rule: not resident between batches, but not reloaded per portrait either.
+    The load's page-cache copy goes at once; the weights go when the idle timer runs out."""
+    clock = _IdleClock(120.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), idle_unload_s=120.0, sleep=clock.sleep
     )
-    await render._free_comfyui_model(_FreeRecorder(), "/data/comfyui-models")
-    assert dropped == ["/data/comfyui-models"]
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    await _settle()
+    assert gateway.frees == [] and drops, "warm: weights kept, page cache dropped"
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)]
 
 
-async def test_the_render_drop_is_skipped_without_a_weights_mount(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_warm_model_needs_only_the_room_beyond_its_weights(
+    tmp_path: Path, drops: list[str]
 ) -> None:
-    """A box with no image mount (and every test that builds the service bare) must free
-    ComfyUI exactly as before rather than walking a directory that is not there."""
-    called: list[str] = []
-    monkeypatch.setattr(
-        "jbrain.llm.local_weights.drop_image_model_page_cache",
-        lambda models_dir: called.append(models_dir),
+    """While klein is still loaded, the next render (generate or edit — same weights) only has
+    to add activations and decode, so it is admitted with less free memory than a cold one,
+    and it restarts the idle timer instead of unloading."""
+    clock = _IdleClock(120.0)
+    model = catalog.get(GEN_MODEL)
+    assert model is not None
+    warm_room = model.coload_gb - model.vram_gb + 0.5
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + warm_room)
+    svc, _, _, gateway = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        idle_unload_s=120.0,
+        sleep=clock.sleep,
     )
-    await render._free_comfyui_model(_FreeRecorder())
-    assert called == []
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    await svc.edit(_OWNER, prompt="y", source_bytes=b"s", source_sha="s", resolution="medium")
+    await _settle()
+    assert gateway.frees == [], "the warm model was reused, not reloaded"
 
 
-class _FreeRecorder:
-    """The ComfyUiMemory slice `_free_comfyui_model` uses."""
+async def test_a_cold_model_in_the_same_room_is_refused(tmp_path: Path, drops: list[str]) -> None:
+    model = catalog.get(GEN_MODEL)
+    assert model is not None
+    warm_room = model.coload_gb - model.vram_gb + 0.5
+    svc, _, _, _ = _service(
+        FakeImageGen(), _provision(tmp_path), read_memory=_free(_FLOOR_GB + warm_room)
+    )
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
 
-    def __init__(self) -> None:
-        self.freed = False
 
-    async def free(self, *, unload_models: bool = True, free_memory: bool = True) -> None:
-        self.freed = True
+async def test_marking_cold_cancels_the_timer_and_budgets_a_full_load(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Settings' "free memory" unloads the model behind the service's back; after it, the
+    next render must budget for a cold load again."""
+    clock = _IdleClock(120.0)
+    model = catalog.get(GEN_MODEL)
+    assert model is not None
+    warm_room = model.coload_gb - model.vram_gb + 0.5
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + warm_room)
+    svc, _, _, _ = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        idle_unload_s=120.0,
+        sleep=clock.sleep,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+    svc.mark_cold()
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
+
+
+def _keep(seconds: list[float]) -> Callable[[], Awaitable[float]]:
+    """A keep-warm setting the test can change between renders, like the owner's Settings."""
+
+    async def load() -> float:
+        return seconds[0]
+
+    return load
+
+
+async def test_the_owner_setting_times_the_unload(tmp_path: Path, drops: list[str]) -> None:
+    setting = [600.0]
+    clock = _IdleClock(600.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), keep_warm_loader=_keep(setting), sleep=clock.sleep
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    await _settle()
+    assert gateway.frees == [], "warm for the owner's 600 s, not the 0 s fallback"
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)]
+
+
+async def test_never_keeps_the_model_until_something_frees_it(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """An RPG session: the owner sets "never", and no timer ever unloads klein."""
+    sleeps: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        await asyncio.sleep(0)
+
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), keep_warm_loader=_keep([-1.0]), sleep=sleep
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    await _settle()
+    assert gateway.frees == [] and svc._idle_task is None
+    assert set(sleeps) <= {1.0}, "only watchdog ticks: no idle wait was ever started"
+
+
+async def test_zero_frees_at_once(tmp_path: Path, drops: list[str]) -> None:
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), keep_warm_loader=_keep([0.0])
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == [(True, True)]
+
+
+async def test_an_unreadable_setting_falls_back_and_never_fails_the_render(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    async def broken() -> float:
+        raise RuntimeError("db down")
+
+    svc, repo, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), keep_warm_loader=broken, idle_unload_s=0.0
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert repo.inserted and gateway.frees == [(True, True)]
+
+
+async def test_changing_the_setting_retimes_a_warm_model(tmp_path: Path, drops: list[str]) -> None:
+    """Never → 0 frees the model already loaded; never → a timer starts the countdown now."""
+    setting = [-1.0]
+    clock = _IdleClock(30.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), keep_warm_loader=_keep(setting), sleep=clock.sleep
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    setting[0] = 30.0
+    await svc.apply_keep_warm()
+    await _settle()
+    assert gateway.frees == []
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)]
+
+    await svc.apply_keep_warm()  # nothing warm: a no-op
+    assert gateway.frees == [(True, True)]
+    setting[0] = -1.0
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    setting[0] = 0.0
+    await svc.apply_keep_warm()
+    assert gateway.frees == [(True, True), (True, True)]
+
+
+async def test_a_cancelled_render_stops_comfyui_too(tmp_path: Path, drops: list[str]) -> None:
+    """A client that goes away cancels the request; its prompt must not keep running in
+    ComfyUI under the next render's admission reading."""
+
+    class _Hangs(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            await asyncio.Event().wait()
+            return b""
+
+    svc, _, _, gateway = _service(_Hangs(), _provision(tmp_path))
+    task = asyncio.create_task(svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny"))
+    await _settle()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert gateway.interrupts == 1 and gateway.frees == [(True, True)]
+
+
+async def test_a_keep_warm_change_mid_render_returns_at_once(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The render re-reads the setting as it ends, so Settings never waits on the lock."""
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            started.set()
+            await release.wait()
+            return await super().generate(spec, on_progress)  # type: ignore[arg-type]
+
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path))
+    task = asyncio.create_task(svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny"))
+    await started.wait()
+    await asyncio.wait_for(svc.apply_keep_warm(), timeout=1.0)
+    release.set()
+    await task
+
+
+def test_tiny_wide_and_tall_round_halves_up_like_the_screen() -> None:
+    """512 × 9/16 is 4.5 grid steps: the screen's Math.round says 320, so must the render."""
+    from jbrain.image_gen.render import _dims
+
+    assert _dims("wide", "tiny") == (512, 320)
+    assert _dims("tall", "tiny") == (320, 512)
+
+
+async def test_a_refused_render_keeps_the_warm_model_on_its_timer(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Refusal cancels nothing it does not restore: the warm model still unloads on time."""
+    clock = _IdleClock(120.0)
+    model = catalog.get(GEN_MODEL)
+    assert model is not None
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + 1.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(),
+        _provision(tmp_path),
+        read_memory=reads,
+        idle_unload_s=120.0,
+        sleep=clock.sleep,
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="y", aspect="square", resolution="tiny")
+    await _settle()
+    assert gateway.frees == []
+    clock.expire.set()
+    await _settle()
+    assert gateway.frees == [(True, True)], "the timer was re-armed and fired"
+
+
+async def test_a_keep_warm_change_during_a_render_is_applied_after_it(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The late window: the render has read the old keep-warm when the owner picks "unload
+    right away". Settings returns at once; the render re-applies the new value once armed."""
+    setting = [300.0]
+    svc_box: list[ImageRenderService] = []
+
+    async def load() -> float:
+        value = setting[0]
+        if value == 300.0:
+            setting[0] = 0.0
+            await svc_box[0].apply_keep_warm()  # lock held: flags it and returns
+        return value
+
+    svc, _, _, gateway = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=load)
+    svc_box.append(svc)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == [(True, True)], "re-applied 0 after arming the stale 300"
+
+
+async def test_a_second_cancel_mid_cleanup_still_holds_the_lock_until_released(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Cancelled twice (a cancel scope, shutdown): the cleanup still finishes, and the next
+    render waits for it, so A's free never lands in the middle of B."""
+    events: list[str] = []
+    started = asyncio.Event()
+
+    class _Hangs(FakeImageGen):
+        async def generate(self, spec: object, on_progress: object = None) -> bytes:  # type: ignore[override]
+            if not events:
+                events.append("A-start")
+                started.set()
+                await asyncio.Event().wait()
+            events.append("B-start")
+            return await super().generate(spec, on_progress)  # type: ignore[arg-type]
+
+    svc, _, _, gateway = _service(_Hangs(), _provision(tmp_path))
+
+    async def slow_interrupt() -> None:
+        events.append("interrupt")
+        await asyncio.sleep(0.05)
+
+    async def slow_free(*, unload_models: bool = True, free_memory: bool = True) -> None:
+        await asyncio.sleep(0.05)
+        events.append("free")
+
+    gateway.interrupt = slow_interrupt  # type: ignore[method-assign]
+    gateway.free = slow_free  # type: ignore[method-assign]
+    a = asyncio.create_task(svc.generate(_OWNER, prompt="a", aspect="square", resolution="tiny"))
+    await started.wait()
+    b = asyncio.create_task(svc.generate(_OWNER, prompt="b", aspect="square", resolution="tiny"))
+    await asyncio.sleep(0)
+    a.cancel()
+    await asyncio.sleep(0.01)
+    a.cancel()  # lands during the cleanup's interrupt
+    with pytest.raises(asyncio.CancelledError):
+        await a
+    await b
+    assert events.index("free") < events.index("B-start"), events
+
+
+async def test_a_refusal_applies_a_keep_warm_change_that_landed_meanwhile(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The owner picks "unload right away" while a refused admission holds the lock: the
+    warm model is released, not left loaded with no timer."""
+    setting = [300.0]
+    reads = _free(_FLOOR_GB + _COLOAD_GB + 1, _FLOOR_GB + 1.0)
+
+    async def load() -> float:
+        return setting[0]
+
+    svc, _, _, gateway = _service(
+        FakeImageGen(), _provision(tmp_path), read_memory=reads, keep_warm_loader=load
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == []
+    setting[0] = 0.0
+    with pytest.raises(NoRoomError):
+        await svc.generate(_OWNER, prompt="y", aspect="square", resolution="tiny")
+    assert gateway.frees == [(True, True)]
+
+
+async def test_to_completion_keeps_a_cancel_that_lands_as_the_work_finishes() -> None:
+    """A request cancelled in the very tick its cleanup ends is still cancelled."""
+    from jbrain.image_gen.render import _to_completion
+
+    caller = asyncio.current_task()
+    assert caller is not None
+
+    async def work() -> None:
+        caller.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await _to_completion(work())

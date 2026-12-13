@@ -1,4 +1,4 @@
-"""ComfyUI HTTP client for local Qwen-Image generation (docs/archive/IMAGE_GEN_PLAN.md).
+"""ComfyUI HTTP client for local image generation (docs/archive/IMAGE_GEN_PLAN.md).
 
 The graph SHAPE lives in the JSON workflow templates, not here: this client is a
 generic ComfyUI driver that loads a template, fills a fixed set of well-known
@@ -40,93 +40,65 @@ OnProgress = Callable[[int, int, bytes | None], None]
 # event type 1 is PREVIEW_IMAGE.
 _WS_PREVIEW_EVENT = 1
 
-# A 1328x1328 20-step Qwen-Image takes ~3.5 min on the Strix Halo iGPU, and the
-# first call also pays a one-time model load; budget generously so a real run
-# never times out mid-render. The poll loop returns as soon as the image lands,
-# so a large ceiling costs nothing on fast runs.
+# A FLUX.2 klein render is seconds of sampling, but a cold one first reads ~16 GB of weights
+# and the old Qwen-Image graphs took minutes; budget generously so a slow load never times
+# out mid-render. The poll loop returns as soon as the image lands, so a large ceiling costs
+# nothing on fast runs.
 DEFAULT_TIMEOUT = 600.0
 DEFAULT_POLL_INTERVAL = 1.5
 
-# The workflow templates and, per template, the node ids the driver fills. The
-# gen and edit graphs are *different* ComfyUI graphs, so the bindings are
-# per-template, not global. These mirror the JSON in workflows/ and are the
-# host-validated seam (see module docs): the gen binding matches the Qwen-Image
-# graph exported from the Strix Halo box.
-_GEN_TEMPLATE = "qwen_image.json"
-_EDIT_TEMPLATE = "qwen_image_edit.json"
-# The `fast` (4-step Lightning) variants: the same graphs with a LoraLoaderModelOnly node
-# inserted (UNET -> LoRA -> ModelSamplingAuraFlow) and CFG pinned to 1. The node ids the
-# driver fills are unchanged, so each reuses its base graph's binding.
-_GEN_LIGHTNING_TEMPLATE = "qwen_image_lightning.json"
-_EDIT_LIGHTNING_TEMPLATE = "qwen_image_edit_lightning.json"
+# The workflow templates and, per template, the node ids the driver fills. The gen and edit
+# graphs are different ComfyUI graphs, so the bindings are per-template, not global. These
+# mirror the JSON in workflows/ and are the seam CI cannot check against a live ComfyUI.
+_GEN_TEMPLATE = "flux2_klein_4b.json"
+_EDIT_TEMPLATE = "flux2_klein_4b_edit.json"
 
 
 @dataclass(frozen=True)
 class _Binding:
     """Which node ids in a template hold the slots the driver overwrites.
 
-    `latent` is generate-only (the edit graph derives its latent from the
-    uploaded source); `input_image` is edit-only (the LoadImage node)."""
+    FLUX.2's sampler is split across nodes (SamplerCustomAdvanced takes its noise, sigmas and
+    latent from separate nodes), so the seed, the step count and the dims each live on their
+    own node rather than on one KSampler."""
 
-    prompt: str  # the positive prompt node
-    sampler: str  # KSampler — holds seed + steps
-    latent: str | None = None  # Empty*LatentImage — width/height (generate only)
+    prompt: str  # CLIPTextEncode — the prompt text
+    seed: str  # RandomNoise — noise_seed
+    scheduler: str  # Flux2Scheduler — steps (and width/height for generate)
+    guider: str  # CFGGuider — its positive/negative are where references are chained in
+    latent: str | None = None  # EmptyFlux2LatentImage — width/height (generate only)
     input_image: str | None = None  # LoadImage — server-side name (edit only)
     total_pixels: str | None = None  # ImageScaleToTotalPixels — megapixels (edit only)
-    # The negative prompt node — set only when the caller passes a negative prompt;
-    # left empty (the graph's authored default) otherwise.
-    negative: str | None = None
-    # The prompt node's text input key differs by graph: CLIPTextEncode uses
-    # "text", the edit graph's TextEncodeQwenImageEditPlus uses "prompt".
-    prompt_key: str = "text"
+    vae: str | None = None  # VAELoader — encodes each reference image (edit only)
 
 
-# Qwen-Image text->image, validated on the Strix Halo box: prompt=6, negative=7,
-# KSampler=3, EmptySD3LatentImage=58 (the loaders + ModelSamplingAuraFlow are authored).
-# The Lightning variant keeps these ids (it only inserts a LoRA node), so it shares the binding.
-_GEN_BINDING = _Binding(prompt="6", sampler="3", latent="58", negative="7")
-# DreamShaper XL Lightning (a standalone lightweight model) — the stock ComfyUI SDXL graph:
-# positive=6, negative=7, KSampler=3, EmptyLatentImage=5 (CheckpointLoaderSimple=4 supplies
-# model/CLIP/VAE and the sampler/CFG are authored, so the driver fills only the shared slots).
-_DREAMSHAPER_TEMPLATE = "dreamshaper_xl.json"
-_DREAMSHAPER_BINDING = _Binding(prompt="6", sampler="3", latent="5", negative="7")
-
-# A generate model id -> its (template, binding). The handler passes the recorded model
-# string (e.g. "qwen-image-2512", "qwen-image-lightning"); the driver stays graph-agnostic
-# by looking the graph up here rather than hard-coding one, so adding a model is a JSON +
-# binding pair, not a code path. An unknown id raises (below) — we never run the wrong graph.
-_GEN_GRAPHS: dict[str, tuple[str, _Binding]] = {
-    "qwen-image-2512": (_GEN_TEMPLATE, _GEN_BINDING),
-    "qwen-image-lightning": (_GEN_LIGHTNING_TEMPLATE, _GEN_BINDING),
-    "dreamshaper": (_DREAMSHAPER_TEMPLATE, _DREAMSHAPER_BINDING),
-}
-# Qwen-Image-Edit image->image, exported from the box: the positive prompt is a
-# TextEncodeQwenImageEditPlus (68, key "prompt"), the negative its sibling (69), KSampler
-# is 65, LoadImage is 41, and ImageScaleToTotalPixels (79) sets the output's total-pixel
-# budget. The rest of the reference-latent pipeline (VAEEncode->FluxKontext) is authored.
+_GEN_BINDING = _Binding(prompt="4", seed="10", scheduler="8", guider="6", latent="9")
+# The edit graph derives its latent and scheduler dims from the scaled source (GetImageSize),
+# so only the megapixel budget is filled; the source is VAE-encoded and chained into BOTH the
+# positive and the zeroed negative through ReferenceLatent, which is how klein is told what to
+# edit (it has no separate image-conditioned encoder).
 _EDIT_BINDING = _Binding(
-    prompt="68",
-    sampler="65",
-    input_image="41",
-    total_pixels="79",
-    negative="69",
-    prompt_key="prompt",
+    prompt="8",
+    seed="16",
+    scheduler="14",
+    guider="12",
+    input_image="4",
+    total_pixels="5",
+    vae="3",
 )
 
-# An edit model id -> its (template, binding), mirroring _GEN_GRAPHS. The `fast` Lightning
-# variant keeps the same node ids (it only inserts a LoRA node), so it shares _EDIT_BINDING.
+# A model id -> its (template, binding). The render service passes the recorded model id;
+# an unknown id raises (below) rather than running the wrong graph.
+_GEN_GRAPHS: dict[str, tuple[str, _Binding]] = {
+    "flux2-klein-4b": (_GEN_TEMPLATE, _GEN_BINDING),
+}
 _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
-    "qwen-image-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),
-    "qwen-image-edit-lightning": (_EDIT_LIGHTNING_TEMPLATE, _EDIT_BINDING),
+    "flux2-klein-4b-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),
 }
 
 _INPUT_IMAGE_KEY = "image"
 
-# Qwen-Image-Edit-2511's multi-image text encoder: it carries image1..image3 slots, so a
-# reference image is wired into every encoder node's image{n}. Found by class (not a fixed
-# id) so the positive AND negative encoders both get each reference.
-_EDIT_ENCODER_CLASS = "TextEncodeQwenImageEditPlus"
-# Up to 3 images total: the primary (edited / latent base) plus up to 2 extra references.
+# Up to 3 images total: the primary (the one being edited) plus up to 2 extra references.
 MAX_EDIT_IMAGES = 3
 
 
@@ -138,6 +110,16 @@ class ImageGenError(Exception):
 
 class ImageGenTimeout(ImageGenError):
     """Generation did not complete within the overall wait budget."""
+
+
+def _was_interrupted(status: dict[str, Any]) -> bool:
+    """Whether a history entry's error status is ComfyUI's `execution_interrupted`."""
+    messages = status.get("messages")
+    if not isinstance(messages, list):
+        return False
+    return any(
+        isinstance(m, list | tuple) and m and m[0] == "execution_interrupted" for m in messages
+    )
 
 
 class ImageGenInterrupted(ImageGenError):
@@ -156,21 +138,18 @@ class GenSpec:
     steps: int
     seed: int
     model: str
-    negative_prompt: str = ""  # what to avoid; empty leaves the graph's authored default
 
 
 @dataclass(frozen=True)
 class EditSpec:
-    """An image→image request; the source bytes ride alongside, not in the spec."""
+    """An image→image request; the source bytes ride alongside, not in the spec. No dims: the
+    graph scales the source to `megapixels` keeping its aspect, and sizes the latent from that."""
 
     prompt: str
-    width: int
-    height: int
     steps: int
     seed: int
     model: str
     megapixels: float  # the output's total-pixel budget (the source is scaled to it)
-    negative_prompt: str = ""  # what to avoid; empty leaves the graph's authored default
 
 
 class ImageGen(Protocol):
@@ -225,16 +204,17 @@ class ComfyUiImageGen:
         self._fill_common(workflow, spec, binding)
         latent_node = binding.latent
         assert latent_node is not None  # every gen graph carries an Empty*LatentImage node
-        latent = workflow[latent_node]["inputs"]
-        latent["width"] = spec.width
-        latent["height"] = spec.height
+        # The scheduler shifts its sigmas by resolution, so it needs the same dims as the latent.
+        for node in (latent_node, binding.scheduler):
+            workflow[node]["inputs"]["width"] = spec.width
+            workflow[node]["inputs"]["height"] = spec.height
         return await self._run(workflow, on_progress)
 
     @staticmethod
     def _gen_graph(model: str) -> tuple[str, _Binding]:
         """The (template, binding) for a generate model. Unknown id -> ImageGenError, so a
         misrouted model fails as a clean tool error rather than silently rendering the wrong
-        graph (e.g. an SDXL request running the Qwen graph against whatever weights are loaded)."""
+        graph against whatever weights ComfyUI has loaded."""
         graph = _GEN_GRAPHS.get(model)
         if graph is None:
             raise ImageGenError(f"no generate graph for model {model!r}")
@@ -268,35 +248,42 @@ class ComfyUiImageGen:
         scale_node = binding.total_pixels
         assert scale_node is not None  # the edit graph always carries the scale node
         workflow[scale_node]["inputs"]["megapixels"] = spec.megapixels
-        # Each extra reference (Qwen-Image-Edit-2511 takes up to 3 images total) gets its own
-        # LoadImage→scale pair wired into the encoders' image2/image3; the primary above stays
-        # the latent base, so references are added conditioning, not what's being edited.
+        # Each extra reference gets its own LoadImage→scale→VAEEncode chain, folded into the
+        # guider's conditioning as one more ReferenceLatent; the primary above stays the image
+        # being edited, so references steer it rather than replace it.
         for index, extra in enumerate(extra_sources, start=2):
             name = await self._upload_input(extra)
-            self._add_reference_image(workflow, name, index, spec.megapixels, scale_node)
+            self._add_reference_image(workflow, name, index, binding)
         return await self._run(workflow, on_progress)
 
     @staticmethod
     def _add_reference_image(
-        workflow: dict[str, Any],
-        server_name: str,
-        index: int,
-        megapixels: float,
-        scale_template: str,
+        workflow: dict[str, Any], server_name: str, index: int, binding: _Binding
     ) -> None:
-        """Add a LoadImage→ImageScaleToTotalPixels pair for one reference image and wire its
-        scaled output into the image{index} slot of every prompt encoder. The scale node's
-        settings are cloned from the primary's so every image is sized the same way."""
+        """Add one reference image: a LoadImage→ImageScaleToTotalPixels→VAEEncode chain whose
+        latent wraps BOTH guider inputs in a new ReferenceLatent. Positive and negative get the
+        same reference so the zeroed negative stays the unconditioned twin of the positive;
+        the scale settings are cloned from the primary's so every image is sized alike."""
+        assert binding.total_pixels is not None and binding.vae is not None
         load_id = f"jbrain_ref_load_{index}"
         scale_id = f"jbrain_ref_scale_{index}"
+        encode_id = f"jbrain_ref_encode_{index}"
         workflow[load_id] = {"class_type": "LoadImage", "inputs": {_INPUT_IMAGE_KEY: server_name}}
-        scale_inputs = dict(workflow[scale_template]["inputs"])
+        scale_inputs = dict(workflow[binding.total_pixels]["inputs"])
         scale_inputs["image"] = [load_id, 0]
-        scale_inputs["megapixels"] = megapixels
         workflow[scale_id] = {"class_type": "ImageScaleToTotalPixels", "inputs": scale_inputs}
-        for node in workflow.values():
-            if node.get("class_type") == _EDIT_ENCODER_CLASS:
-                node["inputs"][f"image{index}"] = [scale_id, 0]
+        workflow[encode_id] = {
+            "class_type": "VAEEncode",
+            "inputs": {"pixels": [scale_id, 0], "vae": [binding.vae, 0]},
+        }
+        guider = workflow[binding.guider]["inputs"]
+        for side in ("positive", "negative"):
+            ref_id = f"jbrain_ref_{side}_{index}"
+            workflow[ref_id] = {
+                "class_type": "ReferenceLatent",
+                "inputs": {"conditioning": guider[side], "latent": [encode_id, 0]},
+            }
+            guider[side] = [ref_id, 0]
 
     async def _run(self, workflow: dict[str, Any], on_progress: OnProgress | None) -> bytes:
         """Submit + await the final image. With `on_progress` we drive ComfyUI's
@@ -383,14 +370,11 @@ class ComfyUiImageGen:
     def _fill_common(
         self, workflow: dict[str, Any], spec: GenSpec | EditSpec, binding: _Binding
     ) -> None:
-        workflow[binding.prompt]["inputs"][binding.prompt_key] = spec.prompt
-        # Only overwrite the negative node when a negative prompt was given, so an empty
-        # one leaves the graph's authored default untouched.
-        if binding.negative is not None and spec.negative_prompt:
-            workflow[binding.negative]["inputs"][binding.prompt_key] = spec.negative_prompt
-        sampler = workflow[binding.sampler]["inputs"]
-        sampler["seed"] = spec.seed
-        sampler["steps"] = spec.steps
+        # No negative prompt slot: the distilled model runs at CFG 1, where a negative has no
+        # effect, so the graph feeds the guider a zeroed copy of the positive instead.
+        workflow[binding.prompt]["inputs"]["text"] = spec.prompt
+        workflow[binding.seed]["inputs"]["noise_seed"] = spec.seed
+        workflow[binding.scheduler]["inputs"]["steps"] = spec.steps
 
     async def _upload_input(self, data: bytes) -> str:
         """POST the source PNG; ComfyUI returns the server-side name to reference
@@ -451,6 +435,11 @@ class ComfyUiImageGen:
         # surface it now rather than polling out the whole timeout budget.
         status = entry.get("status")
         if isinstance(status, dict) and status.get("status_str") == "error":
+            # An interrupt (the owner's Stop, or the render service's floor watchdog) ends the
+            # run as an error too; it must surface as an interrupt on the polled path just as
+            # the WebSocket path reports it, or a floor stop reads as a model failure.
+            if _was_interrupted(status):
+                raise ImageGenInterrupted("the render was stopped")
             raise ImageGenError(f"ComfyUI run failed: {status!r}")
         outputs = entry.get("outputs")
         if not isinstance(outputs, dict):

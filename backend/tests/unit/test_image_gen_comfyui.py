@@ -23,16 +23,8 @@ from jbrain.image_gen.fake import FakeImageGen
 BASE = "http://comfyui:8188"
 PNG = b"\x89PNG\r\n\x1a\n" + b"the-rendered-bytes"
 
-GEN = GenSpec(prompt="a cat", width=768, height=512, steps=12, seed=42, model="qwen-image-2512")
-EDIT = EditSpec(
-    prompt="add a hat",
-    width=512,
-    height=512,
-    steps=8,
-    seed=7,
-    model="qwen-image-edit",
-    megapixels=1.6,
-)
+GEN = GenSpec(prompt="a cat", width=768, height=512, steps=4, seed=42, model="flux2-klein-4b")
+EDIT = EditSpec(prompt="add a hat", steps=4, seed=7, model="flux2-klein-4b-edit", megapixels=1.6)
 
 _OUT_IMAGE = {"filename": "out.png", "subfolder": "", "type": "output"}
 _HISTORY_DONE = {"abc123": {"outputs": {"7": {"images": [_OUT_IMAGE]}}}}
@@ -69,81 +61,53 @@ async def test_generate_submit_poll_view_happy_path() -> None:
     assert calls == ["POST /prompt", "GET /history/abc123", "GET /view"]
 
 
+def _recording(seen: dict, uploads: list[bytes] | None = None):  # type: ignore[no-untyped-def]
+    """A ComfyUI that records the submitted graph (and any uploads, named in1.png, in2.png…)."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/upload/image":
+            if uploads is not None:
+                uploads.append(request.content)
+            n = len(uploads) if uploads is not None else 1
+            return httpx.Response(200, json={"name": f"in{n}.png"})
+        if request.url.path == "/prompt":
+            seen["wf"] = json.loads(request.content)["prompt"]
+            return httpx.Response(200, json={"prompt_id": "abc123"})
+        if request.url.path == "/history/abc123":
+            return httpx.Response(200, json=_HISTORY_DONE)
+        return httpx.Response(200, content=PNG)
+
+    return handle
+
+
 async def test_generate_fills_prompt_seed_steps_and_dims() -> None:
+    """The klein graph splits the sampler: the seed is RandomNoise's, the steps the
+    Flux2Scheduler's, and the dims go to BOTH the latent and the scheduler (whose sigma shift
+    depends on resolution)."""
     seen: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/prompt":
-            wf = json.loads(request.content)["prompt"]
-            seen["wf"] = wf
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    await _client(handle).generate(GEN)
+    await _client(_recording(seen)).generate(GEN)
     wf = seen["wf"]
-    # Node ids match the on-box-validated Qwen-Image graph (see comfyui.py bindings).
-    assert wf["6"]["inputs"]["text"] == "a cat"
-    assert wf["3"]["inputs"]["seed"] == 42
-    assert wf["3"]["inputs"]["steps"] == 12
-    assert wf["58"]["inputs"]["width"] == 768 and wf["58"]["inputs"]["height"] == 512
-    # No negative prompt given → the negative node keeps its authored (empty) default.
-    assert wf["7"]["inputs"]["text"] == ""
+    assert wf["4"]["inputs"]["text"] == "a cat"
+    assert wf["10"]["inputs"]["noise_seed"] == 42
+    assert wf["8"]["inputs"]["steps"] == 4
+    for node in ("9", "8"):
+        assert wf[node]["inputs"]["width"] == 768 and wf[node]["inputs"]["height"] == 512
 
 
-async def test_dreamshaper_model_drives_the_sdxl_graph() -> None:
-    """The dreamshaper model routes to the stock SDXL graph (CheckpointLoaderSimple), with
-    prompt/seed/steps/dims filled into its node ids (6/3/5) and the negative on node 7."""
-    import dataclasses
-
+async def test_generate_graph_is_the_distilled_klein_graph() -> None:
+    """The weights the catalog downloads, CFG 1 with a zeroed negative (the distilled model's
+    setting), and a tiled decode to keep the decode peak inside the co-load budget."""
     seen: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/prompt":
-            seen["wf"] = json.loads(request.content)["prompt"]
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    fast = dataclasses.replace(GEN, model="dreamshaper", steps=4, negative_prompt="blurry")
-    await _client(handle).generate(fast)
+    await _client(_recording(seen)).generate(GEN)
     wf = seen["wf"]
-    assert wf["4"]["class_type"] == "CheckpointLoaderSimple"  # the SDXL all-in-one loader
-    assert wf["6"]["inputs"]["text"] == "a cat"
-    assert wf["7"]["inputs"]["text"] == "blurry"
-    assert wf["3"]["inputs"]["seed"] == 42 and wf["3"]["inputs"]["steps"] == 4
-    assert wf["5"]["inputs"]["width"] == 768 and wf["5"]["inputs"]["height"] == 512
-
-
-async def test_fast_generate_drives_the_qwen_lightning_lora_graph() -> None:
-    """speed: fast routes to the qwen-image-lightning graph: the Qwen-Image graph with a
-    LoraLoaderModelOnly node (the 4-step Lightning LoRA) wired UNET(37)->LoRA(73)->AuraFlow(66)
-    and CFG pinned to 1. The driver still fills the shared prompt/seed/steps/dims slots."""
-    import dataclasses
-
-    seen: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/prompt":
-            seen["wf"] = json.loads(request.content)["prompt"]
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    fast = dataclasses.replace(GEN, model="qwen-image-lightning", steps=4)
-    await _client(handle).generate(fast)
-    wf = seen["wf"]
-    lora = wf["73"]
-    assert lora["class_type"] == "LoraLoaderModelOnly"
-    assert "Lightning-4steps" in lora["inputs"]["lora_name"]
-    assert lora["inputs"]["model"] == ["37", 0]  # off the UNET loader
-    assert wf["66"]["inputs"]["model"] == ["73", 0]  # AuraFlow consumes the LoRA output
-    assert wf["3"]["inputs"]["cfg"] == 1  # the distilled path runs CFG 1
-    assert wf["3"]["inputs"]["seed"] == 42 and wf["3"]["inputs"]["steps"] == 4
-    assert wf["6"]["inputs"]["text"] == "a cat"
+    assert wf["1"]["inputs"]["unet_name"] == "flux-2-klein-4b.safetensors"
+    assert wf["2"]["inputs"]["clip_name"] == "qwen_3_4b.safetensors"
+    assert wf["2"]["inputs"]["type"] == "flux2"
+    assert wf["3"]["inputs"]["vae_name"] == "flux2-vae.safetensors"
+    assert wf["6"]["inputs"]["cfg"] == 1
+    assert wf["5"]["class_type"] == "ConditioningZeroOut"
+    assert wf["6"]["inputs"]["negative"] == ["5", 0]
+    assert wf["12"]["class_type"] == "VAEDecodeTiled"
 
 
 async def test_generate_unknown_model_raises_rather_than_running_the_wrong_graph() -> None:
@@ -151,91 +115,39 @@ async def test_generate_unknown_model_raises_rather_than_running_the_wrong_graph
 
     gen = _client(lambda r: httpx.Response(404))
     with pytest.raises(ImageGenError):
-        await gen.generate(dataclasses.replace(GEN, model="not-a-real-model"))
-
-
-async def test_negative_prompt_fills_the_negative_node_in_both_graphs() -> None:
-    """A negative prompt lands on the negative encoder — node 7 (generate, CLIPTextEncode)
-    and node 69 (edit, the TextEncodeQwenImageEditPlus sibling of the positive 68)."""
-    seen: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/upload/image":
-            return httpx.Response(200, json={"name": "in.png"})
-        if request.url.path == "/prompt":
-            seen["wf"] = json.loads(request.content)["prompt"]
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    import dataclasses
-
-    await _client(handle).generate(dataclasses.replace(GEN, negative_prompt="blurry, text"))
-    assert seen["wf"]["7"]["inputs"]["text"] == "blurry, text"
-    assert seen["wf"]["6"]["inputs"]["text"] == "a cat"  # positive untouched
-
-    await _client(handle).edit(dataclasses.replace(EDIT, negative_prompt="watermark"), b"src")
-    assert seen["wf"]["69"]["inputs"]["prompt"] == "watermark"
-    assert seen["wf"]["68"]["inputs"]["prompt"] == EDIT.prompt  # positive untouched
+        await gen.generate(dataclasses.replace(GEN, model="qwen-image-2512"))
 
 
 async def test_edit_uploads_source_then_renders() -> None:
     uploaded: list[bytes] = []
-    referenced: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/upload/image":
-            uploaded.append(request.content)
-            return httpx.Response(200, json={"name": "input.png", "subfolder": "", "type": "input"})
-        if request.url.path == "/prompt":
-            graph = json.loads(request.content)["prompt"]
-            referenced["image"] = graph["41"]["inputs"]["image"]
-            referenced["megapixels"] = graph["79"]["inputs"]["megapixels"]
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
+    seen: dict = {}
     source = b"\x89PNG\r\n\x1a\nsource"
-    out = await _client(handle).edit(EDIT, source)
+    out = await _client(_recording(seen, uploaded)).edit(EDIT, source)
     assert out == PNG
+    wf = seen["wf"]
     # The source bytes were uploaded and the returned server name fed the graph.
     assert uploaded and source in uploaded[0]
-    assert referenced["image"] == "input.png"
-    # The resolution's total-pixel budget reached the scale node.
-    assert referenced["megapixels"] == 1.6
+    assert wf["4"]["inputs"]["image"] == "in1.png"
+    # The resolution's total-pixel budget reached the scale node; the prompt, seed and steps
+    # their own nodes.
+    assert wf["5"]["inputs"]["megapixels"] == 1.6
+    assert wf["8"]["inputs"]["text"] == "add a hat"
+    assert wf["16"]["inputs"]["noise_seed"] == 7
+    assert wf["14"]["inputs"]["steps"] == 4
 
 
-async def test_fast_edit_drives_the_qwen_edit_lightning_lora_graph() -> None:
-    """speed: fast on edit routes to the qwen-image-edit-lightning graph: the edit graph with a
-    LoraLoaderModelOnly node (74) wired UNET(12)->LoRA(74)->AuraFlow(67) and CFG pinned to 1,
-    while the shared prompt/source/megapixel slots still fill exactly as the quality graph's."""
-    import dataclasses
-
+async def test_edit_graph_references_the_source_on_both_guider_sides() -> None:
+    """Klein is told what to edit by a ReferenceLatent of the encoded source on the positive
+    AND the zeroed negative, and the latent/scheduler size follows the scaled source."""
     seen: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/upload/image":
-            return httpx.Response(200, json={"name": "in.png"})
-        if request.url.path == "/prompt":
-            seen["wf"] = json.loads(request.content)["prompt"]
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    fast = dataclasses.replace(EDIT, model="qwen-image-edit-lightning", steps=4)
-    await _client(handle).edit(fast, b"\x89PNG\r\n\x1a\nsource")
+    await _client(_recording(seen, [])).edit(EDIT, b"src")
     wf = seen["wf"]
-    lora = wf["74"]
-    assert lora["class_type"] == "LoraLoaderModelOnly"
-    assert "Lightning-4steps" in lora["inputs"]["lora_name"]
-    assert lora["inputs"]["model"] == ["12", 0]  # off the edit UNET loader
-    assert wf["67"]["inputs"]["model"] == ["74", 0]  # AuraFlow consumes the LoRA output
-    assert wf["65"]["inputs"]["cfg"] == 1 and wf["65"]["inputs"]["steps"] == 4
-    assert wf["68"]["inputs"]["prompt"] == EDIT.prompt  # the shared slots still fill
-    assert wf["41"]["inputs"]["image"] == "in.png"
+    guider = wf["12"]["inputs"]
+    for side, conditioning in (("positive", ["8", 0]), ("negative", ["9", 0])):
+        ref = wf[guider[side][0]]
+        assert ref["class_type"] == "ReferenceLatent"
+        assert ref["inputs"] == {"conditioning": conditioning, "latent": ["7", 0]}
+    assert wf["15"]["inputs"]["width"] == ["6", 0] and wf["14"]["inputs"]["height"] == ["6", 1]
 
 
 async def test_edit_unknown_model_raises_rather_than_running_the_wrong_graph() -> None:
@@ -243,42 +155,34 @@ async def test_edit_unknown_model_raises_rather_than_running_the_wrong_graph() -
 
     gen = _client(lambda r: httpx.Response(404))
     with pytest.raises(ImageGenError):
-        await gen.edit(dataclasses.replace(EDIT, model="not-a-real-edit-model"), b"src")
+        await gen.edit(dataclasses.replace(EDIT, model="qwen-image-edit"), b"src")
 
 
-async def test_edit_with_reference_images_uploads_and_wires_each_encoder() -> None:
-    """Multi-image edit: every image is uploaded, and each reference is wired into the
-    image{n} slot of BOTH TextEncodeQwenImageEditPlus encoders via its own LoadImage→scale
-    pair — the primary stays image1 (the latent base)."""
+async def test_edit_with_reference_images_chains_a_reference_latent_per_image() -> None:
+    """Multi-image edit: every image is uploaded, and each reference gets its own
+    LoadImage→scale→VAEEncode chain folded into BOTH guider inputs as one more
+    ReferenceLatent — the primary's references stay innermost, so it is still what is edited."""
     uploaded: list[bytes] = []
-    graph: dict = {}
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/upload/image":
-            uploaded.append(request.content)
-            # Distinct server names per upload so the wiring is unambiguous.
-            return httpx.Response(200, json={"name": f"in{len(uploaded)}.png"})
-        if request.url.path == "/prompt":
-            graph.update(json.loads(request.content)["prompt"])
-            return httpx.Response(200, json={"prompt_id": "abc123"})
-        if request.url.path == "/history/abc123":
-            return httpx.Response(200, json=_HISTORY_DONE)
-        return httpx.Response(200, content=PNG)
-
-    out = await _client(handle).edit(EDIT, b"primary", extra_sources=[b"ref-a", b"ref-b"])
+    seen: dict = {}
+    out = await _client(_recording(seen, uploaded)).edit(
+        EDIT, b"primary", extra_sources=[b"ref-a", b"ref-b"]
+    )
     assert out == PNG
     assert len(uploaded) == 3  # primary + 2 references each uploaded
-    encoders = [n for n in graph.values() if n["class_type"] == "TextEncodeQwenImageEditPlus"]
-    assert len(encoders) == 2  # positive + negative
-    for enc in encoders:
-        # image1 is the primary's scaled output (node 79); image2/image3 are the references'.
-        assert "image2" in enc["inputs"] and "image3" in enc["inputs"]
-        scale2, scale3 = enc["inputs"]["image2"][0], enc["inputs"]["image3"][0]
-        assert graph[scale2]["class_type"] == "ImageScaleToTotalPixels"
-        load2 = graph[scale2]["inputs"]["image"][0]
-        assert graph[load2]["class_type"] == "LoadImage"
-        assert graph[load2]["inputs"]["image"] == "in2.png"
-        assert graph[graph[scale3]["inputs"]["image"][0]]["inputs"]["image"] == "in3.png"
+    wf = seen["wf"]
+    for side, primary_ref in (("positive", "10"), ("negative", "11")):
+        outer = wf[wf["12"]["inputs"][side][0]]  # the last reference added (ref 3)
+        inner = wf[outer["inputs"]["conditioning"][0]]  # ref 2
+        assert outer["class_type"] == inner["class_type"] == "ReferenceLatent"
+        assert inner["inputs"]["conditioning"] == [primary_ref, 0]
+        for ref, name in ((inner, "in2.png"), (outer, "in3.png")):
+            encode = wf[ref["inputs"]["latent"][0]]
+            assert encode["class_type"] == "VAEEncode"
+            assert encode["inputs"]["vae"] == ["3", 0]
+            scale = wf[encode["inputs"]["pixels"][0]]
+            assert scale["class_type"] == "ImageScaleToTotalPixels"
+            assert scale["inputs"]["megapixels"] == 1.6
+            assert wf[scale["inputs"]["image"][0]]["inputs"]["image"] == name
 
 
 async def test_await_polls_until_outputs_appear() -> None:
@@ -340,6 +244,23 @@ async def test_runtime_error_status_fails_fast_not_timeout() -> None:
         )
 
     with pytest.raises(ImageGenError):
+        await _client(handle).generate(GEN)
+
+
+async def test_an_interrupted_run_on_the_polled_path_is_an_interrupt() -> None:
+    """The render service's floor watchdog interrupts ComfyUI; the plain (no progress) path
+    polls history, where an interrupt is an error status. It must read as an interrupt."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/prompt":
+            return httpx.Response(200, json={"prompt_id": "abc123"})
+        status = {
+            "status_str": "error",
+            "messages": [["execution_start", {}], ["execution_interrupted", {"node_id": "11"}]],
+        }
+        return httpx.Response(200, json={"abc123": {"status": status, "outputs": {}}})
+
+    with pytest.raises(ImageGenInterrupted):
         await _client(handle).generate(GEN)
 
 

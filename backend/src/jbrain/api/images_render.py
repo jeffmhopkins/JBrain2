@@ -2,8 +2,9 @@
 
 `GET /images/generated` lists the owner's gallery; `POST /images/generate` and
 `POST /images/edit` drive ONE render through `app.state.image_render` (the shared
-`ImageRenderService`, Wave L2) so the screen renders WITHOUT waking jerv — the LLM stays
-unloaded (docs/archive/IMAGE_LAUNCHER_PLAN.md). Every route is `OwnerDep` + RLS-scoped: the
+`ImageRenderService`, Wave L2) so the screen renders WITHOUT waking jerv, beside whatever
+language model is resident — never by unloading it (docs/archive/IMAGE_LAUNCHER_PLAN.md).
+Every route is `OwnerDep` + RLS-scoped: the
 `generated_images` table is owner-only (a non-owner principal sees zero rows, can't insert),
 so the surface is unreachable by a scoped/capability token.
 
@@ -32,6 +33,7 @@ from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInt
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
+    NoRoomError,
     RenderValidationError,
 )
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
@@ -76,29 +78,26 @@ def _summary(row: GeneratedImage) -> GeneratedImageOut:
     )
 
 
-# The client's request bodies arrive camelCase (negativePrompt, sourceImageId); accept them by
+# The client's request bodies arrive camelCase (sourceImageId); accept them by
 # alias while keeping snake-case fields, so the backend convention holds and the wire matches.
 class _CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
+# One distilled model with a fixed 4-step schedule at CFG 1, so there is no speed tier, step
+# count or negative prompt to choose. An older client that still sends them is ignored rather
+# than refused (pydantic drops unknown fields).
 class GenerateImageRequest(_CamelModel):
     prompt: str
-    speed: str = "quality"
     aspect: str = "square"
     resolution: str = "medium"
-    steps: int | None = None
     seed: int | None = None
-    negative_prompt: str = ""
 
 
 class EditImageRequest(_CamelModel):
     prompt: str
-    speed: str = "quality"
     resolution: str = "medium"
-    steps: int | None = None
     seed: int | None = None
-    negative_prompt: str = ""
     # A prior render to edit, when the source isn't an uploaded file part.
     source_image_id: str | None = None
 
@@ -146,9 +145,9 @@ async def delete_generated_image(image_id: str, owner: OwnerDep, request: Reques
 async def generate_image(
     body: GenerateImageRequest, owner: OwnerDep, request: Request
 ) -> GeneratedImageOut:
-    """Text→image through the shared render service. RLS-scoped; the render frees any resident
-    local LLM first (the point — the brain stays unloaded). The typed render errors map to a
-    clean 400/409/502, never a stack trace."""
+    """Text→image through the shared render service. RLS-scoped; the render runs beside the
+    resident language model or not at all. The typed render errors map to a clean
+    400/409/502/503, never a stack trace."""
     prompt = body.prompt.strip()
     if not prompt:
         raise HTTPException(status_code=400, detail="prompt is required")
@@ -158,13 +157,12 @@ async def generate_image(
             prompt=prompt,
             aspect=body.aspect,
             resolution=body.resolution,
-            steps=body.steps,
             seed=body.seed,
-            speed=body.speed,
-            negative_prompt=body.negative_prompt,
         )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ImageGenInterrupted as exc:
         raise HTTPException(status_code=409, detail="the render was stopped") from exc
     except ImageGenError as exc:
@@ -251,13 +249,12 @@ async def edit_image(
             source_sha=source_sha,
             resolution=body.resolution,
             extra_sources=extra_sources,
-            steps=body.steps,
             seed=body.seed,
-            speed=body.speed,
-            negative_prompt=body.negative_prompt,
         )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ImageGenInterrupted as exc:
         raise HTTPException(status_code=409, detail="the render was stopped") from exc
     except ImageGenError as exc:
