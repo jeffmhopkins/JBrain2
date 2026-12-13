@@ -933,6 +933,8 @@ class Relay:
             await self._vnc_bridge(vnc_reader, vnc_writer, reader, writer)
         finally:
             vnc_writer.close()
+            with contextlib.suppress(ConnectionError):
+                await vnc_writer.wait_closed()
 
     async def _vnc_bridge(
         self,

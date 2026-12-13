@@ -3,12 +3,13 @@
 `POST /api/coder/sessions/{sid}/vnc-ticket` mints a one-time ticket, and
 `/api/coder/sessions/{sid}/vnc` is the WebSocket the viewer redeems it on. The viewer is
 noVNC parsing a stream the sandbox writes, so the PWA runs it in a sandboxed frame with an
-opaque origin (`frontend/coder-vnc.html`): the frame holds none of the owner's cookies and
-its handshake carries `Origin: null` and no cookie at all. The ticket is what stands in for
-the cookie: minted by the owner's own session, bound to one sid and to the session token
-and device that minted it, good for `TICKET_TTL_S`, redeemed once as the socket's first
-message (never in a URL, so no proxy log holds it). The socket then re-checks that minting
-session every 30 s like any cookie-authed socket, and ends when it is revoked.
+opaque origin (`frontend/coder-vnc.html`): the frame holds none of the owner's cookies, its
+handshake carries `Origin: null`, and nothing here reads a cookie off it. The ticket is
+what stands in for the cookie: minted by the owner's own session, bound to one sid and to
+the session token and device that minted it, good for `TICKET_TTL_S`, redeemed once as the
+socket's first message (never in a URL, so no proxy log holds it). The socket then
+re-checks that minting session every 30 s like any cookie-authed socket, and ends when it
+is revoked.
 
 The upstream is the session's gateway `/vnc` on `coder_core` (a desktop session's only),
 with the relay secret, opened with a bounded `max_size` and `max_queue`; browser frames
@@ -55,7 +56,10 @@ TICKET_TTL_S: Final = 30.0
 # Outstanding tickets per session: a viewer reloaded in a loop cannot grow the store.
 MAX_TICKETS: Final = 8
 TICKET_CHARS: Final = 64
-FIRST_MESSAGE_S: Final = 10.0
+FIRST_MESSAGE_S: Final = 5.0
+# Sockets accepted but not yet signed in, for the whole process: the accept comes before the
+# ticket, so this is what bounds strangers holding sockets open on the public site.
+MAX_PENDING: Final = 8
 # The gateway's `/vnc` frame cap: the relay frames each read of at most 64 KiB.
 MAX_FRAME: Final = 256 * 1024
 MAX_QUEUE: Final = 16
@@ -63,6 +67,7 @@ MAX_VNCS: Final = 2
 
 _TICKETS_ATTR = "coder_vnc_tickets"
 _OPEN_ATTR = "coder_vnc_open"
+_PENDING_ATTR = "coder_vnc_pending"
 
 
 @dataclass(frozen=True)
@@ -216,33 +221,58 @@ async def vnc_ticket(request: Request, owner: OwnerDep, sid: str) -> dict[str, s
         raise HTTPException(status_code=409, detail="the session is not running a desktop")
     settings = cast(Settings, request.app.state.settings)
     token = session_token(request, settings)
+    if not token:
+        # Signed in some other way than the session cookie: nothing the socket could re-check.
+        raise HTTPException(status_code=401, detail="the viewer needs a signed-in session")
     ticket = tickets_of(request.app).mint(sid, owner.id, token, device_key(request))
     return {"ticket": ticket}
 
 
-async def _first_message(websocket: WebSocket) -> str:
+async def _first_message(websocket: WebSocket) -> str | None:
+    """The ticket the viewer sent, "" for anything else, None once it has hung up."""
     try:
         message = await asyncio.wait_for(websocket.receive(), FIRST_MESSAGE_S)
     except TimeoutError:
         return ""
+    if message.get("type") == "websocket.disconnect":
+        return None
     text = message.get("text")
     return text if isinstance(text, str) else ""
 
 
+async def _signed_in(websocket: WebSocket) -> str | None:
+    """Accept, then wait for the first message under the pending cap; None when there is
+    nothing left to answer (closed past the cap, or the viewer hung up)."""
+    state = websocket.app.state
+    pending = cast(int, getattr(state, _PENDING_ATTR, 0))
+    if pending >= MAX_PENDING:
+        await websocket.close(code=4429)
+        return None
+    setattr(state, _PENDING_ATTR, pending + 1)
+    try:
+        await websocket.accept()
+        return await _first_message(websocket)
+    finally:
+        setattr(state, _PENDING_ATTR, cast(int, getattr(state, _PENDING_ATTR)) - 1)
+
+
 @router.websocket("/coder/sessions/{sid}/vnc")
 async def coder_vnc(websocket: WebSocket, sid: str) -> None:
-    """4403 on a foreign Origin; after the accept, 4401 without a good ticket as the first
-    message or once its session no longer authenticates as the owner who minted it, 4404
-    for a session that is not running with the desktop, 4429 past `MAX_VNCS` viewers, all
-    before any upstream is opened."""
+    """4403 on a foreign Origin, 4429 past `MAX_PENDING` sockets waiting to sign in; after
+    the accept, 4401 without a good ticket as the first message or once its session no
+    longer authenticates as the owner who minted it, 4404 for a session that is not
+    running with the desktop, 4429 past `MAX_VNCS` viewers, all before any upstream is
+    opened."""
     settings = cast(Settings, websocket.app.state.settings)
     # The viewer's frame is opaque, so its Origin is "null"; a real foreign Origin is a
     # page that has no business here, ticket or not.
     if websocket.headers.get("origin") != "null" and not origin_allowed(websocket, settings):
         await websocket.close(code=4403)
         return
-    await websocket.accept()
-    ticket = tickets_of(websocket.app).redeem(await _first_message(websocket), sid)
+    first = await _signed_in(websocket)
+    if first is None:
+        return
+    ticket = tickets_of(websocket.app).redeem(first, sid)
     principal = None
     if ticket is not None and ticket.device == device_key(websocket):
         principal = await service.authenticate(

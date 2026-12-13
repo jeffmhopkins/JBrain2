@@ -24,8 +24,13 @@ export function startViewer(env: ViewerEnv): void {
   const { win, target } = env;
   const tell = (event: ViewerEvent) => win.parent.postMessage(event, "*");
   const found = parseViewerHash(win.location.hash);
-  // The ticket is single-use, but it still need not sit in the frame's address.
-  win.history.replaceState(null, "", win.location.pathname);
+  // The ticket is single-use, but it still need not sit in the frame's address. Some
+  // engines refuse history edits in an opaque-origin document; the viewer runs regardless.
+  try {
+    win.history.replaceState(null, "", win.location.pathname);
+  } catch {
+    // Left in the fragment: redeemed by the time anyone could read it.
+  }
   if (found === null) {
     tell({ kind: "closed", code: CLOSE_NO_TICKET });
     return;

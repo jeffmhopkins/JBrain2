@@ -128,6 +128,30 @@ describe("startViewer", () => {
     expect(rfb?.viewOnly).toBe(true);
   });
 
+  it("runs where the engine refuses the history edit", () => {
+    const parent = { postMessage: vi.fn() };
+    const urls: string[] = [];
+    startViewer({
+      win: {
+        parent,
+        location: { hash: `#sid=${SID}&t=x`, pathname: "/", protocol: "https:", host: "h" },
+        history: {
+          replaceState: () => {
+            throw new Error("SecurityError");
+          },
+        },
+        addEventListener: vi.fn(),
+      } as unknown as Window,
+      target: document.createElement("div"),
+      Rfb: FakeRfb as never,
+      socket: (url) => {
+        urls.push(url);
+        return new FakeSocket(url) as unknown as WebSocket;
+      },
+    });
+    expect(urls).toHaveLength(1);
+  });
+
   it("dials nothing without a usable fragment", () => {
     const { parent, sockets } = env("");
     expect(sockets).toHaveLength(0);

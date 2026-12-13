@@ -1492,8 +1492,12 @@ The agent spent whole turns rebuilding libraries from source because it could no
   and its requests carry no cookie, so it signs in with a one-time ticket instead
   (`POST …/vnc-ticket`, 30 s, bound to the sid and to the minting session's token and
   device, redeemed as the socket's first message, never in a URL); the socket re-checks that
-  session every 30 s and closes when it is revoked. `/assets/*` (public, hash-named code)
-  carry `Access-Control-Allow-Origin: *` so the opaque frame can load its module scripts.
+  session every 30 s and closes when it is revoked. At most eight sockets may wait to sign
+  in at once, for 5 s each. The page is built after the app as one file with its script
+  inlined (`frontend/vite.vnc.config.ts`): a fetch from an opaque origin carries no client
+  certificate, so the owner site would refuse a script loaded by URL. The service worker
+  never answers it (`navigateFallbackDenylist`), and the pane gives up after 20 s with
+  Reconnect if the frame never reports.
   The frame tells the PWA only `connected` and `closed` with a code, and the tab words each
   itself. Checked in Chromium through the real Caddyfile: the frame's origin is `null`, its
   socket carries `Origin: null` and no cookie, clicks send nothing until Take control, and

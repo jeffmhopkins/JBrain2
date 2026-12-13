@@ -3299,9 +3299,12 @@ jcode, which keeps its own **Code** tile until C5 retires it.
   only while the session runs and kept mounted across tabs; a refusal close names itself
   (too many terminals) and offers Reconnect.
 - **Desktop** (C6b) is the session's screen, live: a thin bar with the status word
-  (*Connecting…*, *Watching*, *You have control*, *Closed*) and **Take control** /
+  (*Connecting…*, *Watching*, *You have control*, *Closed*; a frame silent for 20 s closes) and **Take control** /
   **Give back control**, over the noVNC view scaled to the pane. It is **view-only** until
-  the owner takes control, which hands keys and pointer to the sandbox's browser. The view
+  the owner takes control, which hands keys and pointer to the sandbox's browser and shows
+  an amber line under the bar: the keys go to the sandbox's screen, never type a password
+  there (the pixels are the sandbox's and can imitate anything). Unlike Terminal, the view
+  is unmounted when the owner leaves the tab and dialed afresh on return. The view
   runs in a sandboxed frame with an opaque origin (`coder-vnc.html`), dialed only while
   the tab is open (each view is one of the session's two viewer slots); the frame reports
   only *connected* and *closed*, and the pane words every close itself (already open in

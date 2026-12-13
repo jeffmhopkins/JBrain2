@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:mock": "VITE_MOCK=1 vite",
-    "build": "vite build",
+    "build": "vite build && vite build -c vite.vnc.config.ts",
     "preview": "vite preview",
     "lint": "biome check .",
     "format": "biome check --write .",

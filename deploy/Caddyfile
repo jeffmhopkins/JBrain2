@@ -126,14 +126,11 @@
 
 		# The Coder desktop viewer (frontend/coder-vnc.html) parses a stream a hostile sandbox
 		# writes, so it runs with an opaque origin: under this sandbox CSP even when opened
-		# directly, and in a sandboxed frame in the PWA. Its own module scripts then load
-		# cross-origin (Origin: null), so the hash-named assets, public code with no secret in
-		# them, are readable by any origin; no credential is ever sent with them.
+		# directly, and in a sandboxed frame in the PWA. Its script is inlined, because a
+		# fetch from an opaque origin carries no client certificate for the owner site.
 		@vnc path /coder-vnc.html
 		header @vnc Content-Security-Policy "sandbox allow-scripts; frame-ancestors 'self'"
 		header @vnc Cache-Control "no-cache"
-		@assets path /assets/*
-		header @assets Access-Control-Allow-Origin "*"
 
 		file_server
 	}

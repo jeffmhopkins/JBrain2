@@ -22,9 +22,9 @@ const BUILD_TIME = new Date().toISOString();
 export default defineConfig({
   // Entries built into one /srv/www: the owner app (index.html), the member
   // dashboard (dash.html, served at /dash inside the forked app's WebView), the
-  // owner debug console (debug-console.html, a token-authed standalone page), and
-  // the Coder desktop viewer (coder-vnc.html, framed with an opaque origin; Caddy
-  // serves it under a `sandbox` CSP and lets that origin load the shared assets).
+  // owner debug console (debug-console.html, a token-authed standalone page). The
+  // Coder desktop viewer (coder-vnc.html) is built after these by vite.vnc.config.ts,
+  // as one page with its script inlined.
   // Assets are shared and hash-named, so all pick up a new deploy.
   build: {
     rollupOptions: {
@@ -32,7 +32,6 @@ export default defineConfig({
         main: "index.html",
         dash: "dash.html",
         "debug-console": "debug-console.html",
-        "coder-vnc": "coder-vnc.html",
       },
     },
   },
@@ -52,7 +51,9 @@ export default defineConfig({
         // SPA fallback would answer it with this app on the owner's own installed PWA.
         // An /api download (the box certificate) must reach the box, never be answered with
         // index.html saved under the file's name.
-        navigateFallbackDenylist: [/^\/s\//, /^\/api\//],
+        // The Coder desktop viewer must always come from the network, under Caddy's sandbox
+        // CSP, never as this app from the fallback.
+        navigateFallbackDenylist: [/^\/s\//, /^\/api\//, /^\/coder-vnc\.html/],
       },
       manifest: {
         name: "JBrain",

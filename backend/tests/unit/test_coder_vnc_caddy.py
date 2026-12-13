@@ -1,8 +1,7 @@
 """The Coder desktop viewer's page through the real Caddyfile in a real Caddy (the stack from
 test_owner_site). The viewer parses a stream a hostile sandbox writes, so its page must run
 with an opaque origin even when opened directly, and only its framing by the PWA itself is
-allowed; the hash-named assets it loads from that opaque origin must be readable cross-origin,
-and nothing else gains a CORS header."""
+allowed. Its script is inlined, so nothing gains a CORS header for it."""
 
 from __future__ import annotations
 
@@ -35,10 +34,9 @@ def test_the_viewer_page_is_sandboxed_and_framed_only_by_the_app(stack: _Stack) 
     assert "access-control-allow-origin" not in headers
 
 
-def test_only_the_hashed_assets_are_readable_cross_origin(stack: _Stack) -> None:  # noqa: F811
+def test_nothing_is_opened_to_other_origins(stack: _Stack) -> None:  # noqa: F811
     stack.start()
-    assert _headers(stack, "/assets/coder-vnc-abc123.js")["access-control-allow-origin"] == ["*"]
-    for path in ("/", "/index.html", "/api/coder/sessions"):
+    for path in ("/", "/index.html", "/assets/app-abc123.js", "/api/coder/sessions"):
         assert "access-control-allow-origin" not in _headers(stack, path), path
     # The app's own pages keep the plain framing policy.
     assert _headers(stack, "/")["content-security-policy"] == ["frame-ancestors 'self'"]

@@ -361,3 +361,29 @@ def test_a_text_frame_from_the_viewer_closes_it(monkeypatch: pytest.MonkeyPatch)
         ws.send_text("hello")
         ws.receive_bytes()
     assert info.value.code == 1003
+
+
+def test_strangers_waiting_to_sign_in_are_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    setattr(rig.app.state, vnc_bridge._PENDING_ATTR, vnc_bridge.MAX_PENDING)
+    assert rig.close_code(rig.ticket()) == 4429
+    assert getattr(rig.app.state, vnc_bridge._PENDING_ATTR) == vnc_bridge.MAX_PENDING
+    setattr(rig.app.state, vnc_bridge._PENDING_ATTR, vnc_bridge.MAX_PENDING - 1)
+    assert rig.close_code(rig.ticket()) == 1000
+    assert getattr(rig.app.state, vnc_bridge._PENDING_ATTR) == vnc_bridge.MAX_PENDING - 1
+    assert len(rig.connect.calls) == 1
+
+
+async def test_a_viewer_that_hangs_up_first_gets_no_answer() -> None:
+    class Gone:
+        async def receive(self) -> dict[str, Any]:
+            return {"type": "websocket.disconnect", "code": 1001}
+
+    assert await vnc_bridge._first_message(Gone()) is None  # type: ignore[arg-type]
+
+
+def test_no_ticket_without_a_session_cookie(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    monkeypatch.setattr(vnc_bridge, "session_token", lambda conn, s: "")
+    response = rig.client.post(f"/api/coder/sessions/{SID}/vnc-ticket")
+    assert response.status_code == 401

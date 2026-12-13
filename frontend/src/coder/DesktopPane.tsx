@@ -12,6 +12,9 @@ import { parseViewerEvent, viewerSrc } from "./vncMessages";
 const CLOSE_NO_TICKET = 4401;
 const CLOSE_NOT_RUNNING = 4404;
 const CLOSE_TOO_MANY = 4429;
+// A frame that never reports (its script refused, a dead socket that never closed) would
+// otherwise leave the pane on Connecting… with no way to retry.
+export const CONNECT_TIMEOUT_MS = 20_000;
 
 type Status = { kind: "connecting" } | { kind: "live" } | { kind: "closed"; note: string };
 
@@ -76,6 +79,14 @@ export function DesktopPane({
     [onNotRunning],
   );
   useEffect(() => {
+    if (src === null || status.kind !== "connecting") return;
+    const timer = setTimeout(() => {
+      setStatus({ kind: "closed", note: "The desktop did not answer. Reconnect to try again." });
+      setSrc(null);
+    }, CONNECT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [src, status.kind]);
+  useEffect(() => {
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [onMessage]);
@@ -110,6 +121,11 @@ export function DesktopPane({
           {control ? "Give back control" : "Take control"}
         </button>
       </div>
+      {control && status.kind === "live" && (
+        <p className="coder-desktop-warn">
+          Your keys go to the sandbox's screen. Never type a password or secret there.
+        </p>
+      )}
       {status.kind === "closed" ? (
         <div className="coder-term-note">
           <p>{status.note}</p>

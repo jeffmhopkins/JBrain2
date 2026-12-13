@@ -756,6 +756,14 @@
   color: var(--text-2);
   font-size: var(--fs-secondary);
 }
+.coder-desktop-warn {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--amber);
+  font-size: var(--fs-micro);
+  border-bottom: 1px solid var(--border);
+}
 .coder-desktop-frame {
   flex: 1;
   min-height: 0;

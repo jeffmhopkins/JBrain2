@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { DesktopPane } from "./DesktopPane";
+import { CONNECT_TIMEOUT_MS, DesktopPane } from "./DesktopPane";
 
 const SID = "abcdefghijk";
 
@@ -43,6 +43,7 @@ describe("DesktopPane", () => {
     fireEvent.click(screen.getByRole("button", { name: "Take control" }));
     expect(post).toHaveBeenLastCalledWith({ control: true }, "*");
     expect(screen.getByText("You have control")).toBeInTheDocument();
+    expect(screen.getByText(/Never type a password/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Give back control" }));
     expect(post).toHaveBeenLastCalledWith({ control: false }, "*");
   });
@@ -88,6 +89,23 @@ describe("DesktopPane", () => {
     );
     render(<DesktopPane sid={SID} onNotRunning={vi.fn()} />);
     expect(await screen.findByText("the session is not running a desktop")).toBeInTheDocument();
+  });
+
+  it("gives up on a frame that never reports", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+      render(<DesktopPane sid={SID} onNotRunning={vi.fn()} />);
+      await act(async () => {});
+      expect(frameOf()).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(CONNECT_TIMEOUT_MS);
+      });
+      expect(screen.getByText(/did not answer/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops a ticket that lands after it unmounts", async () => {
