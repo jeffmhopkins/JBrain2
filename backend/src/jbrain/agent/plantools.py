@@ -18,16 +18,28 @@ from typing import TYPE_CHECKING, Any
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.research_presets import (
+    PresetError,
+    RenderedPreset,
+    available,
+    date_variables,
+    get,
+    render_preset,
+)
 from jbrain.db.session import scoped_session
 from jbrain.models.plan import (
     MAX_NOTE_CHARS,
     MAX_NOTES,
     MAX_PLAN_TITLE,
+    MAX_TASK_BRIEF,
+    MAX_TASKS,
     PlanRepo,
     TaskError,
+    first_open_task,
     has_open_checklist_item,
     needs_reapproval,
     normalize_tasks,
+    public_tasks,
     tasks_from_body,
     tasks_open,
 )
@@ -68,7 +80,7 @@ def plan_view(plan: AgentSessionPlan, session_id: str) -> ViewPayload:
             "session_id": session_id,
             "plan_id": str(plan.plan_id),
             "title": plan.title,
-            "tasks": plan.tasks,
+            "tasks": public_tasks(plan.tasks),
             "body": plan.body,
             "status": plan.status,
             "updated_at": plan.updated_at.isoformat(),
@@ -104,6 +116,12 @@ def format_tasks(plan: AgentSessionPlan) -> str:
     for t in plan.tasks:
         lines.append(_task_line(t))
         lines.extend(_task_line(st, "  ") for st in t.get("subtasks") or [])
+    # Only the brief of the task the plan is on, so a long template costs one brief per step.
+    current = first_open_task(plan.tasks)
+    if current is not None and current.get("brief"):
+        lines.append(
+            f"\nHow to work [{current['id']}], from the plan's template:\n{current['brief']}"
+        )
     return neutralize_boundary("\n".join(lines))
 
 
@@ -151,6 +169,52 @@ def plan_text(plan: AgentSessionPlan) -> str:
     return f"{format_tasks(plan)}\n\n{notes}" if notes else format_tasks(plan)
 
 
+def template_names() -> list[str]:
+    """The presets a plan can start from: the web research ones. A library- or reports-only
+    preset needs a worker whose tools stop it reaching the web, which plans do not have yet."""
+    return [
+        n
+        for n in available()
+        if (p := get(n)) is not None and p.engine == "pipeline" and p.source_mode == "web"
+    ]
+
+
+def _template_tasks(rp: RenderedPreset) -> list[dict[str, Any]]:
+    """A rendered preset as plan tasks: the public-records sweep first when the preset has
+    one, a task per research angle, then the write-up. Each carries its brief, and every
+    research task also carries the preset's method rules, which govern the gathering too."""
+    method = f"The template's rules for this report:\n{rp.objective.strip()}"
+    tasks: list[dict[str, Any]] = []
+    if rp.records_subject:
+        subject = rp.records_subject
+        tasks.append(
+            {
+                "title": f"Pull the public records for {subject}",
+                "brief": (
+                    f"Call public_records for {subject!r} with sources [identity] first to "
+                    "learn every name they have used, then call it again with the other "
+                    "sources under each name found. Note every record, with its link, in "
+                    "task_note: the profile cites these primary records first.\n\n" + method
+                ),
+            }
+        )
+    for title, brief in rp.angles:
+        tasks.append({"title": title, "brief": f"{brief.strip()}\n\n{method}"})
+    keep = f" with retention_days {rp.retention_days}" if rp.retention_days else ""
+    tasks.append(
+        {
+            "title": "Write the report and file it with save_report",
+            "brief": (
+                f"Question: {rp.question}\nSections, in this order: "
+                + "; ".join(rp.sections)
+                + f"\n\nWrite it from the plan's notes and file it with save_report{keep}, "
+                f"passing the question above.\n\n{method}"
+            ),
+        }
+    )
+    return tasks[:MAX_TASKS]
+
+
 def _has_open_work(plan: AgentSessionPlan) -> bool:
     # Any open task, blocked included: a plan waiting on a blocked task is still the plan.
     return tasks_open(plan.tasks) if plan.tasks is not None else has_open_checklist_item(plan.body)
@@ -179,6 +243,11 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
     async def plan(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         if not ctx.agent_session_id:
             return "There's no conversation to attach a plan to here."
+        template = arguments.get("template")
+        if template is not None:
+            return await _from_template(
+                template, arguments.get("variables"), ctx, ctx.agent_session_id
+            )
         title = " ".join(str(arguments.get("title") or "").split())[:MAX_PLAN_TITLE] or None
         start_new_asked = arguments.get("new_plan") is True
         async with scoped_session(maker, ctx.session) as session:
@@ -232,6 +301,46 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         else:
             note = "Saved."
         return ToolOutput(note, view=view, result_brief=label)
+
+    async def _from_template(
+        name: object, variables: object, ctx: ToolContext, sid: str
+    ) -> str | ToolOutput:
+        """Start a new plan from a research template. It is a draft like any other: it runs
+        on its own only after the owner approves it."""
+        names = template_names()
+        if not isinstance(name, str) or name not in names:
+            return f"Nothing saved: unknown template {name!r}; choose one of {names}."
+        if variables is not None and not isinstance(variables, dict):
+            return "Nothing saved: `variables` must be an object of the template's variables."
+        filled = date_variables(await _owner_tz(ctx))
+        filled.update({str(k): str(v) for k, v in (variables or {}).items()})
+        try:
+            rp = render_preset(name, filled)
+        except PresetError as exc:
+            return f"Nothing saved: {exc}"
+        drafted = _template_tasks(rp)
+        tasks = normalize_tasks(drafted)
+        for task, src in zip(tasks, drafted, strict=True):
+            task["brief"] = src["brief"][:MAX_TASK_BRIEF]
+        title = " ".join(rp.question.split())[:MAX_PLAN_TITLE]
+        async with scoped_session(maker, ctx.session) as session:
+            saved = await repo.create(session, sid, title=title, tasks=tasks, status="not_approved")
+        label = _STATUS_LABEL.get(saved.status, saved.status)
+        return ToolOutput(
+            f"Saved a new plan from the {name} template ({len(tasks)} tasks). Each task's "
+            "brief is shown with the plan while you work it. You can work it now in this turn;"
+            " it continues on its own only after the owner taps Approve.",
+            view=plan_view(saved, sid),
+            result_brief=label,
+        )
+
+    async def _owner_tz(ctx: ToolContext) -> str | None:
+        try:
+            from jbrain.settings_store import SqlSettingsStore
+
+            return await SqlSettingsStore(maker).owner_timezone(ctx.session)
+        except Exception:  # noqa: BLE001 - a template's dates fall back to UTC, never fail.
+            return None
 
     async def task_note(arguments: dict, ctx: ToolContext) -> str | ToolOutput:
         if not ctx.agent_session_id:

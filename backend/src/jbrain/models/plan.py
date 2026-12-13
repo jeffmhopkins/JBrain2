@@ -138,6 +138,9 @@ MAX_SUBTASKS = 15
 MAX_TASK_TITLE = 300
 MAX_TASK_RESULT = 300
 MAX_PLAN_TITLE = 200
+# A template task's brief: the template's angle and its method rules, re-fed for the task the
+# plan is on. Set only from a checked-in template, never by the model.
+MAX_TASK_BRIEF = 16_000
 # One note: a task's distilled findings or draft, not a raw dump.
 MAX_NOTE_CHARS = 20_000
 # Notes per plan. Past it the plan is a dumping ground.
@@ -225,6 +228,11 @@ def _one_task(
     if result:
         task["result"] = result
     _stamp(task, prior.get(tid))
+    # A brief comes only from a template and rides its id across rewrites. The model's own
+    # `brief` field is ignored, so it cannot rewrite the instructions an approval covered.
+    brief = (prior.get(tid) or {}).get("brief")
+    if isinstance(brief, str) and brief:
+        task["brief"] = brief[:MAX_TASK_BRIEF]
     return task
 
 
@@ -427,6 +435,25 @@ def plan_has_work(plan: AgentSessionPlan) -> bool:
     return (
         tasks_workable(plan.tasks) if plan.tasks is not None else has_open_checklist_item(plan.body)
     )
+
+
+def public_tasks(tasks: list | None) -> list | None:
+    """The tasks as the PWA gets them: a template brief is prompt text, not card content."""
+    if tasks is None:
+        return None
+    out: list = []
+    for t in tasks:
+        if not isinstance(t, Mapping):
+            out.append(t)
+            continue
+        task = {k: v for k, v in t.items() if k != "brief"}
+        if isinstance(t.get("subtasks"), list):
+            task["subtasks"] = [
+                {k: v for k, v in st.items() if k != "brief"} if isinstance(st, Mapping) else st
+                for st in t["subtasks"]
+            ]
+        out.append(task)
+    return out
 
 
 def first_open_task(tasks: list) -> dict[str, Any] | None:

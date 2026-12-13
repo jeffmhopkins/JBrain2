@@ -1739,8 +1739,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "plan.tool": (
             "plan",
-            2,
-            "1b98702fe3bbbf8ba4665f812f774ed6f0eb966f048908f6fc5a0ec7aedfc500",
+            3,
+            "ca59edeb28a15cd8e3da7cd007e63f8d4c3d9d3db577133f9e0bce1f3f1c4c37",
         ),
         "task_note.tool": (
             "task_note",
