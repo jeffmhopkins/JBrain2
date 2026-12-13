@@ -6,7 +6,9 @@
   serve a character's portrait; and upload and serve a persona's, for the personas that play
   seats and the GM's chair.
 - `router` also paints a character's portrait with the box's image model (FLUX.2 [klein], the
-  shared render core: square, 512 px, beside the language model or refused, never evicting it).
+  shared render core: square, 512 px, beside the language model or refused, never evicting it),
+  and edits one by the owner's words with klein's edit model. Both answer a preview and store
+  nothing; the PWA keeps a preview with the ordinary upload.
 - `debug_router` — a debug token: reads, exports and imports the roster and runs the intake
   under `/api/debug/rpg`, so the intake prompt can be tuned and a headless game set up from a
   debug session (owner rule 10).
@@ -20,11 +22,12 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from functools import cache
 from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, HTTPException, Path, Request, Response, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Path, Request, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 
@@ -591,26 +594,12 @@ def _paint_prompt(character: CharacterRow, asked: str) -> str:
     )
 
 
-@router.post("/characters/{number}/portrait/paint")
-async def paint_character_portrait(
-    request: Request, owner: OwnerDep, number: CharacterId, body: PaintIn
-) -> PortraitOut:
-    """Paint a portrait on the box, the cheap way: square at the 512 preset, a few seconds warm.
-    Stored exactly like an upload (512 px WebP in the portrait namespace), so nothing about
-    serving, export or release differs between a painted and an uploaded face."""
-    ctx = _owner(owner)
-    character = await _found(request, ctx, number)
-    render = getattr(request.app.state, "image_render", None)
-    if render is None:
-        raise HTTPException(503, "Image generation is not set up on this box.")
-    prompt = _paint_prompt(character, body.prompt)
+async def _rendered(work: Awaitable[tuple[Any, ...]]) -> bytes:
+    """The render's PNG, its failures said in the Images launcher's statuses
+    (api/images_render.py), so the PWA reads one error shape for every render. Size and aspect
+    are constants here, so a validation error can only mean a missing model."""
     try:
-        png, _spec, _stats = await render.render_generate(
-            prompt=prompt, aspect="square", resolution="tiny"
-        )
-    # The same statuses as the Images launcher (api/images_render.py), so the PWA reads one
-    # error shape for every render; size and aspect are constants here, so a validation
-    # error can only mean a missing model.
+        return cast(bytes, (await work)[0])
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(400, str(exc)) from exc
     except NoRoomError as exc:
@@ -619,23 +608,72 @@ async def paint_character_portrait(
         raise HTTPException(409, "The render was stopped.") from exc
     except ImageGenError as exc:
         raise HTTPException(502, "The image model did not respond.") from exc
+
+
+async def _preview(png: bytes) -> Response:
+    """A rendered face as the WebP it would be stored as, saved nowhere: the owner looks at it
+    and keeps it with the ordinary upload, or backs out and the old portrait never moved."""
     try:
         webp = await make_portrait(png)
     except PortraitError as exc:
         raise HTTPException(
             502, "The image model returned something that is not a picture."
         ) from exc
-    # The render can take minutes cold, so the row read before it is stale: an upload or a
-    # delete in between decides what is released, or a blob is stranded for good.
-    current = await _rpg(request).character(ctx, number)
-    key = await _portraits(request).put(webp)
-    if current is None or not await _rpg(request).save_character(ctx, number, portrait_key=key):
-        await _release(request, ctx, key)
-        raise HTTPException(404, "That character was deleted while its portrait was painted.")
-    if current.portrait_key != key:
-        await _release(request, ctx, current.portrait_key)
-    updated = await _found(request, ctx, number)
-    return PortraitOut(portrait_url=cast(str, portrait_url(updated)))
+    return Response(webp, media_type="image/webp", headers={"Cache-Control": "no-store"})
+
+
+def _image_render(request: Request) -> Any:
+    render = getattr(request.app.state, "image_render", None)
+    if render is None:
+        raise HTTPException(503, "Image generation is not set up on this box.")
+    return render
+
+
+@router.post("/characters/{number}/portrait/paint")
+async def paint_character_portrait(
+    request: Request, owner: OwnerDep, number: CharacterId, body: PaintIn
+) -> Response:
+    """Paint a portrait preview on the box, the cheap way: square at the 512 preset, a few
+    seconds warm."""
+    character = await _found(request, _owner(owner), number)
+    render = _image_render(request)
+    prompt = _paint_prompt(character, body.prompt)
+    return await _preview(
+        await _rendered(render.render_generate(prompt=prompt, aspect="square", resolution="tiny"))
+    )
+
+
+@router.post("/characters/{number}/portrait/edit")
+async def edit_character_portrait(
+    request: Request,
+    owner: OwnerDep,
+    number: CharacterId,
+    prompt: Annotated[str, Form(min_length=1, max_length=PAINT_PROMPT_MAX, pattern=r"\S")],
+    file: UploadFile | None = None,
+) -> Response:
+    """Change a face by the owner's words ("give her a scar", "make the parrot green") with
+    klein's edit model, at the same 512 budget as a paint, into a preview like a paint's. The
+    source is `file` when sent (a preview not yet kept, so edits can stack before saving),
+    else the stored portrait."""
+    character = await _found(request, _owner(owner), number)
+    render = _image_render(request)
+    # An empty file part is no upload, as on the Images launcher (api/images_render.py).
+    if file is not None and file.filename:
+        data = await file.read(MAX_UPLOAD_BYTES + 1)
+        try:
+            # Normalised like an upload, so the edit model only ever sees a sane ≤512 picture.
+            source: bytes | None = await make_portrait(data)
+        except PortraitError as exc:
+            raise HTTPException(413 if len(data) > MAX_UPLOAD_BYTES else 415, str(exc)) from None
+    else:
+        source = await _portrait_bytes(request, character.portrait_key)
+    if source is None:
+        raise HTTPException(409, "There is no portrait to edit yet: paint or upload one first.")
+    return await _preview(
+        await _rendered(
+            render.render_edit(prompt=prompt.strip(), source_bytes=source, resolution="tiny")
+        )
+    )
 
 
 @router.get("/personas/{name}/portrait")

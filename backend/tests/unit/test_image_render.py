@@ -411,6 +411,15 @@ async def test_edit_is_budgeted_like_generate(tmp_path: Path, drops: list[str]) 
     assert fake.last_edit is None
 
 
+async def test_render_edit_stores_nothing(tmp_path: Path, drops: list[str]) -> None:
+    """The RPG portrait keeps its own copy, so the no-store edit must not add a gallery row."""
+    fake = FakeImageGen()
+    svc, repo, _, _ = _service(fake, _provision(tmp_path))
+    png, spec = await svc.render_edit(prompt="add a scar", source_bytes=b"s", resolution="tiny")
+    assert png and isinstance(spec, EditSpec) and spec.megapixels == 0.26
+    assert repo.inserted is None and fake.last_sources == [b"s"]
+
+
 class _IdleClock:
     """Watchdog ticks pass at once; the idle-unload wait blocks until the test lets it go."""
 

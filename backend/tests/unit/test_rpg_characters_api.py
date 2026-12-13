@@ -155,6 +155,7 @@ OWNER_ROUTES = [
     ("get", "/api/rpg/characters/1/portrait"),
     ("put", "/api/rpg/characters/1/portrait"),
     ("post", "/api/rpg/characters/1/portrait/paint"),
+    ("post", "/api/rpg/characters/1/portrait/edit"),
     ("get", "/api/rpg/personas/jerv/portrait"),
     ("put", "/api/rpg/personas/jerv/portrait"),
     ("get", "/api/rpg/characters/1/export"),
@@ -560,6 +561,14 @@ class _Render:
         Image.new("RGB", (512, 512), (90, 60, 30)).save(out, format="PNG")
         return out.getvalue(), None, None
 
+    async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        self.asks.append(kw)
+        if self.error:
+            raise self.error
+        out = io.BytesIO()
+        Image.new("RGB", (512, 512), (30, 60, 90)).save(out, format="PNG")
+        return out.getvalue(), None
+
 
 def _painting(tmp_path: Path, render: _Render | None) -> tuple[TestClient, _Rpg, FsBlobStore]:
     client, rpg, _, blobs = _app(tmp_path)
@@ -571,20 +580,39 @@ def _painting(tmp_path: Path, render: _Render | None) -> tuple[TestClient, _Rpg,
     return client, rpg, blobs
 
 
+def _is_webp(out: Any) -> bool:
+    return out.headers["content-type"] == "image/webp" and out.content[8:12] == b"WEBP"
+
+
 def test_a_portrait_is_painted_from_the_characters_own_look(tmp_path: Path) -> None:
     render = _Render()
     client, rpg, _ = _painting(tmp_path, render)
     look = rpg.rows[1].story["look"]
     out = client.post("/api/rpg/characters/1/portrait/paint", json={})
-    assert out.status_code == 200
-    key = rpg.rows[1].portrait_key
-    assert key and out.json()["portrait_url"] == f"/api/rpg/characters/1/portrait?v={key[:12]}"
+    assert out.status_code == 200 and _is_webp(out)
+    assert out.headers["cache-control"] == "no-store"
     # The cheap render: square at the 512 preset, never anything bigger.
     ask = render.asks[0]
     assert (ask["aspect"], ask["resolution"]) == ("square", "tiny")
     assert "Rook" in ask["prompt"] and look in ask["prompt"] and "No text" in ask["prompt"]
-    served = client.get(out.json()["portrait_url"])
-    assert served.headers["content-type"] == "image/webp"
+
+
+def test_a_paint_is_a_preview_that_moves_nothing(tmp_path: Path) -> None:
+    """Backing out of a paint must leave the old face: nothing is stored until the owner keeps
+    the preview with the ordinary upload."""
+    client, rpg, blobs = _painting(tmp_path, _Render())
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    old = rpg.rows[1].portrait_key
+    assert old
+    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
+    assert out.status_code == 200
+    assert rpg.rows[1].portrait_key == old and blobs.path_for(old).exists()
+    assert len([p for p in tmp_path.rglob("*") if p.is_file()]) == 1
+    kept = client.put(
+        "/api/rpg/characters/1/portrait",
+        files={"file": ("painted.webp", out.content, "image/webp")},
+    )
+    assert kept.status_code == 200 and rpg.rows[1].portrait_key != old
 
 
 def test_the_owners_words_replace_the_look(tmp_path: Path) -> None:
@@ -603,16 +631,6 @@ def test_nothing_to_paint_from_is_refused_before_rendering(tmp_path: Path) -> No
     assert render.asks == []
 
 
-def test_a_painted_portrait_replaces_and_releases_the_old_one(tmp_path: Path) -> None:
-    client, rpg, blobs = _painting(tmp_path, _Render())
-    _put(client, "/api/rpg/characters/1/portrait", _png())
-    old = rpg.rows[1].portrait_key
-    assert old
-    client.post("/api/rpg/characters/1/portrait/paint", json={})
-    assert rpg.rows[1].portrait_key != old
-    assert not blobs.path_for(old).exists()
-
-
 def test_painting_needs_an_owner_and_a_character(tmp_path: Path) -> None:
     render = _Render()
     client, _, _ = _painting(tmp_path, render)
@@ -624,31 +642,23 @@ def test_painting_needs_an_owner_and_a_character(tmp_path: Path) -> None:
 
 
 def test_a_box_without_image_generation_says_so(tmp_path: Path) -> None:
-    client, rpg, _ = _painting(tmp_path, None)
+    client, _, _ = _painting(tmp_path, None)
     out = client.post("/api/rpg/characters/1/portrait/paint", json={})
     assert out.status_code == 503 and "not set up" in out.json()["detail"]
-    assert rpg.rows[1].portrait_key is None
 
 
-@pytest.mark.parametrize(
-    ("error", "status"),
-    [
-        (NoRoomError("Not enough memory beside the language model."), 503),
-        (ModelNotInstalledError("FLUX.2 [klein] is not installed."), 400),
-        (ImageGenInterrupted("stopped"), 409),
-        (ImageGenError("boom"), 502),
-    ],
-)
-def test_a_failed_render_keeps_the_old_portrait(
-    tmp_path: Path, error: Exception, status: int
-) -> None:
-    client, rpg, blobs = _painting(tmp_path, _Render(error))
-    _put(client, "/api/rpg/characters/1/portrait", _png())
-    old = rpg.rows[1].portrait_key
-    assert old
-    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
-    assert out.status_code == status
-    assert rpg.rows[1].portrait_key == old and blobs.path_for(old).exists()
+_RENDER_FAILURES = [
+    (NoRoomError("Not enough memory beside the language model."), 503),
+    (ModelNotInstalledError("FLUX.2 [klein] is not installed."), 400),
+    (ImageGenInterrupted("stopped"), 409),
+    (ImageGenError("boom"), 502),
+]
+
+
+@pytest.mark.parametrize(("error", "status"), _RENDER_FAILURES)
+def test_a_failed_render_says_why(tmp_path: Path, error: Exception, status: int) -> None:
+    client, _, _ = _painting(tmp_path, _Render(error))
+    assert client.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == status
 
 
 def test_a_render_that_is_not_a_picture_is_a_502(tmp_path: Path) -> None:
@@ -658,9 +668,8 @@ def test_a_render_that_is_not_a_picture_is_a_502(tmp_path: Path) -> None:
         return b"not a picture", None, None
 
     render.render_generate = _junk  # type: ignore[method-assign]
-    client, rpg, _ = _painting(tmp_path, render)
+    client, _, _ = _painting(tmp_path, render)
     assert client.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == 502
-    assert rpg.rows[1].portrait_key is None
 
 
 def test_an_overlong_prompt_is_refused(tmp_path: Path) -> None:
@@ -670,42 +679,97 @@ def test_an_overlong_prompt_is_refused(tmp_path: Path) -> None:
     assert out.status_code == 422 and render.asks == []
 
 
-def test_an_upload_during_the_render_is_the_one_released(tmp_path: Path) -> None:
-    """The render can take minutes: what is on the row when it ENDS is what gets let go, so a
-    portrait uploaded meanwhile is not stranded in the namespace."""
-    client, rpg, blobs = _painting(tmp_path, None)
+# ---------- editing a portrait by the owner's words ----------
+
+
+def _edit(client: TestClient, prompt: str, source: bytes | None = None) -> Any:
+    files = {"file": ("preview.webp", source, "image/webp")} if source is not None else None
+    return client.post("/api/rpg/characters/1/portrait/edit", data={"prompt": prompt}, files=files)
+
+
+def test_an_edit_changes_the_stored_portrait_into_a_preview(tmp_path: Path) -> None:
     render = _Render()
-    inner = render.render_generate
-    mid: list[str] = []
-
-    async def _upload_meanwhile(**kw: Any) -> tuple[bytes, Any, Any]:
-        key = await blobs.put(b"mid-render upload")
-        rpg.rows[1] = replace(rpg.rows[1], portrait_key=key)
-        mid.append(key)
-        return await inner(**kw)
-
-    render.render_generate = _upload_meanwhile  # type: ignore[method-assign]
-    cast_app: Any = client.app
-    cast_app.state.image_render = render
-    assert client.post("/api/rpg/characters/1/portrait/paint", json={}).status_code == 200
-    painted = rpg.rows[1].portrait_key
-    assert painted and painted != mid[0]
-    assert not blobs.path_for(mid[0]).exists()
-    assert blobs.path_for(painted).exists()
+    client, rpg, blobs = _painting(tmp_path, render)
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    old = rpg.rows[1].portrait_key
+    assert old
+    out = _edit(client, " give her a scar ")
+    assert out.status_code == 200 and _is_webp(out)
+    ask = render.asks[0]
+    # The source is the stored portrait itself, edited at the same cheap 512 budget as a paint.
+    assert ask["prompt"] == "give her a scar" and ask["resolution"] == "tiny"
+    assert ask["source_bytes"] == blobs.path_for(old).read_bytes()
+    assert rpg.rows[1].portrait_key == old
 
 
-def test_a_character_deleted_during_the_render_strands_nothing(tmp_path: Path) -> None:
-    client, rpg, blobs = _painting(tmp_path, None)
+def test_an_edit_of_an_unkept_preview_stacks_on_it(tmp_path: Path) -> None:
     render = _Render()
-    inner = render.render_generate
+    client, rpg, _ = _painting(tmp_path, render)
+    painted = client.post("/api/rpg/characters/1/portrait/paint", json={}).content
+    out = _edit(client, "add a parrot", painted)
+    assert out.status_code == 200 and _is_webp(out)
+    source = render.asks[1]["source_bytes"]
+    assert source[8:12] == b"WEBP" and rpg.rows[1].portrait_key is None
 
-    async def _delete_meanwhile(**kw: Any) -> tuple[bytes, Any, Any]:
-        rpg.rows.pop(1)
-        return await inner(**kw)
 
-    render.render_generate = _delete_meanwhile  # type: ignore[method-assign]
-    cast_app: Any = client.app
-    cast_app.state.image_render = render
-    out = client.post("/api/rpg/characters/1/portrait/paint", json={})
-    assert out.status_code == 404
-    assert not [p for p in tmp_path.rglob("*") if p.is_file()]
+def test_an_edit_source_that_is_not_a_picture_is_refused(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    assert _edit(client, "add a hat", b"not a picture").status_code == 415
+    assert render.asks == []
+
+
+def test_an_oversize_edit_source_is_refused(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    big = b"\x89PNG\r\n\x1a\n" + b"0" * (8 * 1024 * 1024)
+    assert _edit(client, "add a hat", big).status_code == 413
+    assert render.asks == []
+
+
+def test_an_empty_file_part_edits_the_stored_portrait(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    out = client.post(
+        "/api/rpg/characters/1/portrait/edit",
+        data={"prompt": "add a hat"},
+        files={"file": ("", b"", "application/octet-stream")},
+    )
+    assert out.status_code == 200 and len(render.asks) == 1
+
+
+def test_nothing_to_edit_is_refused_before_rendering(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    out = _edit(client, "add a hat")
+    assert out.status_code == 409 and "paint or upload" in out.json()["detail"]
+    assert render.asks == []
+
+
+@pytest.mark.parametrize("prompt", ["", "   ", "x" * 601])
+def test_an_edit_needs_words(tmp_path: Path, prompt: str) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    assert _edit(client, prompt).status_code == 422 and render.asks == []
+
+
+def test_editing_needs_an_owner_a_character_and_the_image_model(tmp_path: Path) -> None:
+    render = _Render()
+    client, _, _ = _painting(tmp_path, render)
+    body = {"prompt": "add a hat"}
+    assert client.post("/api/rpg/characters/9/portrait/edit", data=body).status_code == 404
+    refused, rpg, _, _ = _app(tmp_path, owner=False)
+    rpg.seed()
+    assert refused.post("/api/rpg/characters/1/portrait/edit", data=body).status_code == 401
+    bare, _, _ = _painting(tmp_path, None)
+    assert bare.post("/api/rpg/characters/1/portrait/edit", data=body).status_code == 503
+    assert render.asks == []
+
+
+@pytest.mark.parametrize(("error", "status"), _RENDER_FAILURES)
+def test_a_failed_edit_says_why(tmp_path: Path, error: Exception, status: int) -> None:
+    client, _, _ = _painting(tmp_path, _Render(error))
+    _put(client, "/api/rpg/characters/1/portrait", _png())
+    assert _edit(client, "add a hat").status_code == status
