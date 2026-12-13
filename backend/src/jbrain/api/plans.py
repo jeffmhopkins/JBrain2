@@ -168,7 +168,9 @@ async def edit_plan(request: Request, principal: OwnerDep, plan_id: str, body: E
                 tasks = tasks_from_markdown(body.body, current.tasks)
             except TaskError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
-            plan = await _repo.update_plan(db, plan_id, title=current.title, tasks=tasks)
+            plan = await _repo.update_plan(
+                db, plan_id, title=current.title, tasks=tasks, owner_edit=True
+            )
     assert plan is not None
     return _out(plan)
 

@@ -260,6 +260,14 @@ def test_the_notes_fed_back_are_capped_newest_first() -> None:
     assert len(notes) < 80_000
 
 
+def test_an_older_plans_notes_are_capped_too() -> None:
+    plan = _plan(body="- [x] a\n- [ ] b")
+    plan.results = [{"note": f"n{i} " + "x" * 19_000} for i in range(10)]
+    notes = format_notes(plan)
+    assert "### Result 10" in notes and "n0 " not in notes
+    assert "earlier notes left out" in notes
+
+
 def test_a_plan_without_notes_has_no_boundary_block() -> None:
     plan = _plan(title="T", tasks=normalize_tasks(["a"]))
     assert format_notes(plan) == ""

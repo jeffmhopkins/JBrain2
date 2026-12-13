@@ -3363,6 +3363,8 @@ export function usePlanState(
     tasks?: PlanTask[] | null;
     status?: string;
     results?: PlanResult[];
+    /** The write this seed came from (`updated_at`); a newer one re-reads the plan. */
+    stamp?: string | undefined;
   },
   onPlanChanged?: () => void,
 ) {
@@ -3505,6 +3507,17 @@ export function usePlanState(
   useEffect(() => {
     void reconcile();
   }, [reconcile, seed?.status]);
+
+  // A newer write of this plan in the same turn (one card stands for all of them) re-reads it,
+  // unless the owner has the editor open, so a half-typed edit is never thrown away.
+  const stamp = seed?.stamp;
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const firstStamp = useRef(stamp);
+  useEffect(() => {
+    if (stamp === firstStamp.current || editingRef.current) return;
+    void reconcile();
+  }, [stamp, reconcile]);
 
   // Track tab visibility; on regaining focus, reconcile once (catches a window the server
   // armed while the tab was hidden, including after a Stop the owner later resumed).
@@ -4040,6 +4053,7 @@ function PlanCard({ data, onPlanChanged }: ViewProps): ReactNode {
       tasks: Array.isArray(data.tasks) ? (data.tasks as PlanTask[]) : null,
       status: planStatus(data.status),
       results: Array.isArray(data.results) ? (data.results as PlanResult[]) : [],
+      stamp: typeof data.updated_at === "string" ? data.updated_at : undefined,
     },
     onPlanChanged,
   );

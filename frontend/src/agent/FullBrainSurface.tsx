@@ -1186,12 +1186,21 @@ function Bubble({
     // (which turn emitted it) rather than the single live session status.
     .filter((v) => v.view !== "plan_card" || v.data.status === "not_approved")
     // jerv may work a draft inside one turn, each `plan` / `task_note` emitting the card
-    // again: keep only the LAST card per plan in this turn, so one card shows its latest state.
+    // again: show ONE card per plan, where it first appeared, carrying the latest write. Later
+    // copies are dropped (they always come after it, so no other view's position shifts).
     .filter(
       (v, i, all) =>
         v.view !== "plan_card" ||
-        !all.some((w, j) => j > i && w.view === "plan_card" && w.data.plan_id === v.data.plan_id),
+        !all.some((w, j) => j < i && w.view === "plan_card" && w.data.plan_id === v.data.plan_id),
     )
+    .map((v) => {
+      if (v.view !== "plan_card") return v;
+      let latest = v;
+      for (const w of message.views) {
+        if (w.view === "plan_card" && w.data.plan_id === v.data.plan_id) latest = w;
+      }
+      return latest;
+    })
     .map((v) => {
       if (v.view !== "generated_image") return v;
       const preview = imagePreviews[nextImagePreview++];
@@ -1273,12 +1282,8 @@ function Bubble({
       )}
       {viewsToRender.map((v, i) => (
         <ToolView
-          // A plan card re-keys on each newer write so it re-seeds from that write's state.
-          key={
-            v.view === "plan_card"
-              ? `plan-${String(v.data.plan_id)}-${String(v.data.updated_at)}`
-              : i
-          }
+          // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
+          key={i}
           payload={v}
           onOpenSession={onOpenSession}
           onDeferredComplete={onDeferredComplete}

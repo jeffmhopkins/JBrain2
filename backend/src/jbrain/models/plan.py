@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Text, func, select, update
+from sqlalchemy import DateTime, ForeignKey, Text, case, func, literal, select, update
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -530,10 +530,13 @@ class PlanRepo:
         status: str | None = None,
         title: str | None = None,
         tasks: list | None = None,
+        owner_edit: bool = False,
     ) -> AgentSessionPlan | None:
         """Update an EXISTING plan by id, changing only the fields provided (the tools editing
         the active plan in place, and the owner's edit-before-approve). Writing `tasks`
-        re-renders `body` from them. Returns None if the plan is gone."""
+        re-renders `body` from them. `owner_edit` marks the owner's own rewrite: on a plan
+        already approved, what they wrote is what they approve, so it becomes the snapshot.
+        Returns None if the plan is gone."""
         values: dict[str, object] = {"updated_at": func.now()}
         if body is not None:
             values["body"] = body
@@ -541,6 +544,14 @@ class PlanRepo:
             values["tasks"] = tasks
             values["title"] = title
             values["body"] = render_tasks_body(title, tasks)
+            if owner_edit:
+                values["approved_snapshot"] = case(
+                    (
+                        AgentSessionPlan.status.in_(("approved", "in_work")),
+                        literal(approval_snapshot(title, tasks), JSONB),
+                    ),
+                    else_=AgentSessionPlan.approved_snapshot,
+                )
         if status is not None:
             values["status"] = status
         stmt = (
@@ -599,7 +610,7 @@ class PlanRepo:
         plan = await self.get_by_id(session, plan_id)
         if plan is None:
             return None
-        entry: dict[str, str | int] = {"note": note}
+        entry: dict[str, str | int] = {"note": note[:MAX_NOTE_CHARS]}
         if heading:
             entry["heading"] = heading
         # The step's elapsed wall-clock: from when its turn began (`step_started_at`, stamped by
@@ -609,7 +620,9 @@ class PlanRepo:
             secs = round((datetime.now(UTC) - plan.step_started_at).total_seconds())
             if secs >= 0:
                 entry["secs"] = secs
-        results = [*(plan.results or []), entry]
+        results = list(plan.results or [])
+        if len(results) < MAX_NOTES:
+            results.append(entry)
         stmt = (
             update(AgentSessionPlan)
             .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))

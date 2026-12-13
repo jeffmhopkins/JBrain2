@@ -24,7 +24,7 @@ from jbrain.agent.plantools import build_plan_handlers
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.plan import PlanRepo
+from jbrain.models.plan import PlanRepo, normalize_tasks
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -237,6 +237,33 @@ async def test_closing_then_reopening_a_retitled_task_still_goes_back_to_the_own
     out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, reopened]}, ctx)
     assert "back to awaiting" not in out
     assert (await _active(maker, owner, sid)).status == "approved"
+
+
+async def test_the_owners_edit_of_an_approved_plan_is_what_they_approve(
+    maker: async_sessionmaker,
+) -> None:
+    """The owner rewording an approved plan is the owner's own approval of the new words, so
+    jerv working the reworded plan afterwards does not send it back."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}]}, ctx)
+    pid = await _approve(maker, owner, sid)
+    async with scoped_session(maker, owner) as session:
+        current = await PlanRepo().get_by_id(session, pid)
+        assert current is not None and current.tasks is not None
+        await PlanRepo().update_plan(
+            session,
+            pid,
+            title=None,
+            tasks=normalize_tasks([{"id": "t1", "title": "a, but cheaper"}], current.tasks),
+            owner_edit=True,
+        )
+    plan = await _active(maker, owner, sid)
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a, but cheaper"}}
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a, but cheaper"}]}, ctx)
+    assert "back to awaiting" not in out
 
 
 async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> None:
