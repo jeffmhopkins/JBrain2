@@ -35,8 +35,17 @@ REPORT_TOOL = "plan_report"
 MAX_REPORT_CHARS = 200_000
 MAX_SOURCES = 120
 MAX_RETENTION_DAYS = 3650
+MAX_QUESTION_CHARS = 500
 # `[^n]`, and the fullwidth forms a browsing model sometimes writes.
 _MARKER = re.compile(r"\[\^(\d+)\]|【\^?(\d+)】")
+# What never counts as a citation: code, and footnote definition lines (`[^1]: url`), which
+# would otherwise "cite" every source without a single claim carrying a marker.
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
+_FOOTNOTE_DEF = re.compile(r"^\s*\[\^\d+\]:.*$", re.MULTILINE)
+# Links written into the body: `[text](url)` and `<https://…>` autolinks, and bare URLs.
+_LINK = re.compile(
+    r"\]\(\s*<?(https?://[^)\s>]+)|<(https?://[^>\s]+)>|(?<![(<\w])(https?://[^\s)<>\]]+)"
+)
 
 
 def _key(url: str) -> str:
@@ -50,9 +59,19 @@ def _key(url: str) -> str:
     return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), path, parts.query, ""))
 
 
+def _prose(markdown: str) -> str:
+    return _FOOTNOTE_DEF.sub("", _CODE.sub("", markdown))
+
+
 def markers(markdown: str) -> list[int]:
-    """Every citation number in the report body, in order of appearance."""
-    return [int(a or b) for a, b in _MARKER.findall(markdown)]
+    """Every citation number in the report's prose, in order of appearance."""
+    return [int(a or b) for a, b in _MARKER.findall(_prose(markdown))]
+
+
+def body_links(markdown: str) -> list[str]:
+    """Every URL the report body links to or prints, outside code."""
+    text = _CODE.sub("", markdown)
+    return [next(g for g in m if g).rstrip(".,;:") for m in _LINK.findall(text)]
 
 
 def check_citations(
@@ -88,8 +107,16 @@ def check_citations(
             "these sources are never cited; cite them or drop them: "
             + ", ".join(f"{i} ({sources[i - 1]})" for i in unused[:10])
         )
-    if sources and not used:
+    if not sources:
+        problems.append("a report needs sources: list the pages it rests on and cite them.")
+    elif not used:
         problems.append("the report carries no [^n] markers; cite each claim's source.")
+    stray = [u for u in dict.fromkeys(body_links(markdown)) if _key(u) not in read]
+    if stray:
+        problems.append(
+            "the report links to pages nobody read here; cite read pages with [^n] instead"
+            " of writing links: " + ", ".join(stray[:10])
+        )
     return problems, stored
 
 
@@ -112,6 +139,8 @@ def build_report_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, 
         raw_sources = arguments.get("sources") or []
         if not question or not markdown:
             return "Nothing saved: save_report needs the `question` and the report `markdown`."
+        if len(question) > MAX_QUESTION_CHARS:
+            return f"Nothing saved: keep the `question` under {MAX_QUESTION_CHARS} characters."
         if len(markdown) > MAX_REPORT_CHARS:
             return f"Nothing saved: the report is over {MAX_REPORT_CHARS} characters; tighten it."
         if not isinstance(raw_sources, list) or not all(isinstance(u, str) for u in raw_sources):

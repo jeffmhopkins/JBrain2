@@ -301,9 +301,12 @@ existing had to move at once:
   `web_fetch`, a `browse` page, a video transcript), from this turn
   (`ToolContext.read_pages`) and from the chat's earlier turns (the transcript's stored
   steps), so it survives continuation hops without a column of its own. A search hit is not
-  a read.
+  a read, and neither is a page only a sub-agent read (its reads stay in its own session) or
+  one `browse` passed through on the way to the page it ended on.
 - `save_report(question, markdown, sources, retention_days?)` refuses a source nobody read, a
-  `[^n]` that names no source, a source never cited, or sources with no markers, naming each.
+  `[^n]` that names no source, a source never cited, no sources or no markers (code and
+  `[^n]:` definition lines don't count as citations), and a link written into the body to a
+  page nobody read, naming each.
   It files through `persist_report` under tool `plan_report`, so it dedups per question and
   sits beside a `deep_research` report on the same question for the comparison, and shows
   the same report card captioned "research plan".

@@ -1743,7 +1743,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "save_report.tool": (
             "save_report",
             1,
-            "2f1152803f6129be663971bf434795084ad15fc520d6ef61a9da48871ac4377e",
+            "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
         "render_html.tool": (
             "render_html",

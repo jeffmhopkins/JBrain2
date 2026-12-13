@@ -5,7 +5,7 @@ every source must be cited."""
 
 import pytest
 
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.reporttools import _ledger_from_turns, build_report_handlers, check_citations
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.db.session import SessionContext
@@ -40,6 +40,24 @@ def test_dangling_and_unused_markers_are_refused() -> None:
 def test_sources_without_any_marker_are_refused() -> None:
     problems, _ = check_citations("No markers.", ["https://example.com/a"], READ)
     assert any("no [^n] markers" in p for p in problems)
+
+
+def test_footnote_definitions_and_code_are_not_citations() -> None:
+    body = "Prose with no markers.\n\n`[^1]`\n\n```\n[^2]\n```\n\n[^1]: https://example.com/a"
+    problems, _ = check_citations(body, ["https://example.com/a"], READ)
+    assert any("no [^n] markers" in p for p in problems)
+
+
+def test_a_report_without_sources_is_refused() -> None:
+    problems, _ = check_citations("An uncited essay.", [], READ)
+    assert any("needs sources" in p for p in problems)
+
+
+def test_links_written_into_the_body_must_be_read_pages() -> None:
+    body = "A.[^1] See [the study](https://evil.example/x) and https://example.org/b"
+    problems, _ = check_citations(body, ["https://example.com/a"], READ)
+    assert len(problems) == 1 and "https://evil.example/x" in problems[0]
+    assert "example.org" not in problems[0]
 
 
 def test_the_fullwidth_marker_counts() -> None:
@@ -83,6 +101,7 @@ def _ctx() -> ToolContext:
     ("args", "expect"),
     [
         ({"question": "", "markdown": "x", "sources": []}, "needs the `question`"),
+        ({"question": "q" * 501, "markdown": "x", "sources": []}, "under 500"),
         ({"question": "q", "markdown": "x", "sources": "u"}, "must be a list"),
         (
             {
@@ -116,3 +135,50 @@ async def test_this_turns_reads_count() -> None:
         ctx,
     )
     assert isinstance(out, str) and "https://b.example" in out and "a.example/p" not in out
+
+
+async def test_a_clean_report_is_filed_under_its_own_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    saved: dict = {}
+
+    async def fake_persist(maker: object, **kw: object) -> str:
+        saved.update(kw)
+        return "r1"
+
+    async def fake_load(self: object, ctx: object, sid: str) -> list:
+        return [
+            TurnRecord(
+                role="assistant",
+                content="",
+                tools=[
+                    {
+                        "web_sources": [
+                            {"url": "https://old.example/p", "title": "Old", "read": True}
+                        ]
+                    }
+                ],
+            )
+        ]
+
+    monkeypatch.setattr("jbrain.agent.reporttools.persist_report", fake_persist)
+    monkeypatch.setattr("jbrain.agent.reporttools.AgentTranscript.load", fake_load)
+    handlers = build_report_handlers(None)  # type: ignore[arg-type]
+    ctx = ToolContext(
+        session=SessionContext(principal_id="p", principal_kind="owner"),
+        scopes=(),
+        agent_session_id="s1",
+    )
+    ctx.read_pages["https://new.example/q"] = "New"
+    out = await handlers["save_report"](
+        {
+            "question": "What changed?",
+            "markdown": "Earlier.[^1] Now.[^2]",
+            "sources": ["https://old.example/p", "https://new.example/q"],
+            "retention_days": 7,
+        },
+        ctx,
+    )
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["complexity"] == "plan" and out.view.data["sub_agents"] == 2
+    assert saved["tool"] == "plan_report" and saved["session_id"] == "s1"
+    assert saved["retention_days"] == 7
+    assert [s["title"] for s in saved["sources"]] == ["Old", "New"]

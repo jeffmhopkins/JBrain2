@@ -698,7 +698,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   with its own tools and files the write-up with `save_report` (`agent/reporttools.py`),
   which refuses unless every `[^n]` resolves, every source is cited, and every source is a
   page a tool opened and read in this chat (`read=True` web sources, this turn's
-  `ToolContext.read_pages` or the transcript's earlier steps), then stores it in the
+  `ToolContext.read_pages` or the transcript's earlier steps), and every link written into
+  the body is one of those pages, then stores it in the
   research library under tool `plan_report` (deduped per question, optional
   `retention_days`). Jerv also holds `ask_owner`: the turn ends on the question and the plan waits for
   the answer. See `../plans/JERV_PLANS_AND_TASKS_PLAN.md` (and the original

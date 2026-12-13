@@ -164,11 +164,18 @@ export function ReportDetailBody({
         />
       )}
       <div className="rl-prov">
-        <span className={`rl-cx rl-cx-${report.complexity}`}>{report.complexity}</span>
-        <span className="rl-chip">{report.sub_agents} agents</span>
-        <span className="rl-chip">
-          {report.rounds} round{report.rounds === 1 ? "" : "s"}
-        </span>
+        {report.complexity === "plan" ? (
+          // A `save_report` report: its count is the pages it cites, and it has no rounds.
+          <span className="rl-chip">research plan</span>
+        ) : (
+          <>
+            <span className={`rl-cx rl-cx-${report.complexity}`}>{report.complexity}</span>
+            <span className="rl-chip">{report.sub_agents} agents</span>
+            <span className="rl-chip">
+              {report.rounds} round{report.rounds === 1 ? "" : "s"}
+            </span>
+          </>
+        )}
         {cited < reached ? (
           <span
             className="rl-chip"
