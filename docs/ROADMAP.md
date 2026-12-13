@@ -238,7 +238,8 @@ deferred.)*
 - **Jerv plans as tasks** 🟡 (`plans/JERV_PLANS_AND_TASKS_PLAN.md`, P1 ✅) — `plan` writes a
   task list with sub-tasks and one-line results, `task_note` keeps each task's findings, a
   rewrite that changes approved work goes back for approval, and Jerv can `ask_owner` with a
-  recommended option. Next: one keep-going rule (P2), research as a plan beside
+  recommended option. P2's budget half 🟡: a plan's run stops on steps, tokens or time,
+  larger when approved to **Run in background**. Next: research as a plan beside
   `deep_research` (P3), and deleting the old pipeline only once the owner confirms (P4).
 
 ## Phase 7 — Outer ring — Mostly shipped

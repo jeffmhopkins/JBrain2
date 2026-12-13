@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ListOut, type PlanOut, api } from "../../api/client";
+import { ApiError, type ListOut, type PlanOut, api } from "../../api/client";
 import type { ViewPayload } from "../types";
 import { resetLiveLists } from "./liveList";
 import { STEP_VIEWS, ToolView, isKnownView, usePlanState } from "./registry";
@@ -1044,7 +1044,13 @@ describe("ToolView registry", () => {
       <ToolView
         payload={payload({
           view: "plan_card",
-          data: { plan_id: "p1", session_id: "s1", body: PLAN_BODY, status: "not_approved" },
+          data: {
+            plan_id: "p1",
+            session_id: "s1",
+            body: PLAN_BODY,
+            status: "not_approved",
+            updated_at: "2026-08-06T00:00:00Z",
+          },
         })}
         onPlanChanged={onPlanChanged}
       />,
@@ -1055,8 +1061,71 @@ describe("ToolView registry", () => {
     expect(getByText("Awaiting approval")).toHaveClass("flag-not_approved");
     // The owner-only Approve gesture POSTs approve, then signals the surface to refresh.
     fireEvent.click(getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1"));
+    // It names the write the owner was looking at, so a newer rewrite is refused, not approved.
+    await waitFor(() =>
+      expect(approve).toHaveBeenCalledWith("p1", { seenUpdatedAt: "2026-08-06T00:00:00Z" }),
+    );
     expect(onPlanChanged).toHaveBeenCalled();
+  });
+
+  it("Run in background approves the plan with the larger ceilings", async () => {
+    vi.spyOn(api, "getPlan").mockResolvedValue(
+      planOut({ status: "not_approved", body: PLAN_BODY }),
+    );
+    const approve = vi
+      .spyOn(api, "approvePlan")
+      .mockResolvedValue(planOut({ status: "in_work", background: true }));
+    const { getByRole } = render(
+      <ToolView
+        payload={payload({
+          view: "plan_card",
+          data: { plan_id: "p1", session_id: "s1", body: PLAN_BODY, status: "not_approved" },
+        })}
+      />,
+    );
+    await waitFor(() => expect(api.getPlan).toHaveBeenCalled());
+    fireEvent.click(getByRole("button", { name: "Run in background" }));
+    await waitFor(() =>
+      expect(approve).toHaveBeenCalledWith("p1", {
+        background: true,
+        seenUpdatedAt: "2026-08-06T00:00:00Z",
+      }),
+    );
+  });
+
+  it("a plan jerv rewrote since the owner looked is re-read, not approved", async () => {
+    const get = vi
+      .spyOn(api, "getPlan")
+      .mockResolvedValue(planOut({ status: "not_approved", body: PLAN_BODY }));
+    vi.spyOn(api, "approvePlan").mockRejectedValue(new ApiError(409, "changed"));
+    const { getByRole, findByText } = render(
+      <ToolView
+        payload={payload({
+          view: "plan_card",
+          data: { plan_id: "p1", session_id: "s1", body: PLAN_BODY, status: "not_approved" },
+        })}
+      />,
+    );
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    fireEvent.click(getByRole("button", { name: "Approve" }));
+    expect(await findByText(/changed this plan after you opened it/)).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  it("says why a plan stopped when it used its budget", async () => {
+    vi.spyOn(api, "getPlan").mockResolvedValue(
+      planOut({ status: "in_work", body: PLAN_BODY, budget_spent: true }),
+    );
+    const { findByText } = render(
+      <ToolView
+        payload={payload({
+          view: "plan_card",
+          data: { plan_id: "p1", session_id: "s1", body: PLAN_BODY, status: "not_approved" },
+        })}
+      />,
+    );
+    expect(await findByText(/used its budget of steps/)).toBeInTheDocument();
   });
 
   it("renders a structured plan_card's tasks, sub-tasks, results and per-task notes", async () => {
@@ -1131,7 +1200,8 @@ describe("ToolView registry", () => {
     fireEvent.change(box, { target: { value: "# New\n- [ ] one" } });
     fireEvent.click(getByText("Save & approve"));
     await waitFor(() => expect(edit).toHaveBeenCalledWith("p1", "# New\n- [ ] one"));
-    expect(approve).toHaveBeenCalledWith("p1");
+    // The approve names the write the edit just made, so a rewrite in between is refused.
+    expect(approve).toHaveBeenCalledWith("p1", { seenUpdatedAt: "2026-08-06T00:00:00Z" });
   });
 
   it("shows the auto-resume countdown + controls while in_work", async () => {
@@ -1196,7 +1266,7 @@ describe("ToolView registry", () => {
     expect(getByText("Awaiting approval")).toHaveClass("flag-not_approved");
     expect(queryByText("Waiting for you")).not.toBeInTheDocument();
     fireEvent.click(getByRole("button", { name: "Approve" }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1"));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith("p1", expect.anything()));
   });
 
   it("suppresses the countdown when the next step starts immediately (due-now)", async () => {

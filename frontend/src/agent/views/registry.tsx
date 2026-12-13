@@ -16,6 +16,7 @@ import {
   useState,
 } from "react";
 import {
+  ApiError,
   type MetricPoint,
   type PlanOut,
   type PlanResult,
@@ -3332,6 +3333,11 @@ interface PlanLocal {
   awaiting: boolean;
   used: number;
   max: number;
+  /** The write this state reflects; Approve sends it so a newer rewrite isn't approved blind. */
+  updatedAt: string | null;
+  background: boolean;
+  /** The chain used up a budget (steps, tokens or time) and stopped for the owner. */
+  budgetSpent: boolean;
 }
 
 function planFromOut(out: PlanOut): PlanLocal {
@@ -3345,6 +3351,9 @@ function planFromOut(out: PlanOut): PlanLocal {
     awaiting: out.awaiting_owner,
     used: out.continuations_used,
     max: out.max_continuations,
+    updatedAt: out.updated_at ?? null,
+    background: out.background === true,
+    budgetSpent: out.budget_spent === true,
   };
 }
 
@@ -3379,6 +3388,9 @@ export function usePlanState(
     awaiting: false,
     used: 0,
     max: 0,
+    updatedAt: seed?.stamp ?? null,
+    background: false,
+    budgetSpent: false,
   }));
   // Which plan this hook drives. Two modes, fixed by whether the seed carried a plan id:
   //   • BOUND (inline card): a fixed `seed.planId` — always poll/mutate THAT plan, so an old
@@ -3398,6 +3410,8 @@ export function usePlanState(
   // suppress the poll so it doesn't spin forever on a plan that won't advance until the
   // owner acts again. Cleared by any non-Stop action or once the server re-arms a window.
   const [halted, setHalted] = useState(false);
+  // Approve was refused because jerv rewrote the plan after the owner looked (409).
+  const [stale, setStale] = useState(false);
   // Pause the poll while the tab is backgrounded; reconcile on return so a window armed
   // while away is caught without hammering in the background.
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
@@ -3435,11 +3449,23 @@ export function usePlanState(
       awaiting: false,
       used: 0,
       max: 0,
+      updatedAt: seed?.stamp ?? null,
+      background: false,
+      budgetSpent: false,
     });
     // seed is read fresh on a session switch, not tracked as a dep (it changes identity
     // every render); the switch is keyed off sessionId alone (the guard above early-returns
     // unless it changed, so the seed deps only pacify the linter — they never re-fire it).
-  }, [sessionId, seed?.planId, seed?.body, seed?.title, seed?.tasks, seed?.status, seed?.results]);
+  }, [
+    sessionId,
+    seed?.planId,
+    seed?.body,
+    seed?.title,
+    seed?.tasks,
+    seed?.status,
+    seed?.results,
+    seed?.stamp,
+  ]);
 
   const parsed = parsePlanBody(plan.body);
   // A structured plan counts its top-level tasks and reads its title and prose from the task
@@ -3469,7 +3495,10 @@ export function usePlanState(
   // The plan is "live" (working the checklist) while in_work/approved and neither paused
   // for the owner nor finished — that's when the card polls and can show a countdown.
   const live =
-    (plan.status === "in_work" || plan.status === "approved") && !plan.awaiting && !allDone;
+    (plan.status === "in_work" || plan.status === "approved") &&
+    !plan.awaiting &&
+    !allDone &&
+    !plan.budgetSpent;
 
   // Reconcile the local state with server truth. Guarded three ways: dropped after unmount,
   // dropped while an in-card action is outstanding, and dropped if an action bumped the
@@ -3581,9 +3610,13 @@ export function usePlanState(
       setPlan(planFromOut(out));
       setNow(Date.now()); // re-anchor so an approve/continue armed due-now reads ~0 (no flash)
       setHalted(opts?.halt === true);
+      setStale(false);
       onPlanChanged?.();
-    } catch {
-      // leave the card as-is; the owner can retry
+    } catch (e) {
+      // Leave the card for a retry, and re-read it: a 409 on Approve means jerv rewrote the
+      // plan since the owner looked, so show them the newer version and say why.
+      if (e instanceof ApiError && e.status === 409) setStale(true);
+      void reconcile();
     } finally {
       busyRef.current = false;
       if (alive.current) setBusy(false);
@@ -3603,8 +3636,8 @@ export function usePlanState(
     busyRef.current = true;
     setBusy(true);
     try {
-      await api.editPlan(id, draft);
-      const out = await api.approvePlan(id);
+      const edited = await api.editPlan(id, draft);
+      const out = await api.approvePlan(id, { seenUpdatedAt: edited.updated_at });
       if (!alive.current) return;
       setPlan(planFromOut(out));
       setNow(Date.now()); // re-anchor so the approve-armed due-now start reads ~0 (no flash)
@@ -3622,6 +3655,7 @@ export function usePlanState(
   return {
     sessionId,
     plan,
+    stale,
     state,
     title,
     prose,
@@ -3640,7 +3674,12 @@ export function usePlanState(
     countdown,
     approve: () => {
       const id = planIdRef.current;
-      if (id) void run(() => api.approvePlan(id));
+      if (id) void run(() => api.approvePlan(id, { seenUpdatedAt: plan.updatedAt }));
+    },
+    approveBackground: () => {
+      const id = planIdRef.current;
+      if (id)
+        void run(() => api.approvePlan(id, { background: true, seenUpdatedAt: plan.updatedAt }));
     },
     startEdit,
     cancelEdit: () => setEditing(false),
@@ -3792,7 +3831,9 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
     countdownVisible,
     countdown,
     plan,
+    stale,
     approve,
+    approveBackground,
     startEdit,
     cancelEdit,
     saveApprove,
@@ -3992,6 +4033,23 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
         </div>
       )}
 
+      {stale && draftState && !editing && (
+        <div className="plan-await">
+          <span className="plan-await-txt">
+            Jerv changed this plan after you opened it. Review it, then approve again.
+          </span>
+        </div>
+      )}
+
+      {plan.budgetSpent && !allDone && !draftState && !editing && (
+        <div className="plan-await">
+          <span className="plan-await-txt">
+            Paused: this plan used its {plan.background ? "background " : ""}budget of steps, tokens
+            or time. Send a message to keep going.
+          </span>
+        </div>
+      )}
+
       {/* The owner-only Approve/Edit foot (draft), the edit-mode Save foot, or the plain
           progress foot while working / complete. */}
       {editing ? (
@@ -4020,6 +4078,15 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
             <span className="plan-you">you</span>
             <button type="button" className="plan-mini" disabled={busy} onClick={startEdit}>
               Edit
+            </button>
+            <button
+              type="button"
+              className="plan-mini"
+              disabled={busy}
+              onClick={approveBackground}
+              title="Approve and let it run on its own: up to 60 steps or 24 hours"
+            >
+              Run in background
             </button>
             <button type="button" className="plan-approve" disabled={busy} onClick={approve}>
               Approve
