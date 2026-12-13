@@ -1,9 +1,18 @@
 // Box vitals: the model calls, each saying what it is, where it came from, why it ran, and
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A; the Speed tab from mock C).
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import type { CallSpeed, ModelCall, ModelCallGroup, ModelCalls, ModelSpeed } from "../api/client";
+import {
+  type CallSpeed,
+  type CallTrace,
+  type ModelCall,
+  type ModelCallGroup,
+  type ModelCalls,
+  type ModelSpeed,
+  type SpeedPoint,
+  api,
+} from "../api/client";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 
 /** The features the page colors by, in a fixed order so a color always means one thing. */
@@ -486,6 +495,7 @@ export function CallDetail({
               v={first === null ? "—" : formatDuration(first - call.started_ms)}
             />
           </div>
+          <CallSpeedGraph call={call} now={now} />
           <p className="vitals-note">
             {call.timed_by_engine
               ? `Timed by the engine. Prefill read ${fresh === null ? "the" : formatCount(fresh)} fresh prompt tokens.`
@@ -507,6 +517,101 @@ export function CallDetail({
   );
 }
 
+/** How often a running call's trace is re-read: the server narrates it every two seconds. */
+const TRACE_POLL_MS = 2000;
+
+/** A call's trace, re-read while it runs and read once when it has ended. */
+function useCallTrace(id: string, running: boolean): CallTrace | null {
+  const [trace, setTrace] = useState<{ id: string; value: CallTrace } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const load = async (): Promise<void> => {
+      try {
+        const value = await api.opsVitalsCallTrace(id);
+        if (!cancelled) setTrace({ id, value });
+      } catch {
+        // No graph is survivable: the numbers above still say how fast it ran.
+      }
+      if (!cancelled && running) timer = setTimeout(() => void load(), TRACE_POLL_MS);
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [id, running]);
+  return trace?.id === id ? trace.value : null;
+}
+
+/** Decode speed across the call, from its output count every couple of seconds, with the
+ *  prefill stretch shaded and labeled by its average. Prefill is one number because the
+ *  engine reports the prompt read only as a whole; drawing it on the decode axis would put
+ *  two measures on one scale. */
+export function CallSpeedGraph({ call, now }: { call: ModelCall; now: number }) {
+  const running = call.ended_ms === null;
+  const trace = useCallTrace(call.id, running);
+  if (trace === null) return null;
+  const total = Math.max((trace.ended_ms ?? now) - trace.started_ms, 1);
+  const prefillEnd =
+    trace.first_token_ms !== null
+      ? trace.first_token_ms - trace.started_ms
+      : running
+        ? total
+        : (trace.prompt_ms ?? 0);
+  // Each stretch between two readings, at the rate it wrote; the first starts at the first
+  // token, when writing began.
+  const steps: { a: number; b: number; v: number }[] = [];
+  let prevMs = prefillEnd;
+  let prevN = 0;
+  for (const [ms, n] of trace.points) {
+    if (ms > prevMs && n >= prevN)
+      steps.push({ a: prevMs, b: ms, v: ((n - prevN) / (ms - prevMs)) * 1000 });
+    if (ms > prevMs) {
+      prevMs = ms;
+      prevN = n;
+    }
+  }
+  const top = Math.max(...steps.map((x) => x.v), call.decode_tps ?? 0, 1) * 1.15;
+  const x = (ms: number) => (Math.min(Math.max(ms, 0), total) / total) * 100;
+  const y = (v: number) => 60 - (v / top) * 56;
+  // One stepped line: each stretch begins where the last ended, so it never breaks apart.
+  const line = steps
+    .map((st, i) => `${i === 0 ? `M${x(st.a)},` : "V"}${y(st.v)}H${x(st.b)}`)
+    .join("");
+  const label = "Decode speed over the call";
+  return (
+    <div className="vc-call-graph">
+      <div className="vc-call-graph-head">
+        <span>{label}</span>
+        {steps.length > 0 && <span>top {formatRate(Math.round(top / 1.15))}</span>}
+      </div>
+      <svg viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label={label}>
+        {prefillEnd > 0 && (
+          <rect x={0} y={0} width={x(prefillEnd)} height={60} className="prefill" />
+        )}
+        {line !== "" && <path d={line} className="ln" />}
+        <line x1={0} x2={100} y1={60} y2={60} className="base" />
+      </svg>
+      <div className="vc-call-graph-axis">
+        <span>
+          {prefillEnd > 0
+            ? `prefill ${formatDuration(prefillEnd)}${call.prefill_tps === null ? "" : ` · ${formatRate(call.prefill_tps)} avg`}`
+            : "start"}
+        </span>
+        <span>{running ? "now" : formatDuration(total)}</span>
+      </div>
+      {steps.length === 0 && (
+        <p className="vitals-note">
+          {running && trace.first_token_ms === null
+            ? "Still reading the prompt; the line starts with the first word."
+            : "Too short to graph: it wrote its answer between two readings."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Field({ k, v, mono = false }: { k: string; v: string; mono?: boolean }) {
   return (
     <div className="vitals-field">
@@ -518,57 +623,67 @@ function Field({ k, v, mono = false }: { k: string; v: string; mono?: boolean })
 
 // ---- the Speed tab ----------------------------------------------------------
 
-/** A small line chart of one speed across the window, its own scale (never two measures
- *  on one axis): the median as a line, and a band where the 10th–90th range is known. */
-function SpeedChart({
-  mid,
-  lo,
-  hi,
+/** One speed per call across the same window as the graph above, its own scale (never two
+ *  measures on one axis): a dot at each call's start time and a dashed line at the median.
+ *  Dots, not bucketed medians: a bucket holding one call drew a lone tick and an empty one a
+ *  gap, so a quiet window read as fragments, and the buckets moved as it polled. */
+function SpeedDots({
+  points,
+  pick,
+  median,
+  startMs,
+  endMs,
   color,
   label,
 }: {
-  mid: (number | null)[];
-  lo?: (number | null)[];
-  hi?: (number | null)[];
+  points: SpeedPoint[];
+  pick: (p: SpeedPoint) => number | null;
+  median: number | null;
+  startMs: number;
+  endMs: number;
   color: string;
   label: string;
 }) {
-  const n = Math.max(mid.length, 2);
-  const values = [...mid, ...(hi ?? [])].filter((v): v is number => v !== null);
-  const top = Math.max(...values, 1) * 1.1;
-  const y = (v: number) => 40 - (v / top) * 40;
-  const x = (i: number) => (i / (n - 1)) * 100;
-  let line = "";
-  mid.forEach((v, i) => {
-    if (v === null) return;
-    const prev = i > 0 ? mid[i - 1] : null;
-    line += `${prev === null || prev === undefined ? "M" : "L"}${x(i)},${y(v)}`;
-  });
-  let band = "";
-  if (lo !== undefined && hi !== undefined) {
-    const pts = hi.map((h, i) => ({ i, h, l: lo[i] })).filter((p) => p.h !== null && p.l !== null);
-    if (pts.length > 1) {
-      band = `M${pts.map((p) => `${x(p.i)},${y(p.h as number)}`).join("L")}`;
-      band += `L${[...pts]
-        .reverse()
-        .map((p) => `${x(p.i)},${y(p.l as number)}`)
-        .join("L")}Z`;
-    }
-  }
+  const shown = points
+    .map((p) => ({ at: p.at_ms, v: pick(p) }))
+    .filter((p): p is { at: number; v: number } => p.v !== null && p.at >= startMs);
+  const top = Math.max(...shown.map((p) => p.v), median ?? 0, 1) * 1.15;
+  const y = (v: number) => 40 - (v / top) * 38;
+  const x = (at: number) => ((at - startMs) / Math.max(endMs - startMs, 1)) * 100;
   return (
     <div className="vc-speed-chart">
       <span className="lbl">{label}</span>
-      {values.length > 0 && <span className="top">top {formatRate(Math.round(top / 1.1))}</span>}
+      {shown.length > 0 && <span className="top">top {formatRate(Math.round(top / 1.15))}</span>}
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={label}>
-        {band !== "" && <path d={band} style={{ fill: color, opacity: 0.18 }} />}
-        <path d={line} style={{ stroke: color }} className="ln" />
+        {median !== null && shown.length > 0 && (
+          <line x1={0} x2={100} y1={y(median)} y2={y(median)} className="median" />
+        )}
+        {shown.map((p) => (
+          <line
+            key={p.at}
+            x1={x(p.at)}
+            x2={x(p.at)}
+            y1={y(p.v)}
+            y2={y(p.v)}
+            className="dot"
+            style={{ stroke: color }}
+          />
+        ))}
         <line x1={0} x2={100} y1={40} y2={40} className="base" />
       </svg>
     </div>
   );
 }
 
-function ModelSpeedCard({ model }: { model: ModelSpeed }) {
+function ModelSpeedCard({
+  model,
+  startMs,
+  endMs,
+}: {
+  model: ModelSpeed;
+  startMs: number;
+  endMs: number;
+}) {
   return (
     <section className="card vc-speed">
       <div className="vc-speed-head">
@@ -588,16 +703,26 @@ function ModelSpeedCard({ model }: { model: ModelSpeed }) {
         <Metric k="Read" v={formatCount(model.input_tokens)} />
         <Metric k="Written" v={formatCount(model.output_tokens)} />
       </div>
-      {model.series !== null && (
+      {model.points.length > 0 && (
         <>
-          <SpeedChart
-            label="Decode (band: slowest to fastest tenth)"
-            mid={model.series.decode}
-            lo={model.series.decode_lo}
-            hi={model.series.decode_hi}
+          <SpeedDots
+            label="Decode, each call (dashed: median)"
+            points={model.points}
+            pick={(p) => p.decode_tps}
+            median={model.decode_tps}
+            startMs={startMs}
+            endMs={endMs}
             color="var(--amber)"
           />
-          <SpeedChart label="Prefill" mid={model.series.prefill} color="var(--steel)" />
+          <SpeedDots
+            label="Prefill, each call"
+            points={model.points}
+            pick={(p) => p.prefill_tps}
+            median={model.prefill_tps}
+            startMs={startMs}
+            endMs={endMs}
+            color="var(--steel)"
+          />
         </>
       )}
     </section>
@@ -607,11 +732,14 @@ function ModelSpeedCard({ model }: { model: ModelSpeed }) {
 export function SpeedSection({
   speed,
   rangeLabel,
+  seconds,
   now,
   onOpen,
 }: {
   speed: CallSpeed | null;
   rangeLabel: string;
+  /** The graph's window, so these charts share its left and right edges. */
+  seconds: number;
   now: number;
   onOpen: (call: ModelCall) => void;
 }) {
@@ -622,7 +750,7 @@ export function SpeedSection({
   return (
     <>
       {speed.models.map((m) => (
-        <ModelSpeedCard key={m.model} model={m} />
+        <ModelSpeedCard key={m.model} model={m} startMs={now - seconds * 1000} endMs={now} />
       ))}
       {speed.slowest.length > 0 && (
         <>

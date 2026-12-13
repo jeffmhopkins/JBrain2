@@ -213,7 +213,8 @@ _INSERT = """
 """
 
 _LIVE = """
-    UPDATE app.model_calls SET first_token_at = :first_token_at, live_tokens = :live_tokens
+    UPDATE app.model_calls SET first_token_at = :first_token_at, live_tokens = :live_tokens,
+        token_trace = CAST(:token_trace AS jsonb)
     WHERE id = :id AND ended_at IS NULL
 """
 
@@ -223,7 +224,7 @@ _SETTLE = """
         cached_tokens = :cached_tokens,
         prompt_ms = :prompt_ms, decode_ms = :decode_ms,
         output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
-        live_tokens = NULL
+        live_tokens = NULL, token_trace = CAST(:token_trace AS jsonb)
     WHERE id = :id
 """
 
@@ -256,21 +257,62 @@ async def _write(sql: str, params: dict[str, Any]) -> None:
         log.warning("model_calls.write_failed", exc_info=True)
 
 
+# The most pairs a call's trace keeps. Past it every other pair is dropped, so a long call
+# keeps its whole shape at a coarser step instead of losing its start or its end.
+_TRACE_MAX = 400
+
+
+def _traced(trace: list[list[int]], at: datetime, started: datetime, tokens: int) -> None:
+    trace.append([max(0, round((at - started).total_seconds() * 1000)), tokens])
+    if len(trace) > _TRACE_MAX:
+        del trace[1:-1:2]
+
+
+def _settled_trace(trace: list[list[int]], outcome: dict[str, Any]) -> str | None:
+    """The trace with its last point at the settle. The live count is an estimate (characters
+    over four); the server's count replaces it at the end, so the whole trace is rescaled to
+    it rather than ending in a jump that would read as a burst of speed."""
+    if not trace:
+        return None
+    reported, estimate = outcome.get("output_tokens"), trace[-1][1]
+    if reported is not None and estimate > 0:
+        trace = [[ms, round(tokens * reported / estimate)] for ms, tokens in trace]
+    return json.dumps(trace)
+
+
 async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, Any]) -> None:
     # One task per call, so the settle can never land before the insert it updates, and a
     # live update can never land after it.
     await _write(_INSERT, row)
     written: tuple[Any, Any] = (None, None)
+    trace: list[list[int]] = []
     while not done.is_set():
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(done.wait(), _LIVE_EVERY_SECONDS)
         live = (outcome["first_token_at"], outcome["live_tokens"])
         if not done.is_set() and live != written and live[0] is not None:
+            if live[1] is not None:
+                _traced(trace, datetime.now(tz=UTC), row["started_at"], live[1])
             await _write(
-                _LIVE, {"id": row["id"], "first_token_at": live[0], "live_tokens": live[1]}
+                _LIVE,
+                {
+                    "id": row["id"],
+                    "first_token_at": live[0],
+                    "live_tokens": live[1],
+                    "token_trace": json.dumps(trace) if trace else None,
+                },
             )
             written = live
-    await _write(_SETTLE, {"id": row["id"], **{k: outcome[k] for k in _SETTLE_KEYS}})
+    if outcome["live_tokens"] is not None and outcome["ended_at"] is not None:
+        _traced(trace, outcome["ended_at"], row["started_at"], outcome["live_tokens"])
+    await _write(
+        _SETTLE,
+        {
+            "id": row["id"],
+            "token_trace": _settled_trace(trace, outcome),
+            **{k: outcome[k] for k in _SETTLE_KEYS},
+        },
+    )
 
 
 # A call that settles with no reported usage (a Stop, a proxy stream without it) keeps its
@@ -802,7 +844,11 @@ async def attribution(
     moment = now or datetime.now(tz=UTC)
     buckets = max(1, min(buckets, 1000))
     step = seconds / buckets
-    start = moment - timedelta(seconds=seconds)
+    # Bucket edges on whole steps of the clock, the last bucket holding now: a grid that
+    # started at now - seconds moved every edge on every read, and the page's columns
+    # changed shape as it polled.
+    end = (int(moment.timestamp() // step) + 1) * step
+    start = datetime.fromtimestamp(end - seconds, tz=UTC)
     async with scoped_session(maker, ctx) as session:
         rows = (
             await session.execute(
@@ -846,6 +892,42 @@ async def attribution(
     }
 
 
+# The most calls a model's speed points carry: enough for a week of a busy model to read as a
+# cloud, few enough that the tab's poll stays small.
+_SPEED_POINTS = 400
+
+
+async def call_trace(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, call_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """One call's timeline for its page: when it started, answered and ended, the engine's
+    prefill time if it sent one, and its output count over time (`token_trace`)."""
+    async with scoped_session(maker, ctx) as session:
+        row = (
+            await session.execute(
+                text(
+                    """
+                    SELECT started_at, first_token_at, ended_at, prompt_ms, input_tokens,
+                           cached_tokens, token_trace
+                    FROM app.model_calls WHERE id = :id
+                    """
+                ),
+                {"id": call_id},
+            )
+        ).one_or_none()
+    if row is None:
+        return None
+    return {
+        "started_ms": _ms(row.started_at),
+        "first_token_ms": _ms(row.first_token_at),
+        "ended_ms": _ms(row.ended_at),
+        "prompt_ms": row.prompt_ms,
+        "input_tokens": row.input_tokens,
+        "cached_tokens": row.cached_tokens,
+        "points": [[int(ms), int(n)] for ms, n in (row.token_trace or [])],
+    }
+
+
 async def speed(
     maker: async_sessionmaker[AsyncSession],
     ctx: SessionContext,
@@ -855,13 +937,15 @@ async def speed(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Prefill and decode speed per model over the trailing window: each model's medians,
-    cache reuse and time to first token, its median speeds per bucket (with the 10th and
-    90th percentile so a slow stretch shows as a band, not a dot), and the slowest calls by
-    decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
-    but still counted."""
+    cache reuse and time to first token, each timeable call's own speeds at its start time
+    (the newest few hundred), and the slowest calls by decode speed. Calls too small to time
+    (a handful of tokens) are left out of the speeds but still counted.
+
+    Points, not per-bucket medians: a bucket that held one call drew as a lone dot and an
+    empty one as a gap, so a quiet window read as fragments. `buckets` is accepted and
+    ignored, for a page from before."""
+    del buckets
     moment = now or datetime.now(tz=UTC)
-    buckets = max(1, min(buckets, 500))
-    step = seconds / buckets
     start = moment - timedelta(seconds=seconds)
     rate = f"""
         SELECT m.*, {_WHO} AS who,
@@ -869,13 +953,12 @@ async def speed(
                     THEN {_PREFILL_TOKENS} / {_PREFILL_S} END AS prefill_tps,
                CASE WHEN {_DECODE_S} >= 0.05 AND {_DECODE_TOKENS} >= 16
                     THEN {_DECODE_TOKENS} / {_DECODE_S} END AS decode_tps,
-               extract(epoch FROM m.first_token_at - m.started_at) AS ttft_s,
-               floor(extract(epoch FROM m.started_at - :start) / :step)::int AS i
+               extract(epoch FROM m.first_token_at - m.started_at) AS ttft_s
         FROM app.model_calls m
         LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
         WHERE m.started_at >= :start AND m.ended_at IS NOT NULL AND m.status = 'ok'
     """
-    params = {"start": start, "now": moment, "step": step}
+    params = {"start": start, "now": moment}
     pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"
     async with scoped_session(maker, ctx) as session:
         models = (
@@ -897,20 +980,21 @@ async def speed(
                 params,
             )
         ).all()
-        per_bucket = (
+        points = (
             await session.execute(
                 text(
                     f"""
-                    WITH r AS ({rate})
-                    SELECT model, i,
-                           {pct.format(q=0.5, col="prefill_tps")} AS prefill,
-                           {pct.format(q=0.1, col="decode_tps")} AS decode_lo,
-                           {pct.format(q=0.5, col="decode_tps")} AS decode,
-                           {pct.format(q=0.9, col="decode_tps")} AS decode_hi
-                    FROM r WHERE i < :buckets GROUP BY model, i
+                    WITH r AS ({rate}), timed AS (
+                        SELECT model, started_at, prefill_tps, decode_tps,
+                               row_number() OVER (PARTITION BY model
+                                                  ORDER BY started_at DESC) AS k
+                        FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
+                    )
+                    SELECT model, started_at, prefill_tps, decode_tps FROM timed
+                    WHERE k <= :most ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
-                {**params, "buckets": buckets},
+                {**params, "most": _SPEED_POINTS},
             )
         ).all()
         slowest = (
@@ -929,16 +1013,17 @@ async def speed(
     def _f(v: Any) -> float | None:
         return round(float(v), 1) if v is not None else None
 
-    lanes: dict[str, dict[str, list[float | None]]] = {}
-    for b in per_bucket:
-        lane = lanes.setdefault(
-            b.model, {k: [None] * buckets for k in ("prefill", "decode_lo", "decode", "decode_hi")}
+    lanes: dict[str, list[dict[str, Any]]] = {}
+    for p in points:
+        lanes.setdefault(p.model, []).append(
+            {
+                "at_ms": _ms(p.started_at),
+                "prefill_tps": _f(p.prefill_tps),
+                "decode_tps": _f(p.decode_tps),
+            }
         )
-        for k in ("prefill", "decode_lo", "decode", "decode_hi"):
-            lane[k][int(b.i)] = _f(getattr(b, k))
     return {
         "start_ms": _ms(start),
-        "step_ms": round(step * 1000),
         "models": [
             {
                 "model": m.model,
@@ -950,7 +1035,7 @@ async def speed(
                 "cache_reuse": round(float(m.reuse), 3) if m.reuse is not None else None,
                 "input_tokens": int(m.input_tokens or 0),
                 "output_tokens": int(m.output_tokens or 0),
-                "series": lanes.get(m.model),
+                "points": lanes.get(m.model, []),
             }
             for m in models
         ],

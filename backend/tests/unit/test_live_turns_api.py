@@ -860,3 +860,39 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
     assert body["running"][0]["purpose"] == "Choosing its next move"
     assert body["running"][0]["who"] == "Dave"
     assert body["calls"][0]["id"] == "c1"
+
+
+# --- GET /ops/vitals/calls/{id}/trace — one call's speed over its own duration ------
+
+
+def test_a_call_trace_requires_owner(client: TestClient) -> None:
+    url = "/api/ops/vitals/calls/00000000-0000-0000-0000-000000000001/trace"
+    assert client.get(url).status_code == 401
+
+
+def test_a_call_trace_serves_its_output_over_time(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fake_trace(maker: object, ctx: object, call_id: object) -> dict[str, object] | None:
+        if str(call_id).endswith("1"):
+            return {
+                "started_ms": 1_760_000_000_000,
+                "first_token_ms": 1_760_000_002_000,
+                "ended_ms": 1_760_000_010_000,
+                "prompt_ms": 1900.0,
+                "input_tokens": 9000,
+                "cached_tokens": 1000,
+                "points": [[4000, 80], [6000, 160], [10000, 320]],
+            }
+        return None
+
+    monkeypatch.setattr(ops.model_calls, "call_trace", fake_trace)
+    login(client, repo)
+    base = "/api/ops/vitals/calls/00000000-0000-0000-0000-00000000000"
+
+    body = client.get(f"{base}1/trace").json()
+
+    assert body["points"] == [[4000, 80], [6000, 160], [10000, 320]]
+    assert body["prompt_ms"] == 1900.0
+    assert client.get(f"{base}2/trace").status_code == 404
+    assert client.get("/api/ops/vitals/calls/not-a-uuid/trace").status_code == 422

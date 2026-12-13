@@ -422,3 +422,28 @@ async def test_a_call_with_no_reported_usage_keeps_its_streamed_estimate(writes:
     await _drain()
     assert writes[-1][1]["live_tokens"] == 55
     assert "CAST(:live_tokens AS integer)" in writes[-1][0]
+
+
+def test_a_long_call_keeps_its_whole_trace_at_a_coarser_step() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    started = datetime(2026, 12, 13, tzinfo=UTC)
+    trace: list[list[int]] = []
+    for k in range(1000):
+        model_calls._traced(trace, started + timedelta(seconds=2 * k), started, k)  # noqa: SLF001
+    assert len(trace) <= model_calls._TRACE_MAX  # noqa: SLF001
+    # Its start and its end both survive the thinning.
+    assert trace[0] == [0, 0]
+    assert trace[-1] == [1_998_000, 999]
+
+
+def test_a_settled_trace_ends_on_the_servers_count_without_a_jump() -> None:
+    import json
+
+    # The live estimate said 100 where the server counted 150: scaled, not a final burst.
+    scaled = model_calls._settled_trace(  # noqa: SLF001
+        [[2000, 40], [4000, 100]], {"output_tokens": 150}
+    )
+    assert scaled is not None
+    assert json.loads(scaled) == [[2000, 60], [4000, 150]]
+    assert model_calls._settled_trace([], {"output_tokens": 5}) is None  # noqa: SLF001

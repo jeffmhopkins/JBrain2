@@ -140,7 +140,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   );
   const speed = useWindowPoll<CallSpeed | null>(
     tab === "speed" ? range.seconds : 0,
-    (s) => api.opsVitalsSpeed(s, Math.min(range.buckets, 96)),
+    api.opsVitalsSpeed,
     null,
     Math.max(range.pollMs, 5000),
   );
@@ -215,7 +215,13 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
             <Roster roster={roster} range={momentLabel} onSelect={onSelectTurn} />
           </>
         ) : (
-          <SpeedSection speed={speed} rangeLabel={range.key} now={now} onOpen={open} />
+          <SpeedSection
+            speed={speed}
+            rangeLabel={range.key}
+            seconds={range.seconds}
+            now={now}
+            onOpen={open}
+          />
         )}
         <StreamHealth />
       </main>

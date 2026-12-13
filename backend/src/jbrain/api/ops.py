@@ -8,6 +8,7 @@ only the supervisor's fixed command set.
 import asyncio
 import contextlib
 import json
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
@@ -1234,12 +1235,11 @@ async def vitals_attribution(
     return ModelCallAttributionOut(**found)
 
 
-class SpeedSeriesOut(BaseModel):
-    # Per bucket, oldest first; null where the model ran nothing timeable.
-    prefill: list[float | None]
-    decode_lo: list[float | None]
-    decode: list[float | None]
-    decode_hi: list[float | None]
+class SpeedPointOut(BaseModel):
+    # One timeable call: when it started and its speeds (null where too small to time).
+    at_ms: int
+    prefill_tps: float | None
+    decode_tps: float | None
 
 
 class ModelSpeedOut(BaseModel):
@@ -1254,12 +1254,12 @@ class ModelSpeedOut(BaseModel):
     cache_reuse: float | None
     input_tokens: int
     output_tokens: int
-    series: SpeedSeriesOut | None
+    # The window's newest timeable calls, oldest first.
+    points: list[SpeedPointOut]
 
 
 class SpeedOut(BaseModel):
     start_ms: int
-    step_ms: int
     models: list[ModelSpeedOut]
     # The window's slowest on-box calls by decode speed, slowest first.
     slowest: list[ModelCallOut]
@@ -1283,16 +1283,34 @@ async def vitals_speed(
     )
     return SpeedOut(
         start_ms=found["start_ms"],
-        step_ms=found["step_ms"],
-        models=[
-            ModelSpeedOut(
-                **{k: v for k, v in m.items() if k != "series"},
-                series=SpeedSeriesOut(**m["series"]) if m["series"] else None,
-            )
-            for m in found["models"]
-        ],
+        models=[ModelSpeedOut(**m) for m in found["models"]],
         slowest=[ModelCallOut(**c) for c in found["slowest"]],
     )
+
+
+class CallTraceOut(BaseModel):
+    started_ms: int
+    first_token_ms: int | None
+    ended_ms: int | None
+    # The engine's own prefill time, when it sent one.
+    prompt_ms: float | None
+    input_tokens: int | None
+    cached_tokens: int | None
+    # [ms since the call started, output tokens so far], oldest first, about every 2 s.
+    points: list[tuple[int, int]]
+
+
+@router.get("/vitals/calls/{call_id}/trace")
+async def vitals_call_trace(
+    request: Request, principal: PrincipalDep, call_id: uuid.UUID
+) -> CallTraceOut:
+    """One call's speed over its own duration (the call's page on the vitals screen)."""
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    found = await model_calls.call_trace(maker, ctx, call_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such call")
+    return CallTraceOut(**found)
 
 
 class ClientVitalsReport(BaseModel):

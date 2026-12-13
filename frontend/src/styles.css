@@ -28218,6 +28218,57 @@ button.task-band:active {
   vector-effect: non-scaling-stroke;
 }
 
+/* A dot that stays round in a stretched viewBox: a zero-length line with a round cap and a
+   stroke that ignores the scaling. */
+.vc-speed-chart .dot {
+  stroke-width: 5;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.vc-speed-chart .median {
+  stroke: var(--text-3);
+  stroke-dasharray: 3 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.vc-call-graph {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vc-call-graph-head,
+.vc-call-graph-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vc-call-graph svg {
+  width: 100%;
+  height: 72px;
+}
+
+.vc-call-graph .prefill {
+  fill: var(--steel);
+  opacity: 0.18;
+}
+
+.vc-call-graph .ln {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.vc-call-graph .base {
+  stroke: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+
 .vitals-detail {
   display: flex;
   flex-direction: column;

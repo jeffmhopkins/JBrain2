@@ -7319,6 +7319,32 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // Box vitals v2: described model calls, who held the GPU, and speeds per model, so the
   // reimagined screen can be worked on without a live box (docs/mocks/vitals-v2/).
+  // A call's output over time: a steady writer with a slow patch in the middle.
+  if (path.startsWith("/api/ops/vitals/calls/") && path.endsWith("/trace")) {
+    const id = decodeURIComponent(path.split("/")[5] ?? "");
+    const now = Date.now();
+    const found = [...mockVitalsCalls(now).running, ...mockVitalsCalls(now).calls].find(
+      (c) => c.id === id,
+    );
+    if (found === undefined) return json({ detail: "no such call" }, 404);
+    const first = (found.first_token_ms ?? found.started_ms) - found.started_ms;
+    const end = (found.ended_ms ?? now) - found.started_ms;
+    const points: [number, number][] = [];
+    let n = 0;
+    for (let ms = first + 2000; ms <= end && found.first_token_ms !== null; ms += 2000) {
+      n += Math.round(2 * ((found.decode_tps ?? 30) + 6 * Math.sin(ms / 20_000)));
+      points.push([ms, n]);
+    }
+    return json({
+      started_ms: found.started_ms,
+      first_token_ms: found.first_token_ms,
+      ended_ms: found.ended_ms,
+      prompt_ms: null,
+      input_tokens: found.input_tokens,
+      cached_tokens: found.cached_tokens,
+      points,
+    });
+  }
   if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
   if (path.startsWith("/api/ops/vitals/attribution")) {
     const params = url.searchParams;
@@ -7330,9 +7356,12 @@ export const mockFetch: typeof fetch = async (input, init) => {
         const ago = seconds - i * step;
         return ago <= from && ago >= to ? held * step : 0;
       });
+    // On whole steps of the clock, as the box answers, so mock mode shows the same steady
+    // columns.
+    const stepMs = step * 1000;
     return json({
-      start_ms: Date.now() - seconds * 1000,
-      step_ms: Math.round(step * 1000),
+      start_ms: (Math.floor(Date.now() / stepMs) + 1) * stepMs - seconds * 1000,
+      step_ms: Math.round(stepMs),
       busy_s: {
         chat: lane(seconds * 0.55, seconds * 0.5, 1),
         games: lane(seconds * 0.45, 0, 0.9),
@@ -7342,14 +7371,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     });
   }
   if (path.startsWith("/api/ops/vitals/speed")) {
-    const params = url.searchParams;
-    const buckets = Number(params.get("buckets") ?? 48);
-    const wave = (base: number, amp: number) =>
-      Array.from({ length: buckets }, (_, i) => Math.round(base + amp * Math.sin(i / 5)));
+    const seconds = Number(url.searchParams.get("seconds") ?? 900);
     const now = Date.now();
+    // One point per call, spread over the window with quiet stretches between bursts.
+    const points = Array.from({ length: 60 }, (_, i) => ({
+      at_ms: now - seconds * 1000 + ((i * 7919) % 997) * seconds,
+      prefill_tps: Math.round(420 + 120 * Math.sin(i)),
+      decode_tps: Math.round(38 + 5 * Math.cos(i * 1.7)),
+    })).sort((a, b) => a.at_ms - b.at_ms);
     return json({
-      start_ms: now - 86_400_000,
-      step_ms: Math.round(86_400_000 / buckets),
+      start_ms: now - seconds * 1000,
       models: [
         {
           model: "qwen4-35b-a3b-q8e",
@@ -7361,12 +7392,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           cache_reuse: 0.91,
           input_tokens: 41_000_000,
           output_tokens: 3_400_000,
-          series: {
-            prefill: wave(420, 40),
-            decode_lo: wave(31, 3),
-            decode: wave(38, 3),
-            decode_hi: wave(43, 3),
-          },
+          points,
         },
         {
           model: "grok-4.3",
@@ -7378,7 +7404,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
           cache_reuse: 0.4,
           input_tokens: 880_000,
           output_tokens: 61_000,
-          series: null,
+          points: [],
         },
       ],
       slowest: mockVitalsCalls(now).calls.slice(2, 4),
@@ -8532,7 +8558,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
  *  creature thinking right now, and the hour's chats, Coder session and wiki job behind them. */
 function mockVitalsCalls(now: number) {
   const call = (over: Partial<ModelCall> & { started_ms: number }): ModelCall => ({
-    id: `mc_${over.kind}_${over.started_ms}`,
+    id: `mc_${(over.kind ?? "call").toLowerCase().replace(/\W+/g, "-")}`,
     ended_ms: null,
     caller: "assistant",
     who: "",
