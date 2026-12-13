@@ -14,7 +14,7 @@ import type {
 } from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
 import { resetEngineStore, setEngineState } from "../engineState";
-import { LLMSettingsScreen, LLM_OPEN_KEY } from "./LLMSettingsScreen";
+import { LLMSettingsScreen, LLM_OPEN_KEY, pooledModelName } from "./LLMSettingsScreen";
 
 // Build a LocalModelInfo with sensible defaults; tests override what they assert on.
 function lm(over: Partial<LocalModelInfo> & Pick<LocalModelInfo, "id" | "label">): LocalModelInfo {
@@ -2666,14 +2666,16 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "flash-next" }),
       lm({ id: "qwen4-35b-a3b", label: "Qwen4 35B-A3B", engine: "flash-next" }),
     ];
-    fxInfo(seed).model_label = "Qwen4 35B-A3B";
+    fxInfo(seed).model_label = "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)";
     fxInfo(seed).replay_reasoning = true;
     fxInfo(seed).replay_supported = true;
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await card();
-    expect(fx).toHaveTextContent("every local task runs on Qwen4 35B-A3B");
-    expect(fx).toHaveTextContent("Qwen4 35B-A3B sees its own reasoning from earlier steps.");
+    expect(fx).toHaveTextContent("every local task runs on Qwen4 35B-A3B Q8 engram —");
+    expect(fx).toHaveTextContent(
+      "Qwen4 35B-A3B Q8 engram sees its own reasoning from earlier steps.",
+    );
     expect(fx).not.toHaveTextContent("Qwen3.8 Flash-Next");
   });
 
@@ -3197,5 +3199,17 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       expect(agent).toHaveValue("high");
       expect(within(fx).getByText("Set · High")).toBeInTheDocument();
     });
+  });
+});
+
+describe("pooledModelName", () => {
+  it("drops the capability tail and keeps what tells builds apart", () => {
+    expect(pooledModelName("Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)")).toBe(
+      "Qwen3.8 Flash-Next",
+    );
+    expect(pooledModelName("Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)")).toBe(
+      "Qwen4 35B-A3B Q8 engram",
+    );
+    expect(pooledModelName("Some Model")).toBe("Some Model");
   });
 });

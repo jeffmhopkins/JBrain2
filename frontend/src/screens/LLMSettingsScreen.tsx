@@ -875,7 +875,7 @@ export function LLMSettingsScreen() {
           info={info}
           tasks={settings.tasks}
           codeEnabled={settings.jcode.enabled}
-          modelLabel={info.model_label ?? null}
+          modelLabel={info.model_label ? pooledModelName(info.model_label) : null}
           providerLabel={(id) => byId.get(id)?.label ?? id}
           isLocalProvider={isLocalProvider}
           open={fxOpen[engine] ?? info.active}
@@ -1076,7 +1076,9 @@ export function LLMSettingsScreen() {
           servingOn={
             servingFx
               ? {
-                  model: servingFx[1].model_label ?? POOLED_MODEL,
+                  model: servingFx[1].model_label
+                    ? pooledModelName(servingFx[1].model_label)
+                    : POOLED_MODEL,
                   engine: servingFx[1].label,
                   onGo: () => goToFxTier(servingFx[0], CODE_TIER),
                 }
@@ -1095,6 +1097,14 @@ export function LLMSettingsScreen() {
 // Said where the server names no model (an older server): the engine serves one of several
 // catalog entries, so no single name can be assumed.
 const POOLED_MODEL = "the pooled model";
+
+// A catalog label in a sentence: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)"
+// reads "Qwen4 35B-A3B Q8 engram". The last part is the capability/engine tail, which the card's
+// own title already says; a middle part tells two builds of one model apart, so it stays.
+export function pooledModelName(label: string): string {
+  const parts = label.split(" · ");
+  return (parts.length > 1 ? parts.slice(0, -1) : parts).join(" ");
+}
 
 // Tasks the server places in no tier ride in an "Other" row, matching the tier cards' own
 // synthesized group; they can be set one by one but have no tier level of their own.
