@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import gzip
+import json
 from collections.abc import Iterator
 from dataclasses import replace
 from typing import Any
@@ -348,3 +349,28 @@ def test_preview_probe_refusals(
     deps.repo.rows[SID] = replace(deps.repo.rows[SID], state="stopped")
     r = client.get(f"/api/debug/coder/sessions/{SID}/preview/5173", headers=_auth(key))
     assert r.status_code == 409
+
+
+def test_create_and_start_take_the_desktop_switch(
+    wired: tuple[TestClient, str, Sup, Any],
+) -> None:
+    client, key, sup, deps = wired
+    deps.repo.rows.clear()
+    r = client.post(
+        "/api/debug/coder/sessions", json={"repo_url": URL, "desktop": True}, headers=_auth(key)
+    )
+    assert r.status_code == 202
+    status = _poll(client, key, r.json()["job_id"])
+    assert status["result"]["desktop"] is True
+    assert json.loads(sup.calls("POST", "/coder/session")[-1].read())["desktop"] is True
+
+    deps.repo.rows[SID] = replace(_row("stopped", sid=SID), relay_generation=1, desktop=True)
+    r = client.post(
+        f"/api/debug/coder/sessions/{SID}/start", json={"desktop": False}, headers=_auth(key)
+    )
+    assert r.status_code == 202
+    assert _poll(client, key, r.json()["job_id"])["result"]["desktop"] is False
+    bad = client.post(
+        f"/api/debug/coder/sessions/{SID}/start", json={"desktop": 1, "x": 1}, headers=_auth(key)
+    )
+    assert bad.status_code == 422

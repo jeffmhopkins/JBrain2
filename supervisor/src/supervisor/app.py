@@ -355,6 +355,8 @@ class CoderSessionRequest(BaseModel):
     model_token: str = Field(pattern=_SECRET_PATTERN)
     relay_secret: str = Field(pattern=_SECRET_PATTERN)
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    # The desktop image and its raised limits (C6b); the rest stays fixed.
+    desktop: bool = False
 
 
 class CoderSessionCreateResponse(BaseModel):
@@ -1271,7 +1273,11 @@ def create_app(
     def create_coder_session(body: CoderSessionRequest) -> CoderSessionCreateResponse:
         try:
             made = _sessions().create(
-                body.sid, body.model_token, body.relay_secret, body.model
+                body.sid,
+                body.model_token,
+                body.relay_secret,
+                body.model,
+                desktop=body.desktop,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None

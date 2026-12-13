@@ -875,3 +875,35 @@ async def test_in_flight_streams_are_counted_and_abortable() -> None:
             await asyncio.sleep(0.01)
         assert reg.inflight == 0 and reg.streams == {}
     assert not app.state.jcode_llm_swap_lock.locked()
+
+
+# --- C6b: a desktop session's tools ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("desktop", [True, False])
+def test_the_desktop_tools_pass_only_for_a_desktop_session(desktop: bool) -> None:
+    from jbrain.coder.request_check import DESKTOP_TOOLS_FILE, recorded_tools
+    from jbrain.coder.sessions import TokenRow
+
+    app, _, _ = _app(upstream=Upstream([b'{"choices": []}']))
+
+    async def lookup(token: str) -> TokenRow | None:
+        return TokenRow(
+            sid="sessionsid1",
+            owner_id="o",
+            model=MODEL,
+            state="running",
+            turn_open_until=datetime.now(UTC) + timedelta(minutes=5),
+            desktop=desktop,
+        )
+
+    app.state.coder_token_lookup = lookup
+    schema = json.loads(recorded_tools(DESKTOP_TOOLS_FILE)["desktop_click"])
+    tool = {
+        "type": "function",
+        "function": {"name": "desktop_click", "description": "Click.", "parameters": schema},
+    }
+    r = _client(app).post(URL, json=_body(tools=[tool]), headers=SESSION_AUTH)
+    assert r.status_code == (200 if desktop else 400)
+    session = app.state.coder_registry.session_for("sessionsid1", MODEL)
+    assert session.desktop is desktop

@@ -330,3 +330,47 @@ async def test_the_owner_s_code_host_list_roundtrips(maker: async_sessionmaker) 
     for junk in (["*.evil.com"], "github.com", 5):
         await store.upsert(ctx, "coder_code_hosts", junk)
         assert await store.coder_code_hosts(ctx) == ()
+
+
+async def test_the_desktop_switch_roundtrips_rides_a_restart_and_reaches_the_token_lookup(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0295 (C6b): `desktop` defaults off, is set at create, switched only by a
+    restart (and only when one is asked for), and read by the token lookup the coder route
+    uses to allow the desktop's tools. A non-owner switches nothing."""
+    owner = await _owner_id(maker)
+    ctx = owner_ctx(owner)
+    repo = SandboxRepo(maker)
+    await _create(repo, owner, "desktop0001", new_token())
+    plain = await repo.get(ctx, "desktop0001")
+    assert plain is not None and plain.desktop is False
+
+    made = await repo.insert(
+        ctx,
+        sid="desktop0002",
+        owner_id=owner,
+        repo_url=URL,
+        branch="main",
+        model="m",
+        model_token_hash=token_hash(new_token()),
+        turn_open_until=None,
+        desktop=True,
+    )
+    assert made.desktop is True
+
+    await repo.revoke(ctx, "desktop0002", state="stopped", reason="owner")
+    kept = await repo.restart(ctx, "desktop0002", token_hash(new_token()))
+    assert kept is not None and kept.desktop is True
+    await repo.revoke(ctx, "desktop0002", state="stopped", reason="owner")
+    assert await repo.restart(NON_OWNER, "desktop0002", token_hash(new_token()), False) is None
+    token = new_token()
+    off = await repo.restart(ctx, "desktop0002", token_hash(token), False)
+    assert off is not None and off.desktop is False
+    await repo.revoke(ctx, "desktop0002", state="stopped", reason="owner")
+    token = new_token()
+    on = await repo.restart(ctx, "desktop0002", token_hash(token), True)
+    assert on is not None and on.desktop is True
+
+    await repo.mark_running(ctx, "desktop0002", "10.230.0.42")
+    found = await repo.by_token(token)
+    assert found is not None and found.desktop is True

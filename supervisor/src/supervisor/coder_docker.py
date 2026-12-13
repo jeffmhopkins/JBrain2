@@ -32,6 +32,10 @@ from supervisor.coder_host import (
     CODER_CORE_API_IP,
     CODER_CORE_GW_RANGE,
     CODER_CORE_SUBNET,
+    CODER_DESKTOP_IMAGE,
+    CODER_DESKTOP_LABEL,
+    CODER_DESKTOP_SANDBOX_MEM,
+    CODER_DESKTOP_SANDBOX_NANO_CPUS,
     CODER_EGRESS_SERVICE,
     CODER_GW_IMAGE,
     CODER_GW_MEM,
@@ -116,6 +120,7 @@ class CoderContainer:
     build: str = ""
     model: str = ""
     exit_code: int | None = None
+    desktop: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,6 +388,7 @@ class CoderDockerOps:
                     build=str(labels.get(CODER_BUILD_LABEL, "")),
                     model=str(labels.get(CODER_MODEL_LABEL, "")),
                     exit_code=exit_code if type(exit_code) is int else None,
+                    desktop=labels.get(CODER_DESKTOP_LABEL) == "1",
                 )
             )
         return out
@@ -548,23 +554,33 @@ class CoderDockerOps:
         container.start()
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str
+        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = False
     ) -> None:
         """Create and start a session's `jbc-<sid>` running `coder-relay`: read-only
-        root, the disk as the home directory, no secret in its environment."""
+        root, the disk as the home directory, no secret in its environment. A desktop
+        session's runs the desktop image, with the desktop's memory and core added."""
         require_sid(sid)
         if not MODEL_RE.fullmatch(model):
             raise ValueError("bad model name")
         common = self._common(sid, "sandbox", CODER_SESSION_KIND, build)
         common["labels"][CODER_MODEL_LABEL] = model
+        env = {"CODER_MODEL": model, "HOME": CODER_HOME}
+        if desktop:
+            common["labels"][CODER_DESKTOP_LABEL] = "1"
+            env["CODER_DESKTOP"] = "1"
+        kwargs = self._sandbox_kwargs(sid, net, CODER_HOME, env)
+        if desktop:
+            kwargs |= {
+                "mem_limit": CODER_DESKTOP_SANDBOX_MEM,
+                "memswap_limit": CODER_DESKTOP_SANDBOX_MEM,
+                "nano_cpus": CODER_DESKTOP_SANDBOX_NANO_CPUS,
+            }
         container = self._client.containers.create(
-            CODER_IMAGE,
+            CODER_DESKTOP_IMAGE if desktop else CODER_IMAGE,
             entrypoint=[CODER_RELAY_ENTRYPOINT],
             command=[],
             read_only=True,
-            **self._sandbox_kwargs(
-                sid, net, CODER_HOME, {"CODER_MODEL": model, "HOME": CODER_HOME}
-            ),
+            **kwargs,
             **common,
         )
         container.start()

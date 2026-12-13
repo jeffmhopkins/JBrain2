@@ -17,8 +17,10 @@ from pathlib import Path
 import pytest
 
 from supervisor import coder_docker
+from supervisor.coder_docker import CoderContainer
 from supervisor.coder_host import (
     CODER_NET_RANGE,
+    DESKTOP_MEM_GB,
     EGRESS_ACCESS_LOG,
     EGRESS_ACL_DIR,
     EGRESS_ACL_FILES,
@@ -29,11 +31,15 @@ from supervisor.coder_host import (
     MAX_OWNER_SUFFIXES,
     MAX_PUBLIC_IPS,
     REPORT_MAX_DEPTH,
+    SESSION_MEM_GB,
+    LiveSession,
     SessionNet,
     coder_labels,
     disk_mount,
     filter_egress_log,
     gw_name,
+    held_gb,
+    live_sessions,
     net_name,
     normalize_public_ips,
     parse_disk_list,
@@ -46,6 +52,7 @@ from supervisor.coder_host import (
     pick_subnet,
     require_sid,
     sandbox_name,
+    session_mem_gb,
     valid_sid,
 )
 
@@ -469,3 +476,44 @@ def test_session_host_scripts_take_only_their_positional_args() -> None:
     assert 'MemoryMax="$1"G' in HOST_SCRIPTS["set_budget"]
     assert "stat -f" in HOST_SCRIPTS["disk_status"]
     assert "echo removed" in HOST_SCRIPTS["disk_remove"]
+
+
+# --- live sessions and what they hold (C6b) -------------------------------------------
+
+
+def _box(
+    sid: str,
+    role: str = "sandbox",
+    *,
+    state: str = "running",
+    kind: str = "session",
+    model: str = "m",
+    desktop: bool = False,
+) -> CoderContainer:
+    return CoderContainer(
+        f"jbc-{sid}-{role}", sid, kind, role, state, None, "", model, None, desktop
+    )
+
+
+def test_live_sessions_read_model_and_desktop_off_the_sandbox() -> None:
+    live = live_sessions(
+        [
+            _box("a", desktop=True),
+            _box("a", "gw", model=""),
+            # Its sandbox exited but its gateway runs: still live, still a desktop.
+            _box("b", state="exited", desktop=True),
+            _box("b", "gw"),
+            # A gateway with no sandbox at all: live, plain, no model.
+            _box("c", "gw"),
+            _box("d", state="exited"),
+            _box("e", kind="smoke"),
+        ]
+    )
+    assert live == {
+        "a": LiveSession("m", True),
+        "b": LiveSession("m", True),
+        "c": LiveSession("", False),
+    }
+    assert held_gb(live) == 7.25 + 7.25 + 6.25
+    assert session_mem_gb(False) == SESSION_MEM_GB
+    assert session_mem_gb(True) == SESSION_MEM_GB + DESKTOP_MEM_GB

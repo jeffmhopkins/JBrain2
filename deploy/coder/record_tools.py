@@ -9,6 +9,10 @@ ACP turn with `coder_smoke.AcpClient`, and writes every tool name with its `para
 schema to `backend/src/jbrain/coder/opencode_tools.json`
 (docs/plans/CODER_SESSIONS_PLAN.md §3 step 8, C1). The file is reviewed and checked in
 beside the version pin; a backend test fails if the pin moves without it.
+
+`--desktop` records, the same way, only the tools a desktop session adds (C6b): the run
+again with the relay's desktop overlay, its MCP server run from `deploy/coder/desktop/`,
+diffed against the plain set, written to `opencode_desktop_tools.json`.
 """
 
 from __future__ import annotations
@@ -32,6 +36,11 @@ DOCKERFILE = REPO / "deploy" / "Dockerfile.coder"
 CONFIG = HERE / "opencode.json"
 MCP_TOOLS = REPO / "backend" / "src" / "jbrain" / "coder" / "mcp_tools.json"
 OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_tools.json"
+# A desktop session's extra tools (C6b): the relay hands OpenCode this overlay, whose MCP
+# server is run here from its source rather than its installed path.
+DESKTOP_OVERLAY = HERE / "desktop" / "opencode-desktop.json"
+DESKTOP_MCP = HERE / "desktop" / "desktop_mcp.py"
+DESKTOP_OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_desktop_tools.json"
 # Any name will do as long as it is shaped like the box's: OpenCode swaps edit/write for
 # apply_patch on a model id containing "gpt-" (tool/registry.ts), so a box model named
 # that way would need its own recording.
@@ -86,16 +95,58 @@ def tools_of(bodies: list[dict[str, Any]]) -> tuple[dict[str, Any], list[str]]:
     return tools, sorted(keys)
 
 
-def record(opencode: Path, out: Path) -> dict[str, Any]:
-    fake = _load("fake_upstream")
-    smoke = _load("coder_smoke")
-    dockerfile = DOCKERFILE.read_text()
+def _pinned(opencode: Path, dockerfile: str) -> str:
     version = dockerfile_pin(dockerfile)
     got = subprocess.run(
         [str(opencode), "--version"], capture_output=True, text=True, check=True
     ).stdout.strip()
     if got != version:
         raise SystemExit(f"binary is {got}, Dockerfile.coder pins {version}")
+    return version
+
+
+def desktop_overlay() -> str:
+    """The relay's overlay with the MCP server run from this checkout."""
+    overlay = json.loads(DESKTOP_OVERLAY.read_text())
+    overlay["mcp"]["desktop"]["command"] = [sys.executable, str(DESKTOP_MCP)]
+    return json.dumps(overlay)
+
+
+def record_desktop(opencode: Path, out: Path) -> dict[str, Any]:
+    """Only what the desktop overlay adds to the plain set: the route allows these on top
+    of `opencode_tools.json` for a desktop session, never for any other."""
+    fake = _load("fake_upstream")
+    smoke = _load("coder_smoke")
+    dockerfile = DOCKERFILE.read_text()
+    version = _pinned(opencode, dockerfile)
+    plain, _ = tools_of(_run_once(fake, smoke, opencode, dockerfile, extras=False))
+    both, _ = tools_of(
+        _run_once(fake, smoke, opencode, dockerfile, extras=False, desktop=True)
+    )
+    changed = [n for n in plain if n not in both or canonical(both[n]) != canonical(plain[n])]
+    if changed:
+        raise SystemExit(f"the desktop overlay changed the plain tools: {changed}")
+    added = {n: s for n, s in both.items() if n not in plain}
+    if not added or any(not n.startswith("desktop_") for n in added):
+        raise SystemExit(f"the desktop overlay added unexpected tools: {sorted(added)}")
+    result = {
+        "opencode_version": version,
+        "recorded_with": {
+            "model": RECORD_MODEL,
+            "overlay_sha256": hashlib.sha256(DESKTOP_OVERLAY.read_bytes()).hexdigest(),
+            "mcp_server_sha256": hashlib.sha256(DESKTOP_MCP.read_bytes()).hexdigest(),
+        },
+        "tools": dict(sorted(added.items())),
+    }
+    out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    return result
+
+
+def record(opencode: Path, out: Path) -> dict[str, Any]:
+    fake = _load("fake_upstream")
+    smoke = _load("coder_smoke")
+    dockerfile = DOCKERFILE.read_text()
+    version = _pinned(opencode, dockerfile)
 
     plain = _run_once(fake, smoke, opencode, dockerfile, extras=False)
     # The same again in a repo with skills and an agent of its own: those land in tool
@@ -130,6 +181,7 @@ def _run_once(
     opencode: Path,
     dockerfile: str,
     extras: bool,
+    desktop: bool = False,
 ) -> list[dict[str, Any]]:
     """One ACP turn in a fresh home and repo; the completion bodies OpenCode sent."""
     with tempfile.TemporaryDirectory(prefix="coder-record-") as tmp:
@@ -163,6 +215,8 @@ def _run_once(
             "CODER_MODEL": RECORD_MODEL,
             **dockerfile_env(dockerfile),
         }
+        if desktop:
+            env["OPENCODE_CONFIG_CONTENT"] = desktop_overlay()
         client = smoke.AcpClient(
             [str(opencode), "acp", "--cwd", str(repo)],
             repo,
@@ -188,9 +242,15 @@ def _run_once(
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("opencode", type=Path, help="the pinned opencode binary")
-    ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--desktop", action="store_true", help="record the desktop session's extra tools"
+    )
     args = ap.parse_args()
-    result = record(args.opencode, args.out)
+    if args.desktop:
+        result = record_desktop(args.opencode, args.out or DESKTOP_OUT)
+    else:
+        result = record(args.opencode, args.out or OUT)
     print(f"recorded {len(result['tools'])} tools: {', '.join(result['tools'])}")
     return 0
 

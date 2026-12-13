@@ -1,0 +1,9 @@
+{
+  "mcp": {
+    "desktop": {
+      "type": "local",
+      "command": ["/usr/local/bin/coder-desktop-mcp"],
+      "enabled": true
+    }
+  }
+}
