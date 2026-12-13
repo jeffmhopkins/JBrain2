@@ -218,8 +218,8 @@ an attack DM where it is not a beam laser's +4 or a pulse laser's +2. A weapon m
 `kind` (`missile` or `sand`, else read from its name: a missile rack or torpedo launches salvos,
 a sandcaster only defends and needs no damage dice), a `tl` (a missile's, for Smart) and a
 `count` (2 or 3: a double or triple turret of that weapon, fired as one). A spacecraft entry
-may instead write its weapons in words ("Two Triple Turrets (Pulse Lasers)", "Fixed Mount
-(Pulse Laser)"), each named weapon's damage and range read from the pack's own `weapons` entry
+may instead write its weapons in words (invented here: "Three Double Turrets (Arc Projectors)",
+"Fixed Mount (Ion Lance)"), each named weapon's damage and range read from the pack's own `weapons` entry
 of `category: spacecraft` by that name; a mount with no weapons listed adds none. A spacecraft entry's
 `armour_value` stands in for an `armour` given in words. The setting's are checked strictly; a spacecraft entry's that
 don't read in that shape are passed over. Any other key is refused.

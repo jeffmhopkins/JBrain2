@@ -186,6 +186,12 @@ def _our_ship(table: TravellerTable, given: Any) -> tuple[dict[str, Any], dict[s
         "weapons": [_armed(w, str(guns.get(w["name"]) or "")) for w in have.get("weapons") or []],
         "crits": dict(have.get("crits") or {}),
     }
+    took = {k: int(v) for k, v in (damage.get("thrust_from") or {}).items() if k in ship["crits"]}
+    if took:
+        ship["thrust_from"] = took
+    if damage.get("power_cut"):
+        ship["power_cut"] = int(damage["power_cut"])
+    _jury_rigs_back(table, ship)
     if isinstance(have.get("power"), int):
         ship["power"] = int(have["power"])
     if extra.get("tl") is not None:
@@ -1018,7 +1024,9 @@ def _flee(table: TravellerTable, other: Mapping[str, Any], was: sp.Band) -> list
     for v in list(_salvos(table)):
         if {v["ship"], v["target"]} != {OURS, other["id"]}:
             continue
-        if other.get("out"):
+        # A ship breaking away may yet be held by a pursuer later in the order (p156), so its
+        # salvos stay in flight: next_round drops those at a ship still out when it ends.
+        if other.get("out") and not _breaking_away(table, other):
             if v["target"] != other["id"]:
                 continue
             _salvos(table).remove(v)
@@ -1432,11 +1440,16 @@ def _mirror(table: TravellerTable, ship: Mapping[str, Any]) -> None:
         sheet["hull_now"] = int(ship["hull_now"])
         sheet["crits"] = dict(ship.get("crits") or {})
         guns = {w["name"]: w["state"] for w in ship["weapons"] if w.get("state")}
+        # Thrust by location goes on the sheet too, so a jury-rig in a later fight gives
+        # back what a location took before it.
+        took = {k: int(v) for k, v in (ship.get("thrust_from") or {}).items() if v}
         damage = {
             k: v
             for k, v in (
                 ("thrust_lost", int(ship.get("thrust_lost") or 0)),
+                ("thrust_from", took),
                 ("armour_lost", int(ship.get("armour_lost") or 0)),
+                ("power_cut", int(ship.get("power_cut") or 0)),
                 ("guns", guns),
             )
             if v
@@ -1458,10 +1471,14 @@ def from_sheet(table: TravellerTable) -> None:
     ours["hull_now"] = int(sheet.get("hull_now", ours["hull_now"]))
     ours["crits"] = dict(sheet.get("crits") or {})
     ours["repaired"] = [x for x in ours.get("repaired") or [] if x in ours["crits"]]
-    ours["thrust_from"] = {
-        k: v for k, v in (ours.get("thrust_from") or {}).items() if k in ours["crits"]
-    }
     damage = sheet.get("damage") or {}
+    ours["thrust_from"] = {
+        k: int(v) for k, v in (damage.get("thrust_from") or {}).items() if k in ours["crits"]
+    }
+    if damage.get("power_cut"):
+        ours["power_cut"] = int(damage["power_cut"])
+    else:
+        ours.pop("power_cut", None)
     ours["thrust_lost"] = min(int(ours["thrust"]), int(damage.get("thrust_lost") or 0))
     ours["armour_lost"] = int(damage.get("armour_lost") or 0)
     guns = damage.get("guns") or {}
@@ -2625,6 +2642,12 @@ def power_of(ship: Mapping[str, Any]) -> dict[str, int] | None:
         0 if "power plant" in (ship.get("repaired") or []) else sp.held(_crits(ship), "power plant")
     )
     have = sp.power_now(power, sev, overloaded=bool(ship.get("powered")))
+    cut = int(ship.get("power_cut") or 0)
+    if cut and "power plant" not in (ship.get("repaired") or []):
+        # Poor maintenance's quarter off the plant (p145) stands with, not on top of, a fight's
+        # power plant critical: the plant gives the lower of the two.
+        whole = sp.power_now(power, 0, overloaded=bool(ship.get("powered")))
+        have = min(have, whole * (100 - cut) // 100)
     off = set(ship.get("offline") or [])
     basic = sp.basic_power(tons) // (2 if NON_ESSENTIALS in off else 1)
     guns = sum(
@@ -2958,24 +2981,68 @@ def end(table: TravellerTable, summary: str) -> str:
     _no_space_roll(table)
     ours = next(s for s in fight["ships"] if s["id"] == OURS)
     _mirror(table, ours)
+    held = _jury_rigs_out(table, ours, int(fight["round"]))
     table.state["space"] = None
     _log(table, {"event": "end", "text": _text(summary, 500)})
+    if held:
+        return f"The space fight is over. The jury-rigged {held} holds for now, until it gives out."
     return "The space fight is over."
 
 
-def jump_drive_severity(sheet: Mapping[str, Any], fight: Mapping[str, Any] | None = None) -> int:
+def _now(table: TravellerTable) -> int:
+    return int((table.state.get("time") or {}).get("seconds", 0))
+
+
+def _jury_rigs_out(table: TravellerTable, ours: Mapping[str, Any], rnd: int) -> str:
+    """A jury-rig lasts its 1D hours (p161), not just the fight: what is left of each goes on
+    the ship sheet as the game-clock second it gives out, so a jump (or the next fight) still
+    has it."""
+    sheet = table.state.get("ship")
+    if not isinstance(sheet, dict):
+        return ""
+    crits = sheet.get("crits") or {}
+    until = ours.get("repaired_until") or {}
+    rigs = {
+        loc: _now(table) + (int(until[loc]) - rnd) * sp.ROUND_MINUTES * 60
+        for loc in ours.get("repaired") or []
+        if loc in crits and loc in until and int(until[loc]) > rnd
+    }
+    if rigs:
+        sheet["jury_rigged"] = rigs
+    else:
+        sheet.pop("jury_rigged", None)
+    return ", ".join(sorted(rigs))
+
+
+def _jury_rigs_back(table: TravellerTable, ship: dict[str, Any]) -> None:
+    """A jury-rig still holding on the sheet carries into a new fight, its hours left counted
+    in rounds from this one."""
+    sheet = table.state.get("ship") or {}
+    rigs = {
+        loc: -(-(int(last) - _now(table)) // (sp.ROUND_MINUTES * 60))
+        for loc, last in (sheet.get("jury_rigged") or {}).items()
+        if loc in ship["crits"] and int(last) > _now(table)
+    }
+    if rigs:
+        ship["repaired"] = sorted(rigs)
+        ship["repaired_until"] = rigs
+
+
+def jump_drive_severity(
+    sheet: Mapping[str, Any], fight: Mapping[str, Any] | None = None, now: int = 0
+) -> int:
     """The j-drive critical the ship sheet carries out of a fight, 0 when whole, or when it is
-    jury-rigged in the fight now: a disabled drive is an effect a jury-rig sets aside (p161)."""
+    jury-rigged, in the fight now or by a jury-rig still holding at game-clock second `now`: a
+    disabled drive is an effect a jury-rig sets aside (p161)."""
     crits = sheet.get("crits")
     sev = sp.held(crits, "j-drive") if isinstance(crits, Mapping) else 0
+    if not sp.repairable("j-drive", sev):
+        return sev
     ours = next((s for s in (fight or {}).get("ships") or [] if s["id"] == OURS), None)
-    if (
-        ours is not None
-        and "j-drive" in (ours.get("repaired") or [])
-        and sp.repairable("j-drive", sev)
-    ):
-        return 0
-    return sev
+    if ours is not None:
+        return 0 if "j-drive" in (ours.get("repaired") or []) else sev
+    rig = (sheet.get("jury_rigged") or {}).get("j-drive")
+    return 0 if isinstance(rig, int) and rig > now else sev
 
 
 # ---------- what the sheets say ----------

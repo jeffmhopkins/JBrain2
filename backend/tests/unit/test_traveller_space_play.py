@@ -712,6 +712,7 @@ def test_damage_carries_to_the_next_fight_until_mended() -> None:
     assert kept is not None
     assert kept["damage"] == {
         "thrust_lost": 2,
+        "thrust_from": {"m-drive": 2},
         "armour_lost": 1,
         "guns": {"Pulse laser": "disabled"},
     }

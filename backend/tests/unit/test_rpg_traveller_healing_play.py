@@ -269,6 +269,12 @@ def test_a_medikit_adds_its_tl_dm_to_first_aid() -> None:
     t2.heal("s2", "first aid", "An old kit.", medic="s1", medikit_tl=8)
     check = next(e for e in reversed(t2.transcript) if e.get("roll") == "check")
     assert [dm["source"] for dm in check["dms"]] == ["EDU 9", "Medic 2"]
+    t3 = table()
+    hurt(t3, "s2", END=4)
+    # A model's tool call can carry the TL as text; it reads the same as the number.
+    t3.heal("s2", "first aid", "Her kit.", medic="s1", medikit_tl=" 12 ")
+    check = next(e for e in reversed(t3.transcript) if e.get("roll") == "check")
+    assert check["dms"][-1] == {"source": "TL12 medikit", "value": 2}
 
 
 def test_surgery_on_an_implant_ahead_of_the_facility_takes_the_gap_as_a_dm() -> None:

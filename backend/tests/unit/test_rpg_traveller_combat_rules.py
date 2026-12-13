@@ -115,6 +115,15 @@ def test_a_stun_hit_takes_only_end_and_keeps_the_target_out_for_its_rounds() -> 
     t.attack("guard", "s1", "3D", "Back on its feet.", dms=MISS)
 
 
+def test_a_lighter_second_stun_does_not_shorten_the_first() -> None:
+    t = table()
+    fight_on(t, {"name": "Guard", "END": 1, "STR": 9, "DEX": 9})
+    t.apply_damage("guard", 10, "A full stunner burst.", stun=True)
+    assert t.state["combat"]["stunned"]["guard"] == 1 + 9
+    t.apply_damage("guard", 1, "A glancing second shot.", stun=True)
+    assert t.state["combat"]["stunned"]["guard"] == 1 + 9
+
+
 def test_a_stunned_traveller_cannot_act_until_their_rounds_pass() -> None:
     t = table()
     fight_on(t, {"name": "Guard", "attack_dm": 10})
@@ -337,6 +346,16 @@ def test_tactics_moves_the_whole_sides_initiative_for_the_fight() -> None:
     assert rolls(t2, "check")[-1]["who"] == "Their leader"
 
 
+def test_a_refused_start_combat_leaves_no_tactics_roll_behind() -> None:
+    t = table()
+    before, logged = list(t.transcript), list(t.roll_log)
+    with pytest.raises(TableError, match="their_tactics is"):
+        t.start_combat([{"name": "Guard"}], "Fight.", tactics="s1", their_tactics=40)
+    with pytest.raises(TableError, match="caught by an ambush"):
+        t.start_combat([{"name": "Guard"}], "Fight.", ambush="crew", tactics="s1", their_tactics=2)
+    assert t.transcript == before and t.roll_log == logged
+
+
 def test_an_npcs_attack_drops_with_the_dm_of_a_wounded_characteristic() -> None:
     t = table()
     fight_on(t, {"name": "Guard", "DEX": 9, "END": 1, "attack_dm": 2})
@@ -366,6 +385,17 @@ def test_an_animal_loses_hits_and_passes_the_books_thresholds() -> None:
         t.apply_damage("howler", 1, "Why.", stun=True)
     with pytest.raises(TableError, match="Hits alone"):
         t.apply_damage("howler", 1, "Why.", characteristic="INT")
+
+
+def test_a_refused_hazard_on_an_animal_rolls_no_dice() -> None:
+    t = table()
+    fight_on(t, {"name": "Howler", "hits": 20})
+    before, drawn = list(t.transcript), t.rng.getstate()
+    with pytest.raises(TableError, match="no END for stun"):
+        t.apply_damage("howler", None, "A stun field.", dice="2D", stun=True)
+    with pytest.raises(TableError, match="Hits alone"):
+        t.apply_damage("howler", None, "A neurotoxin.", dice="2D", characteristic="INT")
+    assert t.transcript == before and t.rng.getstate() == drawn
 
 
 def test_an_attack_on_an_animal_takes_hits_less_its_armour() -> None:
@@ -430,6 +460,8 @@ def test_a_neurotoxin_takes_int_and_a_grapple_ignores_armour() -> None:
     assert t.apply_damage("s1", None, "A weak hold.", grapple_effect=-4) == (
         "The grapple does no damage."
     )
+    with pytest.raises(TableError, match="-6 to 20"):
+        t.apply_damage("s1", None, "Why.", grapple_effect=-7)
 
 
 def test_rads_add_up_roll_their_damage_and_take_end_for_good() -> None:

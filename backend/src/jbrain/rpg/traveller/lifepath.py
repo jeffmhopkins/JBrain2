@@ -1345,8 +1345,8 @@ class Lifepath:
         return row_text
 
     def _war_draft(self, held: Mapping[str, Any], faces: Sequence[int]) -> str:
-        """p15 education event 11: drafted on the event's own 1D list (Army, Marine, Navy),
-        not the Draft table. It is no use of the once-a-life Draft (p18), and the errata lets
+        """p15 education event 11: drafted on the event's own 1D career list, not the Draft
+        table. It is no use of the once-a-life Draft (p18), and the errata lets
         it draft a Traveller more than once."""
         careers = war_draft_careers(str(held.get("text", "")))
         if careers is None:
@@ -1578,9 +1578,9 @@ class Lifepath:
         record, career = self._record(), self._career()
         assert career.commission is not None
         dms = [DM("terms after the first", -record.terms)] if record.terms else []
-        # p16: an event's advancement DM may also be used on the commission roll.
-        if self.dms.get("advancement"):
-            dms.append(DM("advancement DM from an event", self.dms["advancement"]))
+        # p16: an event's advancement DM may also be used on the commission roll, and is used
+        # up there like any event DM, so it can't count again on a later advancement roll.
+        dms += self._take_dm("advancement")
         dms += self._take_dm("commission")
         ok, _, _ = self._roll("commission", faces, career.commission, dms)
         if ok:

@@ -46,6 +46,10 @@ NOTE_MAX: Final = 300
 # Months of skipped maintenance a sheet counts, the bound the jump check takes.
 SKIPPED_MAX: Final = 60
 BERTHING_MAX: Final = 1_000_000
+# Poor Maintenance's Power Plant result cuts the plant's Power points by a quarter (p145).
+POOR_POWER_CUT: Final = 25
+# The locations whose criticals take Thrust, kept apart so a repair gives back only its own.
+_THRUST_LOCATIONS: Final = ("m-drive", "power plant")
 # Starport, size, atmosphere, hydrographics, population, government, law level, then tech level.
 UWP_FIELDS: Final = (
     "starport",
@@ -282,11 +286,33 @@ def change(
     if fixed:
         crits = dict(ship.get("crits") or {})
         damage = dict(ship.get("damage") or {})
+        took = dict(damage.get("thrust_from") or {})
+        jury = dict(ship.get("jury_rigged") or {})
         for loc in fixed:
             crits.pop(loc, None)
-            # The one-off losses each location caused go with its repair.
-            for key in _MENDS.get(loc, ()):
+            jury.pop(loc, None)
+            # The one-off losses each location caused go with its repair. Thrust kept by
+            # location comes back only as far as that location took it.
+            mends = _MENDS.get(loc, ())
+            if took and "thrust_lost" in mends:
+                back = int(took.pop(loc, 0))
+                left = max(0, int(damage.get("thrust_lost") or 0) - back)
+                mends = tuple(k for k in mends if k != "thrust_lost")
+                damage["thrust_lost"] = left
+            for key in mends:
                 damage.pop(key, None)
+        if took:
+            damage["thrust_from"] = took
+        else:
+            damage.pop("thrust_from", None)
+        if not damage.get("thrust_lost") or not any(k in crits for k in _THRUST_LOCATIONS):
+            # Loss a sheet kept before Thrust was kept by location goes with the last such
+            # critical mended.
+            damage.pop("thrust_lost", None)
+        if jury:
+            ship["jury_rigged"] = jury
+        else:
+            ship.pop("jury_rigged", None)
         ship["crits"] = crits
         if damage:
             ship["damage"] = damage
@@ -305,8 +331,9 @@ def _worst(ship: dict[str, Any], loc: str, severity: int) -> None:
 
 def poor_maintenance(ship: dict[str, Any], result: str, rng: random.Random) -> str:
     """Apply a Poor Maintenance critical (p145), named by the row the pack's table gave, to
-    the ship sheet, and say what it did. Each lands as the nearest critical the sheet keeps,
-    so `ship repair` mends it as it mends a fight's."""
+    the ship sheet, and say what it did. Each but the fuel leak lands as the nearest critical
+    the sheet keeps, so `ship repair` mends it as it mends a fight's; the crew's rads from a
+    damaged power plant are told to the referee."""
     what = result.lower()
     if "fuel" in what:
         if "fuel" not in ship:
@@ -322,7 +349,13 @@ def poor_maintenance(ship: dict[str, Any], result: str, rng: random.Random) -> s
             _worst(ship, "m-drive", 1)
             damage = dict(ship.get("damage") or {})
             top = int(ship.get("thrust") or 0)
-            damage["thrust_lost"] = min(top, int(damage.get("thrust_lost") or 0) + 1)
+            before = int(damage.get("thrust_lost") or 0)
+            damage["thrust_lost"] = min(top, before + 1)
+            if damage["thrust_lost"] > before:
+                # Kept by location, as a fight keeps it, so a jury-rig gives back only this.
+                took = dict(damage.get("thrust_from") or {})
+                took["m-drive"] = int(took.get("m-drive", 0)) + damage["thrust_lost"] - before
+                damage["thrust_from"] = took
             ship["damage"] = damage
             return "the M-drive is hit: Thrust -1, and the pilot's checks suffer"
         _worst(ship, "j-drive", 2)
@@ -339,6 +372,10 @@ def poor_maintenance(ship: dict[str, Any], result: str, rng: random.Random) -> s
         damage["guns"] = held
         ship["damage"] = damage
         return f"{name} is faulty: a bane on its attacks"
+    _worst(ship, "power plant", 1)
+    damage = dict(ship.get("damage") or {})
+    damage["power_cut"] = POOR_POWER_CUT
+    ship["damage"] = damage
     hurt = d.throw(1, rng)[0]
     if "hull" in ship:
         change(ship, hull=-hurt)
@@ -350,15 +387,16 @@ def poor_maintenance(ship: dict[str, Any], result: str, rng: random.Random) -> s
 
 _MENDS: Final = {
     "m-drive": ("thrust_lost",),
-    "power plant": ("thrust_lost",),
+    "power plant": ("thrust_lost", "power_cut"),
     "armour": ("armour_lost",),
     "weapon": ("guns",),
 }
 
 
 def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
-    """What fights left broken beyond the criticals' Severity: Thrust and armor lost, and
-    each damaged gun's state, bounded by the ship's own numbers."""
+    """What fights and poor maintenance left broken beyond the criticals' Severity: Thrust
+    and armor lost, the Thrust each location took, a plant's Power cut and each damaged
+    gun's state, bounded by the ship's own numbers."""
     if not isinstance(raw, Mapping):
         return {}
     out: dict[str, Any] = {}
@@ -376,6 +414,19 @@ def _damage(raw: Any, ship: Mapping[str, Any]) -> dict[str, Any]:
         }
         if kept:
             out["guns"] = kept
+    took = raw.get("thrust_from")
+    if isinstance(took, Mapping):
+        top = int(ship.get("thrust") or STATS["thrust"])
+        kept_from = {
+            k: min(v, top)
+            for k, v in took.items()
+            if k in _THRUST_LOCATIONS and isinstance(v, int) and not isinstance(v, bool) and v > 0
+        }
+        if kept_from:
+            out["thrust_from"] = kept_from
+    cut = raw.get("power_cut")
+    if isinstance(cut, int) and not isinstance(cut, bool) and 0 < cut <= POOR_POWER_CUT:
+        out["power_cut"] = cut
     return out
 
 

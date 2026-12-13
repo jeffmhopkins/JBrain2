@@ -39,8 +39,8 @@ _IF_ROLL = re.compile(
     r"(\+| or (?:less|lower)| or (?:more|higher))?",
     re.I,
 )
-# p15 education event 11: "flee and join the Drifter career next term or be drafted (roll 1D:
-# 1-3 Army, 4-5 Marine, 6 Navy)". The engine rolls that list as this table.
+# p15 education event 11 offers fleeing to a career or a draft on the event's own 1D career
+# list, not the Draft table. The engine rolls that list as this table.
 WAR_DRAFT = "war_draft"
 _WAR = re.compile(
     r"\bflee and join the (\w+) career next term or be drafted \(roll 1d:\s*([^)]*)\)", re.I

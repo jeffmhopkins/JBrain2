@@ -622,8 +622,8 @@ def point_defence_dm(gun: Mapping[str, Any]) -> DM | None:
     return DM(f"{gun['count']} linked lasers", extra) if extra else None
 
 
-# A pack's spacecraft entry writes its weapons in words: "Two Triple Turrets (Pulse Lasers)",
-# "Double Turret (Missile Racks)", "Fixed Mount (Pulse Laser)".
+# A pack's spacecraft entry writes its weapons in words, as in these invented ones: "Three
+# Double Turrets (Arc Projectors)", "Single Turret (Flare Pods)", "Fixed Mount (Ion Lance)".
 _PACK_MOUNT: Final = re.compile(
     r"^(?:(?P<many>one|two|three|four|five|six|seven|eight|\d+)\s+)?"
     r"(?:(?P<size>single|double|triple)\s+turrets?|(?P<fixed>fixed\s+mounts?))"

@@ -229,6 +229,8 @@ def _timeframe(raw: Any, haste: Any) -> tuple[int | None, DM | None]:
 def _tl(value: Any, name: str) -> int | None:
     if value in (None, ""):
         return None
+    if isinstance(value, str) and value.strip().isdecimal():
+        value = int(value)
     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= TL_MAX:
         raise TableError(f"{name} is a Tech Level, 0 to {TL_MAX}.")
     return value
@@ -284,6 +286,18 @@ def _second(raw: Any) -> str:
     if key not in ("STR", "DEX"):
         raise TableError("second is STR or DEX: where damage past END goes first (p74).")
     return key
+
+
+def _refuse_for_animal(npc: Mapping[str, Any], stun: bool, only: str | None) -> None:
+    """An animal has Hits, not characteristics (p80), so stun or a named characteristic has
+    nothing to come off."""
+    if stun:
+        raise TableError(
+            f"{npc['name']} is an animal: the book gives it no END for stun to come off;"
+            " run it as Hits damage, or as the animal driven off."
+        )
+    if only is not None:
+        raise TableError(f"{npc['name']} is an animal: its damage comes off Hits alone.")
 
 
 @dataclass
@@ -924,20 +938,28 @@ class TravellerTable(Table):
         """Each side's Tactics check (p70), rolled on the engine's dice as initiative is: an
         Average Tactics (military) check with INT. A side caught by an ambush makes none."""
         out: dict[str, tuple[DM, ...]] = {"crew": (), "them": ()}
-        if tactics not in (None, ""):
+        ours = tactics not in (None, "")
+        their = theirs not in (None, "")
+        # Every refusal comes before the first roll: a refused fight must leave no Tactics
+        # roll in the transcript or the roll log.
+        crew_parts: list[DM] = []
+        if ours:
             if ambush == "them":
                 raise TableError("A side caught by an ambush makes no Tactics check (p70).")
             seat = str(tactics)
             if seat not in crew:
                 raise TableError("tactics is a crew seat in the fight.")
-            _char, parts = self._check_parts(seat, "tactics (military)", "INT", [])
-            got = self._engine_check(parts, seat, self._name(seat), "Tactics (military)")
-            out["crew"] = (DM("Tactics", got.effect),)
-        if theirs not in (None, ""):
+            _char, crew_parts = self._check_parts(seat, "tactics (military)", "INT", [])
+        if their:
             if ambush == "crew":
                 raise TableError("A side caught by an ambush makes no Tactics check (p70).")
             if isinstance(theirs, bool) or not isinstance(theirs, int) or not -6 <= theirs <= 10:
                 raise TableError("their_tactics is their leader's Tactics plus INT DM, -6 to 10.")
+        if ours:
+            seat = str(tactics)
+            got = self._engine_check(crew_parts, seat, self._name(seat), "Tactics (military)")
+            out["crew"] = (DM("Tactics", got.effect),)
+        if their:
             parts = [DM("their Tactics", theirs)] if theirs else []
             got = self._engine_check(parts, "gm", "Their leader", "Tactics (military)")
             out["them"] = (DM("Tactics", got.effect),)
@@ -1125,12 +1147,9 @@ class TravellerTable(Table):
         kind = fold(str(reaction)) if reaction else None
         also = self._blast(blast, extra_targets, target_id, kind, shot, melee)
         for hit in [target_id, *(also or [])]:
-            if stun and not self._is_seat(hit) and self._npc(hit).get("hits"):
+            if not self._is_seat(hit) and self._npc(hit).get("hits"):
                 # Refused before the roll: the hit would land after the dice are on the table.
-                raise TableError(
-                    f"{self._npc(hit)['name']} is an animal: the book gives it no END for stun"
-                    " to come off; run it as Hits damage, or as the animal driven off."
-                )
+                _refuse_for_animal(self._npc(hit), bool(stun), None)
         book, cover_armour, dive = self._attack_dms(
             target_id,
             melee,
@@ -1691,8 +1710,11 @@ class TravellerTable(Table):
             raise TableError(str(exc)) from None
         found = self.state.get("combat")
         if hurt.stunned_rounds and found:
-            # Out until that many whole rounds after this one have passed (p75).
-            found.setdefault("stunned", {})[target] = int(found["round"]) + hurt.stunned_rounds
+            # Out until that many whole rounds after this one have passed (p75). A lighter second
+            # stun can't cut short the longer one already running.
+            stunned = found.setdefault("stunned", {})
+            until = int(found["round"]) + hurt.stunned_rounds
+            stunned[target] = max(until, int(stunned.get(target, until)))
         if is_seat:
             # Hurt again, a Traveller who came round goes back under if a characteristic is
             # still at 0.
@@ -1756,13 +1778,7 @@ class TravellerTable(Table):
         why: str,
     ) -> dict[str, Any]:
         """An animal takes all its damage off Hits (p80)."""
-        if stun:
-            raise TableError(
-                f"{npc['name']} is an animal: the book gives it no END for stun to come off;"
-                " run it as Hits damage, or as the animal driven off."
-            )
-        if only is not None:
-            raise TableError(f"{npc['name']} is an animal: its damage comes off Hits alone.")
+        _refuse_for_animal(npc, stun, only)
         start = int(npc["hits"])
         now = max(-start, int(npc.get("hits_now", start)) - points)
         got = fight.Hits(start, now)
@@ -1849,6 +1865,9 @@ class TravellerTable(Table):
                 raise TableError(str(exc)) from None
             if _flag(stun):
                 raise TableError("Stun only comes off END; leave characteristic out.")
+        if not self._is_seat(target) and self._npc(target).get("hits"):
+            # Refused before any dice: a refused call must leave no roll behind.
+            _refuse_for_animal(self._npc(target), _flag(stun), only)
         rolled: d.Rolled | None = None
         if grapple_effect not in (None, ""):
             if (
@@ -1856,7 +1875,7 @@ class TravellerTable(Table):
                 or not isinstance(grapple_effect, int)
                 or not -6 <= grapple_effect <= 20
             ):
-                raise TableError("grapple_effect is the winning Melee check's Effect, 0 to 20.")
+                raise TableError("grapple_effect is the winning Melee check's Effect, -6 to 20.")
             if armour:
                 raise TableError("A grapple's damage ignores armor (p75).")
             points = fight.grapple_damage(grapple_effect)
@@ -2571,8 +2590,10 @@ class TravellerTable(Table):
         ship = self._ship()
         self._jump_fuel(ship, int(trip["parsecs"]))
         # A space fight's j-drive critical (Core p159): Severity 1 is DM-2, 2 and up no jump,
-        # unless it is jury-rigged in the fight now.
-        hurt = space_play.jump_drive_severity(ship, self.state.get("space"))
+        # unless a jury-rig still holds it.
+        hurt = space_play.jump_drive_severity(
+            ship, self.state.get("space"), int(self.state["time"].get("seconds", 0))
+        )
         if hurt >= 2:
             raise TableError("The jump drive is out from a critical hit; repair it first.")
         if isinstance(overdue_months, bool) or not isinstance(overdue_months, int):

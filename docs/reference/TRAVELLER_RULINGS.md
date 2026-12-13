@@ -14,7 +14,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   advancement in the same term" wins over the next sentence, read as "a *failed* commission
   never bars advancement". A commission gained in the term (rolled, or an event's promotion
   spent on it) ends the term's rolls: no advancement, no must-leave check, no extra skill
-  roll. An event's advancement DM the commission used stays for the next advancement roll.
+  roll. An event's advancement DM is for one roll ("your next Advancement roll"): the
+  commission roll uses it up, whether or not the commission is gained.
   The early commission a graduate rolls before the first term (p14-15) is not "in the same
   term" and does not bar that term's advancement.
 - **Academy graduates' early commission (p15), A1.** Allowed only into the academy's own
@@ -43,9 +44,9 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   the errata's "if drafted, enter the new career next term, but do not graduate" is read for
   every such event.
 - **Rank 0 bonus (p17, p22, p30, p54).** Granted at the end of basic training in every new
-  career (Army Gun Combat 1, Marine Gun Combat or Melee (blade) 1, Prisoner Melee (unarmed)
-  1), after training's level 0, so it raises that skill to 1. A Prisoner's new assignment
-  within the career does not grant it again.
+  career that has one (the career's rank-0 bonus skill at level 1), after training's level 0,
+  so it raises that skill to 1. A Prisoner's new assignment within the career does not grant
+  it again.
 - **"Lose all Benefit rolls" (p33, p41, p55).** Takes every roll of that career, the rank's
   extra rolls included.
 - **Prisoner gang DM (p55).** "DM+1 to all Survival rolls in this career" is kept on the
@@ -217,7 +218,9 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   `upkeep maintain` pays them all and ends the rolls and the jump DM. Results land as the nearest
   critical the sheet keeps: Drive Damaged is M-drive Severity 1 plus Thrust -1 (its DM-1 stands
   for the book's Pilot bane) or J-drive Severity 2 (disabled); Weapon Faulty a bane on one gun;
-  Power Plant applies its 1D hull damage, and the power loss and rads are told to the referee.
+  Power Plant is a power plant Severity 1 critical whose Power cut is the book's quarter (not
+  the fight table's tenth; a fight's worse plant critical stands in its place), plus its 1D
+  hull damage; the crew's rads are told to the referee.
 - **Local broker (p210-211).** Modelled as the broker who negotiates the price: Broker 1D-2
   (floored at 0) replaces the trader's Broker DM, with DM+1 per 5% of the deal (10% black
   market), capped at +4, and the cut is paid at buy or sell. With no cut the broker's flat fee is
@@ -272,8 +275,10 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   sensor reach, a fuel leak, the plant's power, and a disabled jump drive (Severity 2), which
   then lets the ship jump out.
 - Jury-rig duration (p161, 1D hours): rolled when it takes and counted as ten six-minute rounds
-  an hour. It also ends when the fight ends, because the ship sheet carries the critical on and
-  the `ship` tool mends it later.
+  an hour. When the fight ends, the hours it has left go on the ship sheet as the game-clock
+  time it gives out (the fight's rounds don't move the clock), so a jury-rigged jump drive can
+  still jump, and a later fight takes the jury-rig back, until then. The `ship` tool's repair
+  mends the critical and drops the jury-rig. A new game reads the ship without it.
 - A weapon critical in a double or triple turret hits the whole turret entry (bane, disabled or
   destroyed), not one weapon in it. The book's Weapon row says "random weapon" (p159).
 - Mixed turrets (p158: different weapons in one turret, only one type fires a round) are not
@@ -282,7 +287,8 @@ choices are. The plan's own simplifications stay in `../plans/TRAVELLER_PLAN.md`
   magazine of 12.
 - Pursuit (p156): range is one count per ship pair. Each round's Thrust both ways nets from where
   the pair stood at the start of the round, so initiative order doesn't change the result. A ship
-  that opens past Distant can still be held by a pursuer later in that round's order.
+  that opens past Distant can still be held by a pursuer later in that round's order, so the
+  salvos aimed at it stay in flight until the round ends with it still out.
 - Evasive action (p160) uses only Thrust held with `evade`, not unspent Thrust left after
   movement. The referee and the players say how much they hold. (Audit F9, kept.)
 - Damage scale between ground and spacecraft weapons (p157: ×10, ÷10, DM+2/-2) is not

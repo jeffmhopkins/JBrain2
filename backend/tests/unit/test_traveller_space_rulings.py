@@ -7,6 +7,7 @@ ship, weapon and name is invented."""
 
 from __future__ import annotations
 
+import random
 from typing import Any
 
 import pytest
@@ -75,6 +76,30 @@ def test_a_pursuer_later_in_the_order_holds_a_ship_breaking_away() -> None:
     said = sx.manoeuvre(t, "ship", 2, "close", "Stay on it.", target="corsair")
     assert "still in the fight" in said and "out" not in c
     assert (c["band"], c["progress"], c["heading"]) == ("distant", 49, "further")
+
+
+def test_a_salvo_still_flies_at_a_ship_held_as_it_breaks_away() -> None:
+    t = armed()
+    start(t, range="distant")
+    sx.attack(t, "ship", "missile", "corsair", "Launch.", gunner="s2")
+    c = sx._ship(t, "corsair")
+    c.update(progress=48, heading="further")
+    assert "breaks away" in sx.manoeuvre(t, "corsair", 3, "open", "Run.")
+    assert [v["id"] for v in t.state["space"]["salvos"]] == ["m1"]
+    assert "still in the fight" in sx.manoeuvre(
+        t, "ship", 2, "close", "Stay on it.", target="corsair"
+    )
+    assert [v["id"] for v in t.state["space"]["salvos"]] == ["m1"]
+
+
+def test_a_salvo_at_a_ship_that_got_away_goes_inert_at_the_round_s_end() -> None:
+    t = armed()
+    start(t, range="distant")
+    sx.attack(t, "ship", "missile", "corsair", "Launch.", gunner="s2")
+    sx._ship(t, "corsair").update(progress=48, heading="further")
+    sx.manoeuvre(t, "corsair", 3, "open", "Run.")
+    sx.next_round(t)
+    assert t.state["space"]["salvos"] == []
 
 
 # ---------- F2, F3: Repair System (p161) ----------
@@ -203,6 +228,84 @@ def test_a_jury_rigged_jump_drive_jumps_out() -> None:
     ours(t)["repaired"] = ["j-drive"]
     assert sx.jump_drive_severity(sheet, t.state["space"]) == 0
     assert sx.jump_drive_severity(sheet) == 2
+
+
+def test_a_jury_rig_in_a_later_fight_gives_back_thrust_lost_before_it() -> None:
+    t = armed(weapons=[LASER])
+    t.state["ship"]["thrust"] = 3
+    start(t)
+    sx._critical_at(t, ours(t), "m-drive", 2)
+    sx.end(t, "It breaks off.")
+    assert t.state["ship"]["damage"]["thrust_from"] == {"m-drive": 1}
+    start(t)
+    assert sx.thrust_now(ours(t)) == 2
+    sx._repaired(t, ours(t), "m-drive")
+    assert sx.thrust_now(ours(t)) == 3
+
+
+def test_a_jury_rig_gives_back_thrust_poor_maintenance_took() -> None:
+    t = armed(weapons=[LASER])
+    sheet = t.state["ship"]
+    sheet["thrust"] = 3
+    for seed in range(20):
+        for key in ("crits", "damage"):
+            sheet.pop(key, None)
+        sh.poor_maintenance(sheet, "Drive Damaged", random.Random(seed))
+        if "m-drive" in sheet.get("crits", {}):
+            break
+    assert sheet["damage"] == {"thrust_lost": 1, "thrust_from": {"m-drive": 1}}
+    start(t)
+    sx._repaired(t, ours(t), "m-drive")
+    assert sx.thrust_now(ours(t)) == 3
+
+
+def test_poor_maintenance_s_power_plant_lands_as_a_plant_critical() -> None:
+    t = armed(weapons=[LASER])
+    sheet = t.state["ship"]
+    sheet.update(power=100, tons=200)
+    sh.poor_maintenance(sheet, "Power Plant", random.Random(1))
+    assert sheet["crits"] == {"power plant": 1} and sheet["damage"]["power_cut"] == 25
+    start(t)
+    budget = sx.power_of(ours(t))
+    assert budget is not None and budget["have"] == 75
+    sx._repaired(t, ours(t), "power plant")
+    budget = sx.power_of(ours(t))
+    assert budget is not None and budget["have"] == 100
+    sx.end(t, "Clear.")
+    sh.change(sheet, repair="power plant")
+    assert "crits" not in sheet or not sheet["crits"]
+    assert "power_cut" not in (sheet.get("damage") or {})
+
+
+def test_a_repair_gives_back_only_the_thrust_its_location_took() -> None:
+    sheet: dict[str, Any] = {
+        "name": "K",
+        "thrust": 3,
+        "crits": {"m-drive": 2, "power plant": 1},
+        "damage": {"thrust_lost": 2, "thrust_from": {"m-drive": 1, "power plant": 1}},
+    }
+    sh.change(sheet, repair="m-drive")
+    assert sheet["damage"] == {"thrust_lost": 1, "thrust_from": {"power plant": 1}}
+
+
+def test_a_jury_rigged_jump_drive_outlasts_the_fight_for_its_hours() -> None:
+    t = crew_table()
+    sx.start(t, [corsair()], "Hit.")
+    sheet = t.state["ship"]
+    ours(t)["crits"] = {"j-drive": 2}
+    sx._repaired(t, ours(t), "j-drive")
+    hours = changes_of(t, "repair")[-1]["hours"]
+    said = sx.end(t, "It breaks off.")
+    assert "jury-rigged j-drive holds" in said
+    now = int(t.state["time"].get("seconds", 0))
+    assert sheet["jury_rigged"] == {"j-drive": now + hours * 3600}
+    assert sx.jump_drive_severity(sheet, None, now) == 0
+    assert sx.jump_drive_severity(sheet, None, now + hours * 3600) == 2
+    sx.start(t, [corsair()], "Again.")
+    assert ours(t)["repaired"] == ["j-drive"]
+    sx.end(t, "x")
+    sh.change(sheet, repair="j-drive")
+    assert "jury_rigged" not in sheet
 
 
 def changes_of(t: TravellerTable, event: str) -> list[dict[str, Any]]:
