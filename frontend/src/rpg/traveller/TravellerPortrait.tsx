@@ -43,48 +43,64 @@ export function TravellerPortrait({
   const [error, setError] = useState("");
   const [change, setChange] = useState("");
   const [armed, setArmed] = useState(false);
-  // Bumped on close: a result that lands after the owner backed out is dropped, so closing
-  // always means the old face stays.
-  const round = useRef(0);
+  // A result only lands while the sheet is open: one finished after the owner backed out is
+  // dropped (closing keeps the old face), and one that ends after a reopen shows as the
+  // preview the reopened sheet was waiting on. Set by the handlers, not an effect, so
+  // StrictMode's rehearsal unmount cannot flip it.
+  const showing = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const live = () => showing.current && mounted.current;
+  const show = () => {
+    showing.current = true;
+    setOpen(true);
+  };
   const close = () => {
-    round.current += 1;
+    // A keep under way is the owner's own choice; closing mid-save would hide its outcome.
+    if (busy === "save") return;
+    showing.current = false;
     setOpen(false);
     setPreview(null);
     setError("");
     setArmed(false);
   };
-  const run = async (kind: Busy, work: (live: () => boolean) => Promise<void>) => {
-    const mine = round.current;
-    const live = () => round.current === mine;
+  const run = async (kind: Busy, work: () => Promise<void>) => {
     setBusy(kind);
     setError("");
     setArmed(false);
     try {
-      await work(live);
+      await work();
     } catch (e) {
       if (live()) setError(errorText(e));
     } finally {
-      setBusy("");
+      if (mounted.current) setBusy("");
     }
   };
   const paint = () =>
-    run("paint", async (live) => {
+    run("paint", async () => {
       const blob = await api.rpgPaintPortrait(view.id);
       if (live()) setPreview(blob);
     });
   const edit = () =>
-    run("edit", async (live) => {
+    run("edit", async () => {
       const blob = await api.rpgEditPortrait(view.id, change.trim(), preview?.blob);
       if (!live()) return;
       setPreview(blob);
       setChange("");
     });
   const keep = () =>
-    run("save", async (live) => {
+    run("save", async () => {
       if (!preview) return;
       const url = await api.rpgUploadPortrait(view.id, preview.blob);
       onSaved(url);
-      if (live()) close();
+      showing.current = false;
+      setOpen(false);
+      setPreview(null);
     });
   // An unkept render is a random draw that cannot be made again, so Discard confirms inline
   // (DESIGN.md: destructive actions confirm). Closing the sheet discards without asking: the
@@ -106,7 +122,7 @@ export function TravellerPortrait({
         type="button"
         className="tv-avatar"
         aria-label={view.portrait_url ? `Open ${view.name}'s portrait` : "Add a portrait"}
-        onClick={() => setOpen(true)}
+        onClick={show}
       >
         <Portrait c={{ name: view.name, portrait_url: view.portrait_url ?? null }} size="lg" />
       </button>

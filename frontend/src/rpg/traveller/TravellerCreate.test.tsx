@@ -1632,15 +1632,18 @@ describe("TravellerSheet", () => {
       screen.getByRole("button", { name: /Open .*'s portrait/ }).querySelector("img"),
     ).toHaveAttribute("src", "/p/7.webp?v=1");
   });
-  it("drops a paint that lands after closing, and a reopened sheet shows it still painting", async () => {
+  it("drops a paint that lands while closed, and shows one that lands after a reopen", async () => {
     stubBlobUrls();
     vi.spyOn(api, "traveller").mockResolvedValue(
       view({ step: "done", portrait_url: "/p/7.webp?v=1" }),
     );
     let finish: (b: Blob) => void = () => {};
-    const paint = vi
-      .spyOn(api, "rpgPaintPortrait")
-      .mockImplementation(() => new Promise<Blob>((r) => (finish = r)));
+    const paint = vi.spyOn(api, "rpgPaintPortrait").mockImplementation(
+      () =>
+        new Promise<Blob>((r) => {
+          finish = r;
+        }),
+    );
     // StrictMode's rehearsal unmount must not leave the sheet thinking it is closed.
     render(
       <StrictMode>
@@ -1651,11 +1654,15 @@ describe("TravellerSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: /Open .*'s portrait/ }));
-    expect(screen.getByRole("button", { name: "Painting…" })).toBeDisabled();
     await act(async () => finish(new Blob(["late"], { type: "image/webp" })));
+    fireEvent.click(screen.getByRole("button", { name: /Open .*'s portrait/ }));
     expect(screen.queryByRole("img", { name: /not kept yet/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Paint a new one" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Reopened mid-render: the sheet waits on it (no second render) and shows it when done.
+    fireEvent.click(screen.getByRole("button", { name: /Open .*'s portrait/ }));
+    expect(screen.getByRole("button", { name: "Painting…" })).toBeDisabled();
     await act(async () => finish(new Blob(["fresh"], { type: "image/webp" })));
     expect(await screen.findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
     expect(paint).toHaveBeenCalledTimes(2);
