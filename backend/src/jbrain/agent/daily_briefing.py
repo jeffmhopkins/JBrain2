@@ -88,6 +88,43 @@ _BRIEF_BODY_CHARS = 3000
 _FETCH_CONCURRENCY = 6
 
 
+# The spoken briefing's rules about what NOT to say, which override the shared synthesizer system
+# prompt (written for research reports, where naming a gap or closing on a Scope note is honest).
+# Read aloud, those turn into a running list of what the briefing doesn't have, and the local
+# Qwen models followed them literally: a week of briefings carried "the sources gathered did not
+# include a launch window", "one gap to flag: no new SpaceX reporting", "one note on sourcing"
+# and a spoken Scope note. Qwen weighs the end of a long prompt most, so a short reminder repeats
+# the core rule after the article text.
+_SPOKEN_RULES = (
+    "SPOKEN BRIEFING RULES — these override the system prompt wherever they differ. In"
+    " particular, IGNORE its rules to keep an empty section's heading and say so, to say plainly"
+    " what could not be established or confirmed, to add or split sections, and to close with a"
+    " Scope note.\n"
+    "- Report ONLY what the articles below contain. Never tell the listener what is missing: no"
+    " sentence about what the sources did not include, what was not found, which topics had no"
+    " news, or what you cannot tell him (no launch window, no weather alert, no SpaceX news, no"
+    " market numbers). When something isn't in the articles, say nothing about it.\n"
+    "- The topics the objective lists (SpaceX, launches, weather alerts, markets, and so on) are"
+    " what to INCLUDE when the articles carry them. They are not a checklist to account for.\n"
+    '- No commentary about the sourcing or the briefing itself: no "one note on sourcing", "one'
+    ' gap to flag", "housekeeping notes", "the coverage is centered on Britain", "to be'
+    ' clear", or mentions of "the sources gathered" or "this run". Put status and'
+    ' single-source caveats inside the story\'s own sentence ("is scheduled for", "according to'
+    ' a single Forbes report").\n'
+    "- Write ONLY the section headings listed above. Do NOT add a Scope note, a production note, or"
+    ' an "automated synthesis" line. The briefing ends with the sign-off.\n'
+)
+_SPOKEN_REMINDER = (
+    "\nREMINDER: report what the articles say, and stay silent about anything they don't cover."
+    " No gap notes, no sourcing notes, no Scope note. End on the sign-off."
+)
+
+# The lead-in of a Scope or production note written as an emphasized paragraph, not a heading.
+# The emphasis sits against the word and "Scope" takes a colon or closes the emphasis, so a story's
+# `* Scope creep…` bullet or `**Scope of the outage:**` lead-in is never mistaken for one.
+_SCOPE_PARA = re.compile(r"^\s*(\*\*|\*|__|_)(scope\s*(:|\1)|production note\b)", re.IGNORECASE)
+
+
 @dataclass(frozen=True)
 class _Beat:
     """One content section's deterministic gather recipe: the news_feed category and the
@@ -324,7 +361,10 @@ class DailyBriefingBuilder:
         # 3. WRITE — one tool-less call over the real text, STREAMED. The writer cannot search or
         # fetch, so it can only spend the provided article bodies (the structural anti-snippet
         # guarantee); its output is streamed into the progress preview so the PWA renders it live.
-        prompt = _writer_prompt(question, objective, sections, by_section, index)
+        # A beat that gathered nothing is left out of the outline entirely: telling the listener a
+        # section is empty is the absence commentary the spoken briefing must not carry.
+        outline = [s for s in sections if s not in empty_beats]
+        prompt = _writer_prompt(question, objective, outline, by_section, index)
         write_label = "Writing the briefing"
         _emit(3, write_label)
         on_stream = lambda draft, reasoning: _emit(3, write_label, draft, reasoning)  # noqa: E731
@@ -332,7 +372,7 @@ class DailyBriefingBuilder:
         # 4. Deterministic completeness check over HEADING LINES (not the whole body — a section's
         # words appear in prose too, which would blind a substring test), normalized so `&`≡"and"
         # (the TTS objective spells symbols out, so the writer renders `Business and the Economy`).
-        content_sections = [b.section for b in _BRIEFING_BEATS]
+        content_sections = [b.section for b in _BRIEFING_BEATS if b.section not in empty_beats]
         missing = _missing_sections(outcome.text, content_sections)
         repaired = False
         if missing:
@@ -342,7 +382,7 @@ class DailyBriefingBuilder:
             missing = _missing_sections(outcome.text, content_sections)
             if missing:  # one bounded repair only — don't loop; log the residual for diagnosis
                 log.warning("daily_briefing.repair_incomplete", missing=missing, **outcome.diag())
-        report = outcome.text
+        report = _strip_scope(outcome.text)
         # 5. LOUD failure gate. The gather worked (`articles` is non-empty), but if the writer came
         # back with an empty body — or with NOT ONE content heading even after the repair — there is
         # no briefing to ship. This used to slip through as a persisted chars=0 report that looked
@@ -578,15 +618,14 @@ def _writer_prompt(
         " and cite it with [^n] against the SOURCES list. Get the STATUS/TENSE right: a scheduled"
         " launch or an announced plan is NOT a completed event. Synthesize each story neutrally"
         " across the sources given. Write the Good Morning greeting and the sign-off from the"
-        " material. If a section has no articles below, say in one short sentence that there is"
-        " nothing new there today and move on.\n"
+        " material.\n"
     )
+    parts.append(_SPOKEN_RULES)
     lines: list[str] = ["Article text by section:"]
     for section, arts in by_section.items():
-        lines.append(f"\n### {section}")
         if not arts:
-            lines.append("(no articles gathered for this section)")
             continue
+        lines.append(f"\n### {section}")
         for a in arts:
             n = index[id(a)]
             when = a.published or "no date"
@@ -599,6 +638,7 @@ def _writer_prompt(
     )
     if srcs:
         parts.append("\nSOURCES — cite with these exact numbers:\n" + srcs)
+    parts.append(_SPOKEN_REMINDER)
     return "\n".join(parts)
 
 
@@ -642,11 +682,34 @@ def _writer_failure_detail(outcome: _WriteOutcome, articles: int) -> str:
 
 
 def _repair_note(missing: list[str]) -> str:
-    """Appended to the writer prompt for the one repair pass when a section heading was dropped."""
+    """Appended to the writer prompt for the one repair pass when a section heading was dropped.
+    Only sections that HAVE articles are ever required, so the note asks for their stories rather
+    than an "it's empty" line."""
     names = ", ".join(f'"{s}"' for s in missing)
     return (
         f"\n\nYOUR PREVIOUS DRAFT OMITTED these required sections: {names}. Rewrite the FULL"
-        " briefing with EVERY section heading present and in order. For a section with no"
-        " articles above, include the heading and say in one short sentence there is nothing new"
-        " there today."
+        " briefing with EVERY section heading present and in order, and report the stories from"
+        " that section's articles above under each one."
     )
+
+
+def _strip_scope(report: str) -> str:
+    """Drop a Scope note. The shared synthesizer system prompt asks every report to close with one,
+    but in a briefing read aloud it is spoken provenance about "the sources gathered", the meta
+    commentary the owner asked to be rid of. The prompt says so too; this catches a model that
+    writes one anyway, as a heading (`## Scope`, `## Scope note`, running to the next heading) or
+    as a bold or italic lead-in paragraph (`**Scope:** …`, `*Production note …*`, running to the
+    next blank line)."""
+    out: list[str] = []
+    mode = ""
+    for line in report.splitlines():
+        if line.lstrip().startswith("#"):
+            mode = "heading" if _normalize_heading(line) in ("scope", "scopenote") else ""
+        elif mode != "heading" and _SCOPE_PARA.match(line):
+            mode = "para"
+        elif mode == "para" and not line.strip():
+            mode = ""
+            continue  # the paragraph's own closing blank goes with it
+        if not mode:
+            out.append(line)
+    return "\n".join(out).rstrip()
