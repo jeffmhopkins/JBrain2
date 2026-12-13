@@ -1408,6 +1408,8 @@ class RpgRunner:
                         str(a.get("why", "")),
                         ambush=str(a["ambush"]) if a.get("ambush") else None,
                         seats=a.get("seats"),
+                        tactics=a.get("tactics"),
+                        their_tactics=a.get("their_tactics"),
                     ), False
                 case "attack":
                     return table.attack(
@@ -1431,14 +1433,34 @@ class RpgRunner:
                         fire=str(a["fire"]) if a.get("fire") else None,
                         auto=a.get("auto") or 0,
                         hiding=a.get("hiding"),
+                        stun=a.get("stun"),
+                        second=a.get("second") or "STR",
+                        laser=a.get("laser"),
+                        bulky=a.get("bulky"),
+                        dual=a.get("dual"),
+                        target_moved_m=a.get("target_moved_m"),
+                        smart_tl=a.get("smart_tl"),
+                        target_tl=a.get("target_tl"),
+                        break_away=a.get("break_away"),
+                        laser_sight=a.get("laser_sight"),
+                        distance_m=a.get("distance_m"),
+                        weapon_range_m=a.get("weapon_range_m"),
+                        scope=a.get("scope"),
+                        blast=a.get("blast"),
+                        extra_targets=a.get("extra_targets"),
                     ), False
                 case "apply_damage":
                     return table.apply_damage(
                         str(a.get("target", "")),
-                        a.get("points"),  # type: ignore[arg-type]
+                        a.get("points"),
                         str(a.get("why", "")),
                         armour=a.get("armour"),
                         stun=a.get("stun") is True,
+                        second=a.get("second") or "STR",
+                        dice=a.get("dice"),
+                        characteristic=a.get("characteristic"),
+                        rads=a.get("rads"),
+                        grapple_effect=a.get("grapple_effect"),
                     ), False
                 case "start_space_combat":
                     return space_play.start(
@@ -2081,8 +2103,9 @@ class RpgRunner:
             row = rows.get(o["roster"])
             if row is None or not isinstance(row.body.get("stats"), dict):
                 continue
+            hits = {"hits_now": o["hits_now"]} if "hits_now" in o else {}
             stats = traveller.stats_summary(
-                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"]}
+                {**row.body["stats"], "chars": o["chars"], "dead": o["dead"], **hits}
             )
             await self._store.save_note(ctx, row.id, body={**row.body, "stats": stats})
             said.append(f"{row.body.get('name')} {stats['condition']}")

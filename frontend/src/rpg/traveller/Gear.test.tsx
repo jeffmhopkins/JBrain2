@@ -358,5 +358,14 @@ describe("gear in the story", () => {
     expect(
       gearStats({ ...(SHELF[0] as TravellerShopGear), stats: { protection: 5, traits: "x" } }),
     ).toBe("prot 5 · x");
+    const coat = {
+      protection: 0,
+      protection_vs_lasers: 9,
+      stacks_with_other_armour: true,
+      skill_required: "Vacc Suit 1",
+    };
+    expect(gearStats({ ...(SHELF[0] as TravellerShopGear), stats: coat })).toBe(
+      "prot 0 · 9 vs lasers · worn over other armor · needs Vacc Suit 1",
+    );
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: npc_add
-version: 1
+version: 2
 permission: read
 params:
   type: object
@@ -22,7 +22,8 @@ params:
       description: 'Traveller games only, optional: their fighting numbers, kept on the
         roster so they fight the same next time and carry their wounds: STR, DEX, END, INT,
         EDU, SOC (0 to 15, unnamed ones 7), armour, attack_dm (weapon skill plus its
-        characteristic DM) and weapon (name and damage). Use the adventure''s numbers.'
+        characteristic DM) and weapon (name and damage), and for an animal hits, its Hits
+        (p80). Use the adventure''s numbers.'
   required:
   - name
   - wants

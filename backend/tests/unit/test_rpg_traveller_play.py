@@ -475,8 +475,9 @@ def test_attack_refuses_nonsense() -> None:
         t.attack("s1", "a", "3D", "Why.", armour=-2)
     with pytest.raises(TableError, match="no multiplier"):
         t.attack("s1", "a", "2D+30", "Why.")
-    with pytest.raises(TableError, match="destructive"):
-        t.attack("s1", "a", "2DD", "Why.")
+    # p125's plasma and fusion guns are a few DD; more is a ship's weapon.
+    with pytest.raises(TableError, match="3DD"):
+        t.attack("s1", "a", "4DD", "Why.")
     with pytest.raises(TableError, match="up to 10D"):
         t.attack("s1", "a", "11D", "Why.")
     with pytest.raises(TableError, match="weapon's dice"):
