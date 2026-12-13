@@ -35,7 +35,10 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room, and this plan keeps that: a music render that will not fit beside a warm klein is refused
-  like any other, and a queued one (M4) waits and retries once klein's keep-warm lapses. Whether
+  like any other, and a queued one (M4) waits and retries once klein's keep-warm lapses. With
+  keep-warm set to "never" (the RPG-session setting) klein never lapses, so the queue does not
+  wait silently: it holds the set and tells the owner it is waiting for image memory to be
+  freed. Whether
   XL fits beside Qwen4 at all is an M0 measurement, not an assumption.
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
@@ -44,8 +47,9 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
   layer over the third-party image, shipped through Ops → Update, never a manual step on the box.
 - **Rules 1 to 3.** No LLM call in the render path. Bytes go through the BlobStore. Every new table
   is owner-only under RLS, with its isolation test.
-- **Rule 8.** A new dependency (an audio codec library, a Dockerfile layer) updates
-  `scripts/dev-setup.sh` in the same PR.
+- **Rule 8.** A Python dependency arrives through `uv sync` with no setup line. A new tool or
+  Dockerfile layer (the ComfyUI image layer, a sidecar) updates `scripts/dev-setup.sh` in the
+  same PR.
 - **Mocks first** (`reference/PROCESS.md`, GUI gate). Every new GUI surface gets three mocks and
   the owner's pick before it is built: the chat audio card, the set library, the table's player
   and music switch.
@@ -86,7 +90,7 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 
 **M0: Install path and spike.** Just enough plumbing to run the model with no terminal: the
 ACE-Step catalog entry, the setup and sync scripts reading it, the driver reading `audio`
-outputs, and the debug probe (`api/debug_image.py`) accepting an audio workflow. Then, on the
+outputs, and the debug probe (`api/debug_image.py`) accepting an audio catalog model. Then, on the
 box from the PWA and the debug API: install, render, and measure resident memory beside Qwen4,
 render time per minute of audio, and quality on three ambient prompts (turbo, base, and XL if
 it may fit). Try the three editing routes. Done when a 60 s instrumental renders on the box,
@@ -106,7 +110,8 @@ no audible join, judged by the scorer and by the owner's ear.
 
 **M4: Sets and the queue.** The `music_sets` store and its RLS test, the `rpg_games.music`
 switch (store and API), and the queue that renders a set's pieces when memory allows, against a
-fake renderer first. Done when a set queued through the API renders end to end on the box.
+fake renderer first. Done when a set's bed, queued through the API, renders on the box; its
+layers join once M3 lands.
 
 **M5: Jerv tools.** `generate_music`, `make_loop`, `add_music_layer`, `build_music_set`, and the
 chat audio card (play, loop toggle, download) from its three mocks. Done when the owner asks
@@ -136,7 +141,7 @@ wave.
 **Joins:**
 
 - **M3** needs M1 and M2.
-- **M4** finishes on the box once M1 lands (the queue's real renderer).
+- **M4** finishes on the box once M1 lands (the queue's real renderer). Its layers need M3.
 - **M5** needs M3 (loops and layers) and M4 (`build_music_set` queues a set), plus C's card pick.
 - **M6** needs C's picks and player, M4's sets and switch, and real sets made through M5's tools
   or M4's queue. Until then it is tested on fixture loops.
@@ -176,7 +181,7 @@ beyond the owner's own use.
 - `backend/src/jbrain/agent/imagemaketools.py` (the jerv tool pattern).
 - `backend/src/jbrain/rpg/pictures.py`, `rpg/store.py` (the `pictures` switch) and
   `rpg/runner.py` (`show_picture`), the patterns for the table side.
-- `scripts/dev-setup.sh` for the new dependency.
+- `scripts/dev-setup.sh` if a tool or image layer is added.
 
 ## 9. Sources (2026-12-13)
 
