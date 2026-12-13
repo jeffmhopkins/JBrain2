@@ -1,6 +1,6 @@
 # Native video on Flash-Next — the one-minute hybrid
 
-> **Status:** In progress · **Last verified:** 2026-10-06 · **Waves:** V0🟡 V1✅ V2✅ V3✅
+> **Status:** In progress · **Last verified:** 2026-12-13 — earlier turns' clips carry under a context-scaled budget of their own. Prior: 2026-10-06 · **Waves:** V0🟡 V1✅ V2✅ V3✅
 
 Flash-Next's engine accepts video directly (`/props` on the box, llama.cpp b11332-869034b:
 `modalities {vision: true, video: true, audio: false}`), but the app never sends it any.
@@ -172,8 +172,10 @@ clip instead of seeing it, and every follow-up was another tool call. The owner 
 2026-10-04 rule for short clips: **a clip whose charge fits 64k tokens rides jerv's own
 conversation**, the way an attached image does; anything longer keeps the V2 tool path.
 
-- **Budget.** `agent/inline_video.py` `INLINE_VIDEO_BUDGET_TOKENS` = 65,536, shared by every
-  clip in view at once — this turn's first, then the recent turns' oldest-first. At the
+- **Budget.** `agent/inline_video.py` `INLINE_VIDEO_BUDGET_TOKENS` = 65,536 for this turn's own
+  clips; earlier turns' clips have their own `carry_video_budget` (a quarter of the turn
+  model's context, never under 64k), cut oldest-first in chunks so an anchored clip never
+  falls out mid-history one turn at a time (2026-12-13). At the
   engine's 1 fps that is about 31 s for a single clip (`INLINE_MAX_SECONDS`); a longer one is
   never transcoded for inlining.
 - **Gate.** The chat model sees images and `LlmRouter.supports_video("agent.turn")` (the

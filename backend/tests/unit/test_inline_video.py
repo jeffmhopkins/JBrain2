@@ -203,3 +203,18 @@ async def test_an_inlined_video_gets_no_note_and_a_long_one_points_at_analyze_vi
     assert "clip.mp4" not in content.extra_text
     assert 'attached video "long.mp4"' in content.extra_text
     assert "analyze_video" in content.extra_text and "transcribe tool" in content.extra_text
+
+
+async def test_built_tokens_reads_the_cached_charge_and_never_transcodes() -> None:
+    service, _, _, calls = _service(7.4)
+    assert await service.built_tokens(CTX, VID) is None  # never built: not carried
+    assert calls == []
+    await service.clip(CTX, VID, budget=INLINE_VIDEO_BUDGET_TOKENS)
+    assert await service.built_tokens(CTX, VID) == slot_roles.video_tokens_charge(7.4)
+    assert len(calls) == 1
+
+
+async def test_built_tokens_is_none_for_a_clip_too_long_to_inline() -> None:
+    service, _, _, _ = _service(45.0)
+    await service.clip(CTX, VID, budget=INLINE_VIDEO_BUDGET_TOKENS)
+    assert await service.built_tokens(CTX, VID) is None

@@ -185,10 +185,10 @@ class FakeTranscript:
     async def load(self, ctx, session_id, *, with_wire=False):  # type: ignore[no-untyped-def]
         return self.turns.get(session_id, [])
 
-    async def recent_image_turns(self, ctx, session_id, *, now):  # type: ignore[no-untyped-def]
+    async def recent_image_turns(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return self.recent_image_turn_rows.get(session_id, [])
 
-    async def recent_video_turns(self, ctx, session_id, *, now):  # type: ignore[no-untyped-def]
+    async def recent_video_turns(self, ctx, session_id):  # type: ignore[no-untyped-def]
         return getattr(self, "recent_video_turn_rows", {}).get(session_id, [])
 
 
@@ -1517,8 +1517,8 @@ def test_chat_carries_a_recent_prior_image_back_into_view(
     sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
     fake = cast(FakeLlmClient, router._clients["xai"])
-    # A picture from an earlier turn: its blob persists, and recent_image_turns (the
-    # last-4-turns-OR-15-min window) surfaces it with its turn's content for this follow-up.
+    # A picture from an earlier turn: its blob persists, and recent_image_turns surfaces it
+    # with its turn's content for this follow-up.
     chat_blobs.data["sha-prior"] = b"\x89PNGprior"
     transcript.recent_image_turn_rows["sess-1"] = [
         (
@@ -1566,6 +1566,47 @@ def test_chat_carries_a_recent_prior_image_back_into_view(
     final = messages[-1]
     assert final.images == ()
     assert "prior.png" not in final.text
+
+
+def test_a_cloud_turn_carries_no_more_than_the_shared_image_ceiling(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    chat_blobs: FakeChatBlobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The local route carries up to its context-scaled cap; a cloud one (this router's xai)
+    # stays under 20 images a request, past which Anthropic refuses full-size photos.
+    import jbrain.api.agent as agent_api
+
+    monkeypatch.setattr(agent_api, "carry_image_cap", lambda _window: 64)
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
+    fake = cast(FakeLlmClient, router._clients["xai"])
+    history = []
+    rows = []
+    for n in range(25):
+        chat_blobs.data[f"sha-{n}"] = b"\x89PNG" + bytes([n])
+        rows.append(
+            (
+                f"pic {n}",
+                [AttachmentInfo(f"i{n}", f"p{n}.png", "image/png", 5, f"sha-{n}", "general")],
+            )
+        )
+        history += [
+            {"role": "user", "content": f"pic {n}"},
+            {"role": "assistant", "content": "ok"},
+        ]
+    transcript.recent_image_turn_rows["sess-1"] = rows
+    resp = client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "compare them all", "history": history},
+    )
+    assert resp.status_code == 200
+    sent = [im for m in fake.stream_calls[0]["messages"] for im in getattr(m, "images", ())]
+    assert len(sent) == 20
 
 
 def test_chat_falls_back_to_tail_carry_when_history_does_not_match(
@@ -4292,6 +4333,9 @@ class FakeInlineVideos:
         self.tokens = tokens
         self.asks: list[tuple[str, int]] = []
 
+    async def built_tokens(self, ctx, info):  # type: ignore[no-untyped-def]
+        return self.tokens.get(info.id)
+
     async def clip(self, ctx, info, *, budget):  # type: ignore[no-untyped-def]
         from jbrain.agent.inline_video import InlineClip
         from jbrain.llm import LlmVideo
@@ -4439,7 +4483,7 @@ def test_no_inline_video_when_the_chat_model_cannot_take_video(
     assert 'attached video "clip.mp4"' in messages[-1].text
 
 
-def test_the_newest_clips_keep_the_budget_so_anchors_never_flip_flop(
+def test_carried_clips_over_budget_drop_from_the_oldest_end(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -4467,8 +4511,9 @@ def test_the_newest_clips_keep_the_budget_so_anchors_never_flip_flop(
         },
     )
     assert resp.status_code == 200
-    # Matched oldest-first, budgeted newest-first: the newer clip is the one kept in view.
-    assert inline.asks == [("new", 65_536), ("old", 25_536)]
+    # The carried budget (64k at the test router's window) is cut from the oldest end on the
+    # cached charges, so only the kept, newer clip is ever fetched.
+    assert inline.asks == [("new", 65_536)]
     shown = [v.data for m in fake.stream_calls[0]["messages"] for v in getattr(m, "videos", ())]
     assert shown == ["clip-new"]
 

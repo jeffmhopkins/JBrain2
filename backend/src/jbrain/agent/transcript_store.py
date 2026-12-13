@@ -19,19 +19,23 @@ from sqlalchemy.orm import defer
 
 from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.llm.local_catalog import VISION_MAX_IMAGE_TOKENS
 from jbrain.models.agent import AgentTurn, Run
 
-# How far back an earlier image is carried forward inline so a vision-capable turn can
-# re-see it without an analyze_image round-trip (docs/reference/ASSISTANT.md). A UNION, not
-# an intersection: the last CARRY_TURN_WINDOW user turns (so a rapid back-and-forth keeps the
-# picture in view) OR any user turn within CARRY_TIME_WINDOW (so a slow-but-recent discussion
-# keeps it too). An image drops from view only once it is BOTH more than N turns back AND
-# older than the time window — bounding the re-paid vision tokens.
-CARRY_TURN_WINDOW = 4
-CARRY_TIME_WINDOW = timedelta(minutes=15)
-# A ceiling on the user turns scanned for the time-window arm, so a pathological session
-# can't unbounded-scan. Far above any real rate (200 user turns inside 15 minutes).
-_CARRY_SCAN_LIMIT = 200
+# Every earlier image in a chat stays in view (owner, 2026-12-13: "keep it all in, no
+# timeout"). Each carried image is ANCHORED at its own turn, so dropping one rewrites every
+# token after it and the whole conversation is read again: a 15-minute window measured from
+# now did that on nearly every turn of a fast photo-editing chat (a 92k-token "Reading your
+# prompt"). The only drop left is the image cap below, taken in chunks.
+# The cap is what fits a quarter of the turn model's context at the worst-case image size,
+# so the rest stays for the conversation and compaction never has to fight the pictures.
+CARRY_CONTEXT_SHARE = 4
+_CARRY_IMAGES_MIN = 4
+# When the window is unknown: the per-turn attachment ceiling.
+_CARRY_IMAGES_DEFAULT = 20
+# A ceiling on the user turns scanned, so a pathological session can't unbounded-scan. High,
+# because a chat past it loses an image off the old end on every turn.
+_CARRY_SCAN_LIMIT = 1000
 
 # Past this, `created_at - started_at` is not a turn's wall time but a mismatch (a reused or
 # reaped run row, clock skew) — the hard per-turn ceiling is ~2h, so 6h is unambiguous.
@@ -50,24 +54,36 @@ def turn_elapsed_ms(created_at: datetime | None, started_at: datetime | None) ->
     return int(span.total_seconds() * 1000)
 
 
-def _carry_forward_turn_ids(
-    rows: Sequence[tuple[Any, datetime | None]],
-    *,
-    now: datetime,
-    turn_window: int = CARRY_TURN_WINDOW,
-    time_window: timedelta = CARRY_TIME_WINDOW,
-) -> list[str]:
-    """From the session's user turns NEWEST-first (by seq) as `(id, created_at)` pairs, the ids
-    eligible to carry an image forward: the newest `turn_window` (always) UNION any whose
-    `created_at` is within `time_window` of `now`. Returned OLDEST-first so re-injected images
-    read chronologically. Pure — the DB query wraps it; unit-tested for the union/boundary."""
-    cutoff = now - time_window
-    eligible = [
-        turn_id
-        for i, (turn_id, created_at) in enumerate(rows)
-        if i < turn_window or (created_at is not None and created_at >= cutoff)
-    ]
-    return [str(turn_id) for turn_id in reversed(eligible)]
+def carry_image_cap(context_window: int | None) -> int:
+    """How many earlier images a turn with this context window keeps in view."""
+    if not context_window:
+        return _CARRY_IMAGES_DEFAULT
+    fits = context_window // CARRY_CONTEXT_SHARE // VISION_MAX_IMAGE_TOKENS
+    return max(_CARRY_IMAGES_MIN, fits)
+
+
+def chunked_cut(weights: Sequence[int], cap: int, *, chunks: int = 4) -> int:
+    """How many of the oldest-first `weights` to drop so the rest fit `cap`. Past the cap the
+    oldest go in chunks of 1/`chunks` of the cap, so as a chat grows the oldest kept item stays
+    put between cuts and the full re-read a cut costs comes once per chunk, not every turn."""
+    over = sum(weights) - cap
+    if over <= 0:
+        return 0
+    step = max(1, cap // chunks)
+    to_drop = -(-over // step) * step
+    cut = 0
+    while cut < len(weights) and to_drop > 0:
+        to_drop -= weights[cut]
+        cut += 1
+    return cut
+
+
+def trim_carried(
+    turns: Sequence[tuple[str, Sequence[AttachmentInfo]]], cap: int
+) -> list[tuple[str, list[AttachmentInfo]]]:
+    """The oldest-first carried turns cut, whole turns at a time, to at most `cap` images."""
+    cut = chunked_cut([len(infos) for _, infos in turns], cap)
+    return [(content, list(infos)) for content, infos in turns[cut:]]
 
 
 @dataclass(frozen=True)
@@ -191,36 +207,33 @@ class AgentTranscript:
             )
 
     async def recent_image_turns(
-        self, ctx: SessionContext, session_id: str, *, now: datetime
+        self, ctx: SessionContext, session_id: str
     ) -> list[tuple[str, list[AttachmentInfo]]]:
-        """`(turn content, image attachments)` for the session's RECENT user turns that
-        carried an image — what a vision-capable follow-up turn should still see. "Recent"
-        is the `_carry_forward_turn_ids` union (last N turns OR within the time window).
-        The content is the key the caller uses to ANCHOR the image at its own turn in the
-        client-supplied history, so the bytes sit at a byte-stable position the gateway's
-        KV prefix cache can hold through (llama-server matches a media chunk by content
-        hash + position) instead of re-encoding every turn. Oldest-first; turns without an
-        image are dropped; images only (a re-injected PDF's pages would be heavy; the
-        owner's case is a picture). Empty when this transcript has no attachment repo, or
-        the session has no recent image."""
-        return await self._recent_media_turns(ctx, session_id, now=now, prefix="image/")
+        """`(turn content, image attachments)` for the session's user turns that carried an
+        image: what a vision-capable follow-up turn should still see (the caller caps them with
+        `trim_carried`). The content is the key the caller uses to ANCHOR each image at its own
+        turn in the client-supplied history, at a byte-stable position the gateway's KV prefix
+        cache holds through (llama-server matches a media chunk by content hash + position).
+        Oldest-first; turns without an image are dropped; images only (a re-injected PDF's
+        pages would be heavy). Empty with no attachment repo or no image."""
+        return await self._recent_media_turns(ctx, session_id, prefix="image/")
 
     async def recent_video_turns(
-        self, ctx: SessionContext, session_id: str, *, now: datetime
+        self, ctx: SessionContext, session_id: str
     ) -> list[tuple[str, list[AttachmentInfo]]]:
         """`recent_image_turns` for video attachments: the recent turns whose clip a
         video-capable follow-up keeps in view, anchored at its own turn the same way."""
-        return await self._recent_media_turns(ctx, session_id, now=now, prefix="video/")
+        return await self._recent_media_turns(ctx, session_id, prefix="video/")
 
     async def _recent_media_turns(
-        self, ctx: SessionContext, session_id: str, *, now: datetime, prefix: str
+        self, ctx: SessionContext, session_id: str, *, prefix: str
     ) -> list[tuple[str, list[AttachmentInfo]]]:
         if self._attachments is None:
             return []
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 await session.execute(
-                    select(AgentTurn.id, AgentTurn.created_at, AgentTurn.content)
+                    select(AgentTurn.id, AgentTurn.content)
                     .where(
                         AgentTurn.session_id == uuid.UUID(session_id),
                         AgentTurn.role == "user",
@@ -229,10 +242,10 @@ class AgentTranscript:
                     .limit(_CARRY_SCAN_LIMIT)
                 )
             ).all()
-        turn_ids = _carry_forward_turn_ids([(r[0], r[1]) for r in rows], now=now)
+        turn_ids = [str(r[0]) for r in reversed(rows)]
         if not turn_ids:
             return []
-        content_by_id = {str(r[0]): r[2] for r in rows}
+        content_by_id = {str(r[0]): r[1] for r in rows}
         by_turn = await self._attachments.list_for_turns(ctx, turn_ids)
         out: list[tuple[str, list[AttachmentInfo]]] = []
         for tid in turn_ids:  # oldest-first, so the media read chronologically
