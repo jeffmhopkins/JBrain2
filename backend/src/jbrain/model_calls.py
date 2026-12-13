@@ -222,7 +222,8 @@ _SETTLE = """
         first_token_at = :first_token_at, input_tokens = :input_tokens,
         cached_tokens = :cached_tokens,
         prompt_ms = :prompt_ms, decode_ms = :decode_ms,
-        output_tokens = COALESCE(:output_tokens, :live_tokens), live_tokens = NULL
+        output_tokens = COALESCE(CAST(:output_tokens AS integer), CAST(:live_tokens AS integer)),
+        live_tokens = NULL
     WHERE id = :id
 """
 
