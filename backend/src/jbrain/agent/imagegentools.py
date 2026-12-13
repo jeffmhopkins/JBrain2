@@ -2,8 +2,8 @@
 chat image (a generated/grabbed/fetched image or an attachment) by delegating to the
 `agent.vision` route. Read-only: no row, no view, no image is ever produced here.
 
-Image GENERATION and editing are not agent tools: the owner drives ComfyUI through the
-dedicated Images launcher (`api/images_render.py` + `image_gen.render.ImageRenderService`).
+Image generation and editing are `agent/imagemaketools.py` (`generate_image`/`edit_image`),
+over the same render core as the Images launcher (`image_gen.render.ImageRenderService`).
 
 The handler resolves exactly one RLS-scoped source by id (CLAUDE.md rules 2-3), sends the
 bytes to the vision model, and — when the on-box RapidOCR detector finds text — appends a

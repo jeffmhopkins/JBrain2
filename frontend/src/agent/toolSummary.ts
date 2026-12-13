@@ -180,6 +180,8 @@ const STEP_LABELS: Record<string, string> = {
   hurricane: "Checked the hurricane outlook",
   // Media + vision
   analyze_image: "Analyzed an image",
+  generate_image: "Painted a picture",
+  edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
   analyze_stream: "Analyzed a stream",
   compare_images: "Compared images",
@@ -474,6 +476,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   weather_history: ["location", "start_date"],
   hurricane: ["location"],
   analyze_image: ["prompt"],
+  generate_image: ["prompt"],
+  edit_image: ["prompt"],
   analyze_stream: ["url"],
   compare_images: ["prompt"],
   fetch_image: ["url"],

@@ -119,6 +119,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "weather_history",
             "hurricane",
             "analyze_image",
+            "generate_image",
+            "edit_image",
             "transcribe",
             "analyze_video",
             "analyze_stream",
@@ -237,16 +239,15 @@ def test_curator_holds_deep_produce_via_extra_tools_only() -> None:
 
 
 def test_image_tools_are_jerv_only() -> None:
-    """The analyze_image vision read lives in jerv's allowlist and nowhere else — curator
-    (the default knowledge agent, allow=None) never offers the opt-in `web` class, and the
-    tool-less teacher offers nothing. The gen pair is gone: the launcher owns generation."""
-    assert "analyze_image" in JERV_TOOLS
-    assert {"generate_image", "edit_image"} & JERV_TOOLS == set()
+    """The image tools (the analyze_image vision read and the klein generate/edit pair) live
+    in jerv's allowlist and nowhere else: curator (the default knowledge agent, allow=None)
+    never offers the opt-in `web` class, and the tool-less teacher offers nothing."""
+    assert {"analyze_image", "generate_image", "edit_image"} <= JERV_TOOLS
     assert AGENTS["curator"].tools is None
     # teacher holds the arithmetic pair and the question, and nothing else — no vision
     # tool reached it.
     assert AGENTS["teacher"].tools == MATH_TOOLS | {"ask_owner"}
-    assert "analyze_image" not in MATH_TOOLS
+    assert {"analyze_image", "generate_image", "edit_image"} & MATH_TOOLS == set()
 
 
 def test_archivist_is_a_sandboxed_gmail_organizer() -> None:
@@ -915,8 +916,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v67",
-            "430775768c6b61ea26fefb66bf293491dbffed5a1f38ae5aecc917a202df75f4",
+            "agent-jerv-v68",
+            "7fe748c51329d9dc7ec3b1c030e77a98ad4d86abcf9b96ee27981a9d9a4b26e4",
         ),
         "archivist": (
             "agent-archivist-v16",

@@ -45,7 +45,10 @@ _TIMEOUT = httpx.Timeout(45.0)
 # be encoded and shipped — not on the CSS viewport.
 MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
-MAX_HTML_BYTES = 512_000
+# The model-written markup is capped at MAX_MARKUP_BYTES; the request may be larger by the
+# chat images render_html inlines as data: URIs (`jbrain-image:<id>`, a few bounded JPEGs).
+MAX_MARKUP_BYTES = 512_000
+MAX_HTML_BYTES = 6_000_000
 
 # The page grounds the sidecar knows, by name. A name rather than a color for three
 # reasons: nothing a caller sends is interpolated into the sidecar's stylesheet; each

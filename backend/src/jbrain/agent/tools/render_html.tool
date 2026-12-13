@@ -1,6 +1,6 @@
 ---
 name: render_html
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: standard
@@ -14,7 +14,7 @@ params:
   properties:
     html:
       type: string
-      description: "The markup to render — real HTML with inline CSS, laid out by a browser. Flexbox, grid, tables, border-radius, box-shadow, gradients and rgba all work. It has NO network access: no external images, fonts, scripts or stylesheets, so inline everything (a data: URI is fine)."
+      description: "The markup to render — real HTML with inline CSS, laid out by a browser. Flexbox, grid, tables, border-radius, box-shadow, gradients and rgba all work. It has NO network access: no external images, fonts, scripts or stylesheets, so inline everything (a data: URI is fine). To use an image a tool gave you an image_id for (generate_image, edit_image, fetch_image), write jbrain-image:<image_id> where the URL goes — <img src=\"jbrain-image:<image_id>\"> or background-image:url(jbrain-image:<image_id>) — and it is inlined for you (up to 4 per page)."
     caption:
       type: string
       description: A short caption for the card, e.g. "Three plans compared" (optional).
@@ -59,8 +59,17 @@ It has **no network**. External images, fonts, scripts and stylesheets are block
 everything; use system fonts and CSS for anything visual. Nothing you write executes anywhere —
 the owner receives pixels — so the markup is yours to write freely.
 
+**Pictures in the page.** Any image_id a tool returned this chat (generate_image, edit_image,
+fetch_image, an earlier render) can go in the page: write `jbrain-image:<image_id>` where the URL
+goes, as `<img src="jbrain-image:<image_id>">` or `background-image:url(jbrain-image:<image_id>)`.
+It is swapped for the picture before the browser sees it; up to 4 per page. This is how to put
+exact words over generated art: generate_image paints a background with no text in it, then this
+page lays the title, names, numbers or stat block over it in real HTML, which is always crisp and
+spelled right. Give overlaid text a scrim (a semi-transparent panel or a text-shadow) so it reads
+on any part of the picture, and set `pad: 0` when the picture should run edge to edge.
+
 Not for data plots: a bar or line chart belongs in `render_bars` / `render_chart`, which draw a
-real interactive chart the owner can read values off. Not for photographs or artwork either, and
+real interactive chart the owner can read values off. Not for painting photographs or artwork either (that is `generate_image`), and
 not for marking up an image the owner sent you — if `canvas` is in your tool list, that is the
 tool for that job.
 

@@ -1572,8 +1572,9 @@ The 5th positional argument is `app.state.local_gateway` — the **main LLM** cl
 ```
 
 **Process:** api only. `grep -rn "ImageRenderService\|image_render" backend/src/jbrain`
-returns hits only in `main.py`, `agent/imagegentools.py`, `api/images_render.py`,
-`api/image_settings.py`, `image_gen/render.py`, `box_events.py`. `grep -n "comfy\|Comfy"
+returns hits only in `main.py`, `agent/imagegentools.py`, `agent/imagemaketools.py`,
+`api/images_render.py`, `api/image_settings.py`, `api/rpg_characters.py` (painted portraits),
+`api/debug_image.py`, `image_gen/render.py`, `box_events.py`. `grep -n "comfy\|Comfy"
 backend/src/jbrain/worker.py` returns nothing (only `worker.py:612` `# The vision handler
 reads the image-analysis mode setting per job.` matched the word "image").
 

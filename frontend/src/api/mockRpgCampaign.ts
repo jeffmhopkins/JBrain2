@@ -426,6 +426,13 @@ export function rpgCampaignRoute(
       },
     });
   }
+  const paint = path.match(/^\/api\/rpg\/characters\/(\d+)\/portrait\/paint$/);
+  if (paint && method === "POST") {
+    const found = chars.find((c) => c.id === Number(paint[1]));
+    if (!found) return json({ detail: "There is no such character." }, 404);
+    found.portrait_url = `/mock/portrait/${found.id}?painted=${Date.now()}`;
+    return json({ portrait_url: found.portrait_url });
+  }
   const ch = path.match(/^\/api\/rpg\/characters\/(\d+)(?:\/(portrait|advance))?$/);
   if (ch) {
     const found = chars.find((c) => c.id === Number(ch[1]));

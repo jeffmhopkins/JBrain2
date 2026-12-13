@@ -10595,6 +10595,17 @@ export const api = {
     return ((await response.json()) as { portrait_url: string }).portrait_url;
   },
 
+  /** Paint the portrait on the box (square, 512 px) from the character's appearance, or from
+   * `prompt` when given. Refused with a sentence when there is no room beside the language
+   * model or no image model; the old portrait stays. */
+  async rpgPaintPortrait(id: number, prompt = ""): Promise<string> {
+    const response = await request(
+      `/api/rpg/characters/${id}/portrait/paint`,
+      jsonInit("POST", { prompt }),
+    );
+    return ((await response.json()) as { portrait_url: string }).portrait_url;
+  },
+
   async rpgCampaigns(): Promise<RpgCampaignRow[]> {
     return (await (await request("/api/rpg/campaigns")).json()) as RpgCampaignRow[];
   },

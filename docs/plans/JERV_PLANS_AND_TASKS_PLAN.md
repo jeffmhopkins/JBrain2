@@ -318,7 +318,7 @@ existing had to move at once:
   runs it without the `news` title opt-in. Its rows are stored under tool `news_briefing`, so a
   day's two briefings sit side by side while both paths exist. The owner's news Task prompt is
   owner data, so the owner points it at `news_briefing` from the Tasks screen.
-- Templates (`agent-jerv-v67`, `plan` v3): `plan(template=…, variables=…)` renders a web
+- Templates (`agent-jerv-v68`, `plan` v3): `plan(template=…, variables=…)` renders a web
   research preset (`candidate_profile`, `candidate_profile_v2`) into a draft plan: the
   public-records sweep first when the preset has `records_subject` (a task whose brief says to
   call `public_records`, identity first, then every name found), one task per angle, then the

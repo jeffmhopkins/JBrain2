@@ -33,6 +33,7 @@ from jbrain.agent.grokipediatools import build_grokipedia_handlers
 from jbrain.agent.htmltools import build_html_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.imagegentools import build_image_handlers
+from jbrain.agent.imagemaketools import build_image_make_handlers
 from jbrain.agent.inline_video import InlineVideos
 from jbrain.agent.jcontroltools import build_jcontrol_handlers
 from jbrain.agent.jmolt_digest import JmoltDigest
@@ -1278,9 +1279,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.agent_sessions = AgentSessionRepo(maker)
         app.state.turn_attachments = TurnAttachmentRepo(maker, app.state.agent_sessions)
         # The owner's local image stack (docs/archive/IMAGE_GEN_PLAN.md): the launcher's
-        # render service plus jerv's read-only analyze_image sidecar. Wired only when a
-        # host-managed ComfyUI is configured; None otherwise, so an unconfigured box
-        # silently lacks the feature — the registry then drops the sidecar. The
+        # render service, which jerv's generate_image/edit_image also drive. Wired only when
+        # a host-managed ComfyUI is configured; None otherwise, so an unconfigured box
+        # silently lacks the feature — the registry then drops that pair. The
         # client is dedicated because ComfyUI's long generations want their own timeout
         # budget, set inside ComfyUiImageGen.
         image_gen_client: httpx.AsyncClient | None = None
@@ -1292,10 +1293,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The management client (status/free) for the owner image-settings surface
             # — the sibling of app.state.local_gateway, wired on the same gate.
             app.state.comfyui_gateway = ComfyUiGatewayClient(settings.comfyui_url)
-            # The render core (Wave L2): the direct owner API (api/images_render) drives this
-            # one path — image generation/editing lives in the Images launcher, not in an
-            # agent tool. It owns the co-load budget (render beside the resident LLM or
-            # refuse, never evict it), the blob put, and the RLS-scoped row insert.
+            # The render core (Wave L2): the Images launcher (api/images_render) and jerv's
+            # generate_image/edit_image (agent/imagemaketools) both drive this one path, an
+            # "API" any feature can call (owner, 2026-12-13). It owns the co-load budget
+            # (render beside the resident LLM or refuse, never evict it), the blob put, and
+            # the RLS-scoped row insert.
             app.state.image_render = ImageRenderService(
                 app.state.image_gen,
                 app.state.blob_store,
@@ -1311,9 +1313,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
-        # analyze_image needs the vision router and the attachment store, NOT ComfyUI —
-        # it used to ride the ComfyUI gate above only because generate/edit (removed,
-        # the Images launcher owns them) lived in the same builder. Unconditional now:
+        # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
+        # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
         # capability below is what keeps the composer's paperclip offered for a
         # text-only agent model.
@@ -1334,6 +1335,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # it off /chat/capabilities): an attached image is useful without vision exactly
         # when the agent can analyze_image it by id.
         app.state.chat_can_analyze_images = "analyze_image" in image_handlers
+        # jerv's generate_image / edit_image: the same render core as the Images launcher
+        # (co-load budget, keep-warm, owner rows), so they exist exactly when it does.
+        if app.state.image_render is not None:
+            image_handlers |= build_image_make_handlers(
+                app.state.image_render,
+                app.state.blob_store,
+                app.state.generated_image_repo,
+                app.state.turn_attachments,
+                maker,
+            )
 
         # jerv's on-box audio transcription (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
         # Wired only when the whisper gateway is configured; the registry drops the
