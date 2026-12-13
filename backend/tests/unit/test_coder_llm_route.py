@@ -968,7 +968,7 @@ def test_a_completion_is_listed_on_box_vitals_with_the_timings_the_sandbox_never
     outcome: dict[str, Any] = {}
 
     @asynccontextmanager
-    async def fake_track(caller: str, label: str, **kw: Any) -> Any:
+    async def fake_track(caller: str, label: str, **kw: Any) -> AsyncIterator[model_calls.Call]:
         seen.append({"caller": caller, **kw})
         yield model_calls.Call(outcome)
 
