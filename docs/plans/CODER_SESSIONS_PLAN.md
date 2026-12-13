@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1313,6 +1313,44 @@ are the whole of C6; C6a's own list follows them.
   desktop came up in 2–3 s; a screenshot was a valid 1280×800 PNG of 5–22 KB; the host saw
   a peak of 310–400 MB for the desktop on one local page. The box's own numbers, and
   whether its gVisor allows the user namespace, are what the probe run records here.
+
+#### C6b — progress
+
+*In progress. Part 1 built (2026-12-13): the switch, without screenshots reaching the model.*
+
+- **The switch**: `desktop` on `app.coder_sandboxes` (migration 0295, off by default, read
+  by the token lookup too), set at create (`POST /api/coder/sessions` and the debug route)
+  and switched only by a start (`POST …/{sid}/start` `{"desktop": true|false}`, omitted
+  keeps it), since a running runsc container's limits are not changed live. The launch
+  reserves 7.25 GB instead of 6.25 and asks the supervisor for the desktop.
+- **The supervisor** runs a desktop session's sandbox from `jbrain2-coder-desktop:local`
+  (503 `image` while it is not built) with 7 GB and seven cores, labelled
+  `jbrain.coder.desktop=1`; a live desktop session counts 7.25 GB against the slice's
+  budget wherever live sessions are counted (a create, `set_budget`, the desktop probe),
+  and its sandbox is current against the desktop image's build label, not the plain one's.
+- **The relay** (`CODER_DESKTOP=1` in its environment) keeps `coder-desktop` running beside
+  itself, restarting it with a backoff (2, 5, 15, 30, 60 s; a run of a minute resets it),
+  and stops it with the relay (SIGTERM to its process group, then SIGKILL). It hands the
+  agent `/opt/coder/opencode-desktop.json` (from `deploy/coder/desktop/`) as
+  `OPENCODE_CONFIG_CONTENT`, which OpenCode merges over the image's config and a repo's
+  own: one local MCP server, `coder-desktop-mcp`. An unreadable overlay is left out, so the
+  agent runs without the desktop's tools rather than not at all. The desktop image's build
+  checks the overlay resolves.
+- **The per-session tool allowlist**: `scripts/coder-record-tools.sh` now also records,
+  with the overlay and the MCP server run from the checkout, only the tools the desktop
+  adds (`desktop_screenshot`, `desktop_click`, `desktop_drag`, `desktop_scroll`,
+  `desktop_type`, `desktop_key`) into `opencode_desktop_tools.json`, refusing a recording
+  in which the overlay changed any plain tool. The coder route allows them on top of the
+  plain set only for a token whose row has the desktop on; a backend test fails if the
+  overlay, the MCP server or the OpenCode pin moves without a re-record.
+- **Known edges**: the owner's smallest coder memory budget (7 GB) holds a plain session
+  but never a desktop one (7.25 GB); a desktop session whose sandbox container is gone
+  while its gateway runs is counted at the plain 6.25 GB until the sweep removes it.
+- **Still to come in C6b**: images through the coder route (the vision check, PNG only,
+  the throwaway re-encode, `modalities.input` gaining `image` for desktop sessions; until
+  then OpenCode keeps a screenshot from the model, which sees only the tool's text), the
+  relay's `/vnc` and the gateway's proxy, the viewer's own host, the PWA control, and the
+  on-box sign-off.
 
 ### C5 — retire jcode
 

@@ -38,10 +38,14 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from supervisor.gateway import CODER_KIND_LABEL, CODER_LABEL
+
+if TYPE_CHECKING:
+    from supervisor.coder_docker import CoderContainer
 
 # --- names and numbers fixed by the C1 contract -----------------------------------
 
@@ -61,6 +65,8 @@ CODER_SESSION_KIND = "session"
 CODER_BUILD_LABEL = "jbrain.coder.build"
 # The session's model, so the one-model rule reads it back from docker alone.
 CODER_MODEL_LABEL = "jbrain.coder.model"
+# On a desktop session's sandbox (C6b), so its memory and build are counted as one.
+CODER_DESKTOP_LABEL = "jbrain.coder.desktop"
 CODER_SANDBOX_ENTRYPOINT = "/usr/local/bin/coder-smoke"
 CODER_RELAY_ENTRYPOINT = "/usr/local/bin/coder-relay"
 CODER_HOME = "/home/coder"
@@ -112,6 +118,13 @@ DISK_TOTAL_GB_RANGE = (20, 500)
 MEMORY_GB_RANGE = (1, 1024)
 # What one session reserves: the sandbox's 6g plus the gateway's 256m.
 SESSION_MEM_GB = 6.25
+# A desktop session (C6b) runs the desktop image, its sandbox's limit raised by the
+# desktop's cost (674 MB at its peak in the box's probe, so a whole GB) and its CPU by
+# one core. Built by deploy/coder-runtime.sh FROM the session image.
+CODER_DESKTOP_IMAGE = "jbrain2-coder-desktop:local"
+DESKTOP_MEM_GB = 1
+CODER_DESKTOP_SANDBOX_MEM = "7g"
+CODER_DESKTOP_SANDBOX_NANO_CPUS = 7_000_000_000
 
 # What the smoke probes from inside the sandbox (C1's smoke bullets).
 SMOKE_TARGET_PORTS = (80, 443, 8444, 8800, 19180, 19190, 3053, 53)
@@ -639,3 +652,42 @@ def filter_egress_log(raw: bytes, client_ip: str | None) -> list[str]:
         if client_ip in line.split()
     ]
     return lines[-EGRESS_LOG_MAX_LINES:]
+
+
+def session_mem_gb(desktop: bool) -> float:
+    """What one session reserves, with or without the desktop."""
+    return SESSION_MEM_GB + (DESKTOP_MEM_GB if desktop else 0)
+
+
+@dataclass(frozen=True, slots=True)
+class LiveSession:
+    model: str
+    desktop: bool
+
+    @property
+    def mem_gb(self) -> float:
+        return session_mem_gb(self.desktop)
+
+
+def live_sessions(containers: Iterable[CoderContainer]) -> dict[str, LiveSession]:
+    """Each live session by sid, with its model and whether it runs the desktop (both
+    read off its sandbox). A session with any container running still holds its memory
+    reservation, so a gateway alone counts."""
+    containers = list(containers)
+    sandboxes = {
+        c.sid: c
+        for c in containers
+        if c.kind == CODER_SESSION_KIND and c.role == "sandbox"
+    }
+    live: dict[str, LiveSession] = {}
+    for c in containers:
+        if c.kind == CODER_SESSION_KIND and c.state == "running":
+            box = sandboxes.get(c.sid)
+            live[c.sid] = LiveSession(
+                box.model if box else "", box.desktop if box else False
+            )
+    return live
+
+
+def held_gb(live: dict[str, LiveSession]) -> float:
+    return sum(s.mem_gb for s in live.values())

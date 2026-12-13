@@ -66,3 +66,33 @@ def test_recorded_set_is_within_the_route_caps() -> None:
     # The core tools a coding session cannot work without; a re-record that lost one
     # means the config or the switches broke OpenCode, not that the set changed.
     assert {"bash", "read", "edit", "write", "glob", "grep"} <= set(tools)
+
+
+# --- C6b: what a desktop session adds ---------------------------------------------------------
+
+_DESKTOP = _ROOT / "deploy" / "coder" / "desktop"
+_REDESKTOP = "re-run scripts/coder-record-tools.sh and commit opencode_desktop_tools.json"
+
+
+def _desktop() -> dict[str, Any]:
+    return json.loads((_CODER / "opencode_desktop_tools.json").read_text())
+
+
+def test_desktop_recording_matches_the_pin_the_overlay_and_the_server() -> None:
+    rec = _desktop()
+    assert rec["opencode_version"] == _recorded()["opencode_version"], _REDESKTOP
+    with_ = rec["recorded_with"]
+    overlay = (_DESKTOP / "opencode-desktop.json").read_bytes()
+    server = (_DESKTOP / "desktop_mcp.py").read_bytes()
+    assert with_["overlay_sha256"] == hashlib.sha256(overlay).hexdigest(), _REDESKTOP
+    assert with_["mcp_server_sha256"] == hashlib.sha256(server).hexdigest(), _REDESKTOP
+
+
+def test_desktop_tools_are_the_servers_own_and_within_the_caps() -> None:
+    tools = _desktop()["tools"]
+    assert set(tools) == {
+        f"desktop_{n}" for n in ("screenshot", "click", "drag", "scroll", "type", "key")
+    }
+    both = {**_recorded()["tools"], **tools}
+    assert len(both) <= 64 and len(_canonical(both).encode()) <= 256 * 1024
+    assert all(s.get("type") == "object" for s in tools.values())

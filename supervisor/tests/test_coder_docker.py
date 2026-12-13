@@ -838,6 +838,7 @@ def test_containers_carry_build_model_and_exit_code(
                 "jbrain.coder.role": "sandbox",
                 "jbrain.coder.build": "h1",
                 "jbrain.coder.model": "m",
+                "jbrain.coder.desktop": "1",
             },
             {"State": {"Status": "exited", "ExitCode": 137}},
         ),
@@ -846,6 +847,7 @@ def test_containers_carry_build_model_and_exit_code(
     first, second = ops.list_containers()
     assert (first.build, first.model, first.exit_code) == ("h1", "m", 137)
     assert (second.build, second.model, second.exit_code) == ("", "", None)
+    assert (first.desktop, second.desktop) == (True, False)
 
 
 def test_session_gateway_shape(ops: CoderDockerOps, client: FakeClient) -> None:
@@ -929,6 +931,22 @@ def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
         "jbrain.coder.model": "qwen3.8-flash-next",
     }
     assert "ports" not in kw and "privileged" not in kw and "devices" not in kw
+    assert container.started
+
+
+def test_desktop_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
+    ops.run_session_sandbox(SID, "qwen3.8-flash-next", NET, "d1", desktop=True)
+    container = client.containers.created[0]
+    kw = container.kwargs
+    assert kw["image"] == "jbrain2-coder-desktop:local"
+    assert kw["entrypoint"] == ["/usr/local/bin/coder-relay"]
+    assert kw["runtime"] == "runsc" and kw["read_only"] is True
+    assert (kw["mem_limit"], kw["memswap_limit"]) == ("7g", "7g")
+    assert kw["nano_cpus"] == 7_000_000_000 and kw["pids_limit"] == 1024
+    assert kw["environment"]["CODER_DESKTOP"] == "1"
+    assert kw["labels"]["jbrain.coder.desktop"] == "1"
+    assert kw["labels"]["jbrain.coder.build"] == "d1"
+    assert kw["cap_drop"] == ["ALL"] and "ports" not in kw
     assert container.started
 
 

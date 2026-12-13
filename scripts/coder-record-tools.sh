@@ -4,7 +4,9 @@
 #
 # Fetches the OpenCode release pinned in deploy/Dockerfile.coder, checks it against the
 # pinned SHA-256, runs it against a fake model and the stub MCP server on loopback
-# (deploy/coder/record_tools.py), and rewrites backend/src/jbrain/coder/opencode_tools.json.
+# (deploy/coder/record_tools.py), and rewrites backend/src/jbrain/coder/opencode_tools.json,
+# then the desktop session's extra tools into opencode_desktop_tools.json (C6b; after
+# editing deploy/coder/desktop/opencode-desktop.json or desktop_mcp.py, too).
 # Run it after bumping the pin (or editing deploy/coder/opencode.json, the image's
 # OPENCODE_* switches or backend/src/jbrain/coder/mcp_tools.json), review the diff, and
 # commit it with the bump: the backend test test_coder_opencode_tools.py fails until you do.
@@ -17,7 +19,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DOCKERFILE="$ROOT/deploy/Dockerfile.coder"
 
 if [ "$#" -ge 1 ]; then
-  exec python3 "$ROOT/deploy/coder/record_tools.py" "$1"
+  python3 "$ROOT/deploy/coder/record_tools.py" "$1"
+  exec python3 "$ROOT/deploy/coder/record_tools.py" "$1" --desktop
 fi
 
 version="$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$DOCKERFILE")"
@@ -34,3 +37,4 @@ echo "${sha}  $tmp/dl/opencode.tar.gz" | sha256sum -c - >/dev/null
 tar -xzf "$tmp/dl/opencode.tar.gz" -C "$tmp/dl" opencode
 
 python3 "$ROOT/deploy/coder/record_tools.py" "$tmp/dl/opencode"
+python3 "$ROOT/deploy/coder/record_tools.py" "$tmp/dl/opencode" --desktop

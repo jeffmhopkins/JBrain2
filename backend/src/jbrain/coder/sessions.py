@@ -3,9 +3,10 @@
 Create validates the repo URL (public https only: a credential in the URL would sit in the
 hostile sandbox's `.git/config`), applies the one-model rule and the live cap, writes the chat
 row (`agent = "coder"`, no domain scopes) and the `coder_sandboxes` row with a fresh sid and
-model-token hash, then launches: reserve the sandbox's 6.25 GB through residency (idle models
-are evicted for it, as for the C1 smoke), push the owner's limits, ask the supervisor for the
-sandbox, move the ledger row PLANNED -> RESIDENT, and clone through the gateway's relay.
+model-token hash, then launches: reserve the sandbox's 6.25 GB (7.25 with the desktop, C6b)
+through residency (idle models are evicted for it, as for the C1 smoke), push the owner's
+limits, ask the supervisor for the sandbox, move the ledger row PLANNED -> RESIDENT, and
+clone through the gateway's relay.
 
 Stop and delete take the sid's lock, which a launch holds while it builds, so a stop during a
 create waits for it; a launch whose row a stop took first tears down what it built. Stop
@@ -57,6 +58,8 @@ log = logging.getLogger(__name__)
 CODER_AGENT: Final = "coder"
 # The sandbox's and its gateway's mem_limit (6g + 256m), in both ledger pools.
 RESERVE_GB: Final = 6.25
+# A desktop session's extra (C6b): the supervisor raises its sandbox's limit by this much.
+DESKTOP_GB: Final = 1.0
 LIVE_STATES: Final = ("creating", "running")
 GATEWAY_PORT: Final = 8090
 RELAY_HEADER: Final = "X-Coder-Relay"
@@ -171,6 +174,7 @@ class SandboxRow:
     stopped_reason: str | None
     network_mode: str = netmode.DEFAULT_MODE
     extra_hosts: tuple[str, ...] = ()
+    desktop: bool = False
     # The runner's (C3): the ACP session OpenCode keeps on the disk, and the relay sequence
     # the live turn started after (None between turns).
     acp_session_id: str | None = None
@@ -199,6 +203,7 @@ class TokenRow:
     network_mode: str = netmode.DEFAULT_MODE
     extra_hosts: tuple[str, ...] = ()
     repo_url: str | None = None
+    desktop: bool = False
 
 
 @dataclass(frozen=True)
@@ -219,7 +224,7 @@ _COLUMNS: Final = (
     "sid, owner_id::text AS owner_id, session_id::text AS session_id, state, repo_url, branch,"
     " model, relay_generation, gateway_ip, turn_open_until, created_at,"
     " last_owner_activity_at, started_at, stopped_reason, network_mode, extra_hosts,"
-    " acp_session_id, turn_start_seq"
+    " desktop, acp_session_id, turn_start_seq"
 )
 
 
@@ -259,6 +264,7 @@ class SandboxRepo:
         turn_open_until: datetime | None,
         network_mode: str = netmode.DEFAULT_MODE,
         extra_hosts: tuple[str, ...] = (),
+        desktop: bool = False,
     ) -> SandboxRow:
         """The chat row and the sandbox row in one transaction, so a refusal strands neither."""
         async with scoped_session(self._maker, ctx) as session:
@@ -279,9 +285,9 @@ class SandboxRepo:
                     text(
                         "INSERT INTO app.coder_sandboxes (sid, owner_id, session_id, repo_url,"
                         " branch, model, model_token_hash, turn_open_until, network_mode,"
-                        " extra_hosts)"
+                        " extra_hosts, desktop)"
                         " VALUES (:sid, cast(:owner AS uuid), cast(:chat AS uuid), :repo,"
-                        " :branch, :model, :hash, :turn, :mode, :hosts)"
+                        " :branch, :model, :hash, :turn, :mode, :hosts, :desktop)"
                         f" RETURNING {_COLUMNS}"
                     ),
                     {
@@ -295,6 +301,7 @@ class SandboxRepo:
                         "turn": turn_open_until,
                         "mode": network_mode,
                         "hosts": list(extra_hosts),
+                        "desktop": desktop,
                     },
                 )
             ).mappings()
@@ -352,24 +359,29 @@ class SandboxRepo:
         return cast("CursorResult[Any]", result).rowcount or 0
 
     async def restart(
-        self, ctx: SessionContext, sid: str, model_token_hash: bytes
+        self,
+        ctx: SessionContext,
+        sid: str,
+        model_token_hash: bytes,
+        desktop: bool | None = None,
     ) -> SandboxRow | None:
-        """A stopped row back to `creating` with a fresh token hash; None when it was not
-        `stopped`. The relay generation is the one the stop bumped, so the relay secret is
-        fresh too. `started_at` restarts the sweep's create timeout and the owner's
-        activity the idle clock, so a session stopped for being idle is not stopped again
-        on the next sweep."""
+        """A stopped row back to `creating` with a fresh token hash, and the desktop switched when
+        `desktop` is given; None when it was not `stopped`. The relay generation is the one the stop
+        bumped, so the relay secret is fresh too. `started_at` restarts the sweep's create timeout
+        and the owner's activity the idle clock, so a session stopped for being idle is not stopped
+        again on the next sweep."""
         async with scoped_session(self._maker, ctx) as session:
             found = (
                 await session.execute(
                     text(
                         "UPDATE app.coder_sandboxes SET state = 'creating',"
                         " model_token_hash = :hash, stopped_reason = NULL, started_at = now(),"
-                        " last_owner_activity_at = now()"
+                        " last_owner_activity_at = now(),"
+                        " desktop = coalesce(cast(:desktop AS boolean), desktop)"
                         " WHERE sid = :sid AND state = 'stopped'"
                         f" RETURNING {_COLUMNS}"
                     ),
-                    {"sid": sid, "hash": model_token_hash},
+                    {"sid": sid, "hash": model_token_hash, "desktop": desktop},
                 )
             ).mappings()
             m = found.one_or_none()
@@ -479,7 +491,7 @@ class SandboxRepo:
                 await session.execute(
                     text(
                         "SELECT sid, owner_id::text AS owner_id, model, state, turn_open_until,"
-                        " network_mode, extra_hosts, repo_url"
+                        " network_mode, extra_hosts, repo_url, desktop"
                         " FROM app.coder_session_by_token_hash(:h)"
                     ),
                     {"h": digest},
@@ -615,6 +627,7 @@ async def prepare(
     turn_minutes: int = 0,
     network_mode: str = netmode.DEFAULT_MODE,
     extra_hosts: list[str] | tuple[str, ...] = (),
+    desktop: bool = False,
 ) -> Prepared:
     """Every fast refusal, then the rows. The long part is `launch`."""
     repo_url = validate_repo_url(repo_url)
@@ -650,14 +663,19 @@ async def prepare(
             turn_open_until=turn,
             network_mode=network_mode,
             extra_hosts=hosts,
+            desktop=desktop,
         )
     return Prepared(row=row, model_token=model_token)
 
 
-async def prepare_start(deps: CoderDeps, ctx: SessionContext, sid: str) -> Prepared:
+async def prepare_start(
+    deps: CoderDeps, ctx: SessionContext, sid: str, *, desktop: bool | None = None
+) -> Prepared:
     """Start a stopped session again on its disk (§3 step 10): create's fast refusals, then
     the row back to `creating` with a fresh model token. The long part is `launch` with no
-    clone: the disk keeps the checkout."""
+    clone: the disk keeps the checkout. `desktop` switches the desktop on or off for this
+    start and the ones after (C6b): a running sandbox's limits are not changed live, so
+    the switch rides a start."""
     if not SID_RE.fullmatch(sid):
         raise CoderRefused(404, "no such Coder session")
     if deps.public_address is None or not deps.public_address.known:
@@ -690,7 +708,7 @@ async def prepare_start(deps: CoderDeps, ctx: SessionContext, sid: str) -> Prepa
                 409, f"{len(live)} Coder sessions are live (the cap is {limits.max_live})"
             )
         model_token = new_token()
-        started = await deps.repo.restart(ctx, sid, token_hash(model_token))
+        started = await deps.repo.restart(ctx, sid, token_hash(model_token), desktop)
         if started is None:
             raise CoderRefused(409, "the Coder session changed state; read it again")
     return Prepared(row=started, model_token=model_token)
@@ -728,8 +746,9 @@ async def launch(
             ):
                 raise CoderRefused(409, f"the session was stopped before the {verb} began")
             try:
+                reserve = RESERVE_GB + (DESKTOP_GB if row.desktop else 0.0)
                 instance = await deps.residency.admit_reservation(
-                    f"coder:{sid}", host_gb=RESERVE_GB, device_gb=RESERVE_GB
+                    f"coder:{sid}", host_gb=reserve, device_gb=reserve
                 )
                 await push_limits(deps)
                 # The supervisor lists the new gateway in its mode from this push.
@@ -743,6 +762,7 @@ async def launch(
                     model_token=prepared.model_token,
                     relay_secret=secret,
                     model=row.model,
+                    desktop=row.desktop,
                 )
                 base = gateway_base(out.get("gateway_ip"))
                 await deps.ledger.advance(instance, Phase.RESIDENT)

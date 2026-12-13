@@ -21,6 +21,9 @@ whole files, far past asyncio's 64 KiB default) are dropped and marked. One `/re
 client at a time: a new one replaces the old, which is how a restarted api takes over
 from a socket the old process left half-open.
 
+In a desktop session (`CODER_DESKTOP=1`, C6b) the relay also keeps the desktop launcher
+running, and hands the agent the config overlay that adds the desktop's MCP server.
+
 Standard library only: the sandbox image carries no pip packages, so the WebSocket
 server framing (RFC 6455) is implemented here, minimal and with a 1 MiB message cap.
 """
@@ -77,6 +80,17 @@ FIRST_MESSAGE_TIMEOUT_S = 30.0
 # The preview proxy: the dev servers' port pool (as jcode's), a request body cap, and
 # the same per-response cap the gateway holds.
 PREVIEW_PORTS = range(5173, 5200)
+# The optional desktop (C6b): its launcher, kept running beside the relay, and the
+# OpenCode config overlay that adds its MCP server, handed to the agent as
+# OPENCODE_CONFIG_CONTENT (merged over the image's config and a repo's own).
+DESKTOP_ARGV = ("/usr/local/bin/coder-desktop",)
+DESKTOP_CONFIG = "/opt/coder/opencode-desktop.json"
+DESKTOP_CONFIG_CAP = 16 * 1024
+# A launcher that ran this long before it died starts its backoff again.
+DESKTOP_STABLE_S = 60.0
+DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
+# Past the launcher's own shutdown (half a second to notice, five for its children).
+DESKTOP_STOP_S = 10.0
 PREVIEW_BODY = 1024 * 1024
 PREVIEW_RESPONSE_CAP = 32 * 1024 * 1024
 PREVIEW_CONNECT_TIMEOUT_S = 10.0
@@ -131,6 +145,9 @@ class Config:
     replay_bytes: int = REPLAY_BYTES
     line_limit: int = ACP_LINE_LIMIT
     preview_hosts: tuple[str, ...] = ("127.0.0.1", "::1")
+    # Empty without the desktop; `main` sets both from CODER_DESKTOP.
+    desktop: tuple[str, ...] = ()
+    desktop_config: str = DESKTOP_CONFIG
 
 
 class HttpError(Exception):
@@ -517,10 +534,14 @@ class Agent:
         cwd = self.config.work_dir
         if not os.path.isdir(cwd):
             cwd = self.config.home
+        env = dict(os.environ, HOME=self.config.home)
+        overlay = desktop_overlay(self.config)
+        if overlay is not None:
+            env["OPENCODE_CONFIG_CONTENT"] = overlay
         self.proc = await asyncio.create_subprocess_exec(
             *self.config.acp,
             cwd=cwd,
-            env=dict(os.environ, HOME=self.config.home),
+            env=env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -600,6 +621,85 @@ class Agent:
             self.err_pump.cancel()
 
 
+def desktop_overlay(config: Config) -> str | None:
+    """The desktop's OpenCode config overlay, or None without the desktop. An unreadable
+    or malformed one is logged and left out: the agent then runs without the desktop's
+    tools rather than not at all."""
+    if not config.desktop:
+        return None
+    try:
+        with open(config.desktop_config, "rb") as f:
+            raw = f.read(DESKTOP_CONFIG_CAP + 1)
+        if len(raw) > DESKTOP_CONFIG_CAP:
+            raise ValueError("over its cap")
+        text = raw.decode()
+        if not isinstance(json.loads(text), dict):
+            raise ValueError("not an object")
+    except (OSError, ValueError) as exc:
+        log.warning("desktop config left out: %s", exc)
+        return None
+    return text
+
+
+class Desktop:
+    """The desktop launcher (`coder-desktop`), started with the relay and restarted with
+    a backoff whenever it exits: it supervises Xvfb, Chromium and VNC itself and exits
+    only when the desktop as a whole is gone, which a fresh start may fix. Its stdout is
+    dropped and its stderr goes to the container log; its status file is its own."""
+
+    def __init__(
+        self, argv: Sequence[str], backoff: Sequence[float] = DESKTOP_BACKOFF_S
+    ) -> None:
+        self.argv = tuple(argv)
+        self.backoff = tuple(backoff)
+        self.proc: asyncio.subprocess.Process | None = None
+        self.task: asyncio.Task[None] | None = None
+        self.starts = 0
+
+    def start(self) -> None:
+        self.task = asyncio.create_task(self._run())
+
+    async def _run(self) -> None:
+        loop = asyncio.get_running_loop()
+        failures = 0
+        while True:
+            began = loop.time()
+            code: int | str
+            try:
+                self.proc = await asyncio.create_subprocess_exec(
+                    *self.argv,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self.starts += 1
+                code = await self.proc.wait()
+            except OSError as exc:
+                code = type(exc).__name__
+            failures = 0 if loop.time() - began >= DESKTOP_STABLE_S else failures + 1
+            delay = self.backoff[max(min(failures, len(self.backoff)) - 1, 0)]
+            log.warning("coder-desktop exited (%s); restarting in %gs", code, delay)
+            await asyncio.sleep(delay)
+
+    async def stop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+        proc = self.proc
+        if proc is None or proc.returncode is not None:
+            return
+        # SIGTERM lets the launcher stop its children (each in a session of its own, so a
+        # group signal would not reach them); SIGKILL is the last resort.
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGTERM)
+        try:
+            await asyncio.wait_for(proc.wait(), DESKTOP_STOP_S)
+        except TimeoutError:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            await proc.wait()
+
+
 def preview_target(target: str) -> tuple[int, str]:
     """(port, upstream path) of a `/preview/<port>/...` target, or HttpError."""
     match = _PREVIEW.fullmatch(target)
@@ -618,6 +718,7 @@ class Relay:
         self.cmd_busy = False
         self.clients: set[asyncio.StreamWriter] = set()
         self.agent = Agent(config)
+        self.desktop = Desktop(config.desktop) if config.desktop else None
         # The one `/relay` client's task, replaced (cancelled) by the next client.
         self.acp_task: asyncio.Task[None] | None = None
 
@@ -625,6 +726,8 @@ class Relay:
         self.server = await asyncio.start_server(
             self.handle, self.config.host, self.config.port, limit=HEAD_LIMIT
         )
+        if self.desktop is not None:
+            self.desktop.start()
 
     @property
     def port(self) -> int:
@@ -640,6 +743,8 @@ class Relay:
             writer.close()
         await self.server.wait_closed()
         await self.agent.stop()
+        if self.desktop is not None:
+            await self.desktop.stop()
 
     async def handle(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -984,7 +1089,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args:
         log.error("usage: coder-relay [--check]")
         return 2
-    asyncio.run(run(Config()))
+    desktop = os.environ.get("CODER_DESKTOP") == "1"
+    asyncio.run(run(Config(desktop=DESKTOP_ARGV if desktop else ())))
     return 0
 
 

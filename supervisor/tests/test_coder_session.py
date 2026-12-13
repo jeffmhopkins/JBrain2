@@ -23,7 +23,12 @@ from supervisor.coder_docker import (
     ExecResult,
     HelperUnavailableError,
 )
-from supervisor.coder_host import CODER_BUILD_LABEL, CODER_GW_IMAGE, EGRESS_WRITE_ARGV
+from supervisor.coder_host import (
+    CODER_BUILD_LABEL,
+    CODER_DESKTOP_IMAGE,
+    CODER_GW_IMAGE,
+    EGRESS_WRITE_ARGV,
+)
 from supervisor.coder_netmode import EgressModes, parse_entry
 from supervisor.coder_session import CoderSessions, SessionError
 from supervisor.coder_smoke import CoderSmokes
@@ -48,7 +53,12 @@ GIB = 2**30
 class SessionOps(FakeOps):
     def __init__(self) -> None:
         super().__init__()
-        self.labels = {CODER_IMAGE: "h1", CODER_GW_IMAGE: "h1"}
+        self.labels = {
+            CODER_IMAGE: "h1",
+            CODER_GW_IMAGE: "h1",
+            CODER_DESKTOP_IMAGE: "d1",
+        }
+        self.images.add(CODER_DESKTOP_IMAGE)
         self.core_ips = ["10.230.0.2/24", "10.230.0.3/24"]
         self.helpers["disk_status"] = HelperRun(
             0, "size=21474836480\nblocks=100 free=40 bsize=4096\n", ""
@@ -88,11 +98,13 @@ class SessionOps(FakeOps):
         return core_ip or ""
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str
+        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = False
     ) -> None:
         self.calls.append(("sandbox", sid, model, net.sandbox, build))
+        if desktop:
+            self.calls.append(("desktop", sid))
         self._maybe_fail("run_sandbox")
-        self.session(sid, "sandbox", model=model, build=build)
+        self.session(sid, "sandbox", model=model, build=build, desktop=desktop)
 
     def session(
         self,
@@ -104,14 +116,17 @@ class SessionOps(FakeOps):
         build: str = "h1",
         kind: str = "session",
         exit_code: int | None = None,
+        desktop: bool = False,
     ) -> None:
         name = f"jbc-{sid}" if role == "sandbox" else f"jbc-{sid}-gw"
         self.containers.append(
-            CoderContainer(name, sid, kind, role, state, None, build, model, exit_code)
+            CoderContainer(
+                name, sid, kind, role, state, None, build, model, exit_code, desktop
+            )
         )
 
-    def live(self, sid: str, model: str = MODEL) -> None:
-        self.session(sid, "sandbox", model=model)
+    def live(self, sid: str, model: str = MODEL, *, desktop: bool = False) -> None:
+        self.session(sid, "sandbox", model=model, desktop=desktop)
         self.session(sid, "gw")
         self.networks.append(CoderNetwork(f"jbc{sid}", sid, "session", None))
 
@@ -199,7 +214,10 @@ def test_create_refuses_until_limits_are_pushed(ops: SessionOps) -> None:
     ],
 )
 def test_create_refuses_malformed_input_before_docker(
-    sessions: CoderSessions, ops: SessionOps, args: tuple[str, ...], match: str
+    sessions: CoderSessions,
+    ops: SessionOps,
+    args: tuple[str, str, str, str],
+    match: str,
 ) -> None:
     with pytest.raises(ValueError, match=match):
         sessions.create(*args)
@@ -649,8 +667,12 @@ def test_status_when_nothing_is_there(sessions: CoderSessions, ops: SessionOps) 
 def test_current_build_label_reads_both_images(
     sessions: CoderSessions, ops: SessionOps
 ) -> None:
-    ops.labels = {CODER_IMAGE: "s1"}
-    assert sessions.current_build_label() == {"sandbox": "s1", "gw": "unknown"}
+    ops.labels = {CODER_IMAGE: "s1", CODER_DESKTOP_IMAGE: "d2"}
+    assert sessions.current_build_label() == {
+        "sandbox": "s1",
+        "gw": "unknown",
+        "desktop": "d2",
+    }
 
 
 def test_listing_has_kind_build_and_disks(
@@ -862,7 +884,7 @@ def test_a_value_error_from_create_is_a_422() -> None:
 
 
 class _Refusing:
-    def create(self, *args: Any) -> dict[str, Any]:
+    def create(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         raise ValueError("bad sid")
 
 
@@ -902,3 +924,78 @@ def test_a_running_desktop_probe_counts_against_the_budget(ops: SessionOps) -> N
     assert _code(info) == (409, "live_cap")
     held["gb"] = 0.0
     assert sessions.create(SID, TOKEN_A, RELAY, MODEL)["created"] is True
+
+
+# --- the desktop (C6b) ---------------------------------------------------------------
+
+
+def test_a_desktop_session_runs_the_desktop_build(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    assert sessions.create(SID, TOKEN_A, RELAY, MODEL, desktop=True)["created"]
+    sandbox = next(c for c in ops.calls if c[0] == "sandbox")
+    assert sandbox[-1] == "d1"
+    assert ("desktop", SID) in ops.calls
+    assert sessions.status(SID)["build_label_current"] is True
+    ops.labels[CODER_DESKTOP_IMAGE] = "d2"
+    assert sessions.status(SID)["build_label_current"] is False
+
+
+def test_a_plain_session_is_current_against_the_plain_build(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    assert ("desktop", SID) not in ops.calls
+    ops.labels[CODER_DESKTOP_IMAGE] = "d2"
+    assert sessions.status(SID)["build_label_current"] is True
+
+
+def test_a_desktop_session_needs_the_desktop_image(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    ops.images.discard(CODER_DESKTOP_IMAGE)
+    with pytest.raises(SessionError, match="Ops → Update") as info:
+        sessions.create(SID, TOKEN_A, RELAY, MODEL, desktop=True)
+    assert _code(info) == (503, "image")
+    assert not any(c[0] in ("network", "gateway", "sandbox") for c in ops.calls)
+    assert sessions.create(SID, TOKEN_A, RELAY, MODEL)["created"] is True
+
+
+def test_the_budget_charges_the_desktop(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    sessions.set_limits(8, 20, 100)
+    ops.helpers["preflight"] = HelperRun(
+        0, PREFLIGHT.replace("MemoryMax=16G", f"MemoryMax={7 * GIB}"), ""
+    )
+    with pytest.raises(SessionError, match=r"another session \(7.25 GB\)") as info:
+        sessions.create(SID, TOKEN_A, RELAY, MODEL, desktop=True)
+    assert _code(info) == (409, "live_cap")
+    assert sessions.create(SID, TOKEN_A, RELAY, MODEL)["created"] is True
+
+
+def test_a_live_desktop_session_holds_its_larger_share(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    sessions.set_limits(8, 20, 100)
+    ops.helpers["preflight"] = HelperRun(
+        0, PREFLIGHT.replace("MemoryMax=16G", f"MemoryMax={13 * GIB}"), ""
+    )
+    ops.live(SID2, desktop=True)
+    with pytest.raises(SessionError, match="memory budget"):
+        sessions.create(SID, TOKEN_A, RELAY, MODEL)
+    with pytest.raises(SessionError, match=r"7\.25 GB") as info:
+        sessions.set_budget(7)
+    assert _code(info) == (409, "budget")
+    sessions.set_budget(8)
+
+
+def test_the_route_passes_the_desktop_switch(
+    client: TestClient, ops: SessionOps
+) -> None:
+    client.post("/coder/limits", json=LIMITS, headers=AUTH)
+    response = client.post(
+        "/coder/session", json={**BODY, "desktop": True}, headers=AUTH
+    )
+    assert response.status_code == 201
+    assert ("desktop", SID) in ops.calls

@@ -173,6 +173,7 @@ class FakeRepo:
             branch=kw["branch"],
             network_mode=kw.get("network_mode", "code"),
             extra_hosts=kw.get("extra_hosts", ()),
+            desktop=kw.get("desktop", False),
         )
         self.rows[row.sid] = row
         self.hashes[row.sid] = kw["model_token_hash"]
@@ -193,12 +194,22 @@ class FakeRepo:
         return 1
 
     async def restart(
-        self, ctx: SessionContext, sid: str, model_token_hash: bytes
+        self,
+        ctx: SessionContext,
+        sid: str,
+        model_token_hash: bytes,
+        desktop: bool | None = None,
     ) -> cs.SandboxRow | None:
         row = self.rows.get(sid)
         if row is None or row.state != "stopped":
             return None
-        self.rows[sid] = replace(row, state="creating", stopped_reason=None, started_at=NOW)
+        self.rows[sid] = replace(
+            row,
+            state="creating",
+            stopped_reason=None,
+            started_at=NOW,
+            desktop=row.desktop if desktop is None else desktop,
+        )
         self.hashes[sid] = model_token_hash
         self.events.append(("restart", sid))
         return self.rows[sid]
@@ -528,6 +539,7 @@ async def test_launch_reserves_creates_and_clones_in_order() -> None:
         "model_token": prepared.model_token,
         "relay_secret": relay_secret(KEY, sid, 0),
         "model": MODEL,
+        "desktop": False,
     }
     assert ledger.events == [("advance", Phase.RESIDENT)]
     assert repo.rows[sid].state == "running" and repo.rows[sid].gateway_ip == GW_IP
@@ -1007,7 +1019,11 @@ async def test_start_refusals() -> None:
 
     class Raced(FakeRepo):
         async def restart(
-            self, ctx: SessionContext, sid: str, model_token_hash: bytes
+            self,
+            ctx: SessionContext,
+            sid: str,
+            model_token_hash: bytes,
+            desktop: bool | None = None,
         ) -> cs.SandboxRow | None:
             return None
 
@@ -1063,9 +1079,13 @@ async def test_a_stop_then_a_second_start_while_the_lock_is_held() -> None:
 
     class Clocked(FakeRepo):
         async def restart(
-            self, ctx: SessionContext, sid: str, model_token_hash: bytes
+            self,
+            ctx: SessionContext,
+            sid: str,
+            model_token_hash: bytes,
+            desktop: bool | None = None,
         ) -> cs.SandboxRow | None:
-            row = await super().restart(ctx, sid, model_token_hash)
+            row = await super().restart(ctx, sid, model_token_hash, desktop)
             if row is None:
                 return None
             self.rows[sid] = replace(row, started_at=datetime.now(UTC))
@@ -1612,3 +1632,43 @@ async def test_a_narrowed_code_list_cuts_a_creating_session_too() -> None:
     assert await cs.apply_code_hosts(deps, CTX, ("github.com", "pypi.org")) == ["abcdefghijk"]
     await _settle(deps)
     assert len(gw.cuts()) == 2
+
+
+# --- the desktop (C6b) ------------------------------------------------------------------------
+
+
+async def test_a_desktop_create_reserves_its_share_and_asks_for_the_desktop() -> None:
+    sup, res, repo = Sup(), Residency(), FakeRepo()
+    deps = make_deps(sup, residency=res, repo=repo)
+    prepared = await cs.prepare(
+        deps, CTX, OWNER, repo_url=URL, branch="main", model=None, desktop=True
+    )
+    sid = prepared.row.sid
+    assert prepared.row.desktop is True and repo.rows[sid].desktop is True
+    await cs.launch(deps, CTX, prepared)
+    assert res.reserved == [(f"coder:{sid}", cs.RESERVE_GB + cs.DESKTOP_GB)]
+    assert json.loads(sup.calls("POST", "/coder/session")[0].read())["desktop"] is True
+
+
+@pytest.mark.parametrize(
+    ("stored", "asked", "running"),
+    [(False, None, False), (True, None, True), (False, True, True), (True, False, False)],
+)
+async def test_a_start_keeps_or_switches_the_desktop(
+    stored: bool, asked: bool | None, running: bool
+) -> None:
+    sid = "abcdefghijk"
+    sup, res = Sup(), Residency()
+    repo = FakeRepo([_stopped(sid, desktop=stored)])
+    deps = make_deps(sup, residency=res, repo=repo)
+    prepared = await cs.prepare_start(deps, CTX, sid, desktop=asked)
+    assert prepared.row.desktop is running
+    await cs.launch(deps, CTX, prepared, clone=False)
+    assert res.reserved == [(f"coder:{sid}", 7.25 if running else 6.25)]
+    assert json.loads(sup.calls("POST", "/coder/session")[0].read())["desktop"] is running
+    assert repo.rows[sid].desktop is running
+
+
+def test_public_names_the_desktop() -> None:
+    assert _row().public()["desktop"] is False
+    assert replace(_row(), desktop=True).public()["desktop"] is True

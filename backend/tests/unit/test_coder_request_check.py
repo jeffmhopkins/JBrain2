@@ -366,3 +366,17 @@ def test_stop_and_effort_shapes() -> None:
     )
     non_stream = check_completion(_body(stream="yes"), MODEL, {})
     assert non_stream.payload["stream"] is False and "stream_options" not in non_stream.payload
+
+
+def test_the_checked_in_desktop_tool_set_loads() -> None:
+    tools = rc.recorded_tools(rc.DESKTOP_TOOLS_FILE)
+    assert set(tools) == {
+        "desktop_click",
+        "desktop_drag",
+        "desktop_key",
+        "desktop_screenshot",
+        "desktop_scroll",
+        "desktop_type",
+    }
+    # Never a plain tool: a desktop session's set is the plain one plus these.
+    assert not set(tools) & set(rc.recorded_tools())

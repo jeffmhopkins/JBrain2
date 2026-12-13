@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from supervisor.coder_docker import HelperUnavailableError
 from supervisor.coder_host import (
     CODER_BUILD_LABEL,
+    CODER_DESKTOP_IMAGE,
     CODER_DISK_RESERVE_GB,
     CODER_GID,
     CODER_GW_IMAGE,
@@ -36,15 +37,18 @@ from supervisor.coder_host import (
     MEMORY_GB_RANGE,
     MODEL_RE,
     SECRET_RE,
-    SESSION_MEM_GB,
+    LiveSession,
     SessionNet,
     gw_name,
+    held_gb,
+    live_sessions,
     parse_disk_list,
     parse_disk_status,
     parse_memory_max,
     pick_core_ip,
     pick_subnet,
     sandbox_name,
+    session_mem_gb,
     valid_sid,
 )
 from supervisor.coder_netmode import EgressModes
@@ -79,7 +83,7 @@ class SessionDocker(SmokeDocker, Protocol):
     def create_network(self, sid: str, net: SessionNet, kind: str = ...) -> None: ...
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str
+        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = ...
     ) -> None: ...
 
 
@@ -160,7 +164,11 @@ class CoderSessions:
         """The build label of each local image, by the role of its container."""
         return {
             role: self._docker.image_label(ref, CODER_BUILD_LABEL) or UNLABELLED_BUILD
-            for role, ref in (("sandbox", CODER_IMAGE), ("gw", CODER_GW_IMAGE))
+            for role, ref in (
+                ("sandbox", CODER_IMAGE),
+                ("gw", CODER_GW_IMAGE),
+                ("desktop", CODER_DESKTOP_IMAGE),
+            )
         }
 
     def _owned(self, sid: str) -> tuple[list[CoderContainer], list[CoderNetwork]]:
@@ -194,24 +202,18 @@ class CoderSessions:
         return removed, errors
 
     @staticmethod
-    def _live(containers: list[CoderContainer]) -> dict[str, str]:
-        """Each live session's sid and model: a session with any container running
-        still holds its memory reservation."""
-        models = {
-            c.sid: c.model
-            for c in containers
-            if c.kind == CODER_SESSION_KIND and c.role == "sandbox"
-        }
-        return {
-            c.sid: models.get(c.sid, "")
-            for c in containers
-            if c.kind == CODER_SESSION_KIND and c.state == "running"
-        }
+    def _live(containers: list[CoderContainer]) -> dict[str, LiveSession]:
+        return live_sessions(containers)
 
     # --- create --------------------------------------------------------------------
 
     def create(
-        self, sid: str, model_token: str, relay_secret: str, model: str
+        self,
+        sid: str,
+        model_token: str,
+        relay_secret: str,
+        model: str,
+        desktop: bool = False,
     ) -> dict[str, Any]:
         if not valid_sid(sid):
             raise ValueError("bad sid")
@@ -223,12 +225,17 @@ class CoderSessions:
             raise ValueError("bad model name")
         self._locked()
         try:
-            return self._create(sid, model_token, relay_secret, model)
+            return self._create(sid, model_token, relay_secret, model, desktop)
         finally:
             self._lock.release()
 
     def _admit(
-        self, sid: str, model: str, limits: SessionLimits, mem: float | None
+        self,
+        sid: str,
+        model: str,
+        limits: SessionLimits,
+        mem: float | None,
+        desktop: bool,
     ) -> None:
         containers, networks = self._owned(sid)
         if any(c.role == "sandbox" and c.state == "running" for c in containers):
@@ -239,17 +246,15 @@ class CoderSessions:
             raise SessionError(
                 409, "live_cap", f"{len(live)} coder sessions are live already"
             )
-        if (
-            mem is not None
-            and (len(live) + 1) * SESSION_MEM_GB + self._reserved_gb() > mem
-        ):
+        need = session_mem_gb(desktop)
+        if mem is not None and held_gb(live) + need + self._reserved_gb() > mem:
             raise SessionError(
                 409,
                 "live_cap",
                 f"the coder memory budget ({mem:g} GB) has no room for another "
-                f"session ({SESSION_MEM_GB:g} GB each)",
+                f"session ({need:g} GB)",
             )
-        others = {m for m in live.values() if m and m != model}
+        others = {s.model for s in live.values() if s.model and s.model != model}
         if others:
             raise SessionError(
                 409, "model", f"another live session uses {sorted(others)[0]}"
@@ -260,7 +265,12 @@ class CoderSessions:
             raise SessionError(500, "failed", "; ".join(errors))
 
     def _create(
-        self, sid: str, model_token: str, relay_secret: str, model: str
+        self,
+        sid: str,
+        model_token: str,
+        relay_secret: str,
+        model: str,
+        desktop: bool,
     ) -> dict[str, Any]:
         limits = self._limits
         if limits is None:
@@ -269,7 +279,11 @@ class CoderSessions:
             host, _ = preflight(self._docker)
         except SmokeUnavailableError as exc:
             raise SessionError(503, exc.code, str(exc)) from None
-        self._admit(sid, model, limits, parse_memory_max(host.slice_props))
+        if desktop and not self._docker.image_present(CODER_DESKTOP_IMAGE):
+            raise SessionError(
+                503, "image", f"{CODER_DESKTOP_IMAGE} is not built; run Ops → Update"
+            )
+        self._admit(sid, model, limits, parse_memory_max(host.slice_props), desktop)
         self._ensure_disk(sid, limits)
         build = self.current_build_label()
         subnet = pick_subnet(self._docker.used_subnets())
@@ -292,7 +306,13 @@ class CoderSessions:
                     core_ip=core_ip,
                     build=build["gw"],
                 )
-            self._docker.run_session_sandbox(sid, model, net, build["sandbox"])
+            self._docker.run_session_sandbox(
+                sid,
+                model,
+                net,
+                build["desktop" if desktop else "sandbox"],
+                desktop=desktop,
+            )
         except Exception as exc:
             detail = f"create failed ({_short(exc)})"
             try:
@@ -420,7 +440,12 @@ class CoderSessions:
         else:
             state, exit_code = "exited", sandbox.exit_code
         build = self.current_build_label()
-        current = all(build.get(c.role) == c.build for c in mine)
+        # A desktop sandbox is current against the desktop image's label.
+        current = all(
+            build.get("desktop" if c.role == "sandbox" and c.desktop else c.role)
+            == c.build
+            for c in mine
+        )
         disk = self._disk_status(sid)
         return {
             "sid": sid,
@@ -492,12 +517,11 @@ class CoderSessions:
             raise ValueError("memory_gb is outside its ceiling")
         self._locked()
         try:
-            live = len(self._live(self._docker.list_containers()))
-            if live * SESSION_MEM_GB > memory_gb:
+            live = self._live(self._docker.list_containers())
+            held = held_gb(live)
+            if held > memory_gb:
                 raise SessionError(
-                    409,
-                    "budget",
-                    f"{live} live sessions hold {live * SESSION_MEM_GB:g} GB",
+                    409, "budget", f"{len(live)} live sessions hold {held:g} GB"
                 )
             try:
                 run = self._docker.host_helper(

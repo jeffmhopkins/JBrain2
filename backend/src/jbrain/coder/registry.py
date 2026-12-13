@@ -94,6 +94,8 @@ class CoderSession:
     extra_hosts: tuple[str, ...] = ()
     # The repo's host, on a Code session's list for its fetches.
     repo_host: str | None = None
+    # The desktop (C6b), read off the row like the mode: its tools are allowed only then.
+    desktop: bool = False
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

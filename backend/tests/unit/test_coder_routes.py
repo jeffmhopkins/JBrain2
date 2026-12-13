@@ -323,3 +323,20 @@ async def test_a_stored_code_list_that_no_longer_validates_reads_empty(
     assert "reading it as empty" in caplog.text
     stored[0] = ["GitHub.com"]
     assert await store.coder_code_hosts(None) == ("github.com",)  # type: ignore[arg-type]
+
+
+def test_create_and_start_take_the_desktop_switch() -> None:
+    sid = "abcdefghijk"
+    sup = Sup()
+    stopped = replace(_row("stopped", sid=sid), relay_generation=1)
+    client, deps, _ = _app(sup, FakeRepo([stopped]))
+    with client:
+        r = client.post("/api/coder/sessions", json={"repo_url": URL, "desktop": True})
+        assert r.status_code == 202 and r.json()["desktop"] is True
+        r = client.post(f"/api/coder/sessions/{sid}/start", json={"desktop": True})
+        assert r.status_code == 202 and r.json()["desktop"] is True
+        assert (
+            client.post(f"/api/coder/sessions/{sid}/start", json={"desktop": "maybe"}).status_code
+            == 422
+        )
+    assert deps.repo.rows[sid].desktop is True

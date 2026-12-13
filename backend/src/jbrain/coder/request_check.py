@@ -11,7 +11,8 @@ A security path, held to 100% coverage: the sandbox is hostile, and llama-server
   server, off the egress fence;
 - tools are allowed by name AND canonical `parameters` schema, as recorded from the pinned
   OpenCode build (llama-server compiles each schema into a grammar, and bounds alone leave
-  too many ways to blow that up); descriptions are only capped, since OpenCode writes repo
+  too many ways to blow that up); a desktop session's set adds the desktop's recorded
+  tools (C6b); descriptions are only capped, since OpenCode writes repo
   content into some of them.
 """
 
@@ -66,6 +67,9 @@ _MAX_STOPS: Final = 4
 _MAX_STOP_CHARS: Final = 256
 
 TOOLS_FILE: Final = Path(__file__).with_name("opencode_tools.json")
+# What a desktop session's OpenCode adds (C6b), recorded the same way; allowed on top of
+# TOOLS_FILE only for a token whose session has the desktop on.
+DESKTOP_TOOLS_FILE: Final = Path(__file__).with_name("opencode_desktop_tools.json")
 
 
 class Refused(Exception):

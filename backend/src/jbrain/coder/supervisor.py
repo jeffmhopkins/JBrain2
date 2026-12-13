@@ -337,8 +337,10 @@ async def create_session(
     model_token: str,
     relay_secret: str,
     model: str,
+    desktop: bool = False,
 ) -> dict[str, Any]:
-    """`{sid, gateway_ip, sandbox_ip, created}` once the gateway and sandbox run. 409 (live
+    """`{sid, gateway_ip, sandbox_ip, created}` once the gateway and sandbox run; `desktop`
+    runs the desktop image with its raised limits (C6b). 409 (live
     cap, a different model live, a sid clash) and 503 (runtime, images, limits, disk, host)
     pass through with the supervisor's `code`."""
     body = {
@@ -346,6 +348,7 @@ async def create_session(
         "model_token": model_token,
         "relay_secret": relay_secret,
         "model": model,
+        "desktop": desktop,
     }
     resp = await _call(
         client, "POST", "/coder/session", token, json=body, call_timeout=SESSION_CALL_TIMEOUT_S

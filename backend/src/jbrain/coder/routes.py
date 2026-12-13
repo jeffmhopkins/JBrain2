@@ -56,6 +56,16 @@ class CreateBody(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     network_mode: NetworkMode = netmode.DEFAULT_MODE
     extra_hosts: HostList = Field(default_factory=list, max_length=netmode.MAX_EXTRA_HOSTS)
+    # The desktop (C6b): a virtual display with Chromium the agent drives. Off by default.
+    desktop: bool = False
+
+
+class StartBody(BaseModel):
+    """Optional: switch the desktop on or off for this start (omitted keeps it)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    desktop: bool | None = None
 
 
 class NetworkBody(BaseModel):
@@ -97,6 +107,7 @@ async def create_session(request: Request, owner: OwnerDep, body: CreateBody) ->
             model=body.model,
             network_mode=body.network_mode,
             extra_hosts=body.extra_hosts,
+            desktop=body.desktop,
         )
     except CoderRefused as exc:
         raise refused(exc) from None
@@ -166,14 +177,19 @@ async def set_network(
 
 
 @router.post("/coder/sessions/{sid}/start", status_code=202)
-async def start_session(request: Request, owner: OwnerDep, sid: str) -> dict[str, Any]:
+async def start_session(
+    request: Request, owner: OwnerDep, sid: str, body: StartBody | None = None
+) -> dict[str, Any]:
     """Start a stopped session again on its disk, with fresh secrets: 202 once the fast
     refusals pass (state `creating`), then the sandbox is built in the background, without
     a clone. 409 for a session in any other state, or whose model the pooled engine no
-    longer serves."""
+    longer serves. `desktop` switches the desktop for this start and after."""
     deps = deps_of(request)
+    desktop = body.desktop if body is not None else None
     try:
-        prepared = await coder_sessions.prepare_start(deps, owner_ctx(owner.id), _sid(sid))
+        prepared = await coder_sessions.prepare_start(
+            deps, owner_ctx(owner.id), _sid(sid), desktop=desktop
+        )
     except CoderRefused as exc:
         raise refused(exc) from None
     spawn_launch(request, deps, prepared, clone=False)

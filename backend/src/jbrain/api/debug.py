@@ -1543,6 +1543,8 @@ class CoderSessionJobOut(BaseModel):
     # The session's network mode (C2b) and its own Code hosts.
     network_mode: str | None = None
     extra_hosts: list[str] | None = None
+    # Whether it runs the desktop (C6b).
+    desktop: bool | None = None
     # The clone's result: exit code and output tails (UNTRUSTED text from the sandbox).
     clone: dict[str, Any] | None = None
 
@@ -3630,6 +3632,14 @@ class CoderSessionCreate(BaseModel):
     extra_hosts: list[Annotated[str, Field(max_length=253)]] = Field(
         default_factory=list, max_length=16
     )
+    # C6b: the desktop image (a virtual display, Chromium, the desktop's MCP tools).
+    desktop: bool = False
+
+
+class CoderSessionStart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    desktop: bool | None = None
 
 
 class CoderSessionNetwork(BaseModel):
@@ -3676,6 +3686,7 @@ def _session_job_out(action: str, row: coder_sessions.SandboxRow) -> CoderSessio
         stopped_reason=row.stopped_reason,
         network_mode=row.network_mode,
         extra_hosts=list(row.extra_hosts),
+        desktop=row.desktop,
     )
 
 
@@ -3693,7 +3704,8 @@ async def coder_session_create(
     result carries the clone's exit code and output (untrusted sandbox text). `turn_minutes`
     opens a test turn window so the session's model token may complete (C2 has no turns).
     `network_mode` (`off` | `code` | `web`, default `code`) and `extra_hosts` (the session's
-    own Code hosts: plain names or `.suffix`es, at most 16) set what the sandbox may reach."""
+    own Code hosts: plain names or `.suffix`es, at most 16) set what the sandbox may reach.
+    `desktop` (default false) runs the desktop image, reserving 7.25 GB instead."""
     # The activity feed is shown on the console: a URL is named there only once it has
     # validated, so a credential in a refused one never lands in it.
     request.state.debug_detail = "coder session create"
@@ -3716,6 +3728,7 @@ async def coder_session_create(
             turn_minutes=body.turn_minutes,
             network_mode=body.network_mode,
             extra_hosts=body.extra_hosts,
+            desktop=body.desktop,
         )
     except coder_sessions.CoderRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
@@ -3757,9 +3770,12 @@ async def coder_session_network(
 
 
 @router.post("/coder/sessions/{sid}/start", status_code=202)
-async def coder_session_start(request: Request, sid: str, _p: DebugDep) -> CoderSessionSubmitOut:
+async def coder_session_start(
+    request: Request, sid: str, _p: DebugDep, body: CoderSessionStart | None = None
+) -> CoderSessionSubmitOut:
     """**Start a stopped Coder session again** (`coder.write`), a BACKGROUND JOB — poll
     `/jobs/{job_id}`. The same session on the disk it kept, with fresh secrets and no clone.
+    An optional body `{"desktop": true|false}` switches the desktop for this start and after.
 
     Refused at once: a session that is not `stopped` (409, whatever its state), a model the
     pooled engine no longer serves (409: never switched silently), another live session on
@@ -3768,7 +3784,9 @@ async def coder_session_start(request: Request, sid: str, _p: DebugDep) -> Coder
     deps = _coder_deps(request)
     ctx = coder_sessions.owner_ctx(await _coder_owner(request))
     try:
-        prepared = await coder_sessions.prepare_start(deps, ctx, sid)
+        prepared = await coder_sessions.prepare_start(
+            deps, ctx, sid, desktop=body.desktop if body is not None else None
+        )
     except coder_sessions.CoderRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None
 

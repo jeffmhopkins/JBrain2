@@ -31,8 +31,9 @@ from docker.types import LogConfig
 
 from supervisor.coder import RuntimeCheck, check_runtime
 from supervisor.coder_host import (
-    CODER_SESSION_KIND,
-    SESSION_MEM_GB,
+    CODER_DESKTOP_IMAGE,
+    held_gb,
+    live_sessions,
     parse_memory_max,
     parse_preflight,
 )
@@ -55,9 +56,6 @@ if TYPE_CHECKING:
     from supervisor.coder_host import HostCheck
     from supervisor.gateway import HelperRun
 
-# Built by deploy/coder-runtime.sh FROM the session image
-# (deploy/Dockerfile.coder-desktop).
-CODER_DESKTOP_IMAGE = "jbrain2-coder-desktop:local"
 DESKTOP_PROBE_ENTRYPOINT = "/usr/local/bin/coder-desktop-probe"
 # The container carries the C0 probe's kind, so the C0 startup sweep and the session
 # listing (which skips that kind) already treat it as a probe; this label says which.
@@ -494,12 +492,8 @@ class DesktopProbes:
         budget = parse_memory_max(host.slice_props)
         if budget is None:
             return
-        live = {
-            c.sid
-            for c in self._host.list_containers()
-            if c.kind == CODER_SESSION_KIND and c.state == "running"
-        }
-        if len(live) * SESSION_MEM_GB + DESKTOP_PROBE_MEM_GB > budget:
+        live = live_sessions(self._host.list_containers())
+        if held_gb(live) + DESKTOP_PROBE_MEM_GB > budget:
             raise DesktopProbeBusyError(
                 f"the coder memory budget ({budget:g} GB) has no room for the "
                 f"desktop probe ({DESKTOP_PROBE_MEM_GB:g} GB) beside {len(live)} live "

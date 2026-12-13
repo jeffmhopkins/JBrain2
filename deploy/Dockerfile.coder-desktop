@@ -51,6 +51,9 @@ RUN mkdir /tmp/snapshot.d \
 COPY deploy/coder/desktop/coder_desktop.py /usr/local/bin/coder-desktop
 COPY deploy/coder/desktop/desktop_mcp.py /usr/local/bin/coder-desktop-mcp
 COPY deploy/coder/desktop/desktop_probe.py /usr/local/bin/coder-desktop-probe
+# The relay hands this to OpenCode as OPENCODE_CONFIG_CONTENT in a desktop session (C6b):
+# the desktop's MCP server, merged over the image's config.
+COPY deploy/coder/desktop/opencode-desktop.json /opt/coder/opencode-desktop.json
 # Each entry point loads before the image can be tagged, and the tools it drives are
 # where it expects them, so a broken file or a missing package fails the build, not the
 # first desktop session.
@@ -62,6 +65,11 @@ RUN chmod 0755 /usr/local/bin/coder-desktop /usr/local/bin/coder-desktop-mcp \
  && chromium --version
 
 USER coder
+
+# The overlay must resolve over the image's config, as the base image checks its own.
+RUN CODER_MODEL=build-check OPENCODE_CONFIG_CONTENT="$(cat /opt/coder/opencode-desktop.json)" \
+      opencode debug config | grep -q coder-desktop-mcp \
+ && rm -rf /home/coder/.config /home/coder/.local /home/coder/.cache
 
 # Its own build label (deploy/coder-runtime.sh's coder_desktop_build_hash: the session
 # image's hash plus the desktop's own files), so C6b's sweep can tell a stale desktop

@@ -51,6 +51,7 @@ from starlette.types import Receive, Scope, Send
 from jbrain.coder import netmode
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
+    DESKTOP_TOOLS_FILE,
     LLM_BODY_CAP,
     SMALL_ALIAS,
     Checked,
@@ -142,6 +143,7 @@ async def gate(request: Request, *, turn: bool = False) -> CoderSession:
     session.network_mode = row.network_mode
     session.extra_hosts = tuple(row.extra_hosts)
     session.repo_host = netmode.repo_host(row.repo_url)
+    session.desktop = row.desktop
     return session
 
 
@@ -192,6 +194,9 @@ async def chat_completions(request: Request) -> Response:
         raw = await read_capped(request, LLM_BODY_CAP)
         payload = await parse_object(raw)
         allowed = getattr(request.app.state, "coder_tools", None) or recorded_tools()
+        if session.desktop:
+            # The plain set last: a desktop file can never change a plain tool's schema.
+            allowed = {**recorded_tools(DESKTOP_TOOLS_FILE), **allowed}
         checked = check_completion(payload, session.model, allowed)
     except Refused as exc:
         _count_refusal(session, exc)
