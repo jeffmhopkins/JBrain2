@@ -27,6 +27,7 @@ from jbrain.models.plan import (
     TaskError,
     chain_limits,
     chain_spent,
+    public_tasks,
     tasks_from_markdown,
 )
 
@@ -112,7 +113,7 @@ def _out(plan: AgentSessionPlan) -> PlanOut:
         plan_id=str(plan.plan_id),
         session_id=str(plan.session_id),
         title=plan.title,
-        tasks=plan.tasks,
+        tasks=public_tasks(plan.tasks),
         body=plan.body,
         status=plan.status,
         updated_at=plan.updated_at.isoformat(),

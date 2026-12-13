@@ -318,8 +318,24 @@ existing had to move at once:
   runs it without the `news` title opt-in. Its rows are stored under tool `news_briefing`, so a
   day's two briefings sit side by side while both paths exist. The owner's news Task prompt is
   owner data, so the owner points it at `news_briefing` from the Tasks screen.
-- Not yet: a library report as a citable source, templates for the candidate presets, and the
-  A/B.
+- Templates (`agent-jerv-v68`, `plan` v3): `plan(template=…, variables=…)` renders a web
+  research preset (`candidate_profile`, `candidate_profile_v2`) into a draft plan: the
+  public-records sweep first when the preset has `records_subject` (a task whose brief says to
+  call `public_records`, identity first, then every name found), one task per angle, then the
+  write-up task (the question, the section outline, `save_report` with the preset's retention).
+  Each task carries a `brief` (its angle plus the preset's method rules). Only the server
+  writes briefs: a brief rides its task id across rewrites only while the task keeps its
+  title, a renamed plan loses every brief, and the model's own `brief` field is ignored, so the
+  instructions an approval covered cannot be rewritten or hidden behind clean titles. Template
+  variables are only the preset's declared ones, each one line of at most 120 visible
+  characters (no separators, zero-width, bidi or tag characters, already NFKC), the rendered
+  title must fit uncut so the owner sees every name the briefs carry, and
+  `{{today}}`/`{{now}}` cannot be overridden. A template never replaces a plan with open work
+  unless `new_plan` is set. Only the brief of the
+  task the plan is on is re-fed, boundary-defanged, and briefs never reach the PWA
+  (`public_tasks`). `compare_candidates` is not a template yet: it must stay library-only by
+  tool, which needs the `worker` allowlist, so it stays on `deep_research` until then.
+- Not yet: a library report as a citable source, the `worker` flag, and the A/B.
 
 **P3: research as a plan.**
 - The sources ledger and `save_report` with citation checks, dedup and expiry.

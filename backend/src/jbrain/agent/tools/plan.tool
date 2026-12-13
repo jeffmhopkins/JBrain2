@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 2
+version: 3
 permission: web
 side_effecting: true
 params:
@@ -56,7 +56,19 @@ params:
       description: >-
         true starts a separate new plan for a different goal instead of rewriting the current
         one. Leave it out to update the current plan. A finished plan always starts a new one.
-  required: [tasks]
+    template:
+      type: string
+      description: >-
+        Optional. Start a new research plan from a saved template instead of writing
+        `tasks`: candidate_profile or candidate_profile_v2. The template fixes the tasks and
+        gives each one a brief you see while working it. Use it only when the owner asks for
+        research as a plan; otherwise deep_research(preset=...) runs these presets.
+    variables:
+      type: object
+      description: >-
+        With `template`: its values, e.g. {"candidate": "Jane Doe", "office": "U.S. Senate
+        (Florida)"}. A missing one is refused.
+  required: []
 examples:
   - title: Compare carry-on backpacks
     tasks:
