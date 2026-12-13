@@ -61,6 +61,7 @@ from jbrain.coder import netmode
 from jbrain.coder import supervisor as coder_sup
 from jbrain.coder.registry import MAX_USAGE_ROWS, TOKEN_RE, CoderRegistry, CoderSession
 from jbrain.coder.request_check import (
+    DESKTOP_LLM_BODY_CAP,
     DESKTOP_TOOLS_FILE,
     LLM_BODY_CAP,
     PNG_DATA_PREFIX,
@@ -105,8 +106,11 @@ Tokenizer = Callable[[str, dict[str, Any]], Awaitable[int]]
 TokenLookup = Callable[[str], Awaitable["TokenRow | None"]]
 # A screenshot's PNG -> the supervisor's re-encode of it. Injectable on app.state for tests.
 Reencoder = Callable[[bytes], Awaitable[bytes]]
-# Re-encoded screenshots kept per session: more than a request ever carries (MAX_IMAGES).
+# Answers kept per session (re-encoded data URLs, or a refusal's text): more than a
+# request ever carries (MAX_IMAGES), and bounded by bytes, since a crafted screenshot's
+# re-encode can be far larger than its source.
 SCREENSHOT_CACHE: Final = 16
+SCREENSHOT_CACHE_BYTES: Final = 48 * 1024 * 1024
 REFUSED_IMAGE_TEXT: Final = "[a screenshot left out: {reason}]"
 NO_VISION_REASON: Final = "this session's model cannot see images"
 IMAGE_TEXT: Final = "[image]"
@@ -209,7 +213,7 @@ def loopback(host: str | None) -> bool:
 async def chat_completions(request: Request) -> Response:
     session = await gate(request, turn=True)
     try:
-        raw = await read_capped(request, LLM_BODY_CAP)
+        raw = await read_capped(request, DESKTOP_LLM_BODY_CAP if session.desktop else LLM_BODY_CAP)
         payload = await parse_object(raw)
         allowed = getattr(request.app.state, "coder_tools", None) or recorded_tools()
         if session.desktop:
@@ -258,41 +262,66 @@ def _default_reencoder(request: Request) -> Reencoder | None:
 
 async def fill_screenshots(request: Request, session: CoderSession, checked: Checked) -> None:
     """Each screenshot's part gets the supervisor's PNG, or a line of text saying why it
-    was left out. Raises Busy while the decoder cannot answer (the call is held)."""
+    was left out. Raises Busy while the decoder is busy or unreachable (the call is held).
+    A session's screenshots are re-encoded one call at a time, so parallel completions
+    cannot multiply its claim on the supervisor's two decoders."""
     messages = checked.payload["messages"]
     vision = local_catalog.supports_vision(session.model)
     reencode: Reencoder | None = getattr(request.app.state, "coder_reencode", None)
     reencode = reencode or _default_reencoder(request)
-    for image in checked.images:
-        content = messages[image.message]["content"]
-        reason = None if vision else NO_VISION_REASON
-        key = hashlib.sha256(image.png).hexdigest()
-        cached = session.screenshots.get(key)
-        if reason is None and cached is None:
-            if reencode is None:
-                raise Busy("the screenshot decoder is not wired")
-            try:
-                png = await reencode(image.png)
-            except coder_sup.CoderSupervisorError as exc:
-                # Busy, not built, or unreachable clears by itself; anything else is this
-                # screenshot's own answer, and holding the call would never change it.
-                if exc.status in (503, 504):
-                    raise Busy(f"the screenshot decoder is unavailable: {exc.detail}") from None
-                reason = exc.detail.removeprefix("supervisor: ")[:200]
+    async with session.screenshot_lock:
+        for image in checked.images:
+            answer = _ScreenshotAnswer(None, NO_VISION_REASON)
+            if vision:
+                answer = await _screenshot(session, image.png, reencode)
+            content = messages[image.message]["content"]
+            if answer.url is not None:
+                content[image.part] = {"type": "image_url", "image_url": {"url": answer.url}}
             else:
-                cached = PNG_DATA_PREFIX + base64.b64encode(png).decode()
-                session.screenshots[key] = cached
-                while len(session.screenshots) > SCREENSHOT_CACHE:
-                    session.screenshots.popitem(last=False)
-        if cached is not None and reason is None:
-            session.screenshots.move_to_end(key)
-            content[image.part] = {"type": "image_url", "image_url": {"url": cached}}
-        else:
-            session.stats.image_refusals += 1
-            content[image.part] = {
-                "type": "text",
-                "text": REFUSED_IMAGE_TEXT.format(reason=reason or "refused"),
-            }
+                session.stats.image_refusals += 1
+                text = REFUSED_IMAGE_TEXT.format(reason=answer.reason)
+                content[image.part] = {"type": "text", "text": text}
+
+
+@dataclass(frozen=True)
+class _ScreenshotAnswer:
+    url: str | None
+    reason: str = ""
+
+
+async def _screenshot(
+    session: CoderSession, png: bytes, reencode: Reencoder | None
+) -> _ScreenshotAnswer:
+    """The answer for one screenshot, from the session's cache or the supervisor. A
+    refusal is cached like a success: OpenCode resends it every call, and asking again
+    would start another container for the same answer."""
+    key = hashlib.sha256(png).hexdigest()
+    cached = session.screenshots.get(key)
+    if cached is not None:
+        session.screenshots.move_to_end(key)
+        return cached
+    if reencode is None:
+        raise Busy("the screenshot decoder is not wired")
+    try:
+        out = await reencode(png)
+    except coder_sup.CoderSupervisorError as exc:
+        # Busy or unreachable clears by itself; anything else is this screenshot's own
+        # answer, and holding the call would never change it.
+        if exc.status in (503, 504):
+            raise Busy(f"the screenshot decoder is unavailable: {exc.detail}") from None
+        answer = _ScreenshotAnswer(None, exc.detail.removeprefix("supervisor: ")[:200])
+    else:
+        answer = _ScreenshotAnswer(PNG_DATA_PREFIX + base64.b64encode(out).decode())
+    session.screenshots[key] = answer
+    while len(session.screenshots) > SCREENSHOT_CACHE or (
+        len(session.screenshots) > 1 and _cache_bytes(session) > SCREENSHOT_CACHE_BYTES
+    ):
+        session.screenshots.popitem(last=False)
+    return answer
+
+
+def _cache_bytes(session: CoderSession) -> int:
+    return sum(len(a.url or a.reason) for a in session.screenshots.values())
 
 
 def _without_images(payload: dict[str, Any]) -> tuple[dict[str, Any], int]:

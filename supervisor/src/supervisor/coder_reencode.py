@@ -17,6 +17,7 @@ the container is gone a moment later, and there is nothing in it worth keeping.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import contextlib
@@ -24,9 +25,9 @@ import io
 import re
 import struct
 import tarfile
-import threading
 import uuid
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
@@ -34,9 +35,11 @@ from docker.errors import ImageNotFound
 from docker.types import LogConfig
 
 from supervisor.coder_host import CODER_DESKTOP_IMAGE
-from supervisor.gateway import CODER_SLICE, _read_capped
+from supervisor.gateway import CODER_SLICE
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterable
+
     import docker
 
 REENCODE_ENTRYPOINT = "/usr/local/bin/coder-png-decode"
@@ -49,10 +52,11 @@ MAX_WIDTH = 1920
 MAX_HEIGHT = 1200
 TIMEOUT_S = 30.0
 REENCODE_MEM = "512m"
-REENCODE_PIDS = 16
+# runsc's own Sentry and gofer threads count against the container's pids limit.
+REENCODE_PIDS = 128
 REENCODE_NANO_CPUS = 1_000_000_000
 # Two at once: a session's history holds several screenshots, each re-encoded once (the
-# api keeps the answer), and more than two in flight is a sandbox pushing.
+# api keeps the answer, refusals too), and more than two in flight is a sandbox pushing.
 SLOTS = 2
 SLOT_WAIT_S = 10.0
 # The header line and the base64 of the largest screen, with room for newlines.
@@ -71,7 +75,8 @@ class ReencodeBusyError(RuntimeError):
 
 
 class ReencodeUnavailableError(RuntimeError):
-    """The desktop image or gVisor is missing, or docker failed (503)."""
+    """The desktop image is missing or docker failed (502): not held, since retrying
+    the same call would only start and fail another container."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +103,24 @@ def _tar(png: bytes) -> bytes:
         info.mode = 0o444
         tar.addfile(info, io.BytesIO(png))
     return buffer.getvalue()
+
+
+def _read_capped(chunks: Iterable[bytes], cap: int) -> tuple[bytes, bool]:
+    """At most `cap` bytes of a log stream, and whether it held more; a bytearray, since
+    a full screen's pixels arrive as hundreds of small frames."""
+    buffer = bytearray()
+    truncated = False
+    for chunk in chunks:
+        buffer += chunk
+        if len(buffer) > cap:
+            del buffer[cap:]
+            truncated = True
+            break
+    close = getattr(chunks, "close", None)
+    if callable(close):
+        with contextlib.suppress(Exception):
+            close()
+    return bytes(buffer), truncated
 
 
 class ReencodeDockerOps:
@@ -153,14 +176,23 @@ class ReencodeDockerOps:
                 exit_code = None
                 with contextlib.suppress(Exception):
                     container.kill()
-            out, truncated = _read_capped(
-                container.logs(stdout=True, stderr=False, stream=True, follow=False),
-                OUT_CAP,
-            )
-            err, _ = _read_capped(
-                container.logs(stdout=False, stderr=True, stream=True, follow=False),
-                STDERR_CAP,
-            )
+            try:
+                out, truncated = _read_capped(
+                    container.logs(
+                        stdout=True, stderr=False, stream=True, follow=False
+                    ),
+                    OUT_CAP,
+                )
+                err, _ = _read_capped(
+                    container.logs(
+                        stdout=False, stderr=True, stream=True, follow=False
+                    ),
+                    STDERR_CAP,
+                )
+            except Exception as exc:
+                raise ReencodeUnavailableError(
+                    f"could not read the decoder ({type(exc).__name__})"
+                ) from None
             return ReencodeRun(
                 exit_code, out, truncated, err.decode("utf-8", errors="replace")
             )
@@ -233,31 +265,50 @@ def encode_png(width: int, height: int, rgb: bytes) -> bytes:
 
 
 class CoderReencoder:
-    """`reencode(png) -> png`, at most SLOTS at once."""
+    """`await reencode(png) -> png`, at most SLOTS at once. The slots are taken on the
+    event loop before the body is read, and the runs go to a pool of their own, so a
+    sandbox pushing screenshots can neither hold the shared thread pool's workers in
+    a wait nor queue more than SLOTS bodies in memory."""
 
     def __init__(
         self, docker: ReencodeDocker, *, slots: int = SLOTS, wait_s: float = SLOT_WAIT_S
     ) -> None:
         self._docker = docker
-        self._slots = threading.BoundedSemaphore(slots)
+        self._slots = asyncio.Semaphore(slots)
+        self._pool = ThreadPoolExecutor(
+            max_workers=slots, thread_name_prefix="reencode"
+        )
         self._wait_s = wait_s
 
     def cleanup_leftovers(self) -> int:
         return self._docker.remove_leftovers()
 
-    def reencode(self, png: bytes) -> bytes:
-        width, height = png_header(png)
-        if not self._slots.acquire(timeout=self._wait_s):
-            raise ReencodeBusyError("every screenshot decoder is busy")
+    @contextlib.asynccontextmanager
+    async def slot(self) -> AsyncIterator[None]:
+        """One decoder slot, or ReencodeBusyError after the wait."""
         try:
-            run = self._docker.run(png, TIMEOUT_S)
+            await asyncio.wait_for(self._slots.acquire(), self._wait_s)
+        except TimeoutError:
+            raise ReencodeBusyError("every screenshot decoder is busy") from None
+        try:
+            yield
         finally:
             self._slots.release()
+
+    async def reencode(self, png: bytes) -> bytes:
+        """Run under `slot()`."""
+        width, height = png_header(png)
+        loop = asyncio.get_running_loop()
+        run = await loop.run_in_executor(self._pool, self._docker.run, png, TIMEOUT_S)
         if run.exit_code is None:
             raise ReencodeRefusedError("the decoder ran past its time")
         if run.exit_code != 0:
-            reason = run.stderr.strip().removeprefix("refused: ")[:200]
-            raise ReencodeRefusedError(reason or f"the decoder exited {run.exit_code}")
+            # Only the decoder's own one-line refusal is passed on; anything else (a
+            # traceback, an OOM kill) is named by its exit code alone.
+            first = run.stderr.strip().splitlines()[0] if run.stderr.strip() else ""
+            if first.startswith("refused: "):
+                raise ReencodeRefusedError(first.removeprefix("refused: ")[:200])
+            raise ReencodeRefusedError(f"the decoder exited {run.exit_code}")
         if run.truncated:
             raise ReencodeRefusedError("the decoder answered with too much")
         return encode_png(width, height, parse_output(run.stdout, width, height))

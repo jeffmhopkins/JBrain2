@@ -14,7 +14,6 @@ import importlib.util
 import io
 import struct
 import tarfile
-import threading
 import zlib
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,6 +37,7 @@ from supervisor.coder_reencode import (
     ReencodeRefusedError,
     ReencodeRun,
     ReencodeUnavailableError,
+    _read_capped,
     encode_png,
     parse_output,
     png_header,
@@ -78,12 +78,9 @@ class FakeBoundary:
         self.fixed = run
         self.seen: list[bytes] = []
         self.removed = 0
-        self.gate: threading.Event | None = None
 
     def run(self, png: bytes, timeout_s: float) -> ReencodeRun:
         self.seen.append(png)
-        if self.gate is not None:
-            self.gate.wait(5)
         return self.fixed if self.fixed is not None else _decoded(png)
 
     def remove_leftovers(self) -> int:
@@ -94,13 +91,13 @@ class FakeBoundary:
 # --- the job --------------------------------------------------------------------------
 
 
-def test_a_screenshot_comes_back_as_our_own_png() -> None:
+async def test_a_screenshot_comes_back_as_our_own_png() -> None:
     source = encode_png(3, 2, _rgb(3, 2))
-    out = CoderReencoder(FakeBoundary()).reencode(source)
+    out = await CoderReencoder(FakeBoundary()).reencode(source)
     assert png_decode.decode(out) == (3, 2, _rgb(3, 2))
 
 
-def test_an_rgba_source_comes_back_rgb() -> None:
+async def test_an_rgba_source_comes_back_rgb() -> None:
     rgba = bytes(range(16))
     raw = b"\x00" + rgba[:8] + b"\x00" + rgba[8:]
     header = struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0)
@@ -119,7 +116,7 @@ def test_an_rgba_source_comes_back_rgb() -> None:
         + chunk(b"IDAT", zlib.compress(raw))
         + chunk(b"IEND", b"")
     )
-    out = CoderReencoder(FakeBoundary()).reencode(source)
+    out = await CoderReencoder(FakeBoundary()).reencode(source)
     w, h, rgb = png_decode.decode(out)
     assert out[25] == 2 and (w, h) == (2, 2) and len(rgb) == 12
 
@@ -147,19 +144,21 @@ _IHDR = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
         ),
     ],
 )
-def test_the_header_is_checked_before_any_container(data: bytes, reason: str) -> None:
+async def test_the_header_is_checked_before_any_container(
+    data: bytes, reason: str
+) -> None:
     boundary = FakeBoundary()
     with pytest.raises(ReencodeRefusedError, match=reason):
-        CoderReencoder(boundary).reencode(data)
+        await CoderReencoder(boundary).reencode(data)
     assert boundary.seen == []
 
 
-def test_the_decoders_refusal_is_passed_on() -> None:
+async def test_the_decoders_refusal_is_passed_on() -> None:
     # A valid header over a stream the decoder will not inflate.
     good = encode_png(2, 2, _rgb(2, 2))
     broken = good[:41] + b"\x00" * 4 + good[45:]
     with pytest.raises(ReencodeRefusedError, match="CRC"):
-        CoderReencoder(FakeBoundary()).reencode(broken)
+        await CoderReencoder(FakeBoundary()).reencode(broken)
 
 
 @pytest.mark.parametrize(
@@ -167,12 +166,16 @@ def test_the_decoders_refusal_is_passed_on() -> None:
     [
         (ReencodeRun(None, b"", False, ""), "past its time"),
         (ReencodeRun(137, b"", False, ""), "exited 137"),
+        (
+            ReencodeRun(1, b"", False, "Traceback (most recent call last):\n"),
+            "exited 1",
+        ),
         (ReencodeRun(0, b"2 2\n" + b"A" * 16, True, ""), "too much"),
     ],
 )
-def test_a_failed_run_is_refused(run: ReencodeRun, reason: str) -> None:
+async def test_a_failed_run_is_refused(run: ReencodeRun, reason: str) -> None:
     with pytest.raises(ReencodeRefusedError, match=reason):
-        CoderReencoder(FakeBoundary(run)).reencode(encode_png(2, 2, _rgb(2, 2)))
+        await CoderReencoder(FakeBoundary(run)).reencode(encode_png(2, 2, _rgb(2, 2)))
 
 
 @pytest.mark.parametrize(
@@ -189,21 +192,18 @@ def test_the_decoders_answer_must_be_exact(stdout: bytes, reason: str) -> None:
         parse_output(stdout, 2, 2)
 
 
-def test_slots_bound_concurrency() -> None:
-    boundary = FakeBoundary()
-    boundary.gate = threading.Event()
-    job = CoderReencoder(boundary, slots=1, wait_s=0.05)
-    png = encode_png(1, 1, b"abc")
-    worker = threading.Thread(target=job.reencode, args=(png,))
-    worker.start()
-    while not boundary.seen:
-        pass
-    with pytest.raises(ReencodeBusyError):
-        job.reencode(png)
-    boundary.gate.set()
-    worker.join()
-    # The slot is given back after a run, refused or not.
-    assert job.reencode(png).startswith(b"\x89PNG")
+async def test_slots_bound_concurrency() -> None:
+    job = CoderReencoder(FakeBoundary(), slots=1, wait_s=0.05)
+    async with job.slot():
+        with pytest.raises(ReencodeBusyError):
+            async with job.slot():
+                pass
+    # The slot is given back, refused or not.
+    with pytest.raises(ReencodeRefusedError):
+        async with job.slot():
+            await job.reencode(b"nope")
+    async with job.slot():
+        assert (await job.reencode(encode_png(1, 1, b"abc"))).startswith(b"\x89PNG")
 
 
 def test_cleanup_goes_to_the_boundary() -> None:
@@ -218,6 +218,7 @@ class FakeContainer:
     def __init__(self, client: FakeClient) -> None:
         self.client = client
         self.archives: list[tuple[str, bytes]] = []
+        self.order: list[str] = []
         self.started = False
         self.killed = False
         self.removed = False
@@ -226,10 +227,12 @@ class FakeContainer:
         if self.client.fail == "put":
             raise APIError("read-only")
         self.archives.append((path, data))
+        self.order.append("put")
         return True
 
     def start(self) -> None:
         self.started = True
+        self.order.append("start")
 
     def wait(self, timeout: float) -> dict[str, Any]:
         if self.client.fail == "wait":
@@ -242,6 +245,8 @@ class FakeContainer:
     def logs(
         self, stdout: bool, stderr: bool, stream: bool, follow: bool
     ) -> Iterator[bytes]:
+        if self.client.fail == "logs":
+            raise APIError("stream broke")
         return iter([self.client.stdout] if stdout else [b"oops"])
 
     def remove(self, force: bool) -> None:
@@ -293,7 +298,7 @@ def test_the_container_shape_is_fixed() -> None:
     assert kw["mem_limit"] == kw["memswap_limit"] == "512m"
     assert kw["labels"] == {REENCODE_LABEL: "1"}
     made = client.containers.made[0]
-    assert made.started and made.removed
+    assert made.started and made.removed and made.order == ["put", "start"]
     path, data = made.archives[0]
     with tarfile.open(fileobj=io.BytesIO(data)) as tar:
         member = tar.getmember(IN_NAME)
@@ -308,6 +313,30 @@ def test_a_hung_decoder_is_killed_and_removed() -> None:
     run = ReencodeDockerOps(client).run(b"x", 30)  # type: ignore[arg-type]
     made = client.containers.made[0]
     assert run.exit_code is None and made.killed and made.removed
+
+
+class _Stream:
+    """A log stream whose close fails, as a dropped daemon connection's may."""
+
+    def __init__(self, chunks: list[bytes]) -> None:
+        self._it = iter(chunks)
+        self.closed = False
+
+    def __iter__(self) -> _Stream:
+        return self
+
+    def __next__(self) -> bytes:
+        return next(self._it)
+
+    def close(self) -> None:
+        self.closed = True
+        raise OSError("gone")
+
+
+def test_a_stream_is_closed_and_frames_are_joined() -> None:
+    stream = _Stream([b"ab", b"cd", b"ef"])
+    assert _read_capped(stream, 3) == (b"abc", True)
+    assert stream.closed
 
 
 def test_output_past_the_cap_is_marked() -> None:
@@ -326,6 +355,14 @@ def test_docker_failures_are_unavailable(fail: str, reason: str) -> None:
     with pytest.raises(ReencodeUnavailableError, match=reason):
         ReencodeDockerOps(client).run(b"x", 30)  # type: ignore[arg-type]
     assert all(c.removed for c in client.containers.made)
+
+
+def test_unreadable_logs_are_unavailable_and_removed() -> None:
+    client = FakeClient()
+    client.fail = "logs"
+    with pytest.raises(ReencodeUnavailableError, match="read the decoder"):
+        ReencodeDockerOps(client).run(b"x", 30)  # type: ignore[arg-type]
+    assert client.containers.made[0].removed
 
 
 def test_a_failed_remove_is_swallowed() -> None:
@@ -404,7 +441,20 @@ def test_route_statuses(reencode_client: Routed) -> None:
     down = client.post(
         "/coder/reencode", headers=AUTH, content=encode_png(1, 1, b"abc")
     )
-    assert down.status_code == 503 and down.json()["detail"] == "not built"
+    assert down.status_code == 502 and down.json()["detail"] == "not built"
+
+
+def test_route_busy_is_503(gateway: FakeGateway) -> None:
+    reencoder = CoderReencoder(FakeBoundary(), slots=1, wait_s=0.01)
+    app = create_app(
+        Settings(supervisor_token=TOKEN), gateway, watch_api=False, reencoder=reencoder
+    )
+    with TestClient(app) as client:
+        portal = client.portal
+        assert portal is not None
+        portal.call(reencoder._slots.acquire)  # pyright: ignore[reportPrivateUsage]
+        resp = client.post("/coder/reencode", headers=AUTH, content=b"x")
+    assert resp.status_code == 503 and "busy" in resp.json()["detail"]
 
 
 def test_route_503_without_a_reencoder(gateway: FakeGateway) -> None:

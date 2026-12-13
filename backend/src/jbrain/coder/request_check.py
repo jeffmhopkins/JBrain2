@@ -35,6 +35,8 @@ from typing import Any, Final
 from starlette.requests import Request
 
 LLM_BODY_CAP: Final = 8 * 1024 * 1024
+# A desktop session's history carries its screenshots (C6b); the gateway holds the same.
+DESKTOP_LLM_BODY_CAP: Final = 24 * 1024 * 1024
 MCP_BODY_CAP: Final = 256 * 1024
 MAX_TOOLS: Final = 64
 MAX_TOOLS_BYTES: Final = 256 * 1024
@@ -255,11 +257,22 @@ def _png(part: Mapping[str, Any]) -> bytes | None:
     return data if data.startswith(_PNG_SIGNATURE) else None
 
 
+@dataclass
+class _Found:
+    """A desktop session's screenshots as they are read, and how many other images
+    became text."""
+
+    images: list[Image]
+    left_out: int = 0
+
+
 def _content(
-    value: object, images: list[Image] | None, at: int
+    value: object, found: _Found | None, at: int, *, keep: bool = True
 ) -> str | list[dict[str, Any]] | None:
-    """`images` is None outside a desktop session's user messages, where any part but
-    text is refused; inside one, a PNG part is kept (and noted there) for re-encoding."""
+    """`found` is None outside a desktop session, where any part but text is refused.
+    Inside one, a PNG part of a user message (`keep`) is noted there for re-encoding;
+    any other image part becomes a line of text, never a refusal, since OpenCode resends
+    the history and one refused part would refuse every later call."""
     if value is None or isinstance(value, str):
         return value
     if not isinstance(value, list):
@@ -267,12 +280,13 @@ def _content(
     parts: list[dict[str, Any]] = []
     for part in value:
         kind = part.get("type") if isinstance(part, dict) else None
-        if images is not None and isinstance(part, dict) and kind == "image_url":
-            png = _png(part)
+        if found is not None and isinstance(part, dict) and kind == "image_url":
+            png = _png(part) if keep else None
             if png is None:
+                found.left_out += 1
                 parts.append({"type": "text", "text": OTHER_IMAGE_TEXT})
             else:
-                images.append(Image(at, len(parts), png))
+                found.images.append(Image(at, len(parts), png))
                 parts.append({"type": "image_url", "image_url": {"url": ""}})
             continue
         if not isinstance(part, dict) or kind != "text":
@@ -310,14 +324,14 @@ def _tool_calls(value: object) -> list[dict[str, Any]]:
     return calls
 
 
-def _message(value: object, images: list[Image] | None, at: int) -> dict[str, Any]:
+def _message(value: object, found: _Found | None, at: int) -> dict[str, Any]:
     if not isinstance(value, dict) or value.get("role") not in _ROLES:
         raise Refused(400, "each message needs a known role")
     # OpenCode puts a tool's screenshot in a user message right after the tool result.
-    found = images if value["role"] == "user" else None
+    keep = value["role"] == "user"
     out: dict[str, Any] = {
         "role": value["role"],
-        "content": _content(value.get("content"), found, at),
+        "content": _content(value.get("content"), found, at, keep=keep),
     }
     if "tool_calls" in value and value["tool_calls"] is not None:
         out["tool_calls"] = _tool_calls(value["tool_calls"])
@@ -413,19 +427,13 @@ def check_completion(
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise Refused(400, "`messages` must be a non-empty list")
-    found: list[Image] | None = [] if desktop else None
+    found = _Found([]) if desktop else None
     out: dict[str, Any] = {
         "model": model,
         "messages": [_message(m, found, i) for i, m in enumerate(messages)],
     }
-    kept = _keep_newest(out["messages"], found) if found else []
-    left_out = sum(
-        1
-        for m in out["messages"]
-        if isinstance(m["content"], list)
-        for p in m["content"]
-        if p.get("text") == OTHER_IMAGE_TEXT
-    )
+    kept = _keep_newest(out["messages"], found.images) if found else []
+    left_out = found.left_out if found else 0
     stream = payload.get("stream") is True
     out["stream"] = stream
     if stream:

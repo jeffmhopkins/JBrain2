@@ -432,10 +432,17 @@ def test_any_other_image_in_a_desktop_session_becomes_a_line_of_text(part: objec
 
 
 @pytest.mark.parametrize("role", ["system", "assistant", "tool"])
-def test_an_image_outside_a_user_message_is_refused_even_on_the_desktop(role: str) -> None:
-    with pytest.raises(Refused) as info:
-        _desktop({"role": role, "content": [_shot()]})
-    assert info.value.kind == "image"
+def test_an_image_outside_a_user_message_becomes_text_on_the_desktop(role: str) -> None:
+    checked = _desktop({"role": role, "content": [_shot()]})
+    assert checked.images == () and checked.left_out == 1
+    assert checked.payload["messages"][0]["content"] == [
+        {"type": "text", "text": rc.OTHER_IMAGE_TEXT}
+    ]
+
+
+def test_the_left_out_text_typed_by_the_sandbox_is_not_counted() -> None:
+    checked = _desktop({"role": "user", "content": [{"type": "text", "text": rc.OTHER_IMAGE_TEXT}]})
+    assert checked.left_out == 0
 
 
 def test_a_non_image_part_is_still_refused_on_the_desktop() -> None:

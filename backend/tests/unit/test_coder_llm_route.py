@@ -1028,25 +1028,65 @@ def test_each_screenshot_is_reencoded_once() -> None:
     assert seen == [SHOT] and len(up.sent) == 2
 
 
-def test_the_cache_keeps_the_newest(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_cache_keeps_the_most_recently_used(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm_route, "SCREENSHOT_CACHE", 2)
     app, session, _, seen, _ = _desktop_app()
     client = _client(app)
-    for i in range(3):
-        client.post(URL, json=_shot_body(SHOT + bytes([i])), headers=AUTH)
-    assert len(session.screenshots) == 2
-    client.post(URL, json=_shot_body(SHOT + b"\x00"), headers=AUTH)
+    client.post(URL, json=_shot_body(SHOT + b"0"), headers=AUTH)
+    client.post(URL, json=_shot_body(SHOT + b"1"), headers=AUTH)
+    client.post(URL, json=_shot_body(SHOT + b"0"), headers=AUTH)  # a hit: now newest
+    client.post(URL, json=_shot_body(SHOT + b"2"), headers=AUTH)  # evicts "1"
+    assert len(session.screenshots) == 2 and len(seen) == 3
+    client.post(URL, json=_shot_body(SHOT + b"0"), headers=AUTH)
+    assert len(seen) == 3
+    client.post(URL, json=_shot_body(SHOT + b"1"), headers=AUTH)
     assert len(seen) == 4
+
+
+def test_the_cache_is_bounded_by_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_route, "SCREENSHOT_CACHE_BYTES", 100)
+    app, session, _, _, _ = _desktop_app(b"\x89PNG" + b"x" * 60)
+    client = _client(app)
+    client.post(URL, json=_shot_body(SHOT + b"0"), headers=AUTH)
+    client.post(URL, json=_shot_body(SHOT + b"1"), headers=AUTH)
+    # Each answer is ~110 bytes as a data URL: only the newest is kept, never none.
+    assert len(session.screenshots) == 1
+
+
+def test_a_desktop_session_takes_a_larger_body() -> None:
+    from jbrain.coder.request_check import DESKTOP_LLM_BODY_CAP, LLM_BODY_CAP
+
+    app, session, _, _, _ = _desktop_app()
+    big = _body(messages=[{"role": "user", "content": "x" * (LLM_BODY_CAP + 10)}])
+    client = _client(app)
+    assert client.post(URL, json=big, headers=AUTH).status_code == 200
+    session.desktop = False
+    assert client.post(URL, json=big, headers=AUTH).status_code == 413
+    session.desktop = True
+    huge = _body(messages=[{"role": "user", "content": "x" * (DESKTOP_LLM_BODY_CAP + 10)}])
+    assert client.post(URL, json=huge, headers=AUTH).status_code == 413
 
 
 def test_a_refused_screenshot_becomes_text_and_is_counted() -> None:
     from jbrain.coder.supervisor import CoderSupervisorError
 
-    app, session, up, _, _ = _desktop_app(CoderSupervisorError(422, "supervisor: not a PNG"))
-    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    app, session, up, seen, _ = _desktop_app(CoderSupervisorError(422, "supervisor: not a PNG"))
+    client = _client(app)
+    r = client.post(URL, json=_shot_body(SHOT), headers=AUTH)
     assert r.status_code == 200
     assert _sent_parts(up)[1] == {"type": "text", "text": "[a screenshot left out: not a PNG]"}
     assert session.stats.image_refusals == 1
+    # The refusal is kept: the resent history never asks the supervisor again.
+    assert client.post(URL, json=_shot_body(SHOT), headers=AUTH).status_code == 200
+    assert seen == [SHOT] and _sent_parts(up)[1]["type"] == "text"
+
+
+def test_a_docker_failure_is_text_never_a_hold() -> None:
+    from jbrain.coder.supervisor import CoderSupervisorError
+
+    app, _, up, _, _ = _desktop_app(CoderSupervisorError(502, "supervisor: could not start"))
+    r = _client(app).post(URL, json=_shot_body(SHOT), headers=AUTH)
+    assert r.status_code == 200 and "could not start" in _sent_parts(up)[1]["text"]
 
 
 @pytest.mark.parametrize("status", [503, 504])
@@ -1105,7 +1145,7 @@ def test_the_default_decoder_is_the_supervisor() -> None:
     assert r.status_code == 200 and calls[0].content == SHOT
     assert calls[0].url.path == "/coder/reencode"
     assert calls[0].headers["authorization"] == "Bearer sup-token"
-    assert coder_sup.REENCODE_TIMEOUT_S == 60.0
+    assert calls[0].extensions["timeout"]["read"] == coder_sup.REENCODE_TIMEOUT_S
 
 
 @pytest.mark.parametrize(

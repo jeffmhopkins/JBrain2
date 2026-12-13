@@ -1227,23 +1227,29 @@ def create_app(
 
     @authed.post("/coder/reencode")
     async def coder_reencode(request: Request) -> Response:
-        # The body is the PNG itself, capped before it is held whole; the answer is the
-        # PNG this supervisor wrote from the decoder's pixels (coder_reencode.py).
+        # The body is the PNG itself, read only once a decoder slot is held and capped
+        # before it is held whole; the answer is the PNG this supervisor wrote from the
+        # decoder's pixels (coder_reencode.py). Busy is 503 (the api holds the call);
+        # a docker failure is 502, which the api answers with text, never a hold.
         if reencoder is None:
             raise HTTPException(status_code=503, detail="re-encode not configured")
-        body = b""
-        async for chunk in request.stream():
-            body += chunk
-            if len(body) > MAX_PNG_BYTES:
-                raise HTTPException(
-                    status_code=413, detail=f"screenshot over {MAX_PNG_BYTES} bytes"
-                )
         try:
-            png = await asyncio.to_thread(reencoder.reencode, body)
+            async with reencoder.slot():
+                body = bytearray()
+                async for chunk in request.stream():
+                    body += chunk
+                    if len(body) > MAX_PNG_BYTES:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"screenshot over {MAX_PNG_BYTES} bytes",
+                        )
+                png = await reencoder.reencode(bytes(body))
         except ReencodeRefusedError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
-        except (ReencodeBusyError, ReencodeUnavailableError) as exc:
+        except ReencodeBusyError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
+        except ReencodeUnavailableError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from None
         return Response(content=png, media_type="image/png")
 
     def _smokes() -> CoderSmokes:

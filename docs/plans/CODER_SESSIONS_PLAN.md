@@ -280,7 +280,8 @@ container.
      on `internal` beside `db`. **The one exception (C6b)**: a desktop session's
      screenshots. In a desktop session a user message may carry an inline
      `data:image/png;base64,` part (at most 4 MiB); every other image part there becomes a
-     line of text saying it was left out, and only the newest four screenshots are kept.
+     line of text saying it was left out, and only the newest four screenshots are kept
+     (a desktop session's body cap is 24 MiB, since the history carries them).
      Each is decoded by the supervisor (`POST /coder/reencode`) in a throwaway gVisor
      container with no network, from the desktop image's stdlib decoder, and only the PNG
      the supervisor then writes from the pixels reaches llama-server, so its decoder never
@@ -1431,21 +1432,28 @@ The agent spent whole turns rebuilding libraries from source because it could no
   `attachment` stays false, so `read` still attaches nothing); OpenCode then puts a
   screenshot in a user message after the tool result as an inline `image_url` part,
   checked against the pinned build off the box. The coder route keeps those, in a desktop
-  session only, and only inline PNGs of at most 4 MiB, the newest four per request (older
-  ones and any other image become a line of text, so a stray image never wedges a
-  session's history). Each goes to the supervisor's `POST /coder/reencode`
-  (`supervisor/src/supervisor/coder_reencode.py`, at 100%): the IHDR read at fixed
-  offsets (at most 1920×1200), then `coder-png-decode` (`deploy/coder/desktop/png_decode.py`,
-  stdlib, 8-bit RGB or RGBA, no interlace, bounded inflate) in a throwaway runsc container
-  from the desktop image (no network, no capabilities, one core, 512 MB, 16 pids, in the
-  coder slice, killed at 30 s, two at once), the PNG passed in by `put_archive` and the
-  pixels printed as base64; the supervisor checks their exact length and writes its own
-  unfiltered PNG. The api keeps each answer by the source's SHA-256 (16 per session),
-  since OpenCode resends the history every call. A refused screenshot becomes text (and
-  counts in `image_refusals`); a busy or missing decoder holds the call as `busy`. The
-  prompt is sized with each image at `VISION_MAX_IMAGE_TOKENS`, and the desktop is refused
-  at create and start while the session's model has no vision. The vision projector is
-  already in every vision model's resident fit, so the ledger needs no new charge.
+  session only, and only inline PNGs of at most 4 MiB in user messages, the newest four
+  per request; older ones and any other image (in any role) become a line of text, never
+  a refusal, since the history is resent and one refused part would refuse every later
+  call. Because that history carries every screenshot, a desktop session's completion
+  body may be 24 MiB (8 otherwise), at the api and at its gateway (`CODER_DESKTOP=1`,
+  which also lets only two completions wait, so the bodies held stay inside the gateway's
+  256 MB). Each kept screenshot goes to the supervisor's `POST /coder/reencode`
+  (`supervisor/src/supervisor/coder_reencode.py`, at 100%): a decoder slot taken first
+  (two, 10 s wait, then 503), the IHDR read at fixed offsets (at most 1920×1200), then
+  `coder-png-decode` (`deploy/coder/desktop/png_decode.py`, stdlib, 8-bit RGB or RGBA, no
+  interlace, bounded inflate) in a throwaway runsc container from the desktop image (no
+  network, no capabilities, one core, 512 MB, 128 pids, in the coder slice, killed at
+  30 s) on a thread pool of its own, the PNG passed in by `put_archive` and the pixels
+  printed as base64; the supervisor checks their exact length and writes its own
+  unfiltered PNG. The api keeps each answer, a refusal's text too, by the source's
+  SHA-256 (16 per session, 48 MiB at most), since OpenCode resends the history every
+  call, and asks for one session's screenshots one call at a time. A refused screenshot
+  or a docker failure (502) becomes text and counts in `image_refusals`; only a busy or
+  unreachable decoder holds the call as `busy`. The prompt is sized with each image at
+  `VISION_MAX_IMAGE_TOKENS`, and the desktop is refused at create and start while the
+  session's model has no vision. The vision projector is already in every vision model's
+  resident fit, so the ledger needs no new charge.
 - **Still to come in C6b**: the relay's `/vnc` and the gateway's proxy, the viewer's own
   host, the PWA control, and the on-box sign-off.
 

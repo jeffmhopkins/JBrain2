@@ -118,10 +118,11 @@ session stale.
 The screenshot re-encode (C6b; `POST /coder/reencode`, the PNG as the body, answered with
 a PNG; `supervisor/src/supervisor/coder_reencode.py`) runs the desktop image's
 `/usr/local/bin/coder-png-decode` once per screenshot under `runsc` with no network, no
-capabilities, 512 MB, 16 pids and one core in `jbrain-coder.slice`, killed at 30 s, at most
-two at once; the PNG goes in by `put_archive`, the pixels come out on stdout, and the
+capabilities, 512 MB, 128 pids and one core in `jbrain-coder.slice`, killed at 30 s, at
+most two at once (a third waits 10 s, then 503; a docker failure is 502); the PNG goes in by `put_archive`, the pixels come out on stdout, and the
 supervisor writes the PNG llama-server gets. Leftovers are removed on supervisor start by
-the `jbrain.coder.reencode` label.
+the `jbrain.coder.reencode` label. A desktop session's gateway runs with `CODER_DESKTOP=1`,
+which raises its completion body cap to 24 MiB and lets only two completions wait.
 
 **Coder C1 (supervisor, gateway, image).** `POST /coder/smoke` starts a detached one-shot
 (`supervisor/src/supervisor/coder_smoke.py`): a `jbc<sid>` network, a 4 GB loop disk under
