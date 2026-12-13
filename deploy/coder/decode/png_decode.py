@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Decode one screenshot PNG to raw RGB, inside a throwaway container (CODER_SESSIONS_PLAN C6b).
+"""Decode one PNG to raw RGB, inside a throwaway container (CODER_SESSIONS_PLAN C6b).
 
-Installed as /usr/local/bin/coder-png-decode in the desktop image. The supervisor runs it
-in a fresh gVisor container with no network, one core and a small memory cap, once per
-screenshot a desktop session sends the model: the PNG came from the sandbox, so it is
+Installed as /usr/local/bin/coder-png-decode in the session image (the desktop image
+inherits it). The supervisor runs it in a fresh gVisor container with no network, one
+core and a small memory cap, once per image a session sends the model (a desktop
+screenshot, an image the owner attached): the PNG came through the sandbox, so it is
 hostile bytes, and this is the only place they are decoded. What leaves is pixels alone,
 `<width> <height>\\n` then the RGB bytes in base64, which the supervisor checks for the
 exact length and encodes into a PNG of its own. llama-server only ever decodes that one.
 
-Standard library only, and only what the desktop's own screenshots are: 8-bit RGB or RGBA,
-not interlaced, at most 1920x1200 (the MCP server's screen cap). Anything else exits 2
+Standard library only, and only what the desktop's screenshots and the api's attachment
+PNGs are: 8-bit RGB or RGBA, not interlaced, at most 1920x1200 (the MCP server's screen
+cap). Anything else exits 2
 with the reason on stderr.
 """
 

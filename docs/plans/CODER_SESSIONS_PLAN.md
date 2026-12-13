@@ -1452,8 +1452,22 @@ plain character set, never starts with a dot or a dash, and never replaces a fil
 paths, types and sizes (the relay's answer is read raw and capped at 4 KB, under one
 120 s deadline, and its path accepted only in the shape the relay writes); the recorded message keeps the owner's words with the files bound to
 it, so the chat shows them as chips. A file the sandbox does not take refuses the turn.
-**Not yet**: the model does not see an attached image (part 2: the coder route's image path
-for user-attached images, beyond the desktop's screenshots).
+
+**Part 2: the model sees an attached image** (2026-12-13). When the session's model has
+vision, the api redraws the first three images of a message (PNG, JPEG, GIF, WebP, sniffed
+from the bytes; the header's size checked before any decode) as an RGB PNG, upright by its
+EXIF, transparency on white, inside 1280 px and 1200 px tall and 1.5 MB (shrunk until it
+fits), and sends each as an ACP `image` block after the prompt's text: three stay well inside
+the 8 MiB ACP line. The note says of each image whether it is shown, and why not (no vision,
+past three, unreadable). The image's base config now says the session model takes images, so
+OpenCode passes them on as `image_url` parts, and C6b's screenshot path became every
+session's: the route keeps an inline PNG in a user message in any session (any other image
+part becomes a line of text, where outside a desktop it used to be refused), re-encodes it in
+the supervisor's throwaway decoder, and turns it into text when the model has no vision. The
+decoder (`deploy/coder/decode/png_decode.py`, held at 100%) moved into the session image, so
+`coder.reencode` runs `jbrain2-coder:local` and needs no desktop image. A plain session's body
+cap stays 8 MiB: a history grown past it with images is answered as a context overflow, and
+OpenCode compacts.
 
 #### C6b — progress
 
@@ -1503,8 +1517,9 @@ for user-attached images, beyond the desktop's screenshots).
   (which drops the old screenshots) rather than resending it unchanged. Each kept screenshot goes to the supervisor's `POST /coder/reencode`
   (`supervisor/src/supervisor/coder_reencode.py`, at 100%): a decoder slot taken first
   (two, 10 s wait, then 503), the IHDR read at fixed offsets (at most 1920×1200), then
-  `coder-png-decode` (`deploy/coder/desktop/png_decode.py`, stdlib, 8-bit RGB or RGBA, no
-  interlace, bounded inflate) in a throwaway runsc container from the desktop image (no
+  `coder-png-decode` (`deploy/coder/decode/png_decode.py` since attachments part 2, in the
+  session image; stdlib, 8-bit RGB or RGBA, no
+  interlace, bounded inflate) in a throwaway runsc container from that image (no
   network, no capabilities, one core, 512 MB, 128 pids, in the coder slice, killed at
   30 s) on a thread pool of its own, the PNG passed in by `put_archive` and the pixels
   printed as base64; the supervisor checks their exact length and writes its own

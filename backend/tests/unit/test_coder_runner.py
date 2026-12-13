@@ -325,16 +325,17 @@ async def test_a_turn_runs_from_connect_to_close() -> None:
 
 
 class Attach:
-    def __init__(self, refuse: Exception | None = None) -> None:
+    def __init__(self, refuse: Exception | None = None, images: list[str] | None = None) -> None:
         self.refuse = refuse
+        self.images = images or []
         self.rows: list[Any] = []
         self.bound: list[str] = []
 
-    async def upload(self, row: Any) -> str:
+    async def upload(self, row: Any) -> tuple[str, list[str]]:
         self.rows.append(row)
         if self.refuse is not None:
             raise self.refuse
-        return "\n\nThe owner attached: /home/coder/uploads/a.txt"
+        return "\n\nThe owner attached: /home/coder/uploads/a.txt", self.images
 
     async def bind(self, turn_id: str) -> None:
         self.bound.append(turn_id)
@@ -355,6 +356,20 @@ async def test_a_turn_s_files_reach_the_prompt_and_bind_to_its_message() -> None
     assert prompt is not None
     assert prompt["params"]["prompt"] == [
         {"type": "text", "text": "read it\n\nThe owner attached: /home/coder/uploads/a.txt"}
+    ]
+
+
+async def test_a_turn_s_images_follow_its_words_as_acp_image_blocks() -> None:
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    attach = Attach(images=["UE5HMQ==", "UE5HMg=="])
+    _, live = await runner.start_turn(OWNER, CHAT, "look", max_live=2, attach=attach)
+    await _finish(live)
+    assert agent.prompt is not None
+    assert agent.prompt["params"]["prompt"] == [
+        {"type": "text", "text": "look\n\nThe owner attached: /home/coder/uploads/a.txt"},
+        {"type": "image", "mimeType": "image/png", "data": "UE5HMQ=="},
+        {"type": "image", "mimeType": "image/png", "data": "UE5HMg=="},
     ]
 
 

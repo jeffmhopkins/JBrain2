@@ -27,12 +27,13 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
   prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
   cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix.
-- **A desktop session's screenshots** (C6b) are re-encoded before any admission: each
-  PNG goes to the supervisor's `coder.reencode`, which decodes it in a throwaway gVisor
-  container and answers a PNG of its own, and only that is sent on. A screenshot the
-  decoder refuses, or any while the session's model has no vision, becomes a line of
-  text; a busy or missing decoder is `busy`. The prompt's size counts each image at
-  `VISION_MAX_IMAGE_TOKENS`, its ceiling, since the template counts it as a marker.
+- **A session's images** (C6b's screenshots, the images the owner attaches) are
+  re-encoded before any admission: each PNG goes to the supervisor's `coder.reencode`,
+  which decodes it in a throwaway gVisor container and answers a PNG of its own, and only
+  that is sent on. An image the decoder refuses, or any while the session's model has no
+  vision, becomes a line of text; a busy or missing decoder is `busy`. The prompt's size
+  counts each image at `VISION_MAX_IMAGE_TOKENS`, its ceiling, since the template counts
+  it as a marker.
 - **What goes back has `timings` and the cached-token fields stripped**: live sessions share
   one slot's prompt cache, and those numbers would let one probe another's prompts.
 """
@@ -113,7 +114,7 @@ Reencoder = Callable[[bytes], Awaitable[bytes]]
 # re-encode can be far larger than its source.
 SCREENSHOT_CACHE: Final = 16
 SCREENSHOT_CACHE_BYTES: Final = 48 * 1024 * 1024
-REFUSED_IMAGE_TEXT: Final = "[a screenshot left out: {reason}]"
+REFUSED_IMAGE_TEXT: Final = "[an image left out: {reason}]"
 NO_VISION_REASON: Final = "this session's model cannot see images"
 IMAGE_TEXT: Final = "[image]"
 
@@ -231,7 +232,7 @@ async def chat_completions(request: Request) -> Response:
         if session.desktop:
             # The plain set last: a desktop file can never change a plain tool's schema.
             allowed = {**recorded_tools(DESKTOP_TOOLS_FILE), **allowed}
-        checked = check_completion(payload, session.model, allowed, desktop=session.desktop)
+        checked = check_completion(payload, session.model, allowed)
     except Refused as exc:
         _count_refusal(session, exc)
         return JSONResponse(status_code=exc.status, content=exc.body())
@@ -313,7 +314,7 @@ async def _screenshot(
         session.screenshots.move_to_end(key)
         return cached
     if reencode is None:
-        raise Busy("the screenshot decoder is not wired")
+        raise Busy("the image decoder is not wired")
     exc_status = 0
     try:
         out = await reencode(png)
@@ -321,7 +322,7 @@ async def _screenshot(
         # Busy or unreachable clears by itself; anything else is this screenshot's own
         # answer, and holding the call would never change it.
         if exc.status in (503, 504):
-            raise Busy(f"the screenshot decoder is unavailable: {exc.detail}") from None
+            raise Busy(f"the image decoder is unavailable: {exc.detail}") from None
         exc_status = exc.status
         answer = _ScreenshotAnswer(None, exc.detail.removeprefix("supervisor: ")[:200])
     else:
