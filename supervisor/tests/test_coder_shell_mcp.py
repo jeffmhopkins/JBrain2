@@ -144,12 +144,13 @@ def test_stop_kills_the_whole_group_even_a_term_ignoring_child(shell: Any) -> No
 
 
 def _alive(pid: int) -> bool:
+    # The process can vanish between the probe and the read, which then fails ESRCH.
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().split()[2] != "Z"
+    except (ProcessLookupError, FileNotFoundError):
         return False
-    with open(f"/proc/{pid}/stat") as f:
-        return f.read().split()[2] != "Z"
 
 
 def test_stop_signals_a_command_until_it_is_reaped_and_never_after(
