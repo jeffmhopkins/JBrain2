@@ -1205,20 +1205,20 @@ describe("the Speed tab", () => {
 
 describe("buildColumns", () => {
   const range = { seconds: 600, buckets: 2, live: false };
+  // A whole step, so the grid's current column is [at, at + 5m) and the one before it full.
   const at = 1_800_000_000_000;
+  const busy = (games: number, coder: number, chat = 0) => ({
+    start_ms: at - 300_000,
+    step_ms: 300_000,
+    busy_s: { chat: [chat, 0], games: [games, 0], coder: [coder, 0], jobs: [0, 0] },
+  });
+  const wide = (gpu: number, gpu_max: number | null = null) => ({
+    step_seconds: 30,
+    samples: [{ at_ms: at - 200_000, gpu, gpu_max }],
+  });
 
   it("colors the GPU reading by the share of time each feature held a model", () => {
-    const { columns } = buildColumns(
-      range,
-      [],
-      { step_seconds: 30, samples: [{ at_ms: at - 500_000, gpu: 80, gpu_max: 95 }] },
-      {
-        start_ms: at - 600_000,
-        step_ms: 300_000,
-        busy_s: { chat: [0, 0], games: [225, 0], coder: [75, 0], jobs: [0, 0] },
-      },
-      at,
-    );
+    const { columns } = buildColumns(range, [], wide(80, 95), busy(225, 75), at + 1);
     const [first, second] = columns;
     // Held for the whole bucket: all 80% is colored, 3:1 games to coder.
     expect(first?.parts).toEqual([0, 60, 20, 0]);
@@ -1227,19 +1227,106 @@ describe("buildColumns", () => {
   });
 
   it("leaves GPU work no call explains uncolored", () => {
-    const { columns } = buildColumns(
-      range,
-      [],
-      { step_seconds: 30, samples: [{ at_ms: at - 500_000, gpu: 80 }] },
-      {
-        start_ms: at - 600_000,
-        step_ms: 300_000,
-        busy_s: { chat: [30, 0], games: [0, 0], coder: [0, 0], jobs: [0, 0] },
-      },
-      at,
-    );
+    const { columns } = buildColumns(range, [], wide(80), busy(0, 0, 30), at + 1);
     // A model held for a tenth of the bucket colors a tenth of the reading; the rest was a
     // load or a render, and is not blamed on chat.
     expect(columns[0]?.parts[0]).toBeCloseTo(8);
+  });
+
+  it("keeps a sample in its column from one poll to the next", () => {
+    // The attribution read is stamped to the millisecond; the grid must not move with it.
+    const a = buildColumns(range, [], wide(80), busy(300, 0), at + 1000);
+    const b = buildColumns(
+      range,
+      [],
+      wide(80),
+      { ...busy(300, 0), start_ms: at - 300_000 + 1700 },
+      at + 2700,
+    );
+    expect(a.startMs).toBe(b.startMs);
+    expect(b.columns[0]?.parts[1]).toBe(80);
+  });
+
+  it("does not draw another range's attribution onto this one's grid", () => {
+    const stale = { ...busy(300, 0), step_ms: 10_000 };
+    const { columns } = buildColumns(range, [], wide(80), stale, at + 1);
+    expect(columns[0]?.parts).toEqual([0, 0, 0, 0]);
+  });
+
+  it("places the ring's samples on the box's clock", () => {
+    // The phone runs 20s ahead of the box; a reading stamped "now" on the phone is the box's
+    // now, in the current column, not 20 seconds into the future.
+    const live = { seconds: 60, buckets: 6, live: true };
+    const phoneNow = at + 5000 + 20_000;
+    const { columns } = buildColumns(
+      live,
+      [{ at: phoneNow - 100, gpu: 70, tps: null }],
+      null,
+      null,
+      phoneNow,
+      20_000,
+    );
+    expect(columns.at(-1)?.gpu).toBe(70);
+  });
+});
+
+describe("switching range", () => {
+  beforeEach(() => {
+    opsTurns.mockReset().mockResolvedValue(roster([]));
+    opsVitalsEvents.mockReset().mockResolvedValue([]);
+    opsVitalsCalls.mockReset().mockImplementation(noCalls);
+  });
+
+  it("never shows the last range's calls under the new range's label", async () => {
+    opsVitalsCalls.mockResolvedValue(calls({ groups: [group({ kind: "Campaign GM", calls: 7 })] }));
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+    expect(await screen.findByText("Model calls, last 15m")).toBeInTheDocument();
+
+    opsVitalsCalls.mockImplementation(() => new Promise<ModelCalls>(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+
+    expect(await screen.findByText("reading the model calls…")).toBeInTheDocument();
+    expect(screen.queryByText("Campaign GM")).not.toBeInTheDocument();
+  });
+});
+
+describe("a turn opened from a call", () => {
+  it("climbs back to the call, not to level 1", async () => {
+    const started = Date.parse("2026-08-16T07:42:00Z");
+    const chat = call({
+      kind: "Chat",
+      ref: "chat:sess_4b1e",
+      started_ms: started,
+      activity: "chat",
+    });
+    opsVitalsCalls.mockReset().mockResolvedValue(calls({ running: [chat] }));
+    opsTurns
+      .mockReset()
+      .mockResolvedValue(
+        roster([
+          turn({
+            id: "run_old",
+            started_at: "2026-08-16T07:30:00Z",
+            ended_at: "2026-08-16T07:31:00Z",
+          }),
+          turn({ id: "run_parent" }),
+        ]),
+      );
+    opsTurnDetail.mockReset().mockResolvedValue({ steps: [], output: null, prompt: null });
+    const onSelectTurn = vi.fn();
+    const { rerender } = render(
+      <VitalsScreen selectedTurnId={`call:${chat.id}`} onSelectTurn={onSelectTurn} />,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Turn details/ }));
+    // The turn running when the call started, not the chat's earlier one.
+    expect(onSelectTurn).toHaveBeenLastCalledWith(`call:${chat.id}|run_parent`);
+
+    rerender(
+      <VitalsScreen selectedTurnId={`call:${chat.id}|run_parent`} onSelectTurn={onSelectTurn} />,
+    );
+    const backs = await screen.findAllByRole("button", { name: "Back" });
+    fireEvent.click(backs.at(-1) as HTMLElement);
+    expect(onSelectTurn).toHaveBeenLastCalledWith(`call:${chat.id}`);
   });
 });

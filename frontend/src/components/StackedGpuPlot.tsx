@@ -52,6 +52,7 @@ export function StackedGpuPlot({
   const paths = layers.map(() => "");
   let rest = "";
   let peak = "";
+  let lastPeak = -2;
   columns.forEach((col, i) => {
     if (col.gpu === null) return;
     let base = HEIGHT;
@@ -64,24 +65,26 @@ export function StackedGpuPlot({
     const left = HEIGHT - col.gpu;
     if (base > left) rest += `M${i},${base}h1V${left}h-1Z`;
     if (showPeak && col.peak !== null) {
-      peak += `${peak === "" ? "M" : "L"}${i + 0.5},${HEIGHT - col.peak}`;
+      // A column with no reading breaks the line rather than bridging the gap.
+      peak += `${lastPeak === i - 1 ? "L" : "M"}${i + 0.5},${HEIGHT - col.peak}`;
+      lastPeak = i;
     }
   });
 
-  const tipLeft = pinned === null ? 0 : ((pinned + 0.5) / n) * 100;
+  // A column pinned on a wider range is dropped when the range has fewer columns.
+  const shown = pinned !== null && pinned < columns.length ? pinned : null;
+  const tipLeft = shown === null ? 0 : ((shown + 0.5) / n) * 100;
   return (
     <div
       ref={box}
       className="stacked-plot"
-      role="img"
-      aria-label={label}
       onPointerMove={(e) => pick(e.clientX)}
       onPointerDown={(e) => pick(e.clientX)}
       onPointerLeave={(e) => {
         if (e.pointerType === "mouse") setPinned(null);
       }}
     >
-      <svg viewBox={`0 0 ${n} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
+      <svg viewBox={`0 0 ${n} ${HEIGHT}`} preserveAspectRatio="none" role="img" aria-label={label}>
         {[25, 50, 75].map((g) => (
           <line key={g} className="grid" x1={0} x2={n} y1={g} y2={g} />
         ))}
@@ -91,16 +94,16 @@ export function StackedGpuPlot({
         ))}
         {peak !== "" && <path className="peak" d={peak} />}
         <line className="base" x1={0} x2={n} y1={HEIGHT} y2={HEIGHT} />
-        {pinned !== null && (
-          <line className="cross" x1={pinned + 0.5} x2={pinned + 0.5} y1={0} y2={HEIGHT} />
+        {shown !== null && (
+          <line className="cross" x1={shown + 0.5} x2={shown + 0.5} y1={0} y2={HEIGHT} />
         )}
       </svg>
-      {pinned !== null && (
+      {shown !== null && (
         <output
           className={`stacked-tip${tipLeft > 55 ? " flip" : ""}`}
           style={{ left: `${tipLeft}%` }}
         >
-          {renderTip(pinned)}
+          {renderTip(shown)}
         </output>
       )}
     </div>

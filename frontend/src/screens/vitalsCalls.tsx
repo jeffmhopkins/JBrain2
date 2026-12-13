@@ -18,8 +18,12 @@ export function activityColor(key: string): string {
   return ACTIVITIES.find((a) => a.key === key)?.color ?? "var(--text-3)";
 }
 
-/** How many rows a list shows before it offers the rest (the J gate's cap). */
-const ROW_CAP = 4;
+/** How many rows a list shows before it offers the rest, on every list of the screen.
+ *
+ *  Chosen at the GUI gate — option J, `docs/mocks/vitals-scrolling/j-capped-lists.html`,
+ *  over K (a collapsing graph header) and L (segmented lists). Four is the most a section
+ *  can carry and still leave the next section's heading on screen. */
+export const ROW_CAP = 4;
 
 type Named = { kind: string; caller: string; who: string; label: string };
 
@@ -403,7 +407,11 @@ export function CallDetail({
   const where = callWhere(call);
   const fresh =
     call.input_tokens !== null ? Math.max(0, call.input_tokens - (call.cached_tokens ?? 0)) : null;
-  const status = running ? "Running" : call.status === "ok" ? "Finished" : call.status;
+  const status = running
+    ? "Running"
+    : call.status === "ok"
+      ? "Finished"
+      : call.status.charAt(0).toUpperCase() + call.status.slice(1);
   return (
     <div className="subscreen vitals-level2">
       <header className="top-bar">
@@ -550,7 +558,7 @@ function SpeedChart({
   return (
     <div className="vc-speed-chart">
       <span className="lbl">{label}</span>
-      <span className="top">top {formatRate(Math.round(top / 1.1))}</span>
+      {values.length > 0 && <span className="top">top {formatRate(Math.round(top / 1.1))}</span>}
       <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={label}>
         {band !== "" && <path d={band} style={{ fill: color, opacity: 0.18 }} />}
         <path d={line} style={{ stroke: color }} className="ln" />

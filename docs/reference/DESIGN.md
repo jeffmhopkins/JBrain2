@@ -355,14 +355,17 @@ fast it read and wrote.
   ticks, so a dead sampler reads as *no reading* instead of a confident frozen number. The
   supervisor keeps its own copy on purpose — separate deployable, no shared package — but
   it feeds only the 30-day history, never a live figure shown next to a live one.
-- **The whole surface runs on ONE clock, at 1 Hz** [decided]. The graph ticked at 1 Hz
-  while the roster refetched every 3s and an open turn every 2s, so three things
+- **The live part of the surface runs on ONE clock, at 1 Hz** [decided]. The graph ticked
+  at 1 Hz while the roster refetched every 3s and an open turn every 2s, so three things
   describing the same instant disagreed on screen — a turn's load appeared in the plot
-  before its row appeared in the list. A page that claims to be live at 1 Hz is live at
-  1 Hz throughout, streamed or polled. The polls chain from completion rather than sitting
-  on an interval: at 1 Hz a read slower than the period would stack requests, and the
-  moment the box is busiest is exactly when this screen is being watched. Bounded by being
-  owner-only, open-only and foreground-only.
+  before its row appeared in the list. On the live ranges (15m, 1h) the graph, the running
+  calls, the run log and the box events all move at 1 Hz. The wide ranges' reads (6h and
+  up) poll every 5–60 s instead: a week does not change in a second, and its read walks
+  the week's rows. The polls chain from completion rather than sitting on an interval: a
+  read slower than the period would stack requests, and the moment the box is busiest is
+  exactly when this screen is being watched. Each read is held with the window it was
+  read for, so a range switch shows *reading…* rather than the last range's answer under
+  the new label. Bounded by being owner-only, open-only and foreground-only.
 - **Level 1** is a headline (GPU busy now; the range's average, peak and how long models
   were held), the **GPU graph stacked by feature** over **15m / 1h / 6h / 24h / 7d**, a
   legend that doubles as each feature's share, and two tabs: **Calls** (running calls, one
@@ -604,39 +607,32 @@ fast it read and wrote.
   Every path that gives up on the gauge — a fatal close, a silent socket, backgrounding —
   drops the load with it, so a line can never sit there naming a load that finished four
   minutes ago.
-- **The detail plot is the shared Ops sparkline** [decided], not a private drawing:
-  `components/TimeSeriesPlot.tsx`, the same component the Ops screen renders every host
-  metric with. It began as hand-rolled bar columns, which meant the box's load was drawn
-  one way here and another way three taps along. Each channel gets its own panel, since
-  they share no unit: **GPU busy pinned to 0–100%**, the **token rate fitted to its own
-  window**. Pinning the percentage is the point of the `scale` option added to that
-  component — a bounded unit fitted to its own range draws an idle box hovering at 1–3%
-  as the same dramatic mountain range as one that was pinned all minute. The peak/low
-  axis still reports the data's true range, so nothing is hidden by the pinning.
+- **The detail plot is its own stacked column chart** (`components/StackedGpuPlot.tsx`)
+  [decided, 2026-12-13]. It replaced the shared Ops sparkline (`TimeSeriesPlot`) because
+  a line cannot be split by who caused it, and the token-rate panel went with it: the
+  calls now carry their own prefill and decode speeds, per call and per model. **GPU busy
+  stays pinned to 0–100%**, so an idle box does not draw as a mountain range.
 
-Three things this surface is careful about:
+What this surface is careful about:
 
-- **Full resolution, on a grid anchored to absolute seconds** [decided]. One point per
-  second, every reading the ring holds — no bucketing at any range. Both earlier schemes
-  are superseded: peak-only columns, then mean-plus-peak-band. Bucketing threw away
-  resolution already in hand (900 samples squeezed into 60 columns), and because the
-  bucket edges were derived from `Date.now()` on each tick, the whole partition slid a
-  fraction of a bucket every second and samples visibly hopped between columns — the line
-  reshaped itself once a second while the data behind it sat still. Anchoring to whole
-  seconds makes a sample's slot a property of the sample, so the window scrolls by exactly
-  one slot per tick instead of re-partitioning. With every sample drawn, mean-vs-peak
-  stops being a question.
+- **A column grid anchored to whole steps of the box's clock** [decided]. 15m draws 90
+  ten-second columns, 1h 120 thirty-second ones, wide ranges up to 168. The grid ends at
+  the column holding "now" and its edges are multiples of the step, never derived from
+  the moment of a read: an earlier scheme took its edges from `Date.now()` each tick, so
+  the partition slid a fraction of a column every second and samples visibly hopped
+  between columns. The ring's samples (on the phone's clock) are moved onto the box's
+  clock before bucketing, so the colors, the call times in the tip and the GPU reading
+  line up whatever the phone's clock says. An attribution read for another range is not
+  drawn onto this grid.
 - **A value at the floor still draws a line** [decided]. The plot reserves a stroke's
   width inside its own box at both ends, because a series sitting exactly at its scale
   minimum — a token rate of zero, the commonest case — landed on the viewBox edge with
   half its stroke clipped away, and a real zero became indistinguishable from no data.
   That is the one distinction these plots exist to keep: a **gap** means "we were not
   told", a **floor** means "it was zero". Nulls still draw nothing at all.
-- **The GPU area is shaded, the token rate is not** [decided]. Shading reads as "how much
-  of the available capacity was used", which is only true when the baseline is a real
-  zero — so it is opt-in (`PlotLine.fill`) and paired with the pinned 0–100 scale. The
-  token rate is auto-scaled to its own window, where the floor is the window's minimum
-  rather than zero, and shading to that floor would imply a quantity that isn't there.
+- **A turn opened from a call's page climbs back to the call** [decided]. The layer id is
+  `call:<id>|<run>`, and back strips the last part, so a call, then its turn, then back,
+  lands on the call, as back does everywhere else.
 - **The verbatim prompt is shown, from memory only** [decided]. It is captured as each
   model call goes out and held in a process-lifetime ring
   (`backend/src/jbrain/agent/prompt_capture.py`), never written to a table. An assembled

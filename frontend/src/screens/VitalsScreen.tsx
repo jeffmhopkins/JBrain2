@@ -32,11 +32,19 @@ import {
   type VitalsSample,
   perSecond,
   seedVitalsHistory,
+  vitalsClockOffset,
   vitalsDiagnostics,
   vitalsHistory,
 } from "../hostVitals";
 import { useForeground } from "../visibility";
-import { ACTIVITIES, CallDetail, CallsSection, SpeedSection, callTitle } from "./vitalsCalls";
+import {
+  ACTIVITIES,
+  CallDetail,
+  CallsSection,
+  ROW_CAP,
+  SpeedSection,
+  callTitle,
+} from "./vitalsCalls";
 
 /** The ranges, each with how many columns the graph draws and how often its slower reads
  *  poll. `live` ranges plot the browser's own 1 Hz ring; the rest read the box's history. */
@@ -64,6 +72,9 @@ const TICK_MS = 1000;
  *  add a request a second to a box that may already be unwell. */
 const BEACON_MS = 15_000;
 
+/** How often the call list is re-read on a range wider than the live ones. */
+const WIDE_CALLS_MS = 5000;
+
 /** The box's own ring: an hour of one-second samples, the widest live range. */
 const HISTORY_SECONDS = 3600;
 
@@ -80,13 +91,6 @@ const MOMENT_SECONDS = 900;
 const RESEED_MS = 30_000;
 const RESEED_SECONDS = 120;
 
-/** How many rows a list shows before it offers the rest.
- *
- *  Chosen at the GUI gate — option J, `docs/mocks/vitals-scrolling/j-capped-lists.html`,
- *  over K (a collapsing graph header) and L (segmented lists). Four is the most a section
- *  can carry and still leave the next section's heading on screen. */
-const ROW_CAP = 4;
-
 const KIND_LABEL: Record<string, string> = {
   agent: "agent",
   subagent: "sub-agent",
@@ -97,6 +101,8 @@ const KIND_LABEL: Record<string, string> = {
 
 /** The selected level-2 layer, held by App: a run id, or `call:<id>` for a model call. */
 const CALL_PREFIX = "call:";
+/** Joins a call's layer to the turn opened from it; App's back strips from here. */
+export const TURN_FROM_CALL = "|";
 
 interface VitalsScreenProps {
   /** The layer whose detail is open, held by App so the back gesture and the platform
@@ -112,7 +118,14 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   const moment = Math.min(range.seconds, MOMENT_SECONDS);
   const momentLabel = range.seconds > MOMENT_SECONDS ? "15m" : range.key;
   useSeededHistory();
-  const calls = useWindowPoll<ModelCalls | null>(range.seconds, api.opsVitalsCalls, null, TICK_MS);
+  // A week's grouping is not re-read every second; the running calls it carries then move at
+  // the wide range's slower pace, which the live ranges are for.
+  const calls = useWindowPoll<ModelCalls | null>(
+    range.seconds,
+    api.opsVitalsCalls,
+    null,
+    range.live ? TICK_MS : WIDE_CALLS_MS,
+  );
   const attribution = useWindowPoll<CallAttribution | null>(
     range.seconds,
     (s) => api.opsVitalsAttribution(s, range.buckets),
@@ -138,9 +151,12 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   // The open call is kept as last seen, so it stays readable after it leaves the newest
   // rows; while it is still in a poll, the poll's copy (live speeds) wins.
   const [openCall, setOpenCall] = useState<ModelCall | null>(null);
-  const callId = selectedTurnId?.startsWith(CALL_PREFIX)
-    ? selectedTurnId.slice(CALL_PREFIX.length)
-    : null;
+  // `call:<id>` is a call's page; `call:<id>|<run>` is a turn opened from that page, so the
+  // back gesture climbs to the call before level 1 (App strips the last part).
+  const [callPart, turnFromCall] = selectedTurnId?.startsWith(CALL_PREFIX)
+    ? (selectedTurnId.split(TURN_FROM_CALL) as [string, string | undefined])
+    : [null, undefined];
+  const callId = callPart === null ? null : callPart.slice(CALL_PREFIX.length);
   const fresh =
     callId === null
       ? null
@@ -148,19 +164,24 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
           (c) => c.id === callId,
         ) ?? null);
   const shownCall = callId === null ? null : (fresh ?? (openCall?.id === callId ? openCall : null));
-  const selectedTurn =
-    callId === null ? (roster?.turns.find((t) => t.id === selectedTurnId) ?? null) : null;
+  const turnId = callId === null ? selectedTurnId : (turnFromCall ?? null);
+  const selectedTurn = roster?.turns.find((t) => t.id === turnId) ?? null;
   const open = (call: ModelCall): void => {
     setOpenCall(call);
     onSelectTurn(`${CALL_PREFIX}${call.id}`);
   };
-  // A chat call whose turn is in the run log opens that turn's step trail and raw output.
+  // A chat call whose turn is in the run log opens that turn's step trail and raw output:
+  // the turn of that chat that was running when the call started, not just the chat's first.
   const chatSession = shownCall?.ref.startsWith("chat:") ? shownCall.ref.slice(5) : null;
   const turnForCall =
-    chatSession === null
+    chatSession === null || shownCall === null
       ? null
-      : (roster?.turns.find((t) => t.session_id === chatSession && t.parent_run_id === null) ??
-        null);
+      : (roster?.turns.find(
+          (t) =>
+            t.session_id === chatSession &&
+            Date.parse(t.started_at) <= shownCall.started_ms + 1000 &&
+            (t.ended_at == null || Date.parse(t.ended_at) >= shownCall.started_ms),
+        ) ?? null);
 
   return (
     <>
@@ -208,7 +229,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
               <button
                 type="button"
                 className="vitals-more vc-turn-link"
-                onClick={() => onSelectTurn(turnForCall.id)}
+                onClick={() => onSelectTurn(`${callPart}${TURN_FROM_CALL}${turnForCall.id}`)}
               >
                 <span>Turn details: steps, prompt and raw output</span>
                 <ChevronRightIcon size={16} />
@@ -222,7 +243,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
           turn={selectedTurn}
           kids={roster?.turns.filter((t) => t.parent_run_id === selectedTurn.id) ?? []}
           onSelect={onSelectTurn}
-          onClose={() => onSelectTurn(null)}
+          onClose={() => onSelectTurn(callPart)}
         />
       )}
     </>
@@ -231,18 +252,28 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
 
 // ---- level 1: the plot ----------------------------------------------------
 
-/** One column per bucket of the attribution grid: the GPU reading bucketed into it (from
- *  the live ring or the box's history), split by the features' share of model-busy time. */
+/** One column per step of a grid anchored to whole steps of the box's clock, ending at the
+ *  column that holds "now". Anchored, so a sample keeps its column from one poll to the next
+ *  (the attribution read is stamped to the millisecond and would otherwise move every edge
+ *  each second); on the box's clock, so the colors and the call times line up with the ring's
+ *  samples whatever the phone's clock says. Each column holds the GPU reading bucketed into
+ *  it, split by the features' share of model-busy time. */
 export function buildColumns(
   range: { seconds: number; buckets: number; live: boolean },
   samples: VitalsSample[],
   wide: VitalsRangeHistory | null,
   attribution: CallAttribution | null,
   now: number,
+  offsetMs = 0,
 ): { columns: StackedColumn[]; startMs: number; stepMs: number } {
   const n = range.buckets;
-  const stepMs = attribution?.step_ms ?? (range.seconds * 1000) / n;
-  const startMs = attribution?.start_ms ?? now - range.seconds * 1000;
+  const stepMs = (range.seconds * 1000) / n;
+  const boxNow = now - offsetMs;
+  const startMs = (Math.floor(boxNow / stepMs) - n + 1) * stepMs;
+  // An attribution read for another range (still in flight after a switch) is not drawn.
+  const grid =
+    attribution !== null && Math.abs(attribution.step_ms - stepMs) < 1 ? attribution : null;
+  const shift = grid === null ? 0 : Math.round((grid.start_ms - startMs) / stepMs);
   const sum = new Array<number>(n).fill(0);
   const count = new Array<number>(n).fill(0);
   const peak = new Array<number | null>(n).fill(null);
@@ -252,23 +283,22 @@ export function buildColumns(
     if (i < 0 || i >= n) return;
     sum[i] = (sum[i] ?? 0) + gpu;
     count[i] = (count[i] ?? 0) + 1;
-    const top = max ?? gpu;
-    peak[i] = Math.max(peak[i] ?? 0, top);
+    peak[i] = Math.max(peak[i] ?? 0, max ?? gpu);
   };
   if (range.live) {
     // Bucketed by whole second through perSecond, so a reconnect's duplicate second counts
-    // once, at its higher reading.
-    const perSec = perSecond(samples, range.seconds, (s) => s.gpu, now);
-    const first = (Math.floor(now / 1000) - range.seconds + 1) * 1000;
+    // once, at its higher reading; the ring is on the phone's clock, the grid on the box's.
+    const perSec = perSecond(samples, range.seconds, (x) => x.gpu, now);
+    const first = (Math.floor(now / 1000) - range.seconds + 1) * 1000 - offsetMs;
     perSec.forEach((v, k) => add(first + k * 1000, v, null));
   } else {
-    for (const s of wide?.samples ?? []) add(s.at_ms, s.gpu, s.gpu_max ?? null);
+    for (const x of wide?.samples ?? []) add(x.at_ms, x.gpu, x.gpu_max ?? null);
   }
   const stepS = stepMs / 1000;
   const columns = sum.map((total, i): StackedColumn => {
     const c = count[i] ?? 0;
     const gpu = c === 0 ? null : total / c;
-    const busy = ACTIVITIES.map((a) => attribution?.busy_s[a.key]?.[i] ?? 0);
+    const busy = ACTIVITIES.map((a) => grid?.busy_s[a.key]?.[i - shift] ?? 0);
     const held = busy.reduce((x, y) => x + y, 0);
     // The colored part is the GPU reading times how much of the bucket some call held a
     // model; what is left (a load, an image render) stays neutral.
@@ -276,7 +306,7 @@ export function buildColumns(
     return {
       gpu,
       peak: peak[i] ?? null,
-      parts: busy.map((b) => (held === 0 ? 0 : (covered * b) / held)),
+      parts: busy.map((x) => (held === 0 ? 0 : (covered * x) / held)),
     };
   });
   return { columns, startMs, stepMs };
@@ -305,7 +335,8 @@ function VitalsPlot({
 }) {
   const samples = useTickingHistory(range.live ? range.seconds : 0);
   const now = Date.now();
-  const { columns, startMs, stepMs } = buildColumns(range, samples, wide, attribution, now);
+  const offset = vitalsClockOffset();
+  const { columns, startMs, stepMs } = buildColumns(range, samples, wide, attribution, now, offset);
   const readings = columns.filter((c) => c.gpu !== null);
   const avg =
     readings.length === 0 ? null : readings.reduce((x, c) => x + (c.gpu ?? 0), 0) / readings.length;
@@ -321,20 +352,21 @@ function VitalsPlot({
     const t1 = t0 + stepMs;
     // Short ranges name the calls in flight; a long range's bucket holds too many, so it
     // gives each feature's share instead. Never a split of the GPU between calls.
-    const inFlight =
-      range.live && listed.filter((c) => c.local && c.started_ms < t1 && (c.ended_ms ?? now) >= t0);
-    const names = inFlight
-      ? [...new Map(inFlight.map((c) => [callTitle(c) + c.subject, c])).values()]
+    const inFlight = range.live
+      ? listed.filter((c) => c.local && c.started_ms < t1 && (c.ended_ms ?? now - offset) >= t0)
       : [];
+    // Only the newest calls are on hand, so an older column may match none: it then reads
+    // as feature shares, like a long range's.
+    const names = [...new Map(inFlight.map((c) => [callTitle(c) + c.subject, c])).values()];
     const held = col.parts.reduce((x, y) => x + y, 0);
     return (
       <>
         <p>
-          <b>{clock(t0, withDay)}</b> ·{" "}
+          <b>{clock(t0 + offset, withDay)}</b> ·{" "}
           {col.gpu === null ? "no reading" : `${Math.round(col.gpu)}% busy`}
           {!range.live && col.peak !== null && ` · peak ${Math.round(col.peak)}%`}
         </p>
-        {inFlight !== false
+        {names.length > 0
           ? names.slice(0, 4).map((c) => (
               <div key={c.id}>
                 <i style={{ background: ACTIVITIES.find((a) => a.key === c.activity)?.color }} />
@@ -1289,7 +1321,9 @@ function useWindowPoll<T>(
   everyMs: number,
 ): T {
   const foreground = useForeground();
-  const [value, setValue] = useState<T>(initial);
+  // Held with the window it was read for, so a switch never shows the last range's answer
+  // under the new range's label while the new read is in flight.
+  const [held, setHeld] = useState<{ seconds: number; value: T } | null>(null);
   const reader = useRef(read);
   reader.current = read;
 
@@ -1299,7 +1333,7 @@ function useWindowPoll<T>(
     const load = async (): Promise<void> => {
       try {
         const next = await reader.current(seconds);
-        if (!cancelled) setValue(next);
+        if (!cancelled) setHeld({ seconds, value: next });
       } catch {
         // A failed poll leaves what is on screen; the next tick retries.
       }
@@ -1318,7 +1352,7 @@ function useWindowPoll<T>(
     };
   }, [foreground, seconds, everyMs]);
 
-  return value;
+  return held !== null && held.seconds === seconds ? held.value : initial;
 }
 
 /** The shared history, re-read once a second so the plot advances while open. */

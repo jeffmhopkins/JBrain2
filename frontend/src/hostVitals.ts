@@ -110,6 +110,13 @@ const OFFSET_WINDOW_FRAMES = 120;
  *  larger than that and does deserve to move the grid, once. */
 const OFFSET_STEP_MS = 250;
 
+/** How far this device's clock runs ahead of the box's, in ms (0 until a frame has said).
+ *  The vitals screen places the box's own stamps (call times, the attribution grid) next to
+ *  this ring's samples, which are on the device's clock. */
+export function vitalsClockOffset(): number {
+  return clockOffset;
+}
+
 /** Note what a frame says about the two clocks. */
 function trackClockOffset(stampedAt: number, arrivedAt: number): void {
   offsetFloor = Math.min(offsetFloor, arrivedAt - stampedAt);
