@@ -21,9 +21,20 @@ import re
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
-from sqlalchemy import DateTime, ForeignKey, Text, case, func, literal, select, update
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Text,
+    case,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -131,6 +142,37 @@ MAX_PLAN_TITLE = 200
 MAX_NOTE_CHARS = 20_000
 # Notes per plan. Past it the plan is a dumping ground.
 MAX_NOTES = 200
+
+
+class ChainLimits(NamedTuple):
+    """How far one approved plan's auto-continuation chain may run before it stops for the
+    owner: turns, tokens spent across them, and wall-clock time since its first turn. The
+    owner approving or writing anything starts a fresh budget."""
+
+    hops: int
+    tokens: int
+    seconds: int
+
+
+# A plan worked while the owner is around, and one they approved to run in the background
+# (larger, because no one is waiting on it and it never takes the interactive slot).
+FOREGROUND_LIMITS = ChainLimits(hops=20, tokens=3_000_000, seconds=3 * 3600)
+BACKGROUND_LIMITS = ChainLimits(hops=60, tokens=12_000_000, seconds=24 * 3600)
+
+
+def chain_limits(background: bool) -> ChainLimits:
+    return BACKGROUND_LIMITS if background else FOREGROUND_LIMITS
+
+
+def chain_spent(plan: AgentSessionPlan, now: datetime | None = None) -> bool:
+    """Whether the plan's chain has used up any of its budget."""
+    lim = chain_limits(bool(plan.background))
+    if (plan.continuations_used or 0) >= lim.hops or (plan.chain_tokens or 0) >= lim.tokens:
+        return True
+    started = plan.chain_started_at
+    if started is None:
+        return False
+    return ((now or datetime.now(UTC)) - started).total_seconds() >= lim.seconds
 
 
 class TaskError(ValueError):
@@ -442,6 +484,14 @@ class AgentSessionPlan(Base):
     )
     awaiting_owner: Mapped[bool] = mapped_column(default=False)
     continuations_used: Mapped[int] = mapped_column(default=0)
+    # The chain's other budgets (migration 0297, `chain_spent`): tokens its turns spent and
+    # when its first turn began, both reset with `continuations_used`. `background` is the
+    # owner's choice at Approve, which raises the ceilings.
+    chain_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    chain_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    background: Mapped[bool] = mapped_column(default=False)
     # When the current step's turn began (migration 0159). Set by `mark_step_started` as a
     # continuation starts a step, read by `complete_step` to record that step's elapsed `secs`
     # onto its results entry, then cleared. NULL when no step is in flight.
@@ -569,7 +619,9 @@ class PlanRepo:
         """Set a plan's status by id (jerv's in-work flip). Returns None if the plan is gone."""
         return await self.update_plan(session, plan_id, status=status)
 
-    async def approve(self, session: AsyncSession, plan_id: str) -> AgentSessionPlan | None:
+    async def approve(
+        self, session: AsyncSession, plan_id: str, *, background: bool = False
+    ) -> AgentSessionPlan | None:
         """The owner's approve transition on a specific plan: move it to `approved` AND clear any
         stale `awaiting_owner`. jerv may have paused the draft (a not_approved plan is already
         waiting for approval), and a leftover await-owner flag would block the very first
@@ -588,6 +640,11 @@ class PlanRepo:
                 status="approved",
                 awaiting_owner=False,
                 approved_snapshot=approval_snapshot(plan.title, tasks),
+                background=background,
+                # A fresh approval is a fresh budget for the chain.
+                continuations_used=0,
+                chain_tokens=0,
+                chain_started_at=None,
                 updated_at=func.now(),
             )
             .returning(AgentSessionPlan)
@@ -733,7 +790,7 @@ class PlanRepo:
         )
 
     async def claim_due_continuations(
-        self, session: AsyncSession, *, max_continuations: int
+        self, session: AsyncSession, *, max_continuations: int = FOREGROUND_LIMITS.hops
     ) -> list[tuple[str, str]]:
         """Atomically claim every plan whose continuation is due — clearing the due-time in
         one UPDATE, so a concurrent sweep (or a `/continue` POST) can't fire the same one
@@ -750,7 +807,27 @@ class PlanRepo:
                 # `in_work` (jerv already executing) — not a `not_approved` draft.
                 AgentSessionPlan.status.in_(("approved", "in_work")),
                 AgentSessionPlan.awaiting_owner.is_(False),
-                AgentSessionPlan.continuations_used < max_continuations,
+                AgentSessionPlan.continuations_used
+                < case(
+                    (AgentSessionPlan.background, BACKGROUND_LIMITS.hops), else_=max_continuations
+                ),
+                AgentSessionPlan.chain_tokens
+                < case(
+                    (AgentSessionPlan.background, BACKGROUND_LIMITS.tokens),
+                    else_=FOREGROUND_LIMITS.tokens,
+                ),
+                or_(
+                    AgentSessionPlan.chain_started_at.is_(None),
+                    AgentSessionPlan.chain_started_at
+                    > func.now()
+                    - case(
+                        (
+                            AgentSessionPlan.background,
+                            literal(timedelta(seconds=BACKGROUND_LIMITS.seconds)),
+                        ),
+                        else_=literal(timedelta(seconds=FOREGROUND_LIMITS.seconds)),
+                    ),
+                ),
             )
             .values(continuation_due_at=None, updated_at=func.now())
             .returning(AgentSessionPlan.plan_id, AgentSessionPlan.session_id)
@@ -766,8 +843,19 @@ class PlanRepo:
             .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
             .values(
                 continuations_used=AgentSessionPlan.continuations_used + 1,
+                chain_started_at=func.coalesce(AgentSessionPlan.chain_started_at, func.now()),
                 updated_at=func.now(),
             )
+        )
+
+    async def add_chain_tokens(self, session: AsyncSession, plan_id: str, tokens: int) -> None:
+        """Charge a finished continuation turn's tokens to the chain's budget."""
+        if tokens <= 0:
+            return
+        await session.execute(
+            update(AgentSessionPlan)
+            .where(AgentSessionPlan.plan_id == uuid.UUID(plan_id))
+            .values(chain_tokens=AgentSessionPlan.chain_tokens + tokens)
         )
 
     async def cancel_and_reset(self, session: AsyncSession, plan_id: str) -> None:
@@ -781,6 +869,8 @@ class PlanRepo:
                 continuation_due_at=None,
                 awaiting_owner=False,
                 continuations_used=0,
+                chain_tokens=0,
+                chain_started_at=None,
                 updated_at=func.now(),
             )
         )

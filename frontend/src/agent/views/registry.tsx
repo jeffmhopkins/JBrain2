@@ -3332,6 +3332,11 @@ interface PlanLocal {
   awaiting: boolean;
   used: number;
   max: number;
+  /** The write this state reflects; Approve sends it so a newer rewrite isn't approved blind. */
+  updatedAt: string | null;
+  background: boolean;
+  /** The chain used up a budget (steps, tokens or time) and stopped for the owner. */
+  budgetSpent: boolean;
 }
 
 function planFromOut(out: PlanOut): PlanLocal {
@@ -3345,6 +3350,9 @@ function planFromOut(out: PlanOut): PlanLocal {
     awaiting: out.awaiting_owner,
     used: out.continuations_used,
     max: out.max_continuations,
+    updatedAt: out.updated_at ?? null,
+    background: out.background === true,
+    budgetSpent: out.budget_spent === true,
   };
 }
 
@@ -3379,6 +3387,9 @@ export function usePlanState(
     awaiting: false,
     used: 0,
     max: 0,
+    updatedAt: seed?.stamp ?? null,
+    background: false,
+    budgetSpent: false,
   }));
   // Which plan this hook drives. Two modes, fixed by whether the seed carried a plan id:
   //   • BOUND (inline card): a fixed `seed.planId` — always poll/mutate THAT plan, so an old
@@ -3435,11 +3446,23 @@ export function usePlanState(
       awaiting: false,
       used: 0,
       max: 0,
+      updatedAt: seed?.stamp ?? null,
+      background: false,
+      budgetSpent: false,
     });
     // seed is read fresh on a session switch, not tracked as a dep (it changes identity
     // every render); the switch is keyed off sessionId alone (the guard above early-returns
     // unless it changed, so the seed deps only pacify the linter — they never re-fire it).
-  }, [sessionId, seed?.planId, seed?.body, seed?.title, seed?.tasks, seed?.status, seed?.results]);
+  }, [
+    sessionId,
+    seed?.planId,
+    seed?.body,
+    seed?.title,
+    seed?.tasks,
+    seed?.status,
+    seed?.results,
+    seed?.stamp,
+  ]);
 
   const parsed = parsePlanBody(plan.body);
   // A structured plan counts its top-level tasks and reads its title and prose from the task
@@ -3583,7 +3606,9 @@ export function usePlanState(
       setHalted(opts?.halt === true);
       onPlanChanged?.();
     } catch {
-      // leave the card as-is; the owner can retry
+      // Leave the card for a retry, and re-read it: a 409 on Approve means jerv rewrote the
+      // plan since the owner looked, so show them the newer version.
+      void reconcile();
     } finally {
       busyRef.current = false;
       if (alive.current) setBusy(false);
@@ -3640,7 +3665,12 @@ export function usePlanState(
     countdown,
     approve: () => {
       const id = planIdRef.current;
-      if (id) void run(() => api.approvePlan(id));
+      if (id) void run(() => api.approvePlan(id, { seenUpdatedAt: plan.updatedAt }));
+    },
+    approveBackground: () => {
+      const id = planIdRef.current;
+      if (id)
+        void run(() => api.approvePlan(id, { background: true, seenUpdatedAt: plan.updatedAt }));
     },
     startEdit,
     cancelEdit: () => setEditing(false),
@@ -3793,6 +3823,7 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
     countdown,
     plan,
     approve,
+    approveBackground,
     startEdit,
     cancelEdit,
     saveApprove,
@@ -3992,6 +4023,15 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
         </div>
       )}
 
+      {plan.budgetSpent && !allDone && !draftState && !editing && (
+        <div className="plan-await">
+          <span className="plan-await-txt">
+            Paused: this plan used its {plan.background ? "background " : ""}budget of steps, tokens
+            or time. Send a message to keep going.
+          </span>
+        </div>
+      )}
+
       {/* The owner-only Approve/Edit foot (draft), the edit-mode Save foot, or the plain
           progress foot while working / complete. */}
       {editing ? (
@@ -4020,6 +4060,15 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
             <span className="plan-you">you</span>
             <button type="button" className="plan-mini" disabled={busy} onClick={startEdit}>
               Edit
+            </button>
+            <button
+              type="button"
+              className="plan-mini"
+              disabled={busy}
+              onClick={approveBackground}
+              title="Approve and let it run on its own: up to 60 steps or 24 hours"
+            >
+              Run in background
             </button>
             <button type="button" className="plan-approve" disabled={busy} onClick={approve}>
               Approve

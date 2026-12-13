@@ -36,7 +36,7 @@ from jbrain.api.agent import _plan_blocks
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.plan import PlanRepo
+from jbrain.models.plan import FOREGROUND_LIMITS, PlanRepo, chain_spent
 from jbrain.tasks.scheduler import _owner_principal_id
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -140,6 +140,68 @@ async def test_claim_respects_the_cap(maker: async_sessionmaker) -> None:
         await repo.schedule_continuation(s, pid, delay_s=0)
     async with scoped_session(maker, owner) as s:
         assert await repo.claim_due_continuations(s, max_continuations=MAX_CONTINUATIONS) == []
+
+
+async def test_claim_respects_the_token_and_time_budgets(maker: async_sessionmaker) -> None:
+    """The chain stops on tokens spent or time since its first step as well as on hops; a
+    background plan's ceilings are larger, so the same spend still runs there."""
+    owner = await _owner(maker)
+    _, by_tokens = await _chat(maker, owner, body=_OPEN, status="in_work")
+    _, by_time = await _chat(maker, owner, body=_OPEN, status="in_work")
+    _, background = await _chat(maker, owner, body=_OPEN, status="in_work")
+    repo = PlanRepo()
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text("UPDATE app.agent_session_plans SET chain_tokens = :t WHERE plan_id IN (:a, :c)"),
+            {"t": FOREGROUND_LIMITS.tokens, "a": by_tokens, "c": background},
+        )
+        await s.execute(
+            text(
+                "UPDATE app.agent_session_plans SET chain_started_at = now() - interval '4 hours'"
+                " WHERE plan_id = :id"
+            ),
+            {"id": by_time},
+        )
+        await s.execute(
+            text("UPDATE app.agent_session_plans SET background = true WHERE plan_id = :id"),
+            {"id": background},
+        )
+        for pid in (by_tokens, by_time, background):
+            await repo.schedule_continuation(s, pid, delay_s=0)
+    async with scoped_session(maker, owner) as s:
+        claimed = await repo.claim_due_continuations(s, max_continuations=MAX_CONTINUATIONS)
+    assert [pid for pid, _ in claimed] == [background]
+    async with scoped_session(maker, owner) as s:
+        for pid in (by_tokens, by_time):
+            plan = await repo.get_by_id(s, pid)
+            assert plan is not None and chain_spent(plan)
+
+
+async def test_a_step_charges_its_tokens_and_the_owner_resets_the_budget(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    _, pid = await _chat(maker, owner, body=_OPEN, status="in_work")
+    repo = PlanRepo()
+    async with scoped_session(maker, owner) as s:
+        await repo.bump_continuation(s, pid)
+        await repo.add_chain_tokens(s, pid, 1234)
+        await repo.add_chain_tokens(s, pid, 0)
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None
+        assert plan.chain_tokens == 1234 and plan.chain_started_at is not None
+        started = plan.chain_started_at
+        await repo.bump_continuation(s, pid)  # the chain's start stays its FIRST step's
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None and plan.chain_started_at == started
+        await repo.cancel_and_reset(s, pid)
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None
+        assert (plan.chain_tokens, plan.chain_started_at, plan.continuations_used) == (0, None, 0)
+        await repo.add_chain_tokens(s, pid, 99)
+        await repo.approve(s, pid, background=True)
+        plan = await repo.get_by_id(s, pid)
+        assert plan is not None and plan.background and plan.chain_tokens == 0
 
 
 async def _due(maker: async_sessionmaker, owner: SessionContext, sid: str) -> bool:
