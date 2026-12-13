@@ -310,6 +310,10 @@ export function mockCoder(path: string, method: string, body: unknown): Response
       202,
     );
   }
+  if (path.endsWith("/vnc-ticket") && method === "POST") {
+    // The viewer's socket is the box's; a mock has no desktop to stream.
+    return json({ detail: "the live desktop needs a real box" }, 409);
+  }
   if (path.endsWith("/stop") && method === "POST") {
     return json(
       put({

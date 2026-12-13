@@ -22,7 +22,9 @@ client at a time: a new one replaces the old, which is how a restarted api takes
 from a socket the old process left half-open.
 
 In a desktop session (`CODER_DESKTOP=1`, C6b) the relay also keeps the desktop launcher
-running, and hands the agent the config overlay that adds the desktop's MCP server.
+running, hands the agent the config overlay that adds the desktop's MCP server, and serves
+`GET /vnc`: a WebSocket onto the desktop's loopback VNC port, byte for byte, for the
+owner's viewer. Without the desktop `/vnc` is a 404.
 
 Standard library only: the sandbox image carries no pip packages, so the WebSocket
 server framing (RFC 6455) is implemented here, minimal and with a 1 MiB message cap.
@@ -93,6 +95,9 @@ DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
 # Past the launcher's own shutdown (half a second to notice, five for its children).
 DESKTOP_STOP_S = 10.0
+# x11vnc's port, bound to the sandbox's loopback by the launcher (coder_desktop.py).
+VNC_ADDR = ("127.0.0.1", 5900)
+VNC_CONNECT_TIMEOUT_S = 10.0
 PREVIEW_BODY = 1024 * 1024
 PREVIEW_RESPONSE_CAP = 32 * 1024 * 1024
 PREVIEW_CONNECT_TIMEOUT_S = 10.0
@@ -726,6 +731,7 @@ class Relay:
         self.clients: set[asyncio.StreamWriter] = set()
         self.agent = Agent(config)
         self.desktop = Desktop(config.desktop) if config.desktop else None
+        self.vnc_addr = VNC_ADDR
         # The one `/relay` client's task, replaced (cancelled) by the next client.
         self.acp_task: asyncio.Task[None] | None = None
 
@@ -787,6 +793,8 @@ class Relay:
             await self.preview(method, target, headers, reader, writer)
             return
         routes = {"/health": "GET", "/cmd": "POST", "/pty": "GET", "/relay": "GET"}
+        if self.desktop is not None:
+            routes["/vnc"] = "GET"
         if target not in routes:
             raise HttpError(404, "not found")
         if method != routes[target]:
@@ -797,6 +805,8 @@ class Relay:
             writer.write(await self.cmd(reader, headers))
         elif target == "/relay":
             await self.acp(reader, writer, headers)
+        elif target == "/vnc":
+            await self.vnc(reader, writer, headers)
         else:
             await self.pty(reader, writer, headers)
 
@@ -901,6 +911,66 @@ class Relay:
                 task.cancel()
             # Either side ending ends the session: a dropped socket, a dead shell (EIO)
             # and a protocol close all mean the same thing here.
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    # --- the desktop's VNC ----------------------------------------------------------
+
+    async def vnc(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        headers: dict[str, str],
+    ) -> None:
+        key = websocket_key(headers)
+        try:
+            vnc_reader, vnc_writer = await asyncio.wait_for(
+                asyncio.open_connection(*self.vnc_addr), VNC_CONNECT_TIMEOUT_S
+            )
+        except (OSError, TimeoutError) as exc:
+            raise HttpError(502, "the desktop's VNC is not answering") from exc
+        writer.write(switching(key))
+        try:
+            await self._vnc_bridge(vnc_reader, vnc_writer, reader, writer)
+        finally:
+            vnc_writer.close()
+            with contextlib.suppress(ConnectionError):
+                await vnc_writer.wait_closed()
+
+    async def _vnc_bridge(
+        self,
+        vnc_reader: asyncio.StreamReader,
+        vnc_writer: asyncio.StreamWriter,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
+        # Bytes, not RFB messages: the viewer speaks VNC itself, and the gateway and the
+        # api cap frames and rates without having to understand it.
+        async def vnc_to_ws() -> None:
+            while data := await vnc_reader.read(READ_CHUNK):
+                writer.write(ws_frame(OP_BINARY, data))
+                await writer.drain()
+            writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1000)))
+
+        async def ws_to_vnc() -> None:
+            try:
+                while True:
+                    opcode, data = await ws_read_message(reader, writer)
+                    if opcode == OP_CLOSE:
+                        writer.write(ws_frame(OP_CLOSE, struct.pack("!H", 1000)))
+                        return
+                    if opcode == OP_TEXT:
+                        raise WsClose(1003)
+                    vnc_writer.write(data)
+                    await vnc_writer.drain()
+            except WsClose as exc:
+                writer.write(ws_frame(OP_CLOSE, struct.pack("!H", exc.code)))
+
+        tasks = [asyncio.create_task(vnc_to_ws()), asyncio.create_task(ws_to_vnc())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for task in tasks:
+                task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
     # --- the ACP bridge -----------------------------------------------------------

@@ -552,6 +552,50 @@ describe("CoderSessionScreen", () => {
     );
   });
 
+  it("has a Desktop tab only while the session has the desktop", async () => {
+    const ticket = vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    const { unmount } = render(
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    expect(screen.queryByRole("tab", { name: /Desktop/ })).toBeNull();
+    unmount();
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    // Not dialed until the tab is opened: a viewer is one of two slots.
+    expect(ticket).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: /Desktop/ }));
+    expect(await screen.findByTitle("Session desktop")).toBeInTheDocument();
+    expect(ticket).toHaveBeenCalledWith("s1");
+  });
+
+  it("shows Start again in the Desktop tab of a stopped session", async () => {
+    render(
+      <CoderSessionScreen
+        initial={row({ state: "stopped", desktop: true })}
+        onClose={vi.fn()}
+        fbDeps={deps()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Desktop/ }));
+    // The chat's and the terminal's copies are hidden with their tabs.
+    expect(screen.getAllByRole("button", { name: /Start again/ })).toHaveLength(1);
+  });
+
+  it("leaves the Desktop tab once a restart drops the desktop", async () => {
+    vi.spyOn(api, "coderVncTicket").mockResolvedValue("tkt");
+    vi.spyOn(api, "coderStop").mockResolvedValue(row({ state: "stopped", desktop: true }));
+    vi.spyOn(api, "coderStart").mockResolvedValue(row({ state: "creating", desktop: false }));
+    render(
+      <CoderSessionScreen initial={row({ desktop: true })} onClose={vi.fn()} fbDeps={deps()} />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Desktop/ }));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Restart without the desktop/ }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /Desktop/ })).toBeNull());
+    expect(screen.getByRole("tab", { name: /Chat/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("offers no restart for a session that is not running", async () => {
     render(
       <CoderSessionScreen initial={row({ state: "creating" })} onClose={vi.fn()} fbDeps={deps()} />,

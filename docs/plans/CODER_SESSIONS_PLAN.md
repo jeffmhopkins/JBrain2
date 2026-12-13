@@ -1232,7 +1232,8 @@ are the whole of C6; C6a's own list follows them.
   viewer is noVNC parsing a stream from a hostile sandbox, so like the preview it is served
   from its **own unguessable host**, never the PWA's origin, with clipboard from the sandbox
   (ServerCutText) off; view-only unless the owner takes control. §6's "The owner's PWA" row
-  gains it.
+  gains it. (As built, an opaque-origin frame on the app's host stands in for the own host;
+  see C6b's progress below.)
 - **Chromium under gVisor**: C6's probe first tries Chromium's own sandbox inside gVisor.
   Only if that cannot run does it fall back to `--no-sandbox`, with gVisor as the boundary,
   and the plan records which.
@@ -1498,13 +1499,36 @@ stdio MCP server in the image's config as `shell`, so the model gets `shell_star
   session's model has no vision. The vision projector is already in every vision model's
   resident fit, so the ledger needs no new charge.
 - **The PWA switch** (2026-12-13): the new-session sheet has a Desktop Off/On control
-  beside Network (off by default); a stopped session's Start again carries a "With the
-  desktop" checkbox set to what it had (sent only when changed); and a running session's ⋯
+  beside Network (off by default); a stopped session's Start again carries the same
+  Off/On control set to what it had (sent only when changed); and a running session's ⋯
   menu offers "Restart with (or without) the desktop", which stops it and starts it again
   on the same disk with the desktop switched. A refusal (no vision, the memory budget) is
   shown as the api said it.
-- **Still to come in C6b**: the relay's `/vnc` and the gateway's proxy, the viewer's own
-  host, and the on-box sign-off.
+- **The viewer** (2026-12-13): the relay's `/vnc` (desktop sessions only) carries x11vnc's
+  loopback port as WebSocket bytes, and the gateway's `/vnc` relays it behind the relay
+  secret with its own 256 KiB frame cap, two sockets, and per-session byte and frame
+  budgets (8 MiB/s down, 256 KiB/s up). The PWA's **Desktop** tab frames noVNC
+  (`frontend/coder-vnc.html`), view-only until Take control, with no clipboard listener
+  (x11vnc shares none either) and a server that asks for a password dropped.
+  **Departure from "its own unguessable host":** a host needs `JCODE_PREVIEW_BASE_HOST`, a
+  shell-set `.env` key many boxes lack, so the viewer gets the isolation a host would give
+  from an opaque origin on the app's own host instead: Caddy serves `coder-vnc.html` under
+  `sandbox allow-scripts` (and `frame-ancestors 'self'`), and the PWA frames it with
+  `sandbox="allow-scripts"`. Its scripts cannot read the owner's cookies, storage or DOM,
+  and its requests carry no cookie, so it signs in with a one-time ticket instead
+  (`POST …/vnc-ticket`, 30 s, bound to the sid and to the minting session's token and
+  device, redeemed as the socket's first message, never in a URL); the socket re-checks that
+  session every 30 s and closes when it is revoked. At most eight sockets may wait to sign
+  in at once, for 5 s each. The page is built after the app as one file with its script
+  inlined (`frontend/vite.vnc.config.ts`): a fetch from an opaque origin carries no client
+  certificate, so the owner site would refuse a script loaded by URL. The service worker
+  never answers it (`navigateFallbackDenylist`), and the pane gives up after 20 s with
+  Reconnect if the frame never reports.
+  The frame tells the PWA only `connected` and `closed` with a code, and the tab words each
+  itself. Checked in Chromium through the real Caddyfile: the frame's origin is `null`, its
+  socket carries `Origin: null` and no cookie, clicks send nothing until Take control, and
+  a service-worker-controlled app still loads the frame from the network.
+- **Still to come in C6b**: the on-box sign-off.
 
 ### C5 — retire jcode
 
@@ -1553,7 +1577,7 @@ is hostile**, including OpenCode, the relay, a cloned repo's config and anything
 | Box memory, disk I/O, CPU | Coder memory reserved in the model ledger before a sandbox starts, under the slice's ceiling; the gateway's own memory, pid and request caps; fully allocated, capped disk images that refuse to start unmounted; the slice's I/O bandwidth caps and low CPU and I/O weights; CPU and pid caps; `CODER_MAX_LIVE`; maximum lifetime; log caps; per-turn frame and byte caps. |
 | Egress and search capacity | A dedicated `coder-egress` that refuses IP literals and the owner's own hostnames by name and by SNI, the only way out for anything the sandbox asks for (the MCP `web_fetch` included), with per-client connection caps and the box's own public address refused; the MCP tools' daily caps; no Tavily, reader or byparr. |
 | The wall display and `tts-stt` | Not reached: brain events stay in jerv's turn handler, and C3 tests a Coder turn emits none. |
-| The owner's PWA | Sandbox text reaches it only through the translator, as data: markdown through the untrusted-model-text renderer, titles and paths as plain text, diffs size-capped, no HTML, links through `safeHref` with their host shown. The preview runs on its own unguessable host, never the PWA's origin. |
+| The owner's PWA | Sandbox text reaches it only through the translator, as data: markdown through the untrusted-model-text renderer, titles and paths as plain text, diffs size-capped, no HTML, links through `safeHref` with their host shown. The preview runs on its own unguessable host, never the PWA's origin. The desktop viewer (C6b) runs noVNC in a sandboxed frame with an opaque origin, no cookie and no clipboard, signed in by a one-time ticket, view-only until the owner takes control. |
 | Secrets | The sandbox holds none. The model token lives in the gateway and only as a hash in the db. The relay secret lives in the gateway and is re-derived by the api from a key in the api-only `coder_secrets` volume; the db holds only its generation. Both are per session and revoked on stop and delete. |
 | The owner's browser, via Preview | Off by default; reachable only with the owner's partitioned cookie on the preview origin; the api's own CSP (no off-origin fetches, images or form posts) with service workers refused and site storage cleared on toggle; no referrer, no modals, popups or downloads; rewritten `Origin`/`Host`; streamed, capped responses; a persistent untrusted banner. |
 | The api process and sidecars | The runner advertises no file-system or terminal capability and refuses every agent-to-client method but two; frames are validated and capped; the MCP `web_fetch` takes no PDFs or other binary types, and there is no OCR tool, so no sandbox-written document or image is parsed by the api or a shared sidecar. |
