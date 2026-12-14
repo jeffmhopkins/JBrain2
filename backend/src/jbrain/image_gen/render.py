@@ -814,7 +814,7 @@ class ImageRenderService:
             raise NoRoomError(
                 f"Not enough free memory to render beside the loaded language model: "
                 f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
-                f"{what} needs about {need:.0f} GB.{shorter} The language model was not "
+                f"{what} needs about {math.ceil(need)} GB.{shorter} The language model was not "
                 "touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)

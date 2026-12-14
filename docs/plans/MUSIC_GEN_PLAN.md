@@ -45,14 +45,16 @@ Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 
 
 - The driver decodes with `VAEDecodeAudioTiled` (about 20 s of audio a tile) wherever ComfyUI
   has it, asked once from `/object_info`; without it, tracks over 60 s are refused.
-- Admission adds a per-minute cost (`coload_gb_per_min`, measured below), so a long track that won't fit is refused with the numbers and a hint that a
-  shorter one needs less. The music probe reports `need_gb` at its length beside `peak_gb`.
+- Admission adds a per-minute cost (`coload_gb_per_min`, measured below), so a long track
+  that won't fit is refused with the numbers (rounded up) and a hint that a shorter one needs
+  less. The music probe reports `need_gb` at its length beside `peak_gb`.
 - Tracks go to 8 min (`MUSIC_MAX_S` 480; ACE-Step itself goes to 10), for the owner's 5 to 8
   minute game pieces (2026-12-14). The per-minute cost decides whether one fits beside the
   LLM: an 8 min track asks for 8 GB more than its base, and the render's floor watch backs
-  that until the background probe measures 5 and 8 min on the box. The ComfyUI wait grows with the length (`music_timeout`: 3 s per second of audio
-  plus 4 min, never under the box's configured ComfyUI wait). ACE-Step's guide warns long tracks can repeat or
-  wander; the screen's custom length says so.
+  that until the background probe measures 5 and 8 min on the box. The ComfyUI wait grows
+  with the length (`music_timeout`: 3 s per second of audio plus 4 min, never under the box's
+  configured ComfyUI wait). ACE-Step's guide warns long tracks can repeat or wander; the
+  screen's custom length says so.
 - The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
   every 2 s (the step shows on the render card), so a long track never holds a request past
   the tunnel's ~100 s edge timeout. Jobs live in the API process; a restart loses only a render

@@ -224,7 +224,7 @@ async def test_without_its_weights_the_message_names_the_music_model(tmp_path: P
 
 async def test_no_room_beside_the_llm_is_refused_with_the_numbers(tmp_path: Path) -> None:
     svc, fake, _, _ = _service(_provision(tmp_path), free_gb=10.0)
-    with pytest.raises(NoRoomError, match="this track needs about 14 GB"):
+    with pytest.raises(NoRoomError, match="this track needs about 15 GB"):
         await svc.music(_OWNER, prompt="ambient", duration_s=30)
     assert fake.last_music is None
 
