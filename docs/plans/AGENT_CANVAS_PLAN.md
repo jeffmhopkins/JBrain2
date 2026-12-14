@@ -1,6 +1,6 @@
 # Agent Canvas — Draw, Annotate, Crop — Design Spec
 
-> **Status:** In progress · **Last verified:** 2026-11-01 · **Waves:** W0✅(measured) W1✅ W1b✅ W2✅ W3✅ W4✅ W5✅ W6◻️ W7✅ · **§10 decisions 1–6 ratified by the owner 2026-08-16**
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** W0✅(measured) W1✅ W1b✅ W2✅ W3✅ W4✅ W5✅ W6◻️ W7✅ · **§10 decisions 1–6 ratified by the owner 2026-08-16**
 
 > **W0's measurement is DONE (2026-08-17).** Probed on the live box against
 > `qwen3.8-27b-q4`: the base is **`norm_1000`**, now pinned in `agent/grounding.py` for
@@ -374,8 +374,8 @@ in exactly two places: aiming at a photo before annotating it, and one final che
 **Convergence policy, engine-enforced.** `MODEL_PROMPTING.md`'s rule is *prompt =
 intent, engine = ceiling*, and a `/chat` turn is supervised with
 `SUPERVISED_MAX_STEPS = 500` (`loop.py:151`) — nothing else would stop a 40-call
-fiddle loop. A `canvas_budget: ToolCallBudget` on `ToolContext` (mirroring the existing
-`search_budget`/`fetch_budget`, `loop.py:306`) enforces:
+fiddle loop. A `canvas_budget: ToolCallBudget` on `ToolContext` (mirroring the then-existing
+`search_budget`/`fetch_budget`, since removed in `JERV_PLANS_AND_TASKS_PLAN.md` P4) enforces:
 
 - **3 looks per canvas per turn.** Fourth → refused with "draw what you have or call
   `show_canvas`".

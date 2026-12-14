@@ -870,7 +870,7 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=False,
         budget_multiplier=1,
     ),
-    # The three web-sandboxed sub-agent personas jerv spawns (no KB, no location, no
+    # The web-sandboxed sub-agent persona jerv spawns (no KB, no location, no
     # memory; their turns are never episodically appended because reads_knowledge_base
     # is False and the spawn helper never records an episode). The tree budget (Wave
     # S2) governs the fan as a whole; each child's own loop runs a focused 2x chain.
