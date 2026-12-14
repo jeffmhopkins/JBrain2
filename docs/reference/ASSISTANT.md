@@ -831,7 +831,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   hear it, so it describes what it asked for. **`make_loop`** (same module, gate and grant)
   cuts a seamless loop of whole bars from a track in the chat (`source_music_id`) or from one
   it renders sized for the loop (`prompt`), with the loop toolkit (`music/loop.py`, numpy off
-  the event loop): bar-aligned starts past the intro, an equal-power crossfade into what
+  the event loop): bar-aligned starts past the intro, a level-holding crossfade into what
   followed the last bar, the best seam score kept. The loop is its own FLAC
   `generated_music` row (`loop_bars`, `source_id`); the result tells the model whether the
   join scored clean so it can offer another take when it did not.

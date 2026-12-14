@@ -186,3 +186,19 @@ def test_an_mp3_render_decodes() -> None:
     sf.write(out, _tone(2), RATE, format="MP3")
     audio, rate = lp.decode(out.getvalue())
     assert rate == RATE and audio.shape[1] == 2 and len(audio) > RATE
+
+
+def test_a_periodic_tone_neither_swells_nor_clips_at_the_join() -> None:
+    # Where the loop point is good the two faded signals are alike, and plain equal-power
+    # gains would sum them to +3 dB: 0.9 would peak near 1.27 and clip on the way out.
+    made = lp.make_loop(_tone(30, hz=200.0, amp=0.9), RATE, bpm=120, beats_per_bar=4)
+    assert float(np.max(np.abs(made.audio))) < 0.92
+    assert made.score.ok, made.score
+
+
+def test_a_swell_inside_the_crossfade_is_scored() -> None:
+    made = lp.make_loop(_noise(30), RATE, bpm=120, beats_per_bar=4, bars=8)
+    xfade = lp.crossfade_frames(120, RATE)
+    loud = made.audio.copy()
+    loud[:xfade] *= 2.0
+    assert lp.score_seam(loud, RATE, xfade).level_db > lp.LEVEL_OK_DB

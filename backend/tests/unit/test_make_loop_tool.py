@@ -266,3 +266,15 @@ async def test_an_audible_join_is_reported(
     )
     assert "may be audible (a 5.5 dB level step" in out
     assert isinstance(out, ToolOutput) and out.result_brief.endswith("check the join")
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_track_too_short_to_loop_is_named_for_a_retry(
+    scoped: list[SessionContext],
+) -> None:
+    # The model ended early: the rendered track cannot hold the bars it was sized for.
+    render = _Render(row=_track(blob_sha256="sha-new"))
+    out = await _make(render, _Repo({}), _Blobs({"sha-new": _wav(10)}))(
+        {"prompt": "ambient", "bpm": 120, "bars": 8}, _ctx()
+    )
+    assert "holds at most" in out and f"music_id {SOURCE}" in out

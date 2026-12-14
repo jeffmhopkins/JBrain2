@@ -56,7 +56,7 @@ Then, on the owner's word the same evening:
   behind a toggle.
 - **The loop toolkit (M2, done)** and jerv's `make_loop` (M5, the second tool):
   `music/loop.py` cuts the best-seamed whole-bar loop from a track (bar-aligned starts past
-  the intro, an equal-power crossfade of one beat into what followed the loop's last bar, a
+  the intro, a one-beat crossfade, gains set by how alike the two sides are so the level holds, into what followed the loop's last bar, a
   seam score of level step, spectral jump and wrap click) and writes it as FLAC, since MP3's
   encoder delay is a gap at every repeat. `make_loop` loops a track from the chat, or renders
   one sized for the loop from a prompt, and stores the loop as its own `generated_music` row
@@ -135,7 +135,7 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
   native ComfyUI nodes, the `ComfyUI-AceMusic` pack (our own image layer), or ACE-Step's own
   `acestep-api` as a sidecar on the same ROCm base (its own profile and install button).
 - **Loop toolkit** (pure Python and numpy, no GPU; built, `music/loop.py`). Snaps a clip to
-  whole bars at its BPM, crossfades the join with equal power into the audio that followed the
+  whole bars at its BPM, crossfades the join (level held, whether the two sides are alike or not) into the audio that followed the
   loop's last bar, picks the bar-aligned start whose seam scores best (a level jump, a
   spectral jump, a click), and reads MP3 and writes FLAC through `soundfile` (bundled
   libsndfile). Rotating so the join sits mid-clip is left to the seam repair below, which needs

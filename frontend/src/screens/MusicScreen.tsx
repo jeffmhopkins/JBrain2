@@ -1005,12 +1005,18 @@ function TrackActions({
       <button type="button" className="muact" onClick={() => onDownload(track)}>
         <DownloadIcon size={15} /> Download
       </button>
-      <button type="button" className="muact" onClick={() => onNewSeed(track)}>
-        <RefreshIcon size={15} /> New seed
-      </button>
-      <button type="button" className="muact" onClick={() => onReuse(track)}>
-        <SlidersIcon size={15} /> Reuse
-      </button>
+      {/* A seamless loop (jerv's make_loop) is cut audio, not a render: re-rendering it from
+          its length would make a plain track of loop length, so it offers only Download. */}
+      {track.loopBars == null && (
+        <>
+          <button type="button" className="muact" onClick={() => onNewSeed(track)}>
+            <RefreshIcon size={15} /> New seed
+          </button>
+          <button type="button" className="muact" onClick={() => onReuse(track)}>
+            <SlidersIcon size={15} /> Reuse
+          </button>
+        </>
+      )}
     </div>
   );
 }

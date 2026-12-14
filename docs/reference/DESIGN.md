@@ -2595,7 +2595,8 @@ looks and behaves the same in chat and on the Music screen. Under it, one meta l
 the full prompt, a song's lyrics, seed, model and render time.
 A `make_loop` result (`loop_bars` set) is the same card opened with Loop on, its meta line
 led by *seamless loop · N bars*, and it downloads as `<tag>-<seed>-loop.flac` (the stored
-`media_type` picks the extension, on the Music screen too). Each card owns its `<audio>`; starting one pauses any other card's, so tracks never play
+`media_type` picks the extension, on the Music screen too). On the Music screen a loop's
+actions are Download only: New seed and Reuse would re-render a plain track of loop length. Each card owns its `<audio>`; starting one pauses any other card's, so tracks never play
 over each other. Teal is the music accent (`--mu`), as on the launcher. Shared chats
 withhold it ("Track not included in shared chats"), like images. B and C stay as the
 record in `docs/mocks/music-chat-card/README.md`.

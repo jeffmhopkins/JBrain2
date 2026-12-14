@@ -161,7 +161,13 @@ def build_music_make_handlers(
                 _cut, audio, source.bpm, int(source.timesignature), bars
             )
         except looper.LoopError as exc:
-            return str(exc)
+            if plan is None:
+                return str(exc)
+            # The new track is stored either way; name it so a retry does not render again.
+            return (
+                f"{exc} The track it rendered is kept (music_id {source.id}): make_loop it"
+                " again with source_music_id and fewer bars."
+            )
         sha = await blob_store.put(flac)
         async with scoped_session(maker, ctx.session) as session:
             row = await repo.insert(
@@ -213,6 +219,9 @@ class _LoopRender:
     bars: int
 
 
+# A bar is `beats` beats of the track's BPM, read as ACE-Step's time signature input reads it:
+# its "6" (6/8) counts six beats a bar. A loop cut on that reckoning still lands on bar lines
+# whichever beat the model felt, so at worst a "bar" here spans two of the music's.
 def _loop_seconds(bars: int, bpm: float, beats: int) -> float:
     """How long a track must be to hold `bars` of loop: the toolkit's intro and outro margins,
     the crossfade, and a bar of slack for the model ending a little early."""

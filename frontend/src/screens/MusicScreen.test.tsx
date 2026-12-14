@@ -450,4 +450,13 @@ describe("MusicScreen", () => {
     Reflect.deleteProperty(urlApi, "createObjectURL");
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
   });
+
+  it("offers a seamless loop only Download, since it is cut audio, not a render", async () => {
+    stubFetch({ library: [track({ id: "l1", loopBars: 8, mediaType: "audio/flac" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Derelict hull/ }));
+    expect(await screen.findByRole("button", { name: /Download/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New seed/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reuse/ })).toBeNull();
+  });
 });

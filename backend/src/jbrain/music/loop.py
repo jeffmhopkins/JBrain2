@@ -2,7 +2,7 @@
 seamless loop with no model and no GPU.
 
 The loop is a whole number of bars at the track's own tempo, so it repeats on the beat. The
-join is hidden with an equal-power crossfade: the audio that followed the loop's last bar in
+join is hidden with a level-holding crossfade: the audio that followed the loop's last bar in
 the original track is faded out over the loop's first beat while the loop's own opening fades
 in, so the sample after the wrap is the one the band actually played next. Bar-aligned starts
 are tried and the one whose seam scores best is kept.
@@ -150,7 +150,13 @@ def score_seam(loop: np.ndarray, rate: int, crossfade: int) -> SeamScore:
     mono = _mono(loop)
     before = mono[-window:]
     after = mono[crossfade : crossfade + window]
-    level_db = abs(20.0 * math.log10(_rms(before) / _rms(after)))
+    # The crossfade itself is measured too: a swell or a dip inside it is heard at every repeat
+    # even when the two sides of it match.
+    blend = mono[:crossfade] if crossfade else after
+    level_db = max(
+        abs(20.0 * math.log10(_rms(before) / _rms(after))),
+        abs(20.0 * math.log10(_rms(blend) / _rms(after))),
+    )
     spectral = float(np.mean(np.abs(_log_spectrum(before) - _log_spectrum(after))))
     # The wrap step against how much the signal moves per sample just before it, per channel:
     # a sine cut mid-cycle jumps far further than it ever moves from one sample to the next.
@@ -164,11 +170,21 @@ def score_seam(loop: np.ndarray, rate: int, crossfade: int) -> SeamScore:
 
 def _blend_head(audio: np.ndarray, start: int, length: int, crossfade: int) -> np.ndarray:
     """The loop's first `crossfade` frames: its own opening fading in over the audio that
-    followed its last bar, fading out (equal power, so the level holds through the join)."""
+    followed its last bar, fading out.
+
+    Plain sin/cos gains hold the level only for unrelated signals; a good loop point is one
+    where the two ARE alike, and there they would sum to a +3 dB swell (and clip a hot master).
+    So the gains are normalized by the two signals' correlation r: equal power at r = 0,
+    equal gain at r = 1, and the summed level held flat in between."""
     head = audio[start : start + crossfade]
     tail = audio[start + length : start + length + crossfade]
+    a, b = _mono(head), _mono(tail)
+    r = float(np.dot(a, b) / (np.sqrt(np.dot(a, a) * np.dot(b, b)) + _EPS))
+    r = min(1.0, max(0.0, r))
     t = (np.arange(crossfade, dtype=np.float64) + 0.5) / crossfade
-    return head * np.sin(t * np.pi / 2)[:, None] + tail * np.cos(t * np.pi / 2)[:, None]
+    g_in, g_out = np.sin(t * np.pi / 2), np.cos(t * np.pi / 2)
+    norm = np.sqrt(g_in**2 + g_out**2 + 2 * r * g_in * g_out)
+    return head * (g_in / norm)[:, None] + tail * (g_out / norm)[:, None]
 
 
 def make_loop(
@@ -211,7 +227,7 @@ def make_loop(
     score, start = min(scored, key=lambda pair: pair[0].cost)
     out = audio[start : start + length].copy()
     out[:crossfade] = _blend_head(audio, start, length, crossfade)
-    return Loop(out.astype(np.float32), rate, count, start / rate, score)
+    return Loop(out.astype(np.float32, copy=False), rate, count, start / rate, score)
 
 
 def decode(data: bytes) -> tuple[np.ndarray, int]:
