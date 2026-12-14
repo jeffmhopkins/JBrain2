@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,15 +62,13 @@ _WRITER_MAX_TOKENS = 32000
 # the two deterministic, model-free steps (feeds+search, then force-fetch) are shown as their own
 # phases so the owner sees the zero-token gather happening, then the streamed writer.
 BRIEFING_PHASES: tuple[str, ...] = ("Gather", "Read", "Write")
-# The writer is streamed; flush the accumulated draft into the progress preview every ~this many
-# chars so the PWA renders the briefing being written without an event per token (mirrors the
-# pipeline synthesizer's _SYNTH_PREVIEW_STRIDE).
-_WRITE_PREVIEW_STRIDE = 240
-# A hybrid reasoner emits its `<think>` trace BEFORE any visible briefing text — often for minutes.
-# Stream that reasoning too so the Write pane shows the model working instead of a frozen empty
-# spinner (the 7-minute blank the owner hit). Only the TAIL is sent (the trace can run to
-# megabytes), on its own stride, as a live "thinking" ticker — never the whole accumulation.
-_REASON_PREVIEW_STRIDE = 200
+# The writer's draft and thinking are flushed to the progress preview on a clock, not a character
+# count: a 200-character stride made the thinking pane jump a sentence at a time (owner,
+# 2026-12-13). A frame every quarter second keeps a slow stretch moving, and the PWA paces each
+# frame out (`usePacedText`), so it reads as smooth streaming without an event per token or a
+# whole-draft re-send every few tokens. Only the TAIL of the thinking is sent, since it can run to
+# megabytes; the PWA stitches the overlapping tails back into one stream.
+PREVIEW_INTERVAL_S = 0.25
 _REASON_PREVIEW_TAIL = 1200
 
 # The builder's progress callback: `(step, label, preview, reasoning)`, where `step` is the 1-based
@@ -529,7 +528,7 @@ class DailyBriefingBuilder:
         diagnostics, so `build` can tell a hollow briefing apart from a real one and log why."""
         parts: list[str] = []
         reason_parts: list[str] = []
-        since = rsince = 0
+        last_flush = 0.0
         final: LlmTurn | None = None
 
         def _flush() -> None:
@@ -549,23 +548,14 @@ class DailyBriefingBuilder:
                 # A scheduled background write: never jerv's interactive slot.
                 slot_role=SlotRole.SCHEDULED,
             ):
-                if isinstance(part, TextChunk):
-                    if part.text:
-                        parts.append(part.text)
-                        since += len(part.text)
-                        if since >= _WRITE_PREVIEW_STRIDE:
-                            since = 0
-                            _flush()
-                elif isinstance(part, ReasoningChunk):
-                    # The thinking channel: stream its tail live so a long think shows the
-                    # model working rather than a blank pane. Only the tail is sent (the
-                    # trace can be megabytes).
-                    if part.text:
-                        reason_parts.append(part.text)
-                        rsince += len(part.text)
-                        if rsince >= _REASON_PREVIEW_STRIDE:
-                            rsince = 0
-                            _flush()
+                if isinstance(part, TextChunk | ReasoningChunk):
+                    if not part.text:
+                        continue
+                    (parts if isinstance(part, TextChunk) else reason_parts).append(part.text)
+                    now = time.monotonic()
+                    if now - last_flush >= PREVIEW_INTERVAL_S:
+                        last_flush = now
+                        _flush()
                 elif isinstance(part, LlmTurn):
                     final = part
         except LlmStreamTruncatedError:

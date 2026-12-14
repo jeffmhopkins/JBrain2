@@ -12,6 +12,10 @@ import { getTokenRate } from "../tokenRate";
 // Tokens are a feel knob, not a billing count — convert to characters at a rough
 // English average so the rate maps to a visible reveal speed.
 const CHARS_PER_TOKEN = 4;
+// The reveal never trails the arrived text by more than about this long: when a fast model or a
+// burst outruns the configured rate, the drip speeds up to close the gap instead of falling
+// further behind and then snapping the rest in at the end.
+const MAX_LAG_S = 0.75;
 
 function instant(): boolean {
   return (
@@ -54,7 +58,8 @@ export function usePacedText(target: string, streaming: boolean): string {
       if (last.current === null) last.current = now;
       const dt = (now - last.current) / 1000;
       last.current = now;
-      shown.current = Math.min(len, shown.current + getTokenRate() * CHARS_PER_TOKEN * dt);
+      const rate = Math.max(getTokenRate() * CHARS_PER_TOKEN, (len - shown.current) / MAX_LAG_S);
+      shown.current = Math.min(len, shown.current + rate * dt);
       setShownLen(Math.floor(shown.current));
       raf.current = requestAnimationFrame(tick);
     };

@@ -437,3 +437,43 @@ async def test_engine_briefing_routes_through_the_builder_and_frames_like_the_pi
     assert "DEEP RESEARCH REPORT" in out  # framed like a pipeline run
     assert "## Space Industry" in out
     assert "## Sources" in out  # the trailing Sources block was rebuilt from the [^n] markers
+
+
+class _ChunkRouter:
+    """Streams the thinking and the draft a few characters at a time, like a real model."""
+
+    async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+        for i in range(10):
+            yield ReasoningChunk(text=f"think{i} ")
+        for i in range(10):
+            yield TextChunk(text=f"word{i} ")
+        yield LlmTurn(
+            text="".join(f"word{i} " for i in range(10)),
+            tool_calls=(),
+            stop_reason="end_turn",  # type: ignore[arg-type]
+            usage=LlmUsage(10, 20),
+            reasoning="".join(f"think{i} " for i in range(10)),
+        )
+
+
+async def test_the_writer_streams_on_a_clock_not_a_character_count(monkeypatch) -> None:  # noqa: ANN001
+    import jbrain.agent.daily_briefing as db
+
+    frames: list[tuple[str | None, str | None]] = []
+    now = [0.0]
+
+    def tick() -> float:
+        now[0] += db.PREVIEW_INTERVAL_S  # every chunk lands a frame apart
+        return now[0]
+
+    monkeypatch.setattr(db.time, "monotonic", tick)
+    await _builder(_ChunkRouter())._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    # One frame per chunk plus the closing frame: small chunks are never held back for a stride.
+    assert len(frames) == 21
+    assert frames[0] == (None, "think0 ")
+    assert frames[-1][0] == "".join(f"word{i} " for i in range(10)).strip()
+
+    frames.clear()
+    monkeypatch.setattr(db.time, "monotonic", lambda: 1.0)  # a burst inside one frame
+    await _builder(_ChunkRouter())._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    assert len(frames) == 2  # the first chunk, then only the closing frame

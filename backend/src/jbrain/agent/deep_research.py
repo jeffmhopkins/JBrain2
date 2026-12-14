@@ -53,6 +53,7 @@ import contextlib
 import json
 import math
 import re
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import model_calls
 from jbrain.agent.briefs import compose_feed_block, prepend_feed
 from jbrain.agent.contracts import ToolProgressEvent, ViewPayload, WebSource
+from jbrain.agent.daily_briefing import PREVIEW_INTERVAL_S
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.news_briefing import NewsBriefingService
 from jbrain.agent.news_briefing import finalize_sources as _finalize_sources
@@ -646,9 +648,6 @@ def _backstop_critique(report: str, sources: list[WebSource], enforce_sections: 
     return "\n\n".join(i for g in _draft_gates(report, sources, enforce_sections) for i in g.issues)
 
 
-# Coalesce the stream: emit a preview at most every ~N new characters so the live report
-# updates smoothly without a per-token event storm over the SSE channel.
-_SYNTH_PREVIEW_STRIDE = 240
 _TITLE_LEN = 60  # the child row's title is a short angle label (the full research brief
 # rides in the child's brief, not its row title); capped at a word boundary so it never
 # clips mid-word in the two-line row.
@@ -2800,14 +2799,14 @@ class DeepResearchService:
             user_text += "\n\nCritique of your earlier draft (revise accordingly):\n"
             user_text += compose_feed_block([("critique", "review", critique)])
         # Stream the draft so the PWA renders it being written (the longest, previously
-        # blank phase). Accumulate the text, emit it into the phase event's `preview` every
-        # ~stride chars, and take usage from the closing LlmTurn (streamed chunks carry
+        # blank phase). Accumulate the text, emit it into the phase event's `preview` on a
+        # clock, and take usage from the closing LlmTurn (streamed chunks carry
         # none). The step/label match the checklist so the run reads Write / Revise.
         revising = bool(critique.strip())
         step = _REVISE_STEP if revising else _WRITE_STEP
         label = _REVISE_LABEL if revising else _WRITE_LABEL
         parts: list[str] = []
-        since = 0
+        last_flush = 0.0
         final: LlmTurn | None = None
         try:
             async for part in self._router.converse_stream(
@@ -2820,9 +2819,11 @@ class DeepResearchService:
                 if isinstance(part, TextChunk):
                     if part.text:
                         parts.append(part.text)
-                        since += len(part.text)
-                        if since >= _SYNTH_PREVIEW_STRIDE:
-                            since = 0
+                        # On a clock, like the briefing writer: a character stride drew the
+                        # report a paragraph at a time.
+                        now = time.monotonic()
+                        if now - last_flush >= PREVIEW_INTERVAL_S:
+                            last_flush = now
                             self._write_preview(ctx, step, label, "".join(parts))
                 elif isinstance(part, LlmTurn):
                     final = part
