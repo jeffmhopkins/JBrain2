@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 3
+version: 4
 permission: web
 side_effecting: true
 params:
@@ -61,8 +61,7 @@ params:
       description: >-
         Optional. Start a new research plan from a saved template instead of writing
         `tasks`: candidate_profile or candidate_profile_v2. The template fixes the tasks and
-        gives each one a brief you see while working it. Use it only when the owner asks for
-        research as a plan; otherwise deep_research(preset=...) runs these presets.
+        gives each one a brief you see while working it. Use it for a candidate profile.
     variables:
       type: object
       description: >-

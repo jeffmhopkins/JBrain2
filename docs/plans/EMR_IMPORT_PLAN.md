@@ -1,6 +1,6 @@
 # EMR Import — Build Plan
 
-> **Status:** In progress · **Last verified:** 2026-09-09 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ (W4: currency ⚠ flag landed — §12.9)
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** W0✅ W1✅ W2✅ W3✅ W4◻️ W5◻️ (W4: currency ⚠ flag landed — §12.9)
 >
 > **The import now settles a note ONCE** (W4/D9 of `docs/plans/AGENT_INGEST_CONVERSATION_PLAN.md`).
 > `integrate.py` drove one `apply_intent` per parsed SOURCE, and `apply_intent` ends in the
@@ -72,7 +72,10 @@ RLS** (the corpus is a single patient — a Phase-7 guided-intake follow-on, §5
 advice*. The tools and wiki return **what the record says**, cited; they never synthesize a
 diagnosis, never present an inference as fact, and never recommend action.
 
-> **Narrow carve-out — `deep_produce` records-grounded mode** (`docs/plans/DEEP_PRODUCE_PLAN.md`,
+> **Void since 2026-12-14:** `deep_produce` was deleted (`../plans/JERV_PLANS_AND_TASKS_PLAN.md`
+> P4), so this carve-out covers no live tool; it stays here as the record of what was allowed.
+>
+> **Narrow carve-out — `deep_produce` records-grounded mode** (`docs/archive/DEEP_PRODUCE_PLAN.md`,
 > W2): the one place the owner may ask for a *hypothetical, prospective* plan grounded in and
 > cited to their record ("an idealized plan **if** these symptoms recur, given my history from
 > X to Y"). It is owner-invoked only (never auto-run or wiki-surfaced), stays entirely local

@@ -24,6 +24,7 @@ from jbrain.agent.agents import (
     NOTE_INGEST_UNATTENDED_TOOLS,
     OWNER_AGENTS,
     RESEARCH_TOOLS,
+    RETIRED_PERSONAS,
     REVIEW_TOOLS,
     SPAWN_TOOL,
     STORABLE_OWNER_AGENTS,
@@ -43,7 +44,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_twenty_one_agents_are_defined() -> None:
+def test_fourteen_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -55,13 +56,6 @@ def test_twenty_one_agents_are_defined() -> None:
                 "review",
                 "summarize",
                 "intake",
-                "research_library",
-                "review_library",
-                "research_reports",
-                "review_reports",
-                "research_deep",
-                "research_scout",
-                "research_fetch",
                 "jmolt",
                 "jmolt_observer",
                 "note_ingest",
@@ -163,9 +157,6 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "news_briefing",
             "ask_owner",
             "spawn_subagent",
-            "deep_research",
-            "deep_produce",
-            "deepest_research",
             "research_report",
             "show_research_report",
             "remove_research_report",
@@ -180,31 +171,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
     )
     assert jerv.reads_knowledge_base is False
     assert jerv.tools is not None and SPAWN_TOOL in jerv.tools  # jerv is the spawner
-    assert "deep_research" in jerv.tools  # jerv is the deep-research orchestrator
-    assert "deep_produce" in jerv.tools  # ...and holds the produce verb (DEEP_PRODUCE_PLAN W1)
-    # deep_produce is NEVER_DEFAULT, so curator's tools=None wildcard can never absorb it.
-    from jbrain.agent.toolregistry import NEVER_DEFAULT
-
-    assert "deep_produce" in NEVER_DEFAULT
-    # jerv has no extra_tools grant (it holds deep_produce via its explicit allowlist).
+    # The old research pipeline is gone (JERV_PLANS_AND_TASKS_PLAN.md P4): research is a plan.
+    assert not jerv.tools & {"deep_research", "deep_produce", "deepest_research"}
     assert jerv.extra_tools == frozenset()
-
-
-def test_jerv_is_not_offered_the_task_agent_decompose_tool() -> None:
-    """`decompose_research` refuses at depth 0, so offering it to an interactive jerv turn
-    only spends prompt on a tool whose every call fails. It reaches the parent⊆child clamp
-    through DEEPEST_RUN_TOOLS — the background orchestrator's ceiling — instead, which is the
-    only path that ever spawns the `research_deep` task agent that calls it."""
-    from jbrain.agent.agents import DECOMPOSE_TOOL, DEEPEST_RUN_TOOLS
-
-    assert DECOMPOSE_TOOL not in JERV_TOOLS
-    assert DECOMPOSE_TOOL in DEEPEST_RUN_TOOLS
-    # The ceiling is jerv's set plus exactly that one tool — a task agent inherits nothing
-    # else it could not have inherited before.
-    assert JERV_TOOLS | {DECOMPOSE_TOOL} == DEEPEST_RUN_TOOLS
-    # The task-agent persona still holds it, so the clamp has something to intersect.
-    deep_tools = AGENTS["research_deep"].tools
-    assert deep_tools is not None and DECOMPOSE_TOOL in deep_tools
 
 
 def test_jerv_holds_both_ungrounded_chart_tools() -> None:
@@ -217,20 +186,20 @@ def test_jerv_holds_both_ungrounded_chart_tools() -> None:
     assert "chart_measurements" not in JERV_TOOLS
 
 
-def test_curator_holds_deep_produce_via_extra_tools_only() -> None:
-    """The Full Brain curator is a `tools=None` wildcard, so it holds `deep_produce` (a
-    NEVER_DEFAULT tool) ONLY through the per-persona `extra_tools` grant (DEEP_PRODUCE_PLAN
-    W2) — the wildcard itself never absorbs it, and no other wildcard persona gains it."""
+def test_curator_holds_its_extra_tools_via_the_grant_only() -> None:
+    """The Full Brain curator is a `tools=None` wildcard, so it holds a `web`-class or
+    NEVER_DEFAULT tool ONLY through the per-persona `extra_tools` grant — the wildcard itself
+    never absorbs one, and no other wildcard persona gains it."""
     from jbrain.agent.agents import AGENTS, agent_for
 
     curator = agent_for("curator")
     assert curator.tools is None  # the wildcard is intact (not converted to an allowlist)
-    # `run_python` rides the same mechanism, and for the same reason: it is `web`-class, so
+    # `run_python` is `web`-class, so
     # curator holding it has to be a deliberate line rather than something a wildcard
     # absorbed. `calculate` is deliberately NOT here — it is `read`-class and needs no grant.
     # `ask_owner` rides it too: NEVER_DEFAULT, so the wildcard cannot absorb a tool that
     # puts a question in front of the owner and ends the turn.
-    assert curator.extra_tools == frozenset({"deep_produce", "run_python", "ask_owner"})
+    assert curator.extra_tools == frozenset({"run_python", "ask_owner"})
     assert "calculate" not in curator.extra_tools
     # No other persona carries an extra_tools grant — the grant does not leak.
     for name, profile in AGENTS.items():
@@ -327,8 +296,7 @@ def test_subagent_personas_are_web_sandboxed_and_kb_less() -> None:
         }
     )
     assert review.tools == REVIEW_TOOLS == RESEARCH_TOOLS
-    # The categorized search tools + the curated feed source ride the gather personas, so a
-    # deep-research fan can use them regardless of the preset path (research_scout held them too).
+    # The categorized search tools + the curated feed source ride the research children too.
     assert {"news_search", "science_search", "news_feed"} <= RESEARCH_TOOLS
     # summarize is no longer tool-LESS: it holds the arithmetic pair, because rolling a set
     # of findings into a summary is exactly where a total or a percentage gets invented.
@@ -342,71 +310,8 @@ def test_subagent_personas_are_web_sandboxed_and_kb_less() -> None:
         assert SPAWN_TOOL not in (p.tools or frozenset())
 
 
-def test_scout_and_fetch_personas_split_the_gather_by_role() -> None:
-    """The two-phase gather personas split by ROLE: research_scout is the lead-follower
-    (web_search + web_fetch — it searches AND opens hubs to reach the real article URLs), and
-    research_fetch is the reader (web_fetch, and NO web_search so it can't wander off searching).
-    Both are KB-less leaves, hold no location, and ⊆ jerv (the parent⊆child clamp keeps them)."""
-    from jbrain.agent.agents import FETCH_TOOLS, SCOUT_TOOLS
-
-    scout, fetch = (AGENTS["research_scout"], AGENTS["research_fetch"])
-    assert (
-        scout.tools
-        == SCOUT_TOOLS
-        == MATH_TOOLS
-        | frozenset(
-            {
-                "web_search",
-                "news_search",
-                "science_search",
-                "news_feed",
-                "web_fetch",
-                "current_time",
-            }
-        )
-    )
-    assert fetch.tools == FETCH_TOOLS == MATH_TOOLS | frozenset({"web_fetch", "current_time"})
-    # The scout can follow leads (fetch), search news, and pull curated feeds (news_feed); the
-    # reader is fetch-only — it never searches (no web_search AND no news_search) and holds no
-    # discovery tool (no news_feed), so it can't wander off from its handed URL list.
-    assert "web_fetch" in (scout.tools or frozenset())
-    assert "news_feed" in (scout.tools or frozenset())
-    assert "web_search" not in (fetch.tools or frozenset())
-    assert "news_search" not in (fetch.tools or frozenset())
-    assert "news_feed" not in (fetch.tools or frozenset())
-    for p in (scout, fetch):
-        assert p.reads_knowledge_base is False
-        assert "current_location" not in (p.tools or frozenset())
-        assert SPAWN_TOOL not in (p.tools or frozenset())
-        assert (p.tools or frozenset()) <= (AGENTS["jerv"].tools or frozenset())
-
-
-def test_library_subagent_personas_are_corpus_sandboxed_and_kb_less() -> None:
-    """research_library/review_library are the corpus twins of research/review: their
-    tools are the video-library reads (NO web), they read no knowledge base, hold no
-    location, and cannot spawn — leaves, exactly like the web children."""
-    from jbrain.agent.agents import RESEARCH_LIBRARY_TOOLS, REVIEW_LIBRARY_TOOLS
-
-    research_lib, review_lib = (AGENTS["research_library"], AGENTS["review_library"])
-    assert (
-        research_lib.tools
-        == RESEARCH_LIBRARY_TOOLS
-        == MATH_TOOLS | frozenset({"external_video", "current_time"})
-    )
-    assert review_lib.tools == REVIEW_LIBRARY_TOOLS == RESEARCH_LIBRARY_TOOLS
-    for p in (research_lib, review_lib):
-        assert p.reads_knowledge_base is False
-        # No web egress: the library personas never hold web_search/web_fetch.
-        assert not ({"web_search", "web_fetch"} & (p.tools or frozenset()))
-        assert "current_location" not in (p.tools or frozenset())
-        assert SPAWN_TOOL not in (p.tools or frozenset())
-        # jerv (the only spawner) holds every corpus tool, so the parent⊆child clamp
-        # keeps them — a library child is never stripped to nothing.
-        assert (p.tools or frozenset()) <= (AGENTS["jerv"].tools or frozenset())
-
-
 def test_spawn_set_matches_the_subagent_personas() -> None:
-    """The closed spawn set is exactly the ten child personas — `spawn_subagent`
+    """The closed spawn set is exactly the three child personas — `spawn_subagent`
     validates against it BEFORE agent_for (which would otherwise resolve an unknown
     name to the KB-capable curator)."""
     assert (
@@ -415,13 +320,6 @@ def test_spawn_set_matches_the_subagent_personas() -> None:
                 "research",
                 "review",
                 "summarize",
-                "research_library",
-                "review_library",
-                "research_reports",
-                "review_reports",
-                "research_deep",
-                "research_scout",
-                "research_fetch",
             }
         )
         == SUBAGENT_PERSONAS
@@ -916,8 +814,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v70",
-            "42eb05b04cc58714be7e6e9f36161e2ea248478b291478868a69c4934a9904b0",
+            "agent-jerv-v71",
+            "33a77e5c7984bcdfdc83856e50d4b15707d2243784c01d6ba0177df7c4107248",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -938,34 +836,6 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         "intake": (
             "agent-intake-v2",
             "87247ecb5dba23a8d2bd46c607235061f9f8ebe5fa68d7ec184b8a8853fb20ce",
-        ),
-        "research_library": (
-            "agent-research-library-v4",
-            "5572e05adeab71635afed87c7ac84fb9b9023116922806ec28ec53ae9816b502",
-        ),
-        "review_library": (
-            "agent-review-library-v3",
-            "0f38329a6ef4bf0a7d516d9ae94edd7fe9d45786c695e1c9b392f8e4d70b6d55",
-        ),
-        "research_deep": (
-            "agent-research-deep-v3",
-            "3a5429eab2cc26c2287cc2c3b7d1296b3dacbc510edf1baf140ed2963b044861",
-        ),
-        "research_reports": (
-            "agent-research-reports-v2",
-            "ac162af1e86c43e73b8285ed9cb6ea3e8d3cff7ed498d413dc392ecd93e98baf",
-        ),
-        "review_reports": (
-            "agent-review-reports-v2",
-            "487ddb5461ab4b7040bcc894ca13d6d0819632c624ee8c1a0518ce90fbad24df",
-        ),
-        "research_scout": (
-            "agent-research-scout-v9",
-            "0ebf2f4c108d995fc3ca984a2ed9514afe5580957861cb7ab5a363989fb4cf84",
-        ),
-        "research_fetch": (
-            "agent-research-fetch-v2",
-            "bf5c2bc5214c14940c4a6c9c2dce9f71e6b655dfb33034c64245ddd7bdeca396",
         ),
         "jmolt": (
             "agent-jmolt-v6",
@@ -1187,3 +1057,14 @@ def test_in_game_dave_is_the_player_tier_and_only_ever_narrower() -> None:
     assert narrow_for_ingame(replace(dave, tools=frozenset({"mc_goals", "web_fetch"}))).tools == {
         "mc_goals"
     }
+
+
+@pytest.mark.parametrize("name", sorted(RETIRED_PERSONAS))
+def test_a_retired_persona_resolves_to_a_sandboxed_leaf_never_the_curator(name: str) -> None:
+    """Old child sessions and Tasks still name the personas deleted in P4; they must keep
+    running as a KB-less web leaf, not fall back to the Full Brain wildcard."""
+    assert name not in AGENT_NAMES
+    for profile in (agent_for(name), agent_for_owner_reply(name)):
+        assert profile.name in SUBAGENT_PERSONAS
+        assert profile.tools is not None
+        assert profile.reads_knowledge_base is False

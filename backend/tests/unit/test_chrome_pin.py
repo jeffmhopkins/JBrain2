@@ -128,14 +128,17 @@ async def test_htmlrender_launches_the_binary_its_image_names(
 
 
 def _archive(extra: str | None = None) -> bytes:
+    # Every entry is a ZipInfo with the default fixed date: `writestr(name, …)` stamps the
+    # current time, so two calls straddling a second boundary made different bytes and the
+    # digest taken up front no longer matched the archive the fake download served.
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
         if extra:
-            zf.writestr(extra, b"x")
+            zf.writestr(zipfile.ZipInfo(extra), b"x")
         exe = zipfile.ZipInfo("chrome-linux64/chrome")
         exe.external_attr = 0o100755 << 16
         zf.writestr(exe, b"\x7fELF")
-        zf.writestr("chrome-linux64/locales/en-US.pak", b"pak")
+        zf.writestr(zipfile.ZipInfo("chrome-linux64/locales/en-US.pak"), b"pak")
     return buf.getvalue()
 
 

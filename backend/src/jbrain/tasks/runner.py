@@ -46,17 +46,6 @@ _SUMMARY_LEN = 240
 STOPPED_ERROR = "Stopped before it finished"
 
 
-def _allows_deep_research(task: TaskInfo) -> bool:
-    """Whether a headless run of `task` may seed a sub-agent fan (root_tree) — the gate that
-    lets its turn call deep_research / deepest_research instead of refusing them.
-
-    A headless task normally leaves `root_tree` False (no fan-out), because an unattended
-    deep run is minutes-to-hours of spawn work the owner never asked to pay for on every
-    tick. The owner opts a task in by putting `news` in its TITLE: a "Daily News" task is
-    explicitly a deep-research job, so it — and only it — runs as a fan root."""
-    return "news" in task.name.casefold()
-
-
 _TRIGGER_PURPOSE = {
     "schedule": "Running on its schedule",
     "manual": "Running because you asked",
@@ -181,10 +170,10 @@ class LoopTurnExecutor:
         )
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
-        # and the fan-out tools (deep_research/deep_produce/deepest_research/spawn_subagent) all
-        # refuse with "only available in an interactive owner turn" — which broke a plan whose
-        # steps ARE deep-research runs. A plan continuation IS an owner-approved turn, so it opts
-        # in; a headless scheduled task leaves it False and keeps the no-fan-out behavior.
+        # and `spawn_subagent` refuses with "only available in an interactive owner turn",
+        # which broke a plan whose steps fan out. A plan continuation IS an owner-approved
+        # turn, so it opts in; a headless scheduled task leaves it False and keeps the
+        # no-fan-out behavior.
         tree = TreeState.rooted(guardrails.max_cost_tokens) if root_tree else None
         # A caller that wants to STREAM the turn (a plan continuation) passes its own
         # accumulator — the one it exposes as the reattach snapshot — plus an `on_event`
@@ -342,10 +331,6 @@ class TaskRunner:
                         timezone=task.timezone,
                         recorder=recorder,
                         agent_session_id=session.id,
-                        # A `news` task is opted in as a fan root so its turn may run
-                        # deep_research / deepest_research (else those refuse "only available in
-                        # an interactive owner turn"); every other headless task stays fan-less.
-                        root_tree=_allows_deep_research(task),
                     )
                 )
             self._active.setdefault(task.id, []).append(turn)

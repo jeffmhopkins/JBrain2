@@ -26,7 +26,7 @@ should NOT be built as written. Sections §1–§9 remain useful research contex
 where they conflict with this section, **this section wins.** The reversal:
 
 - **Summarization is the wrong default method here.** A fabrication-prone local
-  120B (documented, prompt-resistant — `../plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`)
+  120B (documented, prompt-resistant — `../archive/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`)
   in every turn's hot path re-imports the exact failure this repo already engineers
   around. The method becomes: **Tier 0 offload (verbatim, reuse `tool_artifacts`) +
   Tier 1 deterministic, LLM-free structured eviction** (drop stale reasoning /
@@ -282,7 +282,7 @@ Checklist for the eventual build:
 
 The local gpt-oss-120b's documented failure mode is **fabricated precision** —
 inventing a sample size, a "doubling", a wrong year (evidence in
-`../plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`, survived three prompt versions). So:
+`../archive/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`, survived three prompt versions). So:
 
 1. **Offload beats summarize** — every artifact-backed body evicted-with-reference
    is one thing the model never has to (mis)summarize.

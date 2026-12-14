@@ -33,8 +33,8 @@ async def _owner_principal_id(maker: async_sessionmaker[AsyncSession]) -> str | 
     """The owner principal the PWA's logins use, as a string (`auth.owner`). It was
     `WHERE kind='owner' LIMIT 1` — unordered, so on a box whose owner key had been rotated it
     usually returned the oldest, REVOKED row, and every headless "act as the owner" caller
-    (the plan continuations, the note conversation, Minecraft_Dave's door, the deepest push
-    leg, the desk panel) filed its work under a principal the PWA no longer logs in as."""
+    (the plan continuations, the note conversation, Minecraft_Dave's door, the desk panel)
+    filed its work under a principal the PWA no longer logs in as."""
     return await owner_principal_id(maker)
 
 

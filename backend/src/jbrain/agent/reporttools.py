@@ -1,7 +1,6 @@
 """jerv's `save_report`: the last task of a research plan (docs/plans/JERV_PLANS_AND_TASKS_PLAN.md
 P3). It files a report jerv wrote in its own context into the research library and shows the
-same report card `deep_research` does, which stays offered beside it until the owner confirms
-this path works.
+same report card every saved report does.
 
 The guard is the citation check. A report cites with `[^n]` markers against an ordered list of
 URLs, and every URL must be a page a tool actually opened and read in this conversation: this
@@ -29,8 +28,8 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger()
 
-# The library row's tool tag: dedup is per (question, tool), so a plan report and a
-# deep_research report on one question sit side by side for the comparison.
+# The library row's tool tag: dedup is per (question, tool), so a plan report sits beside an
+# older deep_research report on the same question rather than replacing it.
 REPORT_TOOL = "plan_report"
 MAX_REPORT_CHARS = 200_000
 MAX_SOURCES = 120

@@ -5,7 +5,7 @@
 # per run. The five gather angles bake in the accuracy + fairness discipline the research
 # threads settled on (verify an absence before asserting it; label a legal matter by its
 # real status; date and cite every claim to a primary source). See
-# docs/plans/REPORT_PRESET_PLAN.md.
+# docs/archive/REPORT_PRESET_PLAN.md.
 name: candidate_profile
 description: Evidence-first accountability profile of one candidate — voting/legislative record, career & offices held, finances & funding, positions over time, and controversies/legal record, with campaign rhetoric checked against the record.
 output_kind: report

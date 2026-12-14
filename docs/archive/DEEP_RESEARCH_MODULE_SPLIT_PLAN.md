@@ -1,6 +1,6 @@
 # deep_research.py module split — break the orchestrator monolith apart
 
-> **Status:** Proposed · **Last verified:** 2026-08-09
+> **Status:** Superseded · **Last verified:** 2026-12-14 — by `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4, which deleted the pipeline this plan built: research is now a plan Jerv works in its own context, filed with `save_report`. The module it would have split no longer exists. Prior status: Proposed
 
 `backend/src/jbrain/agent/deep_research.py` has grown to ~2,300 lines. It holds the
 `DeepResearchService` orchestrator AND every supporting concern around it — the citation

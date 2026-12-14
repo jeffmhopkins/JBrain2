@@ -333,7 +333,7 @@ class PlanContinuationRunner:
             # it. Without this `live.task` stayed None, so Stop was a silent no-op for a
             # continuation — the step ran to completion and the loop re-armed, and Stop appeared
             # to "do nothing". `root_tree=True` seeds the turn as a fan root so its steps may call
-            # deep_research/spawn (else those refuse "only available in an interactive owner turn").
+            # spawn_subagent (else it refuses "only available in an interactive owner turn").
             # The turn's task copies this scope, so every call the step makes lists under
             # the chat it continues.
             with model_calls.about(
@@ -424,8 +424,8 @@ class PlanContinuationRunner:
             if status == "done":
                 # Safety net for the "step never checked off" loop: if the turn finished with a
                 # visible answer but recorded NO progress (jerv never updated the plan — common
-                # when the step's action was a single deep_research call that already produced and
-                # persisted a report, so jerv just recapped), the box never ticked and the loop
+                # when the step's action was a single tool call that already produced and
+                # persisted a result, so jerv just recapped), the box never ticked and the loop
                 # would re-run the SAME step. Record the turn's answer deterministically so the box
                 # ticks and the plan advances (the rich report, if any, is in the library anyway).
                 # It also keeps `results` index-aligned to the steps — a tick with no appended

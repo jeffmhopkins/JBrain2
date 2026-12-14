@@ -266,15 +266,14 @@ def computation_marker_note(n: int) -> str:
 class ToolCallBudget:
     """A hard, engine-enforced ceiling on how many times one agent may call a given tool
     this run — the mechanical backstop for a persona whose PROMPT states a budget the model
-    then ignores (the deep-research scout: gpt-oss treats a named-source list as a checklist
-    and searches once per outlet, then follows lead after lead, running to the step cap
+    then ignores (the old research scout: gpt-oss treated a named-source list as a checklist
+    and searched once per outlet, then followed lead after lead, running to the step cap
     regardless of the "AT MOST N" wording; MODEL_PROMPTING.md). The tool handler counts each
     call against `used`, refuses the call once `used >= limit`, and annotates every result
     with what's left, so the contract holds no matter the model or reasoning effort. Not
     frozen — `used` is incremented in place; one instance is built per `run` (per child), so
-    the scope is exactly this agent's turn. The scout carries two: a tight `web_search` cap
-    (its over-search was the first runaway) and a looser `web_fetch` cap (once searches were
-    capped the fetch loop became the new long pole — 23 reads in one scout)."""
+    the scope is exactly this agent's turn. The canvas, html and graph-write tools carry
+    their own; a persona can also set `web_search` / `web_fetch` caps."""
 
     limit: int
     used: int = 0
@@ -314,9 +313,9 @@ class ToolContext:
     # The per-conversation model pick (a "provider:model" spec, e.g. local:qwen3.8-27b-q4)
     # the omnibox chose for THIS conversation — the same value AgentLoop routes turns onto as
     # `spec_override` — or None for the resolved default. Threaded onto the ctx so a tool that
-    # enqueues a background follow-up (deep_research → its `research.title` job) can route that
+    # enqueues a background follow-up (save_report → its `research.title` job) can route that
     # follow-up onto the SAME model the conversation ran on, instead of falling back to the
-    # persistent agent.turn. Set from AgentLoop._model_override; None for background/deepest runs.
+    # persistent agent.turn. Set from AgentLoop._model_override; None for background runs.
     model_override: str | None = None
     here: tuple[float, float] | None = None
     here_as_of: datetime | None = None
@@ -557,7 +556,7 @@ class AgentResult:
     # tool calls — never parsed from prose), accumulated across every step. The
     # non-streaming `run()` path aggregates them here so a caller that only sees the
     # AgentResult (a spawned sub-agent) can still recover the sources behind the answer —
-    # otherwise a child's citations die at its boundary (deep_research's global registry).
+    # otherwise a child's citations die at its boundary.
     web_sources: tuple[WebSource, ...] = ()
     # The run's tool steps and reasoning trace, folded into the SAME persisted-transcript
     # shape the streaming parent turn produces (transcript_accumulator.py) — so a spawned

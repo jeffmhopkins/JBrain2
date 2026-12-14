@@ -1,6 +1,6 @@
 # Report Presets & Batch Runs — uniform reports, run down a list
 
-> **Status:** In progress · **Last verified:** 2026-08-23 (live-run tuned) · **Waves:** P1✅ P2◻️ P3✅
+> **Status:** Superseded · **Last verified:** 2026-12-14 — by `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4, which deleted the pipeline this plan built: research is now a plan Jerv works in its own context, filed with `save_report`. The presets themselves live on as `plan(template=…)` templates and the `news_briefing` engine's `daily_news`; `compare_candidates` and the batch runs (P2) went with the pipeline. Prior status: In progress · **Waves:** P1✅ P2◻️ P3✅
 
 The deep-research engine plans each report's shape fresh every run, so two reports on
 comparable subjects (say, two candidates on the same ballot) come out structurally

@@ -1,6 +1,6 @@
 ---
 name: research_report
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -33,8 +33,8 @@ examples:
   - {action: list}
   - {action: read, id: "rr_9f2c"}
 ---
-Read the owner's library of saved deep-research reports — the cited reports the `deep_research`
-tool persisted on earlier questions. ONE tool, three read actions — set `action`:
+Read the owner's library of saved research reports — the cited reports saved on earlier questions
+(by `save_report`, `news_briefing`, or the old `deep_research`). ONE tool, three read actions — set `action`:
 
 - search — find stored reports matching `query`; returns each match's question, id, and an
   excerpt. Reach for this when the owner asks what a report FOUND.

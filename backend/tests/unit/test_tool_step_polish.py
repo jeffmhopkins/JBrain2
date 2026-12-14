@@ -34,6 +34,10 @@ _SYNTHETIC = {"queued"}
 # added here whose sidecar exists fails immediately.
 _FORWARD: set[str] = set()
 
+# Tools that no longer exist but still appear in old chats, which keep their step labels and
+# collapsed-row arguments (JERV_PLANS_AND_TASKS_PLAN.md P4 keeps old chats readable).
+_RETIRED = {"deep_research", "deepest_research", "deep_produce", "decompose_research"}
+
 
 def test_forward_entries_are_deleted_once_their_sidecar_lands() -> None:
     landed = sorted(_FORWARD & set(_roster()))
@@ -156,10 +160,6 @@ _AUTHORS_BRIEF = {
     "crop_regions",
     "current_location",
     "current_time",
-    "decompose_research",
-    "deep_produce",
-    "deep_research",
-    "deepest_research",
     "device_status",
     "edit_image",
     "external_video",
@@ -394,7 +394,7 @@ def test_the_structural_tools_really_do_surface_structure() -> None:
 
 def test_frontend_maps_carry_no_stale_tools() -> None:
     src = _summary_src()
-    known = set(_roster()) | _SYNTHETIC | _FORWARD
+    known = set(_roster()) | _SYNTHETIC | _FORWARD | _RETIRED
     stale = sorted((set(_step_labels(src)) | set(_inline_args(src)) | _no_inline(src)) - known)
     assert not stale, (
         "these entries in toolSummary.ts no longer match any .tool sidecar (renamed or "

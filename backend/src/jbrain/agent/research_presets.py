@@ -1,13 +1,10 @@
-"""Saved, parameterized report PRESETS for the deep-research engine
-(docs/plans/REPORT_PRESET_PLAN.md).
+"""Saved, parameterized report PRESETS (docs/archive/REPORT_PRESET_PLAN.md): the daily briefing
+(`news_briefing`) and the research-plan templates (`plan(template=…)`).
 
 A preset is a checked-in template that pins a report's SHAPE — its section outline and
 the gather angles the research children work — so the same structure comes out for every
 subject you point it at (every candidate on a ballot, every product in a bake-off). It is
-the saved, variable-filled twin of the dict the planner (`deep_research._plan`) normally
-invents fresh each run: supply it and the engine skips planning and runs the fixed plan;
-omit it and the run self-orchestrates exactly as before (presets are strictly opt-in, the
-default path is byte-unchanged).
+what a template renders into a draft plan's tasks, and what the briefing engine runs.
 
 A preset file is pure YAML (`*.preset`) with `{{ variable }}` slots — the SAME mustache
 the prompt files use — filled per run from a `variables` dict. Rendering is strict: a
@@ -15,10 +12,8 @@ template that names a variable the caller didn't supply is a clean refusal, neve
 substitution, so a half-filled report can't ship. Structure is validated at load
 (startup), like every prompt file, so a malformed preset fails fast rather than mid-run.
 
-This module is deliberately free of any `deep_research` import (the dependency runs one
-way — `deep_research` reads presets), so the value allowlists it can't see here
-(`output_kind`, `source_mode`) are validated by the engine when it consumes a rendered
-preset, not here.
+The value allowlists (`output_kind`, `source_mode`) are checked by each consumer when it takes
+a rendered preset (`news_briefing` refuses anything but a web briefing), not here.
 """
 
 from __future__ import annotations

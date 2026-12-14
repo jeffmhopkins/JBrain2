@@ -1,6 +1,7 @@
-"""jerv's deep-research report library tools: the read umbrella `research_report(action=…)`
+"""jerv's research report library tools: the read umbrella `research_report(action=…)`
 (search / list / read) plus the separate `show_research_report` and `remove_research_report`
-(the reports the `deep_research` tool persisted in external.research_corpus).
+(the reports `save_report`, `news_briefing` and the old `deep_research` persisted in
+external.research_corpus).
 
 The three READ operations collapse into one action-dispatched `research_report` tool
 (TOOL_CATALOG_PLAN); show (renders a card) and remove (stages a deletion proposal) stay separate
@@ -118,7 +119,7 @@ def build_research_report_handlers(
             maker, limit=limit, offset=(page - 1) * limit, principal_id=ctx.session.principal_id
         )
         if total == 0:
-            return "The research library is empty — no deep-research reports have been saved yet."
+            return "The research library is empty — no research reports have been saved yet."
         noun = "report" if total == 1 else "reports"
         pages = (total + limit - 1) // limit
         if not reports:  # page past the last

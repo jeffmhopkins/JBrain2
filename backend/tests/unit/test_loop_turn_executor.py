@@ -149,14 +149,14 @@ async def test_run_turn_passes_the_window_and_returns_the_context_fill(
 
 
 @pytest.mark.asyncio
-async def test_root_tree_seeds_a_rooted_fan_so_deep_research_is_allowed(
+async def test_root_tree_seeds_a_rooted_fan_so_spawn_is_allowed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`root_tree=True` (the plan-continuation path) seeds this turn as the ROOT of a sub-agent
     fan — a `TreeState` with a real budget — exactly as /chat does. That non-None `ctx.tree` is
-    what lets a plan step call deep_research/deep_produce/spawn (all of which refuse when
-    `ctx.tree is None`). Without it a plan whose steps ARE deep-research runs got 'only available
-    in an interactive owner turn' on every step."""
+    what lets a plan step call spawn_subagent (which refuses when `ctx.tree is None`). Without
+    it a plan whose steps fanned out got 'only available in an interactive owner turn' on every
+    step."""
     monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
     executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
 

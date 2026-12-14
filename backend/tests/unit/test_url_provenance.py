@@ -328,7 +328,7 @@ async def test_a_sub_agent_inherits_its_parents_sites_not_its_brief() -> None:
 
 
 async def test_a_child_with_no_parent_set_seeds_from_its_brief() -> None:
-    """The deepest orchestrator holds no set, so its children scan their own brief."""
+    """A parent with no set leaves its children to scan their own brief."""
     net = _Net()
     loop, _fake = _loop(net, _calls(("web_fetch", {"url": "https://task-site.com/r"})))
     await loop.run(

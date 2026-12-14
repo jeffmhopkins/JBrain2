@@ -68,7 +68,7 @@ WEB_TOOLS = frozenset({"web_search", "web_fetch"})
 #   the same reasoning contracts.py records for the radio tools: `web` is the opt-in,
 #   never-in-the-wildcard class, and a tool that executes model-authored code must be
 #   granted deliberately per persona, never absorbed by a wildcard. curator therefore holds
-#   it through `extra_tools`, the way it holds `deep_produce`.
+#   it through `extra_tools`.
 #
 # `run_python` is absent from the registry when the sandbox is unconfigured, so naming it
 # in an allowlist is harmless on a box without it — the same degrade as the image tools.
@@ -87,39 +87,6 @@ MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
 SPAWN_TOOL = "spawn_subagent"
-
-# The deep-research primitive (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md): jerv's one-call
-# bounded plan→gather→reflect→refill→synthesize→critique run over the web-sandboxed fan.
-# Like `spawn_subagent` it is `web`-gated and NEVER_DEFAULT, so curator's `tools=None`
-# wildcard can never absorb it; only jerv holds it, and a child never does (a child is a
-# leaf — the tool refuses at depth > 0).
-DEEP_RESEARCH_TOOL = "deep_research"
-
-# The two-tier decomposition primitive (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R2): a
-# TASK-AGENT-only affordance that lets a depth-1 research_deep child split its assigned
-# sub-question into one bounded fan of depth-2 sub agents, ONCE. `web`-gated and
-# NEVER_DEFAULT like the other spawn primitives; the handler refuses at depth 0 (the
-# orchestrator plans its own fan) and past the run's `max_depth`, so it is inert outside
-# a deepest run that seeded a two-tier tree. Deliberately NOT in JERV_TOOLS: an interactive
-# jerv turn is depth 0, so offering it there only spends prompt on a tool whose every call
-# refuses. The clamp reaches it through DEEPEST_RUN_TOOLS instead — the background deepest
-# orchestrator's ceiling — which is the only path that ever spawns a research_deep agent.
-DECOMPOSE_TOOL = "decompose_research"
-
-# The no-holds background research primitive (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R7):
-# jerv's enqueue-and-return kickoff for an autonomous, two-tier, minutes-to-hours run. Like
-# the other spawn primitives it is `web`-gated and NEVER_DEFAULT (only jerv holds it), and a
-# child never does (the handler refuses at depth > 0).
-DEEPEST_RESEARCH_TOOL = "deepest_research"
-
-# The deep-produce verb (docs/plans/DEEP_PRODUCE_PLAN.md): the SAME engine as deep_research,
-# but the caller chooses the artifact via `output_kind` (+ an optional `objective` shaping
-# directive). W1 grants it to jerv only — a standalone research/produce capability. Like the
-# other spawn-backed primitives it is NEVER_DEFAULT, so curator's `tools=None` wildcard never
-# absorbs it (the curator seed path is W2, via a per-profile `extra_tools` grant). `read`-class
-# so that future curator grant is gated by health RLS, not the web gate; jerv holds it by
-# explicit allowlist regardless of class.
-DEEP_PRODUCE_TOOL = "deep_produce"
 
 # The question tool, named here because four personas grant it and one must NEVER: see
 # NON_OWNER_PERSONAS below and `agents.py`'s own argument for keeping it out of the
@@ -308,15 +275,6 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         ASK_OWNER_TOOL,
         # The spawn primitive — jerv is the spawner (docs/archive/SUBAGENT_SPAWNING_PLAN.md).
         SPAWN_TOOL,
-        # The deep-research primitive — jerv orchestrates a bounded research run over the
-        # same fan (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md).
-        DEEP_RESEARCH_TOOL,
-        # The deep-produce verb — the same engine as deep_research, but jerv chooses the
-        # artifact (plan/table/brief/…) via output_kind (DEEP_PRODUCE_PLAN.md, W1).
-        DEEP_PRODUCE_TOOL,
-        # The deepest-research primitive — jerv kicks off a no-holds background run and
-        # returns immediately (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R7).
-        DEEPEST_RESEARCH_TOOL,
         # The daily news briefing on its own engine, so research can move to plans without
         # taking the briefing with it (JERV_PLANS_AND_TASKS_PLAN.md §6).
         "news_briefing",
@@ -344,13 +302,6 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "jcontrol",
     }
 )
-
-# The ceiling a BACKGROUND deepest run's children clamp to (deepest_run.py): jerv's tools
-# plus `decompose_research`, the one tool only a `research_deep` task agent ever calls. It
-# lives here rather than in JERV_TOOLS so an interactive jerv turn is not offered a tool
-# that refuses at depth 0 — the clamp is the only consumer, and this is its only path
-# (a research_deep fan activates solely under a two-tier tree, DEEPEST_RESEARCH_TOOL_PLAN R4).
-DEEPEST_RUN_TOOLS = JERV_TOOLS | frozenset({DECOMPOSE_TOOL})
 
 # The archivist persona's allowlist: the Gmail organize-an-inbox tools and nothing
 # else (the `web` permission class, opt-in like jerv's). The archivist reads no
@@ -547,13 +498,6 @@ SUBAGENT_PERSONAS = frozenset(
         "research",
         "review",
         "summarize",
-        "research_library",
-        "review_library",
-        "research_reports",
-        "review_reports",
-        "research_deep",
-        "research_scout",
-        "research_fetch",
     }
 )
 
@@ -564,89 +508,13 @@ SUBAGENT_PERSONAS = frozenset(
 # NO `current_location` (M2) either: the location read is never in a child persona.
 # This allowlist is a ceiling — a child's effective tools are still clamped to the
 # parent's at dispatch.
-# `news_search`/`science_search` ride the research gather personas too — a deep-research
-# gather on a current-events or scholarly angle wants the categorized search, not just the
-# general web. Flows to `research` (single-phase gather), `research_deep` (deepest task agent,
-# via RESEARCH_DEEP_TOOLS), and `review` — so EVERY deep-research fan can reach them, not only
-# the preset scout path (research_scout already holds them). All ⊆ jerv, so the clamp keeps them.
+# `news_search`/`science_search` ride the research children too: an angle on current events or
+# scholarship wants the categorized search, not just the general web. All ⊆ jerv, so the
+# clamp keeps them.
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
     {*MATH_TOOLS, "news_search", "science_search", "news_feed", "current_time", "portal_search"}
 )
 REVIEW_TOOLS = RESEARCH_TOOLS
-# The two-phase (scout → read) gather personas (REPORT_PRESET_PLAN.md), split by ROLE (not by a
-# hard tool line): the scout finds sources, the reader writes findings from them.
-# - research_scout: the LEAD-FOLLOWER — `web_search` + `web_fetch` + clock. It searches and
-#   FOLLOWS LEADS (opens a hub/section/search page to discover the specific article URLs behind
-#   it), then surfaces those URLs. Its PROSE is discarded by the engine (only the URLs it touched
-#   become candidates), so it can never leak a snippet claim into the report — but with fetch it
-#   can hand the reader real ARTICLE URLs instead of a hub the reader would only see headlines on.
-# - research_fetch: the READER — `web_fetch` + clock, NO `web_search`. It OPENS the specific URLs
-#   it is handed and reports only what those pages say. The missing search tool is the point: it
-#   can't wander off searching, so its whole job is the deep read the writer's findings rest on.
-# Both are leaves (no spawn), KB-less, and ⊆ jerv's tools (the parent⊆child clamp keeps them).
-# `news_search` and `science_search` ride the scout too — for a current-events or scholarly
-# angle it finds dated article / paper leads from the news / science engines (all three share the
-# one `web_search` budget, so switching tools can't sidestep the cap). `news_feed` also rides the
-# scout — curated per-category feeds are the daily brief's un-throttled discovery source
-# (NEWS_FEED_PLAN.md) — and shares that SAME search budget: a discovery call is a discovery call,
-# so a scout can't turn one news_feed into an unbounded fan of outbound feed fetches (the model
-# runs to its step cap regardless of the prompt). The reader (research_fetch/FETCH_TOOLS) does NOT
-# get it — it stays search-less by design so it can't wander off its handed URL list.
-SCOUT_TOOLS = frozenset(
-    {
-        *MATH_TOOLS,
-        "web_search",
-        "news_search",
-        "science_search",
-        "news_feed",
-        "web_fetch",
-        "current_time",
-    }
-)
-FETCH_TOOLS = frozenset({*MATH_TOOLS, "web_fetch", "current_time"})
-# The scout's HARD `web_search` ceiling, enforced by the engine (the web_search handler counts
-# against it and refuses past it) — not by the prompt, which states the same number but which
-# gpt-oss ignores, searching once per named outlet until the step cap stops it at ~40 tool calls
-# and ~11 min (a live daily-news run; MODEL_PROMPTING.md). 8 gives a multi-angle brief a few
-# aimed searches per facet with headroom, while capping the runaway. `web_fetch` stays uncapped
-# so the scout can still follow a hub to the real article. Keep this in sync with the number the
-# research_scout prompt states.
-SCOUT_SEARCH_BUDGET = 8
-# The scout's HARD `web_fetch` ceiling, also engine-enforced. Capping search alone just moved
-# the runaway to fetches — a live run showed one scout open 23 pages through the reader fallback
-# over ~10 min while its 4 peers finished in 2-3 min. 10 lets a scout confirm a handful of leads
-# and follow a hub or two to the real articles; past it, the fetch handler refuses and tells the
-# scout to return its sources. Looser than the search cap (fetching IS the scout's confirm step),
-# but bounded so no single scout can drag the whole scout phase.
-SCOUT_FETCH_BUDGET = 10
-# research_deep: the TASK-AGENT tier of a deepest-research run (max_depth=2). Identical to
-# `research` — same web sandbox, no KB, no location — PLUS the one-shot `decompose_research`
-# tool, so a task agent may split a genuinely compound sub-question into a bounded fan of
-# depth-2 sub agents. The sub agents run plain `research` (no decompose), so the recursion
-# is exactly one tier and the parent⊆child clamp keeps a sub agent from ever holding
-# decompose. Inert outside a max_depth=2 tree (the handler is depth-guarded).
-RESEARCH_DEEP_TOOLS = RESEARCH_TOOLS | frozenset({DECOMPOSE_TOOL})
-# research_library / review_library children: the video-library corpus tools and the
-# dataless clock, and NO web tools — `deep_research`'s `sources=library` /
-# `library_first` gather/refill/analyst fans run these so a corpus-scoped run touches
-# the open web only where the mode explicitly allows it (DEEP_RESEARCH_VIDEO_SOURCES_PLAN.md).
-# the `external_video` read umbrella self-scopes its own `external`-domain read, so a child
-# holding it reaches the corpus and nothing owner-authored. Like the web children they are
-# leaves (no `spawn_subagent`) and KB-less. jerv holds `external_video`, so the parent⊆child
-# clamp keeps it; show/remove are separate tools, never granted here.
-RESEARCH_LIBRARY_TOOLS = frozenset({*MATH_TOOLS, "external_video", "current_time"})
-REVIEW_LIBRARY_TOOLS = RESEARCH_LIBRARY_TOOLS
-# research_reports / review_reports children: the research-REPORT library read tools and the
-# dataless clock, and NO web tools — `deep_research`'s `sources=reports` (the compare-from-
-# library family) gather/refill/analyst/critique fans run these so the run reads ONLY the
-# owner's stored deep-research reports and never the open web. The read umbrella self-scopes its
-# own `external`-domain read (the same corpus domain as the reports), so a child holding it
-# reaches the report library and nothing owner-authored. Leaves (no `spawn_subagent`), KB-less;
-# jerv holds `research_report`, so the parent⊆child clamp keeps it. show_/remove_ are separate
-# tools, never granted here — a sub-agent needs only to find and read, never to render a card to
-# the owner or stage a deletion (the read-only umbrella is exactly that boundary).
-RESEARCH_REPORTS_TOOLS = frozenset({*MATH_TOOLS, "research_report", "current_time"})
-REVIEW_REPORTS_TOOLS = RESEARCH_REPORTS_TOOLS
 # summarize: a transform that holds the arithmetic pair and nothing else — it cannot reach
 # the web and cannot spawn. The pair is granted because rolling a set of findings into a
 # summary is exactly where a total or a percentage gets quietly invented, which is the
@@ -887,17 +755,16 @@ class AgentProfile:
     reads_knowledge_base: bool
     budget_multiplier: int = 1
     # Hard per-run `web_search` / `web_fetch` ceilings the engine enforces for this persona
-    # (None = uncapped, the default). Only the scout sets them: its prompt states budgets gpt-oss
-    # ignores, so the loop counts calls against these and refuses past them (ToolCallBudget in
-    # loop.py). The reader (`research_fetch`) is deliberately left uncapped — it must open every
-    # URL it is handed.
+    # (None = uncapped, the default), for a persona whose prompt states a budget the model
+    # ignores: the loop counts calls against these and refuses past them (ToolCallBudget in
+    # loop.py). No persona sets them since the research scout went with deep_research.
     search_budget: int | None = None
     fetch_budget: int | None = None
     # A per-persona grant of otherwise-excluded tools, admitted ahead of the registry's
     # web/NEVER_DEFAULT gates (toolregistry._admits `extra`). Lets a `tools=None` wildcard
     # agent hold ONE such tool without widening the wildcard for every web/spawn tool —
-    # curator holds `deep_produce` this way (DEEP_PRODUCE_PLAN.md, D1). Empty for everyone
-    # else, so no other persona's admitted set changes.
+    # curator holds `run_python` and `ask_owner` this way. Empty for everyone else, so no
+    # other persona's admitted set changes.
     extra_tools: frozenset[str] = frozenset()
 
 
@@ -931,24 +798,21 @@ def _profile(
 # co-located .prompt files"). `curator` reuses the original Full Brain system
 # prompt unchanged, so its persona and pinned version are exactly as before.
 AGENTS: dict[str, AgentProfile] = {
-    # curator holds `deep_produce` via extra_tools (ahead of the NEVER_DEFAULT gate) so a
-    # health-scoped Full Brain session can run a records-grounded produce (DEEP_PRODUCE_PLAN
-    # W2) — without widening its wildcard to any web/spawn tool.
     "curator": _profile(
         "curator",
         "system.prompt",
         tools=None,
         reads_knowledge_base=True,
-        # `run_python` rides extra_tools for the same reason as deep_produce: it is
-        # `web`-class so the wildcard can never absorb it, and curator holding it has to be a
+        # `run_python` rides extra_tools because it is `web`-class, so the wildcard can never
+        # absorb it, and curator holding it has to be a
         # deliberate line rather than a side effect of a class. `calculate` needs no grant —
         # it is `read`-class and the wildcard admits it.
-        # `ask_owner` rides extra_tools for the third time over: it is NEVER_DEFAULT, so the
+        # `ask_owner` rides extra_tools too: it is NEVER_DEFAULT, so the
         # wildcard cannot absorb it, and a tool that puts a question in front of the owner
         # and ENDS THE TURN has to be a deliberate line per persona rather than a class
         # (SHOW_THE_WORKING_PLAN.md W4). In a plain conversation it records its set on the
         # turn rather than on a note conversation; the halt is the same.
-        extra_tools=frozenset({DEEP_PRODUCE_TOOL, RUN_PYTHON_TOOL, ASK_OWNER_TOOL}),
+        extra_tools=frozenset({RUN_PYTHON_TOOL, ASK_OWNER_TOOL}),
     ),
     # teacher is the one persona whose EMPTY allowlist was the design, so widening it is a
     # deliberate reversal, owner-decided: a Socratic tutor that cannot check a student's
@@ -968,11 +832,10 @@ AGENTS: dict[str, AgentProfile] = {
         "jerv.prompt",
         tools=JERV_TOOLS,
         reads_knowledge_base=False,
-        # 6 (not the archivist's 4): jerv's heaviest turn is a breadth-5 two-wave
-        # deep_research fan, which was co-saturating the 4x tree pool (~10M) and the
-        # wall-clock at once — 6 lifts the children pool to ~15M to match the widened
-        # wall-clock (tree.py). An ordinary jerv chat turn spends far less; this is the
-        # ceiling a full research fan draws on, not a target.
+        # 6 (not the archivist's 4): sized when jerv's heaviest turn was a breadth-5
+        # two-wave research fan, which co-saturated the 4x tree pool (~10M) and the
+        # wall-clock at once. A research plan works in jerv's own context now; this stays
+        # the ceiling a two-wave spawn_subagent fan draws on, not a target.
         budget_multiplier=6,
     ),
     "archivist": _profile(
@@ -1046,76 +909,12 @@ AGENTS: dict[str, AgentProfile] = {
         reads_knowledge_base=False,
         budget_multiplier=2,
     ),
-    # The two-phase gather personas (REPORT_PRESET_PLAN.md). scout SEARCHES an angle to surface
-    # candidate URLs (no fetch); fetch OPENS the URLs it's handed and reports only page text (no
-    # search). 2x like the other web children — a focused search / a page read plus its summary.
-    "research_scout": _profile(
-        "research_scout",
-        "research_scout.prompt",
-        tools=SCOUT_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-        search_budget=SCOUT_SEARCH_BUDGET,
-        fetch_budget=SCOUT_FETCH_BUDGET,
-    ),
-    "research_fetch": _profile(
-        "research_fetch",
-        "research_fetch.prompt",
-        tools=FETCH_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
-    # The task-agent tier of a deepest-research run: `research` plus the one-shot
-    # decomposition tool. Same sandbox and budget; the extra tool lets it spawn ONE fan
-    # of depth-2 sub agents (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R2).
-    "research_deep": _profile(
-        "research_deep",
-        "research_deep.prompt",
-        tools=RESEARCH_DEEP_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
     "summarize": _profile(
         "summarize",
         "summarize.prompt",
         tools=SUMMARIZE_TOOLS,
         reads_knowledge_base=False,
         budget_multiplier=1,
-    ),
-    # The corpus twins of research/review: same sandbox, same budget, but their tools
-    # are the video-library corpus reads instead of the web. deep_research routes the
-    # gather/refill/analyst fans here for its library source modes.
-    "research_library": _profile(
-        "research_library",
-        "research_library.prompt",
-        tools=RESEARCH_LIBRARY_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
-    "review_library": _profile(
-        "review_library",
-        "review_library.prompt",
-        tools=REVIEW_LIBRARY_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
-    # The research-report-library twins: same sandbox, but their tools are the stored
-    # research-report reads instead of the web or the video corpus. deep_research routes
-    # the gather/refill fans (research_reports) and the analyst/critique grounding fans
-    # (review_reports) here for its `sources=reports` compare-from-library mode.
-    "research_reports": _profile(
-        "research_reports",
-        "research_reports.prompt",
-        tools=RESEARCH_REPORTS_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
-    "review_reports": _profile(
-        "review_reports",
-        "review_reports.prompt",
-        tools=REVIEW_REPORTS_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
     ),
     # The guided-intake interviewer (docs/archive/GUIDED_INTAKE_PLAN.md). A closed, capture-only
     # persona a non-owner stranger runs: empty tool allowlist, no knowledge base, and a 1x
@@ -1253,6 +1052,21 @@ def is_owner_agent(name: str) -> bool:
     return name in OWNER_AGENTS
 
 
+# Child personas deleted with the old research pipeline (JERV_PLANS_AND_TASKS_PLAN.md P4), each
+# mapped to the sandboxed web leaf it was a variant of. Old child sessions and Tasks still carry
+# these names (the `agent` CHECKs admit them), and without the map `agent_for`'s curator
+# fallback would turn a KB-less leaf into the Full Brain wildcard reading the row's scopes.
+RETIRED_PERSONAS: dict[str, str] = {
+    "research_scout": "research",
+    "research_fetch": "research",
+    "research_deep": "research",
+    "research_library": "research",
+    "research_reports": "research",
+    "review_library": "review",
+    "review_reports": "review",
+}
+
+
 def agent_for(name: str) -> AgentProfile:
     """The profile for a stored agent name, falling back to the default for an
     unknown value — a defensive default so an old or malformed row still runs as
@@ -1265,8 +1079,10 @@ def agent_for(name: str) -> AgentProfile:
     This is the UNATTENDED resolution, and it is the one every caller gets by default —
     the worker's note pass, the task runner, the session listing. The owner's own reply
     turn asks for the wider surface explicitly through `agent_for_owner_reply`, so a
-    caller that forgets the distinction gets the narrow set, never the wide one."""
-    return AGENTS.get(name, AGENTS[DEFAULT_AGENT])
+    caller that forgets the distinction gets the narrow set, never the wide one.
+
+    A retired child persona resolves to its sandboxed successor, never the curator."""
+    return AGENTS.get(RETIRED_PERSONAS.get(name, name), AGENTS[DEFAULT_AGENT])
 
 
 NOTE_INGEST_AGENT = "note_ingest"
