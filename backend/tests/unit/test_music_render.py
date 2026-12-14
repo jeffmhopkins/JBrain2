@@ -302,3 +302,40 @@ async def test_render_seconds_are_the_render_alone(tmp_path: Path) -> None:
     svc, _, repo, _ = _service(_provision(tmp_path))
     await svc.music(_OWNER, prompt="ambient", duration_s=30)
     assert repo.inserted is not None and repo.inserted["render_seconds"] >= 0.0
+
+
+async def test_a_freed_model_is_waited_for_before_admission(tmp_path: Path) -> None:
+    """ComfyUI's /free unloads a moment after it answers: the track is admitted once the
+    room shows, not refused against klein's departing weights."""
+    gateway = FakeComfyUiGateway()
+    readings: list[float] = []
+
+    def read() -> tuple[float, float]:
+        # Tight until the free has been asked for, then the room comes back two reads later.
+        free = 10.0 if len(gateway.frees) == 0 or len(readings) < 3 else 60.0
+        if gateway.frees:
+            readings.append(free)
+        return 121.0, 121.0 - free
+
+    async def sleep(seconds: float) -> None:
+        if seconds >= 300:
+            await asyncio.Event().wait()
+
+    fake = FakeImageGen()
+    svc = ImageRenderService(
+        fake,
+        _Blobs(),  # type: ignore[arg-type]
+        _ImageRepo(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        gateway,
+        _provision(tmp_path, MUSIC_MODEL, "flux2-klein-4b"),
+        music_repo=_MusicRepo(),  # type: ignore[arg-type]
+        read_memory=lambda: (121.0, 61.0),
+        floor_gb=6.0,
+        idle_unload_s=300,
+        sleep=sleep,
+    )
+    await svc.generate(_OWNER, prompt="a ship", aspect="square", resolution="tiny")
+    svc._read_memory = read
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is not None and len(gateway.frees) == 1

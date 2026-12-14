@@ -65,6 +65,8 @@ const SIGS: Array<{ value: MusicTimeSignature; label: string }> = [
 const SIG_LABEL: Record<string, string> = { "2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8" };
 
 const DURATIONS = [30, 60, 120, 180];
+// After an edge timeout, when to look for the track the box was still finishing.
+const RELIST_AFTER_MS = 90_000;
 const BPM_MIN = 40;
 const BPM_MAX = 200;
 const BPM_DEFAULT = 90;
@@ -244,10 +246,13 @@ export function MusicScreen({
   const bodyRef = useRef<HTMLDivElement>(null);
   const libRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const relist = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(relist.current), []);
 
-  function loadLibrary(): () => void {
+  // `quiet`: a background re-check that keeps what is shown when it fails.
+  function loadLibrary(quiet = false): () => void {
     let stale = false;
-    setLibraryError(false);
+    if (!quiet) setLibraryError(false);
     api
       .listGeneratedMusic()
       .then((list) => {
@@ -256,7 +261,7 @@ export function MusicScreen({
         setGate((g) => (g === "disabled" ? "ready" : g));
       })
       .catch((err: unknown) => {
-        if (stale) return;
+        if (stale || quiet) return;
         // The routes 404 on a box without music; any other failure is a load error.
         if (err instanceof ApiError && err.status === 404) setGate("disabled");
         else setLibraryError(true);
@@ -339,8 +344,11 @@ export function MusicScreen({
       }
       setRender({ phase: "error", ...failure, retry: req });
       // A long track can outlast the tunnel's edge timeout while the box finishes and stores
-      // it, so look again rather than leave a finished track out of the library.
-      loadLibrary();
+      // it: look again now and once more later, quietly, so a track that lands is not missed.
+      loadLibrary(true);
+      if (err instanceof ApiError && (err.status === 504 || err.status === 524)) {
+        relist.current = window.setTimeout(() => loadLibrary(true), RELIST_AFTER_MS);
+      }
     }
   }
 

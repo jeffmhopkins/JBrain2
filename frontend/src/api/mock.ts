@@ -7140,7 +7140,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
         {
           detail:
             "Not enough free memory to render beside the loaded language model: 8.2 GB free " +
-            "above the 6 GB floor, and a track needs about 14 GB. Nothing was unloaded.",
+            "above the 6 GB floor, and a track needs about 14 GB. The language model was not touched.",
         },
         503,
       );

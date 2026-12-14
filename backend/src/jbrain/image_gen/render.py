@@ -141,6 +141,9 @@ _WATCH_INTERVAL_S = 1.0
 # setting is wired: long enough that a run of portraits pays the ~16 GB load once, short enough
 # that it is gone between sessions. A negative keep-warm (the setting's "never") arms no timer.
 IDLE_UNLOAD_S = 300.0
+# After freeing a different warm model: how long to wait for its memory to come back, in steps.
+_FREED_POLL_S = 0.25
+_FREED_POLLS = 12
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -570,6 +573,7 @@ class ImageRenderService:
                 # nothing and only means a reload later. It is ComfyUI's own model; the
                 # language model is never touched here.
                 await _to_completion(self._release(None))
+                await self._await_freed(model)
             try:
                 stats = await self._admit(model)
             except BaseException:
@@ -743,9 +747,20 @@ class ImageRenderService:
                 f"Not enough free memory to render beside the loaded language model: "
                 f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
                 f"{'a track' if model.kind == 'music' else 'an image'} needs about "
-                f"{need:.0f} GB. Nothing was unloaded."
+                f"{need:.0f} GB. The language model was not touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
+
+    async def _await_freed(self, model: ImageModel) -> None:
+        """ComfyUI's /free only flags its worker to unload, so the weights leave a moment after
+        it answers: wait briefly for the room to show before `_admit` reads it, or the render
+        would be refused against weights already on their way out."""
+        need = self._need_gb(model)
+        for _ in range(_FREED_POLLS):
+            free = _free_gb(self._read_memory)
+            if free is not None and free - self._floor_gb >= need:
+                return
+            await self._sleep(_FREED_POLL_S)
 
     def _need_gb(self, model: ImageModel) -> float:
         warm = self._warm is not None and self._warm.files == model.files

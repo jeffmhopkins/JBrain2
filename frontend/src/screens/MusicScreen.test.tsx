@@ -231,7 +231,7 @@ describe("MusicScreen", () => {
   it("shows the no-room refusal's detail verbatim, with a retry", async () => {
     const detail =
       "Not enough free memory to render beside the loaded language model: 2.4 GB free above " +
-      "the 6 GB floor, and a track needs about 6 GB. Nothing was unloaded.";
+      "the 6 GB floor, and a track needs about 6 GB. The language model was not touched.";
     let calls = 0;
     stubFetch({
       generate: () => {

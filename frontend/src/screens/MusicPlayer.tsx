@@ -65,6 +65,7 @@ export function useTrackPlayer(): TrackPlayer {
   // URL is minted twice and leaked.
   const inflight = useRef(new Map<string, Promise<string>>());
   const mounted = useRef(true);
+  const forgotten = useRef(new Set<string>());
   const pendingSeek = useRef<number | null>(null);
   const [now, setNow] = useState<NowPlaying>(IDLE);
 
@@ -88,8 +89,9 @@ export function useTrackPlayer(): TrackPlayer {
       .fetchMusicAudio(id)
       .then((blob) => {
         const url = URL.createObjectURL(blob);
-        // Landed after the screen closed: nothing will ever revoke it, so do it now.
-        if (!mounted.current) {
+        // Landed after the screen closed, or after its track was deleted: nothing will ever
+        // revoke it, so do it now.
+        if (!mounted.current || forgotten.current.has(id)) {
           URL.revokeObjectURL(url);
           throw new Error("unmounted");
         }
@@ -173,6 +175,7 @@ export function useTrackPlayer(): TrackPlayer {
       const url = urls.current.get(id);
       if (url) URL.revokeObjectURL(url);
       urls.current.delete(id);
+      if (inflight.current.has(id)) forgotten.current.add(id);
     },
     [now.id],
   );
