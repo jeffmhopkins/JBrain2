@@ -1155,8 +1155,8 @@ note reached from Search, an entity mention or a cited source card.
 
 The head + tab row stay **pinned above the tab body**, so the way between
 the note's text and its files is never something you scroll a long record
-to find. Swipe-down-to-close works on both tabs again (there is no
-transcript here to scroll back through).
+to find. The note leaves by the back chevron or the back gesture; no card
+closes on a swipe down ('Navigation').
 
 - *Note tab* (default): the markdown body, the clarification eraser, **and the
   record** — everything the Analysis tab used to show, folded in whole

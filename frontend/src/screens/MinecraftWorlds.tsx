@@ -745,7 +745,6 @@ function Layer({
   const w = useW();
   const root = useRef<HTMLDivElement>(null);
   const covered = useCovered(w, root);
-  const body = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   // A pushed page takes focus at its back button, so a keyboard or screen reader lands on it.
   useEffect(() => {
@@ -759,9 +758,7 @@ function Layer({
           <span className="screen-title">{title}</span>
         </button>
       </header>
-      <main className="screen-body mc-screen" ref={body}>
-        {children}
-      </main>
+      <main className="screen-body mc-screen">{children}</main>
     </div>
   );
 }

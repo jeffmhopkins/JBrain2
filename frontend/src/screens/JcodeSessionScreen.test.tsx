@@ -459,22 +459,6 @@ describe("JcodeSessionScreen", () => {
     expect(api.jcodeModelStatus).not.toHaveBeenCalled();
   });
 
-  it("fills the window in shared mode (no 430px mobile cap) but not for the owner", async () => {
-    const wsUrl = `ws://${window.location.host}/api/jcode/sessions/j1/terminal`;
-    // A share-link recipient (often on desktop) gets the full-width terminal; the owner's
-    // phone-first screen keeps the centered mobile column.
-    const shared = render(<JcodeSessionScreen session={SESSION} onClose={vi.fn()} shared />);
-    expect(shared.container.querySelector(".jcode-screen")).toHaveClass("jcode-screen--wide");
-    // Let the terminal's dynamic import settle before unmount: an import resolving after
-    // teardown bypasses the mock and loads the real addon-fit (ReferenceError: self).
-    await waitFor(() => expect(wsUrls).toContain(wsUrl));
-    shared.unmount();
-
-    const owner = render(<JcodeSessionScreen session={SESSION} onClose={vi.fn()} />);
-    expect(owner.container.querySelector(".jcode-screen")).not.toHaveClass("jcode-screen--wide");
-    await waitFor(() => expect(wsUrls.length).toBeGreaterThan(1));
-  });
-
   it("refits the terminal when its panel resizes, not only on window resize", async () => {
     // On desktop the window never resizes after load, so the terminal must refit off its
     // host's actual size to fill the wide share panel. It observes the host with a

@@ -3,8 +3,8 @@
 // back-gesture arbiter in App must close the topmost *sheet* before it climbs
 // into the screen stack — otherwise the OS/browser Back gesture closes the
 // screen beneath a sheet instead of the sheet itself, while the sheet's own
-// swipe-down closes just the sheet, and the two gestures disagree. Sheets self-register here
-// while mounted; App folds the count into its overlay depth (so the history
+// swipe-down closes just the sheet, and the two gestures disagree. Sheets
+// self-register here while mounted; App folds the count into its overlay depth (so the history
 // trap arms for open sheets) and pops the top layer first in closeTopLayer.
 
 import { useEffect, useRef, useSyncExternalStore } from "react";

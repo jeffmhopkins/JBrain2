@@ -22,8 +22,9 @@ function sheets(dir: string): string[] {
   return out.sort();
 }
 
-/** Top-level rules only (`selector { decls }` with no nested block), which is how every
- *  full-screen layer here is written; a rule inside an @media block is skipped. */
+/** Flat `selector { decls }` rules, which is how every full-screen layer here is written. The
+ *  first rule inside an @media block reads its query as part of the selector, so it can't
+ *  match a layer by name; a narrowing hidden there is out of this guard's reach. */
 function rules(css: string): { selector: string; body: string }[] {
   const out: { selector: string; body: string }[] = [];
   const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -38,10 +39,13 @@ const INSET0 = /(^|[\s;])inset:\s*0\s*;/;
 const PAINTS = /background(-color)?:/;
 const NARROWS = /max-width:\s*(?!none)[^;]+;/;
 
+// vitest runs from the frontend package root, as cssTokens.test.ts also relies on.
+const SRC = "src";
+
 describe("full-screen layers", () => {
   it("never narrow to a centered column the launcher can show around", () => {
     const narrowed: string[] = [];
-    for (const path of sheets("src")) {
+    for (const path of sheets(SRC)) {
       for (const { selector, body } of rules(readFileSync(path, "utf8"))) {
         if (FULL.test(body) && INSET0.test(body) && PAINTS.test(body) && NARROWS.test(body)) {
           narrowed.push(`${path}: ${selector}`);
@@ -53,7 +57,7 @@ describe("full-screen layers", () => {
 
   it("finds the layers it guards (not a vacuous pass)", () => {
     const found = new Set<string>();
-    for (const path of sheets("src")) {
+    for (const path of sheets(SRC)) {
       for (const { selector, body } of rules(readFileSync(path, "utf8"))) {
         if (FULL.test(body) && INSET0.test(body) && PAINTS.test(body)) found.add(selector);
       }
