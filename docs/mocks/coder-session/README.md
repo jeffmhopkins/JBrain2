@@ -1,6 +1,6 @@
 # Coder sessions — the PWA's Coder screens
 
-> **Status:** Approved by the owner (2026-12-12): A, Own screen, two tabs, is the binding spec · **Last verified:** 2026-12-13
+> **Status:** Approved by the owner (2026-12-12): A, Own screen, two tabs, is the binding spec · **Last verified:** 2026-12-14
 
 Plan `docs/plans/CODER_SESSIONS_PLAN.md`, wave C4 (§5 "C4 — the PWA", §7 "ACP → chat events").
 Each page is four phone screens side by side (the session list, the new-session sheet, a live
@@ -15,7 +15,7 @@ switches and the Worked rows respond to taps.
 | `a-own-screen.html` | **Own screen, two tabs.** The Code tile opens a Coder list (jcode's launcher, Today / Older / Archived); a session is a full-screen overlay with a slim header (repo · branch, state dot, a network chip that opens a small sheet, ⋯) and top tabs Chat \| Terminal (\| Preview). | **Chosen (2026-12-12), the binding spec.** Built in C4 as `CoderScreen` / `CoderSessionScreen`; `built-list.png` and `built-chat.png` are the built screens in dev:mock. |
 | `b-cockpit.html` | **Cockpit strip.** The same own-screen list as cards with the box's live / model / disk budget; New session is a full page. A status strip under the header always shows state, model and an inline Off / Code / Web switch; Chat \| Terminal is a segmented switch above the composer; ⋯ is a bottom action sheet. | Not chosen; kept as the rival. |
 | `c-in-chats.html` | **Inside jerv's Chats.** What the plan says literally: Coder sessions sit in jerv's Chats list with the code glyph and sandbox state, the new-chat sheet gains a Coder choice, and an open Coder chat is the home conversation surface plus a thin sandbox bar (state, network chip, Terminal, ⋯); the terminal slides up as a sheet. | Not chosen; kept as the rival. |
-| `views.html` | **Overview, zoom and Detail, and the ask card** (2026-12-13, after first use). A: the Overview, each turn as its task card (tasks and subtasks, step counts, failures, a *now* line) over short prose with no inline calls, and the Detail (today's chat). B: a task zoomed in place to its steps as a terminal. The ask card: a question with two to four options, one recommended, and a typed answer. | **Chosen: "Both: Overview + zoom + Detail"** (owner, 2026-12-13). Overview and zoom built in `CoderOverviewTurn`, Detail is the toggle; per-task times are not shown (the transcript has no step times). The ask card is still to build. |
+| `views.html` | **Overview, zoom and Detail, and the ask card** (2026-12-13, after first use; the Overview and Detail were retired on 2026-12-14 for jerv's one chat UI, and only the ask card still binds). A: the Overview, each turn as its task card (tasks and subtasks, step counts, failures, a *now* line) over short prose with no inline calls, and the Detail (today's chat). B: a task zoomed in place to its steps as a terminal. The ask card: a question with two to four options, one recommended, and a typed answer. | **Chosen: "Both: Overview + zoom + Detail"** (owner, 2026-12-13). Overview and zoom built in `CoderOverviewTurn`, Detail is the toggle; per-task times are not shown (the transcript has no step times). The ask card is still to build. |
 
 ## What all three share
 
