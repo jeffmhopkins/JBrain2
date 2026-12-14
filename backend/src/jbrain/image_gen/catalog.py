@@ -139,13 +139,14 @@ _ACE_FILES = (
 )
 _ACE_SIZE_GB = 9.3
 _ACE_RESIDENT_GB = 9.5
-# Unmeasured: the weights plus the planner's KV and a few minutes of latent, with headroom.
-# The debug music probe is how it gets measured on the box, as klein's was.
+# Measured on the box 2026-12-14 (debug music-probe beside the LLM): a cold 30 s track peaked
+# at 12.5 GB, and a warm 60 s sung one added 4.3 GB. Cold peak plus ~1.5 GB headroom.
 _ACE_COLOAD_GB = 14.0
-# Unmeasured too, and deliberately generous: a 3 min track with lyrics took the box down
-# (2026-12-14) when its admission ignored length. Both sizes share the VAE, whose decode now
-# runs in tiles, so the growth left is mostly the DiT's latent and the planner's codes.
-_ACE_COLOAD_GB_PER_MIN = 2.0
+# Length costs far less than first feared: warm 60 s and 90 s tracks peaked within ~2 GB of each
+# other, because the VAE decode runs in tiles. A 3 min track with lyrics took the box down
+# (2026-12-14) only while admission ignored length; 1 GB a minute covers the latent, the
+# planner's codes and the decode's tiles, and the render's floor watch backs it.
+_ACE_COLOAD_GB_PER_MIN = 1.0
 _ACE_STEPS = 8
 
 # ACE-Step 1.5 XL turbo: the 4B-parameter DiT and the 4B planner (Comfy-Org's own XL turbo
@@ -167,10 +168,11 @@ _ACE_XL_FILES = (
 )
 _ACE_XL_SIZE_GB = 18.5
 _ACE_XL_RESIDENT_GB = 19.0
-# Unmeasured, like the standard model's: weights plus the planner's KV and latent, headroom.
-_ACE_XL_COLOAD_GB = 24.0
-# The 4B DiT carries more activation per latent frame than the 2B.
-_ACE_XL_COLOAD_GB_PER_MIN = 3.0
+# Measured on the box 2026-12-14: a cold 30 s track peaked at 15.8 GB, warm 60 s and 90 s sung
+# ones added 5.9 and 3.8 GB, and a 3 min sung track earlier left 17+ GB free. The old 24 GB +
+# 3 GB/min guess refused a 3 min track with 26 GB free (owner, 2026-12-14).
+_ACE_XL_COLOAD_GB = 20.0
+_ACE_XL_COLOAD_GB_PER_MIN = 1.0
 
 
 # Order is the order the settings screen and setup prompt present them.

@@ -158,6 +158,10 @@ IDLE_UNLOAD_S = 300.0
 # After freeing a different warm model: how long to wait for its memory to come back, in steps.
 _FREED_POLL_S = 0.25
 _FREED_POLLS = 12
+# What a render still adds with its weights warm: activations and the decode. ACE-Step XL's
+# warm sung track measured 5.9 GB (2026-12-14) while its `coload_gb` sits ~1 GB over its
+# weights, so the coload-minus-weights difference alone would wave it through.
+_WARM_MIN_GB = 6.0
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -818,7 +822,7 @@ class ImageRenderService:
             raise NoRoomError(
                 f"Not enough free memory to render beside the loaded language model: "
                 f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
-                f"{what} needs about {need:.0f} GB.{shorter} The language model was not "
+                f"{what} needs about {math.ceil(need)} GB.{shorter} The language model was not "
                 "touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
@@ -836,7 +840,7 @@ class ImageRenderService:
 
     def _need_gb(self, model: ImageModel, extra_gb: float = 0.0) -> float:
         warm = self._warm is not None and self._warm.files == model.files
-        base = model.coload_gb - model.vram_gb if warm else model.coload_gb
+        base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 
     async def _watch(self, stats: RenderStats, breached: asyncio.Event) -> None:
