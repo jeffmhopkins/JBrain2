@@ -97,6 +97,23 @@ async def test_owner_round_trips_a_track(maker: async_sessionmaker) -> None:
     assert music_id in {str(r.id) for r in listed}
 
 
+async def test_a_loop_keeps_its_bars_and_its_source(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        track = await repo.insert(session, **_row())
+        made = await repo.insert(
+            session, **_row(media_type="audio/flac", loop_bars=8, source_id=track.id)
+        )
+        loop_id = str(made.id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, loop_id)
+        plain = await repo.get(session, str(track.id))
+    assert got is not None and got.loop_bars == 8 and got.source_id == track.id
+    assert got.media_type == "audio/flac"
+    assert plain is not None and plain.loop_bars is None and plain.source_id is None
+
+
 async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()
@@ -245,8 +262,11 @@ def test_generate_list_serve_and_delete(
         "createdAt",
         "lyrics",
         "language",
+        "mediaType",
+        "loopBars",
     }
     assert (track["lyrics"], track["language"]) == ("", "en")
+    assert (track["mediaType"], track["loopBars"]) == ("audio/mpeg", None)
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
     assert fake.last_music is not None and fake.last_music.duration_s == 30.0
     assert _run(_count(url)) == 1
@@ -263,6 +283,33 @@ def test_generate_list_serve_and_delete(
     assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 404
     assert _run(_count(url)) == 0
+
+
+async def _insert_loop(url: str, sha: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            row = await GeneratedMusicRepo().insert(
+                s, **_row(blob_sha256=sha, media_type="audio/flac", loop_bars=8)
+            )
+            return str(row.id)
+    finally:
+        await engine.dispose()
+
+
+def test_a_loop_is_served_as_the_flac_it_was_stored_as(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    flac = b"fLaC" + b"\0" * 60
+    sha = _run(app.state.blob_store.put(flac))
+    loop_id = _run(_insert_loop(url, sha))
+    audio = client.get(f"/api/music/generated/{loop_id}/audio")
+    assert audio.status_code == 200 and audio.content == flac
+    assert audio.headers["content-type"].startswith("audio/flac")
+    listed = client.get("/api/music/generated").json()
+    assert (listed[0]["mediaType"], listed[0]["loopBars"]) == ("audio/flac", 8)
 
 
 def test_a_sung_track_keeps_its_lyrics(

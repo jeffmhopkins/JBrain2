@@ -26,7 +26,6 @@ from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import (
-    MUSIC_MEDIA_TYPE,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -61,6 +60,10 @@ class GeneratedMusicOut(_CamelModel):
     created_at: str
     lyrics: str
     language: str
+    # "audio/flac" for a loop, "audio/mpeg" for a render; the download names its file by it.
+    media_type: str
+    # A seamless loop's length in whole bars (make_loop), None for a plain track.
+    loop_bars: int | None
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -97,6 +100,8 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         created_at=row.created_at.isoformat(),
         lyrics=row.lyrics,
         language=row.language,
+        media_type=row.media_type,
+        loop_bars=row.loop_bars,
     )
 
 
@@ -128,7 +133,8 @@ async def list_generated_music(owner: OwnerDep, request: Request) -> list[Genera
 @list_router.get("/generated/{music_id}/audio")
 async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request) -> FileResponse:
     """A track's bytes. RLS-scoped, so a row the owner can't see is a 404, never a 403. The type
-    is the one the render wrote; nothing the client sent ever reaches it."""
+    is the one the server wrote with the row (an MP3 render, a FLAC loop); nothing the client
+    sent ever reaches it."""
     blobs = _blobs(request)
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         row = await _repo(request).get(session, music_id)
@@ -136,7 +142,7 @@ async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request
         raise HTTPException(status_code=404, detail="track not found")
     return FileResponse(
         blobs.path_for(row.blob_sha256),
-        media_type=MUSIC_MEDIA_TYPE,
+        media_type=row.media_type,
         headers={"X-Content-Type-Options": "nosniff"},
     )
 

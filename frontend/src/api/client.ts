@@ -4224,6 +4224,15 @@ export interface GeneratedMusicOut {
   lyrics: string;
   /** ACE-Step's code for the lyrics' language ("en", "ja", …). */
   language: string;
+  /** "audio/flac" for a seamless loop, "audio/mpeg" for a render. */
+  mediaType: string;
+  /** A seamless loop's length in whole bars (jerv's make_loop); null for a plain track. */
+  loopBars: number | null;
+}
+
+/** The file extension a track downloads under, from the type the server stored it as. */
+export function musicFileExt(mediaType: string): string {
+  return mediaType === "audio/flac" ? "flac" : "mp3";
 }
 
 /** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /

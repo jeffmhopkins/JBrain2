@@ -49,6 +49,9 @@ class GeneratedMusic(Base):
     render_seconds: Mapped[float] = mapped_column(Float)
     lyrics: Mapped[str] = mapped_column(Text, server_default="")
     language: Mapped[str] = mapped_column(Text, server_default="en")
+    # A loop cut by make_loop (migration 0305): its whole bars, and the track it came from.
+    loop_bars: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -72,6 +75,8 @@ class GeneratedMusicRepo:
         render_seconds: float,
         lyrics: str = "",
         language: str = "en",
+        loop_bars: int | None = None,
+        source_id: uuid.UUID | None = None,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -87,6 +92,8 @@ class GeneratedMusicRepo:
             render_seconds=render_seconds,
             lyrics=lyrics,
             language=language,
+            loop_bars=loop_bars,
+            source_id=source_id,
         )
         session.add(row)
         await session.flush()

@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -53,8 +53,16 @@ Then, on the owner's word the same evening:
   metre and seed, through the same `ImageRenderService.music` path and the same
   refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
   pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
-  behind a toggle. `make_loop`, `add_music_layer` and `build_music_set` still wait on M2 to
-  M4.
+  behind a toggle.
+- **The loop toolkit (M2, done)** and jerv's `make_loop` (M5, the second tool):
+  `music/loop.py` cuts the best-seamed whole-bar loop from a track (bar-aligned starts past
+  the intro, an equal-power crossfade of one beat into what followed the loop's last bar, a
+  seam score of level step, spectral jump and wrap click) and writes it as FLAC, since MP3's
+  encoder delay is a gap at every repeat. `make_loop` loops a track from the chat, or renders
+  one sized for the loop from a prompt, and stores the loop as its own `generated_music` row
+  (`loop_bars`, `source_id`, migration 0305; the audio route now serves each row's stored
+  type). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
+  repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
 
 Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
 repaint and lego. Left in M1: the editing route itself.
@@ -126,10 +134,13 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **The editing route.** Repaint and lego through whichever of three routes M0 shows working:
   native ComfyUI nodes, the `ComfyUI-AceMusic` pack (our own image layer), or ACE-Step's own
   `acestep-api` as a sidecar on the same ROCm base (its own profile and install button).
-- **Loop toolkit** (pure Python and numpy, no GPU). Snaps a clip to whole bars at its BPM,
-  rotates it so the join sits mid-clip, crossfades with equal power, scores the seam (a level
-  jump, a spectral jump, clicks), and reads and writes FLAC and Ogg Opus through `soundfile`
-  (bundled libsndfile, a new backend dependency).
+- **Loop toolkit** (pure Python and numpy, no GPU; built, `music/loop.py`). Snaps a clip to
+  whole bars at its BPM, crossfades the join with equal power into the audio that followed the
+  loop's last bar, picks the bar-aligned start whose seam scores best (a level jump, a
+  spectral jump, a click), and reads MP3 and writes FLAC through `soundfile` (bundled
+  libsndfile). Rotating so the join sits mid-clip is left to the seam repair below, which needs
+  it for the repaint window. Ogg Opus was dropped: FLAC is sample-exact, which a gapless loop
+  needs.
 - **The seam repair**, which uses both. Rotate, repaint the window around the join, rotate back,
   re-score, and retry once.
 - **Intensity sets.** One mood (for example a starport) is a calm bed plus layers (tension,

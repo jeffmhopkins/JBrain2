@@ -142,6 +142,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Compose a track (instrumental, or sung) with ACE-Step 1.5 on the box (musicmaketools): the
         # Music launcher's render core, on the same memory rules and the same gate.
         "generate_music",
+        # Cut a seamless loop of whole bars from a track (or a new one): the loop toolkit.
+        "make_loop",
         "transcribe",
         "analyze_video",
         "analyze_stream",

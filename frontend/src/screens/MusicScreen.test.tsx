@@ -17,6 +17,8 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
     createdAt: new Date().toISOString(),
     lyrics: "",
     language: "en",
+    mediaType: "audio/mpeg",
+    loopBars: null,
     ...over,
   };
 }

@@ -1,4 +1,5 @@
-"""jerv's `generate_music` handler (jbrain.agent.musicmaketools).
+"""jerv's `generate_music` handler (jbrain.agent.musicmaketools); `make_loop` is in
+test_make_loop_tool.py.
 
 The render core is faked (it has its own suite, test_image_render.py), so these pin the
 handler's own contract: what reaches the core, the card it shows, and the sentence the model
@@ -39,6 +40,7 @@ def _row(**over: Any) -> GeneratedMusic:
         render_seconds=47.2,
         lyrics="",
         language="en",
+        loop_bars=None,
     )
     fields.update(over)
     return GeneratedMusic(**fields)
@@ -74,7 +76,7 @@ def _ctx(**kw: Any) -> ToolContext:
 
 
 def _tool(render: _Render):
-    return build_music_make_handlers(cast(Any, render))["generate_music"]
+    return build_music_make_handlers(*cast(Any, (render, None, None, None)))["generate_music"]
 
 
 @pytest.mark.asyncio
@@ -114,6 +116,8 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
         "render_seconds": 47.2,
         "lyrics": "",
         "language": "en",
+        "media_type": "audio/mpeg",
+        "loop_bars": None,
     }
     # The id and seed are the model's handles for another take; no URL is ever handed over.
     assert str(MUSIC_ID) in out and "seed 418230" in out and "http" not in out

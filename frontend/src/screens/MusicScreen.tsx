@@ -18,6 +18,7 @@ import {
   MUSIC_XL_MODEL_ID,
   type MusicTimeSignature,
   api,
+  musicFileExt,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
 import { Sheet } from "../components/Sheet";
@@ -518,7 +519,7 @@ export function MusicScreen({
     }
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${titleOf(t.prompt).split(" · ")[0]?.toLowerCase().replace(/\W+/g, "-") || "track"}-${t.seed}.mp3`;
+    a.download = `${titleOf(t.prompt).split(" · ")[0]?.toLowerCase().replace(/\W+/g, "-") || "track"}-${t.seed}.${musicFileExt(t.mediaType)}`;
     a.click();
   }
 

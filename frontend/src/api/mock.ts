@@ -4553,7 +4553,10 @@ const MUSIC_RENDER_MS = 2600;
 function seedMusicLibrary(): GeneratedMusicOut[] {
   const base = Date.parse("2026-12-12T21:14:00Z");
   const seeds: Array<
-    Omit<GeneratedMusicOut, "id" | "createdAt" | "model" | "lyrics" | "language">
+    Omit<
+      GeneratedMusicOut,
+      "id" | "createdAt" | "model" | "lyrics" | "language" | "mediaType" | "loopBars"
+    >
   > = [
     {
       prompt: "calm space, glassy arpeggios, wide reverb",
@@ -4607,6 +4610,8 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
     model: "ace-step-1.5-turbo",
     lyrics: "",
     language: "en",
+    mediaType: "audio/mpeg",
+    loopBars: null,
     createdAt: new Date(base - i * 26 * 3_600_000).toISOString(),
   }));
 }
@@ -4637,6 +4642,8 @@ function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
     model: spec.model ?? "ace-step-1.5-turbo",
     renderSeconds: Math.round(12 + durationS * 0.5),
     createdAt: new Date().toISOString(),
+    mediaType: "audio/mpeg",
+    loopBars: null,
     lyrics: (spec.lyrics ?? "").trim(),
     language: spec.language ?? "en",
   };
