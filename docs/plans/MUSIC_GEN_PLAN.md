@@ -110,7 +110,8 @@ Then, on the owner's word the same evening:
   lock it is refused at once (409, `busy()`), never queued behind a minutes-long track. The PNG
   is `generated_music.cover_sha256` (migration 0307, in the column-level UPDATE grant and in
   `blob_refs`), served at `GET …/{id}/cover`; it is not a `generated_images` row, so covers stay
-  out of the Images gallery. A replaced cover's PNG stays in the blob store, keep-all like the
+  out of the Images gallery. jerv's chat card has the same **Make cover** chip (owner,
+  2026-12-14), on the same route. A replaced cover's PNG stays in the blob store, keep-all like the
   audio.
 
 **The memory estimate, measured (2026-12-14).** The first guesses (14 GB + 2 GB a minute
