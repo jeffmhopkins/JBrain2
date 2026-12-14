@@ -2070,7 +2070,7 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
   (Standard | XL; XL is disabled, with "Ops → Update fetches it", until its weights are on the
   box; the track's meta names the model it used), **length**
   (30 s / 1 min / 2 min / 3 min, plus **auto** while Lyrics is on: the length the lyrics need at
-  the chosen tempo and metre, about two bars a sung line, shown as "auto: 1 min 50 s for these
+  the chosen tempo and metre, about two bars a sung line, shown as "auto: 1:50 for these
   lyrics" and clamped to 30 s–4 min; leaving Lyrics with auto picked falls back to 1 min), **tempo** (a −/+ stepper over 40–200; blank = the server's 90),
   **key** (the API's 34 spellings, 17 roots × major/minor; blank = D minor) beside **seed** (blank
   = random), and **time signature** (2/4 · 3/4 · 4/4 · 6/8, default 4/4).

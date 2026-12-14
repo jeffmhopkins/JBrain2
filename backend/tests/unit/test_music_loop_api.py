@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from jbrain.api import music_render
 from jbrain.models.music import GeneratedMusic
@@ -49,6 +50,30 @@ async def test_a_track_becomes_a_stored_flac_loop() -> None:
     assert out.seam_ok is True
     assert repo.inserted is not None and repo.inserted["source_id"] == SOURCE
     assert blobs.store["sha-loop"][:4] == b"fLaC"
+
+
+async def test_longest_loops_the_most_whole_phrases_the_track_holds() -> None:
+    repo = _DatedRepo({str(SOURCE): _track()})
+    blobs = _Blobs({"sha-src": _wav(30.0)})
+    out = await music_render.make_music_loop(
+        str(SOURCE), music_render.MakeLoopRequest(bars=None), OWNER, _request(repo, blobs)
+    )
+    bars = out.track.loop_bars
+    assert bars is not None and bars >= 8 and bars % 4 == 0
+    # Four bars more, the next whole phrase, is past what the track holds.
+    with pytest.raises(HTTPException, match="holds at most"):
+        await music_render.make_music_loop(
+            str(SOURCE),
+            music_render.MakeLoopRequest(bars=bars + 4),
+            OWNER,
+            _request(_DatedRepo({str(SOURCE): _track()}), _Blobs({"sha-src": _wav(30.0)})),
+        )
+
+
+@pytest.mark.parametrize("bars", [0, 257])
+def test_a_bar_count_out_of_range_is_refused(bars: int) -> None:
+    with pytest.raises(ValidationError):
+        music_render.MakeLoopRequest(bars=bars)
 
 
 @pytest.mark.parametrize(

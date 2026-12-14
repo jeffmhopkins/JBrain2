@@ -66,9 +66,8 @@ _DEFAULT_SECONDS = 60.0
 _MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
-# A loop asked for with no length: sixteen bars is a scene's worth of music before it repeats.
 # Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
-# short"): a new track defaults to 32 bars, and the cap is the most a 4 min track can hold.
+# short"): a new track defaults to 32 bars. 256 is a chosen cap, past any loop anyone asks for.
 _DEFAULT_LOOP_BARS = 32
 _MAX_LOOP_BARS = 256
 

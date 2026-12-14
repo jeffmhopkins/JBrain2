@@ -1238,6 +1238,7 @@ function RenderCard({
       <TrackPlayerView track={t} player={player} bars={58} />
       <MetaLine track={t} full />
       <TrackActions
+        key={t.id}
         track={t}
         onDownload={onDownload}
         onNewSeed={onNewSeed}
