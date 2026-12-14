@@ -640,6 +640,47 @@ def test_site_filters_admit_the_site_and_its_subdomains_only() -> None:
     assert SearchOptions().admits("https://anything.example/")
 
 
+def test_site_filters_read_the_real_host_of_odd_urls_and_filter_spellings() -> None:
+    """A hand-rolled host parse let userinfo, a bare fragment or a trailing dot slip past an
+    exclude filter; a filter written with `www.` or in Unicode must still match its site."""
+    blocked = SearchOptions(exclude_domains=("brown.edu",))
+    for url in ("https://u:p@brown.edu/", "https://brown.edu#x", "https://brown.edu.:443/"):
+        assert not blocked.admits(url), url
+    assert SearchOptions(include_domains=("www.audubon.org",)).admits("https://audubon.org/x")
+    assert SearchOptions(include_domains=("münchen.de",)).admits("https://xn--mnchen-3ya.de/")
+    assert not _BIRD_SITES.admits("") and not _BIRD_SITES.admits("https://[::1/")
+    assert blocked.admits("")
+
+
+async def test_a_site_filtered_search_drops_an_off_site_knowledge_panel() -> None:
+    body = {
+        **_SEARX_OFF_SITE,
+        "infoboxes": [
+            {"infobox": "Brown University", "urls": [{"url": "https://en.wikipedia.org/x"}]}
+        ],
+    }
+    result = await _searx(lambda r: httpx.Response(200, json=body)).search(
+        "brown pelican", options=_BIRD_SITES
+    )
+    assert result.infobox is None
+    unfiltered = await _searx(lambda r: httpx.Response(200, json=body)).search("brown pelican")
+    assert unfiltered.infobox is not None
+
+
+async def test_a_window_with_nothing_on_the_asked_sites_is_retried_without_it() -> None:
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        tr = request.url.params.get("time_range", "")
+        seen.append(tr)
+        rows = _SEARX_OFF_SITE["results"]
+        return httpx.Response(200, json={"results": [rows[0]] if tr else rows})
+
+    result = await _searx(handle).search("brown pelican", time_range="day", options=_BIRD_SITES)
+    assert seen == ["day", ""] and result.window_dropped
+    assert [h.url for h in result.hits][0] == "https://birdsoftheworld.org/bow/brnpel"
+
+
 async def test_searxng_hits_outside_the_site_filter_are_dropped() -> None:
     result = await _searx(lambda r: httpx.Response(200, json=_SEARX_OFF_SITE)).search(
         "brown pelican lifespan", options=_BIRD_SITES

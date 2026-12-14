@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import httpx
 import structlog
@@ -112,10 +113,16 @@ class SearchOptions:
         news stories about Brown University on top, because Bing searched only "brown"."""
         if not (self.include_domains or self.exclude_domains):
             return True
-        host = normalize_domain(url).split(":", 1)[0]
+        try:
+            host = _site_host(urlsplit(url.strip()).hostname or "")
+        except ValueError:  # a malformed netloc (an unclosed IPv6 bracket) has no host
+            host = ""
+        if not host:
+            return not self.include_domains
 
         def under(domain: str) -> bool:
-            return host == domain or host.endswith("." + domain)
+            site = _site_host(domain)
+            return bool(site) and (host == site or host.endswith("." + site))
 
         if any(under(d) for d in self.exclude_domains):
             return False
@@ -123,6 +130,27 @@ class SearchOptions:
 
     def keep(self, hits: list[SearchHit]) -> list[SearchHit]:
         return [h for h in hits if self.admits(h.url)]
+
+    def held(self, result: SearchResult) -> SearchResult:
+        """`result` with its hits held to the filters, and its knowledge panel dropped when the
+        panel's own page is off-site (a filtered search must not lead with another site's
+        facts). Instant answers carry no source, so they ride along."""
+        if not (self.include_domains or self.exclude_domains):
+            return result
+        box = result.infobox
+        if box is not None and not (box.url and self.admits(box.url)):
+            box = None
+        return replace(result, hits=self.keep(result.hits), infobox=box)
+
+
+def _site_host(raw: str) -> str:
+    """One spelling of a host for site matching: lowercase, no trailing dot, no `www.`, and an
+    internationalized name in its punycode form, so "münchen.de" matches xn--mnchen-3ya.de."""
+    host = raw.strip().lower().rstrip(".").removeprefix("www.")
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
 
 
 DEPTHS = ("basic", "advanced")
@@ -927,8 +955,7 @@ class SearxngClient:
         result: SearchResult | None = None
         error = WebSearchError("the web search service is unavailable right now")
         try:
-            result = await self._searxng(opts.searxng_query(query), limit, tr)
-            result = replace(result, hits=opts.keep(result.hits))
+            result = await self._searxng(query, limit, tr, opts)
         except WebSearchError as exc:
             if not self._tiers:
                 raise
@@ -961,11 +988,14 @@ class SearxngClient:
         list the 2026-10-03 cinema search drowned in, however many of them there are."""
         return len(result.hits) < min(THIN_RESULT_HITS, max(limit, 1)) or result.degraded
 
-    async def _searxng(self, query: str, limit: int, tr: str) -> SearchResult:
-        """SearXNG at the window, retried once without a window that blanked it."""
-        result = await self._search_window(query, limit, tr)
+    async def _searxng(self, query: str, limit: int, tr: str, opts: SearchOptions) -> SearchResult:
+        """SearXNG at the window, held to the site filters, and retried once without a window
+        that left nothing on the asked sites. The filter runs after the cache read, so the
+        cache keeps SearXNG's raw answer."""
+        spelled = opts.searxng_query(query)
+        result = opts.held(await self._search_window(spelled, limit, tr))
         if tr and result.is_empty:
-            widened = await self._search_window(query, limit, "")
+            widened = opts.held(await self._search_window(spelled, limit, ""))
             if not widened.is_empty:
                 result = replace(widened, window_dropped=True)
         return result
