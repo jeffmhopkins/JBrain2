@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (the length-sized guard, tiled decode and background renders) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -94,6 +94,10 @@ From ACE-Step 1.5's tutorial (`docs/en/Tutorial.md` in its repo), which jerv's m
 - Lyrics are tagged by section: `[Intro]`, `[Verse]`, `[Pre-Chorus]`, `[Chorus]`, `[Bridge]`,
   `[Outro]`, plus `[Build]`, `[Drop]`, `[Breakdown]`; a hyphen adds a cue (`[Chorus - anthemic]`).
   Keep tags short or they get sung. Caption and lyrics should agree on instruments and mood.
+- A sung track needs both halves, so the driver supplies a missing one in what the encoder
+  reads (`comfyui.sung_caption` / `sung_lyrics`), never in the stored row: a caption naming no
+  voice gains "vocals", and lyrics with no section tag are sung as one `[Verse]`. Plain lines
+  under a bare "Children's" caption came back instrumental (owner, 2026-12-14).
 - An instrumental sends `[Instrumental]` as its lyrics; a structured one can send section tags
   alone (`[Intro - ambient]`, `[Main Theme - piano]`, `[Outro - fade out]`), a lever for loops.
 
