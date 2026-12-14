@@ -44,18 +44,29 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
 export function ArtifactsPanel({ messages, onClose, shown = true }: Props): ReactNode {
   const artifacts = useMemo(() => collectArtifacts(messages), [messages]);
   const [open, setOpen] = useState<Artifact | null>(null);
-  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  // The still opened full screen, as its place in the shelf's stills: the viewer pages
+  // through all of them in the panel's order from there.
+  const [lightbox, setLightbox] = useState<number | null>(null);
   useEffect(() => {
     if (!shown) setLightbox(null);
   }, [shown]);
 
-  const stills = artifacts.filter((a) => a.kind === "image");
+  const stills = useMemo(() => artifacts.filter((a) => a.kind === "image"), [artifacts]);
+  // The stills the viewer can show (a crop set opens on its card instead).
+  const gallery = useMemo(
+    () =>
+      stills.flatMap((a) => {
+        const src = stillSrc(a);
+        return src ? [{ key: a.key, src, alt: a.title }] : [];
+      }),
+    [stills],
+  );
   const media = artifacts.filter((a) => a.kind === "audio" || a.kind === "video");
   const docs = artifacts.filter((a) => a.kind === "report" || a.kind === "file");
 
   const tap = (a: Artifact) => {
-    const src = stillSrc(a);
-    if (src) setLightbox({ src, alt: a.title });
+    const at = gallery.findIndex((g) => g.key === a.key);
+    if (at >= 0) setLightbox(at);
     else setOpen(a);
   };
 
@@ -147,8 +158,14 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
           </>
         )}
       </div>
-      {lightbox && shown && (
-        <Lightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
+      {lightbox !== null && shown && gallery[lightbox] && (
+        <Lightbox
+          src={gallery[lightbox].src}
+          alt={gallery[lightbox].alt}
+          items={gallery}
+          startIndex={lightbox}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </section>
   );
