@@ -88,3 +88,24 @@ describe("a JControl run", () => {
     expect(items[0]?.kind === "group" && items[0].steps.length).toBe(4);
   });
 });
+
+describe("the desktop's calls", () => {
+  const desk = (id: string, title: string) => step(id, "coder.other", { args: { title } });
+
+  it("fold over one action and stay apart across actions", () => {
+    const items = groupSteps([
+      desk("a", "desktop_screenshot"),
+      desk("b", "desktop_screenshot"),
+      desk("c", "desktop_screenshot"),
+      desk("d", "desktop_click"),
+      desk("e", "desktop_type"),
+    ]);
+    expect(items.map((i) => (i.kind === "group" ? i.label : i.step.id))).toEqual([
+      "Took 3 screenshots",
+      "d",
+      "e",
+    ]);
+    // The raw tool name is no longer the row's argument.
+    expect(items[0]?.kind === "group" ? items[0].arg : "x").toBe("");
+  });
+});

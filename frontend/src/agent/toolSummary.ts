@@ -280,6 +280,17 @@ const CODER_LABELS: Record<string, readonly [string, (n: number) => string]> = {
   switch_mode: ["Switched mode", (n) => `Switched mode ${n} times`],
   other: ["Took a step", (n) => `Took ${n} steps`],
 };
+// The desktop's tools (deploy/coder/desktop) reach ACP as MCP calls of kind `other`, titled
+// with the tool's own name: read as what the agent did on screen, not as "Took a step"
+// and the raw name.
+const DESKTOP_LABELS: Record<string, readonly [string, (n: number) => string]> = {
+  desktop_click: ["Clicked", (n) => `Clicked ${n} times`],
+  desktop_drag: ["Dragged", (n) => `Dragged ${n} times`],
+  desktop_key: ["Pressed a key", (n) => `Pressed ${n} keys`],
+  desktop_screenshot: ["Took a screenshot", (n) => `Took ${n} screenshots`],
+  desktop_scroll: ["Scrolled", (n) => `Scrolled ${n} times`],
+  desktop_type: ["Typed", (n) => `Typed ${n} times`],
+};
 // The kinds whose count is files (the call's locations), not calls.
 const CODER_FILE_KINDS: ReadonlySet<string> = new Set(["read", "edit", "delete", "move"]);
 
@@ -334,14 +345,34 @@ export function coderTodos(name: string, summary: string | undefined): PlanEntry
 
 /** A Coder call's (or a run of them, `n` things in all) label: "Ran a command",
  * "Read 4 files". */
-export function coderLabel(name: string, n = 1): string {
-  const [one, many] = CODER_LABELS[coderKind(name)] ?? (CODER_LABELS.other as never);
+export function coderLabel(
+  name: string,
+  n = 1,
+  args: Record<string, unknown> | undefined = undefined,
+): string {
+  const [one, many] =
+    desktopLabels(name, args) ?? CODER_LABELS[coderKind(name)] ?? (CODER_LABELS.other as never);
   return n > 1 ? many(n) : one;
+}
+
+function desktopLabels(name: string, args: Record<string, unknown> | undefined) {
+  return coderKind(name) === "other" && typeof args?.title === "string"
+    ? DESKTOP_LABELS[args.title]
+    : undefined;
+}
+
+/** What a run of one Coder kind folds on: an `other` call's title too, so a click and a
+ * screenshot stay two rows instead of one "Took 2 steps". */
+export function coderRunKey(name: string, args: Record<string, unknown> | undefined): string {
+  return coderKind(name) === "other" && typeof args?.title === "string"
+    ? `${name}:${args.title}`
+    : name;
 }
 
 /** A Coder call's target on its row: the file names for the file kinds, else the agent's
  * own title for the call (the command it ran, the pattern it searched). */
 export function coderInline(name: string, args: Record<string, unknown> | undefined): string {
+  if (desktopLabels(name, args)) return "";
   const title = typeof args?.title === "string" ? args.title.trim() : "";
   if (CODER_FILE_KINDS.has(coderKind(name))) {
     const names = coderLocations(args).map(basename);
@@ -812,7 +843,7 @@ export function toolStep(t: ToolActivity): ToolStep {
     label: todos
       ? "Updated the plan"
       : coder
-        ? coderLabel(t.name, coderCount(t.name, t.args))
+        ? coderLabel(t.name, coderCount(t.name, t.args), t.args)
         : stepLabel(t.name),
     inline: todos
       ? `${done} of ${todos.length} done`

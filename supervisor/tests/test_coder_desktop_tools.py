@@ -583,7 +583,9 @@ def test_chromium_flags(tmp_path: Path) -> None:
     assert f"--user-data-dir={tmp_path}" in sandboxed
     # The URL after `--`: never read as a switch.
     assert sandboxed[-2:] == ["--", "--evil-switch"]
-    assert "--no-sandbox" in launcher.chromium_argv("about:blank", False, tmp_path)
+    bare = launcher.chromium_argv("about:blank", False, tmp_path)
+    assert "--no-sandbox" in bare and "--test-type" in bare
+    assert "--test-type" not in sandboxed
 
 
 def test_the_profile_lives_under_the_state_home(

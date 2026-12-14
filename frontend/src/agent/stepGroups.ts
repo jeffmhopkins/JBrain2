@@ -8,6 +8,7 @@ import {
   coderCount,
   coderInline,
   coderLabel,
+  coderRunKey,
   diffTotals,
   isCoderTool,
 } from "./toolSummary";
@@ -46,9 +47,10 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
   while (i < steps.length) {
     const first = steps[i] as ToolStep;
     let j = i + 1;
-    while (j < steps.length && (steps[j] as ToolStep).name === first.name) j++;
-    const run = steps.slice(i, j);
     const coder = isCoderTool(first.name);
+    const key = (s: ToolStep) => (coder ? coderRunKey(s.name, s.args) : s.name);
+    while (j < steps.length && key(steps[j] as ToolStep) === key(first)) j++;
+    const run = steps.slice(i, j);
     if (coder && run.length >= CODER_GROUP_MIN) {
       const count = run.reduce((n, s) => n + coderCount(s.name, s.args), 0);
       const totals = diffTotals(run.flatMap((s) => s.diffs ?? []));
@@ -56,7 +58,7 @@ export function groupSteps(steps: readonly ToolStep[]): StepItem[] {
         kind: "group",
         id: `g:${first.id}`,
         name: first.name,
-        label: coderLabel(first.name, count),
+        label: coderLabel(first.name, count, first.args),
         steps: run,
         arg: coderRunArg(run),
         ...(totals ? { result: totals } : {}),

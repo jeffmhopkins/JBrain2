@@ -40,6 +40,7 @@ import structlog
 from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
     THIS_TURN_ONLY,
     ImageTooLarge,
@@ -47,6 +48,7 @@ from jbrain.agent.chat_images import (
     chat_image_view,
     model_view,
     persist_chat_image,
+    resolve_source,
     vision_read_spec,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
@@ -118,6 +120,7 @@ def build_html_handlers(
     images: GeneratedImageRepo,
     router: LlmRouter,
     htmlrender: HtmlRenderClient,
+    attachments: TurnAttachmentRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the `render_html` handler to its collaborators (main.py owns construction)."""
 
@@ -176,7 +179,13 @@ def build_html_handlers(
         height = _optional_dim(arguments.get("height"), 1, max_css_height(width, RENDER_SCALE))
 
         inlined = await inline_image_refs(
-            html, ctx.session, maker=maker, images=images, blobs=blobs
+            html,
+            ctx.session,
+            maker=maker,
+            images=images,
+            blobs=blobs,
+            attachments=attachments,
+            agent_session_id=ctx.agent_session_id,
         )
         if inlined.error:
             return inlined.error
@@ -213,8 +222,13 @@ def build_html_handlers(
             return str(exc)
 
         left = f" ({budget.remaining} render(s) left)" if budget is not None else ""
+        # Name the CSS page the image was shot from, not only its 2x pixels: a model checking
+        # an overlay against its own markup otherwise rescales every position it reads off
+        # the picture (a pelican stat card spent its check converting 2400x1800 to 1200x900).
+        css_w, css_h = round(row.width / RENDER_SCALE), round(row.height / RENDER_SCALE)
         summary = (
-            f"Shown to the owner (image_id {row.id}, {row.width}x{row.height}).{left}"
+            f"Shown to the owner (image_id {row.id}, {row.width}x{row.height} px: your"
+            f" {css_w}x{css_h} CSS page at {RENDER_SCALE:g}x).{left}"
             " Describe in a sentence what it shows; do not paste a link and do not read"
             " the whole thing back — the owner can see it. That image_id stays readable"
             " for the rest of the chat if analyze_image is in your tool list."
@@ -264,10 +278,16 @@ async def inline_image_refs(
     maker: async_sessionmaker[AsyncSession],
     images: GeneratedImageRepo,
     blobs: BlobStore,
+    attachments: TurnAttachmentRepo | None = None,
+    agent_session_id: str | None = None,
 ) -> InlinedHtml:
     """Swap each `jbrain-image:<id>` for its bytes as a data: URI (RLS-scoped lookup:
     an id from another owner, or a guess, is a clean miss the model can correct). Shared
-    by render_html and the canvas's html blocks, which both render with no network."""
+    by render_html and the canvas's html blocks, which both render with no network.
+
+    An id that is no chat image is tried as a photo the owner attached to this chat, read
+    under the session's attachment context exactly as analyze_image reads one, so "put a
+    title on my photo" is one page rather than a detour through edit_image or a canvas."""
     ids = list(dict.fromkeys(m.lower() for m in _IMAGE_REF.findall(html)))
     if not ids:
         return InlinedHtml(html)
@@ -279,18 +299,34 @@ async def inline_image_refs(
     async with scoped_session(maker, session_ctx) as session:
         rows = {i: await images.get(session, i) for i in ids}
     for image_id, row in rows.items():
-        if row is None:
-            return InlinedHtml(
-                html,
-                f"No image {image_id}. Use an image_id a tool returned (generate_image,"
-                " edit_image, crop_regions, render_html, fetch_image); an attachment's id does not"
-                " work here, so edit_image it first, or open a canvas on it with"
-                " on_attachment_id.",
+        if row is not None:
+            try:
+                data = await blobs.get(row.blob_sha256)
+            except FileNotFoundError:
+                return InlinedHtml(html, f"Image {image_id} is no longer readable.")
+        else:
+            attached = (
+                await resolve_source(
+                    "",
+                    image_id,
+                    session_ctx=session_ctx,
+                    agent_session_id=agent_session_id,
+                    blobs=blobs,
+                    repo=images,
+                    attachments=attachments,
+                    maker=maker,
+                )
+                if attachments is not None
+                else None
             )
-        try:
-            data = await blobs.get(row.blob_sha256)
-        except FileNotFoundError:
-            return InlinedHtml(html, f"Image {image_id} is no longer readable.")
+            if not isinstance(attached, tuple):
+                return InlinedHtml(
+                    html,
+                    f"No image {image_id}. Use the full image_id a tool returned"
+                    " (generate_image, edit_image, crop_regions, render_html, fetch_image) or"
+                    " the full id of a photo attached to this chat.",
+                )
+            data = attached[0]
         try:
             # Decode, resize and encode are CPU work: off the event loop.
             uris[image_id] = await asyncio.to_thread(_data_uri, data)

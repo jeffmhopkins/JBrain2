@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1371,13 +1371,13 @@ terminal.
   `preserve_thinking=true`; off, it strips the traces. A long session now fills its slot
   sooner (the chat router can drop replay to fit; the coder route answers
   `context_length` and OpenCode compacts).
-- **Overview and Detail** (owner's pick of `docs/mocks/coder-session/views.html`). The chat
-  opens on the Overview: each turn is its task card (the plan's items, `- ` items as
-  subtasks, each with the steps taken while it was `in_progress` and their failures, a *now*
-  line while live) and its prose, with no inline calls; a task opens in place to its steps.
-  Detail, the ordinary chat, is one toggle away and remembered per session. The attribution
-  is the client's (`coderTasks`: a step belongs to the item the latest todo call before it
-  marked in progress), and `AGENTS.md` asks the agent to keep that list current.
+- **One chat UI with jerv's** (owner, 2026-12-14, replacing the 2026-12-13 Overview and
+  Detail). The Coder chat renders every turn through jerv's own bubble: the answer with its
+  inline tool marks, and the thinking and the steps as one "Thinking · Worked" foot, so there
+  is one set of chat UI to keep. The Overview's separate task card and the Detail toggle are
+  gone; a turn's plan shows as the plan card in its bubble and on the plan line over the
+  composer. The desktop's tools (kind `other`, titled by tool name) read as what the agent
+  did ("Clicked", "Took 2 screenshots"), and a run folds only over one action.
 - **The agent can ask.** The jbrain MCP server's `ask` tool (OpenCode's `jbrain_ask`)
   takes a question, two to four options and the one the agent recommends
   (`jbrain.coder.ask` checks them; a malformed call is refused with why, in every network

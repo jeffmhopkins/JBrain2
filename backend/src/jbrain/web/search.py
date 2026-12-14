@@ -21,6 +21,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import httpx
 import structlog
@@ -77,8 +78,9 @@ _MAX_SITES = 10  # domains per include/exclude list — a filter, not a crawl li
 @dataclass(frozen=True)
 class SearchOptions:
     """The agent's search controls beyond the query (docs.tavily.com best practices). Tavily
-    honors all of them; SearXNG and Brave honor the site filters as `site:` operators (the
-    same spelling serves both) and ignore the rest.
+    honors all of them; SearXNG and Brave get the site filters as `site:` operators (the
+    same spelling serves both) and ignore the rest, and their hits are then held to the
+    filters here (`keep`), since an engine may ignore the operators.
 
     `depth` is Tavily's `search_depth`: `basic` (1 credit) or `advanced` (2 credits — higher
     relevance on niche, local or multi-faceted queries, and up to three relevant passages per
@@ -101,6 +103,54 @@ class SearchOptions:
             parts.append("(" + " OR ".join(f"site:{d}" for d in self.include_domains) + ")")
         parts += [f"-site:{d}" for d in self.exclude_domains]
         return " ".join(parts)
+
+    def admits(self, url: str) -> bool:
+        """Whether a hit's host passes the site filters (a subdomain counts as its site).
+
+        The `site:` operators are a request, not a guarantee: a scraper engine that drops or
+        misreads them still answers, and its hits used to pass straight through. Measured
+        2026-12-14: a search limited to four bird sites came back with brown.edu and three
+        news stories about Brown University on top, because Bing searched only "brown"."""
+        if not (self.include_domains or self.exclude_domains):
+            return True
+        try:
+            host = _site_host(urlsplit(url.strip()).hostname or "")
+        except ValueError:  # a malformed netloc (an unclosed IPv6 bracket) has no host
+            host = ""
+        if not host:
+            return not self.include_domains
+
+        def under(domain: str) -> bool:
+            site = _site_host(domain)
+            return bool(site) and (host == site or host.endswith("." + site))
+
+        if any(under(d) for d in self.exclude_domains):
+            return False
+        return not self.include_domains or any(under(d) for d in self.include_domains)
+
+    def keep(self, hits: list[SearchHit]) -> list[SearchHit]:
+        return [h for h in hits if self.admits(h.url)]
+
+    def held(self, result: SearchResult) -> SearchResult:
+        """`result` with its hits held to the filters, and its knowledge panel dropped when the
+        panel's own page is off-site (a filtered search must not lead with another site's
+        facts). Instant answers carry no source, so they ride along."""
+        if not (self.include_domains or self.exclude_domains):
+            return result
+        box = result.infobox
+        if box is not None and not (box.url and self.admits(box.url)):
+            box = None
+        return replace(result, hits=self.keep(result.hits), infobox=box)
+
+
+def _site_host(raw: str) -> str:
+    """One spelling of a host for site matching: lowercase, no trailing dot, no `www.`, and an
+    internationalized name in its punycode form, so "münchen.de" matches xn--mnchen-3ya.de."""
+    host = raw.strip().lower().rstrip(".").removeprefix("www.")
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
 
 
 DEPTHS = ("basic", "advanced")
@@ -894,8 +944,8 @@ class SearxngClient:
         A window that comes back with NOTHING from SearXNG is retried once WITHOUT it, and the
         widened result is returned flagged (`window_dropped`). A recency window is far more
         destructive than it looks: SearXNG SKIPS every engine that lacks `time_range_support`
-        outright (on this deployment that drops bing and wikipedia — the latter being the
-        infobox source, so the knowledge panel goes too), and the engines that survive filter
+        outright (on this deployment that drops wikipedia — the infobox source, so the
+        knowledge panel goes too), and the engines that survive filter
         on when a page was PUBLISHED, which blanks any query about an evergreen page. Observed
         live: nine `since="day"` searches for local cinema showtimes returned zero results each
         while the same query with no window returned ten — the agent burned a whole turn
@@ -905,7 +955,7 @@ class SearxngClient:
         result: SearchResult | None = None
         error = WebSearchError("the web search service is unavailable right now")
         try:
-            result = await self._searxng(opts.searxng_query(query), limit, tr)
+            result = await self._searxng(query, limit, tr, opts)
         except WebSearchError as exc:
             if not self._tiers:
                 raise
@@ -915,9 +965,9 @@ class SearxngClient:
         failures: list[str] = []
         for source, tier in self._tiers:
             outcome = await tier(query, limit, time_range=tr, options=opts)
-            if outcome.hits:
+            if hits := opts.keep(outcome.hits):
                 return SearchResult(
-                    hits=outcome.hits,
+                    hits=hits,
                     infobox=result.infobox if result else None,
                     answers=result.answers if result else (),
                     source=source,
@@ -938,11 +988,14 @@ class SearxngClient:
         list the 2026-10-03 cinema search drowned in, however many of them there are."""
         return len(result.hits) < min(THIN_RESULT_HITS, max(limit, 1)) or result.degraded
 
-    async def _searxng(self, query: str, limit: int, tr: str) -> SearchResult:
-        """SearXNG at the window, retried once without a window that blanked it."""
-        result = await self._search_window(query, limit, tr)
+    async def _searxng(self, query: str, limit: int, tr: str, opts: SearchOptions) -> SearchResult:
+        """SearXNG at the window, held to the site filters, and retried once without a window
+        that left nothing on the asked sites. The filter runs after the cache read, so the
+        cache keeps SearXNG's raw answer."""
+        spelled = opts.searxng_query(query)
+        result = opts.held(await self._search_window(spelled, limit, tr))
         if tr and result.is_empty:
-            widened = await self._search_window(query, limit, "")
+            widened = opts.held(await self._search_window(spelled, limit, ""))
             if not widened.is_empty:
                 result = replace(widened, window_dropped=True)
         return result

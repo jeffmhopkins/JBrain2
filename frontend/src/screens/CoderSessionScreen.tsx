@@ -98,13 +98,6 @@ export function CoderSessionScreen({
   // Bumped to dial a fresh terminal (after a start, or Reconnect).
   const [termNonce, setTermNonce] = useState(0);
   const [acting, setActing] = useState(false);
-  // Overview (the tasks) or Detail (every call inline), remembered per session.
-  const [view, setView] = useState<ChatView>(() => readView(initial.sid));
-  function pickView(next: ChatView) {
-    setView(next);
-    writeView(initial.sid, next);
-  }
-
   useBackLayer(onClose);
 
   const fb = useFullBrain("coder", fbDeps);
@@ -297,16 +290,6 @@ export function CoderSessionScreen({
           Preview
           <span className="coder-soon">soon</span>
         </button>
-        {tab === "chat" && (
-          <button
-            type="button"
-            className="coder-viewtoggle"
-            aria-pressed={view === "detail"}
-            onClick={() => pickView(view === "detail" ? "overview" : "detail")}
-          >
-            Detail
-          </button>
-        )}
       </div>
       {(refusal ?? fb.refusal) && (
         <p className="coder-refusal coder-refusal-bar" role="alert">
@@ -319,7 +302,6 @@ export function CoderSessionScreen({
             <LinkHostContext.Provider value={true}>
               <AgentTranscript
                 fb={fb}
-                overview={view === "overview"}
                 noSessionText={
                   sessionId ? "Opening the chat…" : "This session has no chat to show."
                 }
@@ -450,25 +432,6 @@ export function CoderSessionScreen({
       )}
     </section>
   );
-}
-
-type ChatView = "overview" | "detail";
-const VIEW_KEY = "coder.chatView.";
-
-function readView(sid: string): ChatView {
-  try {
-    return localStorage.getItem(VIEW_KEY + sid) === "detail" ? "detail" : "overview";
-  } catch {
-    return "overview";
-  }
-}
-
-function writeView(sid: string, view: ChatView): void {
-  try {
-    localStorage.setItem(VIEW_KEY + sid, view);
-  } catch {
-    // A private window keeps the choice for this visit only.
-  }
 }
 
 /** The newest plan the agent wrote in this chat, if any. */

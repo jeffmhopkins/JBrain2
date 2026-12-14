@@ -549,10 +549,6 @@
   color: var(--text-3);
   cursor: default;
 }
-.coder-tabs button.coder-viewtoggle {
-  margin-left: auto;
-  border-color: var(--border);
-}
 .coder-soon {
   font-size: var(--fs-micro);
   font-weight: 400;

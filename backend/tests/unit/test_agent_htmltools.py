@@ -362,7 +362,7 @@ class _Blobs:
         return self.data[sha]
 
 
-def _build_with_images(monkeypatch, images: _Images, blobs: _Blobs):
+def _build_with_images(monkeypatch, images: _Images, blobs: _Blobs, attachments: Any = None):
     from contextlib import asynccontextmanager
 
     scopes: list[SessionContext] = []
@@ -374,7 +374,9 @@ def _build_with_images(monkeypatch, images: _Images, blobs: _Blobs):
 
     render, renderer, persisted = _build(monkeypatch)
     monkeypatch.setattr("jbrain.agent.htmltools.scoped_session", _scoped)
-    handlers = build_html_handlers(*cast(Any, (None, blobs, images, _Router(), renderer)))
+    handlers = build_html_handlers(
+        *cast(Any, (None, blobs, images, _Router(), renderer, attachments))
+    )
     return handlers["render_html"], renderer, scopes
 
 
@@ -469,8 +471,32 @@ async def test_repeated_pictures_count_against_the_request_cap(monkeypatch) -> N
 async def test_an_unknown_image_id_is_a_clean_miss_and_nothing_renders(monkeypatch) -> None:
     render, renderer, _ = _build_with_images(monkeypatch, _Images({}), _Blobs({}))
     out = await render({"html": f'<img src="jbrain-image:{_IMG_B}">'}, _ctx())
-    assert f"No image {_IMG_B}" in out and "canvas" in out
+    assert f"No image {_IMG_B}" in out and "attached" in out
     assert renderer.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_owner_photo_goes_in_the_page_by_its_attachment_id(monkeypatch) -> None:
+    """An id that is no chat image is read as this chat's attachment, through the same
+    session-scoped resolution analyze_image uses, so a title can go over the owner's photo."""
+    asked: list[dict] = []
+
+    async def _resolve(image_id, attachment_id, **kw):
+        asked.append({"image_id": image_id, "attachment_id": attachment_id, **kw})
+        return (_picture((400, 300)), "sha") if attachment_id == _IMG_B else "No attached image"
+
+    monkeypatch.setattr("jbrain.agent.htmltools.resolve_source", _resolve)
+    attachments = object()
+    render, renderer, _ = _build_with_images(
+        monkeypatch, _Images({}), _Blobs({}), attachments=attachments
+    )
+    out = await render({"html": f'<img src="jbrain-image:{_IMG_B}">'}, _ctx())
+    assert "img1" in out and "jbrain-image:" not in renderer.calls[0]["html"]
+    assert asked[0]["image_id"] == "" and asked[0]["attachment_id"] == _IMG_B
+    assert asked[0]["attachments"] is attachments
+
+    miss = await render({"html": f'<img src="jbrain-image:{_IMG_A}">'}, _ctx())
+    assert f"No image {_IMG_A}" in miss and len(renderer.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -548,6 +574,20 @@ async def test_a_seeing_model_checks_its_own_render(monkeypatch) -> None:
     out = await render({"html": "<p>x</p>", "look": "cut off?"}, _ctx(can_see_images=True))
     assert isinstance(out, ToolOutput) and len(out.images) == 1
     assert "attached" in out and router.calls == []
+
+
+@pytest.mark.asyncio
+async def test_the_result_names_the_css_page_behind_the_2x_pixels(monkeypatch) -> None:
+    """A model checking its overlay reads positions in its own CSS frame, so the result
+    names that frame beside the 2x image size instead of leaving it to rescale."""
+    render, _r, _p = _build(monkeypatch)
+
+    async def _persist_2x(*a, **kw):
+        return _Row(width=2400, height=1800)
+
+    monkeypatch.setattr("jbrain.agent.htmltools.persist_chat_image", _persist_2x)
+    out = await render({"html": "<p>x</p>"}, _ctx())
+    assert "2400x1800 px: your 1200x900 CSS page at 2x" in out
 
 
 @pytest.mark.asyncio
