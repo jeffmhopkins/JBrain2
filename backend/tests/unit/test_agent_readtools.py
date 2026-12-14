@@ -1557,10 +1557,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "f9c732be7eda8f5fa55b307af8f0cd522b8ad639557cfd4614fb879bf025a484",
         ),
+        # v2: a caption on an attached photo goes through render_html by its id now.
         "edit_image.tool": (
             "edit_image",
-            1,
-            "9d5fb7e56ae2b084e5340d87b3fdd85ff3e5ccb8f6e376362ace37f495cd9980",
+            2,
+            "68f560a2ff9da9642c5e4c8b92cefb15638819758206f65236b318e508a7d1a3",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1746,15 +1747,24 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
+        # v5: an overlay on a picture is laid out in percent on a page of the picture's
+        # shape, and the markup is written once in the call (the pelican stat card spent
+        # its longest round converting pixels between three frames and drafting the page
+        # in its thinking before writing it again). A model that sees the render is told
+        # to check it itself and leave `look`, a blind model's second vision call, out, and to
+        # draft a layout and look rather than settle placement in its thinking. An owner's
+        # attached photo goes in a page by its id too (the owner, 2026-12-14).
         "render_html.tool": (
             "render_html",
-            4,
-            "a5e335e6633637a27e6582e6d65f0fc732d78b8e8c6d48589c9515f2b29f0a10",
+            5,
+            "de3e17be10601ed0a44835f9a901f56769c706ad260bdd6bfc23c9fabe9839e2",
         ),
+        # v10: an uncertain placement is drafted, looked at and moved by id, not
+        # settled in the model's thinking (the owner, 2026-12-14, after a 7-minute figure).
         "canvas.tool": (
             "canvas",
-            9,
-            "cb64f35d8f163cd8d4cd10b564a682899d2094533041c4a25fe64885127a99a5",
+            10,
+            "9470afb45cc857f1101111fd33dae0a04fe53326fcb4b984f5ae7abdf77bef93",
         ),
         "crop_regions.tool": (
             "crop_regions",

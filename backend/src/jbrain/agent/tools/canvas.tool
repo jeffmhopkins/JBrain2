@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 9
+version: 10
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -58,7 +58,7 @@ params:
             description: The words, for text / callout / label_box. A label, not a paragraph.
           html:
             type: string
-            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, crop_regions, render_html or fetch_image returned, at most 4 per block. A crop fills its box with style=\"width:100%;height:100%;object-fit:cover\"."
+            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, crop_regions, render_html or fetch_image returned, or the full id of a photo attached to this chat, at most 4 per block. A crop fills its box with style=\"width:100%;height:100%;object-fit:cover\"."
           tone:
             type: string
             description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. danger is rose, warn amber, info steel blue, ok green, accent violet, neutral near-black; auto (default) is rose over a picture and near-black on a blank sheet. Do NOT send hex."
@@ -129,7 +129,9 @@ no doubt about it. Read each position straight off the picture as 0-1000 fractio
 width and height (still x, y, w, h — not corners), and draw with `units: "norm1000"`. Never
 estimate pixels in the size you think it is displayed at and convert: a 3072x4080 photo
 and a 1024x768 sheet are both 0-1000, and a center or a margin on that scale is simple
-enough to pick directly. Then check the next result before adding more. A picture not
+enough to pick directly. Then check the next result before adding more. When a placement
+is uncertain, do not settle it in your thinking: lay down your best guess, look at the result,
+and `move` what is off by id. Seeing the canvas is faster and surer than reasoning it out. A picture not
 already in view (an older one, or a generated one from an earlier turn) can be opened with
 no ops: the result shows it to you.
 

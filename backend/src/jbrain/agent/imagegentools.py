@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
@@ -46,10 +48,6 @@ class TextDetector(Protocol):
 
     async def ocr(self, data: bytes, media_type: str = "application/octet-stream") -> OcrResult: ...
 
-
-# A picture analyze_image hands a vision-capable turn model: the size an attached photo is
-# seen at, since the model is reading it in place of the describe pass.
-NATIVE_VIEW_SIDE = 2048
 
 log = structlog.get_logger()
 
@@ -97,6 +95,22 @@ def _sniff_media_type(data: bytes) -> str:
     if data[:4] in (b"GIF8",):
         return "image/gif"
     return "image/png"
+
+
+def _size_note(data: bytes) -> str:
+    """The file's true pixel size, for the attached-picture line: it sets the shape of any
+    page or canvas built on the picture, and without it a seeing model guesses one (the
+    pelican overlay reasoned in an imagined 1280x960 frame for a 1024x768 picture and
+    converted every position twice). The view attached may be smaller; positions are read
+    off it as fractions, which hold at any size. Empty for bytes that will not open: the
+    line still stands without it."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            width, height = opened.size
+    # Pillow reports an unreadable header as OSError, SyntaxError or ValueError by codec.
+    except Exception:  # noqa: BLE001
+        return ""
+    return f" ({width}x{height} px)"
 
 
 def build_image_handlers(
@@ -213,17 +227,14 @@ def build_image_handlers(
                 return None
             return result.text.strip()
 
-        picture = (
-            await asyncio.to_thread(model_view, source_bytes, side=NATIVE_VIEW_SIDE)
-            if ctx.can_see_images
-            else None
-        )
+        picture = await asyncio.to_thread(model_view, source_bytes) if ctx.can_see_images else None
         if picture is not None:
             # A model that can see describes the image itself, from the picture attached
             # here; only the verbatim text pass below still runs, because a dedicated
             # transcription pass is what it cannot match by eye.
             description, has_text = (
-                f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
+                f"The image is attached{_size_note(source_bytes)}: look at it yourself to"
+                f" answer: {prompt}." + THIS_TURN_ONLY,
                 await _detect_text(source_bytes, media_type),
             )
         else:

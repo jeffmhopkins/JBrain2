@@ -191,7 +191,13 @@ def build_canvas_handlers(
         for element in scene.elements:
             if element.kind == "html" and "jbrain-image:" in element.html:
                 inlined = await inline_image_refs(
-                    element.html, ctx.session, maker=maker, images=images, blobs=blobs
+                    element.html,
+                    ctx.session,
+                    maker=maker,
+                    images=images,
+                    blobs=blobs,
+                    attachments=attachments,
+                    agent_session_id=ctx.agent_session_id,
                 )
                 error = inlined.error
                 if not error and total + len(inlined.html) > MAX_HTML_BYTES:
