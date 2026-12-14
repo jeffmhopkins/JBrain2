@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../api/client";
+import { ApiError, api } from "../../api/client";
+import { replaceCover } from "../../screens/musicCover";
 import { ShareModeContext } from "../shareMode";
 import { ToolView } from "./registry";
 
@@ -55,6 +56,9 @@ describe("generated_music card", () => {
 
   afterEach(() => {
     cleanup();
+    // The cover cache outlives a test; forget what this file put in it.
+    replaceCover("0a1b2c3d-0000-4000-8000-0000000000dd");
+    replaceCover("0a1b2c3d-0000-4000-8000-0000000000ee");
     vi.restoreAllMocks();
     Reflect.deleteProperty(urlApi, "createObjectURL");
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
@@ -175,6 +179,36 @@ describe("generated_music card", () => {
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
     expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toBeInTheDocument();
+  });
+
+  it("draws a cover on demand and shows it on the card", async () => {
+    const id = "0a1b2c3d-0000-4000-8000-0000000000dd";
+    const make = vi.spyOn(api, "makeMusicCover").mockResolvedValue({ cover: true } as never);
+    vi.spyOn(api, "fetchMusicCover").mockResolvedValue(new Blob(["png"]));
+    show(card());
+    expect(screen.queryByRole("img", { name: "Cover art" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
+    expect(screen.getByRole("button", { name: /Drawing…/ })).toBeDisabled();
+    expect(await screen.findByRole("img", { name: "Cover art" })).toBeInTheDocument();
+    expect(make).toHaveBeenCalledWith(id);
+    expect(screen.getByRole("button", { name: /New cover/ })).toBeInTheDocument();
+  });
+
+  it("shows a cover the track already has", async () => {
+    vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true, cover: true } as never);
+    vi.spyOn(api, "fetchMusicCover").mockResolvedValue(new Blob(["png"]));
+    show(card({ music_id: "0a1b2c3d-0000-4000-8000-0000000000ee" }));
+    expect(await screen.findByRole("img", { name: "Cover art" })).toBeInTheDocument();
+  });
+
+  it("says why when the cover can't be drawn now", async () => {
+    vi.spyOn(api, "makeMusicCover").mockRejectedValue(
+      new ApiError(409, "The box is rendering something else; make the cover once that's done."),
+    );
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/rendering something else/);
+    expect(screen.getByRole("button", { name: /Make cover/ })).not.toBeDisabled();
   });
 
   it("renders nothing without a track id", () => {
