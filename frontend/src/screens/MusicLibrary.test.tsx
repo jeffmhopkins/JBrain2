@@ -294,4 +294,7 @@ describe("tidyLyrics", () => {
       "[Verse]\nDown in the swamp\nLittle mud puppies\n\n[Chorus]\nSwamp puppies",
     );
   });
+  it("keeps the break before a section tag even when every gap is one blank line", () => {
+    expect(tidyLyrics("[Verse]\n\nA\n\nB\n\n[Chorus]\n\nC")).toBe("[Verse]\nA\nB\n\n[Chorus]\nC");
+  });
 });
