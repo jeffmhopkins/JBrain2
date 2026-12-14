@@ -11,6 +11,7 @@ export const ShareModeContext = createContext(false);
 export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["generated_image", "Image not included in shared chats"],
   ["image_set", "Images not included in shared chats"],
+  ["generated_music", "Track not included in shared chats"],
   ["transcript", "Recording not included in shared chats"],
   ["video_analysis", "Video not included in shared chats"],
   ["location_map", "Map not included in shared chats"],

@@ -111,6 +111,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "analyze_image",
             "generate_image",
             "edit_image",
+            "generate_music",
             "transcribe",
             "analyze_video",
             "analyze_stream",
@@ -789,8 +790,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v72",
-            "21512c69d6c94d8afd9d35f2a798e3a72afbbe7702e84ddff3f4add49819efb1",
+            "agent-jerv-v73",
+            "2025116141914baefec88e5dc3e123e14aa95186463ebbad85302e99deaa7e66",
         ),
         "archivist": (
             "agent-archivist-v16",
