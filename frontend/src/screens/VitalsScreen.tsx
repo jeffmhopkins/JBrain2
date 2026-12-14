@@ -658,6 +658,11 @@ function eventDot(event: BoxEvent): string {
   return event.ended_ms === null ? "run" : "done";
 }
 
+// An ACE-Step model: its renders share the image core's event kind (`image_gen/catalog.py`).
+function isMusicModel(subject: string): boolean {
+  return subject.startsWith("ace-step");
+}
+
 /** One event as a sentence. Present tense while it is happening — "loading gpt-oss-120b…"
  *  is the line the owner needs during the spike, and it has to read as NOW.
  *
@@ -666,10 +671,6 @@ function eventDot(event: BoxEvent): string {
  *  gpt-oss-120b… 12%" clipped to "loading gpt-oss-120b…" and the one number worth reading
  *  was the one that got cut. It is its own element beside the elapsed count now, which
  *  cannot be clipped by a long model name. */
-function isMusicModel(subject: string): boolean {
-  return subject.startsWith("ace-step");
-}
-
 function eventLabel(event: BoxEvent): string {
   const running = event.ended_ms === null && event.status === "running";
   const failed = event.status === "failed";
