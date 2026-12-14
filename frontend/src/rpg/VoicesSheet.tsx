@@ -107,12 +107,9 @@ export function VoicePick({
   );
 }
 
-/** `later` over `earlier`, characters merged by id. */
+/** `later` over `earlier`: each part is sent whole, so the newer one wins. */
 function merge(earlier: RpgVoicesIn, later: RpgVoicesIn): RpgVoicesIn {
-  const out: RpgVoicesIn = { ...earlier, ...later };
-  if (earlier.characters || later.characters)
-    out.characters = { ...earlier.characters, ...later.characters };
-  return out;
+  return { ...earlier, ...later };
 }
 
 export function VoicesSheet({ onClose }: { onClose: () => void }) {

@@ -17,19 +17,29 @@ export function CharacterVoiceCard({ id }: { id: number }) {
   const [gm, setGm] = useState<RpgGmVoice | null>(null);
   const [box, setBox] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [testing, setTesting] = useState(false);
   const pending = useRef<RpgCharacterVoice | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Saves run one at a time, so a slow one never lands after the edit that followed it.
   const chain = useRef<Promise<void>>(Promise.resolve());
 
+  // The id the latest read is for: a late answer for another character is dropped.
+  const asked = useRef(id);
+
   function load() {
+    asked.current = id;
     api
       .rpgVoices()
       .then((v) => {
-        setMine(v.characters.find((c) => c.id === id) ?? null);
+        if (asked.current !== id) return;
+        const found = v.characters.find((c) => c.id === id) ?? null;
+        setMine(found);
         setGm(v.gm);
+        if (!found) setError("This character isn't on the voices roster yet.");
       })
-      .catch((e: unknown) => setError(errorText(e)));
+      .catch((e: unknown) => {
+        if (asked.current === id) setError(errorText(e));
+      });
   }
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new character is a new read
@@ -60,9 +70,15 @@ export function CharacterVoiceCard({ id }: { id: number }) {
         });
         setError("");
       } catch (e) {
-        // A refusal would be refused again; anything else waits for the next change.
-        if (!(e instanceof ApiError && e.status >= 400 && e.status < 500)) pending.current ??= c;
-        setError(`Not saved: ${errorText(e)}`);
+        // A refusal would be refused again: show what is stored. Anything else waits for the
+        // next change.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          load();
+          setError(`Not saved: ${errorText(e)}`);
+        } else {
+          pending.current ??= c;
+          setError(`Not saved: ${errorText(e)}. It tries again with your next change.`);
+        }
       }
     });
     return chain.current;
@@ -96,6 +112,12 @@ export function CharacterVoiceCard({ id }: { id: number }) {
     ) : null;
   }
   const speed = gm?.speed ?? 1;
+  const test = () => {
+    setTesting(true);
+    void sample(mine.voice, NARRATION_SAMPLE, mine.narration_pitch, speed)
+      .then(() => sample(mine.voice, SPEAKING_SAMPLE, mine.speaking_pitch, speed))
+      .finally(() => setTesting(false));
+  };
   return (
     <section className="rpg-card rpg-pad tv-col rpg-vc" aria-label="Voice">
       <span className="rpg-t">
@@ -113,11 +135,8 @@ export function CharacterVoiceCard({ id }: { id: number }) {
           className="rpg-btn sm"
           aria-label={`Test ${mine.name}'s voice`}
           title="Plays an action at the narration pitch, then a line at the speaking pitch"
-          onClick={() =>
-            void sample(mine.voice, NARRATION_SAMPLE, mine.narration_pitch, speed).then(() =>
-              sample(mine.voice, SPEAKING_SAMPLE, mine.speaking_pitch, speed),
-            )
-          }
+          disabled={testing}
+          onClick={test}
         >
           <SpeakerIcon size={16} />
           Test
