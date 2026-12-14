@@ -144,6 +144,9 @@ async def test_the_route_refuses_cleanly(llm: object, body: dict, status: int) -
         ("Tempo 70 BPM, key of Bb major.", (70, "Bb major")),
         ('{"bpm": 120.4, "key": "Am"}', (120, "A minor")),
         ('{"bpm": 30, "key": "E♭ maj"}', (40, "Eb major")),
+        ('{"bpm": "92", "key": "G-minor"}', (92, "G minor")),
+        ('{"bpm": 100, "key": "E flat major"}', (100, "Eb major")),
+        ('{"bpm": 100, "key": "F sharp minor"}', (100, "F# minor")),
     ],
 )
 def test_a_frame_is_read_leniently_and_kept_in_range(text: str, frame: tuple) -> None:
@@ -162,6 +165,7 @@ def test_a_frame_is_read_leniently_and_kept_in_range(text: str, frame: tuple) ->
         "In 2024 style, C major",
         '{"bpm": true, "key": "C major"}',
         '{"bpm": NaN, "key": "C major"}',
+        '{"bpm": ' + "9" * 400 + ', "key": "C major"}',
     ],
 )
 def test_a_frame_without_both_is_refused(text: str) -> None:

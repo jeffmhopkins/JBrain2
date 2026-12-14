@@ -252,13 +252,25 @@ def parse_frame(text: str) -> tuple[int, str]:
             bpm, key = body.get("bpm"), body.get("key")
         except (ValueError, AttributeError):
             pass
-    # A bool is an int to Python, and json reads NaN: neither is a tempo.
-    if isinstance(bpm, bool) or not isinstance(bpm, int | float) or not math.isfinite(bpm):
+    # A quoted tempo ("92") is still a tempo.
+    if isinstance(bpm, str) and re.fullmatch(r"\s*\d{2,3}(\.\d+)?\s*", bpm):
+        bpm = float(bpm)
+    # A bool is an int to Python, json reads NaN, and a huge int overflows a float: none is a
+    # tempo.
+    if (
+        isinstance(bpm, bool)
+        or not isinstance(bpm, int | float)
+        or abs(bpm) > 10_000
+        or not math.isfinite(bpm)
+    ):
         number = None if found and key else re.search(r"\b\d{2,3}\b", text)
         bpm = int(number.group(0)) if number else None
     # A key the JSON named but the form can't hold is a miss, not a cue to scan the prose.
     # Inside the key field a lowercase root ("f# minor") is still a root.
-    named = str(key).strip()
+    # "G-minor" and "E flat major" are spelled the form's way first.
+    named = re.sub(
+        r"\s+flat\b", "b", re.sub(r"\s+sharp\b", "#", str(key).strip(), flags=re.I), flags=re.I
+    ).replace("-", " ")
     keyscale = _keyscale(named[:1].upper() + named[1:]) if key else _keyscale(text)
     if bpm is None or keyscale is None:
         raise AssistError("The model didn't name a tempo and key; try again.")

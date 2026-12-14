@@ -271,9 +271,10 @@ async def test_attribution_gives_image_and_music_renders_their_own_lanes(
                 " (gen_random_uuid(), :a, :b, 'model_load', 'qwen', 'ok', 'api')"
             ),
             {
-                # The picture: 30 s in the first minute. The track: still running, the last 45 s.
+                # The picture: from before the window to 30 s into its first minute. The track:
+                # still running, the last 45 s.
                 "a": now - timedelta(seconds=150),
-                "b": now - timedelta(seconds=120),
+                "b": now - timedelta(seconds=90),
                 "c": now - timedelta(seconds=45),
             },
         )

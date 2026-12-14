@@ -402,7 +402,7 @@ function VitalsPlot({
               ) : null,
             )}
         {col.gpu !== null && col.gpu >= 20 && held < col.gpu / 2 && (
-          <div className="dim">mostly not a model call (a load or a render)</div>
+          <div className="dim">mostly not a model call or a render (a load)</div>
         )}
       </>
     );
