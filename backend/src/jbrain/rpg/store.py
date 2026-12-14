@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -337,14 +338,36 @@ class SqlRpg:
         return parse_voices(json.loads(raw) if raw is not None else None)
 
     async def set_voices(self, ctx: SessionContext, voices: Voices) -> None:
+        await self.update_voices(ctx, lambda _: voices)
+
+    async def update_voices(
+        self, ctx: SessionContext, change: Callable[[Voices], Voices]
+    ) -> Voices:
+        """Reads, changes and writes the row in one transaction holding it, so two saves of
+        different parts (Vesper's pitch, a character's voice) never drop each other's."""
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 text(
-                    "INSERT INTO app.settings (key, value) VALUES (:key, CAST(:value AS jsonb))"
-                    " ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()"
+                    "INSERT INTO app.settings (key, value) VALUES (:key, '{}'::jsonb)"
+                    " ON CONFLICT (key) DO NOTHING"
                 ),
-                {"key": VOICES_KEY, "value": _dump(voices.to_dict())},
+                {"key": VOICES_KEY},
             )
+            raw = (
+                await session.execute(
+                    text("SELECT value::text FROM app.settings WHERE key = :key FOR UPDATE"),
+                    {"key": VOICES_KEY},
+                )
+            ).scalar_one_or_none()
+            changed = change(parse_voices(json.loads(raw) if raw is not None else None))
+            await session.execute(
+                text(
+                    "UPDATE app.settings SET value = CAST(:value AS jsonb), updated_at = now()"
+                    " WHERE key = :key"
+                ),
+                {"key": VOICES_KEY, "value": _dump(changed.to_dict())},
+            )
+        return changed
 
     # ---------- the roster ----------
 

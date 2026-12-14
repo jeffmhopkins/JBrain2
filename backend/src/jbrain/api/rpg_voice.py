@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
@@ -55,8 +55,9 @@ class VoicesOut(BaseModel):
 class VoicesIn(BaseModel):
     gm: dict[str, Any] | None = None
     npc: dict[str, Any] | None = None
-    # By character id; null puts that character back on their default voice.
-    characters: dict[str, dict[str, Any] | None] | None = None
+    # By character id; null puts that character back on their default voice. Only roster
+    # characters are kept, so the row never fills with ids nobody has.
+    characters: dict[str, dict[str, Any] | None] | None = Field(default=None, max_length=200)
 
 
 class PartOut(BaseModel):
@@ -121,7 +122,7 @@ async def _voices_out(store: SqlRpg, ctx: SessionContext, v: voice.Voices) -> Vo
     )
 
 
-def _merged(v: voice.Voices, body: VoicesIn) -> voice.Voices:
+def _merged(v: voice.Voices, body: VoicesIn, roster: set[int]) -> voice.Voices:
     gm = voice.check_gm(body.gm) if body.gm is not None else v.gm
     pools = dict(v.pools)
     if body.npc is not None:
@@ -131,10 +132,9 @@ def _merged(v: voice.Voices, body: VoicesIn) -> voice.Voices:
             pools[g] = voice.check_pool(raw, g)
     crew = dict(v.crew)
     for k, raw in (body.characters or {}).items():
-        try:
-            cid = int(k)
-        except ValueError:
-            raise voice.VoiceError("A character is named by its id.") from None
+        cid = int(k) if k.isascii() and k.isdecimal() else 0
+        if cid not in roster:
+            raise voice.VoiceError(f"There is no character {k!r} on the roster.")
         if raw is None:
             crew.pop(cid, None)
         else:
@@ -161,11 +161,13 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
     ) -> VoicesOut:
         note(request, "set")
         store = _store(request)
+        roster = {ch.id for ch in await store.characters(ctx)} if body.characters else set()
+        # Checked on the stored row before the write, so a refusal never reaches the database.
         try:
-            merged = _merged(await store.voices(ctx), body)
+            _merged(await store.voices(ctx), body, roster)
         except voice.VoiceError as exc:
             raise HTTPException(422, str(exc)) from None
-        await store.set_voices(ctx, merged)
+        merged = await store.update_voices(ctx, lambda now: _merged(now, body, roster))
         return await _voices_out(store, ctx, merged)
 
     @r.get("/games/{game}/voice")
@@ -182,11 +184,14 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             raise HTTPException(404, "There is no such game.")
         transcript = row.transcript or []
         on = await store.game_voice_on(ctx, game)
-        nxt = min(len(transcript), start + voice.LINES_MAX)
         if start >= len(transcript):
             return ScriptOut(available=_can_speak(request), on=on, next=len(transcript), lines=[])
         gm_seat = next(
-            (s for s in row.state.get("seats") or [] if isinstance(s, dict) and s["seat"] == "gm"),
+            (
+                s
+                for s in row.state.get("seats") or []
+                if isinstance(s, dict) and s.get("seat") == "gm"
+            ),
             {},
         )
         voices = await store.voices(ctx)
@@ -214,7 +219,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         return ScriptOut(
             available=_can_speak(request),
             on=on,
-            next=nxt,
+            next=made.next,
             lines=[
                 LineOut(
                     at=ln.at,

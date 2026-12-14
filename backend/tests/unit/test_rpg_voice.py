@@ -160,10 +160,13 @@ def test_a_new_npc_gets_the_least_used_voice_of_their_pool_and_never_vesper_s() 
 
 def test_gender_comes_from_the_gm_or_else_the_pronouns_after_the_name() -> None:
     sela = Npc("sela-vunn", "Sela Vunn")
+    rin = voice._names([], [Crew("s1", "Rin", 1)])
     assert voice.infer_gender(Npc("x", "X", "male"), []) == "male"
     assert voice.infer_gender(sela, ["Sela Vunn grins. She waves."]) == "female"
-    assert voice.infer_gender(sela, ["Sela waits. He doesn't notice her."]) == ""
-    assert voice.infer_gender(sela, ["Sela waits for him. He says no"]) == "male"
+    # Only the pronoun opening the next sentence, and only when nobody else was named.
+    assert voice.infer_gender(sela, ["Sela waits. Rin knows him."]) == ""
+    assert voice.infer_gender(sela, ["Sela turns to Rin. He nods."], rin) == ""
+    assert voice.infer_gender(sela, ["Sela waits for her cue. Then he says no"]) == "female"
     assert voice.infer_gender(sela, ["Nobody here."]) == ""
 
 
@@ -238,3 +241,48 @@ def test_the_crew_and_npcs_are_read_from_the_game_and_the_roster() -> None:
         SimpleNamespace(kind="npc", body={"npc": "t", "name": "T", "voice": "robot"}),
     ]
     assert voice.npcs_of(notes) == [Npc("sela", "Sela", "female"), Npc("t", "T", "")]
+
+
+def test_a_tag_names_its_speaker_only_beside_the_verb() -> None:
+    v = Voices(crew={4: CrewVoice("kokoro-am_adam", -2, 3)})
+    npcs = [*NPCS, Npc("dax", "Dax")]
+    # A pronoun tag looks back, never at the person named after it.
+    lines = said([gm('Sela Vunn frowns. "Hold it," she says, glancing at Rin.')], voices=v)
+    assert lines[1][1] == "Sela Vunn"
+    lines = said([gm('Sela Vunn frowns. "Hold it," she says, turning to Dax.')], npcs=npcs)
+    assert lines[1][1] == "Sela Vunn"
+    # A beat after a finished line is an action, not a tag.
+    lines = said([gm('Dax grins. "Rin, you owe me." Sela laughs.')], npcs=npcs)
+    assert lines[1][1] == "Dax"
+    # `says Sela` tags too.
+    lines = said([gm('"Out," says Sela.')])
+    assert lines[0][1] == "Sela Vunn"
+    # Nobody before: the one who acts right after the line said it.
+    lines = said([gm('"You\'re late." Sela folds her arms.')])
+    assert lines[0][1] == "Sela Vunn"
+
+
+def test_a_crew_member_is_not_carried_to_the_next_untagged_line() -> None:
+    lines = said([gm('"Down!" Rin shouts. A shot rings out. "Too slow," comes a voice.')])
+    assert [who for _, who, _, _ in lines] == ["Rin Okafor", "Vesper", "Vesper", "Vesper"]
+
+
+def test_apostrophes_are_prose_not_lines() -> None:
+    lines = said([gm("They wait 'til dawn by the Makers' gate. Sela says nothing.")])
+    assert [who for _, who, _, _ in lines] == ["Vesper"]
+
+
+def test_a_huge_line_is_bounded() -> None:
+    import time
+
+    npcs = [Npc(f"n{i}", f"Name{i} Person{i}") for i in range(50)]
+    text = '"a" ' * 2000
+    t0 = time.perf_counter()
+    lines = said([gm(text)] * 3, npcs=npcs)
+    assert time.perf_counter() - t0 < 2
+    # Past QUOTES_MAX quotes Vesper reads the rest as prose; past READ_CHARS_MAX a read stops.
+    assert {at for at, *_ in lines} == {0, 1}
+    got = voice.script(
+        [gm(text)] * 3, 0, voices=Voices(), gm_name="V", crew=[], npcs=[], assigned={}
+    )
+    assert got.next == 2

@@ -45,7 +45,8 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
   const [error, setError] = useState("");
   // The next transcript index to read, once known.
   const cursor = useRef<number | null>(null);
-  const reading = useRef(false);
+  // The generation a read is out for: a read from before a stop never blocks a new one.
+  const reading = useRef<number | null>(null);
   const onRef = useRef(false);
   const unlocked = useRef(false);
   const queue = useRef<Clip[]>([]);
@@ -53,6 +54,10 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
   const gen = useRef(0);
   const pumping = useRef(false);
   const audio = useRef<HTMLAudioElement | null>(null);
+  // Ends the clip playing now: a paused clip fires no "ended", so stop calls it.
+  const finish = useRef<(() => void) | null>(null);
+  // Renders that failed in a row: past a few, the box is not speaking and the owner hears why.
+  const failed = useRef(0);
   const live = useRef(true);
 
   const stop = useCallback(() => {
@@ -60,6 +65,7 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
     queue.current = [];
     pumping.current = false;
     audio.current?.pause();
+    finish.current?.();
     setSpeaking(null);
   }, []);
 
@@ -103,28 +109,26 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
     return clip.blob;
   }, []);
 
-  const play = useCallback((blob: Blob, mine: number): Promise<void> => {
+  // "blocked" when the phone refused to play without a tap.
+  const play = useCallback((blob: Blob): Promise<"played" | "blocked"> => {
     return new Promise((resolve) => {
       const el = audio.current ?? new Audio();
       audio.current = el;
       const url = URL.createObjectURL(blob);
-      const done = () => {
+      const done = (how: "played" | "blocked" = "played") => {
         el.onended = null;
         el.onerror = null;
+        if (finish.current === stopNow) finish.current = null;
         URL.revokeObjectURL(url);
-        resolve();
+        resolve(how);
       };
-      el.onended = done;
-      el.onerror = done;
+      const stopNow = () => done();
+      finish.current = stopNow;
+      el.onended = () => done();
+      el.onerror = () => done();
       el.src = url;
-      el.play().catch(() => {
-        // The phone wants a tap first: the rest of the line waits for it.
-        if (gen.current === mine && live.current) {
-          unlocked.current = false;
-          setNeedsTap(true);
-          queue.current = [];
-        }
-        done();
+      el.play().catch((e: unknown) => {
+        done(e instanceof DOMException && e.name === "NotAllowedError" ? "blocked" : "played");
       });
     });
   }, []);
@@ -140,12 +144,23 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       let blob: Blob;
       try {
         blob = await render(clip);
+        failed.current = 0;
       } catch {
+        failed.current += 1;
+        if (failed.current >= 3 && live.current) setError("The box isn't speaking right now.");
         continue;
       }
       if (gen.current !== mine) break;
       setSpeaking(clip.part.who);
-      await play(blob, mine);
+      if ((await play(blob)) === "blocked") {
+        // The phone wants a tap: this part and the rest wait for it, in order.
+        if (gen.current === mine && live.current) {
+          queue.current.unshift(clip);
+          unlocked.current = false;
+          setNeedsTap(true);
+        }
+        break;
+      }
     }
     if (gen.current === mine) {
       pumping.current = false;
@@ -156,10 +171,10 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
   const linesRef = useRef(lines);
   linesRef.current = lines;
   const read = useCallback(async (): Promise<void> => {
-    if (reading.current || cursor.current === null || !onRef.current || !unlocked.current) return;
-    if (cursor.current >= linesRef.current) return;
-    reading.current = true;
+    if (cursor.current === null || !onRef.current || !unlocked.current) return;
+    if (reading.current === gen.current || cursor.current >= linesRef.current) return;
     const mine = gen.current;
+    reading.current = mine;
     let again = false;
     try {
       const s = await api.rpgVoiceScript(id, cursor.current);
@@ -172,9 +187,9 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       // Lines that landed while this read was out are read next.
       again = s.next < linesRef.current;
     } catch {
-      if (live.current) setError("The table's voices couldn't be read. Trying again.");
+      if (live.current) setError("The table's voices couldn't be read. The next line tries again.");
     } finally {
-      reading.current = false;
+      if (reading.current === mine) reading.current = null;
     }
     if (again) await read();
   }, [id, pump]);
@@ -197,6 +212,7 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
   const tap = useCallback(() => {
     if (onRef.current && needsTap) {
       unlock();
+      void pump();
       void read();
       return;
     }
@@ -219,7 +235,7 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       if (want) stop();
       setError("The switch didn't change. Try again.");
     });
-  }, [id, lines, lastGm, needsTap, read, stop, unlock]);
+  }, [id, lines, lastGm, needsTap, pump, read, stop, unlock]);
 
   return { available, on, needsTap, speaking, error, tap };
 }

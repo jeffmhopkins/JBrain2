@@ -106,6 +106,14 @@ function VoicePick({
   );
 }
 
+/** `later` over `earlier`, characters merged by id. */
+function merge(earlier: RpgVoicesIn, later: RpgVoicesIn): RpgVoicesIn {
+  const out: RpgVoicesIn = { ...earlier, ...later };
+  if (earlier.characters || later.characters)
+    out.characters = { ...earlier.characters, ...later.characters };
+  return out;
+}
+
 export function VoicesSheet({ onClose }: { onClose: () => void }) {
   const [voices, setVoices] = useState<RpgVoices | null>(null);
   const [box, setBox] = useState<string[]>([]);
@@ -126,17 +134,25 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
       .catch(() => setError("Couldn't reach the box's voices."));
   }, []);
 
-  async function flush() {
-    const body = pending.current;
-    pending.current = {};
-    if (!Object.keys(body).length) return;
-    try {
-      await api.rpgSetVoices(body);
-      setSaved(true);
-      setError("");
-    } catch (e) {
-      setError(`Not saved: ${errorText(e)}`);
-    }
+  // Saves run one at a time, so a slow one never lands after the edit that followed it.
+  const chain = useRef<Promise<void>>(Promise.resolve());
+
+  function flush(): Promise<void> {
+    chain.current = chain.current.then(async () => {
+      const body = pending.current;
+      pending.current = {};
+      if (!Object.keys(body).length) return;
+      try {
+        await api.rpgSetVoices(body);
+        setSaved(true);
+        setError("");
+      } catch (e) {
+        // Kept for the next save, under anything changed since.
+        pending.current = merge(body, pending.current);
+        setError(`Not saved: ${errorText(e)}. It tries again with your next change.`);
+      }
+    });
+    return chain.current;
   }
 
   // Leaving the sheet writes what is still waiting.
@@ -152,10 +168,7 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
   function change(next: RpgVoices, part: RpgVoicesIn) {
     setVoices(next);
     setSaved(false);
-    const merged: RpgVoicesIn = { ...pending.current, ...part };
-    if (pending.current.characters || part.characters)
-      merged.characters = { ...pending.current.characters, ...part.characters };
-    pending.current = merged;
+    pending.current = merge(pending.current, part);
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_MS);
   }

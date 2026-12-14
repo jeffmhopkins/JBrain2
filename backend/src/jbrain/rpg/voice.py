@@ -235,15 +235,26 @@ _TITLES: Final = frozenset(
         *("agent", "mister", "madam", "professor", "brother", "sister", "father", "mother"),
     }
 )
-# Double quotes, curly or straight; single quotes only where they stand apart from a word, so
-# "can't" and "the crew's" stay prose.
-_QUOTE: Final = re.compile(r"“([^”\n]+)”|\"([^\"\n]+)\"|(?<![\w])'(.+?)'(?![\w])", re.S)
+# Double quotes, curly or straight, within a paragraph. Single quotes only around a line that
+# opens on a letter and closes on its own punctuation, so "'til dawn" and "the Makers' gate"
+# stay prose.
+_QUOTE: Final = re.compile(
+    r"“([^”\n]+)”|\"([^\"\n]+)\"|(?<![\w])'(?=\S)([^'\n]*?[.,!?—…])'(?![\w])"
+)
+# Verbs that tag a line with its speaker. Beats such as "laughs" or "sighs" are actions, never
+# tags: in `"You owe me." Sela laughs.` Sela did not say it.
 _SAID: Final = re.compile(
     r"\b(says?|said|asks?|asked|repl(?:y|ies|ied)|answers?|answered|mutters?|muttered|"
     r"calls?|called|shouts?|shouted|adds?|added|whispers?|whispered|snaps?|snapped|"
-    r"tells?|told|growls?|growled|laughs?|sighs?|murmurs?|murmured)\b",
+    r"tells?|told|growls?|growled|murmurs?|murmured)\b",
     re.I,
 )
+_PRONOUN_TAG: Final = re.compile(r"^\W*(she|he|they|it)\s+\w+", re.I)
+# A line past this many quotes is read by Vesper: attribution is per quote, so a line built to
+# be thousands of quotes long must not hold the api's loop.
+QUOTES_MAX: Final = 64
+# What one script read attributes at most; the rest waits for the next read.
+READ_CHARS_MAX: Final = 20_000
 _SHE: Final = re.compile(r"\b(she|her|hers|herself)\b", re.I)
 _HE: Final = re.compile(r"\b(he|him|his|himself)\b", re.I)
 _SENTENCE_END: Final = re.compile(r"(?<=[.!?])\s+")
@@ -290,50 +301,95 @@ def _mentions(text: str, names: Sequence[_Name]) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def _pieces(text: str) -> list[tuple[bool, str]]:
-    """The text as narration and quoted lines, in order: (quoted, words)."""
-    out: list[tuple[bool, str]] = []
+@dataclass(frozen=True)
+class _Piece:
+    quoted: bool
+    text: str
+    start: int
+    end: int
+
+
+def _pieces(text: str) -> list[_Piece]:
+    """The text as narration and quoted lines, in order, each with where it stands."""
+    out: list[_Piece] = []
     pos = 0
-    for m in _QUOTE.finditer(text):
+    for n, m in enumerate(_QUOTE.finditer(text)):
+        if n >= QUOTES_MAX:
+            break
         if m.start() > pos:
-            out.append((False, text[pos : m.start()]))
-        out.append((True, next(g for g in m.groups() if g is not None)))
+            out.append(_Piece(False, text[pos : m.start()], pos, m.start()))
+        words = next(g for g in m.groups() if g is not None)
+        out.append(_Piece(True, words, m.start(), m.end()))
         pos = m.end()
     if pos < len(text):
-        out.append((False, text[pos:]))
+        out.append(_Piece(False, text[pos:], pos, len(text)))
     return out
 
 
-def _speaker(
-    pieces: list[tuple[bool, str]], i: int, names: Sequence[_Name], last: str | None
-) -> str | None:
-    quote = pieces[i][1].rstrip()
-    after = pieces[i + 1][1] if i + 1 < len(pieces) and not pieces[i + 1][0] else ""
-    window = after[:60].split("\n")[0]
-    tagged = _mentions(window, names)
-    # `"Hold it," Sela says.`: a name in the tag right after the line says it.
-    if tagged and (quote.endswith((",", "?", "!", "—", "-", "…")) or _SAID.search(window)):
-        return tagged[0][1]
-    # The GM never speaks for the crew, so only a tag names a crew member; before the line,
-    # only NPCs count: in `She looks at Rin. "You're late."` the speaker is not Rin.
-    before = "".join(w for q, w in pieces[:i] if not q)
-    paragraph = (pieces[i - 1][1] if i > 0 and not pieces[i - 1][0] else "").split("\n")[-1]
-    sentences = [s for s in _SENTENCE_END.split(paragraph) if s.strip()]
+class _Line:
+    """One GM entry's names, found once: each quote's speaker is then a matter of offsets, so
+    a long entry costs one scan rather than one per quote."""
+
+    def __init__(self, text: str, pieces: list[_Piece], names: Sequence[_Name]) -> None:
+        # Quoted words blanked out, so a name said inside a line never tags another.
+        chars = list(text)
+        for p in pieces:
+            if p.quoted:
+                chars[p.start : p.end] = " " * (p.end - p.start)
+        self.prose = "".join(chars)
+        self.found = _mentions(self.prose, names)
+
+    def npcs(self, start: int, end: int) -> list[str]:
+        return [w for at, w in self.found if start <= at < end and w.startswith("npc:")]
+
+    def anyone(self, start: int, end: int) -> list[tuple[int, str]]:
+        return [(at, w) for at, w in self.found if start <= at < end]
+
+
+def _sentence_end(text: str, start: int, end: int) -> int:
+    """Where the sentence that starts at `start` ends, within `end`."""
+    m = re.search(r"[.!?…](?=\s|$)|\n", text[start:end])
+    return start + m.end() if m else end
+
+
+def _speaker(line: _Line, pieces: list[_Piece], i: int, last: str | None) -> str | None:
+    q = pieces[i]
+    nxt = pieces[i + 1] if i + 1 < len(pieces) and not pieces[i + 1].quoted else None
+    prose = line.prose
+    if nxt is not None:
+        tag_end = _sentence_end(prose, nxt.start, nxt.end)
+        tag = prose[nxt.start : tag_end]
+        said = _SAID.search(tag)
+        # `"Hold it," Sela says.` or `says Sela`: the name beside the verb says it. A tag that
+        # opens on a pronoun (`she says, turning to Dax`) names someone else after it.
+        if said and not _PRONOUN_TAG.match(tag):
+            for at, who in line.anyone(nxt.start, tag_end):
+                rel = at - nxt.start
+                if rel < said.start() or said.end() <= rel <= said.end() + 2:
+                    return who
+    # The GM never speaks for the crew, so before the line only NPCs count: in
+    # `She looks at Rin. "You're late."` the speaker is not Rin.
+    prev_end = pieces[i - 1].start if i > 0 and not pieces[i - 1].quoted else q.start
+    par_start = max(prose.rfind("\n", 0, q.start) + 1, prev_end)
+    region = prose[par_start : q.start]
+    ends = [m.end() for m in re.finditer(r"[.!?…](?=\s)", region.rstrip())]
+    sentence_start = par_start + (ends[-1] if ends else 0)
     # `Sela turns to Rin. "Get out."`: the one who acts in the sentence before speaks.
-    here = _npcs_in(sentences[-1] if sentences else "", names)
+    here = line.npcs(sentence_start, q.start)
     if here:
         return here[0]
-    here = _npcs_in(paragraph, names)
+    here = line.npcs(par_start, q.start)
     if here:
         return here[-1]
     if last:
         return last
-    here = _npcs_in(before, names)
+    # `"You're late." Sela folds her arms.`: nobody before, so the one who acts right after.
+    if nxt is not None:
+        here = line.npcs(nxt.start, _sentence_end(prose, nxt.start, nxt.end))
+        if here:
+            return here[0]
+    here = line.npcs(0, q.start)
     return here[-1] if here else None
-
-
-def _npcs_in(text: str, names: Sequence[_Name]) -> list[str]:
-    return [w for _, w in _mentions(text, names) if w.startswith("npc:")]
 
 
 def _chunks(text: str) -> list[str]:
@@ -363,18 +419,23 @@ def _chunks(text: str) -> list[str]:
     return [c for c in out if re.search(r"\w", c)]
 
 
-def infer_gender(npc: Npc, narration: Iterable[str]) -> str:
-    """The pronouns the story uses right after an NPC is named, when the GM gave no gender:
-    the stretch from their name to the end of the next sentence."""
+def infer_gender(npc: Npc, narration: Iterable[str], others: Sequence[_Name] = ()) -> str:
+    """The pronouns the story uses for an NPC, when the GM gave no gender: those in the
+    sentence that names them, and one opening the next sentence when that sentence named
+    nobody else (`Sela grins. She waves.`, but not `Sela turns to Rin. He nods.`)."""
     if npc.gender in GENDERS:
         return npc.gender
     names = _names([npc], [])
     she = he = 0
     for text in narration:
         for at, _ in _mentions(text, names):
-            rest = text[at:]
-            ends = [m.end() for m in _SENTENCE_END.finditer(rest)][:2]
-            window = rest[: ends[1]] if len(ends) == 2 else rest[:240]
+            own_end = _sentence_end(text, at, len(text))
+            window = text[at:own_end]
+            if not any(_mentions(window, others)):
+                following = text[own_end : _sentence_end(text, own_end, len(text))]
+                m = re.match(r"\s*(\w+)", following)
+                if m:
+                    window += f" {m.group(1)}"
             she += len(_SHE.findall(window))
             he += len(_HE.findall(window))
     if she > he:
@@ -406,6 +467,8 @@ class Script:
     lines: list[Line]
     # NPCs who spoke for the first time in these lines, with the voice each was given.
     new_npc_voices: dict[str, str]
+    # Where the next read starts: one past the last line this one looked at.
+    next: int
 
 
 def script(
@@ -436,7 +499,9 @@ def script(
     def npc_voice(who: str) -> str:
         npc = by_npc[who]
         if npc.key not in given:
-            given[npc.key] = pick_voice(npc.key, infer_gender(npc, gm_text), voices, given)
+            others = [n for n in names if n.who != who]
+            gender = infer_gender(npc, gm_text, others)
+            given[npc.key] = pick_voice(npc.key, gender, voices, given)
             new[npc.key] = given[npc.key]
         return given[npc.key]
 
@@ -450,21 +515,29 @@ def script(
 
     lines: list[Line] = []
     end = min(len(transcript), max(0, start) + LINES_MAX)
+    nxt, read = max(0, start), 0
     for at in range(max(0, start), end):
         e = transcript[at]
+        kind, seat, text = e.get("t"), str(e.get("seat") or ""), str(e.get("text") or "")
+        if read and read + len(text) > READ_CHARS_MAX:
+            break
+        nxt = at + 1
         if at in struck:
             continue
-        kind, seat, text = e.get("t"), str(e.get("seat") or ""), str(e.get("text") or "")
+        read += len(text)
         parts: list[Part] = []
         if kind == "narration" and seat == "gm":
             pieces = _pieces(text)
+            line = _Line(text, pieces, names)
             last: str | None = None
-            for i, (quoted, words) in enumerate(pieces):
-                if not quoted:
+            for i, piece in enumerate(pieces):
+                words = piece.text
+                if not piece.quoted:
                     parts += say(gm_name, gm.voice, gm.pitch, words)
                     continue
-                who = _speaker(pieces, i, names, last)
-                last = who
+                who = _speaker(line, pieces, i, last)
+                # A crew member is reached only by a tag of their own, never carried on.
+                last = who if who in by_npc else last
                 if who in by_npc:
                     parts += say(by_npc[who].name, npc_voice(who), 0.0, words)
                 elif who in by_seat:
@@ -477,11 +550,11 @@ def script(
             if len(pieces) == 1 and e.get("said"):
                 parts = crew_part(c, text, speaking=True)
             else:
-                for quoted, words in pieces:
-                    parts += crew_part(c, words, speaking=quoted)
+                for piece in pieces:
+                    parts += crew_part(c, piece.text, speaking=piece.quoted)
         if parts:
             lines.append(Line(at, parts))
-    return Script(lines, new)
+    return Script(lines, new, max(nxt, min(len(transcript), max(0, start))))
 
 
 def crew_of(state: Mapping[str, Any]) -> list[Crew]:

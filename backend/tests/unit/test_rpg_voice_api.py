@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -63,9 +64,12 @@ class Store:
         self.seen.append(("voices", ctx))
         return self.saved
 
-    async def set_voices(self, ctx: SessionContext, v: voice.Voices) -> None:
-        self.seen.append(("set_voices", ctx))
-        self.saved = v
+    async def update_voices(
+        self, ctx: SessionContext, change: Callable[[voice.Voices], voice.Voices]
+    ) -> voice.Voices:
+        self.seen.append(("update_voices", ctx))
+        self.saved = change(self.saved)
+        return self.saved
 
     async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
         self.seen.append(("game", ctx))
@@ -173,6 +177,9 @@ def test_a_settings_write_replaces_only_the_parts_it_names() -> None:
         {"npc": {"robot": ["kokoro-am_puck"]}},
         {"npc": {"male": []}},
         {"characters": {"x": {"voice": "kokoro-am_adam"}}},
+        {"characters": {"9": {"voice": "kokoro-am_adam"}}},
+        {"characters": {"-4": {"voice": "kokoro-am_adam"}}},
+        {"characters": {str(n): None for n in range(201)}},
         {"characters": {"4": {"voice": "kokoro-am_adam", "speaking_pitch": 40}}},
     ):
         assert client.put("/api/rpg/voices", json=bad).status_code == 422

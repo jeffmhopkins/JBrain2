@@ -145,6 +145,62 @@ describe("voiced play", () => {
     vi.useRealTimers();
   });
 
+  it("holds a part the phone refused and plays it after a tap", async () => {
+    let refuse = true;
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      if (this.src === "blob:clip" && refuse) {
+        refuse = false;
+        return Promise.reject(new DOMException("no", "NotAllowedError"));
+      }
+      played.push(this.src);
+      setTimeout(() => this.onended?.(new Event("ended")), 0);
+      return Promise.resolve();
+    });
+    await openGame("The Lantern job");
+    const toggle = await screen.findByRole("button", { name: "Voice" });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.textContent).toContain("Tap"));
+    expect(played.filter((s) => s === "blob:clip")).toEqual([]);
+    fireEvent.click(toggle);
+    // The refused part plays first, then the rest; nothing is lost and Voice stays on.
+    await waitFor(() => expect(played.filter((s) => s === "blob:clip").length).toBe(tts().length));
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("keeps an edit whose save failed and sends it with the next one", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = true;
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+      if (init?.method === "PUT" && fail) {
+        fail = false;
+        calls.push({ path: "/api/rpg/voices", method: "PUT-FAILED", body: null, query: "" });
+        return json({ detail: "busy" }, 503);
+      }
+      return real(input, init);
+    });
+    render(<VoicesSheet onClose={() => {}} />);
+    const pitch = (await screen.findAllByLabelText("Pitch"))[0] as HTMLInputElement;
+    fireEvent.change(pitch, { target: { value: "-2" } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(await screen.findByText(/Not saved/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Speaking pitch"), { target: { value: "1" } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
+        gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 1 },
+        characters: { "1": { voice: "kokoro-am_fenrir", narration_pitch: 0, speaking_pitch: 1 } },
+      }),
+    );
+    vi.useRealTimers();
+  });
+
   it("sorts box voices into pools by their accent prefix", () => {
     expect(voiceGender("kokoro-af_heart")).toBe("female");
     expect(voiceGender("kokoro-bm_george")).toBe("male");

@@ -322,17 +322,29 @@ and a "speaking pitch"). `rpg/voice.py` holds the rules:
   male, and keeps it for the rest of the campaign (`rpg_campaigns.npc_voices`, migration 0301),
   even if the pools change later. The GM gives the gender in `npc_add`'s `voice`, which is
   kept on the GM's hidden row. For an NPC added without one (older games, a pack's cast), the
-  gender is read from the pronouns in the sentence after their name, and failing that the NPC
-  draws from both pools.
+  gender is read from the pronouns in the sentence that names them, plus a pronoun opening the
+  next sentence when nobody else was named. Failing that, the NPC draws from both pools.
 
 The GM writes plain prose, so the speaker of a quoted line is worked out from names, with no
-model call: first a name in the tag right after the line (`"Hold it," Sela says.`), then the
-first NPC named in the sentence before it, then the last NPC named earlier in that paragraph,
-then whoever spoke last in the same entry, then the last NPC named anywhere in the entry before
-the line. A name counts in full, or by any word of it (three letters or more, not a title)
-that names only one speaker. Struck lines, rolls, table talk and thinking are never read. Long
-narration is cut at sentence ends into renders of up to 300 characters, so the first words
-come back quickly.
+model call. The rules are tried in order:
+
+1. A tag right after the line names the speaker, when the name sits just before or after a
+   said-verb (`"Hold it," Sela says.` or `says Sela`). A tag that opens on a pronoun (`she
+   says, turning to Dax`) is skipped, and so is a beat such as "laughs".
+2. Otherwise, the first NPC named in the sentence before the line.
+3. Then the last NPC named earlier in that paragraph.
+4. Then the NPC who spoke last in the same entry. A crew member is never carried over like
+   this: only their own tag reaches them.
+5. Then the first NPC named in the sentence right after the line.
+6. Then the last NPC named anywhere before the line in that entry.
+
+A name counts in full, or by any word of it (three letters or more, not a title) that names
+only one speaker. Single quotes count as a line only when the line opens on a letter and
+closes on punctuation, so "'til" and "the Makers' gate" stay prose. Struck lines, rolls, table
+talk and thinking are never read. Long narration is cut at sentence ends into renders of up to
+300 characters, so the first words come back quickly. A read covers at most 60 lines or 20,000
+characters, and at most 64 quotes per line. Names are found once per line, so a long or hostile
+line can't stall the api.
 
 The settings are one owner-only `app.settings` row (`rpg_voices`). The **Voices** sheet sets
 them, from the RPG home or from a game's context sheet: Vesper's voice, pitch and speed, the
