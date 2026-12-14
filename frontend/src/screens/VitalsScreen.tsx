@@ -666,6 +666,10 @@ function eventDot(event: BoxEvent): string {
  *  gpt-oss-120b… 12%" clipped to "loading gpt-oss-120b…" and the one number worth reading
  *  was the one that got cut. It is its own element beside the elapsed count now, which
  *  cannot be clipped by a long model name. */
+function isMusicModel(subject: string): boolean {
+  return subject.startsWith("ace-step");
+}
+
 function eventLabel(event: BoxEvent): string {
   const running = event.ended_ms === null && event.status === "running";
   const failed = event.status === "failed";
@@ -723,6 +727,12 @@ function eventLabel(event: BoxEvent): string {
     return `gave up on the ${event.subject.replace(/_/g, " ")} job — its model cannot fit`;
   }
   if (event.kind === "image_render") {
+    // Music renders through the same core and the same event kind, so the model names the
+    // work: an ACE-Step row is a track, not a picture (owner, 2026-12-14).
+    if (isMusicModel(event.subject)) {
+      if (failed) return `track failed (${event.subject})`;
+      return `${running ? "composing" : "composed"} a track (${event.subject})${running ? "…" : ""}`;
+    }
     if (failed) return `image render failed (${event.subject})`;
     return `render${running ? "ing" : "ed"} an image (${event.subject})${running ? "…" : ""}`;
   }
