@@ -138,7 +138,11 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
                     ) : (
                       <span className="art-tile-set">{a.title}</span>
                     )}
-                    {a.origin === "upload" && <span className="art-tile-tag">yours</span>}
+                    {a.origin === "upload" ? (
+                      <span className="art-tile-tag">yours</span>
+                    ) : "made" in a && a.made ? (
+                      <span className="art-tile-tag">{a.made}</span>
+                    ) : null}
                   </button>
                 );
               })}

@@ -19,6 +19,9 @@ export type Artifact =
       title: string;
       /** Generated image id, or chat-attachment id — `src` builds the URL. */
       imageId?: string;
+      /** What made a still that isn't a plain render — a rendered page, a canvas — so a
+       * captioned page reads apart from the picture it was laid over. */
+      made?: string;
       attachmentId?: string;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
@@ -51,6 +54,10 @@ const IMAGE_ORIGIN: Record<string, string> = {
   jcontrol: "From JControl",
 };
 
+// The tile's tag for a still that is more than a picture: a page laid out over one (a
+// caption, a stat panel) looks like its source photo in a thumbnail without it.
+const IMAGE_TAG: Record<string, string> = { html: "page", canvas: "canvas" };
+
 function fromView(v: ViewPayload): Artifact | null {
   const d = v.data;
   switch (v.view) {
@@ -61,7 +68,15 @@ function fromView(v: ViewPayload): Artifact | null {
         firstLine(str(d.prompt)) ||
         IMAGE_ORIGIN[str(d.provenance)] ||
         (d.kind === "edit" ? "Edited image" : "Image");
-      return { key: `img:${id}`, kind: "image", origin: "made", title, imageId: id };
+      const made = IMAGE_TAG[str(d.provenance)];
+      return {
+        key: `img:${id}`,
+        kind: "image",
+        origin: "made",
+        title,
+        imageId: id,
+        ...(made ? { made } : {}),
+      };
     }
     case "generated_music": {
       const id = str(d.music_id);
