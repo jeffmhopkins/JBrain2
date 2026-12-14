@@ -285,11 +285,17 @@ export function lyricsLengthS(lyrics: string, bpm: number, sig: string): number 
   return Math.min(CUSTOM_MAX * 60, Math.max(30, Math.ceil(seconds / 10) * 10));
 }
 
+function clampMinutes(m: number): number {
+  return Math.max(CUSTOM_MIN, Math.min(CUSTOM_MAX, m));
+}
+
 function clampBpm(bpm: number | null): number | null {
   return bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm));
 }
 
-function durLabel(s: number): string {
+function durLabel(raw: number): string {
+  // A loop's length is fractional seconds; the label reads whole ones.
+  const s = Math.round(raw);
   if (s < 60) return `${s} s`;
   return s % 60 ? fmtTime(s) : `${s / 60} min`;
 }
@@ -386,6 +392,7 @@ export function MusicScreen({
   const [tab, setTab] = useState<Tab>("generate");
   const [framing, setFraming] = useState(false);
   const [customText, setCustomText] = useState("");
+  const [customLen, setCustomLen] = useState(false);
   const [frameNote, setFrameNote] = useState<string | null>(null);
   // The track the Playback tab shows; null falls back to what's playing, then the last render.
   const [detail, setDetailState] = useState<GeneratedMusicOut | null>(null);
@@ -608,6 +615,7 @@ export function MusicScreen({
       xl: t.model === MUSIC_XL_MODEL_ID && xlReady !== false,
     });
     setCustomText(String(Math.round((t.durationS / 60) * 100) / 100));
+    setCustomLen(!DURATIONS.includes(t.durationS));
     setCardOpen(true);
     setDetail(null);
     setTab("generate");
@@ -665,7 +673,9 @@ export function MusicScreen({
       ? " warn"
       : "";
   const tracks = library ?? [];
-  const custom = form.durationS !== AUTO_LEN && !DURATIONS.includes(form.durationS);
+  // Held as its own mode, not read off the length: a minute typed on the way to 1.5 is a
+  // preset's length, and the box must not vanish under the owner's thumb.
+  const custom = customLen && form.durationS !== AUTO_LEN;
   const shown =
     detail ??
     tracks.find((t) => t.id === player.now.id) ??
@@ -945,9 +955,12 @@ export function MusicScreen({
                           <button
                             key={d}
                             type="button"
-                            className={form.durationS === d ? "on" : ""}
-                            aria-pressed={form.durationS === d}
-                            onClick={() => edit({ durationS: d })}
+                            className={!custom && form.durationS === d ? "on" : ""}
+                            aria-pressed={!custom && form.durationS === d}
+                            onClick={() => {
+                              setCustomLen(false);
+                              edit({ durationS: d });
+                            }}
                           >
                             {durLabel(d)}
                           </button>
@@ -958,7 +971,10 @@ export function MusicScreen({
                             className={form.durationS === AUTO_LEN ? "on" : ""}
                             aria-pressed={form.durationS === AUTO_LEN}
                             title="fits the length to the lyrics"
-                            onClick={() => edit({ durationS: AUTO_LEN })}
+                            onClick={() => {
+                              setCustomLen(false);
+                              edit({ durationS: AUTO_LEN });
+                            }}
                           >
                             auto
                           </button>
@@ -969,8 +985,14 @@ export function MusicScreen({
                           aria-pressed={custom}
                           onClick={() => {
                             if (custom) return;
-                            edit({ durationS: CUSTOM_FIRST_S });
-                            setCustomText(String(CUSTOM_FIRST_S / 60));
+                            // The owner's last custom length, else six minutes.
+                            const last = Number.parseFloat(customText);
+                            const minutes = Number.isFinite(last)
+                              ? clampMinutes(last)
+                              : CUSTOM_FIRST_S / 60;
+                            setCustomLen(true);
+                            setCustomText(String(minutes));
+                            edit({ durationS: Math.round(minutes * 60) });
                           }}
                         >
                           custom
@@ -991,10 +1013,13 @@ export function MusicScreen({
                               setCustomText(e.target.value);
                               const m = Number.parseFloat(e.target.value);
                               if (Number.isFinite(m)) {
-                                const clamped = Math.max(CUSTOM_MIN, Math.min(CUSTOM_MAX, m));
-                                edit({ durationS: Math.round(clamped * 60) });
+                                edit({ durationS: Math.round(clampMinutes(m) * 60) });
                               }
                             }}
+                            // Leaving the box shows the length that will be sent.
+                            onBlur={() =>
+                              setCustomText(String(Math.round((form.durationS / 60) * 100) / 100))
+                            }
                           />
                           <span className="munote">
                             minutes, {CUSTOM_MIN}–{CUSTOM_MAX}; past 4 min a track can repeat or

@@ -81,7 +81,7 @@ class GeneratedMusicOut(_CamelModel):
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
 # text encoder and the row.
 PROMPT_MAX = 2000
-# A song's worth of verses and choruses with section tags; a 4 min track sings no more.
+# A long song's verses and choruses with section tags: about 80 to 100 lines, an 8 min track.
 LYRICS_MAX = 4000
 
 

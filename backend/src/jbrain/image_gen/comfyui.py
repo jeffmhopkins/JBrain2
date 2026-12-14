@@ -46,13 +46,14 @@ _WS_PREVIEW_EVENT = 1
 # out mid-render. The poll loop returns as soon as the image lands, so a large ceiling costs
 # nothing on fast runs.
 DEFAULT_TIMEOUT = 600.0
-# A long track outlasts the image timeout: an 8 min XL render runs for minutes past a cold
-# load. The bound grows with the audio asked for, so a stuck run is still caught.
+# A long track can outlast the configured wait: an 8 min XL render runs for minutes past a
+# cold load. The bound grows with the audio asked for, never below the configured one, so a
+# stuck run is still caught.
 _MUSIC_S_PER_AUDIO_S = 3.0
 
 
-def music_timeout(duration_s: float) -> float:
-    return max(DEFAULT_TIMEOUT, duration_s * _MUSIC_S_PER_AUDIO_S + 240.0)
+def music_timeout(duration_s: float, floor: float = DEFAULT_TIMEOUT) -> float:
+    return max(floor, duration_s * _MUSIC_S_PER_AUDIO_S + 240.0)
 
 
 DEFAULT_POLL_INTERVAL = 1.5
@@ -332,7 +333,10 @@ class ComfyUiImageGen:
                 f"{UNTILED_MUSIC_MAX_S:g} s are refused. Ops → Update brings a newer one."
             )
         return await self._run(
-            workflow, on_progress, output="audio", limit=music_timeout(spec.duration_s)
+            workflow,
+            on_progress,
+            output="audio",
+            limit=music_timeout(spec.duration_s, self._timeout),
         )
 
     async def _has_node(self, class_type: str) -> bool:

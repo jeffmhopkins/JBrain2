@@ -28,6 +28,8 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
   each track; `api/music_render.py` serves generate, the library, the audio and delete.
 - `POST /api/debug/image/music-probe` renders a track unstored and reports its cost and its
   real-time factor, which is how `coload_gb` (14 GB, unmeasured) and speed get measured.
+  `POST .../music-probe/start` runs it in the background and `GET .../music-probe/{id}` reads
+  it, for 5 and 8 min tracks that outlast the tunnel's edge.
 - The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
   pick (`../mocks/music-launcher/`).
 

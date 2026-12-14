@@ -571,3 +571,29 @@ def test_a_long_track_gets_a_longer_render_timeout() -> None:
     # A minute of audio keeps the image bound; eight minutes gets room past a cold XL load.
     assert music_timeout(60) == DEFAULT_TIMEOUT
     assert music_timeout(480) == 480 * 3 + 240
+    # The box's configured wait (30 min) is a floor, never shortened.
+    assert music_timeout(480, 1800.0) == 1800.0
+
+
+async def test_a_background_probe_is_polled_to_its_numbers(tmp_path: Path) -> None:
+    svc, _, _, _ = _service(_provision(tmp_path))
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    job = await debug_image.start_music_probe(
+        debug_image.MusicProbeRequest(duration_s=30, seed=5), request, PRINCIPAL
+    )
+    assert job.state == "running"
+    await asyncio.gather(*debug_image._PROBE_TASKS)  # noqa: SLF001 - let the probe land
+    done = await debug_image.music_probe_status(job.id, PRINCIPAL)
+    assert done.state == "done" and done.result is not None and done.result.seed == 5
+
+    bad = await debug_image.start_music_probe(
+        debug_image.MusicProbeRequest(duration_s=1), request, PRINCIPAL
+    )
+    await asyncio.gather(*debug_image._PROBE_TASKS)  # noqa: SLF001
+    failed = await debug_image.music_probe_status(bad.id, PRINCIPAL)
+    assert (failed.state, failed.status) == ("failed", 400)
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe_status("nope", PRINCIPAL)
+    assert exc.value.status_code == 404

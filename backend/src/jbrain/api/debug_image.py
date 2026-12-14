@@ -13,7 +13,9 @@ like a real render — the probe can measure the budget, never bypass it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import uuid
 from typing import Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request
@@ -226,9 +228,67 @@ class MusicProbeOut(BaseModel):
 async def music_probe(body: MusicProbeRequest, request: Request, _p: DebugDep) -> MusicProbeOut:
     """One budgeted track, not stored, and what it cost: how ACE-Step's `coload_gb` and its
     speed on this box get measured without a terminal. The same errors as the image probe. A
-    long track can outlast the tunnel's ~100 s edge limit; measure with 30 s first."""
+    long track can outlast the tunnel's ~100 s edge limit: use `/music-probe/start` for it."""
     request.state.debug_detail = f"music probe {body.duration_s:g}s"
+    return await _probe(body, _render(request))
+
+
+class MusicProbeJobOut(BaseModel):
+    id: str
+    # running | done | failed
+    state: str
+    result: MusicProbeOut | None = None
+    # The refusal or failure, as the synchronous probe's status and detail.
+    status: int | None = None
+    detail: str | None = None
+
+
+# Background probes, so a 5 or 8 min track is measured without a request held past the
+# tunnel's edge (owner, 2026-12-14: tracks to 8 min, measured before the cost is tuned). Few and
+# short-lived: the newest handful only, never persisted.
+_PROBES: dict[str, MusicProbeJobOut] = {}
+_PROBE_TASKS: set[asyncio.Task[None]] = set()
+_PROBES_KEPT = 8
+
+
+@router.post("/music-probe/start", status_code=202)
+async def start_music_probe(
+    body: MusicProbeRequest, request: Request, _p: DebugDep
+) -> MusicProbeJobOut:
+    """The music probe run in the background; poll `GET /music-probe/{id}` for its numbers."""
+    request.state.debug_detail = f"music probe {body.duration_s:g}s (background)"
     render = _render(request)
+    if render is None:
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    job = MusicProbeJobOut(id=uuid.uuid4().hex, state="running")
+    _PROBES[job.id] = job
+    while len(_PROBES) > _PROBES_KEPT:
+        del _PROBES[next(iter(_PROBES))]
+
+    async def run() -> None:
+        try:
+            job.result = await _probe(body, render)
+            job.state = "done"
+        except HTTPException as exc:
+            job.state, job.status, job.detail = "failed", exc.status_code, str(exc.detail)
+        except Exception as exc:  # noqa: BLE001 - a probe that dies must not read as running
+            job.state, job.status, job.detail = "failed", 500, f"{type(exc).__name__}: {exc}"
+
+    task = asyncio.create_task(run())
+    _PROBE_TASKS.add(task)
+    task.add_done_callback(_PROBE_TASKS.discard)
+    return job
+
+
+@router.get("/music-probe/{probe_id}")
+async def music_probe_status(probe_id: str, _p: DebugDep) -> MusicProbeJobOut:
+    job = _PROBES.get(probe_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such probe (it may have aged out)")
+    return job
+
+
+async def _probe(body: MusicProbeRequest, render: ImageRenderService | None) -> MusicProbeOut:
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     try:
