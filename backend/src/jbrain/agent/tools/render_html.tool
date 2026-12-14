@@ -75,7 +75,7 @@ text over it with `canvas` (`on_attachment_id`, an `html` op, `units: "norm1000"
 also the tool for pointing at things inside any picture (boxes, arrows, callouts). To overlay,
 make the page the picture's own shape — this is the one time to set `height`, because a page of
 absolutely placed layers has no height of its own to measure (a 1024x768 picture: `width:
-1200, height: 900`) — place the picture with
+1200, height: 900, pad: 0`) — place the picture with
 `position:absolute;inset:0;width:100%;height:100%;object-fit:cover`, and place every overlay
 in percent (`left:4%;top:6%;width:30%`) read straight off the picture as fractions of its
 width and height. Never estimate pixels and convert between the picture's size, the size you

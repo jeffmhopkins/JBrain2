@@ -1753,7 +1753,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "render_html.tool": (
             "render_html",
             5,
-            "4360c1e3fb67aa41fd5253330ac05d55409ad69e06524b93e96ea1d921131d07",
+            "ef3f0f132bc84125168a659df32426ef0553caa7024354764cc8f3aabe3d664e",
         ),
         "canvas.tool": (
             "canvas",
