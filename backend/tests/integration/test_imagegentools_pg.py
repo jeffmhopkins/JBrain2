@@ -8,6 +8,7 @@ tests/integration/test_images_render_pg.py.
 """
 
 import hashlib
+import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -25,7 +26,7 @@ from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm.fake import FakeLlmClient
 from jbrain.llm.router import LlmRouter, resolve_tasks
-from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.images import GeneratedImage, GeneratedImageRepo
 from jbrain.vision import OcrResult, OcrServiceError
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -259,14 +260,23 @@ async def test_a_short_id_resolves_like_the_full_one(maker: async_sessionmaker) 
 async def test_an_ambiguous_short_id_is_a_miss(maker: async_sessionmaker) -> None:
     """Two images sharing a prefix: the short form names neither, never a guess."""
     owner = await _owner(maker)
-    handlers, blobs, repo, _, _ = _wired(maker, router=_router("seen"))
+    handlers, blobs, _, _, _ = _wired(maker, router=_router("seen"))
     twins = ("abcdef01-0000-4000-8000-000000000001", "abcdef01-0000-4000-8000-000000000002")
-    for twin in twins:
-        seeded = await _seed_generated_image(maker, owner, blobs, repo)
-        async with scoped_session(maker, owner) as s:
-            await s.execute(
-                text("UPDATE app.generated_images SET id = :new WHERE id = :old"),
-                {"new": twin, "old": seeded},
+    sha = await blobs.put(b"\x89PNG\r\n\x1a\ntwin-bytes")
+    async with scoped_session(maker, owner) as s:
+        for twin in twins:  # rows are immutable (no UPDATE grant), so the ids go in at insert
+            s.add(
+                GeneratedImage(
+                    id=uuid.UUID(twin),
+                    blob_sha256=sha,
+                    kind="generate",
+                    model="flux2-klein-4b",
+                    prompt="a twin",
+                    width=64,
+                    height=64,
+                    steps=4,
+                    seed=1,
+                )
             )
     for short in ("abcdef01", twins[0][:-1]):
         out = await handlers["analyze_image"](

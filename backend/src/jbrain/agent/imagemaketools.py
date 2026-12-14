@@ -70,8 +70,8 @@ _USE_IT = (
     " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
     " edit_image with source_image_id={id}, analyze_image with source_image_id={id}, or in"
     ' render_html as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
-    " (for a background with exact text laid over it in HTML). In the image tools its first 8"
-    " characters, {short}, work as the id too."
+    " (for a background with exact text laid over it in HTML). As a source_image_id its first"
+    " 8 characters, {short}, work too; jbrain-image: needs the full id."
 )
 
 
