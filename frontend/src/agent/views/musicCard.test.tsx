@@ -15,6 +15,8 @@ function card(over: Record<string, unknown> = {}): Record<string, unknown> {
     seed: 418230,
     model: "ace-step-1.5-turbo",
     render_seconds: 47.2,
+    lyrics: "",
+    language: "en",
     ...over,
   };
 }
@@ -113,6 +115,23 @@ describe("generated_music card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(name).toBe("ambient-418230.mp3");
+  });
+
+  it("shows a song's words behind details", () => {
+    show(
+      card({ lyrics: "[Verse]\nThe kettle sings", language: "en", model: "ace-step-1.5-xl-turbo" }),
+    );
+    expect(screen.getByText("sung · en")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText(/The kettle sings/)).toBeInTheDocument();
+    expect(screen.getByText("ACE-Step 1.5 XL")).toBeInTheDocument();
+  });
+
+  it("says so when the download cannot be fetched", async () => {
+    vi.mocked(api.fetchMusicAudio).mockRejectedValue(new Error("offline"));
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(await screen.findByRole("button", { name: /Download failed/ })).toBeInTheDocument();
   });
 
   it("renders nothing without a track id", () => {

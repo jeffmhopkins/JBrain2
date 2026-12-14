@@ -1,16 +1,16 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
 scene's intensity (calm, tension, combat). The music is pre-generated, not made live at the
-table. Jerv also gets tools to make one-off tracks from chat, as well as the loops. No lyrics,
-no vocals. This plan runs it the same way pictures run: ComfyUI on the box, the shared render
+table. Jerv also gets tools to make one-off tracks from chat, as well as the loops. The RPG
+loops stay instrumental; the launcher can also sing the owner's own lyrics (2026-12-13). This plan runs it the same way pictures run: ComfyUI on the box, the shared render
 core's memory rules, the BlobStore, and a background task that marks each piece ready or
 failed.
 
-## Status (2026-12-13)
+## Status (2026-12-14)
 
 The owner asked for a Music launcher first, the sibling of the Images launcher, to test the
 model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in part:
@@ -31,16 +31,48 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
 - The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
   pick (`../mocks/music-launcher/`).
 
+Measured on the box 2026-12-13 (the owner's launcher renders, standard model, beside Qwen4):
+a cold 30 s track in 29 s (the first load included), a warm 30 s in 17 s and a 2 min in 59 s,
+so about **2× faster than real time**, scaling a little better than linearly. A 3 min track
+(~90 s) stays inside the tunnel's ~100 s edge limit; a 4 min one does not, and lands in the
+library on the screen's later re-list.
+
+Then, on the owner's word the same evening:
+
+- **Lyrics**: an Instrumental | Lyrics switch, a lyrics box and a *sung in* language picker.
+  Blank lyrics still send `[Instrumental]`; `generated_music` gains `lyrics` and `language`
+  (migration 0304), so Reuse and New seed sing the same song.
+- **XL as a switch, not a replacement** (owner: "keep it as an option so I can switch"):
+  `ace-step-1.5-xl-turbo` is a second recommended music entry (the 4B DiT with the 4B planner,
+  ~18.5 GB, `coload_gb` 24 unmeasured), picked per render by a Standard | XL row; the request's
+  `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
+- **Presets rewritten from ACE-Step's own prompting guide** (below).
+- **No swipe-down close** on the Music screen (its scrubber drags).
 - jerv's `generate_music` (M5, the first tool, `agent/musicmaketools.py`): a one-off track
-  from a prompt with optional length, BPM, key, metre and seed, through the same
-  `ImageRenderService.music` path and the same refusal-not-eviction rule, shown as the
-  `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
+  from a prompt with optional lyrics, language, model (standard or XL), length, BPM, key,
+  metre and seed, through the same `ImageRenderService.music` path and the same
+  refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
   pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
   behind a toggle. `make_loop`, `add_music_layer` and `build_music_set` still wait on M2 to
   M4.
 
-Left in M0: the on-box run (install, a 30 s and a 2 min track, the measured `coload_gb`, and
-the editing route for repaint and lego). Left in M1: the editing route itself.
+Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
+repaint and lego. Left in M1: the editing route itself.
+
+### Prompting ACE-Step
+
+From ACE-Step 1.5's tutorial (`docs/en/Tutorial.md` in its repo), which jerv's music tools reuse:
+
+- The caption is comma-separated tags or prose; both work. Cover several dimensions at once,
+  since one dimension leaves the model guessing: genre, mood, instruments, timbre, era or
+  reference, production, rhythm, and for a sung track the voice ("female breathy vocal").
+- Never put BPM, key or time signature in the caption: the encoder takes them as their own
+  inputs, and a clash between the two confuses it.
+- Lyrics are tagged by section: `[Intro]`, `[Verse]`, `[Pre-Chorus]`, `[Chorus]`, `[Bridge]`,
+  `[Outro]`, plus `[Build]`, `[Drop]`, `[Breakdown]`; a hyphen adds a cue (`[Chorus - anthemic]`).
+  Keep tags short or they get sung. Caption and lyrics should agree on instruments and mood.
+- An instrumental sends `[Instrumental]` as its lyrics; a structured one can send section tags
+  alone (`[Intro - ambient]`, `[Main Theme - piano]`, `[Outro - fade out]`), a lever for loops.
 
 ## 1. Model choice
 
@@ -67,8 +99,9 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
-  first, since the render needs none of its weights; see §7. Whether
-  XL fits beside Qwen4 at all is an M0 measurement, not an assumption.
+  first, since the render needs none of its weights; see §7. XL ships with an unmeasured
+  24 GB budget (inside the 28 GB room beside Qwen4 on paper); the debug probe's `model` measures
+  it on the box.
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
   `deploy/image-models-sync.sh` reading it, the supervisor's provision one-shot, On-box models.
@@ -182,7 +215,8 @@ the hold-up.
 
 ## 6. Non-goals
 
-Lyrics and vocals. Live, per-beat generation during play (the sets are made ahead). Music
+Vocals in the RPG's loops and sets (the launcher sings the owner's lyrics; the table's music
+stays instrumental). Live, per-beat generation during play (the sets are made ahead). Music
 leaving the box (no hosted music APIs). Training on owner-supplied copyrighted soundtracks
 beyond the owner's own use.
 

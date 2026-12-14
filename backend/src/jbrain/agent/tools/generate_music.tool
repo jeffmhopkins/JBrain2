@@ -23,7 +23,16 @@ params:
       description: "Key as a root and major or minor, like \"D minor\", \"F# major\" or \"Bb minor\" (optional; default D minor)."
     time_signature:
       type: string
-      description: "Beats per bar: 2, 3, 4 or 6 (optional; default 4, i.e. 4/4)."
+      description: "Beats per bar: 2 (2/4), 3 (3/4), 4 (4/4, the default) or 6 (6/8). Optional."
+    lyrics:
+      type: string
+      description: "Words to sing, with section tags on their own lines: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro] (a hyphen adds a cue, e.g. [Chorus - anthemic]). Leave out for an instrumental. Name the voice in the prompt (e.g. \"female breathy vocal\"). Only when the owner asks for a song."
+    language:
+      type: string
+      description: "The lyrics' language as a code: en (default), es, fr, de, it, pt, ja, ko, zh, and most others ACE-Step knows."
+    model:
+      type: string
+      description: "standard (default, fast) or xl (bigger, richer and slower; only when the owner asks for it or for best quality)."
     seed:
       type: integer
       description: Reuse a seed from an earlier track to keep its take while changing the prompt (optional; omitted = random).
@@ -32,19 +41,22 @@ examples:
   - {prompt: "ambient, sci-fi, starport, calm, warm analog pads, distant PA chimes, soft sub pulse, spacious reverb, cinematic", seconds: 90, bpm: 84, key: "D minor"}
   - {prompt: "orchestral, tense, suspenseful, low strings ostinato, taiko hits, brass swells, dark cinematic, driving", seconds: 60, bpm: 120, key: "C minor"}
   - {prompt: "chiptune, upbeat, adventurous, square-wave lead, arpeggiated bass, 8-bit drums, retro video game"}
+  - {prompt: "indie folk, warm, nostalgic, acoustic guitar, soft piano, male gentle vocal, intimate recording", lyrics: "[Verse]\nThe kettle sings, the morning's slow\n[Chorus]\nStay a while, don't go", seconds: 75}
 ---
 Compose an instrumental track on the owner's own box with ACE-Step 1.5 and show it in the
-chat as a player card (play, seek, loop, download). It renders beside the language model at
+chat as a player card (play, seek, loop, download). It is instrumental unless you pass
+`lyrics`, which it sings. It renders beside the language model at
 about twice real time once warm; the first one loads the model (~15-30 s more). The track also
 lands in the Music screen's library.
 
 **Good at:** video-game and film-style background music, ambient beds and drones, moods for a
 scene (calm, tension, combat, exploration), and most genres (orchestral, synthwave, lo-fi,
-chiptune, folk, electronic, jazz). There are no vocals: every track is instrumental.
+chiptune, folk, electronic, jazz). Background and RPG music should stay instrumental; sing
+only when the owner asks for a song.
 
 **Writing the prompt.** Tags, not sentences or instructions. Cover several dimensions: a
 genre, a mood, two or three instruments, a timbre or texture word (warm, gritty, airy), and a
-production word (spacious reverb, lo-fi, cinematic). Put the tempo, key and metre in their own
+production word (spacious reverb, lo-fi, cinematic), and for a song the voice. Put the tempo, key and metre in their own
 arguments, never in the prompt.
 
 You cannot hear the result. Describe it from what you asked for, and offer a new seed or a

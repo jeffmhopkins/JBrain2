@@ -23,8 +23,8 @@ from jbrain.models.music import GeneratedMusic
 MUSIC_ID = uuid.UUID("0a1b2c3d-0000-4000-8000-0000000000dd")
 
 
-def _row() -> GeneratedMusic:
-    return GeneratedMusic(
+def _row(**over: Any) -> GeneratedMusic:
+    fields: dict[str, Any] = dict(
         id=MUSIC_ID,
         blob_sha256="sha",
         media_type="audio/mpeg",
@@ -37,14 +37,19 @@ def _row() -> GeneratedMusic:
         steps=8,
         seed=418230,
         render_seconds=47.2,
+        lyrics="",
+        language="en",
     )
+    fields.update(over)
+    return GeneratedMusic(**fields)
 
 
 class _Render:
     """The shared render core: records each call, replays a scripted outcome."""
 
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, row: GeneratedMusic | None = None) -> None:
         self.error = error
+        self.row = row
         self.calls: list[dict] = []
 
     async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
@@ -53,7 +58,7 @@ class _Render:
             kw["on_progress"](3, 8, None)
         if self.error:
             raise self.error
-        return _row()
+        return self.row or _row()
 
 
 @dataclass
@@ -94,6 +99,7 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
         "D minor",
     )
     assert (kw["timesignature"], kw["seed"], kw["on_progress"]) == ("3", 7, None)
+    assert (kw["lyrics"], kw["language"], kw["model"]) == (None, None, None)
     assert isinstance(out, ToolOutput)
     assert out.view is not None and out.view.view == "generated_music"
     assert out.view.data == {
@@ -106,10 +112,44 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
         "seed": 418230,
         "model": "ace-step-1.5-turbo",
         "render_seconds": 47.2,
+        "lyrics": "",
+        "language": "en",
     }
     # The id and seed are the model's handles for another take; no URL is ever handed over.
     assert str(MUSIC_ID) in out and "seed 418230" in out and "http" not in out
     assert out.result_brief == "90 s · 84 BPM"
+    assert "4/4, instrumental" in out
+
+
+@pytest.mark.asyncio
+async def test_a_song_passes_its_words_language_and_size() -> None:
+    render = _Render(row=_row(lyrics="[Verse]\nla", language="ja", timesignature="6"))
+    out = await _tool(render)(
+        {
+            "prompt": "j-pop, bright",
+            "lyrics": "  [Verse]\nla  ",
+            "language": "JA",
+            "model": "XL",
+            "seed": 418230.0,
+        },
+        _ctx(),
+    )
+    kw = render.calls[0]
+    assert (kw["lyrics"], kw["language"], kw["model"], kw["seed"]) == (
+        "[Verse]\nla",
+        "ja",
+        "ace-step-1.5-xl-turbo",
+        418230,
+    )
+    # 6 reads as 6/8, the way the card and the launcher say it.
+    assert "6/8, sung in ja" in out
+
+
+@pytest.mark.asyncio
+async def test_the_standard_model_is_named_by_its_plain_word() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "x", "model": "standard"}, _ctx())
+    assert render.calls[0]["model"] == "ace-step-1.5-turbo"
 
 
 @pytest.mark.asyncio
@@ -134,6 +174,9 @@ async def test_defaults_leave_the_frame_to_the_core() -> None:
         ("Bbm", "Bb minor"),
         ("E", "E major"),
         ("Eb maj", "Eb major"),
+        ("CM", "C major"),
+        ("Cm", "C minor"),
+        ("a MINOR", "A minor"),
         ("H dorian", "H dorian"),  # unreadable: passed through for the core to refuse
     ],
 )
@@ -156,6 +199,12 @@ async def test_keys_are_spelled_the_way_the_core_wants(given: str, want: str) ->
         ({"prompt": "x", "seed": "abc"}, "`seed` must be a whole number"),
         ({"prompt": "x", "seed": 1.5}, "`seed` must be a whole number"),
         ({"prompt": "x", "seed": False}, "`seed` must be a whole number"),
+        ({"prompt": "x", "bpm": "nan"}, "`bpm` must be a number"),
+        ({"prompt": "x", "seconds": "inf"}, "`seconds` must be a number"),
+        ({"prompt": "a" * 2001}, "`prompt` is too long"),
+        ({"prompt": "x", "lyrics": "a" * 4001}, "`lyrics` are too long"),
+        ({"prompt": "x", "language": "klingon"}, "`language` must be a code"),
+        ({"prompt": "x", "model": "huge"}, "`model` must be standard or xl"),
     ],
 )
 @pytest.mark.asyncio
@@ -164,13 +213,6 @@ async def test_bad_arguments_are_refused_before_any_render(args: dict, needle: s
     out = await _tool(render)(args, _ctx())
     assert needle in out
     assert render.calls == []
-
-
-@pytest.mark.asyncio
-async def test_a_long_prompt_is_capped() -> None:
-    render = _Render()
-    await _tool(render)({"prompt": "a" * 5000}, _ctx())
-    assert len(render.calls[0]["prompt"]) == 2000
 
 
 @pytest.mark.asyncio

@@ -2,7 +2,8 @@
 // A "Player row", 2026-12-14): the Music launcher's own player in a chat frame. Play and a
 // seekable waveform, the musical frame on one line, Loop and Download chips, and the prompt,
 // seed, model and render time behind a details toggle. Data-only slots
-// {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds}:
+// {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
+// lyrics, language}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
 import { type ReactNode, useEffect, useState } from "react";
@@ -30,6 +31,8 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
     model: str(data.model),
     renderSeconds: num(data.render_seconds),
     createdAt: "",
+    lyrics: str(data.lyrics),
+    language: str(data.language),
   };
 }
 
@@ -53,6 +56,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   const player = useTrackPlayer();
   const [loop, setLoop] = useState(false);
   const [open, setOpen] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const { audioRef } = player;
 
   useEffect(() => {
@@ -70,9 +74,11 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
 
   async function download(t: GeneratedMusicOut): Promise<void> {
     let url: string;
+    setSaveFailed(false);
     try {
       url = await player.urlFor(t.id);
     } catch {
+      setSaveFailed(true);
       return;
     }
     const a = document.createElement("a");
@@ -85,6 +91,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     track.bpm ? `${track.bpm} BPM` : "",
     track.keyscale,
     metreLabel(track.timesignature),
+    track.lyrics ? `sung${track.language ? ` · ${track.language}` : ""}` : "",
   ].filter(Boolean);
 
   return (
@@ -106,7 +113,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <RepeatIcon size={16} /> Loop
         </button>
         <button type="button" className="tv-music-chip" onClick={() => void download(track)}>
-          <DownloadIcon size={16} /> Download
+          <DownloadIcon size={16} /> {saveFailed ? "Download failed, retry" : "Download"}
         </button>
         <span className="tv-music-sp" />
         <button
@@ -122,6 +129,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
       {open && (
         <div className="tv-music-det">
           <p>{track.prompt}</p>
+          {track.lyrics && <pre className="tv-music-lyrics">{track.lyrics}</pre>}
           <div className="tv-music-meta">
             <span>seed {track.seed}</span>
             <span>{modelLabel(track.model)}</span>

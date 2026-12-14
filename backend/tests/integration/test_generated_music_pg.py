@@ -243,7 +243,10 @@ def test_generate_list_serve_and_delete(
         "model",
         "renderSeconds",
         "createdAt",
+        "lyrics",
+        "language",
     }
+    assert (track["lyrics"], track["language"]) == ("", "en")
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
     assert fake.last_music is not None and fake.last_music.duration_s == 30.0
     assert _run(_count(url)) == 1
@@ -260,6 +263,28 @@ def test_generate_list_serve_and_delete(
     assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 404
     assert _run(_count(url)) == 0
+
+
+def test_a_sung_track_keeps_its_lyrics(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, _url = app_client
+    body = {"prompt": "folk", "durationS": 30, "lyrics": "[verse]\nhome", "language": "fr"}
+    resp = client.post("/api/music/generate", json=body)
+    assert resp.status_code == 200, resp.text
+    assert (resp.json()["lyrics"], resp.json()["language"]) == ("[verse]\nhome", "fr")
+    assert fake.last_music is not None and fake.last_music.lyrics == "[verse]\nhome"
+    listed = client.get("/api/music/generated").json()
+    assert (listed[0]["lyrics"], listed[0]["language"]) == ("[verse]\nhome", "fr")
+
+
+def test_overlong_lyrics_are_refused(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, _url = app_client
+    body = {"prompt": "folk", "durationS": 30, "lyrics": "x" * 4001}
+    assert client.post("/api/music/generate", json=body).status_code == 422
+    assert fake.last_music is None
 
 
 def test_an_overlong_prompt_is_refused(

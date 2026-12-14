@@ -12,6 +12,7 @@ model). Every failure is a sentence for the model, not a stack trace.
 
 from __future__ import annotations
 
+import math
 import re
 
 import structlog
@@ -21,8 +22,10 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
+    MUSIC_LANGUAGES,
     MUSIC_MAX_S,
     MUSIC_MIN_S,
+    MUSIC_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -32,10 +35,15 @@ from jbrain.models.music import GeneratedMusic
 
 log = structlog.get_logger()
 
-# The launcher's own cap (api/music_render.PROMPT_MAX): tags and a sentence or two is what
-# ACE-Step reads.
+# The launcher's own caps (api/music_render.PROMPT_MAX, LYRICS_MAX). Refused rather than cut,
+# so the model knows when its words would not all have reached the encoder.
 _PROMPT_MAX_CHARS = 2000
+_LYRICS_MAX_CHARS = 4000
 _DEFAULT_SECONDS = 60.0
+# The tool's plain words for the two catalog sizes; the ids stay the render core's.
+_MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
+# "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
+_METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
 
 # Every failure the render core is documented to raise; anything else is a bug and
 # propagates to the loop's own handler rather than being dressed up as a sentence.
@@ -52,19 +60,23 @@ def build_music_make_handlers(render: ImageRenderService) -> dict[str, ToolHandl
             seconds = _seconds(arguments)
             bpm = _bpm(arguments)
             seed = _seed(arguments)
+            lyrics = _lyrics(arguments)
+            language = _language(arguments)
+            model = _model(arguments)
         except _Invalid as exc:
             return str(exc)
-        keyscale = _key(arguments)
-        metre = _metre(arguments)
         try:
             row = await render.music(
                 ctx.session,
                 prompt=prompt,
                 duration_s=seconds,
                 bpm=bpm,
-                keyscale=keyscale,
-                timesignature=metre,
+                keyscale=_key(arguments),
+                timesignature=_metre(arguments),
                 seed=seed,
+                lyrics=lyrics,
+                language=language,
+                model=model,
                 on_progress=_progress(ctx, seconds),
             )
         except _RENDER_ERRORS as exc:
@@ -85,7 +97,39 @@ def _prompt(arguments: dict) -> str:
             "Give a `prompt`: comma-separated style tags (genre, mood, instruments, timbre,"
             ' production), like "ambient, sci-fi, warm analog pads, slow, spacious reverb".'
         )
-    return prompt[:_PROMPT_MAX_CHARS]
+    if len(prompt) > _PROMPT_MAX_CHARS:
+        raise _Invalid(f"The `prompt` is too long: keep it under {_PROMPT_MAX_CHARS} characters.")
+    return prompt
+
+
+def _lyrics(arguments: dict) -> str | None:
+    """The words to sing, or None for an instrumental (the core then sends [Instrumental])."""
+    lyrics = str(arguments.get("lyrics") or "").strip()
+    if len(lyrics) > _LYRICS_MAX_CHARS:
+        raise _Invalid(
+            f"The `lyrics` are too long: keep them under {_LYRICS_MAX_CHARS} characters."
+        )
+    return lyrics or None
+
+
+def _language(arguments: dict) -> str | None:
+    value = str(arguments.get("language") or "").strip().lower()
+    if not value:
+        return None
+    if value not in MUSIC_LANGUAGES:
+        raise _Invalid(
+            "`language` must be a code ACE-Step knows, like en, es, fr, de, it, pt, ja, ko or zh."
+        )
+    return value
+
+
+def _model(arguments: dict) -> str | None:
+    value = str(arguments.get("model") or "").strip().lower()
+    if not value:
+        return None
+    if value not in _MODELS:
+        raise _Invalid("`model` must be standard or xl.")
+    return _MODELS[value]
 
 
 def _number(arguments: dict, name: str) -> float | None:
@@ -95,9 +139,12 @@ def _number(arguments: dict, name: str) -> float | None:
     if isinstance(raw, bool):
         raise _Invalid(f"`{name}` must be a number.")
     try:
-        return float(raw)
+        value = float(raw)
     except (TypeError, ValueError):
         raise _Invalid(f"`{name}` must be a number.") from None
+    if not math.isfinite(value):
+        raise _Invalid(f"`{name}` must be a number.")
+    return value
 
 
 def _seconds(arguments: dict) -> float:
@@ -121,10 +168,13 @@ def _bpm(arguments: dict) -> int | None:
 
 def _seed(arguments: dict) -> int | None:
     """The seed, or None for a random one. The render core bounds it to its own range and
-    refuses anything outside it with a sentence."""
+    refuses anything outside it with a sentence. A whole float (418230.0) is accepted: some
+    grammars emit integers that way."""
     raw = arguments.get("seed")
     if raw is None or raw == "":
         return None
+    if isinstance(raw, float) and raw.is_integer():
+        return int(raw)
     if isinstance(raw, bool) or not isinstance(raw, int | str):
         raise _Invalid("`seed` must be a whole number.")
     try:
@@ -138,8 +188,9 @@ def _text(arguments: dict, name: str) -> str | None:
     return value or None
 
 
-# "D minor", "d min", "Dm", "F#", "Bb major": the shapes a model writes for a key.
-_KEY_RE = re.compile(r"^([A-Ga-g])\s*([#b]?)\s*(major|minor|maj|min|m)?$", re.IGNORECASE)
+# "D minor", "d min", "Dm", "F#", "Bb major": the shapes a model writes for a key. The one-letter
+# shorthand is case-sensitive on purpose: "CM" is C major and "Cm" C minor.
+_KEY_RE = re.compile(r"^([A-Ga-g])\s*([#b]?)\s*((?i:major|minor|maj|min)|M|m)?$")
 
 
 def _key(arguments: dict) -> str | None:
@@ -152,7 +203,7 @@ def _key(arguments: dict) -> str | None:
     if match is None:
         return value
     root, accidental, quality = match.groups()
-    minor = quality is not None and quality.lower() in ("minor", "min", "m")
+    minor = quality is not None and (quality == "m" or quality.lower().startswith("min"))
     return f"{root.upper()}{accidental} {'minor' if minor else 'major'}"
 
 
@@ -191,14 +242,18 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
             "seed": row.seed,
             "model": row.model,
             "render_seconds": row.render_seconds,
+            "lyrics": row.lyrics,
+            "language": row.language,
         },
     )
 
 
 def _shown(row: GeneratedMusic) -> ToolOutput:
+    metre = _METRE_LABELS.get(row.timesignature, row.timesignature)
+    sung = f"sung in {row.language}" if row.lyrics else "instrumental"
     summary = (
         f"Track made and shown (music_id {row.id}, {row.duration_s:g} s at {row.bpm} BPM,"
-        f" {row.keyscale}, {row.timesignature}/4 time, seed {row.seed})."
+        f" {row.keyscale}, {metre}, {sung}, seed {row.seed})."
         " The owner can play, loop and download it from the card, and it is in the Music"
         " screen's library. Describe it in a sentence from the prompt you gave; you cannot"
         " hear it. Do not paste a link. To vary it, call generate_music again with the same"
@@ -215,7 +270,7 @@ def _failure(exc: Exception) -> str:
     if isinstance(exc, NoRoomError):
         return (
             f"{exc} Tell the owner; nothing was unloaded. They can free memory, or ask again"
-            " for a shorter track."
+            " for a shorter track or the standard model."
         )
     if isinstance(exc, ModelNotInstalledError | RenderValidationError):
         return str(exc)

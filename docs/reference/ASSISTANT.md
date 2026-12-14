@@ -824,7 +824,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   with a note while the rest of the figure draws. (The earlier pair and its `ImageGenLiveness` hide-when-down probe were removed
   2026-08; this pair is gated at startup, not on liveness.) **Music** is jerv's
   **`generate_music`** (`agent/musicmaketools.py`, `docs/plans/MUSIC_GEN_PLAN.md` M5):
-  an instrumental ACE-Step 1.5 track through the same render core
+  an ACE-Step 1.5 track, instrumental unless it passes `lyrics` (with a `language`, and
+  `model` standard or xl), through the same render core
   (`ImageRenderService.music`, the Music launcher's path and memory rules), `web`,
   side-effecting and `expensive`, on the same ComfyUI gate. The prompt is style tags;
   length, BPM, key, metre and seed are their own arguments. The result is the
