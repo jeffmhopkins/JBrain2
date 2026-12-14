@@ -32,7 +32,6 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
-    listProposals: vi.fn(async () => []),
     getTranscript: vi.fn(async () => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),
@@ -108,6 +107,9 @@ function Harness({
           the omnibox swipe live there); the surface itself no longer swipes. */}
       <button type="button" onClick={() => fb.setPanel("sessions")}>
         open-sessions
+      </button>
+      <button type="button" onClick={() => fb.setPanel("artifacts")}>
+        open-artifacts
       </button>
     </>
   );
@@ -429,44 +431,6 @@ describe("FullBrainSurface", () => {
     // Its history must not be blanked, and we don't re-fetch the same id.
     expect(screen.getByText("kept")).toBeInTheDocument();
     expect(getTranscript).toHaveBeenCalledTimes(1);
-  });
-
-  it("scopes the review inbox to the active session", async () => {
-    const listProposals = vi.fn(async () => []);
-    render(<Harness d={deps({ listProposals })} />);
-    await waitFor(() => screen.getByLabelText("Conversation"));
-    // The inbox is the open chat's: its session id rides the request, so the
-    // panel shows that chat's staged proposals (+ the session-less background ones).
-    await waitFor(() => expect(listProposals).toHaveBeenCalledWith("s1"));
-  });
-
-  it("reloads the inbox scoped to the chat the owner switches to", async () => {
-    const listProposals = vi.fn(async () => []);
-    const listSessions = vi.fn(async () => [
-      session({ id: "s1", title: "First" }),
-      session({ id: "s2", title: "Second" }),
-    ]);
-    render(<Harness d={deps({ listSessions, listProposals })} />);
-    await waitFor(() => expect(listProposals).toHaveBeenCalledWith("s1"));
-
-    // Open the Chats panel (home-screen affordance) and switch to the other chat.
-    fireEvent.click(screen.getByText("open-sessions"));
-    fireEvent.click(screen.getByText("Second"));
-
-    // Switching chats re-scopes the inbox to the chat now open.
-    await waitFor(() => expect(listProposals).toHaveBeenCalledWith("s2"));
-  });
-
-  it("refreshes the review inbox after a turn (a turn can stage a proposal)", async () => {
-    const listProposals = vi.fn(async () => []);
-    render(<Harness d={deps({ listProposals })} />);
-    await waitFor(() => screen.getByLabelText("Conversation"));
-    const initial = listProposals.mock.calls.length;
-
-    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "name that note" } });
-    fireEvent.click(screen.getByRole("button", { name: "send" }));
-
-    await waitFor(() => expect(listProposals.mock.calls.length).toBeGreaterThan(initial));
   });
 
   it("opens the active session's chat with the panels closed", async () => {
@@ -2250,9 +2214,9 @@ describe("FullBrainSurface", () => {
     }
   });
 
-  it("surfaces a staged proposal as a Review chip routed to the Proposals panel", async () => {
+  it("surfaces a non-inline proposal as a Review chip that opens its sheet", async () => {
     // Opening the proposal renders ProposalTree, which fetches it; hold the fetch
-    // so the panel opens without a (rejected) network call in the test.
+    // so the sheet opens without a (rejected) network call in the test.
     vi.spyOn(api, "getProposal").mockReturnValue(new Promise(() => {}));
     async function* answer(): AsyncGenerator<ChatEvent> {
       yield { type: "tool_call", id: "c1", name: "propose_correction", arguments: {} };
@@ -2261,7 +2225,7 @@ describe("FullBrainSurface", () => {
         tool_call_id: "c1",
         ok: true,
         summary: "staged",
-        proposal: { proposal_id: "p1", kind: "wiki-restructure" },
+        proposal: { proposal_id: "p1", kind: "intake-link" },
       };
       yield { type: "text_delta", text: "Staged it for your approval." };
       yield { type: "done", stop_reason: "end_turn" };
@@ -2273,7 +2237,46 @@ describe("FullBrainSurface", () => {
 
     const chip = await screen.findByRole("button", { name: /Review proposal/ });
     fireEvent.click(chip);
-    await waitFor(() => expect(document.querySelector(".panel.right.open")).toBeInTheDocument());
+    // The sheet, not a list panel: the Artifacts panel stays shut.
+    await waitFor(() => expect(document.querySelector(".proposal-sheet.open")).toBeInTheDocument());
+    expect(screen.queryByLabelText("Artifacts")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    expect(document.querySelector(".proposal-sheet.open")).not.toBeInTheDocument();
+  });
+
+  it("closes a proposal sheet when the owner switches to another chat", async () => {
+    vi.spyOn(api, "getProposal").mockReturnValue(new Promise(() => {}));
+    const listSessions = vi.fn(async () => [
+      session({ id: "s1", title: "First" }),
+      session({ id: "s2", title: "Second" }),
+    ]);
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> =>
+        id === "s1"
+          ? [
+              {
+                role: "assistant",
+                content: "Drafted the link.",
+                tools: [
+                  {
+                    id: "t1",
+                    name: "draft_intake_link",
+                    ok: true,
+                    sources: [],
+                    proposal: { proposal_id: "p1", kind: "intake-link" },
+                  },
+                ],
+              },
+            ]
+          : [{ role: "assistant", content: "other chat", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript })} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Review proposal/ }));
+    await waitFor(() => expect(document.querySelector(".proposal-sheet.open")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("open-sessions"));
+    fireEvent.click(screen.getByText("Second"));
+    await screen.findByText("other chat");
+    expect(document.querySelector(".proposal-sheet.open")).not.toBeInTheDocument();
   });
 
   it("renders an inline approval card (not the panel chip) for an inline-able kind", async () => {
@@ -2857,6 +2860,62 @@ describe("FullBrainSurface", () => {
     await waitFor(() => screen.getByLabelText("Conversation"));
     expect(await screen.findByText("panel.pdf")).toBeInTheDocument();
     expect(document.querySelector(".bubble.me .att-pdf")).not.toBeNull();
+  });
+
+  it("shelves the open chat's own artifacts, and the next chat's when the owner switches", async () => {
+    const listSessions = vi.fn(async () => [
+      session({ id: "s1", title: "First" }),
+      session({ id: "s2", title: "Second" }),
+    ]);
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> =>
+        id === "s1"
+          ? [
+              {
+                role: "user",
+                content: "draw me a fox",
+                tools: [],
+                attachments: [
+                  { id: "a1", filename: "ref.png", media_type: "image/png", size_bytes: 9 },
+                ],
+              },
+              {
+                role: "assistant",
+                content: "Here.",
+                tools: [
+                  {
+                    id: "g1",
+                    name: "generate_image",
+                    ok: true,
+                    sources: [],
+                    view: {
+                      view: "generated_image",
+                      surface: "inline",
+                      data: { image_id: "img1", prompt: "a fox" },
+                      refs: [],
+                    },
+                  },
+                ],
+              },
+            ]
+          : [{ role: "assistant", content: "nothing made here", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript })} />);
+    await screen.findByText("Here.");
+    // Not mounted before the owner first opens it: no thumbnails fetched for a shelf
+    // nobody looked at.
+    expect(screen.queryByLabelText("Artifacts")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("open-artifacts"));
+    expect(document.querySelector(".panel.right.open")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "a fox · made in this chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ref.png · you attached" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("open-sessions"));
+    fireEvent.click(screen.getByText("Second"));
+    await screen.findByText("nothing made here");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    expect(await screen.findByText(/Nothing here yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /a fox/ })).not.toBeInTheDocument();
   });
 
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {

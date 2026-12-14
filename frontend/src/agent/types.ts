@@ -595,16 +595,13 @@ export type ProposalKind =
   | "intake-link"
   | "intake-submission"
   // Something Jerv wants to type or press on the owner's PC (JControl).
-  | "jcontrol";
-
-export interface ProposalSummary {
-  id: string;
-  kind: ProposalKind;
-  status: string;
-  domain: string;
-  title: string;
-  node_count: number;
-}
+  | "jcontrol"
+  // One-leaf removals jerv stages, a Minecraft server change, and a change to the
+  // owner's standing instructions (prefs_write).
+  | "remove-library-video"
+  | "remove-research-report"
+  | "minecraft"
+  | "owner-prefs";
 
 export interface ProposalNode {
   id: string;

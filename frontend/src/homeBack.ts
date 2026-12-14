@@ -1,5 +1,5 @@
 // The home conversation surface (Full Brain / Research) owns internal layers the
-// App-level back arbiter can't see: the Sessions/Proposals panels and an open Proposal.
+// App-level back arbiter can't see: the Sessions/Artifacts panels and an open Proposal.
 // They sit at the BOTTOM of the z-stack — on the home surface, beneath every card, sheet,
 // and reading layer — so the back gesture must climb them only after everything stacked
 // above home is gone. HomeScreen registers a closer plus its remaining depth here; App

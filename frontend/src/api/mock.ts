@@ -6616,7 +6616,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (/^\/api\/sessions\/[^/]+\/context$/.test(path) && method === "GET") {
     return json(sessionContextView());
   }
-  if (path === "/api/proposals" && method === "GET") return json([]);
   const noteThreadPath = path.match(/^\/api\/notes\/([^/]+)\/thread$/);
   if (noteThreadPath && method === "GET") {
     const noteId = decodeURIComponent(noteThreadPath[1] ?? "");

@@ -12,10 +12,10 @@
 // accessible name.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent, ChatRequest, TranscriptTurn } from "../agent/types";
 import type { FullBrainDeps } from "../agent/useFullBrain";
-import type { NoteThreadOut } from "../api/client";
+import { type NoteThreadOut, api } from "../api/client";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController, StreamItem } from "../notes/useNotes";
 import { stubFullBrainDeps } from "../test/agentStubs";
@@ -517,36 +517,68 @@ describe("leaving Entry does not disturb the other tabs", () => {
 });
 
 describe("a proposal staged in a note thread", () => {
-  // `prefs_write` is on the `note_ingest` on-reply allowlist and its kind, `owner-prefs`,
-  // is not an INLINE_KIND — so the turn draws the NAVIGATIONAL "Review proposal" chip,
-  // which opens the Proposals panel and nothing else. An Entry surface that mounted the
-  // transcript without that panel would draw a chip whose tap did nothing.
-  it("opens the Proposals panel from the chip", async () => {
-    const withProposal: TranscriptTurn[] = [
-      { role: "user", content: TURN_0, tools: [] },
-      {
-        role: "assistant",
-        content: "Noted — I've staged a change to your standing instructions.",
-        tools: [
-          {
-            id: "p1",
-            name: "prefs_write",
-            ok: true,
-            args: {},
-            sources: [],
-            proposal: { proposal_id: "prop-1", kind: "owner-prefs" },
-          },
-        ],
-      },
-    ];
-    home({ fbDeps: threadDeps({ getTranscript: vi.fn(async () => withProposal) }) });
+  // `prefs_write` is on the `note_ingest` on-reply allowlist. Its kind, `owner-prefs`, is
+  // acted on in the conversation like every chat-staged kind since the Proposals panel
+  // was retired (owner, 2026-12-14); the one kind that still draws the navigational chip
+  // (an intake link's mint editor) opens its sheet, which Entry mounts too — a host
+  // without it would draw a chip whose tap did nothing.
+  afterEach(() => vi.restoreAllMocks());
+
+  const staged = (kind: string): TranscriptTurn[] => [
+    { role: "user", content: TURN_0, tools: [] },
+    {
+      role: "assistant",
+      content: "Noted — I've staged a change for you.",
+      tools: [
+        {
+          id: "p1",
+          name: "prefs_write",
+          ok: true,
+          args: {},
+          sources: [],
+          proposal: { proposal_id: "prop-1", kind },
+        },
+      ],
+    },
+  ];
+
+  it("acts a standing-instruction change on its inline card", async () => {
+    vi.spyOn(api, "getProposal").mockResolvedValue({
+      id: "prop-1",
+      kind: "owner-prefs",
+      status: "staged",
+      domain: "general",
+      title: "Add standing instruction",
+      nodes: [
+        {
+          id: "n1",
+          parent_id: null,
+          type: "leaf",
+          op: "edit_owner_prefs",
+          label: "Add standing instruction: Be brief.",
+          preview: { edit: "add", text: "Be brief." },
+          deps: [],
+          status: "pending",
+        },
+      ],
+    });
+    home({ fbDeps: threadDeps({ getTranscript: vi.fn(async () => staged("owner-prefs")) }) });
+    tapEntry();
+    tapNote(NOTE);
+    expect(await screen.findByLabelText("Proposal: Add standing instruction")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Review proposal/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the proposal sheet from the chip of a kind that isn't inline", async () => {
+    vi.spyOn(api, "getProposal").mockReturnValue(new Promise(() => {}));
+    home({ fbDeps: threadDeps({ getTranscript: vi.fn(async () => staged("intake-link")) }) });
     tapEntry();
     tapNote(NOTE);
 
     const chip = await screen.findByRole("button", { name: /Review proposal/ });
-    expect(document.querySelector(".panel.right.open")).toBeNull();
+    expect(document.querySelector(".proposal-sheet.open")).toBeNull();
     fireEvent.click(chip);
-    await waitFor(() => expect(document.querySelector(".panel.right.open")).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector(".proposal-sheet.open")).toBeInTheDocument());
   });
 
   it("gives Entry no SESSIONS panel — the notes list is its picker", async () => {

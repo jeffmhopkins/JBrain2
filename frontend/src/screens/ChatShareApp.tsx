@@ -54,8 +54,6 @@ function readOnlyChat(chat: SharedChat): FullBrain {
     },
     sessions: [],
     agentOptions: [],
-    proposals: [],
-    reloadProposals: noop,
     reloadSessions: noop,
     panel: "none",
     setPanel: noop,

@@ -2,8 +2,9 @@
 // Proposal, acted on IN the conversation. Each leaf is approved, declined with a reason,
 // or corrected in place; one double-tap Enact runs the approved, prerequisite-satisfied
 // leaves and sends a single server-authored outcome back to the assistant so it follows
-// up (docs/reference/ASSISTANT.md "Acting on a Proposal inline"). The side panel remains
-// for browsing older / cross-session proposals.
+// up (docs/reference/ASSISTANT.md "Acting on a Proposal inline"). The chat is the only
+// place a chat's proposal is acted on: the Proposals side panel was retired for the
+// Artifacts panel (owner, 2026-12-14).
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, generatedImageUrl } from "../api/client";
@@ -11,8 +12,8 @@ import { CheckIcon, XIcon } from "../components/icons";
 import { MergeHead } from "./ProposalTree";
 import type { Decision, EnactResult, ProposalDetail, ProposalNode } from "./types";
 
-// The kinds acted on inline. wiki-restructure (a large multi-op tree) and intake-link
-// (a bespoke mint editor) stay on the Proposals panel for now — see the plan §1.
+// The kinds acted on inline. intake-link (a bespoke mint editor that shows its secret
+// once) keeps the "Review proposal" chip, which opens its tree in a sheet over the chat.
 export const INLINE_KINDS = new Set([
   "correction",
   "knowledge",
@@ -22,6 +23,11 @@ export const INLINE_KINDS = new Set([
   // A one-leaf library-video removal jerv staged; the owner approves it here and the executor
   // hard-deletes. Renders as a plain labeled leaf ("Remove … from your library").
   "remove-library-video",
+  // The same one-leaf shape for a saved research report jerv was asked to delete.
+  "remove-research-report",
+  // A change to the owner's standing instructions (prefs_write): one leaf whose rule
+  // text shows as its value, so the owner reads exactly what will be added or changed.
+  "owner-prefs",
   // A Minecraft_Dave server change (a console command or a server action): one labeled
   // leaf naming exactly what runs on approval.
   "minecraft",
@@ -62,6 +68,12 @@ interface Props {
 }
 
 type LeafState = "in" | "out";
+
+function prefsRule(preview: Record<string, unknown>): string {
+  const text = typeof preview.text === "string" ? preview.text.trim() : "";
+  if (text) return text;
+  return typeof preview.prev === "string" ? preview.prev : "";
+}
 
 export function InlineProposal({
   proposalId,
@@ -456,7 +468,10 @@ function Leaf({
   busy: boolean;
 } & LeafHandlers): ReactNode {
   const body = typeof node.preview.body === "string" ? node.preview.body : "";
-  const value = edited ?? body;
+  // A standing-instruction leaf carries its rule as `text` (a removal: the rule it removes,
+  // as `prev`), not `body`; shown read-only so the card reads the whole rule, untruncated.
+  const ruleText = node.op === "edit_owner_prefs" ? prefsRule(node.preview) : "";
+  const value = edited ?? (body || ruleText);
   const editable = EDITABLE_OPS.has(node.op) && body !== "";
   const isMerge = node.op === "merge_entities";
   const out = state === "out";

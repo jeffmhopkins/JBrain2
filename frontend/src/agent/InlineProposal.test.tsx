@@ -7,6 +7,14 @@ describe("INLINE_KINDS", () => {
   it("acts a library-video removal inline (not shunted to the panel)", () => {
     expect(INLINE_KINDS.has("remove-library-video")).toBe(true);
   });
+
+  it("acts every chat-staged kind inline except the intake-link mint editor", () => {
+    // The Proposals panel is gone (owner, 2026-12-14): a kind left off this set is only
+    // reachable through its chip's sheet, so the set must cover what chats stage.
+    for (const kind of ["owner-prefs", "remove-research-report", "minecraft", "jcontrol"])
+      expect(INLINE_KINDS.has(kind)).toBe(true);
+    expect(INLINE_KINDS.has("intake-link")).toBe(false);
+  });
 });
 
 // A two-med tree where a summary note depends on both meds — mirrors the approved
@@ -92,6 +100,45 @@ function renderCard(fns: {
 }
 
 describe("InlineProposal", () => {
+  it("shows a standing-instruction change's whole rule, read-only", async () => {
+    const prefs = (preview: Record<string, unknown>): ProposalDetail =>
+      detail({
+        kind: "owner-prefs",
+        title: "Add standing instruction",
+        nodes: [
+          {
+            id: "r1",
+            parent_id: null,
+            type: "leaf",
+            op: "edit_owner_prefs",
+            label: "Add standing instruction: Always answer in…",
+            preview,
+            deps: [],
+            status: "pending",
+          },
+        ],
+      });
+    const { unmount } = render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={vi.fn(async () => prefs({ edit: "add", text: "Always answer in metric." }))}
+      />,
+    );
+    const rule = await screen.findByText("Always answer in metric.");
+    expect(rule.closest("button")).toBeDisabled();
+    unmount();
+    // A removal names the rule it removes.
+    render(
+      <InlineProposal
+        proposalId="p1"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={vi.fn(async () => prefs({ edit: "remove", text: "", prev: "Be brief." }))}
+      />,
+    );
+    expect(await screen.findByText("Be brief.")).toBeInTheDocument();
+  });
+
   it("renders the leaves, defaults all approved, and shows the ready tally", async () => {
     renderCard({});
     expect(await screen.findByText("Update — BP meds")).toBeInTheDocument();

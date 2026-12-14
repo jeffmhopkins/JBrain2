@@ -59,7 +59,6 @@ function fbDeps(): FullBrainDeps {
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
-    listProposals: vi.fn(async () => []),
     getTranscript: vi.fn(async () => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),
@@ -454,10 +453,11 @@ describe("HomeScreen mode scoping", () => {
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 80, clientY: 44 }] });
     expect(document.querySelector(".panel.left.open")).not.toBeInTheDocument();
 
-    // A leftward swipe from rest pulls the Proposals panel in from the right.
+    // A leftward swipe from rest pulls the chat's Artifacts panel in from the right.
     fireEvent.touchStart(box, { touches: [{ clientX: 200, clientY: 40 }] });
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 80, clientY: 44 }] });
     expect(document.querySelector(".panel.right.open")).toBeInTheDocument();
+    expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
   });
 
   it("gates the chat paperclip on the model's vision capability", async () => {

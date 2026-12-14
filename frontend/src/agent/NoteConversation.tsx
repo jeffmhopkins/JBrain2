@@ -12,14 +12,13 @@
 // What it deliberately lacks next to `FullBrainSurface`: the **Sessions** panel. That panel
 // is Full Brain's chat picker, and Entry already has one — the notes list this conversation
 // opened from. Two pickers for one surface would be two answers to "which conversation am I
-// in". The **Proposals** panel stays: a note thread stages `prefs_write`, whose kind
-// (`owner-prefs`) is not an `INLINE_KIND`, so its turn draws the navigational "Review
-// proposal" chip — and a host that mounted the transcript without the panel would draw a
-// chip whose tap did nothing.
+// in". The proposal sheet stays: a kind that is not an `INLINE_KIND` draws the
+// navigational "Review proposal" chip, and a host that mounted the transcript without the
+// sheet would draw a chip whose tap did nothing.
 
 import type { ReactNode } from "react";
 import type { ModelLoad } from "../api/client";
-import { AgentTranscript, ProposalsAside } from "./FullBrainSurface";
+import { AgentTranscript, ProposalSheet } from "./FullBrainSurface";
 import type { ReportReadAloud } from "./ReportPlayer";
 import type { FullBrain } from "./useFullBrain";
 
@@ -119,7 +118,7 @@ export function NoteConversation({
           )
         }
       />
-      <ProposalsAside fb={fb} onProposalEnacted={onProposalEnacted} />
+      <ProposalSheet fb={fb} onProposalEnacted={onProposalEnacted} />
     </div>
   );
 }

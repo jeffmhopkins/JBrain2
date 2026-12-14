@@ -106,9 +106,9 @@ class EnactOut(BaseModel):
 async def list_proposals(
     request: Request, principal: OwnerDep, session_id: str | None = None
 ) -> list[ProposalSummaryOut]:
-    # `session_id` scopes the inbox to a Full Brain chat: its own staged proposals
-    # plus the session-less background/system ones (so the owner never loses sight
-    # of nightly work). Omit it for the unscoped, see-everything list.
+    # `session_id` scopes the list to a chat: its own staged proposals plus the
+    # session-less ones. Omit it for the unscoped list. The PWA's Proposals panel that
+    # read this was retired (2026-12-14); proposals are acted on inline in their chat.
     repo = get_proposals(request)
     summaries = await repo.list_open(ctx_for(principal), session_id)
     return [ProposalSummaryOut(**vars(s)) for s in summaries]

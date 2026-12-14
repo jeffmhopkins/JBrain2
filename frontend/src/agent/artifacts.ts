@@ -1,0 +1,162 @@
+// What the Artifacts dock lists (the left-swipe panel that replaced Proposals, owner
+// 2026-12-14): the things a conversation MADE or was GIVEN, folded out of the transcript
+// the chat already holds. Pure, so it is derived on every render from `fb.messages` and
+// can never disagree with the conversation — a turn that streams a new image grows the
+// dock in the same frame, and reopening a chat rebuilds it from the stored transcript with
+// no store of its own to fall out of step.
+
+import type { TranscriptMessage } from "./transcript";
+import type { ViewPayload } from "./types";
+
+export type ArtifactKind = "image" | "audio" | "video" | "report" | "file";
+
+export type Artifact =
+  // A still the chat shows: jerv's render/edit/canvas/rendered page, or an owner upload.
+  | {
+      key: string;
+      kind: "image";
+      origin: "made" | "upload";
+      title: string;
+      /** Generated image id, or chat-attachment id — `src` builds the URL. */
+      imageId?: string;
+      attachmentId?: string;
+    }
+  // A view the dock re-renders through the tool-view registry when tapped: a music track
+  // (its own player), a research report, a video analysis, a set of crops.
+  | { key: string; kind: ArtifactKind; origin: "made"; title: string; view: ViewPayload }
+  // An owner upload the browser plays or opens natively.
+  | {
+      key: string;
+      kind: "audio" | "video" | "file";
+      origin: "upload";
+      title: string;
+      attachmentId: string;
+      mediaType: string;
+    };
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+function firstLine(text: string, max = 80): string {
+  const line = text.split("\n")[0]?.trim() ?? "";
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+const IMAGE_ORIGIN: Record<string, string> = {
+  canvas: "Canvas",
+  html: "Rendered page",
+  ffmpeg: "Video frame",
+  web_fetch: "Image from the web",
+  compare: "Side-by-side",
+  jstream: "From JStream",
+  jcontrol: "From JControl",
+};
+
+function fromView(v: ViewPayload): Artifact | null {
+  const d = v.data;
+  switch (v.view) {
+    case "generated_image": {
+      const id = str(d.image_id);
+      if (!id) return null;
+      const title =
+        firstLine(str(d.prompt)) ||
+        IMAGE_ORIGIN[str(d.provenance)] ||
+        (d.kind === "edit" ? "Edited image" : "Image");
+      return { key: `img:${id}`, kind: "image", origin: "made", title, imageId: id };
+    }
+    case "generated_music": {
+      const id = str(d.music_id);
+      if (!id) return null;
+      return {
+        key: `music:${id}`,
+        kind: "audio",
+        origin: "made",
+        title: firstLine(str(d.prompt)) || "Music track",
+        view: v,
+      };
+    }
+    case "deep_research_report": {
+      const report = str(d.report_md);
+      if (!report) return null;
+      // No id rides the payload; the question plus the report's length tells two runs of
+      // the same question apart while one report re-shown stays one row.
+      const q = firstLine(str(d.question));
+      const key = `report:${q}:${report.length}`;
+      return { key, kind: "report", origin: "made", title: q || "Research report", view: v };
+    }
+    case "video_analysis": {
+      const id = str(d.attachment_id) || str(d.youtube_id) || str(d.stream_url);
+      if (!id) return null;
+      return {
+        key: `video:${id}`,
+        kind: "video",
+        origin: "made",
+        title: firstLine(str(d.filename)) || "Video analysis",
+        view: v,
+      };
+    }
+    case "image_set": {
+      const id = str(d.source_id);
+      const crops = Array.isArray(d.crops) ? d.crops.length : 0;
+      if (!id || crops === 0) return null;
+      return {
+        key: `crops:${id}:${str(d.label)}`,
+        kind: "image",
+        origin: "made",
+        title: `${crops} crop${crops === 1 ? "" : "s"} · ${str(d.label) || "regions"}`,
+        view: v,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function fromUpload(a: { id: string; filename: string; media_type: string }): Artifact {
+  const title = a.filename || "Attachment";
+  if (a.media_type.startsWith("image/"))
+    return { key: `att:${a.id}`, kind: "image", origin: "upload", title, attachmentId: a.id };
+  const kind = a.media_type.startsWith("audio/")
+    ? "audio"
+    : a.media_type.startsWith("video/")
+      ? "video"
+      : "file";
+  return {
+    key: `att:${a.id}`,
+    kind,
+    origin: "upload",
+    title,
+    attachmentId: a.id,
+    mediaType: a.media_type,
+  };
+}
+
+/** Every artifact in the conversation, newest first, each once. A canvas re-shown after
+ * an edit, a track shown again, or the same upload's later analysis keep only their
+ * newest appearance — the dock is a shelf of things, not a log of mentions. */
+export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifact[] {
+  const seen = new Set<string>();
+  const out: Artifact[] = [];
+  const add = (a: Artifact | null) => {
+    if (!a || seen.has(a.key)) return;
+    seen.add(a.key);
+    out.push(a);
+  };
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (!m) continue;
+    for (let j = m.views.length - 1; j >= 0; j--) {
+      const v = m.views[j];
+      if (v) add(fromView(v));
+    }
+    const atts = m.attachments ?? [];
+    for (let j = atts.length - 1; j >= 0; j--) {
+      const a = atts[j];
+      if (a) add(fromUpload(a));
+    }
+  }
+  // An uploaded video and the analysis jerv ran on it are one thing to the owner: the
+  // analysis card plays the video and says what's in it, so the bare upload row goes.
+  return out.filter(
+    (a) => !(a.origin === "upload" && a.kind === "video" && seen.has(`video:${a.attachmentId}`)),
+  );
+}

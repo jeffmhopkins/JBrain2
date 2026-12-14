@@ -24,6 +24,7 @@ import { type ModelLoad, api, chatAttachmentUrl, faviconUrl } from "../api/clien
 import { FileIcon, ImageIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
+import { ArtifactsPanel } from "./ArtifactsPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
@@ -31,7 +32,6 @@ import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { ProposalTree } from "./ProposalTree";
-import { ProposalsPanel } from "./ProposalsPanel";
 import { QuestionBlock } from "./QuestionBlock";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
@@ -449,10 +449,7 @@ export function AgentTranscript({
                   noteDomainCode={threadDomain}
                   onOpenNote={onOpenNote}
                   onOpenEntity={onOpenEntity}
-                  onOpenProposal={(id) => {
-                    fb.setOpenProposal(id);
-                    fb.setPanel("proposals");
-                  }}
+                  onOpenProposal={fb.setOpenProposal}
                   onProposalEnacted={onProposalEnacted}
                   onProposalOutcome={(outcome) => fb.send(outcome, { proposalOutcome: true })}
                   onDeferredComplete={(msg) => {
@@ -510,7 +507,8 @@ export function AgentTranscript({
 }
 
 /** The whole home conversation surface: the transcript plus the two lateral panels
- * (Sessions right, Proposals left) the omnibox's swipe shuttles. */
+ * (Sessions right, Artifacts left) the omnibox's swipe shuttles, and the sheet a
+ * non-inline proposal's chip opens. */
 export function FullBrainSurface({
   fb,
   onOpenNote,
@@ -521,8 +519,11 @@ export function FullBrainSurface({
   modelLoad,
 }: Props): ReactNode {
   const { panel, setPanel } = fb;
+  const activeId = fb.active?.id ?? null;
+  const [artifactsSeen, setArtifactsSeen] = useState<string | null | undefined>(undefined);
+  if (panel === "artifacts" && artifactsSeen !== activeId) setArtifactsSeen(activeId);
   // The session's name lives in the top bar (HomeScreen owns it); the panels are
-  // a swipe away on the omnibox — right for Sessions, left for Proposals.
+  // a swipe away on the omnibox — right for Sessions, left for Artifacts.
   return (
     <div className="fb-shell">
       <AgentTranscript
@@ -556,46 +557,50 @@ export function FullBrainSurface({
         />
       </aside>
 
-      <ProposalsAside fb={fb} onProposalEnacted={onProposalEnacted} />
+      <aside
+        className={`panel right${panel === "artifacts" ? " open" : ""}`}
+        aria-hidden={panel !== "artifacts"}
+      >
+        {/* Mounted from the first open on, not before: a chat nobody looks at the shelf
+            of fetches none of its thumbnails, while one the owner opened keeps a track
+            playing as the panel slides away. Keyed on the chat so an item opened in one
+            conversation never stays open over the next one's shelf. */}
+        {artifactsSeen === activeId && (
+          <ArtifactsPanel
+            key={fb.active?.id ?? "none"}
+            messages={fb.messages}
+            onClose={() => setPanel("none")}
+            shown={panel === "artifacts"}
+          />
+        )}
+      </aside>
+
+      <ProposalSheet fb={fb} onProposalEnacted={onProposalEnacted} />
     </div>
   );
 }
 
-/** The right-hand Proposals panel, and the open proposal's tree above it. Split out
- * beside `AgentTranscript` because the transcript's navigational "Review proposal" chip
- * opens this and nothing else — and a note thread stages one of those (`prefs_write` is
- * on the `note_ingest` on-reply allowlist and `owner-prefs` is not an `INLINE_KINDS`),
- * so a host that mounted the transcript without this would draw a chip whose tap did
- * nothing. It pins to the nearest `.fb-shell`, which is the host's own. */
-export function ProposalsAside({
+/** The sheet a proposal's "Review proposal" chip opens: its full tree, over the chat.
+ * Almost every kind is acted on in its inline card (`INLINE_KINDS`); this is for the
+ * rest — an intake link's bespoke mint editor — now that the Proposals panel the chip
+ * used to open is gone (owner, 2026-12-14). Split out beside `AgentTranscript` because
+ * every host of the transcript draws the chip, so every host mounts this; it pins to the
+ * nearest `.fb-shell`, which is the host's own. */
+export function ProposalSheet({
   fb,
   onProposalEnacted,
 }: {
   fb: FullBrain;
   onProposalEnacted?: (() => void) | undefined;
 }): ReactNode {
+  const open = fb.openProposal !== null;
   return (
-    <aside
-      className={`panel right${fb.panel === "proposals" ? " open" : ""}`}
-      aria-hidden={fb.panel !== "proposals"}
-    >
-      {fb.openProposal === null ? (
-        <ProposalsPanel
-          proposals={fb.proposals}
-          onOpen={(p) => fb.setOpenProposal(p.id)}
-          onClose={() => fb.setPanel("none")}
-        />
-      ) : (
+    <aside className={`panel right proposal-sheet${open ? " open" : ""}`} aria-hidden={!open}>
+      {fb.openProposal !== null && (
         <ProposalTree
           proposalId={fb.openProposal}
           onClose={() => fb.setOpenProposal(null)}
-          onEnacted={() => {
-            // Refresh the dependent views (the stream) AND the staged-proposals
-            // list, so an enacted/minted proposal stops showing as still-staged
-            // (an intake-link mints to `enacted` and must drop from the panel).
-            onProposalEnacted?.();
-            fb.reloadProposals();
-          }}
+          onEnacted={() => onProposalEnacted?.()}
         />
       )}
     </aside>
