@@ -150,7 +150,10 @@ def build_music_make_handlers(
                     return str(exc)
                 if target is not None:
                     beats = int(source.timesignature or MUSIC_DEFAULT_METRE)
-                    bars = bars_for_seconds(target, source.bpm, beats)
+                    try:
+                        bars = bars_for_seconds(target, source.bpm, beats)
+                    except _Invalid as exc:
+                        return str(exc)
         else:
             try:
                 source = await render.music(
@@ -216,8 +219,16 @@ def bars_for_seconds(seconds: float, bpm: float, beats: int) -> int:
     bar_s = beats * 60.0 / bpm
     exact = seconds / bar_s
     if exact < looper.PHRASE_BARS:
-        return max(1, round(exact))
-    return max(looper.PHRASE_BARS, round(exact / looper.PHRASE_BARS) * looper.PHRASE_BARS)
+        bars = max(1, math.floor(exact + 0.5))
+    else:
+        phrases = math.floor(exact / looper.PHRASE_BARS + 0.5)
+        bars = max(looper.PHRASE_BARS, phrases * looper.PHRASE_BARS)
+    if bars > _MAX_LOOP_BARS:
+        raise _Invalid(
+            f"{seconds:g} s is {bars} bars at {bpm:g} BPM, past the {_MAX_LOOP_BARS}-bar"
+            " limit: ask for fewer seconds."
+        )
+    return bars
 
 
 def _bars(arguments: dict) -> int | None:
@@ -258,8 +269,9 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
     if (metre or MUSIC_DEFAULT_METRE) not in MUSIC_METRES:
         raise _Invalid("`time_signature` must be one of 2, 3, 4 or 6.")
     beats = int(metre or MUSIC_DEFAULT_METRE)
-    target = _loop_target_s(arguments)
-    if bars is None and target is not None:
+    # `bars` wins: `seconds` is read only without it.
+    target = _loop_target_s(arguments) if bars is None else None
+    if target is not None:
         bars = bars_for_seconds(target, tempo, beats)
     wanted = bars or _DEFAULT_LOOP_BARS
     # At the slowest tempo and the longest bar one bar always fits (9 s a bar, minutes a track),
@@ -269,6 +281,12 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         default=1,
     )
     if bars is not None and fits < bars:
+        if target is not None:
+            longest = fits * beats * 60.0 / tempo
+            raise _Invalid(
+                f"At {tempo} BPM the longest loop a track holds is {longest:.0f} s ({fits} bars);"
+                " ask for fewer seconds."
+            )
         raise _Invalid(
             f"At {tempo} BPM a track holds at most {fits} bars of loop; ask for {fits} or fewer,"
             " or raise the `bpm`."

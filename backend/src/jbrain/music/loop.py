@@ -44,7 +44,7 @@ PHRASE_BARS = 4
 MAX_CANDIDATES = 64
 # A stretch this far under the track's sustained level (its 70th-percentile bar) is ramp or
 # fade. Levels are taken a bar at a time, so a quiet beat inside a phrase does not end the body.
-BODY_DB = 5.0
+BODY_DB = 3.0
 _BODY_PERCENTILE = 70.0
 # What a new track rendered for a loop carries around it: ACE-Step writes a song, with an intro
 # that builds and an ending that fades over several seconds, so the margins are in seconds as
@@ -68,8 +68,13 @@ _BANDS = 24
 LEVEL_OK_DB = 3.0
 SPECTRAL_OK = 0.6
 CLICK_OK = 6.0
-# How far the loop's first or last bar may sit under its own middle before it reads as a fade.
-FADE_OK_DB = 4.0
+# How far the loop's first or last two beats may sit under its own middle before it reads as a
+# fade. Above `BODY_DB`, so a loop drawn wholly from the body never scores as one by its edges.
+FADE_OK_DB = 3.5
+_FADE_BEATS = 2
+# Bars quieter than this are silence (a track that ended early), left out of the level a body
+# is measured against, or a mostly silent track would call its silence the body.
+_SILENT_DB = -60.0
 _EPS = 1e-9
 
 
@@ -194,20 +199,23 @@ def body_bounds(levels: np.ndarray, beat: float, beats_per_bar: int) -> tuple[in
     if bars == 0:
         return 0, 0
     per_bar = levels[: bars * beats_per_bar].reshape(bars, beats_per_bar).mean(axis=1)
-    loud = per_bar >= np.percentile(per_bar, _BODY_PERCENTILE) - BODY_DB
+    sounding = per_bar[per_bar > _SILENT_DB]
+    if len(sounding) == 0:
+        return 0, round(len(levels) * beat)
+    loud = per_bar >= np.percentile(sounding, _BODY_PERCENTILE) - BODY_DB
     first = int(np.argmax(loud))
     last = len(loud) - 1 - int(np.argmax(loud[::-1]))
     return round(first * beats_per_bar * beat), round((last + 1) * beats_per_bar * beat)
 
 
 def fade_db(levels: np.ndarray, first_beat: int, beats: int, beats_per_bar: int) -> float:
-    """How far the loop's quieter end bar sits under the loop's own middle level."""
+    """How far the loop's quieter end (its first or last two beats) sits under its middle."""
     span = levels[first_beat : first_beat + beats]
-    if len(span) < 2 * beats_per_bar:
+    if len(span) < 2 * max(beats_per_bar, _FADE_BEATS):
         return 0.0
     middle = float(np.median(span))
-    head = float(np.mean(span[:beats_per_bar]))
-    tail = float(np.mean(span[-beats_per_bar:]))
+    head = float(np.mean(span[:_FADE_BEATS]))
+    tail = float(np.mean(span[-_FADE_BEATS:]))
     return round(max(0.0, middle - min(head, tail)), 3)
 
 

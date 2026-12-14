@@ -144,9 +144,10 @@ or the debug API is the owner's override and does not check the hold.
 came back at every repeat. Re-rendering its track on the box showed why: the 40 s track it was
 cut from held music for only ~20 s, then silence, and the cut took in both. ACE-Step writes a
 song, with an intro and an ending, and a 60 s render wound down from ~33 s and fell silent
-near 50 s. Now `music/loop.py` cuts from the track's body (its first to last bar within 5 dB of
-its sustained level, bar-smoothed), tries every bar line in it, and scores a loop whose first or
-last bar sits 4 dB or more under its middle as a fade. Its spectral part is the jump past the
+near 50 s. Now `music/loop.py` cuts from the track's body (its first to last bar within 3 dB of
+its sustained level, bar-smoothed, with silent bars left out of that level so a track that ended
+early does not call its silence the body), tries every bar line in it, and scores a loop whose
+first or last two beats sit 3.5 dB or more under its middle as a fade. Its spectral part is the jump past the
 music's own quarter-second motion either side of the join, since real music never scores 0
 there. A track rendered for a loop is sized so the loop is at most 60% of it (45 s at least,
 `render_seconds`). jerv's `make_loop` takes `seconds` and turns it into whole 4-bar phrases

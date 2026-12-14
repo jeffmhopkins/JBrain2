@@ -314,7 +314,7 @@ async def test_a_fresh_track_that_will_not_decode_gets_no_retry_hint(
 
 @pytest.mark.parametrize(
     ("seconds", "bpm", "beats", "bars"),
-    [(30, 72, 4, 8), (30, 80, 4, 8), (60, 90, 4, 24), (8, 60, 4, 2), (120, 120, 3, 80)],
+    [(30, 72, 4, 8), (30, 80, 4, 12), (60, 90, 4, 24), (8, 60, 4, 2), (120, 120, 3, 80)],
 )
 def test_seconds_become_whole_phrases(seconds: float, bpm: float, beats: int, bars: int) -> None:
     """jerv spent a minute and a half on bar arithmetic and landed on 9 bars, mid-phrase: the
@@ -330,5 +330,26 @@ async def test_a_prompt_with_seconds_renders_that_many_phrases(
     repo = _Repo({})
     await _make(render, repo, _Blobs({"sha-new": _wav(60)}))(
         {"prompt": "ambient", "bpm": 72, "seconds": 30}, _ctx()
+    )
+    assert repo.inserted and repo.inserted["loop_bars"] == 8
+
+
+@pytest.mark.asyncio
+async def test_seconds_past_the_bar_limit_ask_for_fewer_seconds(
+    scoped: list[SessionContext],
+) -> None:
+    render = _Render()
+    out = await _make(render, _Repo({}), _Blobs({}))(
+        {"prompt": "y", "bpm": 200, "time_signature": "2", "seconds": 470}, _ctx()
+    )
+    assert "ask for fewer seconds" in out and render.calls == []
+
+
+@pytest.mark.asyncio
+async def test_bars_win_over_seconds(scoped: list[SessionContext]) -> None:
+    render = _Render(row=_track(blob_sha256="sha-new", bpm=120, duration_s=45.0))
+    repo = _Repo({})
+    await _make(render, repo, _Blobs({"sha-new": _wav(45)}))(
+        {"prompt": "y", "bpm": 120, "bars": 8, "seconds": 1}, _ctx()
     )
     assert repo.inserted and repo.inserted["loop_bars"] == 8
