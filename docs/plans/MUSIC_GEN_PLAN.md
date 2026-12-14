@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -28,6 +28,8 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
   each track; `api/music_render.py` serves generate, the library, the audio and delete.
 - `POST /api/debug/image/music-probe` renders a track unstored and reports its cost and its
   real-time factor, which is how `coload_gb` (14 GB, unmeasured) and speed get measured.
+  `POST .../music-probe/start` runs it in the background and `GET .../music-probe/{id}` reads
+  it, for 5 and 8 min tracks that outlast the tunnel's edge.
 - The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
   pick (`../mocks/music-launcher/`).
 
@@ -46,6 +48,13 @@ Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 
 - Admission adds a per-minute cost (`coload_gb_per_min`: 2 GB standard, 3 GB XL, unmeasured
   and generous), so a long track that won't fit is refused with the numbers and a hint that a
   shorter one needs less. The music probe reports `need_gb` at its length beside `peak_gb`.
+- Tracks go to 8 min (`MUSIC_MAX_S` 480; ACE-Step itself goes to 10), for the owner's 5 to 8
+  minute game pieces (2026-12-14). The per-minute cost decides whether one fits beside the
+  LLM: an 8 min track asks for 16 GB more than its base (standard) or 24 GB (XL), so the box
+  may refuse it until the probe measures the real growth at 5 and 8 min and the cost is set
+  from that. The ComfyUI wait grows with the length (`music_timeout`: 3 s per second of audio
+  plus 4 min, never under the box's configured ComfyUI wait). ACE-Step's guide warns long tracks can repeat or
+  wander; the screen's custom length says so.
 - The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
   every 2 s (the step shows on the render card), so a long track never holds a request past
   the tunnel's ~100 s edge timeout. Jobs live in the API process; a restart loses only a render

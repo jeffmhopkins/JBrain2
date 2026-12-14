@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 1
+version: 2
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,7 +14,7 @@ params:
       description: "Comma-separated style tags, in this order: genre, mood, instruments, timbre, era or reference, production, rhythm (e.g. \"ambient, sci-fi, calm, warm analog pads, distant chimes, soft sub pulse, spacious reverb, slow evolving\"). Never put BPM, key or time signature here: they have their own arguments."
     seconds:
       type: number
-      description: "Length in seconds, 10 to 240 (default 60). It renders at about 2x real time once warm, so 60 s takes about 30 s."
+      description: "Length in seconds, 10 to 480 (default 60). It renders at about 2x real time once warm, so 60 s takes about 30 s. Very long tracks (past 4 min) can repeat or wander, and the box may refuse one that will not fit beside the language model."
     bpm:
       type: integer
       description: "Tempo, 40 to 200 (optional; default 90). Ambient beds sit around 60-90, tension 100-130, combat 130-170."

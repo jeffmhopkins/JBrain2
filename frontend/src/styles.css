@@ -26275,6 +26275,16 @@ button.task-band:active {
   flex-direction: column;
   gap: 6px;
 }
+.mucustom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.mucustom input {
+  width: 5.5em;
+  flex: none;
+}
 .muframe {
   display: flex;
   flex-wrap: wrap;

@@ -46,6 +46,16 @@ _WS_PREVIEW_EVENT = 1
 # out mid-render. The poll loop returns as soon as the image lands, so a large ceiling costs
 # nothing on fast runs.
 DEFAULT_TIMEOUT = 600.0
+# A long track can outlast the configured wait: an 8 min XL render runs for minutes past a
+# cold load. The bound grows with the audio asked for, never below the configured one, so a
+# stuck run is still caught.
+_MUSIC_S_PER_AUDIO_S = 3.0
+
+
+def music_timeout(duration_s: float, floor: float = DEFAULT_TIMEOUT) -> float:
+    return max(floor, duration_s * _MUSIC_S_PER_AUDIO_S + 240.0)
+
+
 DEFAULT_POLL_INTERVAL = 1.5
 
 # The workflow templates and, per template, the node ids the driver fills. The gen and edit
@@ -322,7 +332,12 @@ class ComfyUiImageGen:
                 f"This box's ComfyUI can't decode a track in pieces, so tracks longer than "
                 f"{UNTILED_MUSIC_MAX_S:g} s are refused. Ops → Update brings a newer one."
             )
-        return await self._run(workflow, on_progress, output="audio")
+        return await self._run(
+            workflow,
+            on_progress,
+            output="audio",
+            limit=music_timeout(spec.duration_s, self._timeout),
+        )
 
     async def _has_node(self, class_type: str) -> bool:
         """Whether ComfyUI has a node class, from `/object_info/<class>` (an empty object when
@@ -422,22 +437,33 @@ class ComfyUiImageGen:
             guider[side] = [ref_id, 0]
 
     async def _run(
-        self, workflow: dict[str, Any], on_progress: OnProgress | None, *, output: str = "images"
+        self,
+        workflow: dict[str, Any],
+        on_progress: OnProgress | None,
+        *,
+        output: str = "images",
+        limit: float | None = None,
     ) -> bytes:
         """Submit + await the final file. `output` is the history key the save node reports
         under ("images" or "audio"). With `on_progress` we drive ComfyUI's WebSocket for live
         step/preview ticks; without one we use the plain submit→poll path."""
+        limit = limit or self._timeout
         if on_progress is None:
             prompt_id = await self._submit(workflow)
-            return await self._await(prompt_id, output)
-        return await self._run_ws(workflow, on_progress, output)
+            return await self._await(prompt_id, output, limit)
+        return await self._run_ws(workflow, on_progress, output, limit)
 
     async def _run_ws(
-        self, workflow: dict[str, Any], on_progress: OnProgress, output: str = "images"
+        self,
+        workflow: dict[str, Any],
+        on_progress: OnProgress,
+        output: str = "images",
+        limit: float | None = None,
     ) -> bytes:
         """Connect ComfyUI's /ws FIRST (so no early frames are missed), submit under
         the same client_id, drive `on_progress` from the progress + preview frames
         until the run ends, then fetch the final image over HTTP (already complete)."""
+        limit = limit or self._timeout
         client_id = uuid4().hex
         prompt_id: str | None = None
         try:
@@ -445,15 +471,15 @@ class ComfyUiImageGen:
                 self._ws_url(client_id), open_timeout=self._timeout
             ) as ws:
                 prompt_id = await self._submit(workflow, client_id=client_id)
-                await asyncio.wait_for(self._drive_ws(ws, prompt_id, on_progress), self._timeout)
+                await asyncio.wait_for(self._drive_ws(ws, prompt_id, on_progress), limit)
         except ImageGenError:
             raise  # interrupt / execution error already shaped
         except TimeoutError as exc:
-            raise ImageGenTimeout(f"ComfyUI did not finish within {self._timeout:g}s") from exc
+            raise ImageGenTimeout(f"ComfyUI did not finish within {limit:g}s") from exc
         except (OSError, InvalidURI, WebSocketException) as exc:
             raise ImageGenError(f"ComfyUI websocket failed: {exc}") from exc
         assert prompt_id is not None  # set before any normal exit from the `with`
-        return await self._await(prompt_id, output)
+        return await self._await(prompt_id, output, limit)
 
     async def _drive_ws(
         self, ws: AsyncIterable[str | bytes], prompt_id: str, on_progress: OnProgress
@@ -547,17 +573,20 @@ class ComfyUiImageGen:
             raise ImageGenError(f"ComfyUI rejected the workflow: {body!r}")
         return str(prompt_id)
 
-    async def _await(self, prompt_id: str, output: str = "images") -> bytes:
+    async def _await(
+        self, prompt_id: str, output: str = "images", limit: float | None = None
+    ) -> bytes:
         """Poll /history until the run's outputs carry a file under `output`, then fetch it.
 
         Bounded by the overall timeout; each empty poll sleeps `poll_interval`."""
-        deadline = self._monotonic() + self._timeout
+        limit = limit or self._timeout
+        deadline = self._monotonic() + limit
         while True:
             image_ref = await self._poll_once(prompt_id, output)
             if image_ref is not None:
                 return await self._fetch_view(image_ref)
             if self._monotonic() >= deadline:
-                raise ImageGenTimeout(f"ComfyUI did not finish within {self._timeout:g}s")
+                raise ImageGenTimeout(f"ComfyUI did not finish within {limit:g}s")
             await self._sleep(self._poll_interval)
 
     async def _poll_once(self, prompt_id: str, output: str = "images") -> dict[str, Any] | None:

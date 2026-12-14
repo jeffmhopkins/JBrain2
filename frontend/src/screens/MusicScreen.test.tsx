@@ -368,6 +368,29 @@ describe("MusicScreen", () => {
     expect(screen.queryByRole("button", { name: "Undo the style draft" })).toBeNull();
   });
 
+  it("custom length takes minutes up to 8, and the render sends seconds", async () => {
+    const m = stubFetch({});
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "game score" } });
+    fireEvent.click(screen.getByRole("button", { name: "custom" }));
+    const minutes = screen.getByLabelText("custom length in minutes") as HTMLInputElement;
+    expect(minutes.value).toBe("6");
+    // On the way to 1.5 the box reads 1, a preset's length: it stays open.
+    fireEvent.change(minutes, { target: { value: "1" } });
+    expect(screen.getByLabelText("custom length in minutes")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 min" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.change(minutes, { target: { value: "12" } });
+    // Past the cap is held at 8 min, and leaving the box says so.
+    expect(screen.getByText(/standard · 8 min ·/)).toBeInTheDocument();
+    fireEvent.blur(minutes);
+    expect(minutes.value).toBe("8");
+    fireEvent.change(minutes, { target: { value: "7.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).durationS).toBe(450);
+  });
+
   it("Suggest tempo & key fills both from the style and lyrics", async () => {
     const m = stubFetch({});
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);

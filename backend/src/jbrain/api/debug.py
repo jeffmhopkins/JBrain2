@@ -297,7 +297,7 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # it cost (`POST /image/probe`). Listed for the same reason as the rest.
             "image.probe",
             # A track rendered unstored, reporting its memory and real-time factor
-            # (`POST /image/music-probe`).
+            # (`POST /image/music-probe`, and `/music-probe/start` in the background).
             "image.music_probe",
         ],
     )
