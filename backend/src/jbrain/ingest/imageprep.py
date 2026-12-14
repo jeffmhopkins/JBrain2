@@ -10,7 +10,10 @@ reaches the model.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import threading
+from collections import OrderedDict
 
 import pymupdf
 import structlog
@@ -92,7 +95,7 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
             img = ImageOps.exif_transpose(img)  # honor camera rotation before measuring
             width, height = img.size
             if max(width, height) <= MAX_SIDE:
-                return data, media_type
+                return upright_for_model(data, media_type)
             scale = MAX_SIDE / max(width, height)
             resized = img.resize(
                 (max(1, round(width * scale)), max(1, round(height * scale))),
@@ -109,6 +112,14 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
 
 
 _EXIF_ORIENTATION = 0x0112
+# The tag values that name an actual rotation or flip; anything else (0, 1, junk) is upright.
+_ROTATED = range(2, 9)
+# Re-encoded images are remembered by content hash: an anchored photo is sent again on
+# every later turn of its chat, and redoing the decode-rotate-encode each time would cost
+# seconds per turn in a photo-heavy chat.
+_UPRIGHT_CACHE_SIZE = 64
+_upright_cache: OrderedDict[bytes, tuple[bytes, str]] = OrderedDict()
+_upright_lock = threading.Lock()
 
 
 def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
@@ -119,17 +130,46 @@ def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
     the shelf upright while jerv saw it on its side and spent minutes reasoning about which
     shelf was the bottom one. Untagged or already-upright bytes pass through unchanged, and
     the re-encode is deterministic, so a history-anchored image still matches the cached
-    prefix turn over turn. Decode failures fall open to the original bytes."""
+    prefix turn over turn. A rotated image is also capped at `MAX_SIDE`, since it is being
+    re-encoded anyway. Any decode failure (a decompression bomb, malformed EXIF) falls open
+    to the original bytes: this runs on every turn's history, so raising here would break
+    the chat for good."""
+    key = hashlib.sha256(data).digest()
+    with _upright_lock:
+        hit = _upright_cache.get(key)
+        if hit is not None:
+            _upright_cache.move_to_end(key)
+            return hit
     try:
         with Image.open(io.BytesIO(data)) as img:
-            if img.getexif().get(_EXIF_ORIENTATION, 1) in (0, 1):
+            if img.getexif().get(_EXIF_ORIENTATION, 1) not in _ROTATED:
                 return data, media_type
             upright = ImageOps.exif_transpose(img)
-            if upright.mode not in ("RGB", "L"):
-                upright = upright.convert("RGB")
+            width, height = upright.size
+            if max(width, height) > MAX_SIDE:
+                scale = MAX_SIDE / max(width, height)
+                upright = upright.resize(
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
             buf = io.BytesIO()
-            upright.save(buf, format="JPEG", quality=JPEG_QUALITY)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+            _flatten(upright).save(buf, format="JPEG", quality=JPEG_QUALITY)
+    except Exception as exc:  # noqa: BLE001 — a bad image must not fail the turn
         log.info("vision.upright_skipped", media_type=media_type, error=str(exc))
         return data, media_type
-    return buf.getvalue(), "image/jpeg"
+    result = (buf.getvalue(), "image/jpeg")
+    with _upright_lock:
+        _upright_cache[key] = result
+        while len(_upright_cache) > _UPRIGHT_CACHE_SIZE:
+            _upright_cache.popitem(last=False)
+    return result
+
+
+def _flatten(img: Image.Image) -> Image.Image:
+    """RGB or L for JPEG; transparency goes onto white so dark-on-clear text stays legible."""
+    if img.mode in ("RGB", "L"):
+        return img
+    rgba = img.convert("RGBA")
+    sheet = Image.new("RGB", rgba.size, "white")
+    sheet.paste(rgba, mask=rgba.getchannel("A"))
+    return sheet

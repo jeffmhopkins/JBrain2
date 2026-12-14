@@ -3,6 +3,7 @@ tokens, and falls open on anything it can't decode."""
 
 import io
 
+import pytest
 from PIL import Image
 
 from jbrain.ingest.imageprep import MAX_SIDE, downscale_for_vision, upright_for_model
@@ -104,6 +105,12 @@ def _rotated_jpeg(orientation: int) -> bytes:
     return buf.getvalue()
 
 
+def _rgb(img: Image.Image, xy: tuple[int, int]) -> tuple[int, int, int]:
+    pixel = img.convert("RGB").getpixel(xy)
+    assert isinstance(pixel, tuple)
+    return pixel[0], pixel[1], pixel[2]
+
+
 def test_a_tagged_phone_photo_reaches_the_model_upright() -> None:
     """Orientation 6 (rotate 90 CW to view): the owner's browser shows it portrait, and so
     must the model, which reads raw pixels and ignores the tag."""
@@ -111,7 +118,7 @@ def test_a_tagged_phone_photo_reaches_the_model_upright() -> None:
     with Image.open(io.BytesIO(out)) as img:
         assert img.size == (200, 300) and media_type == "image/jpeg"
         assert img.getexif().get(0x0112, 1) == 1
-        r, g, b = img.convert("RGB").getpixel((100, 10))
+        r, _, b = _rgb(img, (100, 10))
         assert r > 200 and b < 60  # the red left edge is now the top
 
 
@@ -125,3 +132,48 @@ def test_an_upright_photo_passes_through_byte_for_byte() -> None:
 def test_upright_is_deterministic() -> None:
     data = _rotated_jpeg(8)
     assert upright_for_model(data, "image/jpeg") == upright_for_model(data, "image/jpeg")
+
+
+def test_a_decompression_bomb_falls_open_instead_of_breaking_the_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pillow refuses a huge image in `Image.open` itself; the original bytes must pass
+    through, because history images are re-sent on every later turn of the chat."""
+    data = _rotated_jpeg(7)  # an orientation no other test caches
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+    assert upright_for_model(data, "image/jpeg") == (data, "image/jpeg")
+
+
+def test_an_out_of_range_orientation_passes_through() -> None:
+    data = _rotated_jpeg(9)
+    assert upright_for_model(data, "image/jpeg") == (data, "image/jpeg")
+
+
+def test_a_rotated_transparent_png_goes_onto_white() -> None:
+    img = Image.new("RGBA", (30, 20), (0, 0, 0, 0))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", exif=exif.tobytes())
+    out, media_type = upright_for_model(buf.getvalue(), "image/png")
+    with Image.open(io.BytesIO(out)) as flat:
+        assert media_type == "image/jpeg" and flat.size == (20, 30)
+        assert min(_rgb(flat, (10, 15))) > 240
+
+
+def test_a_small_tagged_photo_is_still_rotated_for_ocr() -> None:
+    """`downscale_for_vision` used to return a sub-cap photo untouched, tag and all."""
+    out, _ = downscale_for_vision(_rotated_jpeg(6), "image/jpeg")
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.size == (200, 300)
+
+
+def test_a_huge_tagged_photo_is_capped_while_rotating() -> None:
+    img = Image.new("RGB", (MAX_SIDE * 2, 100), (0, 0, 255))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+    out, _ = upright_for_model(buf.getvalue(), "image/jpeg")
+    with Image.open(io.BytesIO(out)) as small:
+        assert small.size == (50, MAX_SIDE)
