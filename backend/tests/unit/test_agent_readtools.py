@@ -1557,10 +1557,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "f9c732be7eda8f5fa55b307af8f0cd522b8ad639557cfd4614fb879bf025a484",
         ),
+        # v2: a caption on an attached photo goes through render_html by its id now.
         "edit_image.tool": (
             "edit_image",
-            1,
-            "9d5fb7e56ae2b084e5340d87b3fdd85ff3e5ccb8f6e376362ace37f495cd9980",
+            2,
+            "68f560a2ff9da9642c5e4c8b92cefb15638819758206f65236b318e508a7d1a3",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1763,7 +1764,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "canvas.tool": (
             "canvas",
             10,
-            "2d5b8cde2d5be5848ab70461527051b7e69e7a66c669aff96efd08f9649ec8ba",
+            "9470afb45cc857f1101111fd33dae0a04fe53326fcb4b984f5ae7abdf77bef93",
         ),
         "crop_regions.tool": (
             "crop_regions",

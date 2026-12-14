@@ -489,11 +489,15 @@ class _RecordingHtml:
         return type("R", (), {"png": buf.getvalue()})()
 
 
-def _fake_inliner(monkeypatch: pytest.MonkeyPatch, *, error: str = "") -> list[str]:
+def _fake_inliner(
+    monkeypatch: pytest.MonkeyPatch, *, error: str = "", kwargs: list[dict] | None = None
+) -> list[str]:
     seen: list[str] = []
 
     async def inline(html, session_ctx, **kw):
         seen.append(html)
+        if kwargs is not None:
+            kwargs.append(kw)
         if error:
             return InlinedHtml(html, error)
         return InlinedHtml(html.replace(f"jbrain-image:{_PIC}", "data:image/jpeg;base64,AA=="))
@@ -508,7 +512,8 @@ async def test_an_html_block_places_a_chat_picture(monkeypatch) -> None:
     bytes, while the saved scene keeps the short ref (a re-render re-resolves it)."""
     renderer = _RecordingHtml()
     handlers, blobs, artifacts, persisted = _build(monkeypatch, html=renderer)
-    _fake_inliner(monkeypatch)
+    calls: list[dict] = []
+    _fake_inliner(monkeypatch, kwargs=calls)
     block = f'<img src="jbrain-image:{_PIC}" style="width:100%">'
     first = await handlers["canvas"](
         {"ops": [{"op": "html", "x": 10, "y": 10, "w": 200, "h": 150, "html": block}]}, _ctx()
@@ -517,6 +522,8 @@ async def test_an_html_block_places_a_chat_picture(monkeypatch) -> None:
     out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
     assert "image_id img1" in out and persisted
     assert renderer.markup == ['<img src="data:image/jpeg;base64,AA==" style="width:100%">']
+    # The chat's attachments ride along, so an owner's photo resolves in a block too.
+    assert {"attachments", "agent_session_id"} <= calls[0].keys()
     assert f"jbrain-image:{_PIC}" in json.dumps(_scene_of(blobs, artifacts))
 
 
