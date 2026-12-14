@@ -470,7 +470,12 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
             ],
             [
                 call(
-                    "npc_add", name="Ivo Brask", faction="Synod", wants="the vault", known="a buyer"
+                    "npc_add",
+                    name="Ivo Brask",
+                    faction="Synod",
+                    wants="the vault",
+                    known="a buyer",
+                    voice="male",
                 ),
                 call("gm_note", text="Ivo lies."),
                 call(
@@ -509,6 +514,9 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     assert {n.visibility for n in npcs} == {"gm", "table"}
     assert next(n for n in npcs if n.visibility == "table").body["known"] == "he lied"
     assert next(n for n in npcs if n.visibility == "gm").body["notes"] == "owes them"
+    # Which voice reads him is the GM's own note, never the crew's.
+    assert next(n for n in npcs if n.visibility == "gm").body["voice"] == "male"
+    assert "voice" not in next(n for n in npcs if n.visibility == "table").body
     assert [n.kind for n in store.notes_ if n.kind in ("note", "roll_log")] == ["note", "roll_log"]
     # Write-back: both sheets to the roster, then the campaign hook.
     assert sorted(n for n, _ in store.saved_sheets) == [1, 2]

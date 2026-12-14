@@ -20,6 +20,8 @@ import type {
   RpgSeatLink,
   RpgSheet,
   RpgTalkTo,
+  RpgVoices,
+  RpgVoicesIn,
 } from "./client";
 import {
   resetMockRpgCampaign,
@@ -386,7 +388,91 @@ function picturesRoute(
   return null;
 }
 
+// Voiced play: the table's voices and each game's switch, as `app.settings` and
+// `rpg_games.voice` hold them. The mock reads a GM line in Vesper's voice and a crew line in
+// its character's, without the box's who-says-what.
+let voiceOn = new Map<number, boolean>();
+let voices: RpgVoices = mockVoices();
+
+function mockVoices(): RpgVoices {
+  return {
+    gm: { voice: "kokoro-bf_emma", pitch: 0, speed: 1 },
+    npc: {
+      female: ["kokoro-af_bella", "kokoro-bf_isabella"],
+      male: ["kokoro-am_michael", "kokoro-bm_george"],
+    },
+    characters: [
+      {
+        id: 1,
+        name: "Rook",
+        voice: "kokoro-am_fenrir",
+        narration_pitch: 0,
+        speaking_pitch: 0,
+        chosen: false,
+      },
+    ],
+  };
+}
+
+function voicesRoute(method: string, init: RequestInit | undefined, json: Json): Response {
+  if (method === "PUT") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as RpgVoicesIn;
+    if (body.gm) voices.gm = body.gm;
+    if (body.npc) voices.npc = { ...voices.npc, ...body.npc };
+    for (const [id, v] of Object.entries(body.characters ?? {})) {
+      voices.characters = voices.characters.map((c) =>
+        String(c.id) === id ? { ...c, ...(v ?? {}), chosen: v !== null } : c,
+      );
+    }
+  }
+  return json(voices);
+}
+
+function voiceRoute(
+  game: RpgGame,
+  transcript: RpgEntry[],
+  rest: string,
+  method: string,
+  url: URL,
+  init: RequestInit | undefined,
+  json: Json,
+): Response | null {
+  if (rest === "voice/on" && method === "PUT") {
+    voiceOn.set(game.id, (JSON.parse(String(init?.body ?? "{}")) as { on: boolean }).on);
+    return json({ on: voiceOn.get(game.id) });
+  }
+  if (rest !== "voice" || method !== "GET") return null;
+  const start = Number(url.searchParams.get("start") ?? 0);
+  const lines = transcript.flatMap((e, at) => {
+    if (at < start || (e.t !== "narration" && e.t !== "speech")) return [];
+    const gm = e.seat === "gm";
+    const p = gm ? voices.gm : voices.characters[0];
+    return [
+      {
+        at,
+        parts: [
+          {
+            who: gm ? "Vesper" : (p as { name: string }).name,
+            voice: p?.voice ?? voices.gm.voice,
+            pitch: 0,
+            speed: voices.gm.speed,
+            text: e.text,
+          },
+        ],
+      },
+    ];
+  });
+  return json({
+    available: true,
+    on: voiceOn.get(game.id) ?? false,
+    next: transcript.length,
+    lines,
+  });
+}
+
 export function resetMockRpg(): void {
+  voiceOn = new Map();
+  voices = mockVoices();
   pictures = new Map();
   tables = null;
   links = [];
@@ -732,6 +818,7 @@ export function rpgRoute(
     return json(thinking);
   }
   if (path.startsWith("/api/rpg-seat")) return seatRoute(path, method, url, init, json);
+  if (path === "/api/rpg/voices") return voicesRoute(method, init, json);
   const revoke = path.match(/^\/api\/rpg\/links\/([^/]+)$/);
   if (revoke && method === "DELETE") {
     const l = links.find((x) => x.link_id === revoke[1]);
@@ -750,6 +837,8 @@ export function rpgRoute(
   const rest = m[2] ?? "";
   const pictured = picturesRoute(t.game, t.transcript.length, rest, method, init, json);
   if (pictured) return pictured;
+  const voiced = voiceRoute(t.game, t.transcript, rest, method, url, init, json);
+  if (voiced) return voiced;
   if (rest === "" && method === "DELETE") {
     tables = all().filter((x) => x !== t);
     return new Response(null, { status: 204 });

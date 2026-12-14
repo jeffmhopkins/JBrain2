@@ -22,7 +22,7 @@ import {
 } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { Sheet } from "../components/Sheet";
-import { CheckIcon, ImageIcon } from "../components/icons";
+import { CheckIcon, ImageIcon, SpeakerIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { DiceSheet } from "./DiceSheet";
 import { MOVE_MODES, RpgComposer } from "./RpgComposer";
@@ -30,6 +30,7 @@ import { RpgContextMeter, RpgContextSheet } from "./RpgContext";
 import { RulesInfo } from "./RulesInfo";
 import { SeatCharacter } from "./SeatCharacter";
 import { ShareSeatSheet } from "./ShareSeatSheet";
+import { VoicesSheet } from "./VoicesSheet";
 import { ClockChip, Dots, Face, errorText } from "./bits";
 import { OUTCOME_TONE, OUTCOME_WORD, faceTone } from "./dice";
 import {
@@ -64,6 +65,7 @@ import {
   useTerms,
 } from "./traveller/TravellerPlay";
 import { PLAY_CHECK_RULE } from "./traveller/coach";
+import { useTableVoice } from "./useTableVoice";
 
 // A persona turn takes seconds to tens of seconds on the box; this keeps the table live
 // without re-reading the whole transcript (each poll asks only for the tail).
@@ -281,6 +283,9 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
     return -1;
   }, [entries, taken]);
 
+  const tv = useTableVoice(id, entries.length, lastGm);
+  const [voicesOpen, setVoicesOpen] = useState(false);
+
   async function askPicture() {
     setPicError("");
     try {
@@ -403,6 +408,27 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         >
           <ImageIcon size={16} />
           {pics.on ? "On" : "Off"}
+        </button>
+      )}
+      {tv.available && (
+        <button
+          type="button"
+          className={`rpg-btn rpg-pic-switch rpg-voice-switch${tv.on ? " on" : ""}${mine ? " sm" : ""}`}
+          aria-pressed={tv.on}
+          aria-label="Voice"
+          title={
+            tv.on
+              ? tv.needsTap
+                ? "Voice is on. Tap to let this device play it; tap again after to turn it off."
+                : "Vesper and the table read each new line aloud. Tap to turn off."
+              : "Voice is off. Tap to hear the table read aloud."
+          }
+          onClick={tv.tap}
+        >
+          <SpeakerIcon size={16} />
+          <span className="rpg-voice-who">
+            {tv.on ? (tv.needsTap ? "Tap" : (tv.speaking ?? "On")) : "Off"}
+          </span>
         </button>
       )}
       <button
@@ -559,6 +585,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
         )}
         {askError && <p className="rpg-msg bad">{askError}</p>}
         {picError && <p className="rpg-msg bad">{picError}</p>}
+        {tv.error && <p className="rpg-msg bad">{tv.error}</p>}
         {(actError || error) && <p className="rpg-msg bad">{actError || error}</p>}
         <div ref={streamEnd} />
       </div>
@@ -615,8 +642,13 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           thinking={thinkingCfg}
           onThinking={setThinkingCfg}
           onClose={() => setCtxOpen(false)}
+          onVoices={() => {
+            setCtxOpen(false);
+            setVoicesOpen(true);
+          }}
         />
       )}
+      {voicesOpen && <VoicesSheet onClose={() => setVoicesOpen(false)} />}
 
       {peek &&
         (() => {

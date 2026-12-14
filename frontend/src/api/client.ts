@@ -5763,6 +5763,61 @@ export interface RpgPictures {
   pictures: RpgPicture[];
 }
 
+/** Vesper's voice (rpg/voice.py): a Kokoro voice id, a pitch in semitones and a speed. */
+export interface RpgGmVoice {
+  voice: string;
+  pitch: number;
+  speed: number;
+}
+
+/** A crew character's voice: what their turn says they do is read at the narration pitch,
+ *  what they say in quotes at the speaking pitch. */
+export interface RpgCharacterVoice {
+  id: number;
+  name: string;
+  voice: string;
+  narration_pitch: number;
+  speaking_pitch: number;
+  /** False while they speak in the voice picked for them by default. */
+  chosen: boolean;
+}
+
+/** Every voice at the table: Vesper's, her NPC pools, and each roster character's. */
+export interface RpgVoices {
+  gm: RpgGmVoice;
+  npc: { female: string[]; male: string[] };
+  characters: RpgCharacterVoice[];
+}
+
+/** A change to the voices: each part named is replaced whole; a character set to null goes
+ *  back to their default voice. */
+export interface RpgVoicesIn {
+  gm?: RpgGmVoice;
+  npc?: { female?: string[]; male?: string[] };
+  characters?: Record<
+    string,
+    { voice: string; narration_pitch: number; speaking_pitch: number } | null
+  >;
+}
+
+/** One stretch of a transcript line, rendered in its speaker's voice. */
+export interface RpgVoicePart {
+  who: string;
+  voice: string;
+  pitch: number;
+  speed: number;
+  text: string;
+}
+
+/** The lines from a transcript index on, as parts to read aloud one after another. */
+export interface RpgVoiceScript {
+  available: boolean;
+  on: boolean;
+  /** Where the next read starts. */
+  next: number;
+  lines: { at: number; parts: RpgVoicePart[] }[];
+}
+
 /** Whether every game call's thinking is kept for the owner, and each kind of call's level. */
 export interface RpgThinking {
   show: boolean;
@@ -10408,6 +10463,29 @@ export const api = {
   async rpgAskPicture(id: number, what = ""): Promise<RpgPicture> {
     const response = await request(`/api/rpg/games/${id}/pictures`, jsonInit("POST", { what }));
     return (await response.json()) as RpgPicture;
+  },
+
+  /** Vesper's voice, her NPC pools and every roster character's voice. */
+  async rpgVoices(): Promise<RpgVoices> {
+    return (await (await request("/api/rpg/voices")).json()) as RpgVoices;
+  },
+
+  async rpgSetVoices(body: RpgVoicesIn): Promise<RpgVoices> {
+    const response = await request("/api/rpg/voices", jsonInit("PUT", body));
+    return (await response.json()) as RpgVoices;
+  },
+
+  /** The game's lines from transcript index `start` on, each part in its speaker's voice. A
+   *  start past the end reads none and says where the transcript ends. */
+  async rpgVoiceScript(id: number, start: number): Promise<RpgVoiceScript> {
+    const response = await request(`/api/rpg/games/${id}/voice?start=${start}`);
+    return (await response.json()) as RpgVoiceScript;
+  },
+
+  /** The game's switch for reading the table aloud. */
+  async rpgSetVoice(id: number, on: boolean): Promise<boolean> {
+    const response = await request(`/api/rpg/games/${id}/voice/on`, jsonInit("PUT", { on }));
+    return ((await response.json()) as { on: boolean }).on;
   },
 
   /** Whether every game call's thinking is kept for the owner, and each call's level. */

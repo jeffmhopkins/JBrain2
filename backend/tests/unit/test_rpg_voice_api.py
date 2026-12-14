@@ -1,0 +1,221 @@
+"""The voiced-play routes (`api/rpg_voice.py`): owner-only, mirrored for a debug token, each
+refusal its own status. A security path, so every route is tested for its scope check."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from jbrain.api import rpg_voice
+from jbrain.api.deps import current_debug_principal, owner_only
+from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
+from jbrain.rpg import voice
+from jbrain.rpg.store import CharacterRow, GameRow
+
+OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
+DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
+AT = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+STATE = {
+    "seats": [
+        {"seat": "gm", "kind": "persona", "persona": "game_master"},
+        {"seat": "s1", "kind": "owner", "character_id": 4, "sheet": {"name": "Rin Okafor"}},
+    ]
+}
+
+
+def game() -> GameRow:
+    return GameRow(
+        3,
+        7,
+        "starter",
+        "The Lantern job",
+        "waiting",
+        1,
+        STATE,
+        AT,
+        [
+            {"t": "narration", "seat": "gm", "text": 'Sela waits. "Pay up."'},
+            {"t": "speech", "seat": "s1", "text": "I pay."},
+        ],
+    )
+
+
+class Store:
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, SessionContext]] = []
+        self.saved = voice.Voices()
+        self.on = False
+        self.npc: dict[str, str] = {}
+        # What a racing read wrote first, applied on the next add.
+        self.race: dict[str, str] = {}
+
+    async def characters(self, ctx: SessionContext) -> list[CharacterRow]:
+        self.seen.append(("characters", ctx))
+        return [CharacterRow(4, "Rin Okafor", {}, {}, None, AT)]
+
+    async def voices(self, ctx: SessionContext) -> voice.Voices:
+        self.seen.append(("voices", ctx))
+        return self.saved
+
+    async def update_voices(
+        self, ctx: SessionContext, change: Callable[[voice.Voices], voice.Voices]
+    ) -> voice.Voices:
+        self.seen.append(("update_voices", ctx))
+        self.saved = change(self.saved)
+        return self.saved
+
+    async def game(self, ctx: SessionContext, number: int) -> GameRow | None:
+        self.seen.append(("game", ctx))
+        return game() if number == 3 else None
+
+    async def game_voice_on(self, ctx: SessionContext, number: int) -> bool:
+        return self.on
+
+    async def set_game_voice(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
+        self.seen.append(("switch", ctx))
+        if number == 3:
+            self.on = on
+        return number == 3
+
+    async def npc_voices(self, ctx: SessionContext, campaign: int) -> dict[str, str]:
+        assert campaign == 7
+        return dict(self.npc)
+
+    async def add_npc_voices(
+        self, ctx: SessionContext, campaign: int, new: dict[str, str]
+    ) -> dict[str, str]:
+        self.npc = {**new, **self.race, **self.npc}
+        return dict(self.npc)
+
+    async def notes(self, ctx: SessionContext, campaign: int, kind: str) -> list[Any]:
+        return [
+            SimpleNamespace(kind="npc", body={"npc": "sela", "name": "Sela", "voice": "female"})
+        ]
+
+
+def app_with(
+    store: Store | None, *, owner: bool = True, debug: bool = True, tts: str = "x"
+) -> FastAPI:
+    app = FastAPI()
+    app.include_router(rpg_voice.router, prefix="/api")
+    app.include_router(rpg_voice.debug_router, prefix="/api")
+    if store is not None:
+        app.state.rpg = store
+    app.state.brain_tts_base_url = tts
+
+    def deny() -> PrincipalInfo:
+        raise HTTPException(403, "no")
+
+    app.dependency_overrides[owner_only] = (lambda: OWNER) if owner else deny
+    app.dependency_overrides[current_debug_principal] = (lambda: DEBUG) if debug else deny
+    return app
+
+
+ROUTES: list[tuple[str, str, dict[str, Any] | None]] = [
+    ("GET", "/voices", None),
+    ("PUT", "/voices", {}),
+    ("GET", "/games/3/voice", None),
+    ("PUT", "/games/3/voice/on", {"on": True}),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ROUTES)
+def test_every_route_refuses_without_the_owner_or_a_debug_token(
+    method: str, path: str, body: dict[str, Any] | None
+) -> None:
+    client = TestClient(app_with(Store(), owner=False, debug=False))
+    assert client.request(method, f"/api/rpg{path}", json=body).status_code == 403
+    assert client.request(method, f"/api/debug/rpg{path}", json=body).status_code == 403
+
+
+@pytest.mark.parametrize(("method", "path", "body"), ROUTES)
+def test_an_unwired_box_is_a_503(method: str, path: str, body: dict[str, Any] | None) -> None:
+    client = TestClient(app_with(None))
+    assert client.request(method, f"/api/rpg{path}", json=body).status_code == 503
+
+
+def test_the_settings_read_lists_every_character_with_their_voice() -> None:
+    store = Store()
+    got = TestClient(app_with(store)).get("/api/rpg/voices").json()
+    assert got["gm"] == {"voice": "kokoro-bf_emma", "pitch": 0.0, "speed": 1.0}
+    assert got["npc"]["female"] == list(voice.DEFAULT_POOLS["female"])
+    (rin,) = got["characters"]
+    assert rin["id"] == 4 and not rin["chosen"] and rin["voice"].startswith("kokoro-")
+    assert {ctx.principal_kind for _, ctx in store.seen} == {"owner"}
+    debug = TestClient(app_with(store)).get("/api/debug/rpg/voices")
+    assert debug.status_code == 200
+
+
+def test_a_settings_write_replaces_only_the_parts_it_names() -> None:
+    store = Store()
+    client = TestClient(app_with(store))
+    got = client.put(
+        "/api/rpg/voices",
+        json={
+            "gm": {"voice": "kokoro-af_nicole", "pitch": -1, "speed": 0.9},
+            "characters": {
+                "4": {"voice": "kokoro-am_adam", "narration_pitch": -2, "speaking_pitch": 1}
+            },
+        },
+    ).json()
+    assert got["gm"]["voice"] == "kokoro-af_nicole"
+    assert got["characters"][0]["chosen"] and got["characters"][0]["speaking_pitch"] == 1
+    got = client.put("/api/rpg/voices", json={"npc": {"male": ["kokoro-am_puck"]}}).json()
+    assert got["gm"]["voice"] == "kokoro-af_nicole" and got["npc"]["male"] == ["kokoro-am_puck"]
+    # null puts a character back on the voice picked for them.
+    got = client.put("/api/rpg/voices", json={"characters": {"4": None}}).json()
+    assert not got["characters"][0]["chosen"]
+    for bad in (
+        {"gm": {"voice": "nope"}},
+        {"npc": {"robot": ["kokoro-am_puck"]}},
+        {"npc": {"male": []}},
+        {"characters": {"x": {"voice": "kokoro-am_adam"}}},
+        {"characters": {"9": {"voice": "kokoro-am_adam"}}},
+        {"characters": {"-4": {"voice": "kokoro-am_adam"}}},
+        {"characters": {str(n): None for n in range(201)}},
+        {"characters": {"4": {"voice": "kokoro-am_adam", "speaking_pitch": 40}}},
+    ):
+        assert client.put("/api/rpg/voices", json=bad).status_code == 422
+    assert store.saved.pools["male"] == ("kokoro-am_puck",)
+
+
+def test_the_script_reads_each_line_in_its_speaker_s_voice_and_keeps_npc_voices() -> None:
+    store = Store()
+    client = TestClient(app_with(store))
+    got = client.get("/api/rpg/games/3/voice").json()
+    assert got["available"] and not got["on"] and got["next"] == 2
+    (gm_line, rin_line) = got["lines"]
+    assert [p["who"] for p in gm_line["parts"]] == ["Vesper", "Sela"]
+    sela = gm_line["parts"][1]["voice"]
+    assert store.npc == {"sela": sela} and sela in voice.DEFAULT_POOLS["female"]
+    assert rin_line["at"] == 1 and rin_line["parts"][0]["who"] == "Rin Okafor"
+    assert client.get("/api/rpg/games/3/voice?start=1").json()["lines"][0]["at"] == 1
+    tail = client.get("/api/rpg/games/3/voice?start=9").json()
+    assert tail["lines"] == [] and tail["next"] == 2
+    assert client.get("/api/rpg/games/4/voice").status_code == 404
+    assert client.get("/api/rpg/games/3/voice?start=-1").status_code == 422
+    silent = TestClient(app_with(store, tts="")).get("/api/rpg/games/3/voice").json()
+    assert not silent["available"]
+
+
+def test_a_read_that_lost_the_race_uses_the_voice_given_first() -> None:
+    store = Store()
+    store.race = {"sela": "kokoro-af_river"}
+    got = TestClient(app_with(store)).get("/api/rpg/games/3/voice").json()
+    assert got["lines"][0]["parts"][1]["voice"] == "kokoro-af_river"
+
+
+def test_the_switch_is_set_and_a_missing_game_is_a_404() -> None:
+    store = Store()
+    client = TestClient(app_with(store))
+    assert client.put("/api/rpg/games/3/voice/on", json={"on": True}).json() == {"on": True}
+    assert store.on
+    assert client.put("/api/rpg/games/4/voice/on", json={"on": True}).status_code == 404
+    assert client.put("/api/rpg/games/3/voice/on", json={"on": "yes"}).status_code == 422

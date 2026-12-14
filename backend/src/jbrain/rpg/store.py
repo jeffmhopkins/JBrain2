@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -24,6 +25,9 @@ from jbrain.rpg.setting import DEFAULT_RULESET, RULESETS
 from jbrain.rpg.tuning import KEY as TUNING_KEY
 from jbrain.rpg.tuning import Tuning
 from jbrain.rpg.tuning import parse as parse_tuning
+from jbrain.rpg.voice import KEY as VOICES_KEY
+from jbrain.rpg.voice import Voices
+from jbrain.rpg.voice import parse as parse_voices
 
 GAME_KINDS: Final = ("starter", "mid", "end", "one_off")
 GAME_STATUSES: Final = ("setup", "playing", "waiting", "paused", "done")
@@ -320,6 +324,50 @@ class SqlRpg:
                 ),
                 {"key": TUNING_KEY, "value": _dump(tuning.to_dict())},
             )
+
+    # ---------- voices (rpg/voice.py) ----------
+
+    async def voices(self, ctx: SessionContext) -> Voices:
+        async with scoped_session(self._maker, ctx) as session:
+            raw = (
+                await session.execute(
+                    text("SELECT value::text FROM app.settings WHERE key = :key"),
+                    {"key": VOICES_KEY},
+                )
+            ).scalar_one_or_none()
+        return parse_voices(json.loads(raw) if raw is not None else None)
+
+    async def set_voices(self, ctx: SessionContext, voices: Voices) -> None:
+        await self.update_voices(ctx, lambda _: voices)
+
+    async def update_voices(
+        self, ctx: SessionContext, change: Callable[[Voices], Voices]
+    ) -> Voices:
+        """Reads, changes and writes the row in one transaction holding it, so two saves of
+        different parts (Vesper's pitch, a character's voice) never drop each other's."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "INSERT INTO app.settings (key, value) VALUES (:key, '{}'::jsonb)"
+                    " ON CONFLICT (key) DO NOTHING"
+                ),
+                {"key": VOICES_KEY},
+            )
+            raw = (
+                await session.execute(
+                    text("SELECT value::text FROM app.settings WHERE key = :key FOR UPDATE"),
+                    {"key": VOICES_KEY},
+                )
+            ).scalar_one_or_none()
+            changed = change(parse_voices(json.loads(raw) if raw is not None else None))
+            await session.execute(
+                text(
+                    "UPDATE app.settings SET value = CAST(:value AS jsonb), updated_at = now()"
+                    " WHERE key = :key"
+                ),
+                {"key": VOICES_KEY, "value": _dump(changed.to_dict())},
+            )
+        return changed
 
     # ---------- the roster ----------
 
@@ -1126,6 +1174,48 @@ class SqlRpg:
                 text("SELECT pictures FROM app.rpg_games WHERE id = :id"), {"id": number}
             )
             return bool(got.scalar_one_or_none())
+
+    # ---------- voiced play (migration 0302) ----------
+
+    async def set_game_voice(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
+        """The game's own switch for reading the table aloud, a column like `pictures`."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("UPDATE app.rpg_games SET voice = :on WHERE id = :id"),
+                {"id": number, "on": on},
+            )
+            return bool(getattr(got, "rowcount", 0))
+
+    async def game_voice_on(self, ctx: SessionContext, number: int) -> bool:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT voice FROM app.rpg_games WHERE id = :id"), {"id": number}
+            )
+            return bool(got.scalar_one_or_none())
+
+    async def npc_voices(self, ctx: SessionContext, campaign: int) -> dict[str, str]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text("SELECT npc_voices FROM app.rpg_campaigns WHERE id = :id"), {"id": campaign}
+            )
+            raw = got.scalar_one_or_none()
+        return {str(k): str(v) for k, v in (raw or {}).items()}
+
+    async def add_npc_voices(
+        self, ctx: SessionContext, campaign: int, new: dict[str, str]
+    ) -> dict[str, str]:
+        """Gives NPCs their voices for good: a key already given one keeps it, so two reads
+        racing over the same new NPC agree on the first one written. Returns the whole map."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_campaigns SET npc_voices = CAST(:new AS jsonb) || npc_voices"
+                    " WHERE id = :id RETURNING npc_voices"
+                ),
+                {"id": campaign, "new": _dump(new)},
+            )
+            raw = got.scalar_one_or_none()
+        return {str(k): str(v) for k, v in (raw or {}).items()}
 
     async def add_picture(
         self, ctx: SessionContext, game: int, *, at: int, source: str, prompt: str

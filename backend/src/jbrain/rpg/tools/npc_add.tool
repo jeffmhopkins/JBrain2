@@ -1,6 +1,6 @@
 ---
 name: npc_add
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -11,6 +11,12 @@ params:
     faction:
       type: string
       description: Who they belong to, if anyone.
+    voice:
+      type: string
+      enum:
+      - female
+      - male
+      description: Which kind of voice reads their lines aloud.
     wants:
       type: string
       description: 'Hidden: what they want and what they will do for it.'

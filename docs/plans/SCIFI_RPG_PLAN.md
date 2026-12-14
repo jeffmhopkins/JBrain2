@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -304,6 +304,67 @@ guest's seat page shows no pictures yet.
 | `PUT /api/rpg/games/{id}/pictures/on` | `{on}`: the game's switch. |
 | `POST /api/rpg/games/{id}/pictures` | `{what?}` → 202 and the `painting` row. 409 while one paints, 503 when the box can't paint, 422 before the GM has spoken. |
 | `GET /api/rpg/games/{id}/pictures/{picture}/image` | The WebP, cached for good under its versioned URL. |
+
+## 4b. Voiced play
+
+The table can be read aloud on the box's Kokoro, each speaker in a voice of their own (owner,
+2026-12-14: Vesper and each character get their own voice settings, Vesper gets a few male and
+female voices for NPCs, a toggle turns it on or off, and each player gets a "narration pitch"
+and a "speaking pitch"). `rpg/voice.py` holds the rules:
+
+- **Vesper** reads all narration, in her voice, pitch and speed. She also reads any quoted
+  line with nobody named near it.
+- **A crew character** has a voice and two pitches. On their turn, what they say they do is
+  read at the narration pitch, and anything in quotes (or a line marked `said`) at the speaking
+  pitch. A character nobody has voiced yet gets a voice from the NPC pools that is not
+  Vesper's, the same one each time.
+- **An NPC** who speaks for the first time gets the least-used voice of their pool, female or
+  male, and keeps it for the rest of the campaign (`rpg_campaigns.npc_voices`, migration 0302),
+  even if the pools change later. The GM gives the gender in `npc_add`'s `voice`, which is
+  kept on the GM's hidden row. For an NPC added without one (older games, a pack's cast), the
+  gender is read from the pronouns in the sentence that names them, plus a pronoun opening the
+  next sentence when nobody else was named. Failing that, the NPC draws from both pools.
+
+The GM writes plain prose, so the speaker of a quoted line is worked out from names, with no
+model call. The rules are tried in order:
+
+1. A tag right after the line names the speaker, when the name sits just before or after a
+   said-verb (`"Hold it," Sela says.` or `says Sela`). A tag that opens on a pronoun (`she
+   says, turning to Dax`) is skipped, and so is a beat such as "laughs".
+2. Otherwise, the first NPC named in the sentence before the line.
+3. Then the last NPC named earlier in that paragraph.
+4. Then the NPC who spoke last in the same entry. A crew member is never carried over like
+   this (only their own tag reaches them), and no NPC is carried over a crew member's line.
+5. Then the first NPC named in the sentence right after the line, unless that sentence is a
+   tag.
+6. Then the last NPC named anywhere before the line in that entry, unless a crew member said
+   the line before.
+
+A name counts in full, or by any word of it (three letters or more, not a title) that names
+only one speaker. Single quotes count as a line only when the line opens on a letter and
+closes on punctuation, so "'til" and "the Makers' gate" stay prose. Struck lines, rolls, table
+talk and thinking are never read. Long narration is cut at sentence ends into renders of up to
+300 characters, so the first words come back quickly. A read covers at most 60 lines or 20,000
+characters, and only a line's first 64 quotes are found as lines. Names are found once per line, so a long or hostile
+line can't stall the api.
+
+The settings are one owner-only `app.settings` row (`rpg_voices`). The **Voices** sheet sets
+them, from the RPG home or from a game's context sheet: Vesper's voice, pitch and speed, the
+two NPC pools as chips (a pool keeps at least one voice), and each roster character's voice and
+two pitches, each with a sample to hear first. The game's switch is `rpg_games.voice` (off by
+default, a column like `pictures`). The play screen's **Voice** button turns it on. That reads
+from the GM's newest line, then each new line as it lands, one render ahead. While it speaks,
+the button shows who is talking. A game opened with Voice already on waits for a tap ("Tap"),
+because phones refuse sound that no tap started. The audio itself comes through `GET
+/api/brain/tts`, which applies the owner's pronunciations and the box's pitch effect. Voice
+plays on the owner's device only: a guest's seat page is not read aloud yet.
+
+| Route (owner, and the same under `/api/debug/rpg`) | Does |
+|---|---|
+| `GET /api/rpg/voices` | `{gm: {voice, pitch, speed}, npc: {female, male}, characters: [{id, name, voice, narration_pitch, speaking_pitch, chosen}]}`. |
+| `PUT /api/rpg/voices` | Any of `gm`, `npc`, `characters` (by id, null for back to default), each part replaced whole. 422 on a bad voice id, pitch (±12) or speed (0.5 to 2). |
+| `GET /api/rpg/games/{id}/voice?start=n` | `{available, on, next, lines: [{at, parts: [{who, voice, pitch, speed, text}]}]}` for up to 60 lines from `n`. It gives a first-time NPC their voice. |
+| `PUT /api/rpg/games/{id}/voice/on` | `{on}`: the game's switch. |
 
 ## 5. Keeping a long game straight on a local model
 
