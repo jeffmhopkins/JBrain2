@@ -48,6 +48,30 @@ describe("ArtifactsPanel", () => {
     expect(pdf).toHaveAttribute("target", "_blank");
   });
 
+  it("tags a rendered page, and names it in the tile's label", () => {
+    render(
+      <ArtifactsPanel
+        messages={[
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "generated_image",
+                surface: "inline" as const,
+                data: { image_id: "p1", prompt: "this is fine", provenance: "html" },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "this is fine · page · made in this chat" });
+    expect(tile.querySelector(".art-tile-tag")?.textContent).toBe("page");
+  });
+
   it("opens a still full-screen", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));

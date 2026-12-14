@@ -1916,7 +1916,7 @@ jerv's stills (`generated_image` — renders, edits, canvases, rendered pages, g
 frames — and `image_set` crops), music (`generated_music`), research reports
 (`deep_research_report`), video analyses (`video_analysis`, which absorbs the upload
 it analysed), and every file the owner attached. Stills sit in a three-column square
-tile grid, each shown whole and letterboxed, never cropped (a rendered page's caption or stat panel sits at its edge, and a crop cut exactly that off); an owner upload carries a *yours* tag and a rendered page or canvas a *page* / *canvas* tag, so a captioned page reads apart from the picture it was laid over; the rest are rows under **Audio &
+tile grid, each shown whole and letterboxed, never cropped (a rendered page's caption or stat panel sits at its edge, and a crop cut exactly that off); an owner upload carries a *yours* tag and a rendered page or canvas a *page* / *canvas* tag (top-left, clear of a caption at the bottom edge), so a captioned page reads apart from the picture it was laid over; the rest are rows under **Audio &
 video** and **Reports & files**, each with a type-tinted glyph (steel image, violet
 audio, amber video, green report, neutral file). A tap opens or plays the thing where
 it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down closes the viewer and nothing beneath it, as on every `Lightbox`; a track, report, crop set or analysis on its own

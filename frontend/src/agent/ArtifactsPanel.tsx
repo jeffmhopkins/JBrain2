@@ -130,7 +130,7 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
                     type="button"
                     key={a.key}
                     className="art-tile"
-                    aria-label={`${a.title} · ${origin(a)}`}
+                    aria-label={`${a.title} · ${"made" in a && a.made ? `${a.made} · ` : ""}${origin(a)}`}
                     onClick={() => tap(a)}
                   >
                     {src ? (

@@ -16737,10 +16737,11 @@ button.small {
   font-size: var(--fs-micro);
   text-align: center;
 }
+/* Top-left: a page's caption sits at its bottom edge, and the tag must not cover it. */
 .fb-shell .art-tile-tag {
   position: absolute;
   left: calc(5px * var(--font-scale));
-  bottom: calc(5px * var(--font-scale));
+  top: calc(5px * var(--font-scale));
   font-size: calc(10px * var(--font-scale));
   padding: calc(1px * var(--font-scale)) calc(6px * var(--font-scale));
   border-radius: 999px;
