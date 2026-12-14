@@ -890,7 +890,7 @@ export function MusicScreen({
             )}
           </button>
         </fieldset>
-        <p className="munote mujerv">you'll also be able to ask jerv for a track in chat, later</p>
+        <p className="munote mujerv">you can also ask jerv for a track or a seamless loop in chat</p>
 
         <RenderCard
           state={render}
