@@ -551,6 +551,20 @@ async def test_a_seeing_model_checks_its_own_render(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_the_result_names_the_css_page_behind_the_2x_pixels(monkeypatch) -> None:
+    """A model checking its overlay reads positions in its own CSS frame, so the result
+    names that frame beside the 2x image size instead of leaving it to rescale."""
+    render, _r, _p = _build(monkeypatch)
+
+    async def _persist_2x(*a, **kw):
+        return _Row(width=2400, height=1800)
+
+    monkeypatch.setattr("jbrain.agent.htmltools.persist_chat_image", _persist_2x)
+    out = await render({"html": "<p>x</p>"}, _ctx())
+    assert "2400x1800 px: your 1200x900 CSS page at 2x" in out
+
+
+@pytest.mark.asyncio
 async def test_a_blind_model_still_gets_the_look(monkeypatch) -> None:
     renderer = _Html()
     renderer.rendered = Rendered(png=_real_png(), width=900, height=412)

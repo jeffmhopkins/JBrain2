@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 from typing import TYPE_CHECKING, Protocol
 
 import structlog
+from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
@@ -97,6 +99,21 @@ def _sniff_media_type(data: bytes) -> str:
     if data[:4] in (b"GIF8",):
         return "image/gif"
     return "image/png"
+
+
+def _size_note(data: bytes) -> str:
+    """The picture's real pixel size, for the attached-picture line. A seeing model reads
+    positions off what it is shown, not off the file, and without the true size it guesses
+    one (the pelican overlay reasoned in an imagined 1280x960 frame for a 1024x768 picture
+    and converted every position twice). Empty for bytes that will not open: the line
+    still stands without it."""
+    try:
+        with Image.open(io.BytesIO(data)) as opened:
+            width, height = opened.size
+    # Pillow reports an unreadable header as OSError, SyntaxError or ValueError by codec.
+    except Exception:  # noqa: BLE001
+        return ""
+    return f" ({width}x{height} px)"
 
 
 def build_image_handlers(
@@ -223,7 +240,8 @@ def build_image_handlers(
             # here; only the verbatim text pass below still runs, because a dedicated
             # transcription pass is what it cannot match by eye.
             description, has_text = (
-                f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
+                f"The image is attached{_size_note(source_bytes)}: look at it yourself to"
+                f" answer: {prompt}." + THIS_TURN_ONLY,
                 await _detect_text(source_bytes, media_type),
             )
         else:

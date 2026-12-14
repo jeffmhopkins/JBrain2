@@ -213,8 +213,13 @@ def build_html_handlers(
             return str(exc)
 
         left = f" ({budget.remaining} render(s) left)" if budget is not None else ""
+        # Name the CSS page the image was shot from, not only its 2x pixels: a model checking
+        # an overlay against its own markup otherwise rescales every position it reads off
+        # the picture (a pelican stat card spent its check converting 2400x1800 to 1200x900).
+        css_w, css_h = round(row.width / RENDER_SCALE), round(row.height / RENDER_SCALE)
         summary = (
-            f"Shown to the owner (image_id {row.id}, {row.width}x{row.height}).{left}"
+            f"Shown to the owner (image_id {row.id}, {row.width}x{row.height} px: your"
+            f" {css_w}x{css_h} CSS page at {RENDER_SCALE:g}x).{left}"
             " Describe in a sentence what it shows; do not paste a link and do not read"
             " the whole thing back — the owner can see it. That image_id stays readable"
             " for the rest of the chat if analyze_image is in your tool list."

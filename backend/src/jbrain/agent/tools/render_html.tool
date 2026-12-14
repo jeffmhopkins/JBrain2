@@ -1,6 +1,6 @@
 ---
 name: render_html
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: standard
@@ -67,6 +67,19 @@ exact words over generated art: generate_image paints a background with no text 
 page lays the title, names, numbers or stat block over it in real HTML, which is always crisp and
 spelled right. Give overlaid text a scrim (a semi-transparent panel or a text-shadow) so it reads
 on any part of the picture, and set `pad: 0` when the picture should run edge to edge.
+
+**Text over a picture is this tool**, whether the owner calls it a card, an overlay or a
+canvas: a title, a stat panel or a caption laid over a whole image. `canvas` is for pointing
+at things inside a picture (boxes, arrows, callouts). To overlay, make the page the picture's
+own shape (a 1024x768 picture: `width: 1200, height: 900`), place the picture with
+`position:absolute;inset:0;width:100%;height:100%;object-fit:cover`, and place every overlay
+in percent (`left:4%;top:6%;width:30%`) read straight off the picture as fractions of its
+width and height. Never estimate pixels and convert between the picture's size, the size you
+see it at and the page's size: percent is the same number in all three.
+
+Write the markup once, in the call, not first as a draft in your thinking. Decide the
+layout in a line or two and write it; the render comes back to you, so a second call is the
+cheap way to fix it.
 
 Not for data plots: a bar or line chart belongs in `render_bars` / `render_chart`, which draw a
 real interactive chart the owner can read values off. Not for painting photographs or artwork either (that is `generate_image`), and

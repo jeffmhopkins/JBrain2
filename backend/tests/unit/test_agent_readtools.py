@@ -1746,10 +1746,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
+        # v5: an overlay on a picture is laid out in percent on a page of the picture's
+        # shape, and the markup is written once in the call (the pelican stat card spent
+        # its longest round converting pixels between three frames and drafting the page
+        # in its thinking before writing it again).
         "render_html.tool": (
             "render_html",
-            4,
-            "a5e335e6633637a27e6582e6d65f0fc732d78b8e8c6d48589c9515f2b29f0a10",
+            5,
+            "ed3ca9476465fdccbd69e26c42a944f6de9bf47364345e9fdb177ae913a56287",
         ),
         "canvas.tool": (
             "canvas",
