@@ -7253,14 +7253,18 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return json(track);
     }
     if (musicMatch[2] === "/title" && method === "POST") {
-      const body = JSON.parse(String(init?.body ?? "{}")) as { onlyIfUnnamed?: boolean };
-      if (!(body.onlyIfUnnamed && track.title)) {
-        const words = (track.lyrics.split("\n").find((l) => l.trim() && !l.startsWith("[")) ?? "")
-          .split(/\s+/)
-          .slice(0, 3)
-          .join(" ");
-        track.title = words || "Lanterns Over the Bay";
-      }
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        onlyIfUnnamed?: boolean;
+        keep?: boolean;
+      };
+      if (body.onlyIfUnnamed && track.title) return json(track);
+      const words = (track.lyrics.split("\n").find((l) => l.trim() && !l.startsWith("[")) ?? "")
+        .split(/\s+/)
+        .slice(0, 3)
+        .join(" ");
+      const name = words || "Lanterns Over the Bay";
+      if (body.keep === false) return json({ ...track, title: name });
+      track.title = name;
       return json(track);
     }
     if (musicMatch[2] === "/cover" && method === "GET") {

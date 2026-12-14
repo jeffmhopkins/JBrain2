@@ -155,6 +155,23 @@ async def test_tracks_are_immutable(maker: async_sessionmaker) -> None:
             )
 
 
+async def test_a_model_s_name_lands_only_on_an_untitled_track(maker: async_sessionmaker) -> None:
+    """The after-render name is one conditional UPDATE: a name the owner saved while the model
+    was thinking stands, and another owner's track is out of reach."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        blank = str((await repo.insert(session, **_row())).id)
+        mine = str((await repo.insert(session, **_row(), title="Mine")).id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.name_if_untitled(session, blank, "Theirs") is None
+    async with scoped_session(maker, owner) as session:
+        named = await repo.name_if_untitled(session, blank, "Swamp Puppies")
+        kept = await repo.name_if_untitled(session, mine, "Swamp Puppies")
+    assert named is not None and named.title == "Swamp Puppies"
+    assert kept is not None and kept.title == "Mine"
+
+
 async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
     """Migration 0306's column-level grant: name, star, tags and library membership change;
     the render record (here the seed) still refuses, and a non-owner's update reaches nothing."""

@@ -55,7 +55,12 @@ from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
 from jbrain.music.title import suggest_title
 from jbrain.queue import SYSTEM_CTX
-from jbrain.rpg.portrait import MAX_UPLOAD_BYTES, PortraitError, shrink_picture
+from jbrain.rpg.portrait import (
+    MAX_UPLOAD_BYTES,
+    PictureTooLarge,
+    PortraitError,
+    shrink_picture,
+)
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -272,15 +277,19 @@ async def file_generated_music(
 
 class NameMusicRequest(_CamelModel):
     # The launcher asks once a render lands; it must not overwrite a name the owner typed while
-    # the model was thinking, so it sends this. Playback's Suggest button replaces outright.
+    # the model was thinking, so it sends this and the name is filed only on an untitled track.
     only_if_unnamed: bool = False
+    # Playback's Suggest a name sends False: the name comes back to fill the field and is
+    # filed only when the owner saves it, so Cancel loses nothing.
+    keep: bool = True
 
 
 @list_router.post("/generated/{music_id}/title")
 async def name_generated_music(
     music_id: str, body: NameMusicRequest, owner: OwnerDep, request: Request
 ) -> GeneratedMusicOut:
-    """Name a track with the language model (music/title.py) and file the name. A request of
+    """Name a track with the language model (music/title.py), and file the name unless `keep`
+    is false (then the track comes back with the suggestion in `title`, unsaved). A request of
     its own, never part of the render: a render that lent the model its memory would otherwise
     hold its answer for the model's reload, past the tunnel's timeout."""
     row = await _track(request, owner, music_id)
@@ -297,16 +306,17 @@ async def name_generated_music(
         raise HTTPException(
             status_code=502, detail="The language model couldn't name it just now."
         ) from exc
+    title = _one_line(title)[:TITLE_MAX]
     if not title:
         raise HTTPException(status_code=502, detail="The language model gave no name; try again.")
+    if not body.keep:
+        return _summary(row).model_copy(update={"title": title})
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         repo = _repo(request)
         if body.only_if_unnamed:
-            # Re-read under this session: the owner may have named it while the model thought.
-            current = await repo.get(session, music_id)
-            if current is not None and current.title:
-                return _summary(current)
-        filed = await repo.file(session, music_id, title=_one_line(title)[:TITLE_MAX])
+            filed = await repo.name_if_untitled(session, music_id, title)
+        else:
+            filed = await repo.file(session, music_id, title=title)
     if filed is None:
         raise HTTPException(status_code=404, detail="track not found")
     return _summary(filed)
@@ -602,7 +612,8 @@ async def _picture(file: UploadFile) -> bytes:
     try:
         return await shrink_picture(data, side=_COVER_SIDE, fmt="PNG", noun="A cover")
     except PortraitError as exc:
-        raise HTTPException(413 if len(data) > MAX_UPLOAD_BYTES else 415, str(exc)) from None
+        too_big = len(data) > MAX_UPLOAD_BYTES or isinstance(exc, PictureTooLarge)
+        raise HTTPException(413 if too_big else 415, str(exc)) from None
 
 
 @router.post("/generated/{music_id}/cover/paint")

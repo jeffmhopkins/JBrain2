@@ -573,7 +573,7 @@ export function MusicScreen({
       // Named after the render, in a request of its own (owner, 2026-12-14: "our
       // auto-generated titles need to be better"). Best effort: a track the model can't name
       // keeps its style-derived name, and Playback's Suggest a name asks again.
-      api.nameGeneratedMusic(result.id, true).then(filed, () => {});
+      api.nameGeneratedMusic(result.id, { onlyIfUnnamed: true }).then(named, () => {});
     } catch (err) {
       if (leaving.current.signal.aborted) return;
       const failure = failureOf(err);
@@ -667,6 +667,15 @@ export function MusicScreen({
     setLibrary((prev) => (prev ?? []).map((x) => (x.id === t.id ? t : x)));
     setDetailState((d) => (d?.id === t.id ? t : d));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { ...r, result: t } : r));
+  }
+
+  // Only the name from the after-render ask: a star or tag the owner set while the model was
+  // thinking may have landed since, and this row predates it.
+  function named(t: GeneratedMusicOut): void {
+    const rename = (x: GeneratedMusicOut) => (x.id === t.id ? { ...x, title: t.title } : x);
+    setLibrary((prev) => (prev ?? []).map(rename));
+    setDetailState((d) => (d ? rename(d) : d));
+    setRender((r) => (r.phase === "done" ? { ...r, result: rename(r.result) } : r));
   }
 
   async function star(t: GeneratedMusicOut): Promise<void> {
@@ -1655,7 +1664,8 @@ function PlaybackPane({
 }
 
 /** Playback's title: the name, tap to rename in place (Enter or Save keeps it), and Suggest,
- * which asks the language model for a name from the lyrics (owner, 2026-12-14). */
+ * which asks the language model for a name from the lyrics and puts it in the field
+ * (owner, 2026-12-14). */
 function TrackTitle({
   track,
   onFiled,
@@ -1690,9 +1700,10 @@ function TrackTitle({
     setBusy("name");
     setNote(null);
     try {
-      const named = await api.nameGeneratedMusic(track.id);
-      onFiled(named);
-      setDraft(named.title);
+      // Only a suggestion: it fills the field and is filed when the owner saves, so Cancel
+      // keeps the old name.
+      const suggested = await api.nameGeneratedMusic(track.id, { keep: false });
+      setDraft(suggested.title);
     } catch (err) {
       setNote(err instanceof ApiError && err.message ? err.message : "No name came back.");
     } finally {

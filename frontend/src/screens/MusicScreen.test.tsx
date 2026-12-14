@@ -236,7 +236,7 @@ describe("MusicScreen", () => {
     // Named once it lands, by its own request, and only if the owner hasn't named it.
     expect(await libraryRow("Open Moonlit Hull")).toBeInTheDocument();
     const named = m.mock.calls.find(([input]) => String(input).endsWith("/new/title"));
-    expect(JSON.parse(String(named?.[1]?.body))).toEqual({ onlyIfUnnamed: true });
+    expect(JSON.parse(String(named?.[1]?.body))).toEqual({ onlyIfUnnamed: true, keep: true });
 
     const post = m.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
@@ -734,6 +734,10 @@ describe("MusicScreen", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Track name" }), {
       target: { value: "Hull Breach" },
     });
+    // A suggestion is only filled in: nothing is filed until Save.
+    const asked = m.mock.calls.find(([input]) => String(input).endsWith("/n1/title"));
+    expect(JSON.parse(String(asked?.[1]?.body))).toEqual({ onlyIfUnnamed: false, keep: false });
+    expect(m.mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Rename Hull Breach" })).toBeInTheDocument();
     const patch = m.mock.calls.find(([, init]) => init?.method === "PATCH");

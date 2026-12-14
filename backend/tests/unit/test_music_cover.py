@@ -270,3 +270,20 @@ async def test_keep_refuses_what_is_not_a_picture(tmp_path: Path) -> None:
         )
     assert exc.value.status_code == 415 and "A cover must be" in str(exc.value.detail)
     assert repo.covered is None
+
+
+async def test_a_picture_too_many_pixels_is_a_413(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jbrain.rpg import portrait
+
+    def _huge(_data: bytes) -> tuple[int, int]:
+        raise portrait.ImageTooLarge("too many pixels")
+
+    monkeypatch.setattr(portrait, "image_dimensions", _huge)
+    repo = _Repo({str(SOURCE): _row()})
+    with pytest.raises(HTTPException) as exc:
+        await music_render.keep_music_cover(
+            str(SOURCE), OWNER, _request(repo, _Render(), _Blobs(tmp_path)), _upload(_png())
+        )
+    assert exc.value.status_code == 413 and repo.covered is None

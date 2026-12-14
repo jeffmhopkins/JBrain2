@@ -34,6 +34,10 @@ class PortraitError(ValueError):
     """An upload that is not a picture the box will keep. The message is for the owner."""
 
 
+class PictureTooLarge(PortraitError):
+    """Refused on its pixel size, from the header: a 413, not an unreadable file's 415."""
+
+
 def _render(data: bytes, side: int, fmt: str) -> bytes:
     with Image.open(io.BytesIO(data)) as img:
         # An animated GIF or WebP keeps its first frame: a portrait is a still.
@@ -69,6 +73,6 @@ async def shrink_picture(data: bytes, *, side: int, fmt: str, noun: str) -> byte
         image_dimensions(data)
         return await asyncio.to_thread(_render, data, side, fmt)
     except ImageTooLarge:
-        raise PortraitError("That picture is too large to handle.") from None
+        raise PictureTooLarge("That picture is too large to handle.") from None
     except (UndecodableImage, OSError, ValueError, Image.DecompressionBombError):
         raise PortraitError("That picture could not be read.") from None

@@ -2518,3 +2518,12 @@ fieldset.tv-pick {
   justify-content: center;
   gap: 6px;
 }
+
+/* The portrait sheet's stand-in before there is a face (components/PictureEditor.tsx): the
+   avatar's initial at picture size, over .rpg-av's small round chip, which loads later. */
+.pic-img.rpg-av {
+  width: 100%;
+  height: auto;
+  font-size: 96px;
+  border-radius: var(--r-card);
+}

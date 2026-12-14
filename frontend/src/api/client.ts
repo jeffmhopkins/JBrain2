@@ -10006,12 +10006,16 @@ export const api = {
     return (await response.json()) as GeneratedMusicOut;
   },
 
-  /** Name a track with the language model and file the name. `onlyIfUnnamed` leaves a name
-   * the owner already gave it alone (the after-render ask). */
-  async nameGeneratedMusic(id: string, onlyIfUnnamed = false): Promise<GeneratedMusicOut> {
+  /** Name a track with the language model. `onlyIfUnnamed` files the name only on a track
+   * with none (the after-render ask); `keep: false` files nothing and returns the track with
+   * the suggestion in `title` (Playback's Suggest a name). */
+  async nameGeneratedMusic(
+    id: string,
+    opts: { onlyIfUnnamed?: boolean; keep?: boolean } = {},
+  ): Promise<GeneratedMusicOut> {
     const response = await request(
       `/api/music/generated/${encodeURIComponent(id)}/title`,
-      jsonInit("POST", { onlyIfUnnamed }),
+      jsonInit("POST", { onlyIfUnnamed: opts.onlyIfUnnamed ?? false, keep: opts.keep ?? true }),
     );
     return (await response.json()) as GeneratedMusicOut;
   },

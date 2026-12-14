@@ -48,6 +48,15 @@ class _Repo:
             self.filed.append(kw["title"])
         return row
 
+    async def name_if_untitled(
+        self, session: object, music_id: str, title: str
+    ) -> GeneratedMusic | None:
+        row = self.rows.get(music_id)
+        if row is not None and not row.title:
+            row.title = title
+            self.filed.append(title)
+        return row
+
 
 def _request(repo: _Repo, router: _Router | None) -> Any:
     state = SimpleNamespace(generated_music_repo=repo, llm_router=router, session_maker=object())
@@ -119,7 +128,35 @@ async def test_the_after_render_ask_leaves_an_owner_s_name_alone() -> None:
     assert out.title == "Mine" and router.calls == [] and repo.filed == []
 
 
-async def test_suggest_replaces_a_name() -> None:
+async def test_the_after_render_ask_files_only_onto_an_untitled_track() -> None:
+    row = _row(title="")
+    repo = _Repo({str(SOURCE): row})
+
+    class _Racing(_Router):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            # The owner saves a name while the model is thinking.
+            row.title = "Typed meanwhile"
+            return await super().complete(task, **kw)
+
+    out = await music_render.name_generated_music(
+        str(SOURCE),
+        music_render.NameMusicRequest(only_if_unnamed=True),
+        OWNER,
+        _request(repo, _Racing()),
+    )
+    assert out.title == "Typed meanwhile" and repo.filed == []
+
+
+async def test_suggest_returns_a_name_without_filing_it() -> None:
+    repo = _Repo({str(SOURCE): _row(title="Mine")})
+    out = await music_render.name_generated_music(
+        str(SOURCE), music_render.NameMusicRequest(keep=False), OWNER, _request(repo, _Router())
+    )
+    assert out.title == "Swamp Puppies" and repo.filed == []
+    assert repo.rows[str(SOURCE)].title == "Mine"
+
+
+async def test_naming_outright_replaces_a_name() -> None:
     repo = _Repo({str(SOURCE): _row(title="Mine")})
     out = await music_render.name_generated_music(
         str(SOURCE), music_render.NameMusicRequest(), OWNER, _request(repo, _Router())

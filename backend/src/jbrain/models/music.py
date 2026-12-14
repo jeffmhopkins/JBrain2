@@ -175,6 +175,26 @@ class GeneratedMusicRepo:
             await session.refresh(row)
         return row
 
+    async def name_if_untitled(
+        self, session: AsyncSession, music_id: str, title: str
+    ) -> GeneratedMusic | None:
+        """Give a track a name only while it has none, in one statement, so a name the owner
+        saves meanwhile is never overwritten. The row as it now stands, or None."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        await session.execute(
+            update(GeneratedMusic)
+            .where(GeneratedMusic.id == key, GeneratedMusic.title == "")
+            .values(title=title)
+            .execution_options(synchronize_session=False)
+        )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
     async def set_cover(
         self, session: AsyncSession, music_id: str, sha256: str
     ) -> GeneratedMusic | None:
