@@ -3,9 +3,9 @@ refusal its own status. A security path, so every route is tested for its scope 
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from collections.abc import Callable
 from typing import Any
 
 import pytest
