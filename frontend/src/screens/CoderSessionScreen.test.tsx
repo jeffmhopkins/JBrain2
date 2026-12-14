@@ -186,12 +186,8 @@ describe("CoderSessionScreen", () => {
     );
     expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
-    // Overview is the default; Detail shows every call inline, and is remembered.
-    const toggle = screen.getByRole("button", { name: "Detail" });
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Detail" })).toHaveAttribute("aria-pressed", "true");
-    expect(localStorage.getItem("coder.chatView.s1")).toBe("detail");
+    // One chat UI with jerv's: no Coder-only view to switch to.
+    expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();
     // The plan line over the composer keeps it in reach once the card scrolls away.
     const line = screen.getByRole("button", { name: /^Plan/ });
@@ -223,45 +219,26 @@ describe("CoderSessionScreen", () => {
     expect(container.querySelector(".cdiff-ln.del")).toHaveTextContent("old");
   });
 
-  it("reads a turn as its tasks, each opening to the steps taken under it", async () => {
-    const todos = (now: string) =>
-      JSON.stringify([
-        { content: "Install rust", status: now === "rust" ? "in_progress" : "completed" },
-        { content: "- fetch rustup", status: "completed" },
-        { content: "Build it", status: now === "build" ? "in_progress" : "pending" },
-      ]);
+  it("reads the desktop's steps as what the agent did on screen, in the answer's foot", async () => {
+    const desk = (id: string, title: string) => ({
+      id,
+      name: "coder.other",
+      ok: true,
+      args: { title },
+      sources: [],
+    });
     const turns: TranscriptTurn[] = [
-      { role: "user", content: "build it", tools: [] },
+      { role: "user", content: "open it", tools: [] },
       {
         role: "assistant",
-        content: "Built, but one test fails.",
+        content: "Opened.",
+        reasoning: "Screenshot first.",
         tools: [
-          { id: "w0", name: "coder.read", ok: true, args: { locations: ["x"] }, sources: [] },
-          { id: "t1", name: "coder.other", ok: true, summary: todos("rust"), sources: [] },
-          {
-            id: "x1",
-            name: "coder.execute",
-            ok: true,
-            args: { title: "curl rustup" },
-            sources: [],
-          },
-          { id: "t2", name: "coder.other", ok: true, summary: todos("build"), sources: [] },
-          {
-            id: "x2",
-            name: "coder.execute",
-            ok: true,
-            args: { title: "cargo build" },
-            summary: "Compiling",
-            sources: [],
-          },
-          {
-            id: "x3",
-            name: "coder.execute",
-            ok: false,
-            args: { title: "cargo test" },
-            summary: "(exit 101)",
-            sources: [],
-          },
+          desk("d1", "desktop_screenshot"),
+          desk("d2", "desktop_click"),
+          desk("d3", "desktop_type"),
+          desk("d4", "desktop_screenshot"),
+          desk("d5", "desktop_screenshot"),
         ],
       },
     ];
@@ -270,25 +247,21 @@ describe("CoderSessionScreen", () => {
       getTranscript: vi.fn(async () => turns),
     });
     render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
-    const tasks = await screen.findByRole("region", { name: "Tasks" });
-    expect(tasks).toHaveTextContent("2 of 3 done");
-    const build = screen.getByRole("button", { name: /Build it/ });
-    expect(build).toHaveTextContent("2 steps");
-    expect(build).toHaveTextContent("1 failed");
-    expect(screen.getByRole("button", { name: /Install rust/ })).toHaveTextContent("1 step");
-    // A subtask sits under its task, its dash dropped.
-    expect(screen.getByText("fetch rustup").closest("li")).toHaveClass("sub");
-    // What ran before any task was in progress is one line of its own.
-    expect(screen.getByRole("button", { name: /Outside the tasks/ })).toHaveTextContent("1 step");
-    // No call is inline in the prose; tapping a task opens its steps in place.
-    expect(screen.queryByRole("log", { name: "Commands" })).toBeNull();
-    expect(screen.getByText("Built, but one test fails.")).toBeInTheDocument();
-    fireEvent.click(build);
-    fireEvent.click(screen.getByText("Ran 2 commands"));
-    expect(screen.getByRole("log", { name: "Commands" })).toHaveTextContent("$cargo test");
+    const prose = (await screen.findByText("Opened.")).closest(".bubble");
+    // Thinking and Worked share the answer's foot, as in jerv's chat.
+    const worked = screen.getByRole("button", { name: /Worked/ });
+    expect(prose?.contains(worked)).toBe(true);
+    expect(prose?.querySelector(".fb-activity")).toHaveTextContent(/Thought/);
+    fireEvent.click(worked);
+    expect(screen.getAllByText("Took a screenshot").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Clicked").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Typed").length).toBeGreaterThan(0);
+    // A run of one desktop action folds; different actions stay apart.
+    expect(screen.getByText("Took 2 screenshots")).toBeInTheDocument();
+    expect(screen.queryByText("desktop_click")).toBeNull();
   });
 
-  it("answers the agent's question with a tap, in either view", async () => {
+  it("answers the agent's question with a tap, in the chat", async () => {
     const askView = {
       view: "coder_ask",
       surface: "inline" as const,
