@@ -15,13 +15,20 @@ import pytest
 from jbrain.draw.scene import (
     DEFAULT_STROKE_PX,
     DEFAULT_TEXT_PX,
+    MARK_KINDS,
     MAX_ELEMENTS,
+    MAX_HTML_CHARS,
+    MAX_LISTED_IDS,
+    MAX_PAGE_MARKUP_BYTES,
     MAX_TEXT_CHARS,
+    SCENE_VERSION,
     Background,
     Scene,
     SceneError,
     apply_ops,
+    inner_ids,
 )
+from jbrain.htmlrender import MAX_MARKUP_BYTES
 
 
 def _scene(width: int = 1000, height: int = 500) -> Scene:
@@ -323,3 +330,348 @@ def test_an_explicit_size_always_wins() -> None:
         _scene(4080, 3072),
     )
     assert (scene.elements[0].size, scene.elements[0].stroke) == (20, 2)
+
+
+# --- pages, and the edit ops (FIGURE_TOOL_PLAN F1) ---------------------------
+
+
+def _page(width: int = 1200, height: int = 900, pad: int = 0) -> Scene:
+    return Scene(
+        canvas_id="pg1",
+        background=Background(kind="page", width=width, height=height, pad=pad, theme="dark"),
+        v=SCENE_VERSION,
+    )
+
+
+def _flowing() -> Scene:
+    return _page(width=900, height=0, pad=28)
+
+
+def _skipped(report: Any) -> str:
+    return " ".join(report.skipped)
+
+
+def test_kinds_follow_the_background() -> None:
+    assert (_page().kind, _flowing().kind, _scene().kind) == ("page", "page", "sketch")
+    photo = Scene(canvas_id="p", background=Background(kind="attachment", width=4, height=3))
+    assert photo.kind == "photo"
+    assert _flowing().flowing and not _page().flowing
+
+
+def test_v1_scene_reads_and_resaves_unchanged() -> None:
+    # A stored v1 dict has no pad/theme; re-saving must not add them, or every old
+    # figure's stored JSON would change under it.
+    raw = {
+        "v": 1,
+        "canvas_id": "old",
+        "background": {"kind": "attachment", "width": 400, "height": 300, "ref": "a1"},
+        "elements": [
+            {"id": "e1", "kind": "rect", "at": {"x": 0.1, "y": 0.1, "x2": 0.5, "y2": 0.5}}
+        ],
+        "next_seq": 2,
+    }
+    scene = Scene.from_dict(raw)
+    assert scene.kind == "photo" and scene.v == 1
+    assert scene.to_dict()["background"] == raw["background"]
+    assert scene.summary() == "e1 rect(40,30 160x120)"
+
+
+def test_page_round_trips_pad_and_theme() -> None:
+    scene = Scene.from_dict(_page(pad=20).to_dict())
+    assert (scene.background.pad, scene.background.theme, scene.v) == (20, "dark", 2)
+
+
+def test_fixed_page_stores_css_pixels_of_the_content_box() -> None:
+    # 1200x900 with pad 50 has a 1100x800 content box; positions are pixels of it.
+    scene, report = apply_ops(
+        _page(pad=50), [{"op": "html", "x": 100, "y": 50, "w": 400, "h": 200, "html": "<b>x</b>"}]
+    )
+    assert scene.frame_size == (1100, 800)
+    assert scene.elements[0].at == {"x": 100.0, "y": 50.0, "x2": 500.0, "y2": 250.0}
+    assert scene.summary() == "e1 html(100,50 400x200) [8 chars of html]"
+    assert not report.notes
+
+
+def test_fixed_page_clamps_to_the_content_box_and_says_so() -> None:
+    scene, report = apply_ops(_page(pad=50), [{"op": "rect", "x": 1000, "y": 0, "w": 300, "h": 10}])
+    assert scene.elements[0].at["x2"] == 1100.0
+    assert "x+w=1300 is outside 0..1100" in report.notes[0]
+
+
+def test_flowing_page_stacks_html_without_coordinates() -> None:
+    scene, report = apply_ops(_flowing(), [{"op": "html", "html": "<h2>Plans</h2>"}])
+    assert scene.elements[0].at == {}
+    assert scene.summary() == "e1 html [14 chars of html]"
+    assert report.applied == ["e1 html"]
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        {"op": "html", "x": 0, "y": 0, "w": 10, "h": 10, "html": "<p>a</p>"},
+        {"op": "html", "y": 40, "html": "<p>a</p>"},
+        {"op": "rect", "x": 0, "y": 0, "w": 10, "h": 10},
+        {"op": "text", "x": 0, "y": 0, "text": "a"},
+    ],
+)
+def test_flowing_page_refuses_placement_and_marks(op: dict[str, Any]) -> None:
+    scene, report = apply_ops(_flowing(), [op])
+    assert not scene.elements
+    assert "give the page a height to place things" in _skipped(report)
+
+
+@pytest.mark.parametrize("op", [{"op": "move", "dy": 10}, {"op": "resize", "w": 10}])
+def test_flowing_page_refuses_move_and_resize(op: dict[str, Any]) -> None:
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>a</p>"}])
+    _, report = apply_ops(scene, [{**op, "id": "e1"}])
+    assert "give the page a height to place things" in _skipped(report)
+
+
+def test_move_on_a_page_shifts_pixels() -> None:
+    scene, _ = apply_ops(
+        _page(), [{"op": "html", "x": 10, "y": 10, "w": 100, "h": 50, "html": "a"}]
+    )
+    scene, report = apply_ops(scene, [{"op": "move", "id": "e1", "dx": 30, "dy": -5}])
+    assert scene.elements[0].at == {"x": 40.0, "y": 5.0, "x2": 140.0, "y2": 55.0}
+    assert report.applied == ["moved e1"]
+
+
+def test_resize_keeps_the_corner_and_clamps() -> None:
+    scene, _ = _apply([{"op": "rect", "x": 100, "y": 50, "w": 400, "h": 200}])
+    scene, report = apply_ops(scene, [{"op": "resize", "id": "e1", "w": 200}])
+    assert scene.elements[0].at == {"x": 0.1, "y": 0.1, "x2": 0.3, "y2": 0.5}
+    scene, report = apply_ops(scene, [{"op": "resize", "id": "e1", "h": 1000}])
+    assert scene.elements[0].at["y2"] == 1.0
+    assert "outside 0..500" in report.notes[0]
+
+
+@pytest.mark.parametrize(
+    ("op", "reason"),
+    [
+        ({"op": "resize", "id": "e2"}, "needs w and/or h"),
+        ({"op": "resize", "id": "e2", "w": -4}, "must be positive"),
+        ({"op": "resize", "id": "e1", "w": 10}, "has no size"),
+    ],
+)
+def test_resize_refusals(op: dict[str, Any], reason: str) -> None:
+    scene, _ = _apply(
+        [
+            {"op": "text", "x": 1, "y": 1, "text": "a"},
+            {"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5},
+        ]
+    )
+    _, report = apply_ops(scene, [op])
+    assert reason in _skipped(report)
+
+
+def test_set_replaces_fields_and_keeps_id_and_position() -> None:
+    scene, _ = _apply([{"op": "label_box", "x": 1, "y": 1, "w": 50, "h": 50, "text": "old"}])
+    before = scene.elements[0]
+    scene, report = apply_ops(
+        scene,
+        [{"op": "set", "id": "e1", "text": "new", "tone": "danger", "size": 40, "fill": True}],
+    )
+    after = scene.elements[0]
+    assert (after.id, after.at, after.text, after.tone, after.size, after.fill) == (
+        "e1",
+        before.at,
+        "new",
+        "danger",
+        40.0,
+        True,
+    )
+    assert report.applied == ["set e1"]
+
+
+def test_set_html_replaces_markup() -> None:
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>a</p>"}])
+    scene, _ = apply_ops(scene, [{"op": "set", "id": "e1", "html": "<p>b</p>"}])
+    assert scene.elements[0].html == "<p>b</p>"
+
+
+@pytest.mark.parametrize(
+    ("target", "fields", "reason"),
+    [
+        ("e1", {}, "set needs one of"),
+        ("e1", {"tone": "plaid"}, "unknown tone"),
+        ("e1", {"html": "<p>"}, "not an html component"),
+        ("e2", {"text": "x"}, "a rect has no caption"),
+        ("e2", {"size": 30}, "a rect has no text whose size"),
+        ("e1", {"fill": True}, "a text has no box to fill"),
+        ("e3", {"tone": "ok"}, "styles itself in its markup"),
+        ("e3", {"html": "  "}, "delete the component instead"),
+    ],
+)
+def test_set_refusals(target: str, fields: dict[str, Any], reason: str) -> None:
+    scene, _ = _apply(
+        [
+            {"op": "text", "x": 1, "y": 1, "text": "a"},
+            {"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5},
+            {"op": "html", "x": 1, "y": 1, "w": 5, "h": 5, "html": "<p>a</p>"},
+        ]
+    )
+    _, report = apply_ops(scene, [{"op": "set", "id": target, **fields}])
+    assert reason in _skipped(report)
+
+
+def test_edit_replaces_exactly_once_and_keeps_image_refs_stored() -> None:
+    markup = "<img src='jbrain-image:abc'><div id='stats' style='left:4%'>9</div>"
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": markup}])
+    scene, report = apply_ops(
+        scene, [{"op": "edit", "id": "e1", "find": "left:4%", "replace": "left:6%"}]
+    )
+    assert scene.elements[0].html == markup.replace("left:4%", "left:6%")
+    assert "jbrain-image:abc" in scene.elements[0].html
+    assert report.applied == ["edited e1"]
+
+
+@pytest.mark.parametrize(
+    ("op", "reason"),
+    [
+        ({"find": "<td>"}, "matched 2 times in e1"),
+        ({"find": "<th>"}, "was not found in e1"),
+        ({"find": ""}, "edit needs `find`"),
+        ({"find": "<td>1</td>", "replace": 5}, "must be text"),
+        ({"find": "<table><td>1</td><td>2</td></table>", "replace": ""}, "leave no markup"),
+    ],
+)
+def test_edit_refusals(op: dict[str, Any], reason: str) -> None:
+    scene, _ = apply_ops(
+        _flowing(), [{"op": "html", "html": "<table><td>1</td><td>2</td></table>"}]
+    )
+    scene2, report = apply_ops(scene, [{"op": "edit", "id": "e1", **op}])
+    assert reason in _skipped(report)
+    assert scene2.elements == scene.elements
+
+
+def test_edit_refuses_a_shape_mark() -> None:
+    scene, _ = _apply([{"op": "text", "x": 1, "y": 1, "text": "a"}])
+    _, report = apply_ops(scene, [{"op": "edit", "id": "e1", "find": "a", "replace": "b"}])
+    assert "edit changes html markup" in _skipped(report)
+
+
+def test_partial_application_survives_a_bad_edit() -> None:
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>a</p>"}])
+    scene, report = apply_ops(
+        scene,
+        [
+            {"op": "edit", "id": "e1", "find": "zzz", "replace": "q"},
+            {"op": "html", "html": "<p>b</p>"},
+        ],
+    )
+    assert report.applied == ["e2 html"]
+    assert len(report.skipped) == 1
+
+
+def test_photo_block_cap_holds_after_edit() -> None:
+    scene, _ = _apply([{"op": "html", "x": 1, "y": 1, "w": 5, "h": 5, "html": "<p>a</p>"}])
+    _, report = apply_ops(
+        scene, [{"op": "edit", "id": "e1", "find": "a", "replace": "x" * MAX_HTML_CHARS}]
+    )
+    assert f"keep a block under {MAX_HTML_CHARS}" in _skipped(report)
+
+
+def test_page_cap_is_the_whole_document_not_a_block() -> None:
+    # A page block may exceed the photo per-block cap; the page total may not exceed the
+    # sidecar's request cap.
+    big = "<p>" + "x" * (MAX_HTML_CHARS * 2) + "</p>"
+    scene, report = apply_ops(_flowing(), [{"op": "html", "html": big}])
+    assert report.applied == ["e1 html"]
+    half = "x" * (MAX_PAGE_MARKUP_BYTES // 2)
+    scene, report = apply_ops(scene, [{"op": "html", "html": half}, {"op": "html", "html": half}])
+    assert report.applied == ["e2 html"]
+    assert "page's markup would be" in _skipped(report)
+    _, report = apply_ops(scene, [{"op": "edit", "id": "e1", "find": "<p>", "replace": half}])
+    assert "page's markup would be" in _skipped(report)
+
+
+def test_page_cap_matches_the_sidecar_request_cap() -> None:
+    assert MAX_PAGE_MARKUP_BYTES == MAX_MARKUP_BYTES
+
+
+def test_summary_lists_inner_ids_once_in_order() -> None:
+    markup = '<div id="title">a</div><span id=\'stats\'>b</span><i id="title"></i>'
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": markup}])
+    assert scene.summary().endswith(f"[{len(markup)} chars of html; ids: title, stats]")
+    assert inner_ids(markup) == ["title", "stats"]
+
+
+def test_summary_caps_the_inner_id_list() -> None:
+    markup = "".join(f'<b id="c{n}"></b>' for n in range(MAX_LISTED_IDS + 3))
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": markup}])
+    assert scene.summary().endswith(f"c{MAX_LISTED_IDS - 1} +3 more]")
+
+
+# --- marks_allowed=False: what an unqualified model may not do (§4) ----------
+
+
+@pytest.mark.parametrize("kind", MARK_KINDS)
+def test_marks_refused_when_not_allowed(kind: str) -> None:
+    op = {"op": kind, "x": 1, "y": 1, "x2": 9, "y2": 9, "w": 5, "h": 5, "text": "a"}
+    scene, report = apply_ops(_page(), [op], marks_allowed=False)
+    assert not scene.elements
+    assert "shape marks aren't available" in _skipped(report)
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        {"op": "move", "dx": 5},
+        {"op": "resize", "w": 5},
+        {"op": "set", "tone": "ok"},
+    ],
+)
+def test_existing_marks_frozen_when_not_allowed(op: dict[str, Any]) -> None:
+    scene, _ = apply_ops(_page(), [{"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5}])
+    after, report = apply_ops(scene, [{**op, "id": "e1"}], marks_allowed=False)
+    assert after.elements == scene.elements
+    assert "shape marks aren't available" in _skipped(report)
+
+
+def test_marks_can_still_be_deleted_and_html_used_when_not_allowed() -> None:
+    scene, _ = apply_ops(
+        _page(),
+        [
+            {"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5},
+            {"op": "html", "x": 1, "y": 1, "w": 50, "h": 50, "html": "<p>a</p>"},
+        ],
+    )
+    scene, report = apply_ops(
+        scene,
+        [
+            {"op": "delete", "id": "e1"},
+            {"op": "move", "id": "e2", "dx": 5},
+            {"op": "resize", "id": "e2", "w": 60},
+            {"op": "set", "id": "e2", "html": "<p>b</p>"},
+            {"op": "edit", "id": "e2", "find": "b", "replace": "c"},
+            {"op": "html", "x": 0, "y": 0, "w": 9, "h": 9, "html": "<i>d</i>"},
+        ],
+        marks_allowed=False,
+    )
+    assert not report.skipped
+    assert [e.id for e in scene.elements] == ["e2", "e3"]
+    assert scene.elements[0].html == "<p>c</p>"
+
+
+@pytest.mark.parametrize("name", ["move", "resize", "set", "edit"])
+def test_edit_ops_need_a_known_id(name: str) -> None:
+    scene, _ = _apply([{"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5}])
+    _, report = apply_ops(scene, [{"op": name}, {"op": name, "id": "e9"}])
+    assert f"{name} needs the id" in report.skipped[0]
+    assert "no mark 'e9' on this canvas — marks are: e1" in report.skipped[1]
+
+
+def test_set_refuses_blank_caption() -> None:
+    scene, _ = _apply([{"op": "text", "x": 1, "y": 1, "text": "a"}])
+    _, report = apply_ops(scene, [{"op": "set", "id": "e1", "text": "  "}])
+    assert "needs non-empty text" in _skipped(report)
+
+
+def test_inner_ids_skip_data_attributes_and_text() -> None:
+    assert inner_ids('<p data-id="x" id="real">id = "t"</p>') == ["real"]
+
+
+def test_fixed_page_clamps_y_to_the_content_box() -> None:
+    scene, report = apply_ops(_page(pad=50), [{"op": "rect", "x": 0, "y": 700, "w": 10, "h": 300}])
+    assert scene.elements[0].at["y2"] == 800.0
+    assert "y+h=1000 is outside 0..800" in report.notes[0]

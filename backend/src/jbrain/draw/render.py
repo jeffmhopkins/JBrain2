@@ -88,6 +88,10 @@ def render_png(
     `overlays` maps an `html` element's id to the transparent PNG the htmlrender
     sidecar produced for it. Passing them in rather than fetching them keeps this
     function pure and synchronous — `draw.compose` owns the network."""
+    if scene.kind == "page":
+        # A page stores CSS pixels, not fractions, and renders as one HTML document
+        # through the sidecar; drawn here every position would be multiplied by the size.
+        raise RenderError("a page renders through the HTML renderer, not the canvas compositor")
     width, height = scene.width, scene.height
     if width <= 0 or height <= 0:
         raise RenderError(f"canvas has no area: {width}x{height}")
