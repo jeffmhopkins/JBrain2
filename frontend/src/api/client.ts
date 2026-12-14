@@ -4299,6 +4299,8 @@ export interface GenerateMusicRequest {
   language?: string | null;
   /** A music catalog id; absent is the standard model. */
   model?: string | null;
+  /** The owner said yes to unloading the language model for this render; it reloads after. */
+  freeLlm?: boolean;
 }
 
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,

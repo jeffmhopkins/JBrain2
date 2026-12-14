@@ -270,7 +270,15 @@ const BLANK: Form = {
 
 type RenderState =
   | { phase: "idle" }
-  | { phase: "running"; startedAt: number; durationS: number; step?: number; total?: number }
+  | {
+      phase: "running";
+      startedAt: number;
+      durationS: number;
+      step?: number;
+      total?: number;
+      // The language model was unloaded for this render.
+      freed?: boolean;
+    }
   | { phase: "done"; result: GeneratedMusicOut }
   | { phase: "error"; kind: "noroom" | "failed"; message: string; retry: GenerateMusicRequest };
 
@@ -539,7 +547,12 @@ export function MusicScreen({
   }
 
   async function runRender(req: GenerateMusicRequest): Promise<void> {
-    setRender({ phase: "running", startedAt: Date.now(), durationS: req.durationS });
+    setRender({
+      phase: "running",
+      startedAt: Date.now(),
+      durationS: req.durationS,
+      freed: req.freeLlm === true,
+    });
     try {
       const result = await api.renderMusic(req, {
         signal: leaving.current.signal,
@@ -1377,6 +1390,19 @@ function RenderCard({
   onReuse: (t: GeneratedMusicOut) => void;
   onLoop: LoopHandler;
 }): ReactNode {
+  const [asking, setAsking] = useState(false);
+  const unloadRef = useRef<HTMLButtonElement>(null);
+  // A new render, or a new result, closes a confirm left open on the one before.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closing on any new state is the point
+  useEffect(() => setAsking(false), [state]);
+  const offerRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
+  useEffect(() => {
+    // Into the confirm on open; back to the offer on Cancel, not lost to the page.
+    if (asking) unloadRef.current?.focus();
+    else if (wasAsking.current) offerRef.current?.focus();
+    wasAsking.current = asking;
+  }, [asking]);
   if (state.phase === "idle") return null;
 
   if (state.phase === "running") {
@@ -1392,7 +1418,8 @@ function RenderCard({
             <i />
           </span>
           <span className="murend-ph">
-            <b>rendering</b> · beside the language model
+            <b>rendering</b> ·{" "}
+            {state.freed ? "language model unloaded" : "beside the language model"}
           </span>
           {state.total ? (
             <span className="murend-step">
@@ -1405,7 +1432,9 @@ function RenderCard({
         </div>
         <p className="munote">
           {durLabel(state.durationS)} of audio · usually under a minute, longer tracks take a few ·
-          the language model stays loaded
+          {state.freed
+            ? " the language model reloads on its own when this ends"
+            : " the language model stays loaded"}
         </p>
       </div>
     );
@@ -1419,11 +1448,53 @@ function RenderCard({
           {state.kind === "noroom" ? "Not enough room to render" : "The render didn't finish"}
         </h3>
         <p>{state.message}</p>
-        <div className="muacts">
-          <button type="button" className="muact" onClick={() => onRetry(state.retry)}>
-            <RefreshIcon size={15} /> Try again
-          </button>
-        </div>
+        {asking && state.kind === "noroom" && !state.retry.freeLlm ? (
+          <fieldset className="mulend">
+            <legend>Unload the language model?</legend>
+            <p>
+              The language model unloads for this render, about {durLabel(state.retry.durationS)} of
+              audio. Until it ends, jerv and chat can't answer and background jobs wait. It reloads
+              on its own when the render finishes, fails or is stopped.
+            </p>
+            <div className="muacts">
+              <button
+                ref={unloadRef}
+                type="button"
+                className="muact"
+                onClick={() => {
+                  setAsking(false);
+                  onRetry({ ...state.retry, freeLlm: true });
+                }}
+              >
+                Unload and render
+              </button>
+              <button type="button" className="muact" onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+            </div>
+          </fieldset>
+        ) : (
+          <div className="muacts">
+            <button
+              type="button"
+              className="muact"
+              // A yes covers one render: trying again asks again.
+              onClick={() => onRetry({ ...state.retry, freeLlm: false })}
+            >
+              <RefreshIcon size={15} /> Try again
+            </button>
+            {state.kind === "noroom" && !state.retry.freeLlm ? (
+              <button
+                ref={offerRef}
+                type="button"
+                className="muact"
+                onClick={() => setAsking(true)}
+              >
+                Unload the language model and render
+              </button>
+            ) : null}
+          </div>
+        )}
       </div>
     );
   }

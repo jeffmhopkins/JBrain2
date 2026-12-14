@@ -83,6 +83,16 @@ interface Stub {
 
 // A stubbed transport so the library, the gate and the render are deterministic. It
 // records every call so a test can read back what the form sent.
+// The render requests the screen sent, in order.
+function jobBodies(fetchMock: ReturnType<typeof stubFetch>): Array<{ freeLlm?: boolean }> {
+  return fetchMock.mock.calls
+    .filter(([input, init]) => {
+      const path = String(input instanceof Request ? input.url : input);
+      return path.endsWith("/api/music/jobs") && init?.method === "POST";
+    })
+    .map(([, init]) => JSON.parse(String(init?.body)) as { freeLlm?: boolean });
+}
+
 function stubFetch({ library = [], installed = true, xlInstalled = true, generate, cover }: Stub) {
   const m = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input instanceof Request ? input.url : input);
@@ -551,6 +561,55 @@ describe("MusicScreen", () => {
     expect(within(alert).getByText(detail)).toBeInTheDocument();
     fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
     await waitFor(() => expect(screen.getByText(/seed 999 ·/)).toBeInTheDocument());
+  });
+
+  it("offers to unload the language model, and renders that way only after a yes", async () => {
+    const detail =
+      "Not enough free memory to render beside the loaded language model: 26.1 GB free above " +
+      "the 6 GB floor, and this track needs about 33 GB. The language model was not touched.";
+    let calls = 0;
+    const fetchMock = stubFetch({
+      generate: () => {
+        calls += 1;
+        return calls === 1
+          ? jsonResponse({ detail }, 503)
+          : jsonResponse(track({ id: "ok", seed: 4242 }));
+      },
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Tension" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    const alert = await screen.findByRole("alert");
+    const offer = () =>
+      within(alert).getByRole("button", { name: "Unload the language model and render" });
+    fireEvent.click(offer());
+    const ask = within(alert).getByRole("group", { name: "Unload the language model?" });
+    expect(ask).toHaveTextContent(
+      /reloads on its own when the render finishes, fails or is stopped/,
+    );
+    fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(jobBodies(fetchMock)).toHaveLength(1);
+    fireEvent.click(offer());
+    fireEvent.click(screen.getByRole("button", { name: "Unload and render" }));
+    await waitFor(() => expect(screen.getByText(/seed 4242 ·/)).toBeInTheDocument());
+    expect(jobBodies(fetchMock).map((b) => b.freeLlm === true)).toEqual([false, true]);
+  });
+
+  it("try again after a no-room refusal does not unload the language model", async () => {
+    let calls = 0;
+    const fetchMock = stubFetch({
+      generate: () => {
+        calls += 1;
+        return calls === 1 ? jsonResponse({ detail: "no room" }, 503) : jsonResponse(track({}));
+      },
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Tension" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: /Try again/ }));
+    await waitFor(() => expect(calls).toBe(2));
+    expect(jobBodies(fetchMock).at(-1)?.freeLlm).toBe(false);
   });
 
   it("delete is a tap-again confirm that drops the row", async () => {

@@ -68,6 +68,7 @@ from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_probe import AutoGateProbe
 from jbrain.llm.slot_roles import WARM_ROLE, SlotRole, exact_pin
 from jbrain.llm.types import LlmTool, LlmTurn, UserMessage
+from jbrain.settings_store import RENDER_HOLD_NAME
 
 log = structlog.get_logger()
 
@@ -218,8 +219,8 @@ class WarmKeeper:
             held = set(await self._hold_loader() or ())
         except Exception:  # noqa: BLE001 — a settings read hiccup must not wedge the keeper
             held = set()
-        if held and served not in held:
-            return True  # code mode owns the box; never load outside its reserved set
+        if held and (served not in held or RENDER_HOLD_NAME in held):
+            return True  # code mode or a render owns the box; never load outside its hold
         try:
             running = await self._gateway.running()
         except Exception:  # noqa: BLE001 — running() already swallows, but be defensive
