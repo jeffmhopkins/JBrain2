@@ -220,8 +220,8 @@ def build_image_handlers(
         )
         if picture is not None:
             # A model that can see describes the image itself, from the picture attached
-            # here; only the verbatim text pass below still runs, because a transcription
-            # read at full resolution is what it cannot do by eye.
+            # here; only the verbatim text pass below still runs, because a dedicated
+            # transcription pass is what it cannot match by eye.
             description, has_text = (
                 f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
                 await _detect_text(source_bytes, media_type),

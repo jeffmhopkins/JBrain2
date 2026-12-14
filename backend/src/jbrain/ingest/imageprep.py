@@ -17,7 +17,7 @@ from collections import OrderedDict
 
 import pymupdf
 import structlog
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 log = structlog.get_logger()
 
@@ -105,7 +105,7 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
                 resized = resized.convert("RGB")
             buf = io.BytesIO()
             resized.save(buf, format="JPEG", quality=JPEG_QUALITY)
-    except (UnidentifiedImageError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001 — incl. a decompression bomb; fall open
         log.info("vision.downscale_skipped", media_type=media_type, error=str(exc))
         return data, media_type
     return buf.getvalue(), "image/jpeg"
@@ -118,7 +118,9 @@ _ROTATED = range(2, 9)
 # every later turn of its chat, and redoing the decode-rotate-encode each time would cost
 # seconds per turn in a photo-heavy chat.
 _UPRIGHT_CACHE_SIZE = 64
-_upright_cache: OrderedDict[bytes, tuple[bytes, str]] = OrderedDict()
+# None records "already upright, send as is": a PNG's EXIF read decodes the whole image,
+# so the verdict is worth remembering as much as a re-encode.
+_upright_cache: OrderedDict[bytes, tuple[bytes, str] | None] = OrderedDict()
 _upright_lock = threading.Lock()
 
 
@@ -136,13 +138,14 @@ def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
     the chat for good."""
     key = hashlib.sha256(data).digest()
     with _upright_lock:
-        hit = _upright_cache.get(key)
-        if hit is not None:
+        if key in _upright_cache:
             _upright_cache.move_to_end(key)
-            return hit
+            hit = _upright_cache[key]
+            return (data, media_type) if hit is None else hit
     try:
         with Image.open(io.BytesIO(data)) as img:
             if img.getexif().get(_EXIF_ORIENTATION, 1) not in _ROTATED:
+                _remember(key, None)
                 return data, media_type
             upright = ImageOps.exif_transpose(img)
             width, height = upright.size
@@ -158,11 +161,15 @@ def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
         log.info("vision.upright_skipped", media_type=media_type, error=str(exc))
         return data, media_type
     result = (buf.getvalue(), "image/jpeg")
+    _remember(key, result)
+    return result
+
+
+def _remember(key: bytes, result: tuple[bytes, str] | None) -> None:
     with _upright_lock:
         _upright_cache[key] = result
         while len(_upright_cache) > _UPRIGHT_CACHE_SIZE:
             _upright_cache.popitem(last=False)
-    return result
 
 
 def _flatten(img: Image.Image) -> Image.Image:

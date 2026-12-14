@@ -177,3 +177,14 @@ def test_a_huge_tagged_photo_is_capped_while_rotating() -> None:
     out, _ = upright_for_model(buf.getvalue(), "image/jpeg")
     with Image.open(io.BytesIO(out)) as small:
         assert small.size == (50, MAX_SIDE)
+
+
+def test_the_upright_verdict_is_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A PNG's EXIF read decodes the whole image; an anchored screenshot is re-sent every
+    turn, so the second call must not open it again."""
+    buf = io.BytesIO()
+    Image.new("RGB", (37, 23), (1, 2, 3)).save(buf, format="PNG")
+    data = buf.getvalue()
+    assert upright_for_model(data, "image/png") == (data, "image/png")
+    monkeypatch.setattr(Image, "open", lambda *_a, **_k: pytest.fail("decoded again"))
+    assert upright_for_model(data, "image/png") == (data, "image/png")
