@@ -229,8 +229,10 @@ async def test_a_seeing_model_reads_the_image_itself(monkeypatch) -> None:
     )
     assert isinstance(out, ToolOutput) and len(out.images) == 1
     assert router.calls == []
+    # The file's real size, not the 2048 view: positions are read off the picture.
+    assert "attached (3000x2000 px)" in out
     with Image.open(io.BytesIO(base64.b64decode(out.images[0].data))) as seen:
-        assert max(seen.size) == 2048
+        assert max(seen.size) == 2000
     blind = await handlers["analyze_image"](
         {"source_attachment_id": "att-1", "prompt": "what is it?"},
         cast(ToolContext, _Ctx(can_see_images=False)),

@@ -24,6 +24,7 @@ import {
   PauseIcon,
   PencilIcon,
   PlayIcon,
+  SpeakerIcon,
   TrashIcon,
   UndoIcon,
 } from "../components/icons";
@@ -284,6 +285,10 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           );
         })}
       </section>
+      <button type="button" className="rpg-btn rpg-voices-btn" onClick={() => setVoicing(true)}>
+        <SpeakerIcon size={16} />
+        Voices: Vesper and NPCs
+      </button>
 
       <div className="rpg-label-row">
         <span className="rpg-label">{showArchived ? "Archived campaigns" : "Campaigns"}</span>
@@ -393,9 +398,6 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           Outfitting shop
         </button>
       )}
-      <button type="button" className="rpg-btn" onClick={() => setVoicing(true)}>
-        Voices
-      </button>
       {voicing && <VoicesSheet onClose={() => setVoicing(false)} />}
       {shopping && (
         <Sheet title="Who goes shopping?" onClose={() => setShopping(false)}>

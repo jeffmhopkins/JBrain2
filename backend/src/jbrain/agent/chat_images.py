@@ -301,10 +301,15 @@ THIS_TURN_ONLY = (
     " reply, because a later turn gets only these words (re-read it then with analyze_image)."
 )
 
-# The long side a tool's picture is shown to a vision-capable turn model at. Big enough to
-# tell one ornament from the branch beside it. Each picture costs the slot-fit estimate a
-# flat image charge (4096 tokens) whatever its size, so tools attach sparingly.
-MODEL_VIEW_SIDE = 1280
+# The long side a tool's picture is shown to a vision-capable turn model at: the encoder's
+# own ceiling. The Qwen-VL projector spends one token per 32x32 patch between a floor of 2048
+# tokens and a ceiling of 4096 (`local_catalog`), so ~2000 px on the long side lands under the
+# ceiling for every aspect; 2000 rather than 2048 because a hosted Anthropic request holding
+# more than 20 pictures refuses any side over 2000. At the old 1280 a 4:3 picture was 1200 tokens of
+# detail stretched to the 2048 floor: the model paid for 2048 and saw 1280. Each picture
+# costs the slot-fit estimate a flat image charge (4096 tokens) whatever its size, and rides
+# only the turn that made it, so tools still attach sparingly.
+MODEL_VIEW_SIDE = 2000
 
 
 def model_view(data: bytes, *, side: int = MODEL_VIEW_SIDE) -> LlmImage | None:

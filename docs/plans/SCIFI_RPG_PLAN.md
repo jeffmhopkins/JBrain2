@@ -348,10 +348,14 @@ talk and thinking are never read. Long narration is cut at sentence ends into re
 characters, and only a line's first 64 quotes are found as lines. Names are found once per line, so a long or hostile
 line can't stall the api.
 
-The settings are one owner-only `app.settings` row (`rpg_voices`). The **Voices** sheet sets
-them, from the RPG home or from a game's context sheet: Vesper's voice, pitch and speed, the
-two NPC pools as chips (a pool keeps at least one voice), and each roster character's voice and
-two pitches, each with a sample to hear first. The game's switch is `rpg_games.voice` (off by
+The settings are one owner-only `app.settings` row (`rpg_voices`). The **Voices** sheet
+("Voices: Vesper and NPCs", on the RPG home under the games and at the top of a game's context
+sheet) holds only the table's own voices: Vesper's voice, pitch and speed, and the two NPC
+pools as chips (a pool keeps at least one voice). A character's voice is set on their own
+profile, never there (owner, 2026-12-14: "a characters voice should be set from it's
+profile"). The **Voice** card on their sheet, below Current appearance, and on their card
+opened from a game's seat strip, holds their voice and two pitches. Its **Test** button plays an
+action at the narration pitch, then a line at the speaking pitch. The game's switch is `rpg_games.voice` (off by
 default, a column like `pictures`). The play screen's **Voice** button turns it on. That reads
 from the GM's newest line, then each new line as it lands, one render ahead. While it speaks,
 the button shows who is talking. A game opened with Voice already on waits for a tap ("Tap"),

@@ -12,6 +12,7 @@ import {
 } from "../../api/client";
 import { useBackLayer } from "../../backLayers";
 import { CharacterExport } from "../CharacterExport";
+import { CharacterVoiceCard } from "../CharacterVoice";
 import { SavePoints } from "../SavePoints";
 import { errorText } from "../bits";
 import { GearEditor } from "./Gear";
@@ -621,6 +622,7 @@ export function TravellerSheet({
         <GearEditor key={`gear-${view.id}`} view={view} onSaved={setView} onShop={onShop} />
       )}
       <AppearanceCard key={view.id} view={view} onSaved={setView} />
+      <CharacterVoiceCard key={`voice-${view.id}`} id={view.id} />
       {made ? (
         <>
           <PersonalityCard key={`personality-${view.id}`} view={view} onSaved={setView} />
