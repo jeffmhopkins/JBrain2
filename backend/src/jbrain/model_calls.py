@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any, cast
 import structlog
 from sqlalchemy import text
 
+from jbrain import box_events
 from jbrain.db.session import SessionContext, scoped_session
 
 if TYPE_CHECKING:
@@ -59,6 +60,12 @@ GAMES = "games"
 CODER = "coder"
 JOBS = "jobs"
 ACTIVITIES = (CHAT, GAMES, CODER, JOBS)
+# Renders hold the GPU with no model call behind them, so the graph's lanes for them come from
+# the box's own record (`box_events` image_render rows), not from this table (owner,
+# 2026-12-14: "categories for images and music in the plot").
+IMAGES = "images"
+MUSIC = "music"
+RENDER_LANES = (IMAGES, MUSIC)
 _CALLER_ACTIVITY = {
     ASSISTANT: CHAT,
     CREATURE: GAMES,
@@ -857,7 +864,8 @@ async def attribution(
     The page colors its GPU graph with this: a bucket's height is the GPU reading, split
     between features by their share of model-busy seconds in it. A GPU reading cannot be
     divided between concurrent calls honestly, so the split is by time held, and what no
-    call accounts for (a load, an image render) stays uncolored. Each call is expanded only
+    call accounts for (a load) stays uncolored. Image and music renders are lanes of their own,
+    read from the box's render record, since no model call covers them. Each call is expanded only
     into the buckets it overlaps, so the cost follows the rows, not rows x buckets. Cloud
     calls are left out: they hold no GPU."""
     moment = now or datetime.now(tz=UTC)
@@ -880,6 +888,16 @@ async def attribution(
                                    - :start) AS b
                         {_WINDOW.replace(":cut", ":start")}
                           AND m.local
+                        UNION ALL
+                        SELECT CASE WHEN e.subject LIKE 'ace-step%' THEN '{MUSIC}'
+                                    ELSE '{IMAGES}' END,
+                               extract(epoch FROM GREATEST(e.at, :start) - :start),
+                               extract(epoch FROM LEAST(COALESCE(e.ended_at, :now), :now)
+                                   - :start)
+                        FROM app.box_events e
+                        WHERE e.kind = :render
+                          AND (e.ended_at >= :start
+                               OR (e.ended_at IS NULL AND e.at >= :render_stale))
                     )
                     SELECT i, c.activity,
                            sum(LEAST(c.b, (i + 1) * :step) - GREATEST(c.a, i * :step)) AS s
@@ -895,12 +913,16 @@ async def attribution(
                     "start": start,
                     "now": moment,
                     "stale": moment - STALE_AFTER,
+                    # A render a dead process left open stops counting where its list calls it
+                    # stale.
+                    "render_stale": moment - box_events.STALE_AFTER,
+                    "render": box_events.IMAGE_RENDER,
                     "step": step,
                     "last": buckets - 1,
                 },
             )
         ).all()
-    series: dict[str, list[float]] = {a: [0.0] * buckets for a in ACTIVITIES}
+    series: dict[str, list[float]] = {a: [0.0] * buckets for a in (*ACTIVITIES, *RENDER_LANES)}
     for r in rows:
         lane = series.setdefault(r.activity, [0.0] * buckets)
         lane[int(r.i)] += max(0.0, float(r.s or 0))

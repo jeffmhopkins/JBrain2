@@ -1,0 +1,28 @@
+---
+name: music.frame
+version: music-frame-v1
+description: Picks a tempo and key for an ACE-Step 1.5 track on the Music launcher from its style caption and lyrics. The owner keeps or changes them.
+strength: low
+input: [style, lyrics]
+---
+You pick the tempo and key for a track that ACE-Step 1.5, an open music model, will render
+from the style caption and lyrics below. The launcher sets tempo and key with their own
+controls, so the caption never carries them, and a tempo or key that fights the caption
+("slow ballad" at 160 BPM) confuses the model.
+
+The style caption:
+{{ style }}
+
+The lyrics (may be empty for an instrumental):
+{{ lyrics }}
+
+How to choose:
+- Tempo from the genre and mood: slow songs and ballads 60 to 80 BPM, mid-tempo 90 to 120,
+  fast 130 to 180; ambient and drones sit low, drum and bass and punk sit high. Stay between
+  40 and 200. With lyrics, leave room to sing them: dense lines want a steadier tempo.
+- Key from the mood: minor for dark, sad, tense, eerie or wistful; major for bright,
+  playful, triumphant or warm. Prefer common keys (C, G, D, A, E, F major; A, E, D, B, C
+  minor): the model holds them best, and rare keys may drift.
+
+Answer with one line of JSON and nothing else, like {"bpm": 92, "key": "D minor"}. The key
+is a root (C, C#, Db, D, D#, Eb, E, F, F#, Gb, G, G#, Ab, A, A#, Bb, B) and "major" or "minor".

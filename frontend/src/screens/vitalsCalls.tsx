@@ -22,6 +22,10 @@ export const ACTIVITIES = [
   { key: "games", name: "Games & creatures", color: "var(--amber)" },
   { key: "coder", name: "Coder", color: "var(--violet)" },
   { key: "jobs", name: "Background jobs", color: "var(--green)" },
+  // Renders hold the GPU with no model call behind them; their lanes come from the box's own
+  // render record. Images in rose (violet is Coder's), music in the launcher's teal.
+  { key: "images", name: "Images", color: "var(--rose)" },
+  { key: "music", name: "Music", color: "var(--teal)" },
 ] as const;
 
 export function activityColor(key: string): string {

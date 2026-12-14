@@ -317,7 +317,7 @@ export function buildColumns(
     const busy = ACTIVITIES.map((a) => grid?.busy_s[a.key]?.[i - shift] ?? 0);
     const held = busy.reduce((x, y) => x + y, 0);
     // The colored part is the GPU reading times how much of the bucket some call held a
-    // model; what is left (a load, an image render) stays neutral. The column holding now
+    // model or ran a render; what is left (a load) stays neutral. The column holding now
     // has only lived its elapsed part, so it is measured against that, not a whole step.
     const lived = Math.min(stepS, Math.max((boxNow - (startMs + i * stepMs)) / 1000, 1));
     const covered = gpu === null || held === 0 ? 0 : gpu * Math.min(1, held / lived);
@@ -402,7 +402,7 @@ function VitalsPlot({
               ) : null,
             )}
         {col.gpu !== null && col.gpu >= 20 && held < col.gpu / 2 && (
-          <div className="dim">mostly not a model call (a load or a render)</div>
+          <div className="dim">mostly not a model call or a render (a load)</div>
         )}
       </>
     );
@@ -453,8 +453,8 @@ function VitalsPlot({
         {range.live
           ? "One-second samples. "
           : "The box's history, averaged per column; the dotted line is each column's peak. "}
-        Colors split the reading by how long each feature held a model; gray is GPU work no model
-        call accounts for.
+        Colors split the reading by how long each feature held a model or a render; gray is GPU work
+        none accounts for, like a model loading.
       </p>
     </section>
   );

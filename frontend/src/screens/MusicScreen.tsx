@@ -16,23 +16,28 @@ import {
   type GeneratedMusicOut,
   MUSIC_MODEL_ID,
   MUSIC_XL_MODEL_ID,
+  type MusicAssistMode,
   type MusicTimeSignature,
   api,
   musicFileExt,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
-import { Sheet } from "../components/Sheet";
 import {
   AlertTriangleIcon,
   ChevronLeftIcon,
+  DiceIcon,
   DownloadIcon,
+  ExpandIcon,
   ListIcon,
   MusicIcon,
   PauseIcon,
+  PencilIcon,
   PlayIcon,
   RefreshIcon,
   RepeatIcon,
   SlidersIcon,
+  UndoIcon,
+  ZapIcon,
 } from "../components/icons";
 import { useArmed } from "../review/useArmed";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
@@ -275,6 +280,10 @@ export function lyricsLengthS(lyrics: string, bpm: number, sig: string): number 
   return Math.min(240, Math.max(30, Math.ceil(seconds / 10) * 10));
 }
 
+function clampBpm(bpm: number | null): number | null {
+  return bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm));
+}
+
 function durLabel(s: number): string {
   if (s < 60) return `${s} s`;
   return s % 60 ? fmtTime(s) : `${s / 60} min`;
@@ -369,12 +378,15 @@ export function MusicScreen({
   const [installSize, setInstallSize] = useState<number | null>(null);
   // Whether XL's weights are on the box; null until the settings answer (or an older backend).
   const [xlReady, setXlReady] = useState<boolean | null>(null);
-  const [detail, setDetail] = useState<GeneratedMusicOut | null>(null);
+  const [tab, setTab] = useState<Tab>("generate");
+  const [framing, setFraming] = useState(false);
+  const [frameNote, setFrameNote] = useState<string | null>(null);
+  // The track the Playback tab shows; null falls back to what's playing, then the last render.
+  const [detail, setDetailState] = useState<GeneratedMusicOut | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const player = useTrackPlayer();
   const bodyRef = useRef<HTMLDivElement>(null);
-  const libRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const relist = useRef<number | undefined>(undefined);
   // Stops a background render's polling when the screen closes; the render itself goes on and
@@ -442,6 +454,43 @@ export function MusicScreen({
     const id = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, [render.phase]);
+
+  // Opening a track is the Playback tab; null only clears the pick.
+  function setDetail(t: GeneratedMusicOut | null): void {
+    setDetailState(t);
+    if (t) setTab("playback");
+  }
+
+  // The writing help's draft for one field, from the form as it stands.
+  function assist(field: "style" | "lyrics", mode: MusicAssistMode, change: string) {
+    return api.assistMusic({
+      field,
+      mode,
+      change,
+      style: form.prompt,
+      lyrics: form.vocals ? form.lyrics : "",
+      language: form.language,
+      duration_s: form.durationS === AUTO_LEN ? null : form.durationS,
+      bpm: clampBpm(parseIntOrNull(form.bpm)),
+      timesignature: form.sig,
+    });
+  }
+
+  // A tempo and key that suit the style and lyrics, read by the agent's model (owner,
+  // 2026-12-14). They fill the two controls; the owner can still change either.
+  async function suggestFrame(): Promise<void> {
+    setFraming(true);
+    setFrameNote(null);
+    try {
+      const f = await api.suggestMusicFrame(form.prompt, form.vocals ? form.lyrics : "");
+      edit({ bpm: String(f.bpm), keyscale: KEYSCALES.includes(f.keyscale) ? f.keyscale : "" });
+      setFrameNote(`${f.bpm} BPM · ${f.keyscale}`);
+    } catch (err) {
+      setFrameNote(err instanceof ApiError ? err.message : "The model didn't answer; try again.");
+    } finally {
+      setFraming(false);
+    }
+  }
 
   function edit(patch: Partial<Form>): void {
     setForm((f) => ({ ...f, ...patch, mood: "custom" }));
@@ -524,7 +573,7 @@ export function MusicScreen({
   }
 
   function newSeed(t: GeneratedMusicOut): void {
-    setDetail(null);
+    setTab("generate");
     void runRender({
       prompt: t.prompt,
       durationS: t.durationS,
@@ -554,6 +603,7 @@ export function MusicScreen({
     });
     setCardOpen(true);
     setDetail(null);
+    setTab("generate");
     bodyRef.current?.scrollTo?.({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
   }
 
@@ -579,7 +629,7 @@ export function MusicScreen({
     player.forget(t.id);
     setLibrary((prev) => (prev ?? []).filter((x) => x.id !== t.id));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { phase: "idle" } : r));
-    setDetail(null);
+    setDetailState(null);
   }
 
   // The seconds a render of this form asks for: "auto" sized from the lyrics, or 60 s when
@@ -608,6 +658,10 @@ export function MusicScreen({
       ? " warn"
       : "";
   const tracks = library ?? [];
+  const shown =
+    detail ??
+    tracks.find((t) => t.id === player.now.id) ??
+    (render.phase === "done" ? render.result : null);
 
   function bumpBpm(delta: number): void {
     const v = parseIntOrNull(form.bpm) ?? BPM_DEFAULT;
@@ -636,10 +690,8 @@ export function MusicScreen({
           <button
             type="button"
             className="icon-btn muscreen-lib-btn"
-            onClick={() =>
-              libRef.current?.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth" })
-            }
-            aria-label={`Jump to library (${tracks.length} tracks)`}
+            onClick={() => setTab("library")}
+            aria-label={`Open the library (${tracks.length} tracks)`}
           >
             <ListIcon size={20} />
             {tracks.length > 0 && <span className="muscreen-badge">{tracks.length}</span>}
@@ -647,422 +699,495 @@ export function MusicScreen({
         </div>
       </header>
       <EngineBanner />
-
-      <div className="screen-body muscreen-body" ref={bodyRef}>
-        <div className={`muresidency${locked ? " off" : ""}`}>
-          <span>
-            {gate === "disabled" ? (
-              <>
-                <b>music is off on this box</b> · nothing renders until it's enabled
-              </>
-            ) : gate === "notinstalled" ? (
-              <>
-                <b>music model not installed</b> · nothing renders until it is
-              </>
-            ) : (
-              <>
-                <b>renders on-box</b> · ACE-Step 1.5, beside the language model
-              </>
-            )}
-          </span>
-        </div>
-
-        {gate === "notinstalled" && (
-          <section className="mustate" aria-label="Music model not installed">
-            <h3>Music model not installed</h3>
-            <p>
-              ACE-Step 1.5 turbo makes instrumental tracks on the box.
-              {installSize !== null
-                ? ` It's about a ${Math.round(installSize)} GB download`
-                : " It's a one-time download"}{" "}
-              and renders beside the language model.
-            </p>
-            <button type="button" className="mubtn" onClick={onOpenModels}>
-              <DownloadIcon size={18} /> Install music model
-            </button>
-            <p className="munote">
-              opens LLM Settings → On-box models → Image models · no terminal
-            </p>
-          </section>
-        )}
-        {gate === "disabled" && (
-          <section className="mustate" aria-label="Music is off">
-            <h3>Music isn't enabled on this box</h3>
-            <p>This box doesn't serve the music routes yet, so there's nothing to render with.</p>
-          </section>
-        )}
-
-        <fieldset className="muform" disabled={locked}>
-          <div className="mumoods">
-            {MOODS.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`mumood${form.mood === m.id ? " on" : ""}`}
-                aria-pressed={form.mood === m.id}
-                onClick={() => pickMood(m)}
-              >
-                {m.label}
-              </button>
-            ))}
-            <button
-              type="button"
-              className={`mumood${form.mood === "custom" ? " on" : ""}`}
-              aria-pressed={form.mood === "custom"}
-              onClick={() => {
-                setForm((f) => ({ ...f, mood: "custom" }));
-                promptRef.current?.focus();
-              }}
-            >
-              Custom
-            </button>
-          </div>
-
-          <div className="mufield">
-            <label htmlFor="muPrompt">style &amp; mood</label>
-            <textarea
-              id="muPrompt"
-              ref={promptRef}
-              value={form.prompt}
-              onChange={(e) => edit({ prompt: e.target.value })}
-              placeholder="tags, comma-separated — a mood, instruments, a place"
-            />
-          </div>
-
-          <div className="mufield">
-            <span className="mufield-label">vocals</span>
-            <div className="mumseg">
-              {VOCALS.map((v) => (
-                <button
-                  key={v.label}
-                  type="button"
-                  className={form.vocals === v.on ? "on" : ""}
-                  aria-pressed={form.vocals === v.on}
-                  onClick={() =>
-                    setForm((f) => ({
-                      ...f,
-                      vocals: v.on,
-                      // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
-                      durationS: !v.on && f.durationS === AUTO_LEN ? AUTO_FALLBACK_S : f.durationS,
-                    }))
-                  }
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
-            {form.vocals ? (
-              <>
-                <label className="mufield-sub" htmlFor="muLyrics">
-                  lyrics
-                </label>
-                <textarea
-                  id="muLyrics"
-                  className="mulyrics"
-                  value={form.lyrics}
-                  onChange={(e) => setForm((f) => ({ ...f, lyrics: e.target.value }))}
-                  placeholder={LYRICS_HINT}
-                  maxLength={LYRICS_MAX}
-                />
-                <label className="mufield-sub" htmlFor="muLang">
-                  sung in
-                </label>
-                <select
-                  id="muLang"
-                  value={form.language}
-                  onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
-                >
-                  {LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label}
-                    </option>
-                  ))}
-                  {/* A reused track can carry any code the model reads, not just the short list. */}
-                  {!LANGUAGES.some((l) => l.code === form.language) && (
-                    <option value={form.language}>{form.language}</option>
-                  )}
-                </select>
-                <p className="munote muinstr">
-                  <MusicIcon size={13} /> tag sections with [verse], [chorus], [bridge]; name a
-                  voice in the style, like &ldquo;female vocals&rdquo;
-                </p>
-              </>
-            ) : (
-              <p className="munote muinstr">
-                <MusicIcon size={13} /> no vocals, just the music
-              </p>
-            )}
-          </div>
-
-          <div className={`mucard${cardOpen ? " open" : ""}`}>
-            <button
-              type="button"
-              className="mucard-head"
-              onClick={() => setCardOpen((v) => !v)}
-              aria-expanded={cardOpen}
-            >
-              <span className="mucard-title">configuration</span>
-              <span className="mucard-summary">{summary}</span>
-              <span className="mucard-caret" aria-hidden="true">
-                <ChevronLeftIcon size={16} />
-              </span>
-            </button>
-            {cardOpen && (
-              <div className="mucard-body">
-                <div className="murow">
-                  <div className="murow-head">
-                    <span className="murow-label">model</span>
-                    <span className="murow-hint">
-                      {xlReady === false
-                        ? "XL isn't downloaded yet: Ops → Update fetches it"
-                        : "XL is richer, about twice the memory"}
-                    </span>
-                  </div>
-                  <div className="mumseg">
-                    {MODELS.map((m) => (
-                      <button
-                        key={m.label}
-                        type="button"
-                        className={form.xl === m.xl ? "on" : ""}
-                        aria-pressed={form.xl === m.xl}
-                        disabled={m.xl && xlReady === false}
-                        onClick={() => setForm((f) => ({ ...f, xl: m.xl }))}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="murow">
-                  <div className="murow-head">
-                    <span className="murow-label">length</span>
-                    <span className="murow-hint">
-                      {form.durationS === AUTO_LEN
-                        ? `auto: ${durLabel(lengthOf(form))} for these lyrics`
-                        : "the model writes to this length"}
-                    </span>
-                  </div>
-                  <div className="mumseg">
-                    {DURATIONS.map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        className={form.durationS === d ? "on" : ""}
-                        aria-pressed={form.durationS === d}
-                        onClick={() => edit({ durationS: d })}
-                      >
-                        {durLabel(d)}
-                      </button>
-                    ))}
-                    {form.vocals ? (
-                      <button
-                        type="button"
-                        className={form.durationS === AUTO_LEN ? "on" : ""}
-                        aria-pressed={form.durationS === AUTO_LEN}
-                        title="fits the length to the lyrics"
-                        onClick={() => edit({ durationS: AUTO_LEN })}
-                      >
-                        auto
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="murow">
-                  <div className="murow-head">
-                    <label className="murow-label" htmlFor="muBpm">
-                      tempo
-                    </label>
-                    <span className="murow-hint">
-                      {BPM_MIN}–{BPM_MAX} · blank = {BPM_DEFAULT}
-                    </span>
-                  </div>
-                  <div className="mustepper">
-                    <button type="button" aria-label="Slower" onClick={() => bumpBpm(-BPM_STEP)}>
-                      −
-                    </button>
-                    <input
-                      id="muBpm"
-                      type="number"
-                      inputMode="numeric"
-                      min={BPM_MIN}
-                      max={BPM_MAX}
-                      placeholder="auto BPM"
-                      value={form.bpm}
-                      onChange={(e) => edit({ bpm: e.target.value })}
-                    />
-                    <button type="button" aria-label="Faster" onClick={() => bumpBpm(BPM_STEP)}>
-                      +
-                    </button>
-                  </div>
-                </div>
-                <div className="murow mutwo">
-                  <div>
-                    <div className="murow-head">
-                      <label className="murow-label" htmlFor="muKey">
-                        key
-                      </label>
-                    </div>
-                    <select
-                      id="muKey"
-                      value={form.keyscale}
-                      onChange={(e) => edit({ keyscale: e.target.value })}
-                    >
-                      <option value="">auto (D minor)</option>
-                      {KEYSCALES.map((k) => (
-                        <option key={k} value={k}>
-                          {k}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <div className="murow-head">
-                      <label className="murow-label" htmlFor="muSeed">
-                        seed
-                      </label>
-                    </div>
-                    <input
-                      id="muSeed"
-                      type="text"
-                      inputMode="numeric"
-                      placeholder="random"
-                      value={form.seed}
-                      onChange={(e) => edit({ seed: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <div className="murow">
-                  <div className="murow-head">
-                    <span className="murow-label">time signature</span>
-                  </div>
-                  <div className="mumseg">
-                    {SIGS.map((s) => (
-                      <button
-                        key={s.value}
-                        type="button"
-                        className={form.sig === s.value ? "on" : ""}
-                        aria-pressed={form.sig === s.value}
-                        onClick={() => edit({ sig: s.value })}
-                      >
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
+      {/* Tabs, not buttons: each shows its own panel (owner, 2026-12-14). The house segmented
+          control, as Radio's. */}
+      <div className="seg-row mutabs" role="tablist" aria-label="Music">
+        {TABS.map((id) => (
           <button
+            key={id}
             type="button"
-            className="mubtn mugo"
-            disabled={running || !form.prompt.trim() || (form.vocals && !form.lyrics.trim())}
-            onClick={() => void runRender(requestOf(form))}
+            role="tab"
+            aria-selected={tab === id}
+            className={`seg${tab === id ? " seg-on" : ""}`}
+            onClick={() => setTab(id)}
           >
-            {running ? (
-              "Rendering…"
-            ) : (
-              <>
-                <MusicIcon size={18} /> Render track
-              </>
+            {TAB_LABEL[id]}
+            {id === "library" && tracks.length > 0 && (
+              <span className="mucnt"> {tracks.length}</span>
             )}
           </button>
-        </fieldset>
-        <p className="munote mujerv">
-          you can also ask jerv for a track or a seamless loop in chat
-        </p>
+        ))}
+      </div>
 
-        <RenderCard
-          state={render}
-          player={player}
-          onRetry={(req) => void runRender(req)}
-          onDownload={(t) => void download(t)}
-          onNewSeed={newSeed}
-          onReuse={reuse}
-          onLoop={makeLoop}
-        />
+      <div className="screen-body muscreen-body" ref={bodyRef}>
+        {tab === "generate" && (
+          <>
+            <div className={`muresidency${locked ? " off" : ""}`}>
+              <span>
+                {gate === "disabled" ? (
+                  <>
+                    <b>music is off on this box</b> · nothing renders until it's enabled
+                  </>
+                ) : gate === "notinstalled" ? (
+                  <>
+                    <b>music model not installed</b> · nothing renders until it is
+                  </>
+                ) : (
+                  <>
+                    <b>renders on-box</b> · ACE-Step 1.5, beside the language model
+                  </>
+                )}
+              </span>
+            </div>
 
-        <div className="mulibhead" ref={libRef}>
-          <span className="musect">library</span>
-          {tracks.length > 0 && <span className="mucnt">{tracks.length} tracks</span>}
-        </div>
-        {libraryError ? (
-          <div className="muempty">
-            The library didn't load.{" "}
-            <button type="button" className="mulink" onClick={() => loadLibrary()}>
-              Try again
-            </button>
-          </div>
-        ) : library === null ? null : tracks.length === 0 ? (
-          <div className="muempty">
-            No tracks yet — your first render lands here.
-            <br />
-            {!locked && (
-              <button type="button" className="mulink" onClick={() => promptRef.current?.focus()}>
-                Write a prompt above
-              </button>
-            )}
-          </div>
-        ) : (
-          <ul className="murows">
-            {tracks.map((t) => (
-              <li
-                key={t.id}
-                className={`murowi${t.id === fresh ? " fresh" : ""}${
-                  player.now.id === t.id ? " playing" : ""
-                }`}
-              >
-                <button
-                  type="button"
-                  className="mupp sm"
-                  onClick={() => player.toggle(t)}
-                  aria-label={
-                    player.now.id === t.id && player.now.playing
-                      ? `Pause ${titleOf(t.prompt)}`
-                      : `Play ${titleOf(t.prompt)}`
-                  }
-                >
-                  {player.now.id === t.id && player.now.playing ? (
-                    <PauseIcon size={16} />
-                  ) : (
-                    <PlayIcon size={16} />
-                  )}
+            {gate === "notinstalled" && (
+              <section className="mustate" aria-label="Music model not installed">
+                <h3>Music model not installed</h3>
+                <p>
+                  ACE-Step 1.5 turbo makes instrumental tracks on the box.
+                  {installSize !== null
+                    ? ` It's about a ${Math.round(installSize)} GB download`
+                    : " It's a one-time download"}{" "}
+                  and renders beside the language model.
+                </p>
+                <button type="button" className="mubtn" onClick={onOpenModels}>
+                  <DownloadIcon size={18} /> Install music model
                 </button>
+                <p className="munote">
+                  opens LLM Settings → On-box models → Image models · no terminal
+                </p>
+              </section>
+            )}
+            {gate === "disabled" && (
+              <section className="mustate" aria-label="Music is off">
+                <h3>Music isn't enabled on this box</h3>
+                <p>
+                  This box doesn't serve the music routes yet, so there's nothing to render with.
+                </p>
+              </section>
+            )}
+
+            <fieldset className="muform" disabled={locked}>
+              <div className="mumoods">
+                {MOODS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`mumood${form.mood === m.id ? " on" : ""}`}
+                    aria-pressed={form.mood === m.id}
+                    onClick={() => pickMood(m)}
+                  >
+                    {m.label}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  className="murow-open"
-                  onClick={() => setDetail(t)}
-                  aria-label={`Open ${titleOf(t.prompt)}`}
+                  className={`mumood${form.mood === "custom" ? " on" : ""}`}
+                  aria-pressed={form.mood === "custom"}
+                  onClick={() => {
+                    setForm((f) => ({ ...f, mood: "custom" }));
+                    promptRef.current?.focus();
+                  }}
                 >
-                  <span className="murn">{titleOf(t.prompt)}</span>
-                  <span className="murm">
-                    <span className="mutag">{t.bpm} BPM</span>
-                    <span className="mutag">{t.keyscale}</span>
-                    <span className="murd">{whenLabel(t.createdAt)}</span>
+                  Custom
+                </button>
+              </div>
+
+              <div className="mufield">
+                <label htmlFor="muPrompt">style &amp; mood</label>
+                <textarea
+                  id="muPrompt"
+                  ref={promptRef}
+                  value={form.prompt}
+                  onChange={(e) => edit({ prompt: e.target.value })}
+                  placeholder="tags, comma-separated — a mood, instruments, a place"
+                />
+                <WriteHelp
+                  what="style"
+                  value={form.prompt}
+                  onSet={(text) => edit({ prompt: text })}
+                  ask={(mode, change) => assist("style", mode, change)}
+                />
+              </div>
+
+              <div className="mufield">
+                <span className="mufield-label">vocals</span>
+                <div className="mumseg">
+                  {VOCALS.map((v) => (
+                    <button
+                      key={v.label}
+                      type="button"
+                      className={form.vocals === v.on ? "on" : ""}
+                      aria-pressed={form.vocals === v.on}
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          vocals: v.on,
+                          // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
+                          durationS:
+                            !v.on && f.durationS === AUTO_LEN ? AUTO_FALLBACK_S : f.durationS,
+                        }))
+                      }
+                    >
+                      {v.label}
+                    </button>
+                  ))}
+                </div>
+                {form.vocals ? (
+                  <>
+                    <label className="mufield-sub" htmlFor="muLyrics">
+                      lyrics
+                    </label>
+                    <textarea
+                      id="muLyrics"
+                      className="mulyrics"
+                      value={form.lyrics}
+                      onChange={(e) => setForm((f) => ({ ...f, lyrics: e.target.value }))}
+                      placeholder={LYRICS_HINT}
+                      maxLength={LYRICS_MAX}
+                    />
+                    <WriteHelp
+                      what="lyrics"
+                      value={form.lyrics}
+                      onSet={(text) =>
+                        setForm((f) => ({ ...f, lyrics: text.slice(0, LYRICS_MAX) }))
+                      }
+                      ask={(mode, change) => assist("lyrics", mode, change)}
+                    />
+                    <label className="mufield-sub" htmlFor="muLang">
+                      sung in
+                    </label>
+                    <select
+                      id="muLang"
+                      value={form.language}
+                      onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
+                    >
+                      {LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code}>
+                          {l.label}
+                        </option>
+                      ))}
+                      {/* A reused track can carry any code the model reads, not just the short list. */}
+                      {!LANGUAGES.some((l) => l.code === form.language) && (
+                        <option value={form.language}>{form.language}</option>
+                      )}
+                    </select>
+                    <p className="munote muinstr">
+                      <MusicIcon size={13} /> tag sections with [verse], [chorus], [bridge]; name a
+                      voice in the style, like &ldquo;female vocals&rdquo;
+                    </p>
+                  </>
+                ) : (
+                  <p className="munote muinstr">
+                    <MusicIcon size={13} /> no vocals, just the music
+                  </p>
+                )}
+              </div>
+
+              <div className={`mucard${cardOpen ? " open" : ""}`}>
+                <button
+                  type="button"
+                  className="mucard-head"
+                  onClick={() => setCardOpen((v) => !v)}
+                  aria-expanded={cardOpen}
+                >
+                  <span className="mucard-title">configuration</span>
+                  <span className="mucard-summary">{summary}</span>
+                  <span className="mucard-caret" aria-hidden="true">
+                    <ChevronLeftIcon size={16} />
                   </span>
                 </button>
-                <span className="murd">{fmtTime(t.durationS)}</span>
-              </li>
-            ))}
-          </ul>
+                {cardOpen && (
+                  <div className="mucard-body">
+                    <div className="murow">
+                      <div className="murow-head">
+                        <span className="murow-label">model</span>
+                        <span className="murow-hint">
+                          {xlReady === false
+                            ? "XL isn't downloaded yet: Ops → Update fetches it"
+                            : "XL is richer, about twice the memory"}
+                        </span>
+                      </div>
+                      <div className="mumseg">
+                        {MODELS.map((m) => (
+                          <button
+                            key={m.label}
+                            type="button"
+                            className={form.xl === m.xl ? "on" : ""}
+                            aria-pressed={form.xl === m.xl}
+                            disabled={m.xl && xlReady === false}
+                            onClick={() => setForm((f) => ({ ...f, xl: m.xl }))}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="murow">
+                      <div className="murow-head">
+                        <span className="murow-label">length</span>
+                        <span className="murow-hint">
+                          {form.durationS === AUTO_LEN
+                            ? `auto: ${durLabel(lengthOf(form))} for these lyrics`
+                            : "the model writes to this length"}
+                        </span>
+                      </div>
+                      <div className="mumseg">
+                        {DURATIONS.map((d) => (
+                          <button
+                            key={d}
+                            type="button"
+                            className={form.durationS === d ? "on" : ""}
+                            aria-pressed={form.durationS === d}
+                            onClick={() => edit({ durationS: d })}
+                          >
+                            {durLabel(d)}
+                          </button>
+                        ))}
+                        {form.vocals ? (
+                          <button
+                            type="button"
+                            className={form.durationS === AUTO_LEN ? "on" : ""}
+                            aria-pressed={form.durationS === AUTO_LEN}
+                            title="fits the length to the lyrics"
+                            onClick={() => edit({ durationS: AUTO_LEN })}
+                          >
+                            auto
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <div className="muframe">
+                      <button
+                        type="button"
+                        className="muact"
+                        disabled={
+                          framing || (!form.prompt.trim() && !(form.vocals && form.lyrics.trim()))
+                        }
+                        onClick={() => void suggestFrame()}
+                      >
+                        <ZapIcon size={15} /> {framing ? "Picking…" : "Suggest tempo & key"}
+                      </button>
+                      {frameNote && (
+                        <span className="munote" aria-live="polite">
+                          {frameNote}
+                        </span>
+                      )}
+                    </div>
+                    <div className="murow">
+                      <div className="murow-head">
+                        <label className="murow-label" htmlFor="muBpm">
+                          tempo
+                        </label>
+                        <span className="murow-hint">
+                          {BPM_MIN}–{BPM_MAX} · blank = {BPM_DEFAULT}
+                        </span>
+                      </div>
+                      <div className="mustepper">
+                        <button
+                          type="button"
+                          aria-label="Slower"
+                          onClick={() => bumpBpm(-BPM_STEP)}
+                        >
+                          −
+                        </button>
+                        <input
+                          id="muBpm"
+                          type="number"
+                          inputMode="numeric"
+                          min={BPM_MIN}
+                          max={BPM_MAX}
+                          placeholder="auto BPM"
+                          value={form.bpm}
+                          onChange={(e) => edit({ bpm: e.target.value })}
+                        />
+                        <button type="button" aria-label="Faster" onClick={() => bumpBpm(BPM_STEP)}>
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <div className="murow mutwo">
+                      <div>
+                        <div className="murow-head">
+                          <label className="murow-label" htmlFor="muKey">
+                            key
+                          </label>
+                        </div>
+                        <select
+                          id="muKey"
+                          value={form.keyscale}
+                          onChange={(e) => edit({ keyscale: e.target.value })}
+                        >
+                          <option value="">auto (D minor)</option>
+                          {KEYSCALES.map((k) => (
+                            <option key={k} value={k}>
+                              {k}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <div className="murow-head">
+                          <label className="murow-label" htmlFor="muSeed">
+                            seed
+                          </label>
+                        </div>
+                        <input
+                          id="muSeed"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="random"
+                          value={form.seed}
+                          onChange={(e) => edit({ seed: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="murow">
+                      <div className="murow-head">
+                        <span className="murow-label">time signature</span>
+                      </div>
+                      <div className="mumseg">
+                        {SIGS.map((s) => (
+                          <button
+                            key={s.value}
+                            type="button"
+                            className={form.sig === s.value ? "on" : ""}
+                            aria-pressed={form.sig === s.value}
+                            onClick={() => edit({ sig: s.value })}
+                          >
+                            {s.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="mubtn mugo"
+                disabled={running || !form.prompt.trim() || (form.vocals && !form.lyrics.trim())}
+                onClick={() => void runRender(requestOf(form))}
+              >
+                {running ? (
+                  "Rendering…"
+                ) : (
+                  <>
+                    <MusicIcon size={18} /> Render track
+                  </>
+                )}
+              </button>
+            </fieldset>
+            <p className="munote mujerv">
+              you can also ask jerv for a track or a seamless loop in chat
+            </p>
+
+            <RenderCard
+              state={render}
+              player={player}
+              onRetry={(req) => void runRender(req)}
+              onDownload={(t) => void download(t)}
+              onNewSeed={newSeed}
+              onReuse={reuse}
+              onLoop={makeLoop}
+            />
+          </>
+        )}
+
+        {tab === "playback" &&
+          (shown ? (
+            <PlaybackPane
+              track={shown}
+              player={player}
+              onDownload={(t) => void download(t)}
+              onNewSeed={newSeed}
+              onReuse={reuse}
+              onLoop={makeLoop}
+              onDelete={(t) => void remove(t)}
+            />
+          ) : (
+            <div className="muempty">
+              Nothing playing yet.
+              <br />
+              <button type="button" className="mulink" onClick={() => setTab("library")}>
+                Pick a track from the library
+              </button>
+            </div>
+          ))}
+
+        {tab === "library" && (
+          <>
+            <div className="mulibhead">
+              <span className="musect">library</span>
+              {tracks.length > 0 && <span className="mucnt">{tracks.length} tracks</span>}
+            </div>
+            {libraryError ? (
+              <div className="muempty">
+                The library didn't load.{" "}
+                <button type="button" className="mulink" onClick={() => loadLibrary()}>
+                  Try again
+                </button>
+              </div>
+            ) : library === null ? null : tracks.length === 0 ? (
+              <div className="muempty">
+                No tracks yet — your first render lands here.
+                <br />
+                {!locked && (
+                  <button type="button" className="mulink" onClick={() => setTab("generate")}>
+                    Write a prompt
+                  </button>
+                )}
+              </div>
+            ) : (
+              <ul className="murows">
+                {tracks.map((t) => (
+                  <li
+                    key={t.id}
+                    className={`murowi${t.id === fresh ? " fresh" : ""}${
+                      player.now.id === t.id ? " playing" : ""
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="mupp sm"
+                      onClick={() => player.toggle(t)}
+                      aria-label={
+                        player.now.id === t.id && player.now.playing
+                          ? `Pause ${titleOf(t.prompt)}`
+                          : `Play ${titleOf(t.prompt)}`
+                      }
+                    >
+                      {player.now.id === t.id && player.now.playing ? (
+                        <PauseIcon size={16} />
+                      ) : (
+                        <PlayIcon size={16} />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="murow-open"
+                      onClick={() => setDetail(t)}
+                      aria-label={`Open ${titleOf(t.prompt)}`}
+                    >
+                      <span className="murn">{titleOf(t.prompt)}</span>
+                      <span className="murm">
+                        <span className="mutag">{t.bpm} BPM</span>
+                        <span className="mutag">{t.keyscale}</span>
+                        <span className="murd">{whenLabel(t.createdAt)}</span>
+                      </span>
+                    </button>
+                    <span className="murd">{fmtTime(t.durationS)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
       </div>
 
       {/* One element for the whole screen: only one track plays at a time. */}
       <audio ref={player.audioRef} preload="auto" hidden {...player.audioHandlers} />
-
-      {detail && (
-        <TrackSheet
-          track={detail}
-          player={player}
-          onClose={() => setDetail(null)}
-          onDownload={(t) => void download(t)}
-          onNewSeed={newSeed}
-          onReuse={reuse}
-          onLoop={makeLoop}
-          onDelete={(t) => void remove(t)}
-        />
-      )}
     </div>
   );
 }
@@ -1249,10 +1374,9 @@ function RenderCard({
   );
 }
 
-function TrackSheet({
+function PlaybackPane({
   track,
   player,
-  onClose,
   onDownload,
   onNewSeed,
   onReuse,
@@ -1261,7 +1385,6 @@ function TrackSheet({
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
-  onClose: () => void;
   onDownload: (t: GeneratedMusicOut) => void;
   onNewSeed: (t: GeneratedMusicOut) => void;
   onReuse: (t: GeneratedMusicOut) => void;
@@ -1272,39 +1395,179 @@ function TrackSheet({
   const [armed, tap] = useArmed();
   const deleteArmed = armed === "delete";
   return (
-    <Sheet title={titleOf(track.prompt)} onClose={onClose}>
-      <div className="musheet">
-        <p className="munote">
-          {whenLabel(track.createdAt)} · {vocalsLabel(track)}
-        </p>
-        <TrackPlayerView track={track} player={player} bars={60} />
-        <div className="musheet-label">prompt</div>
-        <div className="musheet-prompt">{track.prompt}</div>
-        {track.lyrics && (
-          <>
-            <div className="musheet-label">lyrics</div>
-            <div className="musheet-prompt mulyrics-read">{track.lyrics}</div>
-          </>
-        )}
-        <MetaLine track={track} full />
-        <TrackActions
-          track={track}
-          onDownload={onDownload}
-          onNewSeed={onNewSeed}
-          onReuse={onReuse}
-          onLoop={onLoop}
-        />
+    <section className="muout mucardbox musheet" aria-label={titleOf(track.prompt)}>
+      <div className="mures-title">{titleOf(track.prompt)}</div>
+      <p className="munote">
+        {whenLabel(track.createdAt)} · {vocalsLabel(track)}
+      </p>
+      <TrackPlayerView track={track} player={player} bars={60} />
+      <div className="musheet-label">prompt</div>
+      <div className="musheet-prompt">{track.prompt}</div>
+      {track.lyrics && (
+        <>
+          <div className="musheet-label">lyrics</div>
+          <div className="musheet-prompt mulyrics-read">{track.lyrics}</div>
+        </>
+      )}
+      <MetaLine track={track} full />
+      <TrackActions
+        key={track.id}
+        track={track}
+        onDownload={onDownload}
+        onNewSeed={onNewSeed}
+        onReuse={onReuse}
+        onLoop={onLoop}
+      />
+      <button
+        type="button"
+        className={`muact mudanger${deleteArmed ? " armed" : ""}`}
+        onClick={() => {
+          if (tap("delete")) onDelete(track);
+        }}
+        onBlur={() => deleteArmed && tap("delete")}
+      >
+        {deleteArmed ? "tap again — deletes this track" : "Delete"}
+      </button>
+    </section>
+  );
+}
+
+type Tab = "generate" | "playback" | "library";
+const TABS: Tab[] = ["generate", "playback", "library"];
+const TAB_LABEL: Record<Tab, string> = {
+  generate: "Generate",
+  playback: "Playback",
+  library: "Library",
+};
+
+const CHANGE_MAX = 600;
+
+// Under the style and under the lyrics: the agent's model drafts the field. Random starts
+// fresh, Expand builds on what's typed, and Change rewrites it by the owner's own direction,
+// as the RPG portrait's Change something (owner, 2026-12-14). A draft replaces the field
+// and Undo puts back what was there. The prompts follow ACE-Step 1.5's own guide.
+function WriteHelp({
+  what,
+  value,
+  onSet,
+  ask,
+}: {
+  what: "style" | "lyrics";
+  value: string;
+  onSet: (text: string) => void;
+  ask: (mode: MusicAssistMode, change: string) => Promise<string>;
+}): ReactNode {
+  const [busy, setBusy] = useState<MusicAssistMode | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [change, setChange] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // What the last draft replaced, and the draft itself: Undo is offered only while the field
+  // still holds that draft, so it never wipes the owner's later hand edits.
+  const [undo, setUndo] = useState<{ before: string; draft: string } | null>(null);
+  const latest = useRef(value);
+  latest.current = value;
+  const has = value.trim() !== "";
+
+  async function run(mode: MusicAssistMode): Promise<void> {
+    setBusy(mode);
+    setError(null);
+    const start = value;
+    try {
+      const text = await ask(mode, mode === "edit" ? change.trim() : "");
+      // Typing goes on while the model writes; a draft never overwrites what was typed since.
+      if (latest.current !== start) {
+        setError("You edited this while the draft was being written, so it was left out.");
+        return;
+      }
+      setUndo({ before: start, draft: text });
+      onSet(text);
+      if (mode === "edit") {
+        setChange("");
+        setChanging(false);
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "The model didn't answer; try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const label = what === "style" ? "style" : "lyrics";
+  return (
+    <div className="muhelp">
+      <div className="muhelp-row">
         <button
           type="button"
-          className={`muact mudanger${deleteArmed ? " armed" : ""}`}
-          onClick={() => {
-            if (tap("delete")) onDelete(track);
-          }}
-          onBlur={() => deleteArmed && tap("delete")}
+          className="muact"
+          disabled={busy !== null}
+          onClick={() => void run("random")}
+          aria-label={`Random ${label}`}
         >
-          {deleteArmed ? "tap again — deletes this track" : "Delete"}
+          <DiceIcon size={15} /> {busy === "random" ? "Writing…" : "Random"}
         </button>
+        <button
+          type="button"
+          className="muact"
+          disabled={busy !== null || !has}
+          onClick={() => void run("expand")}
+          aria-label={`Expand my ${label}`}
+        >
+          <ExpandIcon size={15} /> {busy === "expand" ? "Writing…" : "Expand"}
+        </button>
+        <button
+          type="button"
+          className={`muact${changing ? " on" : ""}`}
+          disabled={busy !== null || !has}
+          aria-expanded={changing}
+          onClick={() => setChanging((c) => !c)}
+          aria-label={`Change my ${label}`}
+        >
+          <PencilIcon size={15} /> Change
+        </button>
+        {undo !== null && undo.draft === value && (
+          <button
+            type="button"
+            className="muact"
+            disabled={busy !== null}
+            onClick={() => {
+              onSet(undo.before);
+              setUndo(null);
+            }}
+            aria-label={`Undo the ${label} draft`}
+          >
+            <UndoIcon size={15} /> Undo
+          </button>
+        )}
       </div>
-    </Sheet>
+      {changing && (
+        <div className="muhelp-change">
+          <textarea
+            rows={2}
+            maxLength={CHANGE_MAX}
+            value={change}
+            aria-label={`What to change in the ${label}`}
+            placeholder={
+              what === "style"
+                ? "What to change: darker, add a cello, a male voice instead"
+                : "What to change: a sadder second verse, a shorter chorus, about a cat"
+            }
+            onChange={(e) => setChange(e.target.value)}
+          />
+          <button
+            type="button"
+            className="muact"
+            disabled={busy !== null || !change.trim()}
+            onClick={() => void run("edit")}
+          >
+            {busy === "edit" ? "Changing…" : `Change the ${label}`}
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="munote muhelp-err" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

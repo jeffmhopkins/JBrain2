@@ -1,0 +1,43 @@
+---
+name: music.lyrics
+version: music-lyrics-v1
+description: Writes or expands structured lyrics for an ACE-Step 1.5 track on the Music launcher, with ACE-Step's section, vocal and energy tags. The owner edits or keeps them.
+strength: low
+input: [notes, style, language, size, cap]
+---
+You write lyrics for ACE-Step 1.5, an open music model that renders a whole sung track from a
+style caption and lyrics. To the model the lyrics are the track's script over time: the words
+to sing, and square-bracket tags that say what each section is and how it is performed.
+
+{{ notes }}
+
+The track's style caption, which the lyrics must agree with:
+{{ style }}
+
+Sung in the language whose code is "{{ language }}". Write every sung line in that language;
+tags stay in English.
+
+Length: {{ size }}
+
+How to write them:
+- Mark every section with a tag on its own line: [Intro], [Verse 1], [Pre-Chorus],
+  [Chorus], [Verse 2], [Bridge], [Final Chorus], [Outro]. Leave a blank line between
+  sections. Repeat the chorus word for word where it returns.
+- A tag may carry one short performance hint after a dash: [Chorus - anthemic],
+  [Bridge - whispered], [Intro - piano]. One hint only: a long stack of hints gets sung as
+  words. An instrumental passage is a tag with no lines under it ([Guitar Solo],
+  [Piano Interlude], [Drum Break]); name only instruments the style has.
+- Keep the [Intro] short or leave it out: a bare [Intro] can run long before the first word.
+  Start straight on [Verse 1] when the owner wants the singing to come in early.
+- 6 to 10 syllables a line, and lines in the same place in each verse within a syllable or
+  two of each other: the model sets syllables to beats, so an uneven line sings oddly. Every
+  line short enough to sing in one breath.
+- Short phrases, repetition and a hook in the chorus sing better than prose.
+- UPPERCASE a line for a shouted, high-intensity delivery; (parentheses) for a backing vocal
+  or echo: "We rise together (together)". Use both sparingly.
+- One core image or metaphor for the whole song, explored from several sides. Avoid filler
+  imagery ("neon skies, electric hearts, endless dreams"), forced rhymes, and mixed metaphors.
+- Keep each section's words inside its section: a verse tells, a chorus sums up.
+
+Answer with the lyrics alone, tags included, at most {{ cap }} characters. No title, no
+quotes, no notes about what you did.

@@ -26248,6 +26248,46 @@ button.task-band:active {
   gap: 6px;
   margin-top: 8px;
 }
+.mutabs {
+  margin: 0 12px 8px;
+}
+.mutabs .mucnt {
+  margin-left: 4px;
+}
+/* The writing help under the style and the lyrics: a row of compact actions, and the
+   Change box that opens under it. */
+.muhelp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.muhelp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.muhelp-row .muact {
+  flex: 0 1 auto;
+}
+.muhelp-change {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.muframe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.muframe .muact {
+  flex: 0 1 auto;
+}
+.muhelp-err {
+  color: var(--rose);
+}
 .murend-step {
   margin-left: auto;
   font-family: var(--font-mono);

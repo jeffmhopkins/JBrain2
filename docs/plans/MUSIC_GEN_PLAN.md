@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -104,6 +104,25 @@ From ACE-Step 1.5's tutorial (`docs/en/Tutorial.md` in its repo), which jerv's m
   under a bare "Children's" caption came back instrumental (owner, 2026-12-14).
 - An instrumental sends `[Instrumental]` as its lyrics; a structured one can send section tags
   alone (`[Intro - ambient]`, `[Main Theme - piano]`, `[Outro - fade out]`), a lever for loops.
+- Lyric lines of 6 to 10 syllables, lines in the same place in each verse within a syllable
+  or two (the model sets syllables to beats); UPPERCASE for a shouted line, `(parentheses)`
+  for a backing vocal; one core image a song, no filler imagery; a blank line between
+  sections. A bare `[Intro]` can run long before the first word (owner, 2026-12-14), so the
+  drafts keep it short or start on `[Verse 1]`. Sources: the repo's `Tutorial.md`, its
+  musician's guide, its `acestep-songwriting` skill, and its 200 `examples/text2music` cases
+  (a prose caption of genre, instruments, voice and production, lyrics tagged by section).
+
+**Writing help (built).** Under the launcher's style and lyrics, Random, Expand and Change
+draft the field with the agent's own model (`agent.turn`, thinking off, the workshop slot):
+`POST /api/music/assist` and `music/assist.py`, whose `style.prompt` and `lyrics.prompt`
+carry the rules above. Random draws starting points (genre, mood, instruments, texture; a
+theme for lyrics) so drafts differ; Expand rewrites the owner's words in full; Change revises
+them by the owner's own direction, as the RPG portrait's Change something. Lyrics are sized to
+the form's length and tempo, at the launcher's two bars a sung line. A draft is never stored:
+it lands in the field, and Undo puts back what was there.
+**Suggest tempo & key** (`POST /api/music/assist/frame`, `frame.prompt`) reads the style and
+lyrics and answers a BPM and key in the launcher's ranges (40 to 200, the 34 spellings),
+leaning to the common keys the model holds best.
 
 ## 1. Model choice
 

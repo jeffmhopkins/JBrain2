@@ -253,6 +253,38 @@ async def test_attribution_splits_each_bucket_by_time_held(wired: async_sessionm
     assert sum(found["busy_s"]["jobs"]) == 0
 
 
+async def test_attribution_gives_image_and_music_renders_their_own_lanes(
+    wired: async_sessionmaker,
+) -> None:
+    """A render holds the GPU with no model call behind it: its lane comes from the box's own
+    render record, music told from images by its ACE-Step model."""
+    now = datetime.now(tz=UTC).replace(second=0, microsecond=0)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(text("DELETE FROM app.box_events"))
+        await session.execute(
+            text(
+                "INSERT INTO app.box_events (id, at, ended_at, kind, subject, status, source)"
+                " VALUES (gen_random_uuid(), :a, :b, 'image_render', 'flux2-klein-4b', 'ok',"
+                " 'api'),"
+                " (gen_random_uuid(), :c, NULL, 'image_render', 'ace-step-1.5-turbo', 'running',"
+                " 'api'),"
+                " (gen_random_uuid(), :a, :b, 'model_load', 'qwen', 'ok', 'api')"
+            ),
+            {
+                # The picture: from before the window to 30 s into its first minute. The track:
+                # still running, the last 45 s.
+                "a": now - timedelta(seconds=150),
+                "b": now - timedelta(seconds=90),
+                "c": now - timedelta(seconds=45),
+            },
+        )
+    found = await model_calls.attribution(wired, OWNER, seconds=180, buckets=3, now=now)
+    assert [round(v) for v in found["busy_s"]["images"]] == [30, 0, 0]
+    assert [round(v) for v in found["busy_s"]["music"]] == [0, 45, 0]
+    # A model load is still nobody's lane.
+    assert sum(found["busy_s"]["chat"]) == 0
+
+
 async def test_attribution_buckets_hold_still_between_reads(wired: async_sessionmaker) -> None:
     """The page's columns changed shape as it polled: each read started its grid at now minus
     the window, so every edge moved. Edges sit on whole steps of the clock now."""
