@@ -596,7 +596,10 @@ class DailyBriefingBuilder:
         # count, falling back to the streamed accumulation when the provider only streamed it.
         full_reason = (final.reasoning if final and final.reasoning else streamed_reason) or ""
         if on_stream is not None:
-            tail = full_reason[-_REASON_PREVIEW_TAIL:] if full_reason else ""
+            # The streamed trace for the closing frame, so its tail overlaps the ones before it
+            # (a provider's closing copy can differ in whitespace or tags and break the stitch).
+            shown = streamed_reason or full_reason
+            tail = shown[-_REASON_PREVIEW_TAIL:] if shown else ""
             on_stream(report or None, tail or None)
         return _WriteOutcome(
             text=report,

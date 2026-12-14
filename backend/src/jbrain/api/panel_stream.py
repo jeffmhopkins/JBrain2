@@ -293,6 +293,7 @@ class Steps:
             args = event.get("arguments")
             label = step_label(str(event.get("name", "")), args if isinstance(args, dict) else {})
             self._labels[index] = label
+            self._said.pop(index, None)  # past STEP_MAX a new call reuses the last index
             out.append(step_start_record(index, label))
             # Whatever the agent does after a tool, it thinks first: the phase line goes back.
             out.extend(self._phase(THINKING))
