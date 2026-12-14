@@ -99,6 +99,8 @@ _BOX_LOCK_KEY = admission.BOX_LOCK_KEY
 # has finished a model load (measured at 100-200 s here), short enough that the box is back in
 # its remembered state within one idle stretch rather than at the next conversation.
 RESTORE_RETRY_S = 240.0
+# How many times a model a render was promised back is retried when it does not fit yet.
+OWED_TRIES = 5
 
 
 def pg_box_lock(maker: async_sessionmaker[AsyncSession]) -> BoxLock:
@@ -391,6 +393,9 @@ class ResidencyCoordinator:
         # box's remembered steady state minus whatever currently holds the RAM. Bounded by the
         # provisioned model count; entries clear as they reload or are attempted.
         self._displaced: set[str] = set()
+        # Displaced by a render the owner approved, so restored even with auto-restore off.
+        self._owed: set[str] = set()
+        self._owed_tries = 0
         # Strong refs to the in-flight restore so the loop doesn't GC it mid-load (asyncio
         # holds only weak refs). At most one runs at a time — a fresh schedule while one is in
         # flight is dropped (the running one already restores the whole set), which coalesces a
@@ -482,6 +487,15 @@ class ResidencyCoordinator:
             if local_catalog.get_by_served(name) is not None:
                 self._displaced.add(name)
                 self._prefix_lost(name)
+
+    def give_back(self, served_names: Iterable[str]) -> None:
+        """Restore what a render the owner approved unloaded, whatever the auto-restore switch
+        says: the owner gave those models up for one render on the promise they come back."""
+        names = [n for n in served_names if local_catalog.get_by_served(n) is not None]
+        self.note_evicted(names)
+        self._owed.update(names)
+        self._owed_tries = 0
+        self.schedule_restore()
 
     def schedule_restore(self) -> None:
         """Fire-and-forget restore of the displaced set. Non-blocking so it overlaps the next
@@ -958,12 +972,14 @@ class ResidencyCoordinator:
         # are exempt (they must be able to (re)load). Checked before the box lock so a refused
         # load never contends for it.
         held = await self._held_names()
-        if held and served_model not in held:
+        # A render's hold refuses every load, code mode's reserved models too: the box's room
+        # is the render's until it ends.
+        if held and (served_model not in held or RENDER_HOLD_NAME in held):
             with contextlib.suppress(Exception):
                 if served_model in await self._gateway.running():
                     self._note_if_not_ready(served_model, "hold")
                     return  # already resident — serving it needs no load
-            if held == {RENDER_HOLD_NAME}:
+            if RENDER_HOLD_NAME in held:
                 raise ResidencyError(
                     "The language model is unloaded while a music render you approved runs. "
                     "It reloads on its own when the render ends."
@@ -1084,7 +1100,7 @@ class ResidencyCoordinator:
             raise ResidencyError("Coder needs the on-box model ledger, which is not wired here")
         await self._wait_admission()
         held = await self._held_names()
-        if held == {RENDER_HOLD_NAME}:
+        if RENDER_HOLD_NAME in held:
             raise ResidencyError("A music render you approved has the box; try when it ends")
         if held:
             raise ResidencyError(
@@ -1266,7 +1282,8 @@ class ResidencyCoordinator:
         never a failed turn."""
         if not self._enabled:
             return
-        if not await self._auto_restore():
+        auto = await self._auto_restore()
+        if not auto and not self._owed & self._displaced:
             log.info("residency.restore_disabled", displaced=sorted(self._displaced))
             return
         # While code mode holds the box, do NOT opportunistically reload displaced members — a
@@ -1275,6 +1292,9 @@ class ResidencyCoordinator:
         # hold clears (jcode OFF clears the flag before it fires its own restore, so that path
         # is unaffected).
         if await self._held_names():
+            if self._owed and self._owed_tries < OWED_TRIES:
+                self._owed_tries += 1
+                self._rearm_restore()
             return
         # An engine switch draining: a restore load now would land in the engine about to stop.
         try:
@@ -1282,7 +1302,8 @@ class ResidencyCoordinator:
         except ResidencyError:
             self._rearm_restore()
             return
-        targets = set(self._displaced)
+        # With the switch off only what a render was promised back comes back.
+        targets = set(self._displaced) if auto else self._displaced & self._owed
         if not targets:
             return
         # The operator switches are read BEFORE the lock is taken, deliberately. Each is a
@@ -1314,6 +1335,12 @@ class ResidencyCoordinator:
         else:
             plan = await self._restore_plan(targets, fraction, windows, slots)
         await self._restore_core(plan)
+        # A promised model that did not fit yet (the render's memory still settling) is tried
+        # again rather than left for the next end of turn, a few times at most.
+        self._owed &= self._displaced
+        if self._owed and self._owed_tries < OWED_TRIES:
+            self._owed_tries += 1
+            self._rearm_restore()
 
     def _rearm_restore(self) -> None:
         """Try again after a skip. Without this a skipped restore waits for the next END OF

@@ -125,14 +125,19 @@ over its weights while a warm render still measured 5.9 GB.
 
 **Borrowing the language model's memory (owner, 2026-12-14).** Full quality, not fp8: when a
 track won't fit, the launcher offers to unload the language model for that one render, with a
-confirm saying what stops, and reloads it afterwards. `image_gen/llm_lend.py` holds the box
-first (`settings_store.RENDER_HOLD_KEY`, a lapsing time: past the render's ComfyUI wait plus
-10 min), so the warm keeper, residency and the worker load nothing and refuse in words that
-name the render. Then it unloads every resident model. However the render ends (done, failed,
-cancelled) it frees ComfyUI's model at once (`ImageRenderService.free_now`, not the keep-warm
-timer), releases the hold, and asks residency and the warm keeper to reload what it unloaded.
-A hold a crash strands lapses on its own, and boot clears it too. The yes covers one render;
-jerv's tool never unloads.
+confirm saying what stops, and reloads it afterwards. `image_gen/llm_lend.py`'s `LlmLender` (one
+per API process) holds the box first (`settings_store.RENDER_HOLD_KEY`, a time five minutes out
+that a heartbeat pushes on each minute while a lent render runs, so a render queued behind
+another never outlives it), so the warm keeper, residency and the worker load nothing, code
+mode's reserved models included, and refuse in words that name the render. Then it unloads
+every resident model, counting as given up whatever the census after shows gone (a timed-out
+unload can still succeed). Lends are counted: when the last lent render ends, however it ended
+(done, failed, cancelled; the give-back is shielded), it frees ComfyUI's model at once and
+waits for the memory to show (`ImageRenderService.free_now`), releases the hold, and hands the
+models to `residency.give_back`, which restores them even with the auto-restore switch off and
+retries a few times if they don't fit yet. A crash leaves at most five minutes of hold, and boot
+clears it. The yes covers one render; jerv's tool never unloads. A deliberate load from Settings
+or the debug API is the owner's override and does not check the hold.
 
 Left in M0: the background probe at 5 and 8 min for both sizes, to confirm the per-minute
 cost, and the editing route for repaint and lego. Left in M1: the editing route itself.

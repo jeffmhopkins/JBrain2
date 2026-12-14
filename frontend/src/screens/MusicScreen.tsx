@@ -1391,6 +1391,13 @@ function RenderCard({
   onLoop: LoopHandler;
 }): ReactNode {
   const [asking, setAsking] = useState(false);
+  const unloadRef = useRef<HTMLButtonElement>(null);
+  // A new render, or a new result, closes a confirm left open on the one before.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closing on any new state is the point
+  useEffect(() => setAsking(false), [state]);
+  useEffect(() => {
+    if (asking) unloadRef.current?.focus();
+  }, [asking]);
   if (state.phase === "idle") return null;
 
   if (state.phase === "running") {
@@ -1436,8 +1443,9 @@ function RenderCard({
           {state.kind === "noroom" ? "Not enough room to render" : "The render didn't finish"}
         </h3>
         <p>{state.message}</p>
-        {asking ? (
-          <fieldset className="mulend" aria-label="Unload the language model?">
+        {asking && state.kind === "noroom" && !state.retry.freeLlm ? (
+          <fieldset className="mulend">
+            <legend>Unload the language model?</legend>
             <p>
               The language model unloads for this render, about {durLabel(state.retry.durationS)} of
               audio. Until it ends, jerv and chat can't answer and background jobs wait. It reloads
@@ -1445,6 +1453,7 @@ function RenderCard({
             </p>
             <div className="muacts">
               <button
+                ref={unloadRef}
                 type="button"
                 className="muact"
                 onClick={() => {

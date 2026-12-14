@@ -26137,6 +26137,11 @@ button.task-band:active {
   border-radius: 10px;
 }
 
+.mulend legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
 .mulend p {
   margin: 0 0 10px;
 }

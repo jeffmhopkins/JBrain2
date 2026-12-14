@@ -30,16 +30,14 @@ from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
-from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.image_gen.comfyui import (
     ImageGenError,
     ImageGenInterrupted,
     ImageGenUnsupported,
     OnProgress,
-    music_timeout,
 )
-from jbrain.image_gen.llm_lend import lend_llm_memory
+from jbrain.image_gen.llm_lend import LlmLender
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
@@ -53,6 +51,7 @@ from jbrain.music import loop_store
 from jbrain.music.cover import cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
+from jbrain.queue import SYSTEM_CTX
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -407,22 +406,29 @@ async def _render_row(
 ) -> GeneratedMusic:
     if not body.free_llm:
         return await _render_one(body, owner, request, on_progress)
-    state = request.app.state
-    store = cast("SqlSettingsStore", state.settings_store)
-    ctx = ctx_for(owner)
-
-    async def set_hold(until: float | None) -> None:
-        await store.set_render_hold(ctx, until)
-
-    async with lend_llm_memory(
-        gateway=getattr(state, "local_gateway", None),
-        set_hold=set_hold,
-        free_renderer=_render(request).free_now,
-        residency=getattr(state, "residency", None),
-        keeper=getattr(state, "warm_keeper", None),
-        hold_s=music_timeout(body.duration_s, cast("Settings", state.settings).comfyui_timeout),
-    ):
+    async with _lender(request).lend():
         return await _render_one(body, owner, request, on_progress)
+
+
+def _lender(request: Request) -> LlmLender:
+    # Made on first use, like the jobs: the services it reaches are read per lend.
+    state = request.app.state
+    lender = getattr(state, "music_lender", None)
+    if lender is None:
+        store = cast("SqlSettingsStore", state.settings_store)
+
+        async def set_hold(until: float | None) -> None:
+            await store.set_render_hold(SYSTEM_CTX, until)
+
+        lender = LlmLender(
+            gateway=lambda: getattr(state, "local_gateway", None),
+            set_hold=set_hold,
+            free_renderer=lambda: cast(ImageRenderService, state.image_render).free_now(),
+            residency=lambda: getattr(state, "residency", None),
+            keeper=lambda: getattr(state, "warm_keeper", None),
+        )
+        state.music_lender = lender
+    return cast(LlmLender, lender)
 
 
 async def _render_one(

@@ -735,8 +735,20 @@ class ImageRenderService:
         render borrowed the box from must find the room it gave up, not a keep-warm hold."""
         async with self._lock:
             self._cancel_idle()
-            if self._warm is not None:
-                await self._release(None)
+            warm = self._warm
+            if warm is None:
+                return
+            before = _free_gb(self._read_memory)
+            await self._release(None)
+            # ComfyUI's /free only flags the unload: wait for most of the weights to show as
+            # free, or the reload reads a full box and skips the model it came to put back.
+            if before is None:
+                return
+            for _ in range(_FREED_POLLS):
+                free = _free_gb(self._read_memory)
+                if free is not None and free >= before + warm.vram_gb * 0.6:
+                    return
+                await self._sleep(_FREED_POLL_S)
 
     async def apply_keep_warm(self) -> None:
         """Re-time a warm model after the owner changed the keep-warm setting: 0 frees it now,

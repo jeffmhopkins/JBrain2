@@ -14,6 +14,7 @@ from jbrain.llm.residency import (
     ResidencyWiring,
     pg_box_try_lock,
 )
+from jbrain.settings_store import RENDER_HOLD_NAME
 from tests.unit.fakes import FakeLocalGateway
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
@@ -1660,3 +1661,49 @@ async def test_the_preview_names_the_same_victim_the_load_will_take(
     assert plan is not None
     assert plan.victims == ("qwen3.8-27b-q4",)
     assert gw.unloaded == [], "a preview must not touch the box"
+
+
+@pytest.mark.asyncio
+async def test_a_render_the_owner_approved_gets_its_model_back_with_the_switch_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner gave the model up for one render on the promise it comes back, so the
+    switch that stops unasked loads does not stop this one. Only that model comes back."""
+
+    async def _off() -> bool:
+        return False
+
+    gw = FakeLocalGateway(running=set())
+    coord = _coord(gw, monkeypatch, total=160.0, used=10.0, auto_restore_loader=_off)
+    coord.note_evicted(["qwen3.5-0.8b"])
+    coord.give_back(["gpt-oss-120b"])
+    await asyncio.gather(*list(coord._tasks))  # noqa: SLF001
+    assert gw.loaded == ["gpt-oss-120b"]
+    assert coord._displaced == {"qwen3.5-0.8b"}  # noqa: SLF001
+
+
+@pytest.mark.asyncio
+async def test_a_promised_model_that_does_not_fit_yet_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rearmed: list[int] = []
+    gw = FakeLocalGateway(running=set())
+    coord = _coord(gw, monkeypatch, total=160.0, used=150.0)
+    monkeypatch.setattr(coord, "_rearm_restore", lambda: rearmed.append(1))
+    coord.give_back(["gpt-oss-120b"])
+    await asyncio.gather(*list(coord._tasks))  # noqa: SLF001
+    assert gw.loaded == [] and rearmed == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_render_hold_refuses_even_code_modes_reserved_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _held() -> frozenset[str]:
+        return frozenset({"gpt-oss-120b", RENDER_HOLD_NAME})
+
+    coord = _coord(
+        FakeLocalGateway(running=set()), monkeypatch, total=160.0, used=10.0, hold_loader=_held
+    )
+    with pytest.raises(ResidencyError, match="music render you approved"):
+        await coord.ensure_room("gpt-oss-120b")
