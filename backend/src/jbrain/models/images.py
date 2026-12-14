@@ -10,9 +10,20 @@ metadata, decoupled from the ComfyUI client.
 
 import uuid
 from datetime import datetime
-from typing import Any, cast
+from typing import Any
+from typing import cast as type_cast
 
-from sqlalchemy import BigInteger, CursorResult, DateTime, Integer, Text, delete, func, select
+from sqlalchemy import (
+    BigInteger,
+    CursorResult,
+    DateTime,
+    Integer,
+    Text,
+    cast,
+    delete,
+    func,
+    select,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -90,6 +101,17 @@ class GeneratedImageRepo:
             await session.execute(select(GeneratedImage).where(GeneratedImage.id == key))
         ).scalar_one_or_none()
 
+    async def get_by_prefix(self, session: AsyncSession, prefix: str) -> GeneratedImage | None:
+        """The one row whose id starts with `prefix`, or None when none or several do. A
+        model copies a 36-character id badly but its first 8 characters reliably, so the
+        image tools accept that short form; ambiguity is a miss, never a guess. RLS-scoped
+        like `get`. The caller passes hex and dashes only, so LIKE needs no escaping."""
+        rows = await session.execute(
+            select(GeneratedImage).where(cast(GeneratedImage.id, Text).like(f"{prefix}%")).limit(2)
+        )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
+
     async def list(self, session: AsyncSession, *, limit: int) -> list[GeneratedImage]:
         """The owner's GENERATED rows newest-first (the gallery). RLS-scoped: an owner session
         sees its own artifacts, a non-owner session sees none (the owner-only firewall does the
@@ -114,4 +136,4 @@ class GeneratedImageRepo:
         except (ValueError, AttributeError):
             return False
         result = await session.execute(delete(GeneratedImage).where(GeneratedImage.id == key))
-        return (cast("CursorResult[Any]", result).rowcount or 0) > 0
+        return (type_cast("CursorResult[Any]", result).rowcount or 0) > 0
