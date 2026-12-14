@@ -69,6 +69,7 @@ from jbrain.llm import engine as engines
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.local_gateway import STATE_READY, LocalGateway, LocalGatewayError
 from jbrain.llm.local_weights import weights_size_gb
+from jbrain.settings_store import RENDER_HOLD_NAME
 
 log = structlog.get_logger()
 
@@ -962,6 +963,11 @@ class ResidencyCoordinator:
                 if served_model in await self._gateway.running():
                     self._note_if_not_ready(served_model, "hold")
                     return  # already resident — serving it needs no load
+            if held == {RENDER_HOLD_NAME}:
+                raise ResidencyError(
+                    "The language model is unloaded while a music render you approved runs. "
+                    "It reloads on its own when the render ends."
+                )
             raise ResidencyError(
                 f"Code mode is holding the box for {sorted(held)}. Turn code mode off to run "
                 "other models (chat, vision, or background research)."
@@ -1078,6 +1084,8 @@ class ResidencyCoordinator:
             raise ResidencyError("Coder needs the on-box model ledger, which is not wired here")
         await self._wait_admission()
         held = await self._held_names()
+        if held == {RENDER_HOLD_NAME}:
+            raise ResidencyError("A music render you approved has the box; try when it ends")
         if held:
             raise ResidencyError(
                 f"jcode code mode is holding the box for {sorted(held)}; turn it off to run Coder"

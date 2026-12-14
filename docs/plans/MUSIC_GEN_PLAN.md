@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -112,6 +112,17 @@ for 60 and 90 s sung, so length costs little once the decode is tiled. Now stand
 model is never admitted on less than 6 GB (`_WARM_MIN_GB`), since XL's coload sits barely
 over its weights while a warm render still measured 5.9 GB.
 
+**Borrowing the language model's memory (owner, 2026-12-14).** Full quality, not fp8: when a
+track won't fit, the launcher offers to unload the language model for that one render, with a
+confirm saying what stops, and reloads it afterwards. `image_gen/llm_lend.py` holds the box
+first (`settings_store.RENDER_HOLD_KEY`, a lapsing time: past the render's ComfyUI wait plus
+10 min), so the warm keeper, residency and the worker load nothing and refuse in words that
+name the render. Then it unloads every resident model. However the render ends (done, failed,
+cancelled) it frees ComfyUI's model at once (`ImageRenderService.free_now`, not the keep-warm
+timer), releases the hold, and asks residency and the warm keeper to reload what it unloaded.
+A hold a crash strands lapses on its own, and boot clears it too. The yes covers one render;
+jerv's tool never unloads.
+
 Left in M0: the background probe at 5 and 8 min for both sizes, to confirm the per-minute
 cost, and the editing route for repaint and lego. Left in M1: the editing route itself.
 
@@ -175,7 +186,8 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 
 ## 2. Constraints carried over
 
-- **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
+- **A render never evicts the LLM on its own** (`image_gen/render.py`); only the owner's yes
+  for one render does (`llm_lend.py`, above). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
   first, since the render needs none of its weights; see §7. XL's budget is 20 GB plus 1 GB a

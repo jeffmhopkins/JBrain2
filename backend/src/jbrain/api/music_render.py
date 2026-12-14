@@ -30,13 +30,16 @@ from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
+from jbrain.config import Settings
 from jbrain.db.session import scoped_session
 from jbrain.image_gen.comfyui import (
     ImageGenError,
     ImageGenInterrupted,
     ImageGenUnsupported,
     OnProgress,
+    music_timeout,
 )
+from jbrain.image_gen.llm_lend import lend_llm_memory
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
@@ -49,6 +52,7 @@ from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop_store
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
+from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
@@ -107,6 +111,8 @@ class GenerateMusicRequest(_CamelModel):
     language: str | None = Field(default=None, max_length=16)
     # A music catalog id; blank is the standard model.
     model: str | None = Field(default=None, max_length=64)
+    # The owner said yes to unloading the language model for this render (`llm_lend`).
+    free_llm: bool = False
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -374,6 +380,32 @@ def _jobs(request: Request) -> RenderJobs[GeneratedMusic]:
 
 
 async def _render_row(
+    body: GenerateMusicRequest,
+    owner: PrincipalInfo,
+    request: Request,
+    on_progress: OnProgress | None,
+) -> GeneratedMusic:
+    if not body.free_llm:
+        return await _render_one(body, owner, request, on_progress)
+    state = request.app.state
+    store = cast("SqlSettingsStore", state.settings_store)
+    ctx = ctx_for(owner)
+
+    async def set_hold(until: float | None) -> None:
+        await store.set_render_hold(ctx, until)
+
+    async with lend_llm_memory(
+        gateway=getattr(state, "local_gateway", None),
+        set_hold=set_hold,
+        free_renderer=_render(request).free_now,
+        residency=getattr(state, "residency", None),
+        keeper=getattr(state, "warm_keeper", None),
+        hold_s=music_timeout(body.duration_s, cast("Settings", state.settings).comfyui_timeout),
+    ):
+        return await _render_one(body, owner, request, on_progress)
+
+
+async def _render_one(
     body: GenerateMusicRequest,
     owner: PrincipalInfo,
     request: Request,

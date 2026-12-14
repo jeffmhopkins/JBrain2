@@ -799,7 +799,7 @@ async def run() -> None:
             # Code-mode box reservation: while jcode holds the box, a background job's model load
             # is refused here too (belt-and-suspenders with the run_loop pause below), so it can
             # never evict code mode's models or co-load past physical RAM.
-            hold_loader=lambda: worker_settings_store.code_mode_hold_names(queue.SYSTEM_CTX),
+            hold_loader=lambda: worker_settings_store.load_hold_names(queue.SYSTEM_CTX),
             # The operator's restore switch, read live — the SAME key the api's coordinator and
             # the WarmKeeper read. NOT reachable yet: `_auto_restore()` is consulted only inside
             # `_restore`, and this process never calls `schedule_restore` (see above). Wired

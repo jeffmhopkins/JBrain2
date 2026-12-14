@@ -629,6 +629,14 @@ CODE_MODE_HOLD_KEY = "code_mode_hold_name"
 # night is in flight the worker pauses its job loop so nothing loads a competing local model
 # and evicts gpt-oss mid-hour. Unioned with the code-mode hold by `box_hold_names`.
 NIGHT_HOLD_KEY = "jmolt_night_hold_name"
+# A third box reservation, held while a music render the owner OK'd runs with the language
+# model unloaded (owner, 2026-12-14: unload the main LLM for the big ones, with my okay, and
+# reload it after). Stored as the time it lapses rather than a list of names, so a record a
+# crash strands expires on its own instead of wedging the box until the next boot clears it.
+RENDER_HOLD_KEY = "render_hold_until"
+# The name the render hold reports: no LLM is served by it, so every load is refused and the
+# keeper reloads nothing while it stands.
+RENDER_HOLD_NAME = "music-render"
 
 # The planner model for code mode's grok `plan` subagent — the second half of the jcode
 # LLM card. Absent/non-string = "" (unset): the api falls back to the
@@ -1642,11 +1650,32 @@ class SqlSettingsStore:
         night), or release it with [] (night end / watchdog cancel / boot)."""
         await self.upsert(ctx, NIGHT_HOLD_KEY, sorted({m for m in served_models if m}))
 
+    async def render_hold_names(self, ctx: SessionContext) -> frozenset[str]:
+        """`{RENDER_HOLD_NAME}` while a render that unloaded the language model runs, else
+        empty. A lapsed or unreadable record reads as no hold."""
+        raw = await self.get(ctx, RENDER_HOLD_KEY, None)
+        if isinstance(raw, bool) or not isinstance(raw, int | float) or raw <= time.time():
+            return frozenset()
+        return frozenset({RENDER_HOLD_NAME})
+
+    async def set_render_hold(self, ctx: SessionContext, until: float | None) -> None:
+        """Hold the box for a render until `until` (epoch seconds), or release it with None."""
+        await self.upsert(ctx, RENDER_HOLD_KEY, until)
+
+    async def load_hold_names(self, ctx: SessionContext) -> frozenset[str]:
+        """The holds that refuse an on-demand load: code mode's and a render's. A jmolt night is
+        left out, so an owner turn at 3am can still load (see `box_hold_names`)."""
+        return await self.code_mode_hold_names(ctx) | await self.render_hold_names(ctx)
+
     async def box_hold_names(self, ctx: SessionContext) -> frozenset[str]:
-        """The union of every box reservation — code mode OR a jmolt night. A background local
-        load / the worker's job loop defers while this is non-empty. One accessor so the worker
-        pause and the WarmKeeper honor both holds through a single read."""
-        return await self.code_mode_hold_names(ctx) | await self.night_hold_names(ctx)
+        """The union of every box reservation — code mode, a jmolt night, or a render. A
+        background local load / the worker's job loop defers while this is non-empty. One
+        accessor so the worker pause and the WarmKeeper honor every hold through a single read."""
+        return (
+            await self.code_mode_hold_names(ctx)
+            | await self.night_hold_names(ctx)
+            | await self.render_hold_names(ctx)
+        )
 
     async def jcode_planner_model(self, ctx: SessionContext) -> str:
         """The stored planner selection for code mode: a served-model id, the

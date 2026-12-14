@@ -26130,6 +26130,17 @@ button.task-band:active {
 .mugo {
   margin-top: 14px;
 }
+.mulend {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.mulend p {
+  margin: 0 0 10px;
+}
+
 .muacts {
   display: flex;
   gap: 8px;

@@ -635,3 +635,16 @@ async def test_a_background_probe_is_polled_to_its_numbers(tmp_path: Path) -> No
     with pytest.raises(HTTPException) as exc:
         await debug_image.music_probe_status("nope", PRINCIPAL)
     assert exc.value.status_code == 404
+
+
+async def test_free_now_frees_a_warm_model_at_once(tmp_path: Path) -> None:
+    """A render that borrowed the LLM's memory frees its model as it ends, not after the
+    keep-warm timer, so the language model finds its room to reload."""
+    gateway = FakeComfyUiGateway()
+    svc, _, _, _ = _service(_provision(tmp_path), gateway=gateway, idle_unload_s=600, sleep=_hang)
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert gateway.frees == []
+    await svc.free_now()
+    assert len(gateway.frees) == 1 and svc._warm is None
+    await svc.free_now()
+    assert len(gateway.frees) == 1, "nothing warm, nothing to free"
