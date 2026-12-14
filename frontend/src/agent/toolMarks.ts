@@ -3,7 +3,14 @@
 // docs/mocks/browse-trace/inline-tool-marks.html, owner request 2026-10-06). Pure, so the
 // placement and the wording are testable without rendering a bubble.
 
-import { coderCount, coderLabel, coderTodos, isCoderTool, stepLabel } from "./toolSummary";
+import {
+  coderCount,
+  coderLabel,
+  coderRunKey,
+  coderTodos,
+  isCoderTool,
+  stepLabel,
+} from "./toolSummary";
 import type { ToolActivity } from "./transcript";
 
 export interface ToolMarkGroup {
@@ -44,13 +51,16 @@ export function toolMarks(
   }
   return groups.map(({ offset, tools: group }) => {
     const first = group[0] as ToolActivity;
-    const same = group.every((t) => t.name === first.name);
+    const runKey = (t: ToolActivity) =>
+      isCoderTool(t.name) ? coderRunKey(t.name, t.args) : t.name;
+    const same = group.every((t) => runKey(t) === runKey(first));
     const label = group.every((t) => coderTodos(t.name, t.summary))
       ? "Updated the plan"
       : same && isCoderTool(first.name)
         ? coderLabel(
             first.name,
             group.reduce((n, t) => n + coderCount(t.name, t.args), 0),
+            first.args,
           )
         : group.length === 1
           ? stepLabel(first.name)

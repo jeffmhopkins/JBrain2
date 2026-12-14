@@ -612,6 +612,112 @@ async def test_searxng_fallback_spells_the_site_filters_as_operators() -> None:
     assert seen[0].url.params["q"] == "showtimes site:a.com"
 
 
+_BIRD_SITES = SearchOptions(include_domains=("birdsoftheworld.org", "audubon.org"))
+# The 2026-12-14 shape: an engine that ignored the `site:` operators led with off-site hits.
+_SEARX_OFF_SITE = {
+    "results": [
+        {"title": "Brown University", "url": "https://www.brown.edu/", "content": "research"},
+        {"title": "BOW", "url": "https://birdsoftheworld.org/bow/brnpel", "content": "mass"},
+        {"title": "Memorial", "url": "https://www.wpri.com/news/brown", "content": "shooting"},
+        {
+            "title": "Audubon",
+            "url": "https://www.audubon.org/field-guide/brown-pelican",
+            "content": "x",
+        },
+        {"title": "Field", "url": "https://field.audubon.org/brown-pelican", "content": "x"},
+        {"title": "Look-alike", "url": "https://notaudubon.org/brown-pelican", "content": "x"},
+    ]
+}
+
+
+def test_site_filters_admit_the_site_and_its_subdomains_only() -> None:
+    assert _BIRD_SITES.admits("https://www.audubon.org/x")
+    assert _BIRD_SITES.admits("https://field.audubon.org:443/x")
+    assert not _BIRD_SITES.admits("https://notaudubon.org/x")
+    assert not _BIRD_SITES.admits("https://www.brown.edu/")
+    blocked = SearchOptions(exclude_domains=("brown.edu",))
+    assert not blocked.admits("https://news.brown.edu/a") and blocked.admits("https://a.org/")
+    assert SearchOptions().admits("https://anything.example/")
+
+
+def test_site_filters_read_the_real_host_of_odd_urls_and_filter_spellings() -> None:
+    """A hand-rolled host parse let userinfo, a bare fragment or a trailing dot slip past an
+    exclude filter; a filter written with `www.` or in Unicode must still match its site."""
+    blocked = SearchOptions(exclude_domains=("brown.edu",))
+    for url in ("https://u:p@brown.edu/", "https://brown.edu#x", "https://brown.edu.:443/"):
+        assert not blocked.admits(url), url
+    assert SearchOptions(include_domains=("www.audubon.org",)).admits("https://audubon.org/x")
+    assert SearchOptions(include_domains=("münchen.de",)).admits("https://xn--mnchen-3ya.de/")
+    assert not _BIRD_SITES.admits("") and not _BIRD_SITES.admits("https://[::1/")
+    assert blocked.admits("")
+
+
+async def test_a_site_filtered_search_drops_an_off_site_knowledge_panel() -> None:
+    body = {
+        **_SEARX_OFF_SITE,
+        "infoboxes": [
+            {"infobox": "Brown University", "urls": [{"url": "https://en.wikipedia.org/x"}]}
+        ],
+    }
+    result = await _searx(lambda r: httpx.Response(200, json=body)).search(
+        "brown pelican", options=_BIRD_SITES
+    )
+    assert result.infobox is None
+    unfiltered = await _searx(lambda r: httpx.Response(200, json=body)).search("brown pelican")
+    assert unfiltered.infobox is not None
+
+
+async def test_a_window_with_nothing_on_the_asked_sites_is_retried_without_it() -> None:
+    seen: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        tr = request.url.params.get("time_range", "")
+        seen.append(tr)
+        rows = _SEARX_OFF_SITE["results"]
+        return httpx.Response(200, json={"results": [rows[0]] if tr else rows})
+
+    result = await _searx(handle).search("brown pelican", time_range="day", options=_BIRD_SITES)
+    assert seen == ["day", ""] and result.window_dropped
+    assert [h.url for h in result.hits][0] == "https://birdsoftheworld.org/bow/brnpel"
+
+
+async def test_searxng_hits_outside_the_site_filter_are_dropped() -> None:
+    result = await _searx(lambda r: httpx.Response(200, json=_SEARX_OFF_SITE)).search(
+        "brown pelican lifespan", options=_BIRD_SITES
+    )
+    assert [h.url for h in result.hits] == [
+        "https://birdsoftheworld.org/bow/brnpel",
+        "https://www.audubon.org/field-guide/brown-pelican",
+        "https://field.audubon.org/brown-pelican",
+    ]
+    assert result.source == "searxng"
+
+
+async def test_searxng_left_thin_by_the_site_filter_asks_the_hosted_tiers() -> None:
+    """Two of six SearXNG hits on the asked sites is too few: the hosted tier gets the search,
+    and its own off-site hits are held to the filter too."""
+    body = {"results": _SEARX_OFF_SITE["results"][:3]}
+    hosted, calls = _hosted_spy(
+        HostedOutcome(
+            [
+                SearchHit("Off", "https://www.brown.edu/", "s"),
+                SearchHit("On", "https://www.audubon.org/brown-pelican", "s"),
+            ]
+        )
+    )
+    result = await _searx_hosted(body, hosted).search("brown pelican", options=_BIRD_SITES)
+    assert len(calls) == 1 and result.source == "tavily"
+    assert [h.url for h in result.hits] == ["https://www.audubon.org/brown-pelican"]
+
+
+async def test_a_hosted_tier_with_only_off_site_hits_does_not_answer() -> None:
+    body = {"results": _SEARX_OFF_SITE["results"][:2]}
+    hosted, _ = _hosted_spy(HostedOutcome([SearchHit("Off", "https://www.brown.edu/", "s")]))
+    result = await _searx_hosted(body, hosted).search("brown pelican", options=_BIRD_SITES)
+    assert result.source == "searxng"
+    assert [h.url for h in result.hits] == ["https://birdsoftheworld.org/bow/brnpel"]
+
+
 def test_domain_list_normalizes_and_caps() -> None:
     assert domain_list(["https://www.EpicTheatres.com/our-theatres/x", "epictheatres.com"]) == (
         "epictheatres.com",
@@ -623,7 +729,7 @@ def test_domain_list_normalizes_and_caps() -> None:
 
 async def test_web_search_tool_passes_the_agents_controls_through() -> None:
     hosted, calls = _hosted_spy(
-        HostedOutcome([SearchHit("E", "https://e.example/", "x", "2026-09-30")])
+        HostedOutcome([SearchHit("E", "https://www.epictheatres.com/e", "x", "2026-09-30")])
     )
     seen: list[SearchOptions | None] = []
 
