@@ -95,4 +95,26 @@ describe("toolMarks for a Coder turn", () => {
     };
     expect(toolMarks([todo], 10)[0]?.label).toBe("Updated the plan");
   });
+
+  it("names the desktop's calls for what they did, folding only one action", () => {
+    const desk = (id: string, title: string, at: number): ToolActivity => ({
+      ...tool(id, "coder.other", at),
+      args: { title },
+    });
+    const spot = (o: number) => (o <= 20 ? 25 : o);
+    const marks = toolMarks(
+      [desk("a", "desktop_screenshot", 10), desk("b", "desktop_screenshot", 20)],
+      50,
+      spot,
+    );
+    expect(marks.map((m) => m.label)).toEqual(["Took 2 screenshots"]);
+    expect(toolMarks([desk("c", "desktop_click", 5)], 10)[0]?.label).toBe("Clicked");
+    // A click and a screenshot on one spot are two different things, not "Took 2 steps".
+    const mixed = toolMarks(
+      [desk("d", "desktop_click", 10), desk("e", "desktop_key", 20)],
+      50,
+      spot,
+    );
+    expect(mixed.map((m) => m.label)).toEqual(["2 tools used"]);
+  });
 });
