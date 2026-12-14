@@ -1,6 +1,6 @@
 # JBrain2 — News Feed Tool Plan
 
-> **Status:** In progress · **Last verified:** 2026-08-23 · **Waves:** A✅ B✅ C◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** A✅ B✅ C◻️
 
 A curated RSS/Atom feed source (`news_feed`) for jerv's gather, so the daily-news
 brief's discovery step stops depending on the search engines that throttle a
@@ -51,9 +51,10 @@ Two structural facts drive the whole design:
 When this plan shipped, the `daily_news` preset used the two-phase **scout → read**
 gather (it set `min_reads`). Since the V3 promotion (2026-08-13) `daily_news` runs the
 lean `briefing` engine instead (`DAILY_NEWS_V2_PLAN.md`; `agent/daily_briefing.py`,
-which gathers by fixed beats over the same curated feeds), and no preset sets
-`min_reads` today — the two-phase path stays live for future `min_reads` presets.
-That path deliberately separates discovery (the `research_scout`, whose
+which gathers by fixed beats over the same curated feeds). The two-phase path, its
+`research_scout` / `research_fetch` personas and the `min_reads` / `news_feeds` preset fields
+were deleted with `deep_research` (`JERV_PLANS_AND_TASKS_PLAN.md` P4); what follows is how it
+worked. That path deliberately separates discovery (the `research_scout`, whose
 prose is discarded — only the URLs it touched survive) from reading (the
 `research_fetch` reader, which is search-less by design so it can't wander, guarded by a
 test). That separation is why the integration is phased:

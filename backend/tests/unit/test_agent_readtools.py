@@ -1669,8 +1669,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "spawn_subagent.tool": (
             "spawn_subagent",
-            6,
-            "5ff0dd2c682b2ddc1f65fae2c582d87000c2d5b5124a032874de1bd4676e750f",
+            7,
+            "b90e379d2e1a76a8b8882a7c6bbfcf58501eb9d0599eb73d9f15f109dd982dfd",
         ),
         "external_video.tool": (
             "external_video",

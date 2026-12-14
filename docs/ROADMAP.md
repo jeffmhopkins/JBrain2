@@ -220,8 +220,9 @@ deferred.)*
   seeded disabled + Ops-fireable (migration 0066).
 - **Sub-agent spawning** ✅ (`archive/SUBAGENT_SPAWNING_PLAN.md`,
   `archive/SUBAGENT_FEEDING_WAVES_PLAN.md`) — `jerv` fans out web-sandboxed
-  research/review/summarize sub-agents (`agent/spawn.py`, migration 0105).
-  *Deferred:* feeding-wave run-log persistence + live SSE.
+  research sub-agents (`agent/spawn.py`, migration 0105). The feeding waves and the
+  review/summarize personas were removed in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4: a fan is
+  flat, and dependent stages are a plan.
 - **Exact-math tools** ✅ (`archive/EXACT_MATH_TOOLS_PLAN.md`) — `calculate` (exact
   in-process arithmetic over a restricted AST + sympy; `agent/mathtools.py`) and
   `run_python` (the egress-free, read-only `pysandbox` compose sidecar;
@@ -232,7 +233,7 @@ deferred.)*
   not embody one) and reverses the `proposed/JERV_CONTEXT_BUDGET_PLAN.md` §5 rejection
   on the trigger that document itself named. Also adds per-tool-call duration + an
   `agent.tool_call` log line, which nothing recorded before.
-  *Residual:* `teacher` and `summarize` now enforce restraint by prompt where an empty
+  *Residual:* `teacher` (and, until P4 removed it, `summarize`) enforces restraint by prompt where an empty
   allowlist used to enforce it structurally — worth watching in live use.
 
 - **Jerv plans as tasks** 🟡 (`plans/JERV_PLANS_AND_TASKS_PLAN.md`, P1 ✅) — `plan` writes a

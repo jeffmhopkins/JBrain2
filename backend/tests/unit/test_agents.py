@@ -25,11 +25,9 @@ from jbrain.agent.agents import (
     OWNER_AGENTS,
     RESEARCH_TOOLS,
     RETIRED_PERSONAS,
-    REVIEW_TOOLS,
     SPAWN_TOOL,
     STORABLE_OWNER_AGENTS,
     SUBAGENT_PERSONAS,
-    SUMMARIZE_TOOLS,
     WEB_TOOLS,
     PersonaResolutionError,
     agent_for,
@@ -44,7 +42,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_fourteen_agents_are_defined() -> None:
+def test_twelve_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -53,8 +51,6 @@ def test_fourteen_agents_are_defined() -> None:
                 "jerv",
                 "archivist",
                 "research",
-                "review",
-                "summarize",
                 "intake",
                 "jmolt",
                 "jmolt_observer",
@@ -277,12 +273,11 @@ def test_archivist_tools_are_archivist_only() -> None:
     assert AGENTS["teacher"].tools == MATH_TOOLS | {"ask_owner"}
 
 
-def test_subagent_personas_are_web_sandboxed_and_kb_less() -> None:
-    """research/review read the web + clock; summarize is a pure transform with no tools;
-    none reads the knowledge base, none holds `current_location` (M2), and — since
-    child-initiated nesting was removed — NONE holds `spawn_subagent`: children are
-    always leaves."""
-    research, review, summarize = (AGENTS["research"], AGENTS["review"], AGENTS["summarize"])
+def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
+    """research reads the web + clock; it does not read the knowledge base, does not hold
+    `current_location` (M2), and — since child-initiated nesting was removed — does not
+    hold `spawn_subagent`: children are always leaves."""
+    research = AGENTS["research"]
     assert (
         research.tools
         == RESEARCH_TOOLS
@@ -296,38 +291,18 @@ def test_subagent_personas_are_web_sandboxed_and_kb_less() -> None:
             "portal_search",
         }
     )
-    assert review.tools == REVIEW_TOOLS == RESEARCH_TOOLS
-    # The categorized search tools + the curated feed source ride the research children too.
-    assert {"news_search", "science_search", "news_feed"} <= RESEARCH_TOOLS
-    # summarize is no longer tool-LESS: it holds the arithmetic pair, because rolling a set
-    # of findings into a summary is exactly where a total or a percentage gets invented.
-    # Neither tool reads or egresses anything, so the sandbox is unchanged.
-    assert summarize.tools == SUMMARIZE_TOOLS == MATH_TOOLS
-    assert not (SUMMARIZE_TOOLS & WEB_TOOLS)
-    for p in (research, review, summarize):
-        assert p.reads_knowledge_base is False
-        assert "current_location" not in (p.tools or frozenset())
-        # No child persona can spawn — the tree is exactly two levels (jerv → leaves).
-        assert SPAWN_TOOL not in (p.tools or frozenset())
+    assert research.reads_knowledge_base is False
+    assert "current_location" not in (research.tools or frozenset())
+    # No child persona can spawn — the tree is exactly two levels (jerv → leaves).
+    assert SPAWN_TOOL not in (research.tools or frozenset())
 
 
-def test_spawn_set_matches_the_subagent_personas() -> None:
-    """The closed spawn set is exactly the three child personas — `spawn_subagent`
-    validates against it BEFORE agent_for (which would otherwise resolve an unknown
-    name to the KB-capable curator)."""
-    assert (
-        frozenset(
-            {
-                "research",
-                "review",
-                "summarize",
-            }
-        )
-        == SUBAGENT_PERSONAS
-    )
+def test_spawn_set_is_the_research_persona() -> None:
+    """The closed spawn set is the one child persona — `spawn_subagent` validates against
+    it BEFORE agent_for (which would otherwise resolve an unknown name to the KB-capable
+    curator). review and summarize went with the feeding waves."""
+    assert frozenset({"research"}) == SUBAGENT_PERSONAS
     assert SUBAGENT_PERSONAS <= AGENT_NAMES
-    # The spawnable personas are all KB-less sandboxes — never the curator.
-    assert "curator" not in SUBAGENT_PERSONAS
     assert all(AGENTS[p].reads_knowledge_base is False for p in SUBAGENT_PERSONAS)
 
 
@@ -815,24 +790,16 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v72",
-            "8d1445a411fc7f90d70599fd11b9e75962b0e632846d73349a5efa0bef59d5d7",
+            "agent-jerv-v73",
+            "2025116141914baefec88e5dc3e123e14aa95186463ebbad85302e99deaa7e66",
         ),
         "archivist": (
             "agent-archivist-v16",
             "34858bbdbff9aae808d0c5d3b425b5678e4774db7df73a5f156486d41820949c",
         ),
         "research": (
-            "agent-research-v19",
-            "ab4e1be21082237cfe3b39033d2fa8ca49aa5f3cd9ce7586e508a9a26bb3b4bf",
-        ),
-        "review": (
-            "agent-review-v9",
-            "3f613ba4c7ef9dce422be2e4a33e0678e589614a077b7254548df863f697426f",
-        ),
-        "summarize": (
-            "agent-summarize-v4",
-            "e8fe5b83e26d53a0fb43bb9d6759f323dcbe5faa0420d66e25eae6a8ea0fcf52",
+            "agent-research-v20",
+            "0feb048bd0c6d6412afd9c584554775f025ffd4ca8c769a0ce263fc7340caecb",
         ),
         "intake": (
             "agent-intake-v2",

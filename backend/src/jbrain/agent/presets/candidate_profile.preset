@@ -8,7 +8,6 @@
 # docs/archive/REPORT_PRESET_PLAN.md.
 name: candidate_profile
 description: Evidence-first accountability profile of one candidate — voting/legislative record, career & offices held, finances & funding, positions over time, and controversies/legal record, with campaign rhetoric checked against the record.
-output_kind: report
 sources: web
 
 question: "Candidate accountability profile — {{candidate}} for {{office}}"

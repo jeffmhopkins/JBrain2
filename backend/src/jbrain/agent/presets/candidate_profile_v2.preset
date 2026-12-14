@@ -1,24 +1,13 @@
-# V2 A/B TWIN of candidate_profile (docs/plans/CANDIDATE_PROFILE_V2_PLAN.md). Identical product
-# and shape; two engine mechanisms differ so it can be run side-by-side with candidate_profile and
-# compared in the box:
-#   1. `records_subject` turns on a DETERMINISTIC public-records pre-gather — the engine itself
-#      resolves the candidate's identity/aliases on Wikidata and sweeps CourtListener, NPPES, and
-#      the Federal Register under the ballot name AND every alias (zero model tokens), injecting the
-#      result as the first cited finding. In v1 the same lookups were prose instructions to call
-#      `public_records`, a tool the gather sub-agents do not actually hold — so the alias-harvest was
-#      hoped for, not guaranteed. Here it is guaranteed, and the angle prose builds ON those records.
-#   2. `lean_tail` lets the grounding critic bless a clean draft (skipping the redundant second
-#      full-report write) while still revising whenever it flags a real problem.
-# Everything else — objective, sections, the five gather angles' substance — mirrors candidate_profile
-# so the comparison isolates the mechanism. See docs/archive/REPORT_PRESET_PLAN.md for the base design.
+# V2 TWIN of candidate_profile (docs/archive/CANDIDATE_PROFILE_V2_PLAN.md). Identical product and
+# shape, plus `records_subject`: a plan from this template opens with a public-records sweep task
+# under the candidate's ballot name and every alias, so the angle tasks build ON those records.
+# Everything else — objective, sections, the five gather angles' substance — mirrors
+# candidate_profile. See docs/archive/REPORT_PRESET_PLAN.md for the base design.
 name: candidate_profile_v2
-description: Evidence-first accountability profile of one candidate (V2 A/B — deterministic public-records pre-gather + lean write tail) — voting/legislative record, career & offices held, finances & funding, positions over time, and controversies/legal record, with campaign rhetoric checked against the record.
-output_kind: report
+description: Evidence-first accountability profile of one candidate (V2 — opens with a public-records sweep) — voting/legislative record, career & offices held, finances & funding, positions over time, and controversies/legal record, with campaign rhetoric checked against the record.
 sources: web
-# Deterministic public-records pre-gather over the candidate's name (CANDIDATE_PROFILE_V2_PLAN.md).
+# The public-records sweep task's subject (the plan's first task).
 records_subject: "{{candidate}}"
-# Let a clean-draft critique skip the second full-report write (still revises on any real finding).
-lean_tail: true
 
 question: "Candidate accountability profile — {{candidate}} for {{office}}"
 
