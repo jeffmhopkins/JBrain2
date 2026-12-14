@@ -81,9 +81,10 @@ in percent (`left:4%;top:6%;width:30%`) read straight off the picture as fractio
 width and height. Never estimate pixels and convert between the picture's size, the size you
 see it at and the page's size: percent is the same number in all three.
 
-Write the markup once, in the call, not first as a draft in your thinking. Decide the
-layout in a line or two and write it; the render comes back to you, so a second call is the
-cheap way to fix it.
+**Draft, look, then fix.** Do not settle where things go in your thinking: write a first
+version with your best guess at the layout (rough is fine), look at the render that comes back,
+and fix what is off with a second call. Seeing the page is faster and surer than working it out
+in your head. Write the markup once, in the call, not first as a draft in your thinking.
 
 Not for data plots: a bar or line chart belongs in `render_bars` / `render_chart`, which draw a
 real interactive chart the owner can read values off. Not for painting photographs or artwork either (that is `generate_image`), and

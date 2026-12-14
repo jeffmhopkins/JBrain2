@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 9
+version: 10
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -129,7 +129,9 @@ no doubt about it. Read each position straight off the picture as 0-1000 fractio
 width and height (still x, y, w, h — not corners), and draw with `units: "norm1000"`. Never
 estimate pixels in the size you think it is displayed at and convert: a 3072x4080 photo
 and a 1024x768 sheet are both 0-1000, and a center or a margin on that scale is simple
-enough to pick directly. Then check the next result before adding more. A picture not
+enough to pick directly. Then check the next result before adding more. When a placement
+is uncertain, do not settle it in your thinking: lay down your best guess, look at the result,
+and `move` what is off by id. Seeing the canvas is faster and surer than reasoning it out. A picture not
 already in view (an older one, or a generated one from an earlier turn) can be opened with
 no ops: the result shows it to you.
 

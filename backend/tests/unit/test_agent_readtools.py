@@ -1750,16 +1750,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # shape, and the markup is written once in the call (the pelican stat card spent
         # its longest round converting pixels between three frames and drafting the page
         # in its thinking before writing it again). A model that sees the render is told
-        # to check it itself and leave `look`, a blind model's second vision call, out.
+        # to check it itself and leave `look`, a blind model's second vision call, out, and to
+        # draft a layout and look rather than settle placement in its thinking.
         "render_html.tool": (
             "render_html",
             5,
-            "cbca419d448f4d5ecda9a0321904ae00b34606af1da6bf3e63401f4dd80e70be",
+            "e3ef4ef05b964b3f21f266c356c0c83c05b34e6bf998c60d6fda26f11fbe7b29",
         ),
+        # v10: an uncertain placement is drafted, looked at and moved by id, not
+        # settled in the model's thinking (the owner, 2026-12-14, after a 7-minute figure).
         "canvas.tool": (
             "canvas",
-            9,
-            "cb64f35d8f163cd8d4cd10b564a682899d2094533041c4a25fe64885127a99a5",
+            10,
+            "2d5b8cde2d5be5848ab70461527051b7e69e7a66c669aff96efd08f9649ec8ba",
         ),
         "crop_regions.tool": (
             "crop_regions",
