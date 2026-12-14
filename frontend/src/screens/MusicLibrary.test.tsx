@@ -31,6 +31,7 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
     starred: false,
     tags: [],
     inLibrary: true,
+    cover: false,
     ...over,
   };
 }

@@ -20,6 +20,7 @@ import {
   TrashIcon,
 } from "../components/icons";
 import { type TrackPlayer, fmtTime } from "./MusicPlayer";
+import { useCoverUrl } from "./musicCover";
 
 export type LibrarySort = "date" | "name" | "tag" | "starred";
 const SORTS: Array<{ id: LibrarySort; label: string }> = [
@@ -218,14 +219,12 @@ export function MusicLibrary({
         onTap={() => onOpen(t)}
         actions={actions(t)}
         lead={
-          <button
-            type="button"
-            className="mupp sm"
+          <PlayButton
+            track={t}
+            playing={playing}
+            label={playing ? `Pause ${name}` : `Play ${name}`}
             onClick={() => player.toggle(t)}
-            aria-label={playing ? `Pause ${name}` : `Play ${name}`}
-          >
-            {playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-          </button>
+          />
         }
       >
         <span className="murow-open">
@@ -339,6 +338,32 @@ export function MusicLibrary({
       )}
       {sharing && <TrackShareSheet track={sharing} onClose={() => setSharing(null)} />}
     </>
+  );
+}
+
+/** A row's play button, wearing the track's cover when it has one. */
+function PlayButton({
+  track,
+  playing,
+  label,
+  onClick,
+}: {
+  track: GeneratedMusicOut;
+  playing: boolean;
+  label: string;
+  onClick: () => void;
+}): ReactNode {
+  const cover = useCoverUrl(track);
+  return (
+    <button
+      type="button"
+      className={`mupp sm${cover ? " mucovered" : ""}`}
+      style={cover ? { backgroundImage: `url(${cover})` } : undefined}
+      onClick={onClick}
+      aria-label={label}
+    >
+      {playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+    </button>
   );
 }
 

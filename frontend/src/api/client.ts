@@ -4235,6 +4235,8 @@ export interface GeneratedMusicOut {
   tags: string[];
   /** Whether the library lists it: jerv's chat tracks start outside until Add to library. */
   inLibrary: boolean;
+  /** Whether it has cover art (`fetchMusicCover`), made only when the owner asks. */
+  cover: boolean;
 }
 
 /** What the library may change about a track (`PATCH /api/music/generated/{id}`); an absent
@@ -9964,6 +9966,23 @@ export const api = {
   // Fetched whole as a Blob (played from an object URL) rather than pointed at by an
   // <audio src>: the route serves no byte ranges, so only a local blob can be scrubbed,
   // and this way the bytes ride the authenticated transport like every other call.
+  /** Draw a cover for a track with the on-box image model, from its style and lyrics. A 409
+   * means something else is rendering; a 503 that it won't fit beside the language model. */
+  async makeMusicCover(id: string): Promise<GeneratedMusicOut> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/cover`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** A track's cover PNG, fetched through the authenticated client (an <img src> can't carry
+   * the owner's auth). */
+  async fetchMusicCover(id: string): Promise<Blob> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/cover`);
+    return response.blob();
+  },
+
   async fetchMusicAudio(id: string): Promise<Blob> {
     const response = await request(`/api/music/generated/${encodeURIComponent(id)}/audio`);
     return response.blob();

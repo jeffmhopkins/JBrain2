@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -101,6 +101,17 @@ Then, on the owner's word the same evening:
   becomes a JShare `audio` item, so no copy is stored, sharing again hands back the same link
   (an advisory lock makes two shares at once one), deleting the track unpublishes it, and JShare is where it is renamed or unpublished. This is the Music screen's library, not
   M6's per-game set library, which still waits on M4.
+- **Covers** (owner, 2026-12-14: "only on demand", and no memory trouble): Playback's **Make
+  cover** draws a square cover with klein at the core's *small* size (768 px), from a prompt
+  built in `music/cover.py` out of the track's style, name and first four sung lines (no model
+  call, and no lettering asked for). `POST /api/music/generated/{id}/cover` renders through
+  `ImageRenderService.render_generate`, so it takes the same lock as every track and picture
+  and is admitted only if it fits beside the language model; while anything else holds the
+  lock it is refused at once (409, `busy()`), never queued behind a minutes-long track. The PNG
+  is `generated_music.cover_sha256` (migration 0307, in the column-level UPDATE grant and in
+  `blob_refs`), served at `GET …/{id}/cover`; it is not a `generated_images` row, so covers stay
+  out of the Images gallery. A replaced cover's PNG stays in the blob store, keep-all like the
+  audio.
 
 **The memory estimate, measured (2026-12-14).** The first guesses (14 GB + 2 GB a minute
 standard, 24 GB + 3 GB a minute XL) refused the owner's 3 min XL track with 26.1 GB free

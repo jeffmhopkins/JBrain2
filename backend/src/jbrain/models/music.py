@@ -1,9 +1,10 @@
-"""Generated music ORM + repo (migrations 0301, 0304, 0305, 0306). `generated_music` is
+"""Generated music ORM + repo (migrations 0301, 0304, 0305, 0306, 0307). `generated_music` is
 owner-only, like `generated_images`: one row per track the Music launcher or jerv renders,
 recording the result blob and the musical frame it was asked for (tags, length, BPM, key,
 metre, seed, and the lyrics, blank for an instrumental, with their language) so a track can be
 rendered again. That record is immutable; only the library's own columns (name, star, tags,
-whether the library lists it) take an UPDATE, and the grant is column-level to keep it so.
+whether the library lists it, its cover) take an UPDATE, and the grant is column-level
+to keep it so.
 
 `GeneratedMusicRepo` takes the caller's already-RLS-scoped session, so the owner-only firewall
 is Postgres', not these methods'.
@@ -62,6 +63,8 @@ class GeneratedMusic(Base):
     starred: Mapped[bool] = mapped_column(Boolean, server_default="false")
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     in_library: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    # The owner's on-demand cover art (migration 0307), a PNG blob; None until one is made.
+    cover_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -165,6 +168,25 @@ class GeneratedMusicRepo:
                 .values(**values)
                 .execution_options(synchronize_session=False)
             )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
+    async def set_cover(
+        self, session: AsyncSession, music_id: str, sha256: str
+    ) -> GeneratedMusic | None:
+        """Point a track at a new cover; the last one's blob stays (keep-all)."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        await session.execute(
+            update(GeneratedMusic)
+            .where(GeneratedMusic.id == key)
+            .values(cover_sha256=sha256)
+            .execution_options(synchronize_session=False)
+        )
         row = await self.get(session, music_id)
         if row is not None:
             await session.refresh(row)

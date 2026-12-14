@@ -30,6 +30,7 @@ def _row(**over: Any) -> GeneratedMusic:
     row = _track(**over)
     row.created_at = WHEN
     for name, value in (("title", ""), ("starred", False), ("tags", []), ("in_library", True)):
+        # cover_sha256 stays None: no cover until one is made.
         if getattr(row, name) is None:
             setattr(row, name, value)
     return row

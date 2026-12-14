@@ -48,6 +48,7 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
     starred: false,
     tags: [],
     inLibrary: false,
+    cover: false,
   };
 }
 

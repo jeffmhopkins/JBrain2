@@ -50,6 +50,7 @@ from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop_store
+from jbrain.music.cover import cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
 from jbrain.settings_store import SqlSettingsStore
@@ -91,6 +92,8 @@ class GeneratedMusicOut(_CamelModel):
     starred: bool
     tags: list[str]
     in_library: bool
+    # Whether the track has cover art; the picture itself is `/generated/{id}/cover`.
+    cover: bool
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -135,6 +138,7 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         starred=row.starred,
         tags=list(row.tags),
         in_library=row.in_library,
+        cover=row.cover_sha256 is not None,
     )
 
 
@@ -177,6 +181,22 @@ async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request
         blobs.path_for(row.blob_sha256),
         media_type=row.media_type,
         headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@list_router.get("/generated/{music_id}/cover")
+async def serve_music_cover(music_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+    """A track's cover art. RLS-scoped like the audio: a row the owner can't see, or one with
+    no cover, is a 404."""
+    blobs = _blobs(request)
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _repo(request).get(session, music_id)
+    if row is None or row.cover_sha256 is None or not await blobs.exists(row.cover_sha256):
+        raise HTTPException(status_code=404, detail="no cover")
+    return FileResponse(
+        blobs.path_for(row.cover_sha256),
+        media_type="image/png",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=300"},
     )
 
 
@@ -439,6 +459,51 @@ async def generate_music(
         status, detail = classify(exc)
         raise HTTPException(status_code=status, detail=detail) from exc
     return _summary(row)
+
+
+# Square and the core's "small" size: a thumbnail and a Playback header, never a print, and
+# the cheapest klein render that still looks like art.
+_COVER_ASPECT = "square"
+_COVER_RESOLUTION = "small"
+
+
+@router.post("/generated/{music_id}/cover")
+async def make_music_cover(music_id: str, owner: OwnerDep, request: Request) -> GeneratedMusicOut:
+    """Draw a cover for a track on demand with the image model, from the track's style and
+    lyrics (`music/cover.py`), and keep it as the track's cover. It goes through the same
+    render core as every picture and track: one render at a time, admitted only if it fits
+    beside the language model, never by unloading it. A render already running (a track takes
+    minutes) is a 409 at once rather than a request queued behind it past the tunnel's timeout.
+    That check is best-effort (a render can take the lock just after it); the lock and the
+    admission inside `render_generate` are what keep two renders from sharing memory."""
+    ctx = ctx_for(owner)
+    async with scoped_session(_maker(request), ctx) as session:
+        row = await _repo(request).get(session, music_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    render = _render(request)
+    if render.busy():
+        raise HTTPException(
+            status_code=409,
+            detail="The box is rendering something else; make the cover once that's done.",
+        )
+    try:
+        png, _spec, _stats = await render.render_generate(
+            prompt=cover_prompt(row.prompt, row.lyrics, row.title),
+            aspect=_COVER_ASPECT,
+            resolution=_COVER_RESOLUTION,
+        )
+    except Exception as exc:
+        status, detail = classify(exc)
+        if status == 502:
+            detail = "the image model did not respond"
+        raise HTTPException(status_code=status, detail=detail) from exc
+    sha = await _blobs(request).put(png)
+    async with scoped_session(_maker(request), ctx) as session:
+        filed = await _repo(request).set_cover(session, music_id, sha)
+    if filed is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return _summary(filed)
 
 
 class MusicJobOut(_CamelModel):
