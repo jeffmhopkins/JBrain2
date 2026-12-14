@@ -38,7 +38,6 @@ function deps(over: Partial<FullBrainDeps> = {}): FullBrainDeps {
     chat: async function* () {},
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
-    listProposals: vi.fn(async () => []),
     getTranscript: vi.fn(async (): Promise<TranscriptTurn[]> => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),

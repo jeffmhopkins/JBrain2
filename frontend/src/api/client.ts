@@ -19,7 +19,6 @@ import type {
   EnactResult,
   LiveRun,
   ProposalDetail,
-  ProposalSummary,
   RunAnnouncement,
   SessionCreate,
   TranscriptTurn,
@@ -9681,16 +9680,6 @@ export const api = {
    * Powering on only starts the services — the caller then warms the coder separately. */
   async jcodeSetPower(on: boolean): Promise<JcodePowerStatus> {
     return (await request("/api/jcode/power", jsonInit("POST", { on }))).json();
-  },
-
-  // `sessionId` scopes the review inbox to a Full Brain chat: its own staged
-  // proposals plus the session-less background ones. Omit it for the full list.
-  async listProposals(sessionId?: string): Promise<ProposalSummary[]> {
-    const path = sessionId
-      ? `/api/proposals?session_id=${encodeURIComponent(sessionId)}`
-      : "/api/proposals";
-    const response = await request(path);
-    return (await response.json()) as ProposalSummary[];
   },
 
   async getProposal(id: string): Promise<ProposalDetail> {

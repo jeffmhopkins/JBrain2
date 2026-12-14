@@ -90,7 +90,7 @@ export function ProposalTree({
   return (
     <section className="proposal-tree" aria-label="Proposal">
       <div className="panel-bar">
-        <button type="button" className="back" aria-label="Back to proposals" onClick={onClose}>
+        <button type="button" className="back" aria-label="Back to chat" onClick={onClose}>
           ‹
         </button>
         <span className="ttl">{detail?.title || "Proposal"}</span>

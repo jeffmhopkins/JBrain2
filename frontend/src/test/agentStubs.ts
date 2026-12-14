@@ -17,7 +17,6 @@ export function stubFullBrainDeps(over: Partial<FullBrainDeps> = {}): FullBrainD
     chatResume: async function* () {},
     sessionLiveRun: vi.fn(async () => null),
     cancelChatRun: vi.fn(async () => {}),
-    listProposals: vi.fn(async () => []),
     getTranscript: vi.fn(async (): Promise<TranscriptTurn[]> => []),
     renameSession: vi.fn(async () => {}),
     deleteSession: vi.fn(async () => {}),

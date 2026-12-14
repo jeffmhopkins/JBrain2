@@ -175,7 +175,7 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
   return (
     <section className="intake-prop" aria-label="Intake link proposal">
       <div className="panel-bar">
-        <button type="button" className="back" aria-label="Back to proposals" onClick={onClose}>
+        <button type="button" className="back" aria-label="Back to chat" onClick={onClose}>
           ‹
         </button>
         <span className="ttl">Intake link</span>

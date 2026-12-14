@@ -601,7 +601,7 @@ export function App() {
   // the move sheet is one of them. The edit layer is a full screen, so it stays
   // an explicit term here.
   const modalDepth = useModalLayerCount();
-  // The home surface's own open layers (Full Brain Sessions/Proposals panel, an open
+  // The home surface's own open layers (Full Brain Sessions/Artifacts panel, an open
   // Proposal) — counted so the back gesture climbs them before it reaches the bare chat.
   const homeDepth = useHomeBackDepth();
   const overlayDepth =
@@ -658,7 +658,7 @@ export function App() {
     // Drops the depth immediately; the launcher plays its retreat off `open`.
     if (launcherOpen) return setLauncherOpen(false);
     // The home conversation surface is beneath everything above, so its own layers (an
-    // open Proposal, then the Sessions/Proposals panel) climb off only once nothing
+    // open Proposal, then the Sessions/Artifacts panel) climb off only once nothing
     // higher remains — and before the Tasks return, since they sit atop that chat.
     if (closeHomeBackLayer()) return;
     // A session opened from Tasks dropped its card to reveal the chat — climb back

@@ -237,9 +237,9 @@ export function HomeScreen({
   }, [consumeRestored]);
 
   // Let the app-level back gesture climb the conversation surface's own layers before it
-  // reaches the bare chat: an open Proposal (ProposalTree) sits atop the Proposals panel,
-  // which sits atop the chat — so back closes the proposal, then the panel, then stops.
-  const proposalOpen = fb.panel === "proposals" && fb.openProposal !== null;
+  // reaches the bare chat: an open Proposal (the sheet its chip opens) sits atop any
+  // panel, which sits atop the chat — so back closes the proposal, then the panel, then stops.
+  const proposalOpen = fb.openProposal !== null;
   const panelOpen = fb.panel !== "none";
   useRegisterHomeBack((panelOpen ? 1 : 0) + (proposalOpen ? 1 : 0) + (entryOpen ? 1 : 0), () => {
     if (proposalOpen) {
@@ -429,7 +429,7 @@ export function HomeScreen({
       {noteOpen ? (
         // Entry, with a note selected: that note's conversation in the main view. The
         // SHIPPED transcript (`AgentTranscript`, one definition, three hosts) with the
-        // Proposals panel behind its chip — and no Sessions panel, because the notes list
+        // proposal sheet behind its chip — and no Sessions panel, because the notes list
         // this opened from is Entry's picker.
         <NoteConversation
           fb={fb}
@@ -606,20 +606,22 @@ export function HomeScreen({
           conversational
             ? (dx) => {
                 if (noteOpen) {
-                  // An open Proposals panel takes the back-swipe first — closing what is
+                  // An open proposal sheet takes the back-swipe first — closing what is
                   // over the conversation before leaving the conversation is the same
                   // precedence the other modes have.
-                  if (fb.panel !== "none") {
-                    if (dx > 0) fb.setPanel("none");
+                  if (fb.openProposal !== null) {
+                    if (dx > 0) fb.setOpenProposal(null);
                     return;
                   }
                   if (dx > 0) closeNoteConversation();
                   else if (entryNote !== null && onOpenNoteById) onOpenNoteById(entryNote);
                   return;
                 }
-                if (fb.panel === "none") fb.setPanel(dx > 0 ? "sessions" : "proposals");
+                if (fb.openProposal !== null) {
+                  if (dx > 0) fb.setOpenProposal(null);
+                } else if (fb.panel === "none") fb.setPanel(dx > 0 ? "sessions" : "artifacts");
                 else if (fb.panel === "sessions" && dx < 0) fb.setPanel("none");
-                else if (fb.panel === "proposals" && dx > 0) fb.setPanel("none");
+                else if (fb.panel === "artifacts" && dx > 0) fb.setPanel("none");
               }
             : undefined
         }

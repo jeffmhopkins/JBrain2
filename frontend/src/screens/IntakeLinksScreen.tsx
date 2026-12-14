@@ -205,14 +205,14 @@ export function IntakeLinksScreen({ deps }: Props) {
         </span>
         <span className="intake-newtxt">
           <span className="nt">New intake link</span>
-          <span className="ns">Drafted with the assistant · approved in Proposals</span>
+          <span className="ns">Drafted with the assistant · approved in the chat</span>
         </span>
       </button>
       {showNew && (
         <p className="intake-new-explain">
           New links are drafted by the assistant. In Full Brain, ask it to “make an intake link” for
-          what you want to collect — a staged Proposal opens here and in your Proposals panel, where
-          you edit and approve it to mint the link.
+          what you want to collect — the chat shows a Review proposal chip that opens the draft,
+          where you edit and approve it to mint the link.
         </p>
       )}
 

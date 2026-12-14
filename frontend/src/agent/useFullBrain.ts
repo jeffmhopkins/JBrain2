@@ -23,14 +23,13 @@ import type {
   ChatEvent,
   ChatRequest,
   LiveRun,
-  ProposalSummary,
   RunAnnouncement,
   SessionCreate,
   TranscriptTurn,
 } from "./types";
 import { STEP_VIEWS } from "./views/registry";
 
-export type Panel = "none" | "sessions" | "proposals";
+export type Panel = "none" | "sessions" | "artifacts";
 
 /** A per-conversation agent-model pick (the omnibox long-press sheet): the local
  * catalog `id` the turn runs on plus its `label` for the composer indicator. The
@@ -236,7 +235,6 @@ export interface FullBrainDeps {
    * attaches to a run it did not start (the desk panel's spoken turn). Optional: a view
    * without it keeps the poll and visibility refresh alone. */
   chatEvents?: (signal?: AbortSignal) => AsyncGenerator<RunAnnouncement>;
-  listProposals: (sessionId?: string) => Promise<ProposalSummary[]>;
   getTranscript: (sessionId: string) => Promise<TranscriptTurn[]>;
   renameSession: (id: string, title: string) => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
@@ -259,7 +257,6 @@ const LIVE: FullBrainDeps = {
   sessionLiveRun: api.sessionLiveRun,
   cancelChatRun: api.cancelChatRun,
   chatEvents: api.chatEvents,
-  listProposals: api.listProposals,
   getTranscript: api.getTranscript,
   renameSession: api.renameSession,
   deleteSession: api.deleteSession,
@@ -384,10 +381,6 @@ export interface FullBrain {
   /** The agents a new chat may use in this mode — drives the panel's picker
    * (Research offers Jerv + Teacher; Full Brain only Curator). */
   agentOptions: readonly string[];
-  proposals: ProposalSummary[];
-  /** Refetch the staged-proposals list (it drops anything no longer open) — fired
-   * after a proposal is enacted/minted so the panel never shows a stale row. */
-  reloadProposals: () => void;
   /** Refetch the session list + re-sync the open session by id — fired after an
    * in-card plan action (approve/edit/stop/continue) so the out-of-card plan_status
    * surfaces (composer pill + Chats badge) update without waiting for the next turn. */
@@ -508,7 +501,7 @@ export function useFullBrain(
 ): FullBrain {
   const { listSessions, createSession, chat, chatResume, cancelChatRun } = deps;
   const { sessionLiveRun, chatEvents } = deps;
-  const { listProposals, getTranscript } = deps;
+  const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
   const enabled = mode !== null;
@@ -519,7 +512,6 @@ export function useFullBrain(
   // open the latest chat, so the requested session isn't clobbered before it loads.
   const pendingOpenRef = useRef<string | null>(null);
   const [panel, setPanel] = useState<Panel>("none");
-  const [proposals, setProposals] = useState<ProposalSummary[]>([]);
   const [openProposal, setOpenProposal] = useState<string | null>(null);
   // Live transcript keyed by session id, so an in-flight turn streams into ITS
   // session's buffer even while another chat is on screen — switching away and back
@@ -580,7 +572,7 @@ export function useFullBrain(
   // picks above — the block is INERT, so this draft is the only thing a tap changes, and
   // the send that carries it is the one event in the whole interaction.
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, Record<string, string>>>({});
-  // The open chat's id — the key the transcript and proposal inbox load against.
+  // The open chat's id — the key the transcript loads against.
   const activeId = active?.id ?? null;
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
@@ -724,18 +716,6 @@ export function useFullBrain(
     }
   }, [enabled, sessions]);
 
-  // The review inbox, scoped to the open chat: its own staged proposals plus the
-  // session-less background ones. Keyed on `activeId` so switching chats reloads
-  // it (a proposal staged in one chat must not linger in another). Reload it
-  // whenever the panel is opened and after each turn too — the agent can stage a
-  // Proposal mid-conversation, so a once-on-mount fetch would leave the list stale
-  // (it'd read "Nothing staged"). Failures leave it empty.
-  const reloadProposals = useCallback(() => {
-    listProposals(activeId ?? undefined)
-      .then((all) => setProposals(all))
-      .catch(() => {});
-  }, [listProposals, activeId]);
-
   // Refetch the session list and re-sync the open session by id (the id is unchanged, so
   // the transcript effect doesn't re-fire). Reloads overlap, and an older answer landing
   // last would put a just-set title back: apply one only if nothing newer has been
@@ -753,14 +733,6 @@ export function useFullBrain(
       })
       .catch(() => {});
   }, [listSessions]);
-
-  useEffect(() => {
-    if (enabled) reloadProposals();
-  }, [enabled, reloadProposals]);
-
-  useEffect(() => {
-    if (enabled && panel === "proposals") reloadProposals();
-  }, [enabled, panel, reloadProposals]);
 
   // Replay the active session's stored transcript on open/switch (keyed on id, so
   // a live turn's own setMessages never triggers a reload). A failure just leaves
@@ -1357,8 +1329,6 @@ export function useFullBrain(
       if (turnSessionRef.current === turnSessionId) turnSessionRef.current = null;
       setActiveTurnSessionId((cur) => (cur === turnSessionId ? null : cur));
       setBusy(false);
-      // The turn may have staged a Proposal — refresh the review inbox.
-      reloadProposals();
       // Refresh the session so the panel/top bar pick up server-side changes the
       // turn caused: an auto-generated title (first turn) and the card metadata
       // (turn count, preview, staged count).
@@ -1633,8 +1603,6 @@ export function useFullBrain(
     active,
     sessions: visibleSessions,
     agentOptions,
-    proposals,
-    reloadProposals,
     reloadSessions,
     panel,
     setPanel,

@@ -1,0 +1,79 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ArtifactsPanel } from "./ArtifactsPanel";
+import { streamingAssistant, userMessage } from "./transcript";
+
+const messages = [
+  userMessage("look", [
+    { id: "a1", filename: "dog.jpg", media_type: "image/jpeg", size_bytes: 10 },
+    { id: "a2", filename: "lab.pdf", media_type: "application/pdf", size_bytes: 10 },
+    { id: "a3", filename: "memo.m4a", media_type: "audio/mp4", size_bytes: 10 },
+  ]),
+  {
+    ...streamingAssistant(),
+    streaming: false,
+    views: [
+      {
+        view: "generated_image",
+        surface: "inline" as const,
+        data: { image_id: "g1", prompt: "a fox" },
+        refs: [],
+      },
+      {
+        view: "deep_research_report",
+        surface: "inline" as const,
+        data: { question: "Why foxes?", report_md: "Foxes are **clever**." },
+        refs: [],
+      },
+    ],
+  },
+];
+
+describe("ArtifactsPanel", () => {
+  it("says what collects here when the chat has nothing yet", () => {
+    render(<ArtifactsPanel messages={[]} onClose={vi.fn()} />);
+    expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
+  });
+
+  it("shelves images as tiles and the rest as rows, under their sections", () => {
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    expect(screen.getByText("this chat · 5")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "a fox · made in this chat" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "dog.jpg · you attached" })).toBeInTheDocument();
+    expect(screen.getByText("Audio & video")).toBeInTheDocument();
+    expect(screen.getByText("Reports & files")).toBeInTheDocument();
+    // A file the panel can't show opens in a new tab, like its chat chip.
+    const pdf = screen.getByText("lab.pdf").closest("a");
+    expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");
+    expect(pdf).toHaveAttribute("target", "_blank");
+  });
+
+  it("opens a still full-screen", () => {
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+  });
+
+  it("opens a report on its own card, and goes back to the shelf", () => {
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText("Why foxes?"));
+    expect(screen.getByLabelText("Why foxes?")).toBeInTheDocument();
+    // The report's own registry card, not a copy of it.
+    expect(document.querySelector(".art-viewer .tool-view")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to artifacts" }));
+    expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
+  });
+
+  it("plays an attached recording in the browser's player", () => {
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByText("memo.m4a"));
+    expect(document.querySelector("audio")).toHaveAttribute("src", "/api/chat-attachments/a3");
+  });
+
+  it("closes back to the chat", () => {
+    const onClose = vi.fn();
+    render(<ArtifactsPanel messages={messages} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

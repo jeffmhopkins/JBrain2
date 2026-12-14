@@ -111,7 +111,7 @@ interface OmniboxProps {
   onClearApptRef?: () => void;
   /** Full Brain only: a committed horizontal swipe across the box shuttles the
    * lateral panels (`dx` is the signed travel — right opens Sessions, left opens
-   * Proposals; the opposite swipe sends the open one back). Absent elsewhere, so
+   * Artifacts; the opposite swipe sends the open one back). Absent elsewhere, so
    * the gesture is inert outside the conversation surface. */
   onLateralSwipe?: ((dx: number) => void) | undefined;
   /** Whether the attach paperclip is offered. Capture modes always allow it (note
