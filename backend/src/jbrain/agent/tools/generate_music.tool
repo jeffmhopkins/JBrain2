@@ -43,9 +43,8 @@ examples:
   - {prompt: "chiptune, upbeat, adventurous, square-wave lead, arpeggiated bass, 8-bit drums, retro video game"}
   - {prompt: "indie folk, warm, nostalgic, acoustic guitar, soft piano, male gentle vocal, intimate recording", lyrics: "[Verse]\nThe kettle sings, the morning's slow\n[Chorus]\nStay a while, don't go", seconds: 75}
 ---
-Compose an instrumental track on the owner's own box with ACE-Step 1.5 and show it in the
-chat as a player card (play, seek, loop, download). It is instrumental unless you pass
-`lyrics`, which it sings. It renders beside the language model at
+Compose a track on the owner's own box with ACE-Step 1.5 (instrumental, or a song when you
+pass `lyrics`) and show it in the chat as a player card (play, seek, loop, download). It renders beside the language model at
 about twice real time once warm; the first one loads the model (~15-30 s more). The track also
 lands in the Music screen's library.
 

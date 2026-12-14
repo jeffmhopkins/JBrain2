@@ -98,7 +98,7 @@ def _prompt(arguments: dict) -> str:
             ' production), like "ambient, sci-fi, warm analog pads, slow, spacious reverb".'
         )
     if len(prompt) > _PROMPT_MAX_CHARS:
-        raise _Invalid(f"The `prompt` is too long: keep it under {_PROMPT_MAX_CHARS} characters.")
+        raise _Invalid(f"The `prompt` is too long: at most {_PROMPT_MAX_CHARS} characters.")
     return prompt
 
 
@@ -106,9 +106,7 @@ def _lyrics(arguments: dict) -> str | None:
     """The words to sing, or None for an instrumental (the core then sends [Instrumental])."""
     lyrics = str(arguments.get("lyrics") or "").strip()
     if len(lyrics) > _LYRICS_MAX_CHARS:
-        raise _Invalid(
-            f"The `lyrics` are too long: keep them under {_LYRICS_MAX_CHARS} characters."
-        )
+        raise _Invalid(f"The `lyrics` are too long: at most {_LYRICS_MAX_CHARS} characters.")
     return lyrics or None
 
 

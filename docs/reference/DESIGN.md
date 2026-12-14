@@ -2584,7 +2584,7 @@ The in-chat card jerv shows after a `generate_music` call (`docs/plans/MUSIC_GEN
 M5). Data-only like every view: `{music_id, prompt, duration_s, bpm, keyscale,
 timesignature, seed, model, render_seconds, lyrics, language}`, **no URL** — the card fetches the bytes from
 the owner-only `/api/music/generated/${music_id}/audio` route once, as a Blob, and plays it
-from an object URL (the route serves no byte ranges), revoked on unmount.
+from an object URL (an `<audio src>` cannot carry the owner's auth header), revoked on unmount.
 
 Chosen **A — player row** over B (a teal record-sleeve header with the tags as title and
 chips) and C (a slim strip with a hairline playhead): it is the music launcher's own

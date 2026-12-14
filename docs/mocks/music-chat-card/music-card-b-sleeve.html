@@ -5,7 +5,8 @@
   Tokens-only (docs/reference/DESIGN.md); the card frame matches the live `.tool-view`
   (--surface-2 / --border / 12px radius), accent --teal as in the Music launcher.
   Data-only slots: {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model,
-  render_seconds}. PRODUCTION fetches /api/music/generated/{music_id}/audio; there is no real
+  render_seconds, lyrics,
+  language}. PRODUCTION fetches /api/music/generated/{music_id}/audio; there is no real
   audio here, the playhead is animated. Dashed strip = mock state switcher, not design.
 -->
 <html lang="en" data-theme="dark">

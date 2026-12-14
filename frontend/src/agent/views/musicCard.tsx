@@ -39,7 +39,7 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
 // The first style tags, as the Music screen titles a track; names the downloaded file.
 function fileStem(prompt: string): string {
   const first = prompt.split(",")[0]?.trim().toLowerCase() ?? "";
-  return first.replace(/\W+/g, "-").replace(/^-|-$/g, "") || "track";
+  return first.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "track";
 }
 
 function modelLabel(model: string): string {
