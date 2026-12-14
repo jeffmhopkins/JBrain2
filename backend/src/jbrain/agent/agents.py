@@ -1052,6 +1052,21 @@ def is_owner_agent(name: str) -> bool:
     return name in OWNER_AGENTS
 
 
+# Child personas deleted with the old research pipeline (JERV_PLANS_AND_TASKS_PLAN.md P4), each
+# mapped to the sandboxed web leaf it was a variant of. Old child sessions and Tasks still carry
+# these names (the `agent` CHECKs admit them), and without the map `agent_for`'s curator
+# fallback would turn a KB-less leaf into the Full Brain wildcard reading the row's scopes.
+RETIRED_PERSONAS: dict[str, str] = {
+    "research_scout": "research",
+    "research_fetch": "research",
+    "research_deep": "research",
+    "research_library": "research",
+    "research_reports": "research",
+    "review_library": "review",
+    "review_reports": "review",
+}
+
+
 def agent_for(name: str) -> AgentProfile:
     """The profile for a stored agent name, falling back to the default for an
     unknown value — a defensive default so an old or malformed row still runs as
@@ -1064,8 +1079,10 @@ def agent_for(name: str) -> AgentProfile:
     This is the UNATTENDED resolution, and it is the one every caller gets by default —
     the worker's note pass, the task runner, the session listing. The owner's own reply
     turn asks for the wider surface explicitly through `agent_for_owner_reply`, so a
-    caller that forgets the distinction gets the narrow set, never the wide one."""
-    return AGENTS.get(name, AGENTS[DEFAULT_AGENT])
+    caller that forgets the distinction gets the narrow set, never the wide one.
+
+    A retired child persona resolves to its sandboxed successor, never the curator."""
+    return AGENTS.get(RETIRED_PERSONAS.get(name, name), AGENTS[DEFAULT_AGENT])
 
 
 NOTE_INGEST_AGENT = "note_ingest"

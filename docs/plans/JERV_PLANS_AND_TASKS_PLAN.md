@@ -38,7 +38,7 @@ Jerv carries ten tools for this job, all in `JERV_TOOLS` (`backend/src/jbrain/ag
 Not every preset uses the fan. `daily_news` runs on the lean `briefing` engine
 (`agent/daily_briefing.py`): a fixed gather by news beat, one writer call with no tools, then
 a completeness check (`plans/DAILY_NEWS_V2_PLAN.md`). The owner runs it from a scheduled Task.
-`tasks/runner.py` lets a headless Task seed a fan only when its title contains "news".
+`tasks/runner.py` lets a headless Task seed a fan only when its title contains "news" (removed in P4).
 
 All this machinery renders as six unrelated views:
 - the `plan_card` (in `frontend/src/agent/views/registry.tsx`, shown inline only on the turn that drafted the plan)
@@ -365,7 +365,10 @@ neither option, the curator simply loses the tool it was never prompted to use).
   `save_report`, the report library and its `deep_research_report` card. The PWA's step labels
   and renderers for the old tools stay (`_RETIRED` in `test_tool_step_polish.py`), so old chats
   read as they did; library rows keep their `tool` values.
-- Not yet: `spawn_subagent`'s waves, feeds and the review and summarize personas.
+- Not yet: `spawn_subagent`'s waves, feeds and the review and summarize personas. Left with
+  them for that pass: the per-persona `search_budget` / `fetch_budget` plumbing (only the scout
+  set it) and the preset fields only the engine read (`min_reads`, `news_feeds`, `lean_tail`,
+  `output_kind`).
 
 **P4: delete, only after the owner confirms P3 works.**
 - Remove:
@@ -380,7 +383,7 @@ neither option, the curator simply loses the tool it was never prompted to use).
 - What survives of the spawn machinery: `spawn.py`, `TreeState` and child sessions, trimmed to the one-level `worker` flag. The Runs screen keeps showing workers.
 - Old chats keep read-only renderers for `plan_card`, `SubagentFan`, `subagent_synthesis`, `DeepResearchProgress` and the deepest card, so reopening them still works.
 - Library rows keep their `tool` values.
-- Archived as Superseded by this plan: `plans/DEEP_RESEARCH_TOOL_PLAN.md`, `plans/DEEP_PRODUCE_PLAN.md`, `plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`, `plans/REPORT_PRESET_PLAN.md` (its fan half), `proposed/DEEP_RESEARCH_MODULE_SPLIT_PLAN.md`. `plans/DAILY_NEWS_V2_PLAN.md` stays: its engine is kept.
+- Archived as Superseded by this plan (done in P4, with `plans/CANDIDATE_PROFILE_V2_PLAN.md`): `plans/DEEP_RESEARCH_TOOL_PLAN.md`, `plans/DEEP_PRODUCE_PLAN.md`, `plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`, `plans/REPORT_PRESET_PLAN.md` (its fan half), `proposed/DEEP_RESEARCH_MODULE_SPLIT_PLAN.md`. `plans/DAILY_NEWS_V2_PLAN.md` stays: its engine is kept.
 - The Living docs that describe these tools are corrected in the same PR: `reference/ASSISTANT.md`, `reference/DESIGN.md`, `reference/SERVICES.md`.
 
 ## 9. Open questions

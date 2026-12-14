@@ -912,7 +912,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   `web_search` repeats its query and searching an invented URL would otherwise open it. A
   spawned sub-agent starts from a copy of its parent's set, not from the brief the parent
   model wrote (a brief naming an unseen host does not open it); only a parent with no set
-  (the deepest orchestrator) leaves the child to scan its brief. A plan continuation, whose
+  leaves the child to scan its brief. A plan continuation, whose
   conversation is model-written plan text, seeds from the chat's stored transcript
   (`history_replay.transcript_sites`). Names compare in punycode, so `bücher.de` and
   `xn--bcher-kva.de` match. An IP literal, a dotless host (`localhost`) or a private suffix
@@ -1243,10 +1243,8 @@ the article's publish date the general category lacks — instead of the almanac
 pages a date-stuffed general query pulls. It's the right tool for a news brief: recency is a
 first-class arg (search by topic, `since` handles the date), and it drops onto the
 freely-fetchable outlets a walled major (Reuters/WSJ/Bloomberg — which block even the solver)
-can't serve. It shares the scout's `web_search` budget (so it can't sidestep that ceiling)
-and the 24h domain-skip filter. jerv and the deep-research gather personas hold it (`research`,
-`research_deep`, `research_scout`, `review`), so any fan can use it, not only the preset scout
-path; the leads it returns are
+can't serve. It shares the 24h domain-skip filter. jerv and its `research` / `review` children
+hold it, so any fan can use it; the leads it returns are
 still `web_fetch`-then-verify like any search hit. The news engines are enabled in
 `deploy/searxng/settings.yml`. A window that comes back empty is retried unwindowed and the
 hits are held to the window by their own publish dates (undated ones dropped; the tool says
@@ -1257,9 +1255,8 @@ empty while the only windowed engines left (Reuters, Brave News) were erroring a
 **`science_search` — the scholarly twin.** Same on-box SearXNG with `categories=science`, so
 it returns paper leads (title, **authors**, publish date, URL, abstract snippet) from the
 scholarly indexes (arXiv, PubMed, Semantic/Google Scholar, Crossref) — the primary-literature
-lane a deep-research run lacked. Same discipline as the others: shares the search budget, rides
-the domain-skip filter, leads are `web_fetch`-then-verify (arXiv/PubMed pages are open, often a
-free PDF), and it's `web`-gated on jerv + the deep-research gather personas (same set as
+lane research had lacked. Same discipline as the others: rides the domain-skip filter, leads are `web_fetch`-then-verify (arXiv/PubMed pages are open, often a
+free PDF), and it's `web`-gated on jerv and its `research` / `review` children (same set as
 news_search). Its engines are enabled in the same
 SearXNG settings file.
 
@@ -1381,9 +1378,9 @@ reach searxng directly) and gated per session by the owner's opt-in — the iden
 no-owner-data bound applies, since the sandbox holds none
 (`docs/plans/JCODE_GROK_INTERNET_PLAN.md`).
 A short in-process **repeat-search cache** (TTL, LRU-bounded, non-empty results only)
-sits in front of it so a deep-research fan's identical re-queries across rounds and runs
+sits in front of it so a fan's identical re-queries across children and runs
 don't re-hit those upstreams — the volume that gets the box's IP rate-limited (429/403). A
-completed **deep-research report** is persisted to a small **report library**
+completed **research report** (`save_report`, `news_briefing`) is persisted to a small **report library**
 (`app.research_reports`, the `external`-domain sibling of the video corpus) so a follow-up
 turn can recall its full text — jerv `list`/`search`/`read`/`show`/`remove`s reports the same
 way it does library videos, since chat history otherwise keeps only jerv's summary of a run.

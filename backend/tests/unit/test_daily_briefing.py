@@ -392,6 +392,27 @@ def test_beats_cover_the_six_content_sections() -> None:
     assert beat_sections == set(_SECTIONS[1:-1])
 
 
+class _ChunkRouter:
+    """Streams the thinking and then the draft a chunk at a time, like a real model."""
+
+    def __init__(self, width: int) -> None:
+        self.think = [f"think{i} ".ljust(width) for i in range(10)]
+        self.words = [f"word{i} ".ljust(width) for i in range(10)]
+
+    async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+        for t in self.think:
+            yield ReasoningChunk(text=t)
+        for w in self.words:
+            yield TextChunk(text=w)
+        yield LlmTurn(
+            text="".join(self.words),
+            tool_calls=(),
+            stop_reason="end_turn",  # type: ignore[arg-type]
+            usage=LlmUsage(10, 20),
+            reasoning="".join(self.think),
+        )
+
+
 async def test_the_writer_streams_on_a_clock_not_a_character_count(monkeypatch) -> None:  # noqa: ANN001
     import jbrain.agent.daily_briefing as db
 

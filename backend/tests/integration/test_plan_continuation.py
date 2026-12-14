@@ -812,7 +812,7 @@ async def test_plan_blocks_only_injects_a_sanctioned_plan(maker: async_sessionma
 
 class _RootTreeExecutor:
     """Records the `root_tree` flag the continuation drove run_turn with — the wire-up that
-    seeds the turn as a fan root so its steps may call deep_research (the executor-level test
+    seeds the turn as a fan root so its steps may call spawn_subagent (the executor-level test
     proves the flag actually mints a TreeState)."""
 
     def __init__(self) -> None:
@@ -825,10 +825,9 @@ class _RootTreeExecutor:
 
 async def test_continuation_opts_into_a_root_tree(maker: async_sessionmaker) -> None:
     """A continuation is an owner-approved turn, so it runs as a fan ROOT (`root_tree=True`) —
-    otherwise `ctx.tree` is None and every deep_research/spawn step in the plan refuses with
-    'only available in an interactive owner turn'. The regression guard for candidate-report
-    plans (run candidate_profile per candidate, then compare_candidates) never getting off step
-    one."""
+    otherwise `ctx.tree` is None and every spawn step in the plan refuses with 'only available
+    in an interactive owner turn'. The regression guard for plans that fan out never getting off
+    step one."""
     owner = await _owner(maker)
     sid, pid = await _chat(maker, owner, body=_OPEN, status="approved")
     async with scoped_session(maker, owner) as s:

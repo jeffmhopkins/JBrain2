@@ -7,15 +7,15 @@ new process has no resume, so nothing is left half-run.
 
 The downgrade recreates the table empty, as 0147 made it.
 
-Revision ID: 0302
-Revises: 0301
+Revision ID: 0303
+Revises: 0302
 Create Date: 2026-12-14
 """
 
 from alembic import op
 
-revision = "0302"
-down_revision = "0301"
+revision = "0303"
+down_revision = "0302"
 branch_labels = None
 depends_on = None
 

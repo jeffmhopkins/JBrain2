@@ -24,6 +24,7 @@ from jbrain.agent.agents import (
     NOTE_INGEST_UNATTENDED_TOOLS,
     OWNER_AGENTS,
     RESEARCH_TOOLS,
+    RETIRED_PERSONAS,
     REVIEW_TOOLS,
     SPAWN_TOOL,
     STORABLE_OWNER_AGENTS,
@@ -295,8 +296,7 @@ def test_subagent_personas_are_web_sandboxed_and_kb_less() -> None:
         }
     )
     assert review.tools == REVIEW_TOOLS == RESEARCH_TOOLS
-    # The categorized search tools + the curated feed source ride the gather personas, so a
-    # deep-research fan can use them regardless of the preset path (research_scout held them too).
+    # The categorized search tools + the curated feed source ride the research children too.
     assert {"news_search", "science_search", "news_feed"} <= RESEARCH_TOOLS
     # summarize is no longer tool-LESS: it holds the arithmetic pair, because rolling a set
     # of findings into a summary is exactly where a total or a percentage gets invented.
@@ -1057,3 +1057,14 @@ def test_in_game_dave_is_the_player_tier_and_only_ever_narrower() -> None:
     assert narrow_for_ingame(replace(dave, tools=frozenset({"mc_goals", "web_fetch"}))).tools == {
         "mc_goals"
     }
+
+
+@pytest.mark.parametrize("name", sorted(RETIRED_PERSONAS))
+def test_a_retired_persona_resolves_to_a_sandboxed_leaf_never_the_curator(name: str) -> None:
+    """Old child sessions and Tasks still name the personas deleted in P4; they must keep
+    running as a KB-less web leaf, not fall back to the Full Brain wildcard."""
+    assert name not in AGENT_NAMES
+    for profile in (agent_for(name), agent_for_owner_reply(name)):
+        assert profile.name in SUBAGENT_PERSONAS
+        assert profile.tools is not None
+        assert profile.reads_knowledge_base is False

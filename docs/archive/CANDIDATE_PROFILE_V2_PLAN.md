@@ -1,6 +1,6 @@
 # JBrain2 — Candidate Profile v2 (Records Pre-gather) Plan
 
-> **Status:** In progress · **Last verified:** 2026-08-14 · **Waves:** C1✅ C3✅ C2◻️
+> **Status:** Superseded · **Last verified:** 2026-12-14 — by `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4: the engine this plan's C2 A/B would have measured was deleted, and `candidate_profile_v2` lives on as a `plan(template=…)` template. Prior status: In progress · Waves C1✅ C3✅ C2◻️
 
 A leaner, more reliable variant of the `candidate_profile` report preset, offered **side-by-side**
 with the shipped preset for a risk-free A/B (the `daily_news_v2` pattern — see

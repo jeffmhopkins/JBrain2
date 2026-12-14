@@ -757,7 +757,7 @@ description trim) open; W2/W3 (the catalog machinery) gated behind a selection-a
 cuts up images by tool call (`canvas`/`show_canvas`/`crop_regions`, YuNet faces, `render_html`).
 W0–W5 and W7 shipped; W6 (on-box validation) open.
 
-**In progress:** Candidate profile v2 (build plan: `docs/plans/CANDIDATE_PROFILE_V2_PLAN.md`) — a
+**Superseded** (`plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Candidate profile v2 (build plan: `docs/archive/CANDIDATE_PROFILE_V2_PLAN.md`) — a
 leaner `candidate_profile` twin for a side-by-side A/B, with a deterministic public-records
 pre-gather. C1 and C3 shipped; C2 (live on-box A/B + promotion decision) open.
 

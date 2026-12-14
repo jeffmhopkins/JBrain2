@@ -10,7 +10,7 @@
 #   2. `lean_tail` lets the grounding critic bless a clean draft (skipping the redundant second
 #      full-report write) while still revising whenever it flags a real problem.
 # Everything else — objective, sections, the five gather angles' substance — mirrors candidate_profile
-# so the comparison isolates the mechanism. See docs/plans/REPORT_PRESET_PLAN.md for the base design.
+# so the comparison isolates the mechanism. See docs/archive/REPORT_PRESET_PLAN.md for the base design.
 name: candidate_profile_v2
 description: Evidence-first accountability profile of one candidate (V2 A/B — deterministic public-records pre-gather + lean write tail) — voting/legislative record, career & offices held, finances & funding, positions over time, and controversies/legal record, with campaign rhetoric checked against the record.
 output_kind: report

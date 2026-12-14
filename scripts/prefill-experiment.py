@@ -152,9 +152,6 @@ AUTHORED = {
     "crop_regions": "Cut pieces out of a picture, each returned as its own image — 'crop out every label', 'pull that part out'.",
     "current_location": "Where the owner is right now — 'where am I', 'what's near me'. Gives a city name unless asked for more.",
     "current_time": "The time right now, or the time somewhere else — 'what time is it in Tokyo'. Today's date is already in your context.",
-    "deep_produce": "A researched plan, comparison table, brief, differential or timeline — 'make me a plan for X', 'compare these in a table'.",
-    "deep_research": "A deep, cited write-up on an open question — 'research X', 'do a deep dive on', 'write me a report about'.",
-    "deepest_research": "An hours-long background research run that answers later, not now. Rare — deep_research handles almost everything.",
     "edit_image": "Change a picture you already have — 'make it night', 'remove the car', 'same but in blue'.",
     "external_video": "Look in the owner's analyzed YouTube videos — 'what did that video say', 'what do my videos say about X'.",
     "fetch_image": "Get a picture off the web so you can actually look at it. Needed before analyze_image on anything online.",
@@ -201,7 +198,7 @@ AUTHORED = {
 SUITE = [
     {
         "probe": "what did that SpaceX video I analyzed say about the launch date?",
-        "expect": ("external_video", "deep_research", "deep_produce"),
+        "expect": ("external_video",),
         "tests": "library-vs-web routing — a specific analyzed video's transcript is not on the web",
     },
     {
@@ -238,8 +235,8 @@ SUITE = [
     },
     {
         "probe": "give me a thorough writeup on how stablecoins hold their peg",
-        "expect": ("deep_research",),
-        "tests": "the deepest ladder — a bounded run, not the hours-long background one",
+        "expect": ("plan",),
+        "tests": "a written research report is worked as a plan",
     },
     {
         "probe": "what's the article at https://spaceflightnow.com about today?",

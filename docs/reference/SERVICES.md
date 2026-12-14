@@ -332,8 +332,6 @@ Personas (`backend/src/jbrain/agent/agents.py`, each a `.prompt` sidecar); an
 | **note_ingest** | The note conversation — a captured note as turn 0, opened by the `note_converse` action. Never picked by the owner, and now enforced: `ENGINE_ONLY_PERSONAS` keeps it out of `OWNER_AGENTS`, so the session/task routes 422 it. Its threads are listed on the PWA's Full Brain tab | Seven, by a closed allowlist (never the curator wildcard): `resolve_entity` + `close_reading` + `assert_fact` bound to the one note, `ask_owner`, and `find_entity` / `read_entity` / `current_time`. **KB read** narrowed to `(note_domain, 'general')`. |
 | **intake** | Guided-intake interviewer, run by a **non-owner** | **No tools, no KB** — capture is the server's job. |
 | research / review / summarize | The closed sub-agents `jerv` can spawn | Web-only or no tools; always leaves. |
-| research_scout / research_fetch / research_deep | The deep-research gather tiers (scout searches only, fetch opens only, deep may decompose one sub-fan) | Web-only; always leaves. |
-| research_library / review_library · research_reports / review_reports | The corpus twins of research/review — video-library and stored-report reads instead of the web | Corpus reads only; always leaves. |
 
 Tools are `.tool` files (`backend/src/jbrain/agent/tools/`) with handlers in
 `*tools.py`, assembled by `toolregistry.py`. Groups: **knowledge read**
