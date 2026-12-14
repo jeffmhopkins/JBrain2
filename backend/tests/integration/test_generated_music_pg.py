@@ -27,7 +27,7 @@ from jbrain.config import Settings
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.image_gen import catalog
 from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
-from jbrain.image_gen.render import MUSIC_MODEL, ImageRenderService
+from jbrain.image_gen.render import GEN_MODEL, MUSIC_MODEL, ImageRenderService
 from jbrain.main import create_app
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusicRepo
@@ -232,11 +232,13 @@ async def _count(url: str) -> int:
 
 
 def _provision(root: Path) -> str:
-    model = catalog.get(MUSIC_MODEL)
-    assert model is not None
-    for f in model.files:
-        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
-        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    # The music model, and klein for a track's cover art.
+    for model_id in (MUSIC_MODEL, GEN_MODEL):
+        model = catalog.get(model_id)
+        assert model is not None
+        for f in model.files:
+            (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+            (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
     return str(root)
 
 
@@ -303,6 +305,7 @@ def test_generate_list_serve_and_delete(
         "starred",
         "tags",
         "inLibrary",
+        "cover",
     }
     assert (track["title"], track["starred"], track["tags"], track["inLibrary"]) == (
         "",
@@ -535,3 +538,21 @@ def test_deleting_a_shared_track_takes_its_link_down(
     assert client.get(f"/s/{item['slug']}/").status_code == 404
     slugs = [i["slug"] for i in client.get("/api/jshare/items").json()]
     assert item["slug"] not in slugs
+
+
+def test_a_cover_is_drawn_kept_and_served(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, fake, url = app_client
+    sha = _run(app.state.blob_store.put(FAKE_MP3))
+    music_id = _run(_insert_chat_track(url, sha))
+    assert client.get(f"/api/music/generated/{music_id}/cover").status_code == 404
+    made = client.post(f"/api/music/generated/{music_id}/cover")
+    assert made.status_code == 200, made.text
+    assert made.json()["cover"] is True
+    assert fake.last_gen is not None and "dark synthwave" in fake.last_gen.prompt
+    served = client.get(f"/api/music/generated/{music_id}/cover")
+    assert served.status_code == 200 and served.content[:4] == b"\x89PNG"
+    assert served.headers["content-type"].startswith("image/png")
+    # The track itself is unchanged: the cover is the only column the route wrote.
+    assert client.get(f"/api/music/generated/{music_id}").json()["prompt"].startswith("dark")

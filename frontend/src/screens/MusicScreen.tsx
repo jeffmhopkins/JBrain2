@@ -28,6 +28,7 @@ import {
   DiceIcon,
   DownloadIcon,
   ExpandIcon,
+  ImageIcon,
   ListIcon,
   MusicIcon,
   PencilIcon,
@@ -42,6 +43,7 @@ import {
 import { useArmed } from "../review/useArmed";
 import { MusicLibrary, TrackShareSheet, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
+import { replaceCover, useCoverUrl } from "./musicCover";
 
 const ROOTS = [
   "C",
@@ -1202,6 +1204,7 @@ export function MusicScreen({
               onLoop={makeLoop}
               onDelete={(t) => void remove(t)}
               onStar={(t) => void star(t)}
+              onFiled={filed}
             />
           ) : (
             <div className="muempty">
@@ -1456,6 +1459,7 @@ function PlaybackPane({
   onLoop,
   onDelete,
   onStar,
+  onFiled,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1465,13 +1469,42 @@ function PlaybackPane({
   onLoop: LoopHandler;
   onDelete: (t: GeneratedMusicOut) => void;
   onStar: (t: GeneratedMusicOut) => void;
+  /** The track as the server now has it, after a new cover. */
+  onFiled: (t: GeneratedMusicOut) => void;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
+  const cover = useCoverUrl(track);
+  const [drawing, setDrawing] = useState<{ id: string; note: string | null; busy: boolean }>({
+    id: track.id,
+    note: null,
+    busy: false,
+  });
+  const coverState = drawing.id === track.id ? drawing : { id: track.id, note: null, busy: false };
+
+  // On demand only (owner, 2026-12-14): the image model draws it from the style and lyrics,
+  // through the same one-at-a-time memory guard as every render.
+  async function makeCover(): Promise<void> {
+    const id = track.id;
+    setDrawing({ id, note: null, busy: true });
+    try {
+      const filed = await api.makeMusicCover(id);
+      replaceCover(id);
+      onFiled(filed);
+      setDrawing({ id, note: null, busy: false });
+    } catch (err) {
+      const note =
+        err instanceof ApiError && err.message ? err.message : "The cover couldn't be drawn.";
+      setDrawing({ id, note, busy: false });
+    }
+  }
   // Tap-again confirm for the destructive delete (DESIGN "Buttons").
   const [armed, tap] = useArmed();
   const deleteArmed = armed === "delete";
   return (
     <section className="muout mucardbox musheet" aria-label={trackName(track)}>
+      {cover && (
+        <img className="mucoverart" src={cover} alt={`Cover art for ${trackName(track)}`} />
+      )}
       <div className="mures-titlerow">
         <div className="mures-title">{trackName(track)}</div>
         <button
@@ -1516,6 +1549,22 @@ function PlaybackPane({
         onShare={() => setSharing(true)}
       />
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
+      <div className="muacts">
+        <button
+          type="button"
+          className="muact"
+          disabled={coverState.busy}
+          onClick={() => void makeCover()}
+        >
+          <ImageIcon size={15} />{" "}
+          {coverState.busy ? "Drawing the cover…" : track.cover ? "New cover" : "Make cover"}
+        </button>
+      </div>
+      {coverState.note && (
+        <p className="munote" role="alert">
+          {coverState.note}
+        </p>
+      )}
       <button
         type="button"
         className={`muact mudanger${deleteArmed ? " armed" : ""}`}
