@@ -50,6 +50,7 @@ describe("generated_music card", () => {
       this.dispatchEvent(new Event("pause"));
     });
     vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["mp3"]));
+    vi.spyOn(api, "getGeneratedMusic").mockRejectedValue(new Error("not asked in this test"));
   });
 
   afterEach(() => {
@@ -147,6 +148,33 @@ describe("generated_music card", () => {
     expect((container.querySelector("audio") as HTMLAudioElement).loop).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(name).toBe("ambient-418230-loop.flac"));
+  });
+
+  it("adds a chat track to the library, which it is not in by itself", async () => {
+    const id = "0a1b2c3d-0000-4000-8000-0000000000dd";
+    vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: false } as never);
+    const file = vi
+      .spyOn(api, "fileGeneratedMusic")
+      .mockResolvedValue({ inLibrary: true } as never);
+    show(card());
+    await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalledWith(id));
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
+    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
+    expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
+  });
+
+  it("shows a track already added as in the library", async () => {
+    vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
+    show(card());
+    expect(await screen.findByText("In library")).toBeInTheDocument();
+  });
+
+  it("says so when the add fails, and lets it be tried again", async () => {
+    vi.spyOn(api, "fileGeneratedMusic").mockRejectedValue(new Error("offline"));
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
+    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toBeInTheDocument();
   });
 
   it("renders nothing without a track id", () => {

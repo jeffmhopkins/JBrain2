@@ -4228,6 +4228,22 @@ export interface GeneratedMusicOut {
   mediaType: string;
   /** A seamless loop's length in whole bars (jerv's make_loop); null for a plain track. */
   loopBars: number | null;
+  /** The owner's name for it; "" means the screen names it from the style. */
+  title: string;
+  starred: boolean;
+  /** The owner's own labels, lowercased by the server. */
+  tags: string[];
+  /** Whether the library lists it: jerv's chat tracks start outside until Add to library. */
+  inLibrary: boolean;
+}
+
+/** What the library may change about a track (`PATCH /api/music/generated/{id}`); an absent
+ * field stays as it is. */
+export interface FileMusicRequest {
+  title?: string;
+  starred?: boolean;
+  tags?: string[];
+  inLibrary?: boolean;
 }
 
 /** The file extension a track downloads under, from the type the server stored it as. */
@@ -9913,6 +9929,30 @@ export const api = {
   ): Promise<{ bpm: number; keyscale: string }> {
     const response = await request("/api/music/assist/frame", jsonInit("POST", { style, lyrics }));
     return (await response.json()) as { bpm: number; keyscale: string };
+  },
+
+  /** One track, in the library or not: the chat card asks whether its track was added. */
+  async getGeneratedMusic(id: string): Promise<GeneratedMusicOut> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}`);
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** Name, star, tag, or add a track to the library; answers with the track as it now is. */
+  async fileGeneratedMusic(id: string, patch: FileMusicRequest): Promise<GeneratedMusicOut> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", patch),
+    );
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** Publish a track at its own JShare link; sharing it again hands back the same link. */
+  async shareGeneratedMusic(id: string): Promise<ShareItem> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/share`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as ShareItem;
   },
 
   async deleteGeneratedMusic(id: string): Promise<void> {

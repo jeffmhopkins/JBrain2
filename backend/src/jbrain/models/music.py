@@ -1,18 +1,22 @@
-"""Generated music ORM + repo (migrations 0301, 0304). `generated_music` is owner-only, like
-`generated_images`: one immutable row per track the Music launcher renders, recording the
-result blob and the musical frame it was asked for (tags, length, BPM, key, metre, seed, and
-the lyrics, blank for an instrumental, with their language) so a track can be rendered again.
+"""Generated music ORM + repo (migrations 0301, 0304, 0305, 0306). `generated_music` is
+owner-only, like `generated_images`: one row per track the Music launcher or jerv renders,
+recording the result blob and the musical frame it was asked for (tags, length, BPM, key,
+metre, seed, and the lyrics, blank for an instrumental, with their language) so a track can be
+rendered again. That record is immutable; only the library's own columns (name, star, tags,
+whether the library lists it) take an UPDATE, and the grant is column-level to keep it so.
 
 `GeneratedMusicRepo` takes the caller's already-RLS-scoped session, so the owner-only firewall
 is Postgres', not these methods'.
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, cast
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CursorResult,
     DateTime,
     Float,
@@ -21,8 +25,9 @@ from sqlalchemy import (
     delete,
     func,
     select,
+    update,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,6 +57,11 @@ class GeneratedMusic(Base):
     # A loop cut by make_loop (migration 0305): its whole bars, and the track it came from.
     loop_bars: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # The library's own columns (migration 0306), the only ones the app may UPDATE.
+    title: Mapped[str] = mapped_column(Text, server_default="")
+    starred: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    in_library: Mapped[bool] = mapped_column(Boolean, server_default="true")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -77,6 +87,7 @@ class GeneratedMusicRepo:
         language: str = "en",
         loop_bars: int | None = None,
         source_id: uuid.UUID | None = None,
+        in_library: bool = True,
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -94,6 +105,7 @@ class GeneratedMusicRepo:
             language=language,
             loop_bars=loop_bars,
             source_id=source_id,
+            in_library=in_library,
         )
         session.add(row)
         await session.flush()
@@ -110,11 +122,61 @@ class GeneratedMusicRepo:
         ).scalar_one_or_none()
 
     async def list(self, session: AsyncSession, *, limit: int) -> list[GeneratedMusic]:
-        """The owner's tracks newest-first; a non-owner session sees none (RLS)."""
+        """The owner's library newest-first: a chat track not yet added is left out, and a
+        non-owner session sees none (RLS)."""
         rows = await session.execute(
-            select(GeneratedMusic).order_by(GeneratedMusic.created_at.desc()).limit(limit)
+            select(GeneratedMusic)
+            .where(GeneratedMusic.in_library.is_(True))
+            .order_by(GeneratedMusic.created_at.desc())
+            .limit(limit)
         )
         return list(rows.scalars().all())
+
+    async def file(
+        self,
+        session: AsyncSession,
+        music_id: str,
+        *,
+        title: str | None = None,
+        starred: bool | None = None,
+        tags: Sequence[str] | None = None,
+        in_library: bool | None = None,
+    ) -> GeneratedMusic | None:
+        """Set any of the library's own columns; None leaves one as it is. The updated row, or
+        None for an id the session cannot see. Never touches the render record."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        values: dict[str, object] = {
+            name: value
+            for name, value in (
+                ("title", title),
+                ("starred", starred),
+                ("tags", None if tags is None else [*tags]),
+                ("in_library", in_library),
+            )
+            if value is not None
+        }
+        if values:
+            await session.execute(
+                update(GeneratedMusic)
+                .where(GeneratedMusic.id == key)
+                .values(**values)
+                .execution_options(synchronize_session=False)
+            )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
+    async def holds_blob(self, session: AsyncSession, sha256: str) -> bool:
+        """Whether any track the session can see still plays these bytes (a loop never shares
+        its source's, but two renders of the same bytes would)."""
+        found = await session.execute(
+            select(GeneratedMusic.id).where(GeneratedMusic.blob_sha256 == sha256).limit(1)
+        )
+        return found.first() is not None
 
     async def delete(self, session: AsyncSession, music_id: str) -> bool:
         """Delete one row by id. The blob stays: blobs are content-addressed and keep-all."""

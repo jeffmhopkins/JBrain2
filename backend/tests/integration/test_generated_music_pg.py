@@ -153,6 +153,41 @@ async def test_tracks_are_immutable(maker: async_sessionmaker) -> None:
             )
 
 
+async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
+    """Migration 0306's column-level grant: name, star, tags and library membership change;
+    the render record (here the seed) still refuses, and a non-owner's update reaches nothing."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(session, **_row(), in_library=False)
+        music_id = str(row.id)
+        assert (row.title, row.starred, row.tags, row.in_library) == ("", False, [], False)
+        assert music_id not in {str(r.id) for r in await repo.list(session, limit=500)}
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.file(session, music_id, starred=True) is None
+    async with scoped_session(maker, owner) as session:
+        filed = await repo.file(
+            session, music_id, title="Theme", starred=True, tags=["boss"], in_library=True
+        )
+        assert filed is not None
+        assert (filed.title, filed.starred, filed.tags, filed.in_library) == (
+            "Theme",
+            True,
+            ["boss"],
+            True,
+        )
+        assert music_id in {str(r.id) for r in await repo.list(session, limit=500)}
+    async with scoped_session(maker, owner) as session:
+        again = await repo.file(session, music_id, starred=False)
+        assert again is not None and (again.starred, again.title) == (False, "Theme")
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text("UPDATE app.generated_music SET seed = 1 WHERE id = cast(:id AS uuid)"),
+                {"id": music_id},
+            )
+
+
 # ---------- the routes ----------
 
 
@@ -264,7 +299,17 @@ def test_generate_list_serve_and_delete(
         "language",
         "mediaType",
         "loopBars",
+        "title",
+        "starred",
+        "tags",
+        "inLibrary",
     }
+    assert (track["title"], track["starred"], track["tags"], track["inLibrary"]) == (
+        "",
+        False,
+        [],
+        True,
+    )
     assert (track["lyrics"], track["language"]) == ("", "en")
     assert (track["mediaType"], track["loopBars"]) == ("audio/mpeg", None)
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
@@ -411,3 +456,82 @@ def test_a_failed_background_render_carries_the_routes_words(
     assert _run(_count(url)) == 0
     missing = client.get("/api/music/jobs/nope")
     assert missing.status_code == 404 and "restarted" in missing.json()["detail"]
+
+
+async def _insert_chat_track(url: str, sha: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            row = await GeneratedMusicRepo().insert(
+                s, **_row(blob_sha256=sha, prompt="dark synthwave, driving"), in_library=False
+            )
+            return str(row.id)
+    finally:
+        await engine.dispose()
+
+
+def test_a_chat_track_waits_outside_the_library_until_added(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    sha = _run(app.state.blob_store.put(FAKE_MP3))
+    music_id = _run(_insert_chat_track(url, sha))
+    assert client.get("/api/music/generated").json() == []
+    # The card still plays it, and can read whether it was added.
+    assert client.get(f"/api/music/generated/{music_id}/audio").status_code == 200
+    assert client.get(f"/api/music/generated/{music_id}").json()["inLibrary"] is False
+
+    filed = client.patch(
+        f"/api/music/generated/{music_id}",
+        json={"inLibrary": True, "starred": True, "title": " Night  drive ", "tags": ["Boss"]},
+    )
+    assert filed.status_code == 200, filed.text
+    body = filed.json()
+    assert (body["inLibrary"], body["starred"], body["title"], body["tags"]) == (
+        True,
+        True,
+        "Night drive",
+        ["boss"],
+    )
+    assert [t["id"] for t in client.get("/api/music/generated").json()] == [music_id]
+    missing = client.patch("/api/music/generated/not-a-uuid", json={"starred": True})
+    assert missing.status_code == 404
+
+
+def test_a_shared_track_plays_at_its_jshare_link(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    sha = _run(app.state.blob_store.put(FAKE_MP3))
+    music_id = _run(_insert_chat_track(url, sha))
+    first = client.post(f"/api/music/generated/{music_id}/share")
+    assert first.status_code == 200, first.text
+    item = first.json()
+    assert (item["kind"], item["media_type"]) == ("audio", "audio/mpeg")
+    assert item["filename"] == "dark-synthwave.mp3"
+    # Sharing again is the same link, not a second item.
+    again = client.post(f"/api/music/generated/{music_id}/share").json()
+    assert again["slug"] == item["slug"]
+    listed = client.get("/api/jshare/items").json()
+    assert [i["slug"] for i in listed].count(item["slug"]) == 1
+    public = client.get(f"/s/{item['slug']}/")
+    assert public.status_code == 200 and public.content == FAKE_MP3
+    assert public.headers["content-type"].startswith("audio/mpeg")
+    # Unpublishing frees no bytes the track still holds.
+    assert client.delete(f"/api/jshare/items/{item['id']}").status_code == 204
+    assert client.get(f"/api/music/generated/{music_id}/audio").status_code == 200
+
+
+def test_deleting_a_shared_track_takes_its_link_down(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    sha = _run(app.state.blob_store.put(b"ID3" + b"\1" * 64))
+    music_id = _run(_insert_chat_track(url, sha))
+    item = client.post(f"/api/music/generated/{music_id}/share").json()
+    assert client.get(f"/s/{item['slug']}/").status_code == 200
+    assert client.delete(f"/api/music/generated/{music_id}").status_code == 204
+    assert client.get(f"/s/{item['slug']}/").status_code == 404
+    slugs = [i["slug"] for i in client.get("/api/jshare/items").json()]
+    assert item["slug"] not in slugs

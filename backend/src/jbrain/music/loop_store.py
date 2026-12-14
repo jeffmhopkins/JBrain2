@@ -30,8 +30,10 @@ async def store_loop(
     blob_store: BlobStore,
     repo: GeneratedMusicRepo,
     maker: async_sessionmaker[AsyncSession],
+    in_library: bool = True,
 ) -> tuple[GeneratedMusic, looper.Loop]:
-    """The stored loop row and the cut it came from. Raises `FileNotFoundError` when the
+    """The stored loop row and the cut it came from; `in_library` False keeps a chat loop out
+    of the Music library until the owner adds it. Raises `FileNotFoundError` when the
     track's audio is gone and `looper.LoopError` when it can't be looped as asked."""
     audio = await blob_store.get(source.blob_sha256)
     made, flac = await asyncio.to_thread(cut, audio, source.bpm, int(source.timesignature), bars)
@@ -54,5 +56,6 @@ async def store_loop(
             language=source.language,
             loop_bars=made.bars,
             source_id=source.id,
+            in_library=in_library,
         )
     return row, made

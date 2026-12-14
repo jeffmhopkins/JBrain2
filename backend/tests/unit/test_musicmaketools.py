@@ -102,7 +102,10 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
     )
     assert (kw["timesignature"], kw["seed"], kw["on_progress"]) == ("3", 7, None)
     assert (kw["lyrics"], kw["language"], kw["model"]) == (None, None, None)
+    # Kept out of the Music library until the card's Add to library (owner, 2026-12-14).
+    assert kw["in_library"] is False
     assert isinstance(out, ToolOutput)
+    assert "not in the library until they do" in out
     assert out.view is not None and out.view.view == "generated_music"
     assert out.view.data == {
         "music_id": str(MUSIC_ID),

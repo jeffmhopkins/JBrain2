@@ -4555,8 +4555,19 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
   const seeds: Array<
     Omit<
       GeneratedMusicOut,
-      "id" | "createdAt" | "model" | "lyrics" | "language" | "mediaType" | "loopBars"
-    >
+      | "id"
+      | "createdAt"
+      | "model"
+      | "lyrics"
+      | "language"
+      | "mediaType"
+      | "loopBars"
+      | "title"
+      | "starred"
+      | "tags"
+      | "inLibrary"
+    > &
+      Partial<Pick<GeneratedMusicOut, "title" | "starred" | "tags">>
   > = [
     {
       prompt: "calm space, glassy arpeggios, wide reverb",
@@ -4566,6 +4577,8 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
       timesignature: "4",
       seed: 550193,
       renderSeconds: 29,
+      starred: true,
+      tags: ["ambient", "starport"],
     },
     {
       prompt: "derelict hull, metallic creaks, sparse piano, cold air",
@@ -4584,6 +4597,8 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
       timesignature: "4",
       seed: 3310772,
       renderSeconds: 40,
+      title: "Boss fight",
+      tags: ["combat"],
     },
     {
       prompt: "starport bustle, warm keys, soft electronic beat",
@@ -4605,6 +4620,10 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
     },
   ];
   return seeds.map((s, i) => ({
+    title: "",
+    starred: false,
+    tags: [],
+    inLibrary: true,
     ...s,
     id: `mock-track-${musicSeq++}`,
     model: "ace-step-1.5-turbo",
@@ -4646,6 +4665,10 @@ function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
     loopBars: null,
     lyrics: (spec.lyrics ?? "").trim(),
     language: spec.language ?? "en",
+    title: "",
+    starred: false,
+    tags: [],
+    inLibrary: true,
   };
   musicLibrary.unshift(out);
   return out;
@@ -7157,7 +7180,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path === "/api/music/generated" && method === "GET") {
     const state = mockMusicState();
     if (state === "error") return json({ detail: "the music library didn't load" }, 500);
-    return json(state === "empty" ? [] : musicLibrary);
+    return json(state === "empty" ? [] : musicLibrary.filter((t) => t.inLibrary));
   }
   if ((path === "/api/music/generate" || path === "/api/music/jobs") && method === "POST") {
     const state = mockMusicState();
@@ -7192,12 +7215,37 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
     return json(made);
   }
-  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio)?$/);
+  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio|\/share)?$/);
   if (musicMatch) {
     const trackId = decodeURIComponent(musicMatch[1] ?? "");
     const track = musicLibrary.find((t) => t.id === trackId);
     if (!track) return json({ detail: "track not found" }, 404);
-    if (musicMatch[2] && method === "GET") {
+    if (!musicMatch[2] && method === "GET") return json(track);
+    if (!musicMatch[2] && method === "PATCH") {
+      const patch = JSON.parse(String(init?.body)) as Partial<GeneratedMusicOut>;
+      if (patch.tags) {
+        patch.tags = [...new Set(patch.tags.map((t) => t.trim().toLowerCase()).filter(Boolean))];
+      }
+      Object.assign(track, patch);
+      return json(track);
+    }
+    if (musicMatch[2] === "/share" && method === "POST") {
+      const slug = `mockmusic${trackId.replace(/\W/g, "")}`.slice(0, 26).padEnd(26, "a");
+      return json({
+        id: `share-${trackId}`,
+        slug,
+        title: track.title || track.prompt,
+        kind: "audio",
+        filename: "track.mp3",
+        media_type: track.mediaType,
+        size_bytes: 1_200_000,
+        url: `https://jbrain.example/s/${slug}/`,
+        created_at: new Date().toISOString(),
+        last_viewed_at: null,
+        view_count: 0,
+      });
+    }
+    if (musicMatch[2] === "/audio" && method === "GET") {
       return new Response(mockTrackWav(track), {
         status: 200,
         headers: { "Content-Type": "audio/wav" },
