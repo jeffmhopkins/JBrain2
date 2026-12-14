@@ -10,7 +10,7 @@ loops stay instrumental; the launcher can also sing the owner's own lyrics (2026
 core's memory rules, the BlobStore, and a background task that marks each piece ready or
 failed.
 
-## Status (2026-12-13)
+## Status (2026-12-14)
 
 The owner asked for a Music launcher first, the sibling of the Images launcher, to test the
 model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in part:
@@ -92,8 +92,9 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
-  first, since the render needs none of its weights; see §7. Whether
-  XL fits beside Qwen4 at all is an M0 measurement, not an assumption.
+  first, since the render needs none of its weights; see §7. XL ships with an unmeasured
+  24 GB budget (inside the 28 GB room beside Qwen4 on paper); the debug probe's `model` measures
+  it on the box.
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
   `deploy/image-models-sync.sh` reading it, the supervisor's provision one-shot, On-box models.
@@ -207,7 +208,8 @@ the hold-up.
 
 ## 6. Non-goals
 
-Lyrics and vocals. Live, per-beat generation during play (the sets are made ahead). Music
+Vocals in the RPG's loops and sets (the launcher sings the owner's lyrics; the table's music
+stays instrumental). Live, per-beat generation during play (the sets are made ahead). Music
 leaving the box (no hosted music APIs). Training on owner-supplied copyrighted soundtracks
 beyond the owner's own use.
 

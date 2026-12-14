@@ -78,9 +78,9 @@ class GenerateMusicRequest(_CamelModel):
     timesignature: str | None = None
     seed: int | None = None
     lyrics: str = Field(default="", max_length=LYRICS_MAX)
-    language: str | None = None
+    language: str | None = Field(default=None, max_length=16)
     # A music catalog id; blank is the standard model.
-    model: str | None = None
+    model: str | None = Field(default=None, max_length=64)
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:

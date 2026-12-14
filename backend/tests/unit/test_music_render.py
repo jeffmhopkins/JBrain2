@@ -300,6 +300,20 @@ async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) 
     assert repo.inserted is None and blobs.blobs == {}
 
 
+async def test_the_music_probe_passes_lyrics_and_the_model(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path, "ace-step-1.5-xl-turbo"), free_gb=40.0)
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    body = debug_image.MusicProbeRequest(
+        duration_s=30, lyrics="[verse]\nhi", language="de", model="ace-step-1.5-xl-turbo"
+    )
+    out = await debug_image.music_probe(body, request, PRINCIPAL)
+    assert fake.last_music is not None
+    assert (fake.last_music.lyrics, fake.last_music.language) == ("[verse]\nhi", "de")
+    assert out.model == "ace-step-1.5-xl-turbo" and out.coload_gb == 24.0
+
+
 async def test_the_music_probe_maps_errors(tmp_path: Path) -> None:
     off: Any = SimpleNamespace(
         app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace()

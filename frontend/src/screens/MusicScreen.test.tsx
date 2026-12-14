@@ -225,7 +225,8 @@ describe("MusicScreen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Standard" }));
     await waitFor(() => expect(screen.getByText(/rendered in/)).toBeInTheDocument());
     // The library's last row is the XL track the stub started with.
-    fireEvent.click(screen.getAllByRole("button", { name: /^Open Derelict hull/ }).at(-1)!);
+    const rows = screen.getAllByRole("button", { name: /^Open Derelict hull/ });
+    fireEvent.click(rows[rows.length - 1] as HTMLElement);
     const sheet = screen.getByRole("dialog");
     expect(within(sheet).getByText(/ACE-Step 1\.5 XL turbo/)).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole("button", { name: "Reuse" }));
@@ -241,6 +242,27 @@ describe("MusicScreen", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("an XL render refused for missing weights drops back to Standard, unlocked", async () => {
+    stubFetch({
+      generate: () =>
+        jsonResponse(
+          { detail: "The music model (ACE-Step 1.5 XL) isn't downloaded on this box yet." },
+          400,
+        ),
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "orchestral" } });
+    fireEvent.click(await screen.findByRole("button", { name: "XL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "XL" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Render track" })).toBeEnabled();
+    expect(screen.queryByLabelText("Music model not installed")).toBeNull();
   });
 
   it("switching back to Instrumental sends no lyrics", async () => {

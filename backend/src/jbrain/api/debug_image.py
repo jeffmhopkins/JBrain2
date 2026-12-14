@@ -194,8 +194,8 @@ class MusicProbeRequest(BaseModel):
     timesignature: str | None = None
     seed: int | None = None
     lyrics: str = Field(default="", max_length=4000)
-    language: str | None = None
-    model: str | None = None
+    language: str | None = Field(default=None, max_length=16)
+    model: str | None = Field(default=None, max_length=64)
     # A 30 s MP3 is ~1 MB as base64; leave it out when only the numbers matter.
     include_audio: bool = False
 

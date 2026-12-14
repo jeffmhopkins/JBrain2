@@ -131,7 +131,6 @@ export const MOODS: Mood[] = [
       "cinematic sci-fi game soundtrack",
       "wide reverb, spacious stereo mix",
       "beatless, slowly evolving",
-      "instrumental",
     ],
     bpm: 72,
     keyscale: "D minor",
@@ -153,7 +152,6 @@ export const MOODS: Mood[] = [
       "sci-fi game soundtrack",
       "tight dry mix",
       "steady pulse, slowly building",
-      "instrumental",
     ],
     bpm: 96,
     keyscale: "C minor",
@@ -175,7 +173,6 @@ export const MOODS: Mood[] = [
       "sci-fi video game battle theme",
       "big punchy mix",
       "relentless driving rhythm",
-      "instrumental",
     ],
     bpm: 140,
     keyscale: "E minor",
@@ -197,7 +194,6 @@ export const MOODS: Mood[] = [
       "sci-fi city game soundtrack",
       "clean polished mix",
       "laid-back groove",
-      "instrumental",
     ],
     bpm: 110,
     keyscale: "F major",
@@ -218,7 +214,6 @@ export const MOODS: Mood[] = [
       "sci-fi horror game soundtrack",
       "cavernous reverb",
       "slow, sparse, beatless",
-      "instrumental",
     ],
     bpm: 60,
     keyscale: "A minor",
@@ -459,13 +454,18 @@ export function MusicScreen({
       setRender({ phase: "done", result });
     } catch (err) {
       const failure = failureOf(err);
+      let retry = req;
       // The render core's words for missing weights (image_gen/render.py `_require`). Only the
-      // standard model locks the screen; a missing XL just says so and leaves the switch.
+      // standard model locks the screen; a missing XL drops the form, and the retry, back to
+      // Standard.
       if (err instanceof ApiError && err.status === 400 && /isn't downloaded/i.test(err.message)) {
-        if (req.model === MUSIC_XL_MODEL_ID) setXlReady(false);
-        else setGate("notinstalled");
+        if (req.model === MUSIC_XL_MODEL_ID) {
+          setXlReady(false);
+          setForm((f) => ({ ...f, xl: false }));
+          retry = { ...req, model: null };
+        } else setGate("notinstalled");
       }
-      setRender({ phase: "error", ...failure, retry: req });
+      setRender({ phase: "error", ...failure, retry });
       // A long track can outlast the tunnel's edge timeout while the box finishes and stores
       // it: look again now and once more later, quietly, so a track that lands is not missed.
       loadLibrary(true);
@@ -502,7 +502,7 @@ export function MusicScreen({
       vocals: Boolean(t.lyrics),
       lyrics: t.lyrics,
       language: t.language || "en",
-      xl: t.model === MUSIC_XL_MODEL_ID,
+      xl: t.model === MUSIC_XL_MODEL_ID && xlReady !== false,
     });
     setCardOpen(true);
     setDetail(null);
@@ -713,6 +713,10 @@ export function MusicScreen({
                       {l.label}
                     </option>
                   ))}
+                  {/* A reused track can carry any code the model reads, not just the short list. */}
+                  {!LANGUAGES.some((l) => l.code === form.language) && (
+                    <option value={form.language}>{form.language}</option>
+                  )}
                 </select>
                 <p className="munote muinstr">
                   <MusicIcon size={13} /> tag sections with [verse], [chorus], [bridge]; name a
