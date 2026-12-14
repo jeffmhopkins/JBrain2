@@ -280,6 +280,10 @@ export function lyricsLengthS(lyrics: string, bpm: number, sig: string): number 
   return Math.min(240, Math.max(30, Math.ceil(seconds / 10) * 10));
 }
 
+function clampBpm(bpm: number | null): number | null {
+  return bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm));
+}
+
 function durLabel(s: number): string {
   if (s < 60) return `${s} s`;
   return s % 60 ? fmtTime(s) : `${s / 60} min`;
@@ -467,7 +471,7 @@ export function MusicScreen({
       lyrics: form.vocals ? form.lyrics : "",
       language: form.language,
       duration_s: form.durationS === AUTO_LEN ? null : form.durationS,
-      bpm: parseIntOrNull(form.bpm),
+      bpm: clampBpm(parseIntOrNull(form.bpm)),
       timesignature: form.sig,
     });
   }
@@ -957,7 +961,9 @@ export function MusicScreen({
                       <button
                         type="button"
                         className="muact"
-                        disabled={framing || (!form.prompt.trim() && !form.lyrics.trim())}
+                        disabled={
+                          framing || (!form.prompt.trim() && !(form.vocals && form.lyrics.trim()))
+                        }
                         onClick={() => void suggestFrame()}
                       >
                         <ZapIcon size={15} /> {framing ? "Picking…" : "Suggest tempo & key"}
@@ -1455,15 +1461,25 @@ function WriteHelp({
   const [changing, setChanging] = useState(false);
   const [change, setChange] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [before, setBefore] = useState<string | null>(null);
+  // What the last draft replaced, and the draft itself: Undo is offered only while the field
+  // still holds that draft, so it never wipes the owner's later hand edits.
+  const [undo, setUndo] = useState<{ before: string; draft: string } | null>(null);
+  const latest = useRef(value);
+  latest.current = value;
   const has = value.trim() !== "";
 
   async function run(mode: MusicAssistMode): Promise<void> {
     setBusy(mode);
     setError(null);
+    const start = value;
     try {
       const text = await ask(mode, mode === "edit" ? change.trim() : "");
-      setBefore(value);
+      // Typing goes on while the model writes; a draft never overwrites what was typed since.
+      if (latest.current !== start) {
+        setError("You edited this while the draft was being written, so it was left out.");
+        return;
+      }
+      setUndo({ before: start, draft: text });
       onSet(text);
       if (mode === "edit") {
         setChange("");
@@ -1508,14 +1524,14 @@ function WriteHelp({
         >
           <PencilIcon size={15} /> Change
         </button>
-        {before !== null && (
+        {undo !== null && undo.draft === value && (
           <button
             type="button"
             className="muact"
             disabled={busy !== null}
             onClick={() => {
-              onSet(before);
-              setBefore(null);
+              onSet(undo.before);
+              setUndo(null);
             }}
             aria-label={`Undo the ${label} draft`}
           >

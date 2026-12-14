@@ -360,6 +360,12 @@ describe("MusicScreen", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Undo the style draft" }));
     expect(promptField().value).toBe("random style");
+
+    // A hand edit after a draft retires Undo, so it can't wipe the edit.
+    fireEvent.click(screen.getByRole("button", { name: "Random style" }));
+    await waitFor(() => expect(promptField().value).toBe("random style"));
+    fireEvent.change(promptField(), { target: { value: "random style, harp" } });
+    expect(screen.queryByRole("button", { name: "Undo the style draft" })).toBeNull();
   });
 
   it("Suggest tempo & key fills both from the style and lyrics", async () => {

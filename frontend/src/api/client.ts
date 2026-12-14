@@ -4252,8 +4252,6 @@ export interface MusicJobOut {
 export const MUSIC_POLL_MS = 2000;
 export const MUSIC_POLL_MISSES = 15;
 
-/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
- * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export type MusicAssistMode = "random" | "expand" | "edit";
 
 /** The Music launcher's writing help. Snake case: the route's model has no camel aliases. */
@@ -4270,6 +4268,8 @@ export interface MusicAssistRequest {
   timesignature: string;
 }
 
+/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
+ * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;
   durationS: number;

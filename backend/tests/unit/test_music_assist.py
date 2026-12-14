@@ -150,7 +150,20 @@ def test_a_frame_is_read_leniently_and_kept_in_range(text: str, frame: tuple) ->
     assert assist.parse_frame(text) == frame
 
 
-@pytest.mark.parametrize("text", ["no idea", '{"bpm": 90}', '{"key": "C major"}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "no idea",
+        '{"bpm": 90}',
+        '{"key": "C major"}',
+        # Prose that only looks like a key, or a number inside a longer one.
+        "Go for 128 bpm, a minimal techno feel",
+        '{"bpm": 100, "key": "D dorian"} for a mind-bending feel, A minor',
+        "In 2024 style, C major",
+        '{"bpm": true, "key": "C major"}',
+        '{"bpm": NaN, "key": "C major"}',
+    ],
+)
 def test_a_frame_without_both_is_refused(text: str) -> None:
     with pytest.raises(assist.AssistError):
         assist.parse_frame(text)

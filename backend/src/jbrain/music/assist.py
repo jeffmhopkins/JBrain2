@@ -235,7 +235,9 @@ BPM_MAX: Final = 200
 _ROOTS: Final = (
     "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B"
 )  # fmt: skip
-_KEY = re.compile(r"\b([A-G])\s*([#b♯♭]?)\s*(maj\w*|min\w*|m)?\b", re.I)
+# A capital root, so a lone "a" in prose is never one, and a whole mode word, so "a minimal
+# techno feel" never reads as A minor.
+_KEY = re.compile(r"\b([A-G])\s*([#b♯♭]?)\s*((?i:major|minor|maj|min)|m)(?![A-Za-z])")
 
 
 def parse_frame(text: str) -> tuple[int, str]:
@@ -250,23 +252,25 @@ def parse_frame(text: str) -> tuple[int, str]:
             bpm, key = body.get("bpm"), body.get("key")
         except (ValueError, AttributeError):
             pass
-    if not isinstance(bpm, int | float):
-        number = re.search(r"\d{2,3}", text)
+    # A bool is an int to Python, and json reads NaN: neither is a tempo.
+    if isinstance(bpm, bool) or not isinstance(bpm, int | float) or not math.isfinite(bpm):
+        number = None if found and key else re.search(r"\b\d{2,3}\b", text)
         bpm = int(number.group(0)) if number else None
-    keyscale = _keyscale(str(key)) if key else None
-    if keyscale is None:
-        keyscale = _keyscale(text)
+    # A key the JSON named but the form can't hold is a miss, not a cue to scan the prose.
+    # Inside the key field a lowercase root ("f# minor") is still a root.
+    named = str(key).strip()
+    keyscale = _keyscale(named[:1].upper() + named[1:]) if key else _keyscale(text)
     if bpm is None or keyscale is None:
         raise AssistError("The model didn't name a tempo and key; try again.")
-    return max(BPM_MIN, min(BPM_MAX, round(float(str(bpm))))), keyscale
+    return max(BPM_MIN, min(BPM_MAX, round(bpm))), keyscale
 
 
 def _keyscale(words: str) -> str | None:
     for m in _KEY.finditer(words):
         accidental = {"♯": "#", "♭": "b"}.get(m.group(2), m.group(2))
         root = m.group(1).upper() + ("b" if accidental.lower() == "b" else accidental)
-        mode = (m.group(3) or "").lower()
-        if root not in _ROOTS or not mode:
+        mode = m.group(3).lower()
+        if root not in _ROOTS:
             continue
         return f"{root} {'major' if mode.startswith('maj') else 'minor'}"
     return None
