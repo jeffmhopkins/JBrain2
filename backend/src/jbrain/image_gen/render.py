@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import math
 import secrets
 import time
@@ -48,17 +49,60 @@ from jbrain.image_gen.comfyui import (
     GenSpec,
     ImageGen,
     ImageGenError,
+    MusicSpec,
     OnProgress,
 )
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
 from jbrain.llm import gpu_guard, local_weights
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
 GEN_MODEL = "flux2-klein-4b"
 EDIT_MODEL = "flux2-klein-4b-edit"
+MUSIC_MODEL = "ace-step-1.5-turbo"
+
+# A track's length bounds. ACE-Step goes to ten minutes, but every second is latent the render
+# holds at once, and four minutes is past what a test or a scene loop needs.
+MUSIC_MIN_S = 10.0
+MUSIC_MAX_S = 240.0
+MUSIC_BPM_RANGE = (40, 200)
+# The defaults when the caller leaves tempo or key to the box: a slow minor, the ambient case.
+MUSIC_DEFAULT_BPM = 90
+MUSIC_DEFAULT_KEY = "D minor"
+MUSIC_DEFAULT_METRE = "4"
+# The text encoder's own vocabularies (ComfyUI's TextEncodeAceStepAudio1.5 combos); a value
+# outside them would be rejected by ComfyUI after the model had loaded.
+MUSIC_KEYS: frozenset[str] = frozenset(
+    f"{root} {quality}"
+    for quality in ("major", "minor")
+    for root in (
+        "C",
+        "C#",
+        "Db",
+        "D",
+        "D#",
+        "Eb",
+        "E",
+        "F",
+        "F#",
+        "Gb",
+        "G",
+        "G#",
+        "Ab",
+        "A",
+        "A#",
+        "Bb",
+        "B",
+    )
+)
+MUSIC_METRES: frozenset[str] = frozenset({"2", "3", "4", "6"})
+MUSIC_MEDIA_TYPE = "audio/mpeg"
+# A track's seed travels through the Music launcher as a JavaScript number, exact only to 2**53:
+# a wider one would come back rounded from "Reuse" and render a different track.
+MUSIC_SEED_BITS = 53
 
 # A bigint seed: positive and within the model's accepted range (random when absent).
 _SEED_BITS = 63
@@ -97,6 +141,9 @@ _WATCH_INTERVAL_S = 1.0
 # setting is wired: long enough that a run of portraits pays the ~16 GB load once, short enough
 # that it is gone between sessions. A negative keep-warm (the setting's "never") arms no timer.
 IDLE_UNLOAD_S = 300.0
+# After freeing a different warm model: how long to wait for its memory to come back, in steps.
+_FREED_POLL_S = 0.25
+_FREED_POLLS = 12
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -161,16 +208,16 @@ def _megapixels(resolution: str | None) -> float:
     return _RESOLUTIONS[resolution or _DEFAULT_RESOLUTION][1]
 
 
-def _resolve_seed(raw: object) -> int:
+def _resolve_seed(raw: object, bits: int = _SEED_BITS) -> int:
     """The seed to use AND record: the caller's value when given, else a fresh random
     one (so a random result stays reproducible)."""
     if isinstance(raw, int) and not isinstance(raw, bool):
         # The row's seed column is a signed BIGINT: a value past it would render and then
         # fail the insert, after the GPU work was spent.
-        if not 0 <= raw < 2**_SEED_BITS:
-            raise RenderValidationError(f"seed must be between 0 and {2**_SEED_BITS - 1}.")
+        if not 0 <= raw < 2**bits:
+            raise RenderValidationError(f"seed must be between 0 and {2**bits - 1}.")
         return raw
-    return secrets.randbits(_SEED_BITS)
+    return secrets.randbits(bits)
 
 
 def _png_dims(data: bytes) -> tuple[int, int] | None:
@@ -182,6 +229,44 @@ def _png_dims(data: bytes) -> tuple[int, int] | None:
     width = int.from_bytes(data[16:20], "big")
     height = int.from_bytes(data[20:24], "big")
     return (width, height) if width > 0 and height > 0 else None
+
+
+def _music_spec(
+    *,
+    prompt: str,
+    duration_s: float,
+    bpm: int | None,
+    keyscale: str | None,
+    timesignature: str | None,
+    seed: object,
+) -> MusicSpec:
+    """The validated request, defaults filled, before any spend. `steps` is the model's."""
+    if not prompt.strip():
+        raise RenderValidationError("prompt is required.")
+    if not MUSIC_MIN_S <= duration_s <= MUSIC_MAX_S:
+        raise RenderValidationError(
+            f"length must be between {MUSIC_MIN_S:g} and {MUSIC_MAX_S:g} seconds."
+        )
+    low, high = MUSIC_BPM_RANGE
+    tempo = MUSIC_DEFAULT_BPM if bpm is None else bpm
+    if not low <= tempo <= high:
+        raise RenderValidationError(f"bpm must be between {low} and {high}.")
+    key = keyscale or MUSIC_DEFAULT_KEY
+    if key not in MUSIC_KEYS:
+        raise RenderValidationError('key must be a root and major or minor, like "D minor".')
+    metre = timesignature or MUSIC_DEFAULT_METRE
+    if metre not in MUSIC_METRES:
+        raise RenderValidationError("time signature must be one of 2, 3, 4 or 6.")
+    return MusicSpec(
+        prompt=prompt.strip(),
+        duration_s=float(duration_s),
+        bpm=tempo,
+        keyscale=key,
+        timesignature=metre,
+        steps=0,
+        seed=_resolve_seed(seed, MUSIC_SEED_BITS),
+        model=MUSIC_MODEL,
+    )
 
 
 def _free_gb(read_memory: MemoryReader) -> float | None:
@@ -224,6 +309,7 @@ class ImageRenderService:
         comfyui_gateway: ComfyUiMemory,
         models_dir: str = "",
         *,
+        music_repo: GeneratedMusicRepo | None = None,
         read_memory: MemoryReader = read_memory_gb,
         floor_gb: float = gpu_guard.MIN_FREE_GTT_GB,
         watch_interval: float = _WATCH_INTERVAL_S,
@@ -234,6 +320,7 @@ class ImageRenderService:
         self._imagegen = imagegen
         self._blob_store = blob_store
         self._repo = repo
+        self._music_repo = music_repo or GeneratedMusicRepo()
         self._maker = maker
         self._comfyui_gateway = comfyui_gateway
         self._models_dir = models_dir
@@ -394,9 +481,81 @@ class ImageRenderService:
             seed=spec.seed,
         )
 
+    async def render_music(
+        self,
+        *,
+        prompt: str,
+        duration_s: float,
+        bpm: int | None = None,
+        keyscale: str | None = None,
+        timesignature: str | None = None,
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> tuple[bytes, MusicSpec, RenderStats]:
+        """One instrumental track within the co-load budget, without the store: the debug probe
+        measures through this, so it measures exactly what the Music launcher does."""
+        spec = _music_spec(
+            prompt=prompt,
+            duration_s=duration_s,
+            bpm=bpm,
+            keyscale=keyscale,
+            timesignature=timesignature,
+            seed=seed,
+        )
+        model = self._require(MUSIC_MODEL)
+        spec = dataclasses.replace(spec, steps=model.steps)
+        detail = f"{spec.duration_s:g} s at {spec.bpm} BPM, {spec.steps} steps"
+        async with self._budgeted(model, detail) as stats:
+            audio = await self._imagegen.generate_music(spec, on_progress)
+        return audio, spec, stats
+
+    async def music(
+        self,
+        ctx: SessionContext,
+        *,
+        prompt: str,
+        duration_s: float,
+        bpm: int | None = None,
+        keyscale: str | None = None,
+        timesignature: str | None = None,
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> GeneratedMusic:
+        """Render a track and store it as one immutable row under the caller's RLS scope."""
+        audio, spec, stats = await self.render_music(
+            prompt=prompt,
+            duration_s=duration_s,
+            bpm=bpm,
+            keyscale=keyscale,
+            timesignature=timesignature,
+            seed=seed,
+            on_progress=on_progress,
+        )
+        sha = await self._blob_store.put(audio)
+        async with scoped_session(self._maker, ctx) as session:
+            return await self._music_repo.insert(
+                session,
+                blob_sha256=sha,
+                media_type=MUSIC_MEDIA_TYPE,
+                model=spec.model,
+                prompt=spec.prompt,
+                duration_s=spec.duration_s,
+                bpm=spec.bpm,
+                keyscale=spec.keyscale,
+                timesignature=spec.timesignature,
+                steps=spec.steps,
+                seed=spec.seed,
+                render_seconds=stats.seconds,
+            )
+
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
         if model is None or not weights.is_provisioned(self._models_dir, model):
+            if model is not None and model.kind == "music":
+                raise ModelNotInstalledError(
+                    "The music model (ACE-Step 1.5) isn't downloaded on this box yet. Run "
+                    "Ops → Update, or Download image model in Settings: it fetches it (~9 GB)."
+                )
             raise ModelNotInstalledError(
                 "The image model (FLUX.2 klein 4B) isn't downloaded on this box yet. Run "
                 "Ops → Update: it downloads the image models (~16 GB)."
@@ -408,6 +567,13 @@ class ImageRenderService:
         """Admit one render against free memory, watch it, and schedule the unload after."""
         async with self._lock:
             self._cancel_idle()
+            if self._warm is not None and self._warm.files != model.files:
+                # A different model warm in ComfyUI (klein before a track, or the other way):
+                # this render needs none of its weights, so freeing it costs this render
+                # nothing and only means a reload later. It is ComfyUI's own model; the
+                # language model is never touched here.
+                await _to_completion(self._release(None))
+                await self._await_freed(model)
             try:
                 stats = await self._admit(model)
             except BaseException:
@@ -423,6 +589,9 @@ class ImageRenderService:
                 async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
                     yield stats
                 succeeded = True
+                # The render alone, before the settle's frees and cache drops: what a track's
+                # real-time factor is measured against.
+                stats.seconds = round(time.monotonic() - started, 1)
             except ImageGenError as exc:
                 # Once the watchdog fired, whatever ComfyUI reports (an interrupt, or a node
                 # that died as memory ran out) is the floor stop, and is said as one.
@@ -443,7 +612,8 @@ class ImageRenderService:
                         model, stats, succeeded=succeeded, breached=breached, watcher=watcher
                     )
                 )
-                stats.seconds = round(time.monotonic() - started, 1)
+                if not succeeded:
+                    stats.seconds = round(time.monotonic() - started, 1)
                 log.info(
                     "image_gen.render",
                     model=model.id,
@@ -560,9 +730,9 @@ class ImageRenderService:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
-        and the reading taken again. A warm model is never unloaded here: unloading frees at most
-        its weights, which a cold render then needs back, so it could only lose the warm model
-        and still be refused."""
+        and the reading taken again. The SAME model warm is never unloaded here: unloading frees at
+        most its weights, which a cold render then needs back, so it could only lose the warm
+        model and still be refused. (A different warm model was already freed in `_budgeted`.)"""
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model):
             await self._drop_cache()
@@ -575,10 +745,22 @@ class ImageRenderService:
         if room < need:
             raise NoRoomError(
                 f"Not enough free memory to render beside the loaded language model: "
-                f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and an image "
-                f"needs about {need:.0f} GB. Nothing was unloaded."
+                f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
+                f"{'a track' if model.kind == 'music' else 'an image'} needs about "
+                f"{need:.0f} GB. The language model was not touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
+
+    async def _await_freed(self, model: ImageModel) -> None:
+        """ComfyUI's /free only flags its worker to unload, so the weights leave a moment after
+        it answers: wait briefly for the room to show before `_admit` reads it, or the render
+        would be refused against weights already on their way out."""
+        need = self._need_gb(model)
+        for _ in range(_FREED_POLLS):
+            free = _free_gb(self._read_memory)
+            if free is not None and free - self._floor_gb >= need:
+                return
+            await self._sleep(_FREED_POLL_S)
 
     def _need_gb(self, model: ImageModel) -> float:
         warm = self._warm is not None and self._warm.files == model.files

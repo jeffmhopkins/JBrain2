@@ -45,6 +45,7 @@ import {
   LinkIcon,
   ListIcon,
   MessageIcon,
+  MusicIcon,
   PinIcon,
   PlusIcon,
   RadioIcon,
@@ -75,6 +76,7 @@ export type LauncherTarget =
   | "location"
   | "wiki"
   | "image"
+  | "music"
   | "radio"
   | "intake"
   | "tasks"
@@ -115,6 +117,8 @@ const TILES: Tile[] = [
   { title: "Review", icon: <CheckSquareIcon size={24} />, target: "review" },
   { title: "Intake", icon: <GlobeIcon size={24} />, target: "intake" },
   { title: "Image", icon: <ImageIcon size={24} />, target: "image" },
+  // Image's sibling: instrumental tracks on the same on-box render service.
+  { title: "Music", icon: <MusicIcon size={24} />, target: "music" },
   // Files sent out as public links: a picture, a video, a zipped site for someone else to open.
   { title: "JShare", icon: <LinkIcon size={24} />, target: "jshare" },
   { title: "Code", icon: <CodeIcon size={24} />, target: "jcode" },
@@ -577,7 +581,8 @@ export function Launcher({
 
   // Configuration gates (not owner choices): Image and Math only exist where enabled.
   const gated = (target: LauncherTarget) =>
-    (target !== "image" || imageEnabled === true) &&
+    // Music renders on the image service (ComfyUI), so the same gate holds it.
+    ((target !== "image" && target !== "music") || imageEnabled === true) &&
     (target !== "jlaunch" || jlaunchEnabled === true);
   const shown = order.filter((t) => gated(t) && !hidden.has(t));
   const hiddenShown = order.filter((t) => gated(t) && hidden.has(t));
