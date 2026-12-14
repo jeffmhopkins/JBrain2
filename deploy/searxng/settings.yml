@@ -56,8 +56,16 @@ engines:
     disabled: true
   - name: brave
     disabled: false
+  # Bing is OFF: from this box's IP it searches only the FIRST WORD of the query and ignores
+  # the rest, `site:` operators included. Measured 2026-12-14: "brown pelican Pelecanus
+  # occidentalis length wingspan weight lifespan" came back as brown.edu, Brown & Brown
+  # insurance and a "shades of brown" color chart, and the same Brown University stories led
+  # three different pelican searches, one limited to four bird sites. Its blend looked healthy
+  # (several engines answering, so web_search never fell through to the hosted tiers), which
+  # is why the junk reached jerv. SearXNG's own fix for this (PR #6671, in the pinned image)
+  # does not hold from a US IP. Re-enable only after a multi-word query answers on topic.
   - name: bing
-    disabled: false
+    disabled: true
   - name: mojeek
     disabled: false
   - name: qwant

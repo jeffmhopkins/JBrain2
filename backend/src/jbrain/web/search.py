@@ -77,8 +77,9 @@ _MAX_SITES = 10  # domains per include/exclude list — a filter, not a crawl li
 @dataclass(frozen=True)
 class SearchOptions:
     """The agent's search controls beyond the query (docs.tavily.com best practices). Tavily
-    honors all of them; SearXNG and Brave honor the site filters as `site:` operators (the
-    same spelling serves both) and ignore the rest.
+    honors all of them; SearXNG and Brave get the site filters as `site:` operators (the
+    same spelling serves both) and ignore the rest, and their hits are then held to the
+    filters here (`keep`), since an engine may ignore the operators.
 
     `depth` is Tavily's `search_depth`: `basic` (1 credit) or `advanced` (2 credits — higher
     relevance on niche, local or multi-faceted queries, and up to three relevant passages per
@@ -101,6 +102,27 @@ class SearchOptions:
             parts.append("(" + " OR ".join(f"site:{d}" for d in self.include_domains) + ")")
         parts += [f"-site:{d}" for d in self.exclude_domains]
         return " ".join(parts)
+
+    def admits(self, url: str) -> bool:
+        """Whether a hit's host passes the site filters (a subdomain counts as its site).
+
+        The `site:` operators are a request, not a guarantee: a scraper engine that drops or
+        misreads them still answers, and its hits used to pass straight through. Measured
+        2026-12-14: a search limited to four bird sites came back with brown.edu and three
+        news stories about Brown University on top, because Bing searched only "brown"."""
+        if not (self.include_domains or self.exclude_domains):
+            return True
+        host = normalize_domain(url).split(":", 1)[0]
+
+        def under(domain: str) -> bool:
+            return host == domain or host.endswith("." + domain)
+
+        if any(under(d) for d in self.exclude_domains):
+            return False
+        return not self.include_domains or any(under(d) for d in self.include_domains)
+
+    def keep(self, hits: list[SearchHit]) -> list[SearchHit]:
+        return [h for h in hits if self.admits(h.url)]
 
 
 DEPTHS = ("basic", "advanced")
@@ -906,6 +928,7 @@ class SearxngClient:
         error = WebSearchError("the web search service is unavailable right now")
         try:
             result = await self._searxng(opts.searxng_query(query), limit, tr)
+            result = replace(result, hits=opts.keep(result.hits))
         except WebSearchError as exc:
             if not self._tiers:
                 raise
@@ -915,9 +938,9 @@ class SearxngClient:
         failures: list[str] = []
         for source, tier in self._tiers:
             outcome = await tier(query, limit, time_range=tr, options=opts)
-            if outcome.hits:
+            if hits := opts.keep(outcome.hits):
                 return SearchResult(
-                    hits=outcome.hits,
+                    hits=hits,
                     infobox=result.infobox if result else None,
                     answers=result.answers if result else (),
                     source=source,
