@@ -1,6 +1,6 @@
 # One figure tool: `canvas` absorbs `render_html` and `show_canvas`
 
-> **Status:** Scheduled · **Last verified:** 2026-12-14 · **Waves:** F0◻️ F1◻️ F2◻️ F3◻️ F4◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** F0◻️ F1✅ F2◻️ F3◻️ F4◻️
 
 On 2026-12-14 the owner decided to merge Jerv's two figure tools into one that does what
 both do now: "best of all the worlds". A figure is made of components, each with an id,
@@ -314,7 +314,12 @@ prompts are worded so they don't spawn. The measuring query lives in the plan be
 it. F0 and F4 use the same definitions. Read through the
 debug API's `POST /sql`, and file the medians here.
 
-### F1 — Scene model (pure)
+### F1 — Scene model (pure) ✅
+
+**Shipped.** `draw/scene.py` carries page scenes (`v: 2`, `Background(kind="page")` with `pad`
+and `theme`), `Scene.kind` / `flowing` / `frame_size`, the `set` / `resize` / `edit` ops,
+`apply_ops(…, marks_allowed=)` and the inner-id listing. The page markup cap is pinned equal
+to `htmlrender.MAX_MARKUP_BYTES` by a test. Nothing opens a page yet: that is F2.
 
 In `draw/scene.py`, with the scene format moving to `v: 2`:
 

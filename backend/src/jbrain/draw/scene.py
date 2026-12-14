@@ -25,6 +25,7 @@ field description and is validated here instead of in the schema.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -37,8 +38,16 @@ TONES = ("auto", "danger", "warn", "info", "ok", "accent", "neutral")
 # that would each be four primitives, and they are the two that do the actual work of
 # annotating a photo. The model never computes a leader line or an arrowhead polygon.
 DRAW_OPS = ("text", "line", "arrow", "rect", "callout", "label_box", "html")
-EDIT_OPS = ("delete", "move", "clear")
+EDIT_OPS = ("delete", "move", "clear", "set", "resize", "edit")
 ALL_OPS = (*DRAW_OPS, *EDIT_OPS)
+# The shape marks: everything an `html` component is not. A model with an unmeasured
+# grounding base may not draw or reposition these (FIGURE_TOOL_PLAN §4), because a box
+# it places over a photo inside a page is a claim about the photo it cannot back.
+MARK_KINDS = tuple(kind for kind in DRAW_OPS if kind != "html")
+BOX_KINDS = ("rect", "label_box", "html")
+# Which marks carry a caption `set` can change; each also requires one when drawn.
+TEXT_KINDS = ("text", "label_box", "callout")
+SET_FIELDS = ("html", "text", "tone", "size", "fill")
 
 # `html` places a browser-rendered block at a rect (AGENT_CANVAS_PLAN §3b). It exists
 # because the shape ops are worst at exactly what HTML is best at — wrapped multi-line
@@ -48,6 +57,19 @@ ALL_OPS = (*DRAW_OPS, *EDIT_OPS)
 # grow, and so a rendered block is still an element: movable and deletable by id like
 # any other mark, because the OP owns the rect while the markup only fills it.
 MAX_HTML_CHARS = 8000
+# A page renders as ONE document, so its cap is the whole page's markup, and it is the
+# sidecar's own request cap (`htmlrender.MAX_MARKUP_BYTES`, pinned equal by a test) rather
+# than a per-block one: a page is `render_html`'s job, and that tool never capped a block.
+MAX_PAGE_MARKUP_BYTES = 512_000
+
+# Scenes written since pages exist. A stored `v: 1` scene has no page kind and reads as
+# the photo or sketch it always was.
+SCENE_VERSION = 2
+FLOWING_REFUSAL = "give the page a height to place things"
+MARKS_REFUSAL = (
+    "shape marks aren't available with this model — put the label or box in an html"
+    " component instead"
+)
 
 # Defaults tuned for legibility at phone scale over a photograph, not for subtlety.
 # These are the FLOOR, for a ~1024px sheet; `_scaled_default` grows them with the
@@ -77,17 +99,32 @@ class SceneError(ValueError):
 class Background:
     """What the elements are drawn on top of.
 
-    `ref` is the attachment/image id for a photo-backed canvas and None for a blank
-    sheet. `width`/`height` are the EXIF-corrected pixel dimensions of that source —
-    the coordinate frame everything else is a fraction of."""
+    `ref` is the attachment/image id for a photo-backed canvas and None otherwise.
+    `width`/`height` are the EXIF-corrected pixel dimensions of that source — the
+    coordinate frame everything else is a fraction of.
 
-    kind: str  # "blank" | "attachment" | "image"
+    A `page` is the CSS page an HTML document renders into: `height` 0 is a flowing page
+    the renderer measures, and `pad`/`theme` are the page's gutter and ground. `blank` is
+    the legacy sketch: still read and edited, never opened anew."""
+
+    kind: str  # "page" | "attachment" | "image" | "blank"
     width: int
     height: int
     ref: str | None = None
+    pad: int = 0
+    theme: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": self.kind, "width": self.width, "height": self.height, "ref": self.ref}
+        out: dict[str, Any] = {
+            "kind": self.kind,
+            "width": self.width,
+            "height": self.height,
+            "ref": self.ref,
+        }
+        if self.kind == "page":
+            # Only pages carry these, so a re-saved v1 scene stays byte-identical.
+            out.update(pad=self.pad, theme=self.theme)
+        return out
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Background:
@@ -97,6 +134,8 @@ class Background:
                 width=int(raw["width"]),
                 height=int(raw["height"]),
                 ref=raw.get("ref"),
+                pad=int(raw.get("pad", 0)),
+                theme=str(raw.get("theme", "")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise SceneError(f"unreadable canvas background: {exc}") from exc
@@ -104,7 +143,9 @@ class Background:
 
 @dataclass(frozen=True, slots=True)
 class Element:
-    """One mark. `at` holds fractional (0..1) coordinates whose keys depend on `kind`.
+    """One mark. `at` holds coordinates whose keys depend on `kind`: 0..1 fractions on a
+    photo or sketch, CSS pixels of the content box on a fixed page, and nothing at all on
+    a flowing page, where components stack in insertion order.
 
     `origin` records where the coordinate came from — "vlm" when the model guessed it,
     "ocr"/"detector" when a deterministic detector supplied it, "owner" when it was
@@ -175,6 +216,28 @@ class Scene:
     def height(self) -> int:
         return self.background.height
 
+    @property
+    def kind(self) -> str:
+        """page, photo or sketch: what decides the render path and the coordinate frame."""
+        if self.background.kind == "page":
+            return "page"
+        return "sketch" if self.background.kind == "blank" else "photo"
+
+    @property
+    def flowing(self) -> bool:
+        return self.kind == "page" and self.background.height <= 0
+
+    @property
+    def frame_size(self) -> tuple[int, int]:
+        """The extent coordinates are given in. On a page that is the content box inside
+        `pad`, because the renderer places components in a wrapper of exactly that size;
+        a flowing page has no vertical extent."""
+        if self.kind != "page":
+            return self.width, self.height
+        pad = max(0, self.background.pad)
+        height = 0 if self.flowing else max(1, self.height - 2 * pad)
+        return max(1, self.width - 2 * pad), height
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "v": self.v,
@@ -204,7 +267,8 @@ class Scene:
         makes editing-by-id usable without spending a round trip on a `list` op."""
         if not self.elements:
             return "no marks yet"
-        return " ".join(_describe(e, self.width, self.height) for e in self.elements)
+        frame = _frame(self)
+        return " ".join(_describe(e, frame) for e in self.elements)
 
 
 @dataclass(slots=True)
@@ -224,16 +288,23 @@ class OpReport:
         return "\n".join([*parts, *self.skipped, *self.notes])
 
 
-def apply_ops(scene: Scene, ops: list[dict[str, Any]]) -> tuple[Scene, OpReport]:
+def apply_ops(
+    scene: Scene, ops: list[dict[str, Any]], *, marks_allowed: bool = True
+) -> tuple[Scene, OpReport]:
     """Fold a batch of flat ops onto `scene`, returning the new scene and a report.
 
     Never raises for a bad op — a malformed one is skipped with an actionable reason
     and the rest still apply. Out-of-range coordinates are CLAMPED rather than
     rejected: a box a few percent off the edge is a good box with a bad edge, and
-    trimming it is what the owner wants."""
+    trimming it is what the owner wants.
+
+    `marks_allowed=False` refuses, per op, drawing a shape mark and moving, resizing or
+    setting one already there; deleting one still works, so a model switched mid-chat can
+    clean up after the model before it."""
     report = OpReport()
     elements = list(scene.elements)
     next_seq = scene.next_seq
+    frame = _frame(scene)
     for index, raw in enumerate(ops, start=1):
         if not isinstance(raw, dict):
             report.skipped.append(
@@ -253,9 +324,11 @@ def apply_ops(scene: Scene, ops: list[dict[str, Any]]) -> tuple[Scene, OpReport]
             elif name == "delete":
                 elements, note = _delete(elements, raw)
                 report.applied.append(note)
-            elif name == "move":
-                elements, note = _move(elements, raw, scene.width, scene.height)
+            elif name in ("move", "resize", "set", "edit"):
+                notes: list[str] = []
+                elements, note = _edit_one(elements, name, raw, frame, marks_allowed, notes)
                 report.applied.append(note)
+                report.notes.extend(f"op {index}: {n}" for n in notes)
             else:
                 if len(elements) >= MAX_ELEMENTS:
                     report.skipped.append(
@@ -263,7 +336,13 @@ def apply_ops(scene: Scene, ops: list[dict[str, Any]]) -> tuple[Scene, OpReport]
                         f"delete some or clear before adding more"
                     )
                     continue
-                element, notes = _build(f"e{next_seq}", name, raw, scene.width, scene.height)
+                if name != "html" and not marks_allowed:
+                    raise _OpRejected(MARKS_REFUSAL)
+                if frame.flowing and (name != "html" or _has_placement(raw)):
+                    raise _OpRejected(FLOWING_REFUSAL)
+                element, notes = _build(f"e{next_seq}", name, raw, frame)
+                if element.html:
+                    _check_cap(frame, elements, element)
                 elements.append(element)
                 next_seq += 1
                 report.applied.append(f"{element.id} {name}")
@@ -277,6 +356,100 @@ class _OpRejected(ValueError):
     """This one op can't be applied; the rest of the batch still can."""
 
 
+@dataclass(frozen=True, slots=True)
+class _Frame:
+    """The coordinate frame ops are folded in: its extent in the model's pixels, and
+    whether positions are STORED as fractions (photo, sketch) or as those pixels (page)."""
+
+    width: int
+    height: int
+    fractional: bool
+    flowing: bool
+    page: bool
+
+    def store(self, value_px: float, extent: int) -> float:
+        clamped = min(float(extent), max(0.0, value_px))
+        return clamped / extent if self.fractional else clamped
+
+    def shift(self, value: float, delta_px: float, extent: int) -> float:
+        if self.fractional:
+            return _clamp01(value + delta_px / extent)
+        return min(float(extent), max(0.0, value + delta_px))
+
+    def to_px(self, value: float, extent: int) -> float:
+        return value * extent if self.fractional else value
+
+
+def _frame(scene: Scene) -> _Frame:
+    width, height = scene.frame_size
+    page = scene.kind == "page"
+    return _Frame(width, height, fractional=not page, flowing=scene.flowing, page=page)
+
+
+def _has_placement(raw: dict[str, Any]) -> bool:
+    return any(raw.get(key) is not None for key in ("x", "y", "w", "h"))
+
+
+def _markup_size(html: str) -> int:
+    return len(html.encode("utf-8"))
+
+
+def _check_cap(frame: _Frame, elements: list[Element], candidate: Element) -> None:
+    """The figure kind's markup cap, checked on what WOULD be stored: a photo or sketch
+    caps each block, a page its whole document. `candidate` replaces the element with
+    its id when there is one."""
+    if not frame.page:
+        if len(candidate.html) > MAX_HTML_CHARS:
+            raise _OpRejected(
+                f"that html is {len(candidate.html)} chars — keep a block under {MAX_HTML_CHARS}"
+            )
+        return
+    total = _markup_size(candidate.html) + sum(
+        _markup_size(e.html) for e in elements if e.id != candidate.id
+    )
+    if total > MAX_PAGE_MARKUP_BYTES:
+        raise _OpRejected(
+            f"the page's markup would be {total} bytes — keep it under {MAX_PAGE_MARKUP_BYTES}"
+        )
+
+
+def _edit_one(
+    elements: list[Element],
+    name: str,
+    raw: dict[str, Any],
+    frame: _Frame,
+    marks_allowed: bool,
+    notes: list[str],
+) -> tuple[list[Element], str]:
+    """`move`, `resize`, `set` and `edit`: each rewrites exactly one element by id."""
+    target = str(raw.get("id", "")).strip()
+    if not target:
+        raise _OpRejected(f'{name} needs the id of an existing mark (e.g. "e3")')
+    index = next((i for i, e in enumerate(elements) if e.id == target), None)
+    if index is None:
+        known = ", ".join(e.id for e in elements) or "none"
+        raise _OpRejected(f"no mark {target!r} on this canvas — marks are: {known}")
+    element = elements[index]
+    if element.kind != "html" and not marks_allowed:
+        raise _OpRejected(MARKS_REFUSAL)
+    if name in ("move", "resize") and frame.flowing:
+        raise _OpRejected(FLOWING_REFUSAL)
+    if name == "move":
+        updated = _move(element, raw, frame)
+    elif name == "resize":
+        updated = _resize(element, raw, frame, notes)
+    elif name == "set":
+        updated = _set(element, raw)
+    else:
+        updated = _edit(element, raw)
+    if updated.html != element.html:
+        _check_cap(frame, elements, updated)
+    out = list(elements)
+    out[index] = updated
+    verb = {"move": "moved", "resize": "resized", "set": "set", "edit": "edited"}[name]
+    return out, f"{verb} {target}"
+
+
 def _delete(elements: list[Element], raw: dict[str, Any]) -> tuple[list[Element], str]:
     target = str(raw.get("id", "")).strip()
     if not target:
@@ -288,36 +461,113 @@ def _delete(elements: list[Element], raw: dict[str, Any]) -> tuple[list[Element]
     return kept, f"deleted {target}"
 
 
-def _move(
-    elements: list[Element], raw: dict[str, Any], width: int, height: int
-) -> tuple[list[Element], str]:
-    target = str(raw.get("id", "")).strip()
-    if not target:
-        raise _OpRejected('move needs the id of an existing mark (e.g. "e3")')
-    dx = _number(raw, "dx", 0.0) / width
-    dy = _number(raw, "dy", 0.0) / height
+def _move(element: Element, raw: dict[str, Any], frame: _Frame) -> Element:
+    dx, dy = _number(raw, "dx", 0.0), _number(raw, "dy", 0.0)
     if dx == 0.0 and dy == 0.0:
         raise _OpRejected("move needs a non-zero dx and/or dy, in pixels")
-    out: list[Element] = []
-    found = False
-    for element in elements:
-        if element.id != target:
-            out.append(element)
+    shifted = {
+        key: frame.shift(value, dx, frame.width)
+        if key.startswith("x")
+        else frame.shift(value, dy, frame.height)
+        for key, value in element.at.items()
+    }
+    return replace(element, at=shifted)
+
+
+def _resize(element: Element, raw: dict[str, Any], frame: _Frame, notes: list[str]) -> Element:
+    """New `w`/`h` from the box's own top-left corner, which stays put."""
+    if element.kind not in BOX_KINDS:
+        raise _OpRejected(
+            f"{element.id} is a {element.kind}, which has no size — resize works on"
+            f" {', '.join(BOX_KINDS)}"
+        )
+    if raw.get("w") is None and raw.get("h") is None:
+        raise _OpRejected("resize needs w and/or h, in pixels")
+    at = dict(element.at)
+    for size_key, start_key, end_key, extent in (
+        ("w", "x", "x2", frame.width),
+        ("h", "y", "y2", frame.height),
+    ):
+        if raw.get(size_key) is None:
             continue
-        found = True
-        shifted = {
-            key: _clamp01(value + (dx if key.startswith("x") else dy))
-            for key, value in element.at.items()
-        }
-        out.append(replace(element, at=shifted))
-    if not found:
-        known = ", ".join(e.id for e in elements) or "none"
-        raise _OpRejected(f"no mark {target!r} on this canvas — marks are: {known}")
-    return out, f"moved {target}"
+        size = _number(raw, size_key, 0.0)
+        if size <= 0:
+            raise _OpRejected(f"{size_key} must be positive, got {size:g}")
+        start_px = frame.to_px(at[start_key], extent)
+        end_px = start_px + size
+        if end_px > extent:
+            notes.append(
+                f"{start_key}+{size_key}={end_px:g} is outside 0..{extent} — clamped to the"
+                " canvas edge"
+            )
+        at[end_key] = frame.store(end_px, extent)
+    return replace(element, at=at)
+
+
+def _set(element: Element, raw: dict[str, Any]) -> Element:
+    """Replace named fields in place, keeping the id and the position."""
+    given = [key for key in SET_FIELDS if raw.get(key) is not None]
+    if not given:
+        raise _OpRejected(f"set needs one of {', '.join(SET_FIELDS)} alongside the id")
+    if element.kind == "html":
+        if given != ["html"]:
+            raise _OpRejected(
+                "an html component styles itself in its markup — set its html, or edit part of it"
+            )
+        markup = str(raw.get("html") or "").strip()
+        if not markup:
+            raise _OpRejected("set html needs the new markup — delete the component instead")
+        return replace(element, html=markup)
+    if "html" in given:
+        raise _OpRejected(f"{element.id} is a {element.kind}, not an html component")
+    changes: dict[str, Any] = {}
+    if "text" in given:
+        if element.kind not in TEXT_KINDS:
+            raise _OpRejected(f"a {element.kind} has no caption to set")
+        text = _text(raw)
+        if not text:
+            raise _OpRejected(f"a {element.kind} needs non-empty text")
+        changes["text"] = text
+    if "tone" in given:
+        tone = str(raw.get("tone") or "").strip().lower()
+        if tone not in TONES:
+            raise _OpRejected(f"unknown tone {tone!r} — tones are {', '.join(TONES)}")
+        changes["tone"] = tone
+    if "size" in given:
+        changes["size"] = _bounded(_number(raw, "size", element.size), MIN_TEXT_PX, MAX_TEXT_PX)
+    if "fill" in given:
+        changes["fill"] = bool(raw.get("fill"))
+    return replace(element, **changes)
+
+
+def _edit(element: Element, raw: dict[str, Any]) -> Element:
+    """Exact find-and-replace in one html component's STORED markup — where pictures are
+    still `jbrain-image:` refs, so the inliner and its RLS lookup run at render as for any
+    other markup. Exactly once, so a nudge can't silently land on the wrong twin."""
+    if element.kind != "html":
+        raise _OpRejected(f"edit changes html markup, and {element.id} is a {element.kind}")
+    find = raw.get("find")
+    if not isinstance(find, str) or not find:
+        raise _OpRejected("edit needs `find`: exact text from the component's markup")
+    replacement = raw.get("replace", "")
+    if not isinstance(replacement, str):
+        raise _OpRejected("edit's `replace` must be text")
+    count = element.html.count(find)
+    if count != 1:
+        raise _OpRejected(
+            f"`find` matched {count} times in {element.id} — it must match exactly once;"
+            " quote more of the surrounding markup"
+            if count
+            else f"`find` was not found in {element.id}'s markup — copy it exactly"
+        )
+    markup = element.html.replace(find, replacement).strip()
+    if not markup:
+        raise _OpRejected("that edit would leave no markup — delete the component instead")
+    return replace(element, html=markup)
 
 
 def _build(
-    element_id: str, kind: str, raw: dict[str, Any], width: int, height: int
+    element_id: str, kind: str, raw: dict[str, Any], frame: _Frame
 ) -> tuple[Element, list[str]]:
     notes: list[str] = []
     text = _text(raw)
@@ -326,7 +576,7 @@ def _build(
     if tone not in TONES:
         notes.append(f"unknown tone {tone!r} — using auto (tones: {', '.join(TONES)})")
         tone = "auto"
-    long_edge = max(width, height)
+    long_edge = max(frame.width, frame.height)
     size = _bounded(
         _number(raw, "size", _scaled_default(DEFAULT_TEXT_PX, TEXT_FRACTION, long_edge)),
         MIN_TEXT_PX,
@@ -341,33 +591,30 @@ def _build(
     if kind == "text":
         if not text:
             raise _OpRejected("text needs `text` to draw")
-        at = _point(raw, "x", "y", width, height, notes)
+        at = _point(raw, "x", "y", frame, notes)
     elif kind in ("line", "arrow"):
-        at = {**_point(raw, "x", "y", width, height, notes)}
-        at.update(_point(raw, "x2", "y2", width, height, notes, suffix="2"))
+        at = {**_point(raw, "x", "y", frame, notes)}
+        at.update(_point(raw, "x2", "y2", frame, notes, suffix="2"))
         if at["x"] == at["x2"] and at["y"] == at["y2"]:
             raise _OpRejected(f"{kind} start and end are the same point — nothing to draw")
     elif kind == "rect":
-        at = _box(raw, width, height, notes)
+        at = _box(raw, frame, notes)
     elif kind == "label_box":
         if not text:
             raise _OpRejected("label_box needs `text` for its caption")
-        at = _box(raw, width, height, notes)
+        at = _box(raw, frame, notes)
     elif kind == "callout":
         if not text:
             raise _OpRejected("callout needs `text` — it is a labeled pointer")
-        at = {**_point(raw, "x", "y", width, height, notes)}
-        at.update(_point(raw, "x2", "y2", width, height, notes, suffix="2"))
+        at = {**_point(raw, "x", "y", frame, notes)}
+        at.update(_point(raw, "x2", "y2", frame, notes, suffix="2"))
     elif kind == "html":
         markup = str(raw.get("html", "") or "").strip()
         if not markup:
             raise _OpRejected("html needs `html` — the markup to render in the box")
-        if len(markup) > MAX_HTML_CHARS:
-            raise _OpRejected(
-                f"that html is {len(markup)} chars — keep a block under {MAX_HTML_CHARS}"
-            )
         html = markup
-        at = _box(raw, width, height, notes)
+        # A flowing page stacks components in order, so they carry no position.
+        at = {} if frame.flowing else _box(raw, frame, notes)
     else:  # pragma: no cover - ALL_OPS is the gate above
         raise _OpRejected(f"unhandled op {kind!r}")
     return (
@@ -418,41 +665,40 @@ def _point(
     raw: dict[str, Any],
     x_key: str,
     y_key: str,
-    width: int,
-    height: int,
+    frame: _Frame,
     notes: list[str],
     suffix: str = "",
 ) -> dict[str, float]:
     x_px, y_px = _require(raw, x_key), _require(raw, y_key)
-    x = _clamp_axis(x_px, width, x_key, notes)
-    y = _clamp_axis(y_px, height, y_key, notes)
+    x = _clamp_axis(x_px, frame.width, x_key, notes, frame)
+    y = _clamp_axis(y_px, frame.height, y_key, notes, frame)
     return {f"x{suffix}": x, f"y{suffix}": y}
 
 
-def _box(raw: dict[str, Any], width: int, height: int, notes: list[str]) -> dict[str, float]:
+def _box(raw: dict[str, Any], frame: _Frame, notes: list[str]) -> dict[str, float]:
+    width, height = frame.width, frame.height
     x_px, y_px = _require(raw, "x"), _require(raw, "y")
     w_px, h_px = _require(raw, "w"), _require(raw, "h")
     if w_px <= 0 or h_px <= 0:
         raise _OpRejected(f"w and h must be positive, got w={w_px:g} h={h_px:g}")
     # Stored as corners, so a later `move` shifts both edges with one rule.
-    x1 = _clamp_axis(x_px, width, "x", notes)
-    y1 = _clamp_axis(y_px, height, "y", notes)
-    x2 = _clamp_axis(x_px + w_px, width, "x+w", notes)
-    y2 = _clamp_axis(y_px + h_px, height, "y+h", notes)
+    x1 = _clamp_axis(x_px, width, "x", notes, frame)
+    y1 = _clamp_axis(y_px, height, "y", notes, frame)
+    x2 = _clamp_axis(x_px + w_px, width, "x+w", notes, frame)
+    y2 = _clamp_axis(y_px + h_px, height, "y+h", notes, frame)
     if x2 <= x1 or y2 <= y1:
         raise _OpRejected("that box is entirely off-canvas")
     return {"x": x1, "y": y1, "x2": x2, "y2": y2}
 
 
-def _clamp_axis(value_px: float, extent: int, label: str, notes: list[str]) -> float:
-    """Pixels → fraction, clamped in-bounds, REPORTING the clamp.
+def _clamp_axis(value_px: float, extent: int, label: str, notes: list[str], frame: _Frame) -> float:
+    """Pixels → the stored unit, clamped in-bounds, REPORTING the clamp.
 
     Silently drawing off-screen is the failure the model can't see and won't fix; a
     note in the result is what lets it correct the next op."""
-    fraction = value_px / extent
-    if fraction < 0.0 or fraction > 1.0:
+    if value_px < 0.0 or value_px > extent:
         notes.append(f"{label}={value_px:g} is outside 0..{extent} — clamped to the canvas edge")
-    return _clamp01(fraction)
+    return frame.store(value_px, extent)
 
 
 def _clamp01(value: float) -> float:
@@ -472,15 +718,31 @@ def _bounded(value: float, low: float, high: float) -> float:
     return min(high, max(low, value))
 
 
-def _describe(element: Element, width: int, height: int) -> str:
+_INNER_ID = re.compile(r"""\bid\s*=\s*["']([^"'\s>]+)["']""")
+MAX_LISTED_IDS = 12
+
+
+def inner_ids(markup: str) -> list[str]:
+    """The `id`s a component gives its own parts, first occurrence first: what an `edit`
+    aims at, listed so the model need not re-read markup it wrote turns ago."""
+    seen: dict[str, None] = {}
+    for match in _INNER_ID.finditer(markup):
+        seen.setdefault(match.group(1), None)
+    return list(seen)
+
+
+def _describe(element: Element, frame: _Frame) -> str:
     """A mark in the model's own units (pixels), so the summary feeds straight back
     into the next op without the model doing arithmetic."""
     at = element.at
 
     def px(key: str, extent: int) -> int:
-        return round(at.get(key, 0.0) * extent)
+        return round(frame.to_px(at.get(key, 0.0), extent))
 
-    if element.kind in ("rect", "label_box", "html"):
+    width, height = frame.width, frame.height
+    if not at:
+        body = ""
+    elif element.kind in BOX_KINDS:
         left, top = px("x", width), px("y", height)
         body = f"({left},{top} {px('x2', width) - left}x{px('y2', height) - top})"
     elif element.kind in ("line", "arrow", "callout"):
@@ -490,7 +752,11 @@ def _describe(element: Element, width: int, height: int) -> str:
     if element.kind == "html":
         # The markup itself would swamp the summary, and the model already has it in
         # its own context — a length is enough to identify the block.
-        label = f" [{len(element.html)} chars of html]"
+        ids = inner_ids(element.html)
+        listed = ", ".join(ids[:MAX_LISTED_IDS])
+        if len(ids) > MAX_LISTED_IDS:
+            listed += f" +{len(ids) - MAX_LISTED_IDS} more"
+        label = f" [{len(element.html)} chars of html{f'; ids: {listed}' if ids else ''}]"
     else:
         label = f' "{element.text}"' if element.text else ""
     return f"{element.id} {element.kind}{body}{label}"
