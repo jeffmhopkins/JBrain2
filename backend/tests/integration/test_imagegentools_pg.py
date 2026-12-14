@@ -216,6 +216,69 @@ async def test_analyze_by_generated_id_returns_vision_answer(maker: async_sessio
     assert count == 1  # only the seeded row — analyze inserts nothing
 
 
+async def test_a_short_id_resolves_like_the_full_one(maker: async_sessionmaker) -> None:
+    """A model copies a 36-character id badly but its first 8 characters reliably (a live chat
+    spent minutes doubting a full id it had right), so the first group, with or without a
+    trailing ellipsis, resolves the same image; a generated id and an attachment both."""
+    owner = await _owner(maker)
+    router = _router("a red bicycle")
+    handlers, blobs, repo, sessions, attachments = _wired(maker, router=router)
+    source_id = str(await _seed_generated_image(maker, owner, blobs, repo))
+
+    for short in (source_id[:8], source_id[:8].upper() + "…", source_id[:13]):
+        out = await handlers["analyze_image"](
+            {"prompt": "what is it?", "source_image_id": short}, _ctx(owner)
+        )
+        assert out == "a red bicycle", short
+
+    too_short = await handlers["analyze_image"](
+        {"prompt": "what is it?", "source_image_id": source_id[:7]}, _ctx(owner)
+    )
+    assert too_short == "No generated image with that id is in this chat."
+
+    info = await sessions.create(owner, domain_scopes=(), agent="jerv")
+    att_ctx = await attachments.session_read_context(owner, info.id)
+    assert att_ctx is not None
+    sha = await blobs.put(b"\x89PNG\r\n\x1a\nshort-id-bytes")
+    att = await attachments.add(
+        att_ctx,
+        info.id,
+        sha256=sha,
+        filename="photo.png",
+        media_type="image/png",
+        size_bytes=10,
+        domain_code="general",
+    )
+    out = await handlers["analyze_image"](
+        {"prompt": "what is it?", "source_attachment_id": str(att.id)[:8]},
+        _ctx(owner, info.id),
+    )
+    assert out == "a red bicycle"
+
+
+async def test_an_ambiguous_short_id_is_a_miss(maker: async_sessionmaker) -> None:
+    """Two images sharing a prefix: the short form names neither, never a guess."""
+    owner = await _owner(maker)
+    handlers, blobs, repo, _, _ = _wired(maker, router=_router("seen"))
+    twins = ("abcdef01-0000-4000-8000-000000000001", "abcdef01-0000-4000-8000-000000000002")
+    for twin in twins:
+        seeded = await _seed_generated_image(maker, owner, blobs, repo)
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text("UPDATE app.generated_images SET id = :new WHERE id = :old"),
+                {"new": twin, "old": seeded},
+            )
+    for short in ("abcdef01", twins[0][:-1]):
+        out = await handlers["analyze_image"](
+            {"prompt": "what?", "source_image_id": short}, _ctx(owner)
+        )
+        assert out == "No generated image with that id is in this chat.", short
+    out = await handlers["analyze_image"](
+        {"prompt": "what?", "source_image_id": twins[1]}, _ctx(owner)
+    )
+    assert out == "seen"
+
+
 async def test_analyze_by_attachment_id_returns_vision_answer(maker: async_sessionmaker) -> None:
     """analyze_image reads a chat attachment by id under the widened attachment context —
     the RLS path shared with the compare tool — and answers from its bytes."""

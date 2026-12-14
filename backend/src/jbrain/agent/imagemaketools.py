@@ -70,7 +70,8 @@ _USE_IT = (
     " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
     " edit_image with source_image_id={id}, analyze_image with source_image_id={id}, or in"
     ' render_html as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
-    " (for a background with exact text laid over it in HTML)."
+    " (for a background with exact text laid over it in HTML). In the image tools its first 8"
+    " characters, {short}, work as the id too."
 )
 
 
@@ -257,7 +258,7 @@ def _progress(ctx: ToolContext) -> OnProgress | None:
 async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobStore) -> ToolOutput:
     summary = (
         f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
-        + _USE_IT.format(id=row.id)
+        + _USE_IT.format(id=row.id, short=str(row.id)[:8])
     )
     seen: tuple[LlmImage, ...] = ()
     if ctx.can_see_images:

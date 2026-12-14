@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import Text, cast, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.session import AgentSessionRepo, read_context
@@ -195,6 +195,23 @@ class TurnAttachmentRepo:
                 )
             ).scalar_one_or_none()
             return None if row is None else _info(row)
+
+    async def get_by_prefix(
+        self, ctx: SessionContext, session_id: str, prefix: str
+    ) -> AttachmentInfo | None:
+        """The one attachment of this chat whose id starts with `prefix` (see
+        `GeneratedImageRepo.get_by_prefix`), or None when none or several do."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                select(TurnAttachment)
+                .where(
+                    TurnAttachment.session_id == uuid.UUID(session_id),
+                    cast(TurnAttachment.id, Text).like(f"{prefix}%"),
+                )
+                .limit(2)
+            )
+            found = list(rows.scalars().all())
+            return _info(found[0]) if len(found) == 1 else None
 
     async def analysis(self, ctx: SessionContext, attachment_id: str) -> dict[str, Any] | None:
         """The cached analyze_video result for this attachment, or None on a miss (no
