@@ -40,6 +40,11 @@
 #      http://169.254.169.254/ or http://db:5432/ must come back refused or "access denied".
 #      --budget caps each step's thinking; --loop runs the fast loop or the B1 fallback for
 #      this goal only. scripts/browse-bench.sh runs the six-task benchmark through this.)
+#   scripts/debug-connect.sh agent-turn "Compare these three plans in a table" [--image tree.jpg]
+#       [--session ID] [--title T] [--model M] [--effort E] [--no-wait]
+#     (One Jerv chat turn as the owner, through the PWA's own /chat: a new chat in the owner's
+#      list unless --session continues one. Prints the answer and the tools it called; read
+#      the rounds from app.agent_turns with sql.)
 #   scripts/debug-connect.sh logs api --tail 100
 #   scripts/debug-connect.sh growbot-calls --minutes 30 --kind llm --full   # the creature's turns
 #   scripts/debug-connect.sh growbot-latency --minutes 120   # where a creature turn's time went
@@ -634,6 +639,56 @@ except Exception: print("")')
     done
     echo "browse $JOB still pending after 360s; poll: debug-connect.sh raw GET /api/debug/jobs/$JOB" >&2; exit 1 ;;
 
+  agent-turn) # "<message>" [--session ID] [--title T] [--image FILE]... [--model M] [--effort E] [--no-wait] — one Jerv chat turn as the owner
+    MSG="${1:-}"; [ -n "$MSG" ] || { echo "usage: debug-connect.sh agent-turn \"<message>\" [--session ID] [--title T] [--image FILE]... [--model M] [--effort E] [--no-wait]" >&2; exit 2; }
+    shift
+    SESSION="" TITLE="" MODEL="" EFFORT="" NOWAIT="" IMAGES=""
+    while [ "${1:-}" != "" ]; do
+      case "$1" in
+        --session) SESSION="$2"; shift 2 ;;
+        --title) TITLE="$2"; shift 2 ;;
+        --image) IMAGES="$IMAGES${IMAGES:+$'\n'}$2"; shift 2 ;;
+        --model) MODEL="$2"; shift 2 ;;
+        --effort) EFFORT="$2"; shift 2 ;;
+        --no-wait) NOWAIT=1; shift ;;
+        *) echo "unknown flag: $1" >&2; exit 2 ;;
+      esac
+    done
+    # The body goes through a file: base64 photos pass curl's ~128 KiB single-argument limit.
+    BODY_FILE="$(mktemp)"
+    trap 'rm -f "$BODY_FILE"' EXIT  # the message must not outlive a failed body build
+    MSG="$MSG" SESSION="$SESSION" TITLE="$TITLE" MODEL="$MODEL" EFFORT="$EFFORT" IMAGES="$IMAGES" python3 - >"$BODY_FILE" <<'PY'
+import base64, json, mimetypes, os
+b = {"message": os.environ["MSG"]}
+for key, env in (("session_id", "SESSION"), ("title", "TITLE"), ("model", "MODEL"),
+                 ("reasoning_effort", "EFFORT")):
+    if os.environ.get(env): b[key] = os.environ[env]
+images = [p for p in os.environ.get("IMAGES", "").split("\n") if p]
+if images:
+    b["images"] = [{"filename": os.path.basename(p),
+                    "media_type": mimetypes.guess_type(p)[0] or "image/jpeg",
+                    "data_b64": base64.b64encode(open(p, "rb").read()).decode()} for p in images]
+print(json.dumps(b))
+PY
+    JOB=$(_call POST /api/debug/agent/turn "" "$BODY_FILE" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("job_id",""))') || JOB=""
+    rm -f "$BODY_FILE"
+    [ -n "$JOB" ] || { echo "no job id — the turn was refused" >&2; exit 1; }
+    if [ -n "$NOWAIT" ]; then echo "$JOB"; exit 0; fi
+    # Twenty minutes: a figure turn on the local model can think for several.
+    DEADLINE=$(( $(date +%s) + 1200 ))
+    while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+      OUT=$(_call GET "/api/debug/jobs/$JOB" 2>/dev/null) || OUT=""
+      ST=$(printf '%s' "$OUT" | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("status",""))
+except Exception: print("")')
+      if [ -n "$ST" ] && [ "$ST" != "pending" ]; then
+        printf '%s' "$OUT" | _pp
+        [ "$ST" = "done" ] || exit 1
+        exit 0
+      fi
+      sleep 10
+    done
+    echo "agent turn $JOB still pending after 1200s; poll: debug-connect.sh raw GET /api/debug/jobs/$JOB" >&2; exit 1 ;;
   logs)
     svc="${1:-}"; [ -n "$svc" ] || { echo "usage: debug-connect.sh logs <service> [--tail N]" >&2; exit 2; }
     shift

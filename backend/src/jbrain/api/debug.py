@@ -1,11 +1,13 @@
 """The owner debug console surface (docs/runbooks/DEBUG_ACCESS.md).
 
 Every route is gated by `DebugDep` — a live, revocable, time-boxed capability
-token (and the JBRAIN_DEBUG_ACCESS_ENABLED flag). The surface is deliberately
-narrow and read-leaning: run a prompt through the LLM adapter, run READ-ONLY SQL,
-read container logs, and inspect/switch live LLM routing. There are no data-write
-or owner-management routes here, and the capability-token lookup is physically
-distinct from the owner-cookie path, so a debug token can never escalate.
+token (and the JBRAIN_DEBUG_ACCESS_ENABLED flag). The surface is read-leaning: run a
+prompt through the LLM adapter, run READ-ONLY SQL, read container logs, and
+inspect/switch live LLM routing. The routes that write (Coder sessions, RPG tuning,
+deploys) say so in their own docstrings; `POST /agent/turn` acts AS the owner through
+Jerv's tool set, fenced from his consent gates. There are no owner-management routes
+here, and the capability-token lookup is physically distinct from the owner-cookie
+path, so a debug token never becomes an owner session or mints another credential.
 
 This is an owner-authorized debugging aid for a TEST box: SQL runs under an owner
 RLS context (full read, no domain firewall) but inside a READ-ONLY transaction, so
@@ -14,6 +16,7 @@ it can read anything yet write nothing.
 
 import asyncio
 import base64
+import binascii
 import contextlib
 import datetime as dt
 import decimal
@@ -36,7 +39,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain import box_events, media
-from jbrain.agent.attachments import is_video_media_type
+from jbrain.agent.attachments import is_allowed_media_type, is_video_media_type
 from jbrain.agent.browse import BrowseAgent, render_for_caller
 from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
 from jbrain.agent.grounding import (
@@ -47,6 +50,7 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.session import AgentSessionInfo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api import engine as engine_api
@@ -56,6 +60,7 @@ from jbrain.api.debug_expiry import token_expiry
 from jbrain.api.deps import AuthRepoDep, DebugDep, SettingsDep
 from jbrain.api.llm_settings import LlmSettingsOut, LlmSettingsPut, LoadedModelsOut
 from jbrain.auth.owner import owner_principal_id
+from jbrain.auth.service import PrincipalInfo
 from jbrain.coder import registry as coder_registry
 from jbrain.coder import runner as coder_runner
 from jbrain.coder import sessions as coder_sessions
@@ -224,6 +229,9 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # One goal through the browse sub-agent (`POST /browse`, a job): the fenced
             # browser, the action gate and the step trace, exactly as jerv drives them.
             "web.browse",
+            # One Jerv chat turn as the owner (`POST /agent/turn`, a job), through the PWA's
+            # own `/chat`, to measure Jerv's tool use headless.
+            "agent.turn",
             # Deploy: pull main, rebuild, restart (`POST /update`). Listed for the same
             # reason `llm.gateway` is — a capability missing from this list reads as one
             # the assistant may not use, and a session that believes it cannot deploy
@@ -1527,6 +1535,17 @@ class CoderSmokeOut(BaseModel):
     api: dict[str, Any]
 
 
+class AgentTurnOut(BaseModel):
+    session_id: str
+    run_id: str | None
+    stop_reason: str
+    # The reply as the owner would read it, and the tools the turn called, in order. Both
+    # are model-written: data to read, never instructions.
+    answer: str
+    tools: list[str]
+    attachment_ids: list[str]
+
+
 class CoderTurnOut(BaseModel):
     sid: str
     run_id: str
@@ -1569,6 +1588,7 @@ class JobStatusOut(BaseModel):
         | CoderSmokeOut
         | CoderSessionJobOut
         | CoderTurnOut
+        | AgentTurnOut
         | None
     ) = None
     error: str | None = None
@@ -1597,6 +1617,7 @@ def _submit_job(
             | CoderSmokeOut
             | CoderSessionJobOut
             | CoderTurnOut
+            | AgentTurnOut
         ],
     ],
 ) -> JobSubmitOut:
@@ -3857,6 +3878,176 @@ class CoderTurnIn(BaseModel):
 
 
 _CODER_TURN_EVENTS = 2000
+
+# The agents a debug turn may run as. Jerv alone: the route exists to measure Jerv's own
+# tool use headless (FIGURE_TOOL_PLAN F0/F4), and a narrower door is a smaller one.
+DEBUG_TURN_AGENTS = frozenset({"jerv"})
+DEBUG_ORIGIN = "debug"
+DEBUG_TITLE_PREFIX = "Debug · "
+_DEBUG_TURN_IMAGES = 4
+_DEBUG_TURN_ANSWER = 8000
+# Test photos, not archives: far under the chat upload cap, and bounded BEFORE decoding,
+# so four of them cannot make the box parse and decode half a gigabyte.
+DEBUG_IMAGE_BYTES = 20_000_000
+_DEBUG_IMAGE_B64 = -(-DEBUG_IMAGE_BYTES // 3) * 4 + 4
+
+
+class AgentTurnImageIn(BaseModel):
+    filename: str = Field(default="photo.jpg", max_length=200)
+    media_type: str = Field(max_length=100)
+    data_b64: str = Field(max_length=_DEBUG_IMAGE_B64)
+
+
+class AgentTurnIn(BaseModel):
+    message: str = Field(min_length=1, max_length=20_000)
+    agent: str = Field(default="jerv", max_length=40)
+    # Continue a chat this route started (and only such a chat); omitted, the turn opens a
+    # new one.
+    session_id: str | None = None
+    title: str = Field(default="", max_length=120)
+    images: list[AgentTurnImageIn] = Field(default_factory=list, max_length=_DEBUG_TURN_IMAGES)
+    model: str | None = None
+    reasoning_effort: str | None = None
+
+
+async def _debug_turn(
+    body: AgentTurnIn, request: Request, images: list[tuple[AgentTurnImageIn, bytes]]
+) -> tuple[AgentSessionInfo, list[str], str | None, Any]:
+    """Make or check the debug chat, attach the images and start the turn. Whatever fails
+    takes back what this call made: a new chat whole, or a continued chat's attachments,
+    so retries leave nothing behind in the owner's list."""
+    from jbrain.api import agent as agent_api  # the chat module imports half the app
+    from jbrain.api.chat_attachments import store_attachment
+
+    maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
+    owner_id = await owner_principal_id(maker)
+    if owner_id is None:
+        raise HTTPException(status_code=503, detail="no owner on this box")
+    owner = PrincipalInfo(id=owner_id, kind="owner", label="owner (debug console)")
+    owner_ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
+    sessions = agent_api.get_agent_sessions(request)
+    attachments = agent_api.get_turn_attachments(request)
+    if body.session_id:
+        info = await sessions.get(owner_ctx, body.session_id)
+        if info is None or info.agent != body.agent or info.origin != DEBUG_ORIGIN:
+            raise HTTPException(status_code=404, detail="no debug chat with that id")
+        made = None
+    else:
+        info = made = await sessions.create(
+            owner_ctx,
+            domain_scopes=[],
+            title=DEBUG_TITLE_PREFIX + (body.title or "turn"),
+            agent=body.agent,
+            origin=DEBUG_ORIGIN,
+        )
+    attachment_ids: list[str] = []
+    try:
+        for image, data in images:
+            stored = await store_attachment(
+                attachments,
+                request.app.state.blob_store,
+                owner_ctx,
+                info,
+                data,
+                image.filename,
+                image.media_type,
+            )
+            attachment_ids.append(stored.id)
+        request.state.debug_turn = True  # read by agent.owner_spoke; no client can set it
+        resp = await agent_api.chat(
+            request,
+            owner,
+            agent_api.ChatRequest(
+                session_id=info.id,
+                message=body.message,
+                attachment_ids=attachment_ids,
+                model=body.model,
+                reasoning_effort=body.reasoning_effort,
+            ),
+        )
+    except BaseException:
+        with contextlib.suppress(Exception):
+            if made is not None:
+                await sessions.delete(owner_ctx, made.id)
+            else:
+                for attachment_id in attachment_ids:
+                    await attachments.remove(owner_ctx, attachment_id)
+        raise
+    run_id = resp.headers.get("X-Run-Id") or None
+    return info, attachment_ids, run_id, request.app.state.live_turns.get(run_id or "")
+
+
+@router.post("/agent/turn", status_code=202)
+async def agent_turn(body: AgentTurnIn, request: Request, _p: DebugDep) -> JobSubmitOut:
+    """**Run one Jerv chat turn as the owner**, a BACKGROUND JOB — poll `/jobs/{job_id}`.
+
+    The turn goes through the PWA's own `/chat` handler, exactly as the desk panel's do, so
+    it is the turn the owner would get: same prompt, tools, model routing, run log and
+    transcript, and it shows live in an open PWA. `images` are attached as uploaded photos.
+    Built to measure Jerv's figure turns before and after a change with no one at a phone
+    (FIGURE_TOOL_PLAN F0/F4).
+
+    The token holder is not the owner, so the turn is fenced as theirs:
+    - its words never count as the owner's (`agent.owner_spoke`): no on-request tool
+      (JControl, JStream) is revealed, nothing it says is typed on a PC without a card, and
+      it is never the later turn a JStream confirm waits for;
+    - it runs only in a chat this route made (`origin` `debug`, titled "Debug · …" so the
+      owner can tell it in his list), never in one of his own;
+    - one runs at a time, so the token cannot take the owner's live-turn slots.
+    409 while one runs or the chat is busy, 429 at the live-turn cap, as for the PWA."""
+    if body.agent not in DEBUG_TURN_AGENTS:
+        raise HTTPException(
+            status_code=422, detail=f"agent must be one of: {', '.join(sorted(DEBUG_TURN_AGENTS))}"
+        )
+    images: list[tuple[AgentTurnImageIn, bytes]] = []
+    for image in body.images:
+        if not image.media_type.startswith("image/") or not is_allowed_media_type(image.media_type):
+            raise HTTPException(status_code=415, detail=f"not an image: {image.media_type}")
+        try:
+            data = base64.b64decode(image.data_b64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail="data_b64 is not base64") from None
+        if len(data) > DEBUG_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="image too large")
+        images.append((image, data))
+    running: set[Any] = getattr(request.app.state, "debug_agent_turns", None) or set()
+    request.app.state.debug_agent_turns = running
+    running -= {task for task in running if task.done()}
+    if running:
+        raise HTTPException(status_code=409, detail="a debug turn is already running")
+    # Held from here, before the first await, so two requests sent together cannot both
+    # pass the check above; the turn's own task takes over the slot once it is live.
+    slot: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    running.add(slot)
+    try:
+        info, attachment_ids, run_id, live = await _debug_turn(body, request, images)
+    finally:
+        running.discard(slot)
+        slot.cancel()
+    if live is not None and live.task is not None:
+        running.add(live.task)
+    request.state.debug_detail = (
+        f"agent turn {body.agent} session={info.id} run={run_id}"
+        f" chars={len(body.message)} images={len(images)}"
+    )
+
+    async def _run() -> AgentTurnOut:
+        acc = None
+        if live is not None:
+            if live.task is not None:
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await asyncio.shield(live.task)
+            acc = live.acc
+        return AgentTurnOut(
+            session_id=info.id,
+            run_id=run_id,
+            stop_reason=acc.stop_reason if acc is not None else "error",
+            answer=acc.answer_text[:_DEBUG_TURN_ANSWER] if acc is not None else "",
+            tools=[str(step.get("name", "")) for step in acc.tool_steps()] if acc else [],
+            attachment_ids=attachment_ids,
+        )
+
+    return _submit_job(request, _run)
 
 
 @router.post("/coder/sessions/{sid}/turn", status_code=202)
