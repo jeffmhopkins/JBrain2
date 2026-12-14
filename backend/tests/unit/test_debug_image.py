@@ -136,6 +136,8 @@ async def test_status_reports_models_and_the_room_above_the_floor(tmp_path: Path
     assert {m.id: m.installed for m in out.models} == {
         "flux2-klein-4b": True,
         "flux2-klein-4b-edit": True,
+        # The helper provisions klein's files only.
+        "ace-step-1.5-turbo": False,
     }
     assert out.free_gb == 34.0 and out.room_gb == 28.0
 

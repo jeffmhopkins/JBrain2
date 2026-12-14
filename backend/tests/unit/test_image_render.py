@@ -227,7 +227,9 @@ async def test_a_render_that_does_not_fit_is_refused_with_the_numbers(
         await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     message = str(exc.value)
     assert "14.0 GB free above the 6 GB floor" in message
-    assert f"about {_COLOAD_GB:.0f} GB" in message and "Nothing was unloaded" in message
+    assert (
+        f"about {_COLOAD_GB:.0f} GB" in message and "The language model was not touched" in message
+    )
     assert fake.last_gen is None
     # The one relief attempt drops only a stale page-cache copy; nothing is unloaded.
     assert gateway.frees == [] and len(drops) == 1

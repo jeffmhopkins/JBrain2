@@ -40,6 +40,7 @@ import { ListsScreen } from "./screens/ListsScreen";
 import { LocationScreen } from "./screens/LocationScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { MinecraftScreen } from "./screens/MinecraftScreen";
+import { MusicScreen } from "./screens/MusicScreen";
 import {
   NoteScreen,
   type NoteViewSource,
@@ -88,6 +89,7 @@ type Card =
   | "location"
   | "wiki"
   | "image"
+  | "music"
   | "radio"
   | "intake"
   | "petcontrol"
@@ -115,6 +117,7 @@ const SCREEN_TITLES: Record<
     | "automations"
     | "tasks"
     | "image"
+    | "music"
     | "radio"
     | "jcode"
     | "coder"
@@ -158,6 +161,7 @@ const OVERLAY_CARDS: ReadonlySet<Card> = new Set<Card>([
   "automations",
   "tasks",
   "image",
+  "music",
   "radio",
   "jcode",
   "coder",
@@ -745,6 +749,7 @@ export function App() {
         card !== "automations" &&
         card !== "tasks" &&
         card !== "image" &&
+        card !== "music" &&
         card !== "radio" &&
         card !== "petcontrol" &&
         card !== "jpanel" &&
@@ -874,6 +879,10 @@ export function App() {
           bespoke top bar — gallery shortcut + residency dot — that the shared
           TopBar can't carry), so it renders outside the shared subscreen wrapper. */}
       {card === "image" && <ImageScreen onClose={climbFromCard} />}
+      {/* Music is the image launcher's sibling: the same self-contained overlay. */}
+      {card === "music" && (
+        <MusicScreen onClose={climbFromCard} onOpenModels={() => openCard("llm-settings")} />
+      )}
       {card === "radio" && <RadioScreen onClose={climbFromCard} />}
 
       {/* Tasks is a self-contained full-screen overlay (its own back bar), like

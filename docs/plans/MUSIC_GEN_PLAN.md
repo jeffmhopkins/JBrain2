@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** Scheduled · **Last verified:** 2026-12-13 · **Waves:** M0◻️ M1◻️ M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -9,6 +9,30 @@ table. Jerv also gets tools to make one-off tracks from chat, as well as the loo
 no vocals. This plan runs it the same way pictures run: ComfyUI on the box, the shared render
 core's memory rules, the BlobStore, and a background task that marks each piece ready or
 failed.
+
+## Status (2026-12-13)
+
+The owner asked for a Music launcher first, the sibling of the Images launcher, to test the
+model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in part:
+
+- ACE-Step 1.5 turbo is a **recommended** catalog entry (`image_gen/catalog.py`), so Ops →
+  Update or Settings' Download image model syncs its ~9.3 GB with no terminal step.
+- `workflows/ace_step_1_5_turbo.json` is Comfy-Org's text-to-music template in API form; the
+  driver fills tags, `[Instrumental]`, BPM, key, metre, length and seed, and reads the save
+  node's `audio` output.
+- `ImageRenderService.render_music` / `music` run under the same lock, co-load budget, watchdog
+  and keep-warm as pictures. When the warm model is a different one (klein before a track, or
+  a track before a picture), it is freed before admission: the render needs none of its
+  weights, so the only cost is a reload later. The language model is never touched. This
+  settles §7's "memory beside klein" question. `generated_music` (migration 0301, owner-only, immutable) stores
+  each track; `api/music_render.py` serves generate, the library, the audio and delete.
+- `POST /api/debug/image/music-probe` renders a track unstored and reports its cost and its
+  real-time factor, which is how `coload_gb` (14 GB, unmeasured) and speed get measured.
+- The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
+  pick (`../mocks/music-launcher/`).
+
+Left in M0: the on-box run (install, a 30 s and a 2 min track, the measured `coload_gb`, and
+the editing route for repaint and lego). Left in M1: the editing route itself.
 
 ## 1. Model choice
 
@@ -34,11 +58,8 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 
 - **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
-  room, and this plan keeps that: a music render that will not fit beside a warm klein is refused
-  like any other, and a queued one (M4) waits and retries once klein's keep-warm lapses. With
-  keep-warm set to "never" (the RPG-session setting) klein never lapses, so the queue does not
-  wait silently: it holds the set and tells the owner it is waiting for image memory to be
-  freed. Whether
+  room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
+  first, since the render needs none of its weights; see §7. Whether
   XL fits beside Qwen4 at all is an M0 measurement, not an assumption.
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
@@ -163,11 +184,9 @@ beyond the owner's own use.
   specifically. M0 decides.
 - **Editing modes.** If neither native nodes nor the community pack give repaint and lego, the
   `acestep-api` sidecar adds a container with its own install path.
-- **Memory beside klein.** Pictures and music share ComfyUI, and `_admit` never unloads a warm
-  model, so a music render right after a picture is refused until klein's keep-warm lapses.
-  That is fine for queued sets. If it bites jerv's one-off `generate_music`, freeing ComfyUI's own
-  warm model (never the LLM) to make room would be a change to `_admit`, argued against its
-  current reasoning and put to the owner, not assumed here.
+- **Memory beside klein.** Settled (2026-12-13, in the launcher's PR): a different warm ComfyUI
+  model is freed before a render is admitted, since the render needs none of its weights. The
+  same model warm is still kept, and the language model is never touched.
 - **Quality for ambient.** Unmeasured on this box until M0. Stable Audio 3 is the fallback for
   pure texture.
 

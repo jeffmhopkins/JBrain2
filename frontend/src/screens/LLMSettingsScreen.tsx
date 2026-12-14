@@ -3212,7 +3212,9 @@ function imageRow(m: ImageModelInfo) {
     <div key={m.id} className="llm-img-row">
       <div className="llm-img-name">
         {m.label}
-        <span className={`llm-chip llm-chip-${m.kind === "edit" ? "imgedit" : "imggen"}`}>
+        <span
+          className={`llm-chip llm-chip-${m.kind === "edit" ? "imgedit" : m.kind === "music" ? "music" : "imggen"}`}
+        >
           {m.kind}
         </span>
       </div>
