@@ -106,3 +106,30 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
         log.info("vision.downscale_skipped", media_type=media_type, error=str(exc))
         return data, media_type
     return buf.getvalue(), "image/jpeg"
+
+
+_EXIF_ORIENTATION = 0x0112
+
+
+def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
+    """The image with its EXIF rotation applied, for a model that reads raw pixels.
+
+    A phone photo is often stored sideways with an orientation tag that every browser
+    honors and no vision encoder does (llama.cpp's loader ignores EXIF), so the owner saw
+    the shelf upright while jerv saw it on its side and spent minutes reasoning about which
+    shelf was the bottom one. Untagged or already-upright bytes pass through unchanged, and
+    the re-encode is deterministic, so a history-anchored image still matches the cached
+    prefix turn over turn. Decode failures fall open to the original bytes."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            if img.getexif().get(_EXIF_ORIENTATION, 1) in (0, 1):
+                return data, media_type
+            upright = ImageOps.exif_transpose(img)
+            if upright.mode not in ("RGB", "L"):
+                upright = upright.convert("RGB")
+            buf = io.BytesIO()
+            upright.save(buf, format="JPEG", quality=JPEG_QUALITY)
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        log.info("vision.upright_skipped", media_type=media_type, error=str(exc))
+        return data, media_type
+    return buf.getvalue(), "image/jpeg"

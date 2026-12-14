@@ -5,7 +5,7 @@ import io
 
 from PIL import Image
 
-from jbrain.ingest.imageprep import MAX_SIDE, downscale_for_vision
+from jbrain.ingest.imageprep import MAX_SIDE, downscale_for_vision, upright_for_model
 
 
 def _png(width: int, height: int) -> bytes:
@@ -91,3 +91,37 @@ def test_an_unreadable_pdf_still_degrades_to_no_pages() -> None:
     from jbrain.ingest import imageprep
 
     assert imageprep.pdf_page_images(b"not a pdf at all") == []
+
+
+def _rotated_jpeg(orientation: int) -> bytes:
+    """A 300x200 photo stored landscape with an EXIF orientation tag, red on its left."""
+    img = Image.new("RGB", (300, 200), (0, 0, 255))
+    img.paste((255, 0, 0), (0, 0, 60, 200))
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+    return buf.getvalue()
+
+
+def test_a_tagged_phone_photo_reaches_the_model_upright() -> None:
+    """Orientation 6 (rotate 90 CW to view): the owner's browser shows it portrait, and so
+    must the model, which reads raw pixels and ignores the tag."""
+    out, media_type = upright_for_model(_rotated_jpeg(6), "image/jpeg")
+    with Image.open(io.BytesIO(out)) as img:
+        assert img.size == (200, 300) and media_type == "image/jpeg"
+        assert img.getexif().get(0x0112, 1) == 1
+        r, g, b = img.convert("RGB").getpixel((100, 10))
+        assert r > 200 and b < 60  # the red left edge is now the top
+
+
+def test_an_upright_photo_passes_through_byte_for_byte() -> None:
+    """A history-anchored image must stay byte-identical to hit the cached prefix."""
+    data = _rotated_jpeg(1)
+    assert upright_for_model(data, "image/jpeg") == (data, "image/jpeg")
+    assert upright_for_model(b"not an image", "image/png") == (b"not an image", "image/png")
+
+
+def test_upright_is_deterministic() -> None:
+    data = _rotated_jpeg(8)
+    assert upright_for_model(data, "image/jpeg") == upright_for_model(data, "image/jpeg")
