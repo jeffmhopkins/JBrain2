@@ -502,6 +502,25 @@ export const PauseIcon = (p: IconProps) => (
   </Icon>
 );
 
+// Solid play and pause for a round play button (owner, 2026-12-14: the outline glyphs looked
+// hollow and off-center in the circle). The triangle sits right of the box's middle so its
+// mass, not its bounding box, is centered: a triangle's box center reads as pushed left.
+export const PlaySolidIcon = ({ size = 20 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fill="currentColor"
+      d="M8.5 5.6v12.8a1.1 1.1 0 0 0 1.66.95l10.4-6.4a1.1 1.1 0 0 0 0-1.9l-10.4-6.4A1.1 1.1 0 0 0 8.5 5.6Z"
+    />
+  </svg>
+);
+
+export const PauseSolidIcon = ({ size = 20 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
+    <rect x="13.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" />
+  </svg>
+);
+
 // The record dot, from the tuner's binding spec (docs/mocks/sdr-tuner/a-tuner-sheet.html):
 // an outline circle, so the button reads the same whether it is idle, armed or running
 // and only its color changes.
