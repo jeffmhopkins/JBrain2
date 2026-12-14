@@ -168,7 +168,7 @@ def test_the_api_reveals_both_on_request_tools_from_the_owners_words_only() -> N
     source = inspect.getsource(api_agent)
     at = source.index("loop.reveal(reveal)")
     block = source[at - 500 : at]
-    assert "if body.owner_authored:" in block
+    assert "if owner_spoke(request, body):" in block
     assert "jstreamtools.reveal_for(owner_texts)" in block
     # JControl is revealed only behind the owner's Settings switch.
     assert "await _jcontrol_on(request, owner_ctx):" in block

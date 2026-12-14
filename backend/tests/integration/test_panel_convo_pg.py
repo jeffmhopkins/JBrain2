@@ -193,6 +193,8 @@ def test_recent_is_the_owner_s_panel_and_pwa_chats_with_that_agent(box: Box) -> 
     # nothing said, an archived one, and another principal's.
     _run(_chat(m, owner, agent="minecraft_dave", title="Wheat farm", minutes_ago=1))
     _run(_chat(m, owner, title="In game: Steve", origin=None, minutes_ago=1))
+    # The debug console's measuring chats (0308) are the token's, not the owner's talk.
+    _run(_chat(m, owner, title="Debug · pelican", origin="debug", minutes_ago=1))
     _run(_chat(m, owner, title="child", parent=tides, minutes_ago=1))
     _run(_chat(m, owner, title="Blank", turns=(), minutes_ago=1))
     archived = _run(_chat(m, owner, title="Archived", minutes_ago=1))

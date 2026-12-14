@@ -16,14 +16,16 @@ from pydantic import BaseModel
 
 from jbrain.agent.agents import runs_in_agent_loop
 from jbrain.agent.attachments import (
+    AttachmentInfo,
     TurnAttachmentRepo,
     domain_for_session,
     is_allowed_media_type,
 )
-from jbrain.agent.session import AgentSessionRepo
+from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
+from jbrain.db.session import SessionContext
 from jbrain.llm.providers import supports_vision_for_spec
 from jbrain.llm.router import TASK_DEFAULTS, context_window_for_spec, spec_on_engine
 from jbrain.settings_store import SqlSettingsStore
@@ -68,6 +70,36 @@ sessions_router = APIRouter(prefix="/sessions", dependencies=[Depends(owner_only
 router = APIRouter(prefix="/chat-attachments", dependencies=[Depends(owner_only)])
 
 
+async def store_attachment(
+    repo: TurnAttachmentRepo,
+    blobs: BlobStore,
+    owner_ctx: SessionContext,
+    info: AgentSessionInfo,
+    data: bytes,
+    filename: str,
+    media_type: str,
+) -> AttachmentInfo:
+    """Store already-checked bytes as a file attached to the chat `info`. Shared with the
+    debug console's turn route, so a file it attaches is filed exactly as an upload is."""
+    # The firewall scope is the session's, decided here (security choice, Decision 1).
+    domain_code = domain_for_session(info.domain_scopes)
+    # Write under the session's narrowed firewall so the insert's WITH CHECK can never
+    # stamp a domain the session can't reach.
+    ctx = await repo.session_read_context(owner_ctx, info.id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    digest = await blobs.put(data)
+    return await repo.add(
+        ctx,
+        info.id,
+        sha256=digest,
+        filename=filename,
+        media_type=media_type,
+        size_bytes=len(data),
+        domain_code=domain_code,
+    )
+
+
 @sessions_router.post("/{session_id}/attachments", status_code=201)
 async def upload_chat_attachment(
     session_id: str,
@@ -97,21 +129,8 @@ async def upload_chat_attachment(
     data = await file.read(cap + 1)
     if len(data) > cap:
         raise HTTPException(status_code=413, detail="attachment too large")
-    # The firewall scope is the session's, decided here (security choice, Decision 1).
-    domain_code = domain_for_session(info.domain_scopes)
-    # Write under the session's narrowed firewall so the insert's WITH CHECK can never
-    # stamp a domain the session can't reach.
-    ctx = await repo.session_read_context(owner_ctx, session_id)
-    assert ctx is not None  # session existence already confirmed above
-    digest = await blobs.put(data)
-    att = await repo.add(
-        ctx,
-        session_id,
-        sha256=digest,
-        filename=file.filename or "attachment",
-        media_type=media_type,
-        size_bytes=len(data),
-        domain_code=domain_code,
+    att = await store_attachment(
+        repo, blobs, owner_ctx, info, data, file.filename or "attachment", media_type
     )
     return AttachmentOut(
         id=att.id,
