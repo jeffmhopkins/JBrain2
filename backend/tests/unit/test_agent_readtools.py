@@ -1749,11 +1749,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: an overlay on a picture is laid out in percent on a page of the picture's
         # shape, and the markup is written once in the call (the pelican stat card spent
         # its longest round converting pixels between three frames and drafting the page
-        # in its thinking before writing it again).
+        # in its thinking before writing it again). A model that sees the render is told
+        # to check it itself and leave `look`, a blind model's second vision call, out.
         "render_html.tool": (
             "render_html",
             5,
-            "ef3f0f132bc84125168a659df32426ef0553caa7024354764cc8f3aabe3d664e",
+            "cbca419d448f4d5ecda9a0321904ae00b34606af1da6bf3e63401f4dd80e70be",
         ),
         "canvas.tool": (
             "canvas",

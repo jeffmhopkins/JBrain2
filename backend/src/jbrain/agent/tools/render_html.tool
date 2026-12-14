@@ -32,7 +32,7 @@ params:
       description: Inner margin around the whole page in pixels (default 28, max 120). Use 0 only for artwork that should run edge to edge.
     look:
       type: string
-      description: A question about the rendered image, answered by a vision model that actually looks at it (optional) — e.g. "is any text cut off or overlapping?". Use it when you are unsure the layout came out right.
+      description: Optional, and only for a model that cannot see images (one that can gets the render itself with the result, so it just looks). A question about the rendered image, answered by a vision model that looks at it — e.g. "is any text cut off or overlapping?".
   required: [html]
 examples:
   - {html: "<h2 style=\"margin:0 0 12px\">Plans</h2><table style=\"width:100%;border-collapse:collapse\"><tr style=\"text-align:left\"><th>Plan</th><th>Cost</th></tr><tr><td>Basic</td><td>$9</td></tr></table>", caption: "Plans compared"}
@@ -91,7 +91,8 @@ not for marking up an image the owner sent you — if `canvas` is in your tool l
 tool for that job.
 
 The card the owner sees carries the whole render, so do NOT read it back in prose — say in one
-sentence what it shows, and never paste a link or claim to be attaching a file. If you are not
-sure the layout worked, pass `look` and a vision model will tell you what the image actually looks
-like. The returned `image_id` stays readable for the rest of the chat — if `analyze_image` is in your
+sentence what it shows, and never paste a link or claim to be attaching a file. **If the result
+says the render is attached, you can see it**: check it yourself, once, and fix what is wrong with
+another call; leave `look` out. If you cannot see images and are not sure the layout worked, pass
+`look` and a vision model will tell you what the image actually looks like. The returned `image_id` stays readable for the rest of the chat — if `analyze_image` is in your
 tool list, you can pass that id to it later to look at the render again.
