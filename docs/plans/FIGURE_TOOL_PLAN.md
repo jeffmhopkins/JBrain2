@@ -428,16 +428,16 @@ Done means all of the following, on medians:
   measured height, with nothing clipped.
 - The owner says the results look right.
 
-## 8. Decisions for the owner
+## 8. Decisions (owner, 2026-12-14: all three as recommended)
 
 1. **The name stays `canvas`.** A new name like `figure` reads more neutrally but
-   orphans the word the owner uses. **Recommended: keep `canvas`.**
+   orphans the word the owner uses. **Decided: keep `canvas`.**
 2. **Unqualified models get `html`-only pages (§4).** No photo figures, no sketches and
    no shape marks: exactly `render_html`'s power today. The alternatives are:
    - hiding the whole tool from them, which loses cards on text-only picks;
    - allowing marks on pages, which lets an unmeasured model draw boxes over a photo it
      placed in the page.
-   **Recommended: `html`-only pages.**
+   **Decided: `html`-only pages.**
 3. **Show as a flag, which reopens `AGENT_CANVAS_PLAN.md` §10.1.** That decision kept a
    separate `show_canvas`, because a flag posts a card per draft or gets forgotten.
    - What changed: a seeing model gets the figure back on every call, so it no longer
@@ -445,7 +445,7 @@ Done means all of the following, on medians:
    - Every unshown result still says the owner has seen nothing.
    - A separate show costs a whole model round, 10–30 s, on every one-shot card.
    - The cap of 6 shows bounds the noise.
-   **Recommended: the flag.** The alternative keeps `show_canvas` as a second, ~0.9 KB
+   **Decided: the flag.** The alternative keeps `show_canvas` as a second, ~0.9 KB
    tool and pays that round.
 
 ## 9. Risks
