@@ -110,7 +110,8 @@ Then, on the owner's word the same evening:
   lock it is refused at once (409, `busy()`), never queued behind a minutes-long track. The PNG
   is `generated_music.cover_sha256` (migration 0307, in the column-level UPDATE grant and in
   `blob_refs`), served at `GET …/{id}/cover`; it is not a `generated_images` row, so covers stay
-  out of the Images gallery.
+  out of the Images gallery. A replaced cover's PNG stays in the blob store, keep-all like the
+  audio.
 
 Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at
 1, 2 and 3 min, now that the decode is tiled) and the editing route for

@@ -441,7 +441,9 @@ async def make_music_cover(music_id: str, owner: OwnerDep, request: Request) -> 
     lyrics (`music/cover.py`), and keep it as the track's cover. It goes through the same
     render core as every picture and track: one render at a time, admitted only if it fits
     beside the language model, never by unloading it. A render already running (a track takes
-    minutes) is a 409 at once rather than a request queued behind it past the tunnel's timeout."""
+    minutes) is a 409 at once rather than a request queued behind it past the tunnel's timeout.
+    That check is best-effort (a render can take the lock just after it); the lock and the
+    admission inside `render_generate` are what keep two renders from sharing memory."""
     ctx = ctx_for(owner)
     async with scoped_session(_maker(request), ctx) as session:
         row = await _repo(request).get(session, music_id)

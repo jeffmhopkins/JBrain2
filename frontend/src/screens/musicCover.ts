@@ -12,14 +12,18 @@ function urlFor(id: string): Promise<string> {
   let url = urls.get(id);
   if (!url) {
     url = api.fetchMusicCover(id).then((blob) => URL.createObjectURL(blob));
-    // A failed fetch is forgotten, so the next look tries again.
-    url.catch(() => urls.delete(id));
-    urls.set(id, url);
+    const mine = url;
+    // A failed fetch is forgotten, so the next look tries again (unless a newer one replaced it).
+    mine.catch(() => {
+      if (urls.get(id) === mine) urls.delete(id);
+    });
+    urls.set(id, mine);
   }
   return url;
 }
 
-/** Forget a track's cover (a new one was drawn) so every view fetches the new picture. */
+/** Forget a track's cover (a new one was drawn, or the track is gone) and free its URL, so
+ *  every view fetches the new picture. */
 export function replaceCover(id: string): void {
   const old = urls.get(id);
   urls.delete(id);

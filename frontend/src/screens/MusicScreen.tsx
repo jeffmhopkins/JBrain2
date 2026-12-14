@@ -660,6 +660,7 @@ export function MusicScreen({
       return; // leave the row where it is if the delete didn't land
     }
     player.forget(t.id);
+    if (t.cover) replaceCover(t.id);
     setLibrary((prev) => (prev ?? []).filter((x) => x.id !== t.id));
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { phase: "idle" } : r));
     setDetailState(null);
@@ -1205,6 +1206,7 @@ export function MusicScreen({
               onDelete={(t) => void remove(t)}
               onStar={(t) => void star(t)}
               onFiled={filed}
+              canDraw={gate !== "disabled"}
             />
           ) : (
             <div className="muempty">
@@ -1460,6 +1462,7 @@ function PlaybackPane({
   onDelete,
   onStar,
   onFiled,
+  canDraw,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1471,6 +1474,8 @@ function PlaybackPane({
   onStar: (t: GeneratedMusicOut) => void;
   /** The track as the server now has it, after a new cover. */
   onFiled: (t: GeneratedMusicOut) => void;
+  /** False on a box without on-box generation, where the cover route isn't mounted. */
+  canDraw: boolean;
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
   const cover = useCoverUrl(track);
@@ -1485,16 +1490,18 @@ function PlaybackPane({
   // through the same one-at-a-time memory guard as every render.
   async function makeCover(): Promise<void> {
     const id = track.id;
+    // Only this track's state: a cover finishing after a switch to another track must not
+    // overwrite that track's button or note.
+    const settle = (note: string | null) =>
+      setDrawing((d) => (d.id === id ? { id, note, busy: false } : d));
     setDrawing({ id, note: null, busy: true });
     try {
       const filed = await api.makeMusicCover(id);
       replaceCover(id);
       onFiled(filed);
-      setDrawing({ id, note: null, busy: false });
+      settle(null);
     } catch (err) {
-      const note =
-        err instanceof ApiError && err.message ? err.message : "The cover couldn't be drawn.";
-      setDrawing({ id, note, busy: false });
+      settle(err instanceof ApiError && err.message ? err.message : "The cover couldn't be drawn.");
     }
   }
   // Tap-again confirm for the destructive delete (DESIGN "Buttons").
@@ -1549,17 +1556,19 @@ function PlaybackPane({
         onShare={() => setSharing(true)}
       />
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
-      <div className="muacts">
-        <button
-          type="button"
-          className="muact"
-          disabled={coverState.busy}
-          onClick={() => void makeCover()}
-        >
-          <ImageIcon size={15} />{" "}
-          {coverState.busy ? "Drawing the cover…" : track.cover ? "New cover" : "Make cover"}
-        </button>
-      </div>
+      {canDraw && (
+        <div className="muacts">
+          <button
+            type="button"
+            className="muact"
+            disabled={coverState.busy}
+            onClick={() => void makeCover()}
+          >
+            <ImageIcon size={15} />{" "}
+            {coverState.busy ? "Drawing the cover…" : track.cover ? "New cover" : "Make cover"}
+          </button>
+        </div>
+      )}
       {coverState.note && (
         <p className="munote" role="alert">
           {coverState.note}
