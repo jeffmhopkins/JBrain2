@@ -2544,3 +2544,9 @@ fieldset.tv-pick {
   border-top: 1px solid var(--border);
   padding-top: 10px;
 }
+.rpg-voices-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

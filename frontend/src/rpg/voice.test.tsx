@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asTravellerLists, resetMockRpg, rpgRoute } from "../api/mockRpg";
 import { RpgScreen } from "../screens/RpgScreen";
+import { CharacterVoiceCard } from "./CharacterVoice";
 import { VoicesSheet, voiceGender } from "./VoicesSheet";
 
 // Voiced play against the dev:mock RPG routes: the game's Voice switch, the parts it renders
@@ -110,23 +111,22 @@ describe("voiced play", () => {
     expect(calls.filter((c) => c.path.endsWith("/voice/on")).length).toBe(1);
   });
 
-  it("sets Vesper, the NPC pools and a character's pitches, saving once per burst", async () => {
+  it("sets Vesper and the NPC pools, saving once per burst, and holds no crew", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<VoicesSheet onClose={() => {}} />);
     const pitch = (await screen.findAllByLabelText("Pitch"))[0] as HTMLInputElement;
     fireEvent.change(pitch, { target: { value: "-1" } });
     fireEvent.change(pitch, { target: { value: "-2" } });
-    fireEvent.change(screen.getByLabelText("Speaking pitch"), { target: { value: "3" } });
+    fireEvent.change(screen.getByLabelText("Speed"), { target: { value: "0.9" } });
+    // A character's voice is set on their own sheet, not here.
+    expect(screen.queryByLabelText("Speaking pitch")).toBeNull();
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     const puts = calls.filter((c) => c.path === "/api/rpg/voices" && c.method === "PUT");
     expect(puts).toHaveLength(1);
-    expect(puts[0]?.body).toEqual({
-      gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 1 },
-      characters: { "1": { voice: "kokoro-am_fenrir", narration_pitch: 0, speaking_pitch: 3 } },
-    });
+    expect(puts[0]?.body).toEqual({ gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 0.9 } });
     // A pool keeps its last voice; adding one plays it.
     const women = screen.getByText("Women").parentElement as HTMLElement;
     fireEvent.click(within(women).getByRole("button", { name: "Heart" }));
@@ -188,17 +188,49 @@ describe("voiced play", () => {
       vi.advanceTimersByTime(700);
     });
     expect(await screen.findByText(/Not saved/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Speaking pitch"), { target: { value: "1" } });
+    const women = screen.getByText("Women").parentElement as HTMLElement;
+    fireEvent.click(within(women).getByRole("button", { name: "Heart" }));
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
     await waitFor(() =>
       expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
         gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 1 },
-        characters: { "1": { voice: "kokoro-am_fenrir", narration_pitch: 0, speaking_pitch: 1 } },
+        npc: {
+          female: ["kokoro-af_bella", "kokoro-bf_isabella", "kokoro-af_heart"],
+          male: ["kokoro-am_michael", "kokoro-bm_george"],
+        },
       }),
     );
     vi.useRealTimers();
+  });
+
+  it("sets a character's voice on their own card and tests it at both pitches", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<CharacterVoiceCard id={1} />);
+    const speaking = (await screen.findByLabelText("Speaking pitch")) as HTMLInputElement;
+    expect(screen.getByText(/picked for them/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Narration pitch"), { target: { value: "-1" } });
+    fireEvent.change(speaking, { target: { value: "2" } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([
+        {
+          characters: {
+            "1": { voice: "kokoro-am_fenrir", narration_pitch: -1, speaking_pitch: 2 },
+          },
+        },
+      ]),
+    );
+    expect(screen.queryByText(/picked for them/)).toBeNull();
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Test Rook's voice" }));
+    await waitFor(() => expect(tts()).toHaveLength(2));
+    const [act1, line] = tts().map((c) => new URLSearchParams(c.query));
+    expect([act1?.get("voice"), act1?.get("pitch")]).toEqual(["kokoro-am_fenrir", "-1"]);
+    expect(line?.get("pitch")).toBe("2");
   });
 
   it("sorts box voices into pools by their accent prefix", () => {

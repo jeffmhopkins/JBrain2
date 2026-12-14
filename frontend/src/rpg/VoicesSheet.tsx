@@ -1,6 +1,7 @@
-// The table's voices (backend rpg/voice.py): Vesper's voice, the pools she gives NPCs from, and
-// each crew character's voice with its two pitches. A change saves itself a moment after the
-// last touch, so dragging a slider is one write. Every voice can be heard before it is kept.
+// The table's own voices (backend rpg/voice.py): Vesper's, and the pools she gives NPCs from.
+// A crew character's voice is set on their own sheet (CharacterVoice.tsx), not here (owner,
+// 2026-12-14). A change saves itself a moment after the last touch, so dragging a slider is
+// one write. Every voice can be heard before it is kept.
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError, type RpgVoices, type RpgVoicesIn, api } from "../api/client";
@@ -11,8 +12,8 @@ import { errorText } from "./bits";
 
 const SAVE_MS = 600;
 const GM_SAMPLE = "The airlock cycles, and the corridor beyond is dark and cold.";
-const NARRATION_SAMPLE = "I check the console, then the corridor beyond the airlock.";
-const SPEAKING_SAMPLE = "Stay close. I don't like the look of this.";
+export const NARRATION_SAMPLE = "I check the console, then the corridor beyond the airlock.";
+export const SPEAKING_SAMPLE = "Stay close. I don't like the look of this.";
 
 type Gender = "female" | "male";
 
@@ -25,7 +26,7 @@ export function voiceGender(id: string): Gender | null {
 }
 
 /** Says `text` on the box; resolves once it has played, or at once when it can't. */
-function sample(voice: string, text: string, pitch: number, speed = 1): Promise<void> {
+export function sample(voice: string, text: string, pitch: number, speed = 1): Promise<void> {
   return api
     .brainTts(voice, text, undefined, speed, undefined, { pitch })
     .then(
@@ -47,7 +48,7 @@ function sample(voice: string, text: string, pitch: number, speed = 1): Promise<
     });
 }
 
-function Slider({
+export function Slider({
   label,
   value,
   min,
@@ -82,7 +83,7 @@ function Slider({
   );
 }
 
-function VoicePick({
+export function VoicePick({
   label,
   value,
   voices,
@@ -205,27 +206,6 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
     change({ ...voices, npc }, { npc });
   }
 
-  function setChar(id: number, c: Partial<RpgVoices["characters"][number]>) {
-    if (!voices) return;
-    const characters = voices.characters.map((x) =>
-      x.id === id ? { ...x, ...c, chosen: true } : x,
-    );
-    const now = characters.find((x) => x.id === id);
-    if (!now) return;
-    change(
-      { ...voices, characters },
-      {
-        characters: {
-          [String(id)]: {
-            voice: now.voice,
-            narration_pitch: now.narration_pitch,
-            speaking_pitch: now.speaking_pitch,
-          },
-        },
-      },
-    );
-  }
-
   const byGender = (g: Gender) => box.filter((v) => voiceGender(v) === g);
 
   return (
@@ -302,56 +282,6 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
         ))}
       </section>
 
-      <span className="rpg-label">Crew</span>
-      <section className="rpg-card rpg-rows rpg-vc">
-        {voices.characters.length === 0 && <p className="rpg-empty">No characters yet.</p>}
-        {voices.characters.map((c) => (
-          <div key={c.id} className="rpg-vc-char">
-            <span className="rpg-t">
-              {c.name}
-              {!c.chosen && <span className="rpg-f"> · picked for them</span>}
-            </span>
-            <div className="rpg-vc-pick">
-              <VoicePick
-                label={`${c.name}'s voice`}
-                value={c.voice}
-                voices={box}
-                onChange={(v) => setChar(c.id, { voice: v })}
-              />
-              <button
-                type="button"
-                className="rpg-btn sm"
-                aria-label={`Hear ${c.name}`}
-                onClick={() =>
-                  void sample(c.voice, NARRATION_SAMPLE, c.narration_pitch, gm.speed).then(() =>
-                    sample(c.voice, SPEAKING_SAMPLE, c.speaking_pitch, gm.speed),
-                  )
-                }
-              >
-                <PlayIcon size={16} />
-              </button>
-            </div>
-            <Slider
-              label="Narration pitch"
-              value={c.narration_pitch}
-              min={-6}
-              max={6}
-              step={0.5}
-              unit="st"
-              onChange={(v) => setChar(c.id, { narration_pitch: v })}
-            />
-            <Slider
-              label="Speaking pitch"
-              value={c.speaking_pitch}
-              min={-6}
-              max={6}
-              step={0.5}
-              unit="st"
-              onChange={(v) => setChar(c.id, { speaking_pitch: v })}
-            />
-          </div>
-        ))}
-      </section>
       {error && <p className="rpg-msg bad">{error}</p>}
       {saved && !error && <p className="rpg-f">Saved.</p>}
     </Sheet>
