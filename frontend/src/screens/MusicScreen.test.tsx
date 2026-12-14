@@ -368,6 +368,23 @@ describe("MusicScreen", () => {
     expect(screen.queryByRole("button", { name: "Undo the style draft" })).toBeNull();
   });
 
+  it("custom length takes minutes up to 8, and the render sends seconds", async () => {
+    const m = stubFetch({});
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "game score" } });
+    fireEvent.click(screen.getByRole("button", { name: "custom" }));
+    const minutes = screen.getByLabelText("custom length in minutes") as HTMLInputElement;
+    expect(minutes.value).toBe("6");
+    fireEvent.change(minutes, { target: { value: "12" } });
+    // Past the cap is held at 8 min.
+    expect(screen.getByText(/standard · 8 min ·/)).toBeInTheDocument();
+    fireEvent.change(minutes, { target: { value: "7.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).durationS).toBe(450);
+  });
+
   it("Suggest tempo & key fills both from the style and lyrics", async () => {
     const m = stubFetch({});
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);

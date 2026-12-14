@@ -563,3 +563,11 @@ def test_a_sung_track_names_its_voice_and_its_section() -> None:
     assert sung_lyrics("twinkle\nlittle star") == "[Verse]\ntwinkle\nlittle star"
     assert sung_lyrics("[chorus]\nla la") == "[chorus]\nla la"
     assert sung_lyrics("  [Verse 1]\nhi") == "  [Verse 1]\nhi"
+
+
+def test_a_long_track_gets_a_longer_render_timeout() -> None:
+    from jbrain.image_gen.comfyui import DEFAULT_TIMEOUT, music_timeout
+
+    # A minute of audio keeps the image bound; eight minutes gets room past a cold XL load.
+    assert music_timeout(60) == DEFAULT_TIMEOUT
+    assert music_timeout(480) == 480 * 3 + 240

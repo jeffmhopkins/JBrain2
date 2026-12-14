@@ -4268,7 +4268,7 @@ export interface MusicAssistRequest {
   timesignature: string;
 }
 
-/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
+/** The render form. `durationS` is 10–480; `bpm` 40–200; a null `bpm` / `keyscale` /
  * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;

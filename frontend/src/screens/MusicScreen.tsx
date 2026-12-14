@@ -100,7 +100,12 @@ const VOCALS = [
   { on: true, label: "Lyrics" },
 ];
 
-const DURATIONS = [30, 60, 120, 180];
+const DURATIONS = [30, 60, 120, 180, 300];
+// The custom length, in minutes: up to the render's 8 min (owner, 2026-12-14: "5 to 8 minutes
+// ones ... a couple presets and then a one we can manually set"). ACE-Step goes to 10.
+const CUSTOM_MIN = 0.5;
+const CUSTOM_MAX = 8;
+const CUSTOM_FIRST_S = 360;
 // The length row's "auto": sized from the lyrics at render time (`lyricsLengthS`).
 const AUTO_LEN = 0;
 const AUTO_FALLBACK_S = 60;
@@ -270,14 +275,14 @@ type Gate = "unknown" | "ready" | "notinstalled" | "disabled";
 
 /** A length that fits the lyrics, since the model needs one up front: about two bars a sung
  *  line, a bar for each section tag's turn, and four bars of intro and outro, rounded up to
- *  10 s within 30 s to 4 min (owner, 2026-12-14: "is there a way to have time auto?"). */
+ *  10 s within 30 s to 8 min (owner, 2026-12-14: "is there a way to have time auto?"). */
 export function lyricsLengthS(lyrics: string, bpm: number, sig: string): number {
   const lines = lyrics.split("\n").map((l) => l.trim());
   const tags = lines.filter((l) => /^\[[^\]]*\]$/.test(l)).length;
   const sung = lines.filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length;
   const bar = ((BAR_BEATS[sig] ?? 4) * 60) / bpm;
   const seconds = bar * (2 * sung + tags + 4);
-  return Math.min(240, Math.max(30, Math.ceil(seconds / 10) * 10));
+  return Math.min(CUSTOM_MAX * 60, Math.max(30, Math.ceil(seconds / 10) * 10));
 }
 
 function clampBpm(bpm: number | null): number | null {
@@ -380,6 +385,7 @@ export function MusicScreen({
   const [xlReady, setXlReady] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("generate");
   const [framing, setFraming] = useState(false);
+  const [customText, setCustomText] = useState("");
   const [frameNote, setFrameNote] = useState<string | null>(null);
   // The track the Playback tab shows; null falls back to what's playing, then the last render.
   const [detail, setDetailState] = useState<GeneratedMusicOut | null>(null);
@@ -601,6 +607,7 @@ export function MusicScreen({
       language: t.language || "en",
       xl: t.model === MUSIC_XL_MODEL_ID && xlReady !== false,
     });
+    setCustomText(String(Math.round((t.durationS / 60) * 100) / 100));
     setCardOpen(true);
     setDetail(null);
     setTab("generate");
@@ -658,6 +665,7 @@ export function MusicScreen({
       ? " warn"
       : "";
   const tracks = library ?? [];
+  const custom = form.durationS !== AUTO_LEN && !DURATIONS.includes(form.durationS);
   const shown =
     detail ??
     tracks.find((t) => t.id === player.now.id) ??
@@ -955,7 +963,45 @@ export function MusicScreen({
                             auto
                           </button>
                         ) : null}
+                        <button
+                          type="button"
+                          className={custom ? "on" : ""}
+                          aria-pressed={custom}
+                          onClick={() => {
+                            if (custom) return;
+                            edit({ durationS: CUSTOM_FIRST_S });
+                            setCustomText(String(CUSTOM_FIRST_S / 60));
+                          }}
+                        >
+                          custom
+                        </button>
                       </div>
+                      {custom && (
+                        <div className="mucustom">
+                          <input
+                            id="muCustomLen"
+                            type="number"
+                            inputMode="decimal"
+                            min={CUSTOM_MIN}
+                            max={CUSTOM_MAX}
+                            step={0.5}
+                            value={customText}
+                            aria-label="custom length in minutes"
+                            onChange={(e) => {
+                              setCustomText(e.target.value);
+                              const m = Number.parseFloat(e.target.value);
+                              if (Number.isFinite(m)) {
+                                const clamped = Math.max(CUSTOM_MIN, Math.min(CUSTOM_MAX, m));
+                                edit({ durationS: Math.round(clamped * 60) });
+                              }
+                            }}
+                          />
+                          <span className="munote">
+                            minutes, {CUSTOM_MIN}–{CUSTOM_MAX}; past 4 min a track can repeat or
+                            wander, and the box refuses one that won't fit beside the language model
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="muframe">
                       <button

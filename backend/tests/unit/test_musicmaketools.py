@@ -196,7 +196,7 @@ async def test_keys_are_spelled_the_way_the_core_wants(given: str, want: str) ->
     [
         ({}, "Give a `prompt`"),
         ({"prompt": "   "}, "Give a `prompt`"),
-        ({"prompt": "x", "seconds": 5}, "`seconds` must be between 10 and 240"),
+        ({"prompt": "x", "seconds": 5}, "`seconds` must be between 10 and 480"),
         ({"prompt": "x", "seconds": "long"}, "`seconds` must be a number"),
         ({"prompt": "x", "seconds": True}, "`seconds` must be a number"),
         ({"prompt": "x", "bpm": 300}, "`bpm` must be between 40 and 200"),

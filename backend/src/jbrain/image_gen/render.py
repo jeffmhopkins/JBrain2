@@ -66,10 +66,11 @@ MUSIC_MODEL = "ace-step-1.5-turbo"
 # The music models a request may name; blank is the standard one.
 MUSIC_MODELS: frozenset[str] = frozenset({MUSIC_MODEL, "ace-step-1.5-xl-turbo"})
 
-# A track's length bounds. ACE-Step goes to ten minutes, but every second is latent the render
-# holds at once, and four minutes is past what a test or a scene loop needs.
+# A track's length bounds. ACE-Step goes to ten minutes; eight is the owner's longest ask
+# (2026-12-14: "5 to 8 minutes"). Every second is latent the render holds at once, so the
+# admission's per-minute cost, not this bound, decides whether a long one fits beside the LLM.
 MUSIC_MIN_S = 10.0
-MUSIC_MAX_S = 240.0
+MUSIC_MAX_S = 480.0
 MUSIC_BPM_RANGE = (40, 200)
 # The defaults when the caller leaves tempo or key to the box: a slow minor, the ambient case.
 MUSIC_DEFAULT_BPM = 90
