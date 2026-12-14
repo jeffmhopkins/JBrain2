@@ -19,6 +19,10 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
     language: "en",
     mediaType: "audio/mpeg",
     loopBars: null,
+    title: "",
+    starred: false,
+    tags: [],
+    inLibrary: true,
     ...over,
   };
 }
@@ -104,6 +108,11 @@ function stubFetch({ library = [], installed = true, xlInstalled = true, generat
       const bars = JSON.parse(String(init?.body)).bars;
       const made = track({ id: "loop1", loopBars: bars ?? 64, mediaType: "audio/flac" });
       return jsonResponse({ track: made, seamOk: true }, 201);
+    }
+    if (/\/api\/music\/generated\/[^/]+$/.test(path) && method === "PATCH") {
+      const id = path.split("/").pop() ?? "";
+      const was = library.find((t) => t.id === id) ?? track({ id });
+      return jsonResponse({ ...was, ...JSON.parse(String(init?.body)) });
     }
     if (/\/api\/music\/generated\/[^/]+$/.test(path) && method === "DELETE") {
       return new Response(null, { status: 204 });
@@ -562,6 +571,19 @@ describe("MusicScreen", () => {
           String(input).endsWith("/api/music/generated/doomed") && init?.method === "DELETE",
       ),
     ).toBe(true);
+  });
+
+  it("a star from the track's page shows in the library too", async () => {
+    stubFetch({ library: [track({ id: "s1", prompt: "starport bustle, warm keys" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await libraryRow("Open Starport bustle · warm keys"));
+    fireEvent.click(screen.getByRole("button", { name: "Star" }));
+    expect(await screen.findByRole("button", { name: "Unstar" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
+    expect(await screen.findByRole("img", { name: "starred" })).toBeInTheDocument();
   });
 
   it("Reuse loads a track's settings back into the form", async () => {

@@ -30,16 +30,17 @@ import {
   ExpandIcon,
   ListIcon,
   MusicIcon,
-  PauseIcon,
   PencilIcon,
-  PlayIcon,
   RefreshIcon,
   RepeatIcon,
+  ShareIcon,
   SlidersIcon,
+  StarIcon,
   UndoIcon,
   ZapIcon,
 } from "../components/icons";
 import { useArmed } from "../review/useArmed";
+import { MusicLibrary, TrackShareSheet, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
 
 const ROOTS = [
@@ -631,8 +632,23 @@ export function MusicScreen({
     }
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${titleOf(t.prompt).split(" · ")[0]?.toLowerCase().replace(/\W+/g, "-") || "track"}-${t.seed}.${musicFileExt(t.mediaType)}`;
+    a.download = `${(t.title || titleOf(t.prompt).split(" · ")[0] || "").toLowerCase().replace(/\W+/g, "-") || "track"}-${t.seed}.${musicFileExt(t.mediaType)}`;
     a.click();
+  }
+
+  // The track as the server now has it (a star, a name, tags): swapped in wherever it shows.
+  function filed(t: GeneratedMusicOut): void {
+    setLibrary((prev) => (prev ?? []).map((x) => (x.id === t.id ? t : x)));
+    setDetailState((d) => (d?.id === t.id ? t : d));
+    setRender((r) => (r.phase === "done" && r.result.id === t.id ? { ...r, result: t } : r));
+  }
+
+  async function star(t: GeneratedMusicOut): Promise<void> {
+    try {
+      filed(await api.fileGeneratedMusic(t.id, { starred: !t.starred }));
+    } catch {
+      // the star stays as it was; the button shows the true state
+    }
   }
 
   async function remove(t: GeneratedMusicOut): Promise<void> {
@@ -1185,6 +1201,7 @@ export function MusicScreen({
               onReuse={reuse}
               onLoop={makeLoop}
               onDelete={(t) => void remove(t)}
+              onStar={(t) => void star(t)}
             />
           ) : (
             <div className="muempty">
@@ -1220,47 +1237,15 @@ export function MusicScreen({
                 )}
               </div>
             ) : (
-              <ul className="murows">
-                {tracks.map((t) => (
-                  <li
-                    key={t.id}
-                    className={`murowi${t.id === fresh ? " fresh" : ""}${
-                      player.now.id === t.id ? " playing" : ""
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      className="mupp sm"
-                      onClick={() => player.toggle(t)}
-                      aria-label={
-                        player.now.id === t.id && player.now.playing
-                          ? `Pause ${titleOf(t.prompt)}`
-                          : `Play ${titleOf(t.prompt)}`
-                      }
-                    >
-                      {player.now.id === t.id && player.now.playing ? (
-                        <PauseIcon size={16} />
-                      ) : (
-                        <PlayIcon size={16} />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      className="murow-open"
-                      onClick={() => setDetail(t)}
-                      aria-label={`Open ${titleOf(t.prompt)}`}
-                    >
-                      <span className="murn">{titleOf(t.prompt)}</span>
-                      <span className="murm">
-                        <span className="mutag">{t.bpm} BPM</span>
-                        <span className="mutag">{t.keyscale}</span>
-                        <span className="murd">{whenLabel(t.createdAt)}</span>
-                      </span>
-                    </button>
-                    <span className="murd">{fmtTime(t.durationS)}</span>
-                  </li>
-                ))}
-              </ul>
+              <MusicLibrary
+                tracks={tracks}
+                player={player}
+                fresh={fresh}
+                whenLabel={whenLabel}
+                onOpen={setDetail}
+                onFiled={filed}
+                onDelete={(t) => void remove(t)}
+              />
             )}
           </>
         )}
@@ -1288,12 +1273,15 @@ function TrackActions({
   onNewSeed,
   onReuse,
   onLoop,
+  onShare,
 }: {
   track: GeneratedMusicOut;
   onDownload: (t: GeneratedMusicOut) => void;
   onNewSeed: (t: GeneratedMusicOut) => void;
   onReuse: (t: GeneratedMusicOut) => void;
   onLoop: LoopHandler;
+  /** Playback's Share; the render card leaves it out. */
+  onShare?: () => void;
 }): ReactNode {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<number | null | undefined>(undefined);
@@ -1314,6 +1302,11 @@ function TrackActions({
         <button type="button" className="muact" onClick={() => onDownload(track)}>
           <DownloadIcon size={15} /> Download
         </button>
+        {onShare && (
+          <button type="button" className="muact" onClick={onShare}>
+            <ShareIcon size={15} /> Share
+          </button>
+        )}
         {/* A seamless loop is cut audio, not a render: re-rendering it from its length would
             make a plain track of loop length, and looping it again changes nothing, so it
             offers only Download. */}
@@ -1435,7 +1428,7 @@ function RenderCard({
     <div className="muout mucardbox mures">
       <div className="mures-head">
         <div>
-          <div className="mures-title">{titleOf(t.prompt)}</div>
+          <div className="mures-title">{trackName(t)}</div>
           <div className="munote">just now · {vocalsLabel(t)}</div>
         </div>
         <span className="munew">new</span>
@@ -1462,6 +1455,7 @@ function PlaybackPane({
   onReuse,
   onLoop,
   onDelete,
+  onStar,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
@@ -1470,13 +1464,35 @@ function PlaybackPane({
   onReuse: (t: GeneratedMusicOut) => void;
   onLoop: LoopHandler;
   onDelete: (t: GeneratedMusicOut) => void;
+  onStar: (t: GeneratedMusicOut) => void;
 }): ReactNode {
+  const [sharing, setSharing] = useState(false);
   // Tap-again confirm for the destructive delete (DESIGN "Buttons").
   const [armed, tap] = useArmed();
   const deleteArmed = armed === "delete";
   return (
-    <section className="muout mucardbox musheet" aria-label={titleOf(track.prompt)}>
-      <div className="mures-title">{titleOf(track.prompt)}</div>
+    <section className="muout mucardbox musheet" aria-label={trackName(track)}>
+      <div className="mures-titlerow">
+        <div className="mures-title">{trackName(track)}</div>
+        <button
+          type="button"
+          className={`icon-btn mustarbtn${track.starred ? " on" : ""}`}
+          aria-pressed={track.starred}
+          aria-label={track.starred ? "Unstar" : "Star"}
+          onClick={() => onStar(track)}
+        >
+          <StarIcon size={20} filled={track.starred} />
+        </button>
+      </div>
+      {track.tags.length > 0 && (
+        <div className="murm">
+          {track.tags.map((tag) => (
+            <span key={tag} className="mutag muowntag">
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
       <p className="munote">
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
@@ -1497,7 +1513,9 @@ function PlaybackPane({
         onNewSeed={onNewSeed}
         onReuse={onReuse}
         onLoop={onLoop}
+        onShare={() => setSharing(true)}
       />
+      {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
       <button
         type="button"
         className={`muact mudanger${deleteArmed ? " armed" : ""}`}

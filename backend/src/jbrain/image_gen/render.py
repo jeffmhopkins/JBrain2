@@ -568,8 +568,10 @@ class ImageRenderService:
         language: str | None = None,
         model: str | None = None,
         on_progress: OnProgress | None = None,
+        in_library: bool = True,
     ) -> GeneratedMusic:
-        """Render a track and store it as one immutable row under the caller's RLS scope."""
+        """Render a track and store it as one row under the caller's RLS scope. `in_library`
+        False keeps a chat track out of the Music library until the owner adds it."""
         audio, spec, stats = await self.render_music(
             prompt=prompt,
             duration_s=duration_s,
@@ -599,6 +601,7 @@ class ImageRenderService:
                 render_seconds=stats.seconds,
                 lyrics=spec.lyrics,
                 language=spec.language,
+                in_library=in_library,
             )
 
     def _require(self, model_id: str) -> ImageModel:

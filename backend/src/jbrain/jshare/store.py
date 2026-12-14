@@ -121,6 +121,81 @@ async def list_items(
     return [_row(r) for r in rows]
 
 
+async def find_or_add(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    *,
+    slug: str,
+    title: str,
+    kind: str,
+    filename: str,
+    media_type: str,
+    size_bytes: int,
+    blob_sha256: str,
+) -> ShareItem:
+    """The owner's oldest live item of this kind holding these bytes, or a new one. Sharing the
+    same thing twice hands back the link already out; the advisory lock makes the look and the
+    insert one step, so two shares at once (a double tap, StrictMode) can't mint two links. An
+    item the owner uploaded with the same bytes counts as that link too."""
+    async with scoped_session(maker, ctx) as session:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"jshare:{kind}:{blob_sha256}"},
+        )
+        row = (
+            await session.execute(
+                text(
+                    f"SELECT {_FIELDS} FROM app.jshare_items"
+                    " WHERE blob_sha256 = :sha AND kind = :kind ORDER BY created_at, id LIMIT 1"
+                ),
+                {"sha": blob_sha256, "kind": kind},
+            )
+        ).first()
+        if row is None:
+            row = (
+                await session.execute(
+                    text(
+                        "INSERT INTO app.jshare_items (slug, title, kind, filename, media_type,"
+                        " size_bytes, blob_sha256, site_root, principal_id)"
+                        " VALUES (:slug, :title, :kind, :filename, :media_type, :size,"
+                        " :sha, '', cast(:pid AS uuid))"
+                        f" RETURNING {_FIELDS}"
+                    ),
+                    {
+                        "slug": slug,
+                        "title": title,
+                        "kind": kind,
+                        "filename": filename,
+                        "media_type": media_type,
+                        "size": size_bytes,
+                        "sha": blob_sha256,
+                        "pid": ctx.principal_id,
+                    },
+                )
+            ).one()
+            log.info("jshare_add", item_id=str(row.id), kind=kind, size_bytes=size_bytes)
+    return _row(row)
+
+
+async def delete_by_blob(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, sha256: str, kind: str
+) -> int:
+    """Unpublish every item of this kind holding these bytes; the caller keeps the bytes."""
+    async with scoped_session(maker, ctx) as session:
+        rows = (
+            await session.execute(
+                text(
+                    "DELETE FROM app.jshare_items WHERE blob_sha256 = :sha AND kind = :kind"
+                    " RETURNING id"
+                ),
+                {"sha": sha256, "kind": kind},
+            )
+        ).all()
+    if rows:
+        log.info("jshare_delete_by_blob", count=len(rows), kind=kind)
+    return len(rows)
+
+
 async def rename(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, item_id: str, title: str
 ) -> ShareItem | None:
