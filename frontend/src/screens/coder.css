@@ -9,8 +9,7 @@
   background: var(--bg);
   display: flex;
   flex-direction: column;
-  max-width: 430px;
-  margin: 0 auto;
+  padding-top: env(safe-area-inset-top);
   animation: launcher-in 150ms ease-out;
 }
 @media (prefers-reduced-motion: reduce) {

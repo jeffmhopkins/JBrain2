@@ -6,10 +6,10 @@
 // article" sheet (the only correction path — the wiki is never edited directly).
 //
 // Mirrors EntityScreen's shell verbatim: the loading|error|done machine, the
-// useEffect fetch, the swipe-down-to-close handler, and the subscreen/TopBar/
-// screen-body structure. No backend — it renders against the FIXTURE.
+// useEffect fetch, and the subscreen/TopBar/screen-body structure. No backend — it renders
+// against the FIXTURE.
 
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type WikiArticleOut, api } from "../api/client";
 import { TopBar } from "../components/TopBar";
 import { ChatIcon, EyeOffIcon } from "../components/icons";
@@ -23,7 +23,6 @@ import { ReferencesList, refDomId } from "./wiki/ReferencesList";
 import { withCitations } from "./wiki/citations";
 import { wikiDomainColor } from "./wiki/domain";
 
-const SWIPE_DOWN_PX = 112;
 // How long a jumped-to reference stays flashed (mirrors the mock's 2.2s).
 const HIGHLIGHT_MS = 2200;
 
@@ -49,7 +48,6 @@ export function WikiScreen({ articleId, syncStatus, onClose, onOpenTalk }: WikiS
   const [discussOpen, setDiscussOpen] = useState(false);
   const [highlighted, setHighlighted] = useState<number | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -67,28 +65,6 @@ export function WikiScreen({ articleId, syncStatus, onClose, onOpenTalk }: WikiS
     };
   }, [articleId]);
 
-  // Swipe-down at scroll-top climbs back, same as every card layer.
-  function onTouchStart(event: TouchEvent) {
-    if ((scrollerRef.current?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-
-  function onTouchMove(event: TouchEvent) {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    const dx = Math.abs(t.clientX - start.x);
-    if (dy > SWIPE_DOWN_PX && dy > dx * 2) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
-
   // Close the citation card, scroll the matching reference into view, and flash
   // it briefly — the same "jump to references" affordance as the mock.
   function jumpToReference(n: number) {
@@ -103,7 +79,7 @@ export function WikiScreen({ articleId, syncStatus, onClose, onOpenTalk }: WikiS
   const citedRef = article && citeN !== null ? article.references.find((r) => r.n === citeN) : null;
 
   return (
-    <div className="subscreen subscreen-wiki" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen subscreen-wiki">
       <TopBar title={article ? article.title : "Wiki"} onBack={onClose} syncStatus={syncStatus} />
       <main className="screen-body wiki-view" ref={scrollerRef}>
         {state.phase === "loading" && <p className="analysis-quiet">loading article…</p>}

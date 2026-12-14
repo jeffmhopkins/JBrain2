@@ -11,7 +11,8 @@
   color: #ffe9fb;
   font-family: "Segoe UI", system-ui, sans-serif;
   overflow-y: auto;
-  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
 }
 .pctl-head {
   display: flex;

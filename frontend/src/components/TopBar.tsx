@@ -54,7 +54,7 @@ export function TopBar({
         {/* The right cluster is a readout now, not a control: the sync dot and the
           launcher bolt both gave up their slot to the vitals chart. The launcher is
           reached by swiping up on the omnibox, and a sub-screen climbs a level via
-          the back chevron or the down-swipe — see docs/reference/DESIGN.md. */}
+          the back chevron or the back gesture — see docs/reference/DESIGN.md. */}
         <div className="top-bar-right">
           {/* Beside the vitals rather than in the composer's icon row, where it sat next
             to Attach. Attach is a control you reach for; this is a READOUT of what the

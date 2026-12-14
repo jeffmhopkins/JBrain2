@@ -11,14 +11,7 @@
 // render (model not installed, no room, ComfyUI down) surfaces the backend's message
 // with a retry rather than spinning forever.
 
-import {
-  type ChangeEvent,
-  type ReactNode,
-  type TouchEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ChangeEvent, type ReactNode, useEffect, useState } from "react";
 import { Lightbox } from "../agent/views/Lightbox";
 import { EditCompare, ImageFrame } from "../agent/views/registry";
 import {
@@ -112,8 +105,6 @@ function reducedMotion(): boolean {
   );
 }
 
-const SWIPE_DOWN_PX = 112;
-
 export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   const [tab, setTab] = useState<"generate" | "edit">("generate");
   const [gallery, setGallery] = useState<GeneratedImageOut[]>([]);
@@ -141,7 +132,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   const [genRender, setGenRender] = useState<RenderState>({ phase: "idle" });
   const [editRender, setEditRender] = useState<RenderState>({ phase: "idle" });
   const [seedCopied, setSeedCopied] = useState(false);
-  const touchStart = useRef<number | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -276,25 +266,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     setTimeout(() => setSeedCopied(false), 1600);
   }
 
-  function onTouchStart(event: TouchEvent): void {
-    // Down-swipe from the top dismisses, like the other sub-screens.
-    const scroller = event.currentTarget.querySelector(".screen-body");
-    if ((scroller?.scrollTop ?? 0) > 4) {
-      touchStart.current = null;
-      return;
-    }
-    touchStart.current = event.touches[0]?.clientY ?? null;
-  }
-  function onTouchMove(event: TouchEvent): void {
-    const y = event.touches[0]?.clientY;
-    if (touchStart.current !== null && y !== undefined && y - touchStart.current > SWIPE_DOWN_PX) {
-      touchStart.current = null;
-      onClose();
-    }
-  }
-
   return (
-    <div className="subscreen imgscreen" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen imgscreen">
       <header className="imgscreen-nav">
         <button type="button" className="back-btn" onClick={onClose} aria-label="Back">
           <ChevronLeftIcon size={22} />
