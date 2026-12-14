@@ -1,22 +1,25 @@
 // generated_music — jerv's generate_music card (docs/mocks/music-chat-card, the owner's pick
 // A "Player row", 2026-12-14): the Music launcher's own player in a chat frame. Play and a
 // seekable waveform, the musical frame on one line, Loop, Download and Add to library chips,
-// and the prompt, seed, model and render time behind a details toggle. jerv's tracks stay out
+// a Make cover chip (on demand, the Music screen's own cover path, owner 2026-12-14), and the
+// prompt, seed, model and render time behind a details toggle. jerv's tracks stay out
 // of the Music library until Add to library files one there (owner, 2026-12-14). Data-only slots
 // {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
 // lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
 import { type ReactNode, useEffect, useState } from "react";
-import { type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
+import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
 import {
   CheckIcon,
   ChevronDownIcon,
   DownloadIcon,
+  ImageIcon,
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
 import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
+import { replaceCover, useCoverUrl } from "../../screens/musicCover";
 
 // Every card in a chat has its own <audio>; starting one pauses the others, so two tracks
 // never play over each other.
@@ -78,16 +81,27 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   // if it can't (the chip still offers the add, which is safe to repeat).
   const [added, setAdded] = useState<boolean | null>(null);
   const [adding, setAdding] = useState<"idle" | "busy" | "failed">("idle");
+  // Whether the track has cover art, as the server says (the card's slots predate any cover).
+  const [hasCover, setHasCover] = useState(false);
+  const [drawing, setDrawing] = useState<"idle" | "busy">("idle");
+  const [coverNote, setCoverNote] = useState<string | null>(null);
   const { audioRef } = player;
   const trackId = track?.id ?? "";
+  const coverUrl = useCoverUrl({ id: trackId, cover: hasCover });
 
   useEffect(() => {
     setAdded(null);
     setAdding("idle");
+    setHasCover(false);
+    setCoverNote(null);
     if (!trackId) return;
     let stale = false;
     api.getGeneratedMusic(trackId).then(
-      (t) => !stale && setAdded(t.inLibrary),
+      (t) => {
+        if (stale) return;
+        setAdded(t.inLibrary);
+        setHasCover(t.cover);
+      },
       () => undefined,
     );
     return () => {
@@ -133,6 +147,28 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     }
   }
 
+  // The Music screen's cover path: the same one-render-at-a-time memory guard, refused at once
+  // while anything else renders, and drawn only when asked.
+  async function makeCover(t: GeneratedMusicOut): Promise<void> {
+    setDrawing("busy");
+    setCoverNote(null);
+    try {
+      const made = await api.makeMusicCover(t.id);
+      replaceCover(t.id);
+      setHasCover(made.cover);
+    } catch (err) {
+      setCoverNote(
+        err instanceof ApiError && err.status === 404
+          ? "Covers need on-box image generation."
+          : err instanceof ApiError && err.message
+            ? err.message
+            : "The cover couldn't be drawn.",
+      );
+    } finally {
+      setDrawing("idle");
+    }
+  }
+
   const frame = [
     track.loopBars ? `seamless loop · ${track.loopBars} bars` : "",
     track.bpm ? `${track.bpm} BPM` : "",
@@ -143,6 +179,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
 
   return (
     <div className="tv-music">
+      {coverUrl && <img className="tv-music-cover" src={coverUrl} alt="Cover art" />}
       <TrackPlayerView track={track} player={player} />
       <div className="tv-music-meta">
         <b>{fmtTime(track.durationS)}</b>
@@ -176,6 +213,15 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
             <PlusIcon size={16} /> {adding === "failed" ? "Add failed, retry" : "Add to library"}
           </button>
         )}
+        <button
+          type="button"
+          className="tv-music-chip"
+          disabled={drawing === "busy"}
+          onClick={() => void makeCover(track)}
+        >
+          <ImageIcon size={16} />{" "}
+          {drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
+        </button>
         <span className="tv-music-sp" />
         <button
           type="button"
@@ -187,6 +233,11 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <ChevronDownIcon size={18} />
         </button>
       </div>
+      {coverNote && (
+        <p className="tv-music-note" role="alert">
+          {coverNote}
+        </p>
+      )}
       {open && (
         <div className="tv-music-det">
           <p>{track.prompt}</p>
