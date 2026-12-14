@@ -193,6 +193,9 @@ class MusicProbeRequest(BaseModel):
     keyscale: str | None = None
     timesignature: str | None = None
     seed: int | None = None
+    lyrics: str = Field(default="", max_length=4000)
+    language: str | None = None
+    model: str | None = None
     # A 30 s MP3 is ~1 MB as base64; leave it out when only the numbers matter.
     include_audio: bool = False
 
@@ -232,6 +235,9 @@ async def music_probe(body: MusicProbeRequest, request: Request, _p: DebugDep) -
             keyscale=body.keyscale,
             timesignature=body.timesignature,
             seed=body.seed,
+            lyrics=body.lyrics,
+            language=body.language,
+            model=body.model,
         )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

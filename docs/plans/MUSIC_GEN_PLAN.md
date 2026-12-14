@@ -1,12 +1,12 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
 scene's intensity (calm, tension, combat). The music is pre-generated, not made live at the
-table. Jerv also gets tools to make one-off tracks from chat, as well as the loops. No lyrics,
-no vocals. This plan runs it the same way pictures run: ComfyUI on the box, the shared render
+table. Jerv also gets tools to make one-off tracks from chat, as well as the loops. The RPG
+loops stay instrumental; the launcher can also sing the owner's own lyrics (2026-12-13). This plan runs it the same way pictures run: ComfyUI on the box, the shared render
 core's memory rules, the BlobStore, and a background task that marks each piece ready or
 failed.
 
@@ -31,8 +31,41 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
 - The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
   pick (`../mocks/music-launcher/`).
 
-Left in M0: the on-box run (install, a 30 s and a 2 min track, the measured `coload_gb`, and
-the editing route for repaint and lego). Left in M1: the editing route itself.
+Measured on the box 2026-12-13 (the owner's launcher renders, standard model, beside Qwen4):
+a cold 30 s track in 29 s (the first load included), a warm 30 s in 17 s and a 2 min in 59 s,
+so about **2× faster than real time**, scaling a little better than linearly. A 3 min track
+(~90 s) stays inside the tunnel's ~100 s edge limit; a 4 min one does not, and lands in the
+library on the screen's later re-list.
+
+Then, on the owner's word the same evening:
+
+- **Lyrics**: an Instrumental | Lyrics switch, a lyrics box and a *sung in* language picker.
+  Blank lyrics still send `[Instrumental]`; `generated_music` gains `lyrics` and `language`
+  (migration 0304), so Reuse and New seed sing the same song.
+- **XL as a switch, not a replacement** (owner: "keep it as an option so I can switch"):
+  `ace-step-1.5-xl-turbo` is a second recommended music entry (the 4B DiT with the 4B planner,
+  ~18.5 GB, `coload_gb` 24 unmeasured), picked per render by a Standard | XL row; the request's
+  `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
+- **Presets rewritten from ACE-Step's own prompting guide** (below).
+- **No swipe-down close** on the Music screen (its scrubber drags).
+
+Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
+repaint and lego. Left in M1: the editing route itself.
+
+### Prompting ACE-Step
+
+From ACE-Step 1.5's tutorial (`docs/en/Tutorial.md` in its repo), which jerv's music tools reuse:
+
+- The caption is comma-separated tags or prose; both work. Cover several dimensions at once,
+  since one dimension leaves the model guessing: genre, mood, instruments, timbre, era or
+  reference, production, rhythm, and for a sung track the voice ("female breathy vocal").
+- Never put BPM, key or time signature in the caption: the encoder takes them as their own
+  inputs, and a clash between the two confuses it.
+- Lyrics are tagged by section: `[Intro]`, `[Verse]`, `[Pre-Chorus]`, `[Chorus]`, `[Bridge]`,
+  `[Outro]`, plus `[Build]`, `[Drop]`, `[Breakdown]`; a hyphen adds a cue (`[Chorus - anthemic]`).
+  Keep tags short or they get sung. Caption and lyrics should agree on instruments and mood.
+- An instrumental sends `[Instrumental]` as its lyrics; a structured one can send section tags
+  alone (`[Intro - ambient]`, `[Main Theme - piano]`, `[Outro - fade out]`), a lever for loops.
 
 ## 1. Model choice
 

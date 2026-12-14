@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GeneratedMusicOut, ImageSettings } from "../api/client";
-import { MusicScreen } from "./MusicScreen";
+import { MOODS, MusicScreen } from "./MusicScreen";
 
 function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
   return {
@@ -15,11 +15,13 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
     model: "ace-step-1.5-turbo",
     renderSeconds: 112,
     createdAt: new Date().toISOString(),
+    lyrics: "",
+    language: "en",
     ...over,
   };
 }
 
-function settings(musicEnabled: boolean): ImageSettings {
+function settings(musicEnabled: boolean, xlEnabled = true): ImageSettings {
   return {
     enabled: true,
     reachable: true,
@@ -34,6 +36,17 @@ function settings(musicEnabled: boolean): ImageSettings {
         size_gb: 9.3,
         disk_gb: musicEnabled ? 9.3 : null,
         vram_gb: 6,
+        note: "",
+      },
+      {
+        id: "ace-step-1.5-xl-turbo",
+        label: "ACE-Step 1.5 XL · music",
+        kind: "music",
+        enabled: xlEnabled,
+        recommended: true,
+        size_gb: 18.5,
+        disk_gb: xlEnabled ? 18.5 : null,
+        vram_gb: 19,
         note: "",
       },
     ],
@@ -52,17 +65,18 @@ function jsonResponse(body: unknown, status = 200): Response {
 interface Stub {
   library?: GeneratedMusicOut[];
   installed?: boolean;
+  xlInstalled?: boolean;
   generate?: () => Response;
 }
 
 // A stubbed transport so the library, the gate and the render are deterministic. It
 // records every call so a test can read back what the form sent.
-function stubFetch({ library = [], installed = true, generate }: Stub) {
+function stubFetch({ library = [], installed = true, xlInstalled = true, generate }: Stub) {
   const m = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input instanceof Request ? input.url : input);
     const method = (init?.method ?? "GET").toUpperCase();
     if (path.endsWith("/api/settings/image") && method === "GET") {
-      return jsonResponse(settings(installed));
+      return jsonResponse(settings(installed, xlInstalled));
     }
     if (path.endsWith("/api/music/generated") && method === "GET") return jsonResponse(library);
     if (path.endsWith("/api/music/generate") && method === "POST") {
@@ -94,7 +108,8 @@ describe("MusicScreen", () => {
     stubFetch({});
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(screen.getByRole("button", { name: "Combat" }));
-    expect(promptField().value).toBe("combat, driving percussion, distorted bass, brass stabs");
+    expect(promptField().value).toMatch(/^epic action combat music, aggressive, /);
+    expect(promptField().value).not.toMatch(/bpm|minor|major/i);
     expect((screen.getByLabelText("tempo") as HTMLInputElement).value).toBe("140");
     expect((screen.getByLabelText("key") as HTMLSelectElement).value).toBe("E minor");
     expect(screen.getByRole("button", { name: "4/4" })).toHaveAttribute("aria-pressed", "true");
@@ -146,12 +161,15 @@ describe("MusicScreen", () => {
 
     const post = m.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
-      prompt: "calm space, ambient, slow synth pads, distant drones, wide reverb",
+      prompt: MOODS[0]?.tags.join(", "),
       durationS: 60,
       bpm: 72,
       keyscale: "D minor",
       timesignature: "4",
       seed: null,
+      lyrics: "",
+      language: null,
+      model: null,
     });
   });
 
@@ -171,7 +189,85 @@ describe("MusicScreen", () => {
       keyscale: null,
       timesignature: "6",
       seed: null,
+      lyrics: "",
+      language: null,
+      model: null,
     });
+  });
+
+  it("Lyrics sends the words and their language, and needs words to render", async () => {
+    const m = stubFetch({});
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "folk, female vocals" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    expect(screen.getByRole("button", { name: "Render track" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("lyrics"), {
+      target: { value: "  [verse]\nthe road home  " },
+    });
+    fireEvent.change(screen.getByLabelText("sung in"), { target: { value: "fr" } });
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
+    expect([body.lyrics, body.language]).toEqual(["[verse]\nthe road home", "fr"]);
+  });
+
+  it("the XL switch sends the XL model, and Reuse of an XL track keeps it", async () => {
+    const m = stubFetch({ library: [track({ id: "x1", model: "ace-step-1.5-xl-turbo" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "orchestral" } });
+    fireEvent.click(screen.getByRole("button", { name: "XL" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).model).toBe("ace-step-1.5-xl-turbo");
+
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    await waitFor(() => expect(screen.getByText(/rendered in/)).toBeInTheDocument());
+    // The library's last row is the XL track the stub started with.
+    fireEvent.click(screen.getAllByRole("button", { name: /^Open Derelict hull/ }).at(-1)!);
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByText(/ACE-Step 1\.5 XL turbo/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Reuse" }));
+    expect(screen.getByRole("button", { name: "XL" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("XL is offered but disabled until its weights are on the box", async () => {
+    stubFetch({ xlInstalled: false });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "XL" })).toBeDisabled());
+    expect(screen.getByText(/Ops → Update fetches it/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("switching back to Instrumental sends no lyrics", async () => {
+    const m = stubFetch({});
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.change(promptField(), { target: { value: "ambient" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    fireEvent.change(screen.getByLabelText("lyrics"), { target: { value: "la la" } });
+    fireEvent.click(screen.getByRole("button", { name: "Instrumental" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).lyrics).toBe("");
+  });
+
+  it("Reuse of a sung track brings back its lyrics, and the sheet shows them", async () => {
+    stubFetch({ library: [track({ id: "s1", lyrics: "[chorus]\nhold on", language: "ja" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Derelict hull/ }));
+    expect(screen.getByText(/vocals · Japanese/)).toBeInTheDocument();
+    expect(screen.getByText(/hold on/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reuse" }));
+    expect(screen.getByRole("button", { name: "Lyrics" })).toHaveAttribute("aria-pressed", "true");
+    expect((screen.getByLabelText("lyrics") as HTMLTextAreaElement).value).toBe(
+      "[chorus]\nhold on",
+    );
+    expect((screen.getByLabelText("sung in") as HTMLSelectElement).value).toBe("ja");
   });
 
   it("shows Not installed with a no-terminal route to the model settings", async () => {
@@ -294,7 +390,9 @@ describe("MusicScreen", () => {
     expect((screen.getByLabelText("seed") as HTMLInputElement).value).toBe("88120417");
     expect(screen.getByRole("button", { name: "3/4" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("3 min · 60 BPM · A minor · 3/4 · seed 88120417")).toBeInTheDocument();
+    expect(
+      screen.getByText("standard · 3 min · 60 BPM · A minor · 3/4 · seed 88120417"),
+    ).toBeInTheDocument();
   });
 
   it("shows the empty library as one sentence with the action inline", async () => {

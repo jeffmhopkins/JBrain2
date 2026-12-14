@@ -1,20 +1,21 @@
 // The music launcher (docs/reference/DESIGN.md "The music launcher"; binding mock
 // docs/mocks/music-launcher/music-a-form-and-shelf.html plus mock C's mood preset row).
-// The image launcher's sibling: a card-launcher destination that renders instrumental
-// tracks on-box with ACE-Step 1.5 turbo, beside the loaded language model (a render that
-// won't fit is refused with the numbers, never by unloading it). Not a chat surface:
+// The image launcher's sibling: a card-launcher destination that renders tracks, instrumental
+// or sung from the owner's lyrics, on-box with ACE-Step 1.5 turbo, beside the loaded language
+// model (a render that won't fit is refused with the numbers, never by unloading it). Not a chat surface:
 // one quiet line says jerv will take requests later. Teal music accent.
 //
 // The render is one synchronous call that runs tens of seconds to minutes, so the
 // pending card shows elapsed time, not a progress bar it couldn't back. A failed render
 // surfaces the backend's detail verbatim (the no-room refusal carries the numbers).
 
-import { type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   type GenerateMusicRequest,
   type GeneratedMusicOut,
   MUSIC_MODEL_ID,
+  MUSIC_XL_MODEL_ID,
   type MusicTimeSignature,
   api,
 } from "../api/client";
@@ -62,7 +63,35 @@ const SIGS: Array<{ value: MusicTimeSignature; label: string }> = [
   { value: "4", label: "4/4" },
   { value: "6", label: "6/8" },
 ];
+// The languages the form offers for lyrics, by ACE-Step's code. The model reads more (the
+// backend's MUSIC_LANGUAGES); these are the ones the owner is likely to sing in.
+const LANGUAGES: ReadonlyArray<{ code: string; label: string }> = [
+  { code: "en", label: "English" },
+  { code: "es", label: "Spanish" },
+  { code: "fr", label: "French" },
+  { code: "de", label: "German" },
+  { code: "it", label: "Italian" },
+  { code: "pt", label: "Portuguese" },
+  { code: "ja", label: "Japanese" },
+  { code: "ko", label: "Korean" },
+  { code: "zh", label: "Chinese" },
+  { code: "ru", label: "Russian" },
+];
+// Matches the backend cap (api/music_render.py LYRICS_MAX).
+const LYRICS_MAX = 4000;
+const LYRICS_HINT = "[verse]\nfirst lines here\n\n[chorus]\nthe part that repeats";
+
 const SIG_LABEL: Record<string, string> = { "2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8" };
+
+const MODELS = [
+  { xl: false, label: "Standard" },
+  { xl: true, label: "XL" },
+];
+
+const VOCALS = [
+  { on: false, label: "Instrumental" },
+  { on: true, label: "Lyrics" },
+];
 
 const DURATIONS = [30, 60, 120, 180];
 // After an edge timeout, when to look for the track the box was still finishing.
@@ -73,7 +102,11 @@ const BPM_DEFAULT = 90;
 const BPM_STEP = 4;
 
 // Mock C's moods. A preset fills the tags, tempo, key and meter; touching any of those
-// afterwards makes the form Custom again.
+// afterwards makes the form Custom again. The tags follow ACE-Step 1.5's own tutorial
+// (docs/en/Tutorial.md): cover several dimensions at once, since a one-dimension caption
+// leaves the model guessing, in the order genre, mood, instruments, timbre, era or reference,
+// production and rhythm; and keep tempo, key and metre OUT of the caption, because the
+// encoder takes those as their own inputs. The first two tags title the track.
 interface Mood {
   id: string;
   label: string;
@@ -86,7 +119,20 @@ export const MOODS: Mood[] = [
   {
     id: "calm",
     label: "Calm space",
-    tags: ["calm space", "ambient", "slow synth pads", "distant drones", "wide reverb"],
+    tags: [
+      "ambient space music",
+      "serene",
+      "weightless and contemplative",
+      "lush analog synth pads",
+      "slow glassy arpeggios",
+      "soft sub drones",
+      "warm airy texture",
+      "80s cosmic synth",
+      "cinematic sci-fi game soundtrack",
+      "wide reverb, spacious stereo mix",
+      "beatless, slowly evolving",
+      "instrumental",
+    ],
     bpm: 72,
     keyscale: "D minor",
     sig: "4",
@@ -94,7 +140,21 @@ export const MOODS: Mood[] = [
   {
     id: "tension",
     label: "Tension",
-    tags: ["tension", "ticking pulse", "low strings", "sparse percussion"],
+    tags: [
+      "dark suspense underscore",
+      "uneasy",
+      "creeping dread",
+      "low staccato strings",
+      "ticking clock pulse",
+      "muted taiko hits",
+      "detuned synth drones",
+      "cold metallic texture",
+      "modern thriller film score",
+      "sci-fi game soundtrack",
+      "tight dry mix",
+      "steady pulse, slowly building",
+      "instrumental",
+    ],
     bpm: 96,
     keyscale: "C minor",
     sig: "4",
@@ -102,7 +162,21 @@ export const MOODS: Mood[] = [
   {
     id: "combat",
     label: "Combat",
-    tags: ["combat", "driving percussion", "distorted bass", "brass stabs"],
+    tags: [
+      "epic action combat music",
+      "aggressive",
+      "urgent and heroic",
+      "pounding orchestral percussion",
+      "driving distorted synth bass",
+      "brass stabs",
+      "fast string ostinatos",
+      "gritty powerful texture",
+      "hybrid orchestral electronic",
+      "sci-fi video game battle theme",
+      "big punchy mix",
+      "relentless driving rhythm",
+      "instrumental",
+    ],
     bpm: 140,
     keyscale: "E minor",
     sig: "4",
@@ -110,7 +184,21 @@ export const MOODS: Mood[] = [
   {
     id: "starport",
     label: "Starport",
-    tags: ["starport bustle", "warm keys", "soft electronic beat", "crowd hum"],
+    tags: [
+      "chill downtempo electronica",
+      "relaxed",
+      "bustling and friendly",
+      "warm Rhodes electric piano",
+      "soft electronic beat",
+      "round bassline",
+      "light synth plucks",
+      "smooth warm texture",
+      "retro-futuristic lounge",
+      "sci-fi city game soundtrack",
+      "clean polished mix",
+      "laid-back groove",
+      "instrumental",
+    ],
     bpm: 110,
     keyscale: "F major",
     sig: "4",
@@ -118,7 +206,20 @@ export const MOODS: Mood[] = [
   {
     id: "derelict",
     label: "Derelict",
-    tags: ["derelict hull", "metallic creaks", "sparse piano", "cold drones"],
+    tags: [
+      "dark ambient",
+      "desolate",
+      "haunting and lonely",
+      "sparse detuned piano",
+      "bowed metal",
+      "deep rumbling drones",
+      "distant metallic creaks",
+      "cold hollow texture",
+      "sci-fi horror game soundtrack",
+      "cavernous reverb",
+      "slow, sparse, beatless",
+      "instrumental",
+    ],
     bpm: 60,
     keyscale: "A minor",
     sig: "3",
@@ -133,6 +234,10 @@ interface Form {
   keyscale: string;
   sig: MusicTimeSignature;
   seed: string;
+  vocals: boolean;
+  lyrics: string;
+  language: string;
+  xl: boolean;
 }
 const BLANK: Form = {
   mood: "custom",
@@ -142,6 +247,10 @@ const BLANK: Form = {
   keyscale: "",
   sig: "4",
   seed: "",
+  vocals: false,
+  lyrics: "",
+  language: "en",
+  xl: false,
 };
 
 type RenderState =
@@ -173,7 +282,9 @@ export function titleOf(prompt: string): string {
 }
 
 function modelLabel(model: string): string {
-  return model === MUSIC_MODEL_ID ? "ACE-Step 1.5 turbo" : model;
+  if (model === MUSIC_MODEL_ID) return "ACE-Step 1.5 turbo";
+  if (model === MUSIC_XL_MODEL_ID) return "ACE-Step 1.5 XL turbo";
+  return model;
 }
 
 function whenLabel(iso: string): string {
@@ -185,6 +296,12 @@ function whenLabel(iso: string): string {
   const yesterday = new Date(today.getTime() - 86_400_000);
   if (then.toDateString() === yesterday.toDateString()) return "yesterday";
   return then.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function vocalsLabel(t: GeneratedMusicOut): string {
+  if (!t.lyrics) return "instrumental";
+  const lang = LANGUAGES.find((l) => l.code === t.language)?.label ?? t.language;
+  return `vocals · ${lang}`;
 }
 
 function metaParts(t: GeneratedMusicOut, full: boolean): string[] {
@@ -221,8 +338,6 @@ function reducedMotion(): boolean {
   );
 }
 
-const SWIPE_DOWN_PX = 112;
-
 export function MusicScreen({
   onClose,
   onOpenModels,
@@ -238,11 +353,12 @@ export function MusicScreen({
   const [libraryError, setLibraryError] = useState(false);
   const [gate, setGate] = useState<Gate>("unknown");
   const [installSize, setInstallSize] = useState<number | null>(null);
+  // Whether XL's weights are on the box; null until the settings answer (or an older backend).
+  const [xlReady, setXlReady] = useState<boolean | null>(null);
   const [detail, setDetail] = useState<GeneratedMusicOut | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const player = useTrackPlayer();
-  const touchStart = useRef<number | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const libRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
@@ -285,6 +401,8 @@ export function MusicScreen({
         if (stale) return;
         const model = s.models.find((m) => m.id === MUSIC_MODEL_ID);
         if (model) setInstallSize(model.size_gb);
+        const xl = s.models.find((m) => m.id === MUSIC_XL_MODEL_ID);
+        setXlReady(xl ? xl.enabled : null);
         setGate((g) => (g === "disabled" ? g : model && !model.enabled ? "notinstalled" : "ready"));
       })
       .catch(() => {
@@ -326,6 +444,9 @@ export function MusicScreen({
       keyscale: f.keyscale || null,
       timesignature: f.sig,
       seed: parseIntOrNull(f.seed),
+      lyrics: f.vocals ? f.lyrics.trim() : "",
+      language: f.vocals ? f.language : null,
+      model: f.xl ? MUSIC_XL_MODEL_ID : null,
     };
   }
 
@@ -338,9 +459,11 @@ export function MusicScreen({
       setRender({ phase: "done", result });
     } catch (err) {
       const failure = failureOf(err);
-      // The render core's words for missing weights (image_gen/render.py `_require`).
+      // The render core's words for missing weights (image_gen/render.py `_require`). Only the
+      // standard model locks the screen; a missing XL just says so and leaves the switch.
       if (err instanceof ApiError && err.status === 400 && /isn't downloaded/i.test(err.message)) {
-        setGate("notinstalled");
+        if (req.model === MUSIC_XL_MODEL_ID) setXlReady(false);
+        else setGate("notinstalled");
       }
       setRender({ phase: "error", ...failure, retry: req });
       // A long track can outlast the tunnel's edge timeout while the box finishes and stores
@@ -361,6 +484,9 @@ export function MusicScreen({
       keyscale: t.keyscale,
       timesignature: (SIG_LABEL[t.timesignature] ? t.timesignature : "4") as MusicTimeSignature,
       seed: null,
+      lyrics: t.lyrics,
+      language: t.lyrics ? t.language : null,
+      model: t.model === MUSIC_XL_MODEL_ID ? MUSIC_XL_MODEL_ID : null,
     });
   }
 
@@ -373,6 +499,10 @@ export function MusicScreen({
       keyscale: KEYSCALES.includes(t.keyscale) ? t.keyscale : "",
       sig: (SIG_LABEL[t.timesignature] ? t.timesignature : "4") as MusicTimeSignature,
       seed: String(t.seed),
+      vocals: Boolean(t.lyrics),
+      lyrics: t.lyrics,
+      language: t.language || "en",
+      xl: t.model === MUSIC_XL_MODEL_ID,
     });
     setCardOpen(true);
     setDetail(null);
@@ -404,25 +534,11 @@ export function MusicScreen({
     setDetail(null);
   }
 
-  function onTouchStart(event: TouchEvent): void {
-    if ((bodyRef.current?.scrollTop ?? 0) > 4) {
-      touchStart.current = null;
-      return;
-    }
-    touchStart.current = event.touches[0]?.clientY ?? null;
-  }
-  function onTouchMove(event: TouchEvent): void {
-    const y = event.touches[0]?.clientY;
-    if (touchStart.current !== null && y !== undefined && y - touchStart.current > SWIPE_DOWN_PX) {
-      touchStart.current = null;
-      onClose();
-    }
-  }
-
   const locked = gate === "notinstalled" || gate === "disabled";
   const running = render.phase === "running";
   const bpmShown = parseIntOrNull(form.bpm);
   const summary = [
+    form.xl ? "XL" : "standard",
     durLabel(form.durationS),
     bpmShown === null ? "auto BPM" : `${bpmShown} BPM`,
     form.keyscale || "auto key",
@@ -442,7 +558,9 @@ export function MusicScreen({
   }
 
   return (
-    <div className="subscreen muscreen" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    // No swipe-down close: the scrubber drags and the form scrolls (owner, 2026-12-13). The
+    // back arrow or the back gesture leave.
+    <div className="subscreen muscreen">
       <header className="muscreen-nav">
         <button type="button" className="back-btn" onClick={onClose} aria-label="Back">
           <ChevronLeftIcon size={22} />
@@ -552,9 +670,60 @@ export function MusicScreen({
               onChange={(e) => edit({ prompt: e.target.value })}
               placeholder="tags, comma-separated — a mood, instruments, a place"
             />
-            <p className="munote muinstr">
-              <MusicIcon size={13} /> instrumental only — no lyrics or vocals
-            </p>
+          </div>
+
+          <div className="mufield">
+            <span className="mufield-label">vocals</span>
+            <div className="mumseg">
+              {VOCALS.map((v) => (
+                <button
+                  key={v.label}
+                  type="button"
+                  className={form.vocals === v.on ? "on" : ""}
+                  aria-pressed={form.vocals === v.on}
+                  onClick={() => setForm((f) => ({ ...f, vocals: v.on }))}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </div>
+            {form.vocals ? (
+              <>
+                <label className="mufield-sub" htmlFor="muLyrics">
+                  lyrics
+                </label>
+                <textarea
+                  id="muLyrics"
+                  className="mulyrics"
+                  value={form.lyrics}
+                  onChange={(e) => setForm((f) => ({ ...f, lyrics: e.target.value }))}
+                  placeholder={LYRICS_HINT}
+                  maxLength={LYRICS_MAX}
+                />
+                <label className="mufield-sub" htmlFor="muLang">
+                  sung in
+                </label>
+                <select
+                  id="muLang"
+                  value={form.language}
+                  onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
+                >
+                  {LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="munote muinstr">
+                  <MusicIcon size={13} /> tag sections with [verse], [chorus], [bridge]; name a
+                  voice in the style, like &ldquo;female vocals&rdquo;
+                </p>
+              </>
+            ) : (
+              <p className="munote muinstr">
+                <MusicIcon size={13} /> no vocals, just the music
+              </p>
+            )}
           </div>
 
           <div className={`mucard${cardOpen ? " open" : ""}`}>
@@ -572,6 +741,30 @@ export function MusicScreen({
             </button>
             {cardOpen && (
               <div className="mucard-body">
+                <div className="murow">
+                  <div className="murow-head">
+                    <span className="murow-label">model</span>
+                    <span className="murow-hint">
+                      {xlReady === false
+                        ? "XL isn't downloaded yet: Ops → Update fetches it"
+                        : "XL is richer, about twice the memory"}
+                    </span>
+                  </div>
+                  <div className="mumseg">
+                    {MODELS.map((m) => (
+                      <button
+                        key={m.label}
+                        type="button"
+                        className={form.xl === m.xl ? "on" : ""}
+                        aria-pressed={form.xl === m.xl}
+                        disabled={m.xl && xlReady === false}
+                        onClick={() => setForm((f) => ({ ...f, xl: m.xl }))}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="murow">
                   <div className="murow-head">
                     <span className="murow-label">length</span>
@@ -680,7 +873,7 @@ export function MusicScreen({
           <button
             type="button"
             className="mubtn mugo"
-            disabled={running || !form.prompt.trim()}
+            disabled={running || !form.prompt.trim() || (form.vocals && !form.lyrics.trim())}
             onClick={() => void runRender(requestOf(form))}
           >
             {running ? (
@@ -884,7 +1077,7 @@ function RenderCard({
       <div className="mures-head">
         <div>
           <div className="mures-title">{titleOf(t.prompt)}</div>
-          <div className="munote">just now · instrumental</div>
+          <div className="munote">just now · {vocalsLabel(t)}</div>
         </div>
         <span className="munew">new</span>
       </div>
@@ -918,10 +1111,18 @@ function TrackSheet({
   return (
     <Sheet title={titleOf(track.prompt)} onClose={onClose}>
       <div className="musheet">
-        <p className="munote">{whenLabel(track.createdAt)} · instrumental</p>
+        <p className="munote">
+          {whenLabel(track.createdAt)} · {vocalsLabel(track)}
+        </p>
         <TrackPlayerView track={track} player={player} bars={60} />
         <div className="musheet-label">prompt</div>
         <div className="musheet-prompt">{track.prompt}</div>
+        {track.lyrics && (
+          <>
+            <div className="musheet-label">lyrics</div>
+            <div className="musheet-prompt mulyrics-read">{track.lyrics}</div>
+          </>
+        )}
         <MetaLine track={track} full />
         <TrackActions
           track={track}

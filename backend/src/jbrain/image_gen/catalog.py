@@ -105,8 +105,8 @@ _KLEIN_STEPS = 4
 
 # ACE-Step 1.5 turbo (ACE Studio + StepFun, MIT), Comfy-Org's split: the 8-step distilled DiT,
 # the two Qwen3 text encoders (0.6B for the caption, 1.7B as the planner that writes the audio
-# codes) and the music VAE. The standard model, not XL: ~9 GB of bf16 weights fit beside Qwen4
-# where XL's ~18.5 GB would not leave room for klein too (docs/plans/MUSIC_GEN_PLAN.md).
+# codes) and the music VAE. The standard model is ~9 GB of bf16 weights; XL below is the
+# owner's switchable step up (docs/plans/MUSIC_GEN_PLAN.md).
 # The graph saves through SaveAudioMP3, which ComfyUI now marks deprecated in favour of
 # SaveAudioAdvanced; it still runs and reports under "audio". Moving needs the newer node's
 # dynamic-combo inputs checked on the box's ComfyUI first.
@@ -139,6 +139,28 @@ _ACE_RESIDENT_GB = 9.5
 # The debug music probe is how it gets measured on the box, as klein's was.
 _ACE_COLOAD_GB = 14.0
 _ACE_STEPS = 8
+
+# ACE-Step 1.5 XL turbo: the 4B-parameter DiT and the 4B planner (Comfy-Org's own XL turbo
+# template pairs them), the same caption encoder and VAE. ~18.5 GB, so it fits beside Qwen4 on
+# its own but not beside a warm klein: the render core frees the other warm model first.
+_ACE_XL_FILES = (
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/diffusion_models/acestep_v1.5_xl_turbo_bf16.safetensors",
+        dest_subdir="diffusion_models",
+    ),
+    _ACE_FILES[1],
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/text_encoders/qwen_4b_ace15.safetensors",
+        dest_subdir="text_encoders",
+    ),
+    _ACE_FILES[3],
+)
+_ACE_XL_SIZE_GB = 18.5
+_ACE_XL_RESIDENT_GB = 19.0
+# Unmeasured, like the standard model's: weights plus the planner's KV and latent, headroom.
+_ACE_XL_COLOAD_GB = 24.0
 
 
 # Order is the order the settings screen and setup prompt present them.
@@ -182,8 +204,24 @@ CATALOG: tuple[ImageModel, ...] = (
         coload_gb=_ACE_COLOAD_GB,
         steps=_ACE_STEPS,
         recommended=True,
-        note="Instrumental music from a style prompt, BPM, key and length (10 s to 4 min), "
-        "8 distilled steps, beside the loaded LLM. MIT.",
+        note="Music from a style prompt, BPM, key and length (10 s to 4 min), instrumental or "
+        "sung from lyrics, 8 distilled steps, beside the loaded LLM. MIT.",
+    ),
+    # Recommended too, so Ops → Update fetches it and the Music screen can switch to it with no
+    # terminal step (owner, 2026-12-13: keep both, switch between them).
+    ImageModel(
+        id="ace-step-1.5-xl-turbo",
+        label="ACE-Step 1.5 XL · music",
+        kind="music",
+        workflow="ace_step_1_5_xl_turbo.json",
+        files=_ACE_XL_FILES,
+        size_gb=_ACE_XL_SIZE_GB,
+        vram_gb=_ACE_XL_RESIDENT_GB,
+        coload_gb=_ACE_XL_COLOAD_GB,
+        steps=_ACE_STEPS,
+        recommended=True,
+        note="The larger ACE-Step: a 4B DiT and 4B planner for richer arrangements and vocals, "
+        "the same 8 steps, about twice the memory of the standard model. MIT.",
     ),
 )
 

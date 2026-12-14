@@ -4541,7 +4541,9 @@ const MUSIC_RENDER_MS = 2600;
 
 function seedMusicLibrary(): GeneratedMusicOut[] {
   const base = Date.parse("2026-12-12T21:14:00Z");
-  const seeds: Array<Omit<GeneratedMusicOut, "id" | "createdAt" | "model">> = [
+  const seeds: Array<
+    Omit<GeneratedMusicOut, "id" | "createdAt" | "model" | "lyrics" | "language">
+  > = [
     {
       prompt: "calm space, glassy arpeggios, wide reverb",
       durationS: 45,
@@ -4592,6 +4594,8 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
     ...s,
     id: `mock-track-${musicSeq++}`,
     model: "ace-step-1.5-turbo",
+    lyrics: "",
+    language: "en",
     createdAt: new Date(base - i * 26 * 3_600_000).toISOString(),
   }));
 }
@@ -4604,6 +4608,9 @@ interface MockMusicSpec {
   keyscale?: string | null;
   timesignature?: string;
   seed?: number | null;
+  lyrics?: string;
+  language?: string | null;
+  model?: string | null;
 }
 
 function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
@@ -4616,9 +4623,11 @@ function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
     keyscale: spec.keyscale ?? "D minor",
     timesignature: spec.timesignature ?? "4",
     seed: spec.seed ?? Math.floor(Math.random() * 4_294_967_295),
-    model: "ace-step-1.5-turbo",
+    model: spec.model ?? "ace-step-1.5-turbo",
     renderSeconds: Math.round(12 + durationS * 0.5),
     createdAt: new Date().toISOString(),
+    lyrics: (spec.lyrics ?? "").trim(),
+    language: spec.language ?? "en",
   };
   musicLibrary.unshift(out);
   return out;

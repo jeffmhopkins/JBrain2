@@ -98,12 +98,15 @@ _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
 
 # ACE-Step's graph is one KSampler, with the music's own knobs on its text encoder: the tags,
 # BPM, key, metre, length and the planner's seed all ride node 5, the latent's length node 7.
-_MUSIC_TEMPLATE = "ace_step_1_5_turbo.json"
 _MUSIC_ENCODE = "5"
 _MUSIC_LATENT = "7"
 _MUSIC_SAMPLER = "8"
-_MUSIC_GRAPHS: dict[str, str] = {"ace-step-1.5-turbo": _MUSIC_TEMPLATE}
-# ACE-Step reads lyrics; this tag is its convention for "no vocals".
+# Both sizes share the graph; only the files their loaders name differ.
+_MUSIC_GRAPHS: dict[str, str] = {
+    "ace-step-1.5-turbo": "ace_step_1_5_turbo.json",
+    "ace-step-1.5-xl-turbo": "ace_step_1_5_xl_turbo.json",
+}
+# ACE-Step reads lyrics; this tag is its convention for "no vocals", so blank lyrics send it.
 INSTRUMENTAL_LYRICS = "[Instrumental]"
 
 _INPUT_IMAGE_KEY = "image"
@@ -175,6 +178,9 @@ class MusicSpec:
     steps: int
     seed: int
     model: str
+    # Blank is instrumental. `language` is the node's code for the language the lyrics are in.
+    lyrics: str = ""
+    language: str = "en"
 
 
 class ImageGen(Protocol):
@@ -246,7 +252,8 @@ class ComfyUiImageGen:
         workflow = _load_template(template)
         encode = workflow[_MUSIC_ENCODE]["inputs"]
         encode["tags"] = spec.prompt
-        encode["lyrics"] = INSTRUMENTAL_LYRICS
+        encode["lyrics"] = spec.lyrics or INSTRUMENTAL_LYRICS
+        encode["language"] = spec.language
         encode["bpm"] = spec.bpm
         encode["duration"] = spec.duration_s
         encode["keyscale"] = spec.keyscale
