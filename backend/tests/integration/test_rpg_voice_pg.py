@@ -1,0 +1,69 @@
+"""Migration 0301 against real Postgres: a game's voice switch is off by default and set
+without touching its state; a campaign's NPC voices are kept once given, first write wins; the
+voice settings row round-trips; and none of it is reachable but by the owner (rule 3)."""
+
+from __future__ import annotations
+
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from jbrain.rpg import voice
+from jbrain.rpg.store import SqlRpg
+from tests.conftest import docker_available
+from tests.integration.test_rls import OWNER, database_url  # noqa: F401
+from tests.integration.test_rpg_pg import NON_OWNERS as SETTINGS_NON_OWNERS
+from tests.integration.test_rpg_pg import maker, seeded  # noqa: F401
+from tests.integration.test_rpg_seat_links_pg import GUEST_NON_OWNERS as NON_OWNERS
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+
+async def test_the_switch_npc_voices_and_settings_keep(maker: async_sessionmaker) -> None:  # noqa: F811
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    row = await rpg.game(OWNER, game)
+    assert row is not None and not await rpg.game_voice_on(OWNER, game)
+    assert await rpg.set_game_voice(OWNER, game, on=True)
+    assert await rpg.game_voice_on(OWNER, game)
+    after = await rpg.game(OWNER, game)
+    assert after is not None and after.state == row.state
+    assert not await rpg.set_game_voice(OWNER, 999_999, on=True)
+
+    assert await rpg.npc_voices(OWNER, camp) == {}
+    got = await rpg.add_npc_voices(OWNER, camp, {"ivo": "kokoro-am_puck"})
+    assert got == {"ivo": "kokoro-am_puck"}
+    # A second write for the same NPC loses to the first; a new one joins.
+    got = await rpg.add_npc_voices(OWNER, camp, {"ivo": "kokoro-am_adam", "sela": "kokoro-af_sky"})
+    assert got == {"ivo": "kokoro-am_puck", "sela": "kokoro-af_sky"}
+    assert await rpg.npc_voices(OWNER, camp) == got
+    assert await rpg.npc_voices(OWNER, 999_999) == {}
+
+    await rpg.set_voices(OWNER, voice.Voices())
+    assert await rpg.voices(OWNER) == voice.Voices()
+    chosen = voice.Voices(
+        gm=voice.GmVoice("kokoro-af_nicole", -1.0, 0.9),
+        crew={4: voice.CrewVoice("kokoro-am_adam", -2.0, 1.5)},
+    )
+    await rpg.set_voices(OWNER, chosen)
+    assert await rpg.voices(OWNER) == chosen
+
+
+async def test_no_one_but_the_owner_reaches_the_voices(maker: async_sessionmaker) -> None:  # noqa: F811
+    rpg = SqlRpg(maker)
+    _, camp, game, _ = await seeded(rpg)
+    await rpg.set_game_voice(OWNER, game, on=True)
+    await rpg.add_npc_voices(OWNER, camp, {"ivo": "kokoro-am_puck"})
+    await rpg.set_voices(OWNER, voice.Voices(gm=voice.GmVoice("kokoro-af_nicole")))
+    for ctx in NON_OWNERS:
+        assert not await rpg.game_voice_on(ctx, game), ctx
+        assert not await rpg.set_game_voice(ctx, game, on=False), ctx
+        assert await rpg.npc_voices(ctx, camp) == {}, ctx
+        assert await rpg.add_npc_voices(ctx, camp, {"ivo": "kokoro-am_adam"}) == {}, ctx
+    # The settings row is app.settings', owner-only like the tuning row beside it.
+    for ctx in SETTINGS_NON_OWNERS:
+        assert (await rpg.voices(ctx)).gm == voice.GmVoice(), ctx
+    assert await rpg.game_voice_on(OWNER, game)
+    assert await rpg.npc_voices(OWNER, camp) == {"ivo": "kokoro-am_puck"}

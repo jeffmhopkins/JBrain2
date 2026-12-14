@@ -2125,6 +2125,9 @@ class RpgRunner:
         faction = str(a.get("faction") or "").strip()[:120]
         common = _guest_tagged({"npc": key, "name": name, "faction": faction}, guest)
         hidden: dict[str, Any] = {**common, "wants": str(a.get("wants", "")).strip()[:1000]}
+        # Which pool of voices reads them when the table is read aloud (rpg/voice.py).
+        if a.get("voice") in ("female", "male"):
+            hidden["voice"] = a["voice"]
         if isinstance(table, TravellerTable) and isinstance(a.get("stats"), dict):
             hidden["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
         await self._store.add_note(

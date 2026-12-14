@@ -1,0 +1,225 @@
+// Voiced play (backend rpg/voice.py): with a game's Voice switch on, each new line at the table
+// is read aloud on the box's Kokoro, Vesper narrating and every NPC and crew member in a voice
+// of their own. The box splits each line into parts by speaker; this plays them in order, one
+// render ahead so the next part is ready when the one playing ends.
+//
+// It reads only what lands after the screen opened, or from the GM's newest line when the
+// owner turns it on, never the whole history. Phones refuse sound that no tap started, so a
+// game opened with Voice already on waits for a tap on the switch before it speaks.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RENDER_TIMEOUT_MS } from "../agent/useReadAloud";
+import { type RpgVoicePart, api } from "../api/client";
+
+// Past any transcript: a script read from here only says whether Voice is on and where the
+// transcript ends.
+const END = 1_000_000;
+// A silent WAV, played from the tap that turns Voice on, so the phone lets later parts play.
+const SILENCE =
+  "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+
+export interface TableVoice {
+  /** The box can speak (its TTS service is wired). */
+  available: boolean;
+  on: boolean;
+  /** Voice is on but the phone wants a tap before it plays sound. */
+  needsTap: boolean;
+  /** Who is speaking now, or null. */
+  speaking: string | null;
+  error: string;
+  /** The switch's tap: turns Voice on or off, or lets a waiting Voice start. */
+  tap: () => void;
+}
+
+interface Clip {
+  part: RpgVoicePart;
+  first: boolean;
+  blob?: Promise<Blob>;
+}
+
+export function useTableVoice(id: number, lines: number, lastGm: number): TableVoice {
+  const [available, setAvailable] = useState(false);
+  const [on, setOn] = useState(false);
+  const [needsTap, setNeedsTap] = useState(false);
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  // The next transcript index to read, once known.
+  const cursor = useRef<number | null>(null);
+  const reading = useRef(false);
+  const onRef = useRef(false);
+  const unlocked = useRef(false);
+  const queue = useRef<Clip[]>([]);
+  // Bumped by every stop, so a render or a clip from before it bails.
+  const gen = useRef(0);
+  const pumping = useRef(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const live = useRef(true);
+
+  const stop = useCallback(() => {
+    gen.current += 1;
+    queue.current = [];
+    pumping.current = false;
+    audio.current?.pause();
+    setSpeaking(null);
+  }, []);
+
+  useEffect(() => {
+    live.current = true;
+    api
+      .rpgVoiceScript(id, END)
+      .then((s) => {
+        if (!live.current) return;
+        setAvailable(s.available);
+        setOn(s.on);
+        onRef.current = s.on;
+        cursor.current = s.next;
+        if (s.on) setNeedsTap(true);
+      })
+      .catch(() => {
+        // Unread: the switch stays hidden until the screen is opened again.
+      });
+    return () => {
+      live.current = false;
+      stop();
+    };
+  }, [id, stop]);
+
+  const render = useCallback((clip: Clip): Promise<Blob> => {
+    if (!clip.blob) {
+      const p = clip.part;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), RENDER_TIMEOUT_MS);
+      });
+      clip.blob = Promise.race([
+        api.brainTts(p.voice, p.text, clip.first ? undefined : 0, p.speed, undefined, {
+          pitch: p.pitch,
+        }),
+        deadline,
+      ]).finally(() => clearTimeout(timer));
+      // Held for later: an unread rejection must not surface before its turn comes.
+      clip.blob.catch(() => {});
+    }
+    return clip.blob;
+  }, []);
+
+  const play = useCallback((blob: Blob, mine: number): Promise<void> => {
+    return new Promise((resolve) => {
+      const el = audio.current ?? new Audio();
+      audio.current = el;
+      const url = URL.createObjectURL(blob);
+      const done = () => {
+        el.onended = null;
+        el.onerror = null;
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      el.onended = done;
+      el.onerror = done;
+      el.src = url;
+      el.play().catch(() => {
+        // The phone wants a tap first: the rest of the line waits for it.
+        if (gen.current === mine && live.current) {
+          unlocked.current = false;
+          setNeedsTap(true);
+          queue.current = [];
+        }
+        done();
+      });
+    });
+  }, []);
+
+  const pump = useCallback(async () => {
+    if (pumping.current) return;
+    pumping.current = true;
+    const mine = gen.current;
+    while (gen.current === mine && queue.current.length > 0) {
+      const clip = queue.current.shift() as Clip;
+      const next = queue.current[0];
+      if (next) render(next);
+      let blob: Blob;
+      try {
+        blob = await render(clip);
+      } catch {
+        continue;
+      }
+      if (gen.current !== mine) break;
+      setSpeaking(clip.part.who);
+      await play(blob, mine);
+    }
+    if (gen.current === mine) {
+      pumping.current = false;
+      setSpeaking(null);
+    }
+  }, [render, play]);
+
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const read = useCallback(async (): Promise<void> => {
+    if (reading.current || cursor.current === null || !onRef.current || !unlocked.current) return;
+    if (cursor.current >= linesRef.current) return;
+    reading.current = true;
+    const mine = gen.current;
+    let again = false;
+    try {
+      const s = await api.rpgVoiceScript(id, cursor.current);
+      if (!live.current || gen.current !== mine) return;
+      cursor.current = s.next;
+      setError("");
+      const parts = s.lines.flatMap((l) => l.parts);
+      queue.current.push(...parts.map((part, i) => ({ part, first: i === 0 })));
+      void pump();
+      // Lines that landed while this read was out are read next.
+      again = s.next < linesRef.current;
+    } catch {
+      if (live.current) setError("The table's voices couldn't be read. Trying again.");
+    } finally {
+      reading.current = false;
+    }
+    if (again) await read();
+  }, [id, pump]);
+
+  // A new line, or Voice just started: read what is new.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new line is what triggers a read
+  useEffect(() => {
+    void read();
+  }, [read, lines]);
+
+  const unlock = useCallback(() => {
+    const el = audio.current ?? new Audio();
+    audio.current = el;
+    el.src = SILENCE;
+    el.play().catch(() => {});
+    unlocked.current = true;
+    setNeedsTap(false);
+  }, []);
+
+  const tap = useCallback(() => {
+    if (onRef.current && needsTap) {
+      unlock();
+      void read();
+      return;
+    }
+    const want = !onRef.current;
+    onRef.current = want;
+    setOn(want);
+    setError("");
+    if (want) {
+      unlock();
+      // Start from the GM's newest line, so turning it on is heard at once.
+      cursor.current = lastGm >= 0 ? lastGm : lines;
+      void read();
+    } else {
+      stop();
+    }
+    api.rpgSetVoice(id, want).catch(() => {
+      if (!live.current) return;
+      onRef.current = !want;
+      setOn(!want);
+      if (want) stop();
+      setError("The switch didn't change. Try again.");
+    });
+  }, [id, lines, lastGm, needsTap, read, stop, unlock]);
+
+  return { available, on, needsTap, speaking, error, tap };
+}

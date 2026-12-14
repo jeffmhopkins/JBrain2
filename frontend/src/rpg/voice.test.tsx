@@ -1,0 +1,153 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { asTravellerLists, resetMockRpg, rpgRoute } from "../api/mockRpg";
+import { RpgScreen } from "../screens/RpgScreen";
+import { VoicesSheet, voiceGender } from "./VoicesSheet";
+
+// Voiced play against the dev:mock RPG routes: the game's Voice switch, the parts it renders
+// on the box, and the Voices sheet that sets who sounds like what.
+const calls: { path: string; method: string; body: unknown; query: string }[] = [];
+let played: string[] = [];
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  resetMockRpg();
+  calls.length = 0;
+  played = [];
+  vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://box");
+    const method = init?.method ?? "GET";
+    calls.push({
+      path: url.pathname,
+      method,
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+      query: url.search,
+    });
+    if (url.pathname === "/api/brain/voices") {
+      return json({ voices: ["kokoro-af_heart", "kokoro-am_puck", "kokoro-bf_emma"] });
+    }
+    if (url.pathname === "/api/brain/tts") {
+      return new Response(new Blob([url.searchParams.get("text") ?? ""]), {
+        headers: { "Content-Type": "audio/wav" },
+      });
+    }
+    return asTravellerLists(url.pathname, method, rpgRoute(url.pathname, method, url, init, json));
+  });
+  URL.createObjectURL = vi.fn(() => "blob:clip");
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+    this: HTMLMediaElement,
+  ) {
+    played.push(this.src);
+    setTimeout(() => this.onended?.(new Event("ended")), 0);
+    return Promise.resolve();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+async function openGame(title: string) {
+  render(<RpgScreen />);
+  const games = await screen.findByLabelText("Games");
+  fireEvent.click(await within(games).findByText(title, { selector: ".rpg-t" }));
+  await screen.findByText(title, { selector: ".rpg-head-t" });
+}
+
+const tts = () => calls.filter((c) => c.path === "/api/brain/tts");
+
+describe("voiced play", () => {
+  it("turns Voice on and reads the GM's newest line in Vesper's voice", async () => {
+    await openGame("The Lantern job");
+    const toggle = await screen.findByRole("button", { name: "Voice" });
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    // Off, nothing is read.
+    expect(tts()).toEqual([]);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("true"));
+    expect(calls.find((c) => c.path.endsWith("/voice/on"))?.body).toEqual({ on: true });
+    await waitFor(() => expect(tts().length).toBeGreaterThan(0));
+    const first = new URLSearchParams(tts()[0]?.query);
+    expect(first.get("voice")).toBe("kokoro-bf_emma");
+    // The read started at the GM's newest line, not the top of the transcript.
+    const read = calls.find((c) => c.path.endsWith("/voice") && !c.query.includes("1000000"));
+    expect(Number(new URLSearchParams(read?.query).get("start"))).toBeGreaterThan(0);
+    await waitFor(() => expect(played.filter((s) => s === "blob:clip").length).toBe(tts().length));
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute("aria-pressed")).toBe("false"));
+    expect(calls.filter((c) => c.path.endsWith("/voice/on")).map((c) => c.body)).toEqual([
+      { on: true },
+      { on: false },
+    ]);
+  });
+
+  it("waits for a tap when the game opens with Voice already on", async () => {
+    await act(async () => {
+      await fetch("/api/rpg/games/1/voice/on", {
+        method: "PUT",
+        body: JSON.stringify({ on: true }),
+      });
+    });
+    await openGame("The Lantern job");
+    const toggle = await screen.findByRole("button", { name: "Voice" });
+    await waitFor(() => expect(toggle.textContent).toContain("Tap"));
+    expect(tts()).toEqual([]);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.textContent).not.toContain("Tap"));
+    // The tap unlocks sound without turning Voice off.
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(calls.filter((c) => c.path.endsWith("/voice/on")).length).toBe(1);
+  });
+
+  it("sets Vesper, the NPC pools and a character's pitches, saving once per burst", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<VoicesSheet onClose={() => {}} />);
+    const pitch = (await screen.findAllByLabelText("Pitch"))[0] as HTMLInputElement;
+    fireEvent.change(pitch, { target: { value: "-1" } });
+    fireEvent.change(pitch, { target: { value: "-2" } });
+    fireEvent.change(screen.getByLabelText("Speaking pitch"), { target: { value: "3" } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const puts = calls.filter((c) => c.path === "/api/rpg/voices" && c.method === "PUT");
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.body).toEqual({
+      gm: { voice: "kokoro-bf_emma", pitch: -2, speed: 1 },
+      characters: { "1": { voice: "kokoro-am_fenrir", narration_pitch: 0, speaking_pitch: 3 } },
+    });
+    // A pool keeps its last voice; adding one plays it.
+    const women = screen.getByText("Women").parentElement as HTMLElement;
+    fireEvent.click(within(women).getByRole("button", { name: "Heart" }));
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "PUT").at(-1)?.body).toEqual({
+        npc: {
+          female: ["kokoro-af_bella", "kokoro-bf_isabella", "kokoro-af_heart"],
+          male: ["kokoro-am_michael", "kokoro-bm_george"],
+        },
+      }),
+    );
+    expect(tts().some((c) => c.query.includes("kokoro-af_heart"))).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("sorts box voices into pools by their accent prefix", () => {
+    expect(voiceGender("kokoro-af_heart")).toBe("female");
+    expect(voiceGender("kokoro-bm_george")).toBe("male");
+    expect(voiceGender("kokoro-narrator")).toBeNull();
+  });
+});

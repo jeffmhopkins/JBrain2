@@ -2498,3 +2498,49 @@ fieldset.tv-pick {
 .rpg-pic-switch:not(.on) {
   color: var(--text-3);
 }
+/* Voiced play: the switch shows who is speaking, held to a chip's width. */
+.rpg-voice-who {
+  max-width: 9ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rpg-vc {
+  gap: 10px;
+}
+.rpg-vc-pick {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.rpg-vc-pick select {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.rpg-vc-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rpg-vc-slider input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+  accent-color: var(--steel);
+}
+.rpg-vc-pool,
+.rpg-vc-char {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rpg-vc-char + .rpg-vc-char {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}

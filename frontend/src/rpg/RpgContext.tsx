@@ -89,6 +89,7 @@ export function RpgContextSheet({
   thinking,
   onThinking,
   onClose,
+  onVoices,
   save = api.rpgSetThinking,
 }: {
   game: RpgGame;
@@ -97,6 +98,8 @@ export function RpgContextSheet({
   thinking: RpgThinking | null;
   onThinking: (t: RpgThinking) => void;
   onClose: () => void;
+  /** Opens the table's voices, where the game reads aloud. */
+  onVoices?: () => void;
   /** Injected in tests. */
   save?: typeof api.rpgSetThinking;
 }) {
@@ -207,6 +210,11 @@ export function RpgContextSheet({
         })}
         <span className="rpg-f">· marks the shipped level.</span>
       </section>
+      {onVoices && (
+        <button type="button" className="rpg-btn" onClick={onVoices}>
+          Voices
+        </button>
+      )}
       {error && <p className="rpg-msg bad">{error}</p>}
     </Sheet>
   );

@@ -32,6 +32,7 @@ import { ImportCharacter } from "../rpg/CharacterExport";
 import { Portrait } from "../rpg/CharacterView";
 import { GameView } from "../rpg/GameView";
 import { SeatSetup } from "../rpg/SeatSetup";
+import { VoicesSheet } from "../rpg/VoicesSheet";
 import { errorText } from "../rpg/bits";
 import { gameBadge, ownerPending, ownerSeat, seatName, title } from "../rpg/game";
 import { TravellerShop } from "../rpg/traveller/Gear";
@@ -126,6 +127,7 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
   const [railSeq, setRailSeq] = useState(0);
   const [showArchived, setShowArchived] = useState(false);
   const [shopping, setShopping] = useState(false);
+  const [voicing, setVoicing] = useState(false);
   const [creating, setCreatingState] = useState(false);
   // Which opening of the new-campaign sheet is up (0 for none), so a save that lands after
   // the sheet was dismissed, or dismissed and opened again, doesn't jump into its campaign.
@@ -391,6 +393,10 @@ function Home({ onOpen }: { onOpen: (v: View) => void }) {
           Outfitting shop
         </button>
       )}
+      <button type="button" className="rpg-btn" onClick={() => setVoicing(true)}>
+        Voices
+      </button>
+      {voicing && <VoicesSheet onClose={() => setVoicing(false)} />}
       {shopping && (
         <Sheet title="Who goes shopping?" onClose={() => setShopping(false)}>
           <div className="rpg-form">
