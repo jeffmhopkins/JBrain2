@@ -59,7 +59,13 @@ describe("ArtifactsPanel", () => {
               {
                 view: "generated_image",
                 surface: "inline" as const,
-                data: { image_id: "p1", prompt: "this is fine", provenance: "html" },
+                data: {
+                  image_id: "p1",
+                  prompt: "this is fine",
+                  provenance: "html",
+                  width: 1800,
+                  height: 2378,
+                },
                 refs: [],
               },
             ],
@@ -70,6 +76,8 @@ describe("ArtifactsPanel", () => {
     );
     const tile = screen.getByRole("button", { name: "this is fine · page · made in this chat" });
     expect(tile.querySelector(".art-tile-tag")?.textContent).toBe("page");
+    // Its own shape, held before the picture loads; never a square crop.
+    expect(tile.querySelector("img")?.style.aspectRatio).toBe("1800 / 2378");
   });
 
   it("opens a still full-screen", () => {

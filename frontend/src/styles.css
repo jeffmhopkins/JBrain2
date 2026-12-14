@@ -16704,14 +16704,19 @@ button.small {
   color: var(--text-3);
   margin: calc(6px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
 }
+/* A masonry of two columns: each still keeps its own shape, whole and uncropped (a
+   rendered page's caption or stat panel sits at its edge, and a square crop cut exactly
+   that off; a letterboxed square wasted most of a tall page's tile). */
 .fb-shell .art-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(6px * var(--font-scale));
+  columns: 2;
+  column-gap: calc(6px * var(--font-scale));
 }
 .fb-shell .art-tile {
   position: relative;
-  aspect-ratio: 1 / 1;
+  display: block;
+  width: 100%;
+  margin: 0 0 calc(6px * var(--font-scale));
+  break-inside: avoid;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -16720,19 +16725,16 @@ button.small {
   color: var(--text-2);
   font: inherit;
 }
-/* The whole picture, letterboxed, never cropped: a rendered page's caption or stat
-   panel sits at its edge, and a square crop cut exactly that off. */
 .fb-shell .art-tile img {
   width: 100%;
-  height: 100%;
-  object-fit: contain;
+  height: auto;
   display: block;
 }
 .fb-shell .art-tile-set {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  aspect-ratio: 1 / 1;
   padding: calc(6px * var(--font-scale));
   font-size: var(--fs-micro);
   text-align: center;

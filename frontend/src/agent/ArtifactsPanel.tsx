@@ -134,7 +134,16 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
                     onClick={() => tap(a)}
                   >
                     {src ? (
-                      <img src={src} alt="" loading="lazy" />
+                      <img
+                        src={src}
+                        alt=""
+                        loading="lazy"
+                        style={
+                          "width" in a && a.width && a.height
+                            ? { aspectRatio: `${a.width} / ${a.height}` }
+                            : undefined
+                        }
+                      />
                     ) : (
                       <span className="art-tile-set">{a.title}</span>
                     )}

@@ -22,6 +22,10 @@ export type Artifact =
       /** What made a still that isn't a plain render — a rendered page, a canvas — so a
        * captioned page reads apart from the picture it was laid over. */
       made?: string;
+      /** The still's own shape, when the payload says it: the tile holds it before the
+       * picture loads, so the column doesn't reflow under a lazy image. */
+      width?: number;
+      height?: number;
       attachmentId?: string;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
@@ -38,6 +42,7 @@ export type Artifact =
     };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
 function firstLine(text: string, max = 80): string {
   const line = text.split("\n")[0]?.trim() ?? "";
@@ -76,6 +81,7 @@ function fromView(v: ViewPayload): Artifact | null {
         title,
         imageId: id,
         ...(made ? { made } : {}),
+        ...(num(d.width) && num(d.height) ? { width: num(d.width), height: num(d.height) } : {}),
       };
     }
     case "generated_music": {
