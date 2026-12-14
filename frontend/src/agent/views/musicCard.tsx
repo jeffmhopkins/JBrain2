@@ -8,7 +8,7 @@
 // lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
 import {
   CheckIcon,
@@ -88,12 +88,16 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   const { audioRef } = player;
   const trackId = track?.id ?? "";
   const coverUrl = useCoverUrl({ id: trackId, cover: hasCover });
+  // The track this card shows now, so a draw that finishes after a change doesn't land on it.
+  const current = useRef(trackId);
 
   useEffect(() => {
     setAdded(null);
     setAdding("idle");
     setHasCover(false);
     setCoverNote(null);
+    setDrawing("idle");
+    current.current = trackId;
     if (!trackId) return;
     let stale = false;
     api.getGeneratedMusic(trackId).then(
@@ -150,23 +154,21 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   // The Music screen's cover path: the same one-render-at-a-time memory guard, refused at once
   // while anything else renders, and drawn only when asked.
   async function makeCover(t: GeneratedMusicOut): Promise<void> {
+    const id = t.id;
     setDrawing("busy");
     setCoverNote(null);
+    let note: string | null = null;
+    let made: GeneratedMusicOut | null = null;
     try {
-      const made = await api.makeMusicCover(t.id);
-      replaceCover(t.id);
-      setHasCover(made.cover);
+      made = await api.makeMusicCover(id);
+      replaceCover(id);
     } catch (err) {
-      setCoverNote(
-        err instanceof ApiError && err.status === 404
-          ? "Covers need on-box image generation."
-          : err instanceof ApiError && err.message
-            ? err.message
-            : "The cover couldn't be drawn.",
-      );
-    } finally {
-      setDrawing("idle");
+      note = err instanceof ApiError && err.message ? err.message : "The cover couldn't be drawn.";
     }
+    if (current.current !== id) return;
+    if (made) setHasCover(made.cover);
+    setCoverNote(note);
+    setDrawing("idle");
   }
 
   const frame = [

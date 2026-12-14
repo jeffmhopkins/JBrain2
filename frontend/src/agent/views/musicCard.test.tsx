@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../../api/client";
+import { replaceCover } from "../../screens/musicCover";
 import { ShareModeContext } from "../shareMode";
 import { ToolView } from "./registry";
 
@@ -55,6 +56,9 @@ describe("generated_music card", () => {
 
   afterEach(() => {
     cleanup();
+    // The cover cache outlives a test; forget what this file put in it.
+    replaceCover("0a1b2c3d-0000-4000-8000-0000000000dd");
+    replaceCover("0a1b2c3d-0000-4000-8000-0000000000ee");
     vi.restoreAllMocks();
     Reflect.deleteProperty(urlApi, "createObjectURL");
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
@@ -184,6 +188,7 @@ describe("generated_music card", () => {
     show(card());
     expect(screen.queryByRole("img", { name: "Cover art" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
+    expect(screen.getByRole("button", { name: /Drawing…/ })).toBeDisabled();
     expect(await screen.findByRole("img", { name: "Cover art" })).toBeInTheDocument();
     expect(make).toHaveBeenCalledWith(id);
     expect(screen.getByRole("button", { name: /New cover/ })).toBeInTheDocument();

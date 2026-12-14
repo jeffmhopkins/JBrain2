@@ -1,6 +1,7 @@
 // A track's cover art as an object URL: fetched once through the authenticated client, shared
 // by every place that shows it (a library row, Playback), and dropped when a new cover replaces
-// it. The owner makes covers on demand, so most tracks have none and cost nothing here.
+// it. The owner makes covers on demand, so most tracks have none and cost nothing here; the
+// cache is not evicted, which is bounded by how many covers exist (each a few hundred KB).
 
 import { useEffect, useState } from "react";
 import { type GeneratedMusicOut, api } from "../api/client";
