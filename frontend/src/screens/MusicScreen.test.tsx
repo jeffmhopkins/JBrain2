@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GeneratedMusicOut, ImageSettings } from "../api/client";
+import { type GeneratedMusicOut, type ImageSettings, api } from "../api/client";
 import { MOODS, MusicScreen } from "./MusicScreen";
 
 function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
@@ -79,6 +79,7 @@ interface Stub {
   xlInstalled?: boolean;
   generate?: () => Response;
   cover?: () => Response;
+  title?: () => Response;
 }
 
 // A stubbed transport so the library, the gate and the render are deterministic. It
@@ -93,7 +94,14 @@ function jobBodies(fetchMock: ReturnType<typeof stubFetch>): Array<{ freeLlm?: b
     .map(([, init]) => JSON.parse(String(init?.body)) as { freeLlm?: boolean });
 }
 
-function stubFetch({ library = [], installed = true, xlInstalled = true, generate, cover }: Stub) {
+function stubFetch({
+  library = [],
+  installed = true,
+  xlInstalled = true,
+  generate,
+  cover,
+  title,
+}: Stub) {
   const m = vi.fn<typeof fetch>(async (input, init) => {
     const path = String(input instanceof Request ? input.url : input);
     const method = (init?.method ?? "GET").toUpperCase();
@@ -121,11 +129,20 @@ function stubFetch({ library = [], installed = true, xlInstalled = true, generat
       const made = track({ id: "loop1", loopBars: bars ?? 64, mediaType: "audio/flac" });
       return jsonResponse({ track: made, seamOk: true }, 201);
     }
-    if (/\/api\/music\/generated\/[^/]+\/cover$/.test(path) && method === "POST") {
-      const id = path.split("/").slice(-2)[0] ?? "";
+    if (/\/api\/music\/generated\/[^/]+\/cover\/(paint|edit)$/.test(path) && method === "POST") {
       if (cover) return cover();
+      return new Response(new Blob(["PNG"], { type: "image/png" }), { status: 200 });
+    }
+    if (/\/api\/music\/generated\/[^/]+\/cover$/.test(path) && method === "PUT") {
+      const id = path.split("/").slice(-2)[0] ?? "";
       const was = library.find((t) => t.id === id) ?? track({ id });
       return jsonResponse({ ...was, cover: true });
+    }
+    if (/\/api\/music\/generated\/[^/]+\/title$/.test(path) && method === "POST") {
+      const id = path.split("/").slice(-2)[0] ?? "";
+      if (title) return title();
+      const was = library.find((t) => t.id === id) ?? track({ id });
+      return jsonResponse({ ...was, title: was.title || "Moonlit Hull" });
     }
     if (/\/api\/music\/generated\/[^/]+\/cover$/.test(path) && method === "GET") {
       return new Response(new Blob(["PNG"], { type: "image/png" }), { status: 200 });
@@ -161,7 +178,10 @@ describe("MusicScreen", () => {
   beforeEach(() => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it("a mood preset fills the tags, tempo, key and time signature", async () => {
     stubFetch({});
@@ -184,27 +204,24 @@ describe("MusicScreen", () => {
   });
 
   it("a render sends the form, joins the library and shows its meta", async () => {
+    const made = track({
+      id: "new",
+      prompt: "calm space, ambient",
+      durationS: 60,
+      bpm: 72,
+      keyscale: "D minor",
+      timesignature: "4",
+      seed: 555111222,
+      renderSeconds: 41,
+    });
     const m = stubFetch({
       library: [track({ id: "old" })],
-      generate: () =>
-        jsonResponse(
-          track({
-            id: "new",
-            prompt: "calm space, ambient",
-            durationS: 60,
-            bpm: 72,
-            keyscale: "D minor",
-            timesignature: "4",
-            seed: 555111222,
-            renderSeconds: 41,
-          }),
-        ),
+      generate: () => jsonResponse(made),
+      title: () => jsonResponse({ ...made, title: "Moonlit Hull" }),
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Open the library (1 tracks)" }),
-      ).toBeInTheDocument(),
+      expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Calm space" }));
     fireEvent.click(screen.getByRole("button", { name: "Render track" }));
@@ -215,8 +232,11 @@ describe("MusicScreen", () => {
         "1 min · 72 BPM · D minor · 4/4 · seed 555111222 · ACE-Step 1.5 turbo · rendered in 41 s",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open the library (2 tracks)" })).toBeInTheDocument();
-    expect(await libraryRow("Open Calm space · ambient")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Library\s*2$/ })).toBeInTheDocument();
+    // Named once it lands, by its own request, and only if the owner hasn't named it.
+    expect(await libraryRow("Open Moonlit Hull")).toBeInTheDocument();
+    const named = m.mock.calls.find(([input]) => String(input).endsWith("/new/title"));
+    expect(JSON.parse(String(named?.[1]?.body))).toEqual({ onlyIfUnnamed: true });
 
     const post = m.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({
@@ -621,8 +641,8 @@ describe("MusicScreen", () => {
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(await libraryRow("Open Combat · driving percussion"));
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    fireEvent.click(await screen.findByRole("button", { name: /tap again — deletes this track/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete track" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Tap again to delete this track" }));
     await waitFor(() => expect(screen.getByText(/Nothing playing yet/)).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("tab", { name: /^Library/ }));
@@ -634,7 +654,7 @@ describe("MusicScreen", () => {
     expect(
       screen.getByRole("button", { name: "Open Starport bustle · warm keys" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open the library (1 tracks)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Library\s*1$/ })).toBeInTheDocument();
     expect(
       m.mock.calls.some(
         ([input, init]) =>
@@ -656,19 +676,31 @@ describe("MusicScreen", () => {
     expect(await screen.findByRole("img", { name: "starred" })).toBeInTheDocument();
   });
 
-  it("Make cover draws a cover on demand and shows it", async () => {
+  it("a cover is painted on demand, previewed, and kept only on Keep", async () => {
     const urls = URL as unknown as Record<string, unknown>;
     urls.createObjectURL = vi.fn(() => "blob:cover");
     urls.revokeObjectURL = vi.fn();
     const m = stubFetch({ library: [track({ id: "c1", prompt: "starport bustle, warm keys" })] });
+    // A preview made in this realm: the transport's own Blob isn't one FormData takes here.
+    vi.spyOn(api, "paintMusicCover").mockResolvedValue(new Blob(["PNG"], { type: "image/png" }));
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(await libraryRow("Open Starport bustle · warm keys"));
     // Nothing is drawn until asked.
     expect(m.mock.calls.some(([input]) => String(input).includes("/cover"))).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
+    const sheet = screen.getByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Paint a cover" }));
+    expect(await within(sheet).findByRole("img", { name: /not kept yet/ })).toBeInTheDocument();
+    expect(m.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Keep this cover" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(m.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true);
+    // The kept cover heads Playback, and a tap on it opens the same sheet to Repaint or Edit.
     const art = await screen.findByRole("img", { name: /Cover art for Starport bustle/ });
     expect(art).toHaveAttribute("src", "blob:cover");
-    expect(screen.getByRole("button", { name: /New cover/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Open the cover of/ }));
+    expect(screen.getByRole("button", { name: "Repaint" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Change something" })).toBeInTheDocument();
     Reflect.deleteProperty(urls, "createObjectURL");
     Reflect.deleteProperty(urls, "revokeObjectURL");
   });
@@ -678,15 +710,43 @@ describe("MusicScreen", () => {
       library: [track({ id: "c2", prompt: "derelict hull, creaks" })],
       cover: () =>
         jsonResponse(
-          { detail: "The box is rendering something else; make the cover once that's done." },
+          { detail: "The box is rendering something else; try the cover once that's done." },
           409,
         ),
     });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
     fireEvent.click(await libraryRow("Open Derelict hull · creaks"));
-    fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Add cover" }));
+    fireEvent.click(screen.getByRole("button", { name: "Paint a cover" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/rendering something else/);
-    expect(screen.getByRole("button", { name: /Make cover/ })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Paint a cover" })).not.toBeDisabled();
+  });
+
+  it("the title renames in place, and Suggest a name asks the model", async () => {
+    const m = stubFetch({ library: [track({ id: "n1", prompt: "derelict hull, creaks" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await libraryRow("Open Derelict hull · creaks"));
+    fireEvent.click(screen.getByRole("button", { name: "Rename Derelict hull · creaks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Suggest a name" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Track name" })).toHaveValue("Moonlit Hull"),
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Track name" }), {
+      target: { value: "Hull Breach" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("button", { name: "Rename Hull Breach" })).toBeInTheDocument();
+    const patch = m.mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ title: "Hull Breach" });
+  });
+
+  it("the header's GPU chart opens Box vitals", () => {
+    stubFetch({});
+    const open = vi.fn();
+    render(<MusicScreen onClose={noop} onOpenModels={noop} onOpenVitals={open} />);
+    expect(screen.queryByRole("button", { name: /Open the library/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /vitals/i }));
+    expect(open).toHaveBeenCalled();
   });
 
   it("Reuse loads a track's settings back into the form", async () => {

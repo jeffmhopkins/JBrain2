@@ -107,6 +107,7 @@ _TASK_LABELS: dict[str, str] = {
     "agent.vision": "looking at an image",
     "browse.step": "browsing a page",
     "research.title": "titling a report",
+    "music.title": "naming a song",
     "pet.turn": "pet answering",
     "pet.thought": "pet daydreaming",
     "pet.statue": "pet building a statue",
@@ -123,7 +124,9 @@ _TASK_LABELS: dict[str, str] = {
     "correction_note.extract": "reading a correction",
     "intake.materialize": "reading an intake",
 }
-_ASSISTANT_TASKS = frozenset({"agent.turn", "agent.vision", "browse.step", "research.title"})
+_ASSISTANT_TASKS = frozenset(
+    {"agent.turn", "agent.vision", "browse.step", "research.title", "music.title"}
+)
 
 
 def configure(maker: async_sessionmaker[AsyncSession], *, source: str) -> None:

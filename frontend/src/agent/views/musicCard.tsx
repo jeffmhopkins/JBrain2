@@ -4,7 +4,7 @@
 // a Make cover chip (on demand, the Music screen's own cover path, owner 2026-12-14), and the
 // prompt, seed, model and render time behind a details toggle. jerv's tracks stay out
 // of the Music library until Add to library files one there (owner, 2026-12-14). Data-only slots
-// {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
+// {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
 // lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
@@ -18,6 +18,7 @@ import {
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { tidyLyrics } from "../../screens/MusicLibrary";
 import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 import { replaceCover, useCoverUrl } from "../../screens/musicCover";
 
@@ -45,9 +46,9 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
     language: str(data.language),
     mediaType: str(data.media_type) || "audio/mpeg",
     loopBars: typeof data.loop_bars === "number" && data.loop_bars > 0 ? data.loop_bars : null,
-    // The card's slots are written when the tool ran; whether it was added since is asked of
-    // the server (see `added` below).
-    title: "",
+    // The name jerv gave it when the tool ran (an older card has none). The other slots are
+    // written then too; whether it was added since is asked of the server (see `added` below).
+    title: str(data.title),
     starred: false,
     tags: [],
     inLibrary: false,
@@ -55,9 +56,9 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
   };
 }
 
-// The first style tags, as the Music screen titles a track; names the downloaded file.
-function fileStem(prompt: string): string {
-  const first = prompt.split(",")[0]?.trim().toLowerCase() ?? "";
+// The downloaded file's name: from jerv's title, else the first style tag.
+function fileStem(words: string): string {
+  const first = words.split(",")[0]?.trim().toLowerCase() ?? "";
   return first.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "") || "track";
 }
 
@@ -137,7 +138,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     }
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileStem(t.prompt)}-${t.seed}${t.loopBars ? "-loop" : ""}.${musicFileExt(t.mediaType)}`;
+    a.download = `${t.title ? fileStem(t.title) : fileStem(t.prompt)}-${t.seed}${t.loopBars ? "-loop" : ""}.${musicFileExt(t.mediaType)}`;
     a.click();
   }
 
@@ -182,6 +183,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   return (
     <div className="tv-music">
       {coverUrl && <img className="tv-music-cover" src={coverUrl} alt="Cover art" />}
+      {track.title && <div className="tv-music-title">{track.title}</div>}
       <TrackPlayerView track={track} player={player} />
       <div className="tv-music-meta">
         <b>{fmtTime(track.durationS)}</b>
@@ -243,7 +245,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
       {open && (
         <div className="tv-music-det">
           <p>{track.prompt}</p>
-          {track.lyrics && <pre className="tv-music-lyrics">{track.lyrics}</pre>}
+          {track.lyrics && <pre className="tv-music-lyrics">{tidyLyrics(track.lyrics)}</pre>}
           <div className="tv-music-meta">
             <span>seed {track.seed}</span>
             <span>{modelLabel(track.model)}</span>

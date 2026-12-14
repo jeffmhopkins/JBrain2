@@ -93,6 +93,11 @@ TASK_DEFAULTS: dict[str, str] = {
     # names its own chat mid-turn through the `name_session` tool, so there is no second call
     # to route at all. A report has no turn to name itself from, so this one stays.)
     "research.title": "xai:grok-4.3",
+    # Naming a track from the Music launcher (music/title.py): a song title from its lyrics, or
+    # its style when instrumental. It follows agent.turn like the report title and runs in the
+    # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
+    # the make-music tool takes the title jerv gives it mid-turn.
+    "music.title": "xai:grok-4.3",
     # One step of jerv's `browse` sub-agent (docs/plans/BROWSER_AGENT_PLAN.md B1): read the
     # pruned page, pick one browser action. Its own task so the ledger and logs tell browsing
     # apart from chat, and so TASK_ROLES can pin it to the research slot rather than jerv's.
@@ -152,6 +157,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     # Low reasoning
     "entity.disambiguate": "low",
     "research.title": "low",
+    "music.title": "low",
     # One click per call: medium sent no level, so Flash-Next fell to its template's xhigh and
     # thought for up to a minute per click (BROWSER_AGENT_PLAN.md B1, 2026-10-05).
     "browse.step": "low",
@@ -210,7 +216,7 @@ _PRIMARY_MODEL_TASK = "agent.turn"
 # to remember (the gap that left `research.title` alone on the off-box default on a local-only
 # box). They keep their OWN reasoning effort, and an explicit per-task pin still wins over the
 # follow (see `_resolve_live`). A prompt that passes a `strength` tier opts out.
-_FOLLOW_PRIMARY_MODEL = frozenset({"research.title", "browse.step"})
+_FOLLOW_PRIMARY_MODEL = frozenset({"research.title", "music.title", "browse.step"})
 
 # Capability tiers (a prompt's `strength:`) → "provider:model". A prompt names a
 # tier, never a model, so swapping the model behind a tier is config, not a

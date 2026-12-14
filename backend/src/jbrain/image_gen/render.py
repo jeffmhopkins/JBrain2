@@ -578,9 +578,11 @@ class ImageRenderService:
         model: str | None = None,
         on_progress: OnProgress | None = None,
         in_library: bool = True,
+        title: str = "",
     ) -> GeneratedMusic:
         """Render a track and store it as one row under the caller's RLS scope. `in_library`
-        False keeps a chat track out of the Music library until the owner adds it."""
+        False keeps a chat track out of the Music library until the owner adds it; `title` is
+        the name jerv gave it (the launcher names its tracks after the render)."""
         audio, spec, stats = await self.render_music(
             prompt=prompt,
             duration_s=duration_s,
@@ -611,6 +613,7 @@ class ImageRenderService:
                 lyrics=spec.lyrics,
                 language=spec.language,
                 in_library=in_library,
+                title=title,
             )
 
     def _require(self, model_id: str) -> ImageModel:

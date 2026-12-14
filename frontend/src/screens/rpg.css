@@ -991,33 +991,6 @@
   font-size: 28px;
   box-shadow: 0 0 0 2px var(--border);
 }
-.tv-pic {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.tv-pic-img {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  max-width: 420px;
-  aspect-ratio: 1;
-  margin: 0 auto;
-  border-radius: var(--r-card);
-  object-fit: cover;
-  font-size: 96px;
-  transition: opacity 0.2s;
-}
-.tv-pic-img.busy {
-  opacity: 0.5;
-}
-.tv-pic-row {
-  display: flex;
-  gap: 8px;
-}
-.tv-pic-row > .rpg-btn {
-  flex: 1;
-}
 .rpg-attr {
   display: flex;
   align-items: baseline;

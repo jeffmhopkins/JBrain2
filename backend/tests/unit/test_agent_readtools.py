@@ -1554,8 +1554,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         "generate_music.tool": (
             "generate_music",
-            2,
-            "f9c732be7eda8f5fa55b307af8f0cd522b8ad639557cfd4614fb879bf025a484",
+            3,
+            "0c4aad9b5c6953b39ebcf41cedc6da5500cd961a478530f8a4d6682d7bdf8701",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         "edit_image.tool": (

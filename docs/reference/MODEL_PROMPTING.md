@@ -1,6 +1,6 @@
 # Model prompting reference — gpt-oss-120b & Qwen3-VL-30B
 
-> **Status:** Living · **Last verified:** 2026-10-05 — a `config: sampling:` block may set `reasoning_budget`, a per-request thinking cap for llama-server (`browse.prompt` uses it). Prior (2026-09-11): R4 deleted the `note.extract` and
+> **Status:** Living · **Last verified:** 2026-12-14 — `music.title` (naming a Music launcher track) joins the low-reasoning one-shots. Prior (2026-10-05): a `config: sampling:` block may set `reasoning_budget`, a per-request thinking cap for llama-server (`browse.prompt` uses it). Prior (2026-09-11): R4 deleted the `note.extract` and
 > `integrate.note` tasks with their prompts; the note conversation runs on `agent.turn` under
 > the `note_ingest` persona.
 
@@ -148,7 +148,7 @@ reads as a deviation (the card shows "mixed"):
 |---|---|---|
 | **High reasoning** · high | gpt-oss-120b | `fact.adjudicate`, `wiki.ground`, `wiki.lint.*`, `pet.statue` |
 | **Medium reasoning** · medium | gpt-oss-120b | `agent.turn`, `correction_note.extract`, `video.summarize`, `wiki.rewrite`, `intake.materialize` |
-| **Low reasoning** · low | gpt-oss-120b | `entity.disambiguate`, `research.title`, `triage.classify` |
+| **Low reasoning** · low | gpt-oss-120b | `entity.disambiguate`, `research.title`, `music.title`, `triage.classify` |
 | **Vision** · none | Qwen3-VL-30B-A3B | `vision.ocr`, `vision.caption`, `agent.vision` |
 
 The high/low buckets put their default effort on the wire; **Medium sends no

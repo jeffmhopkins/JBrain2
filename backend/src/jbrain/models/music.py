@@ -91,6 +91,7 @@ class GeneratedMusicRepo:
         loop_bars: int | None = None,
         source_id: uuid.UUID | None = None,
         in_library: bool = True,
+        title: str = "",
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -109,6 +110,7 @@ class GeneratedMusicRepo:
             loop_bars=loop_bars,
             source_id=source_id,
             in_library=in_library,
+            title=title,
         )
         session.add(row)
         await session.flush()

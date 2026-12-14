@@ -41,6 +41,7 @@ def _row(**over: Any) -> GeneratedMusic:
         lyrics="",
         language="en",
         loop_bars=None,
+        title="Quiet Orbit",
     )
     fields.update(over)
     return GeneratedMusic(**fields)
@@ -90,6 +91,7 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
             "key": "d min",
             "time_signature": "3/4",
             "seed": "7",
+            "title": '  "Quiet Orbit"\n',
         },
         _ctx(),
     )
@@ -104,11 +106,14 @@ async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
     assert (kw["lyrics"], kw["language"], kw["model"]) == (None, None, None)
     # Kept out of the Music library until the card's Add to library (owner, 2026-12-14).
     assert kw["in_library"] is False
+    # jerv names the track itself, mid-turn: no second model call (music/title.py).
+    assert kw["title"] == "Quiet Orbit"
     assert isinstance(out, ToolOutput)
     assert "not in the library until they do" in out
     assert out.view is not None and out.view.view == "generated_music"
     assert out.view.data == {
         "music_id": str(MUSIC_ID),
+        "title": "Quiet Orbit",
         "prompt": "ambient, calm",
         "duration_s": 90.0,
         "bpm": 84,

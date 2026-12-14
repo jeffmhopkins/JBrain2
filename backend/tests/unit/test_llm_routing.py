@@ -19,6 +19,7 @@ EXPECTED_TASKS = {
     "agent.vision",
     "video.summarize",
     "research.title",
+    "music.title",
     "browse.step",
     "intake.materialize",
     "wiki.rewrite",

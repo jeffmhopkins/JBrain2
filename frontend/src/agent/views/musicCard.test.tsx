@@ -227,4 +227,13 @@ describe("generated_music card", () => {
     expect(screen.getByText("Track not included in shared chats")).toBeInTheDocument();
     expect(api.fetchMusicAudio).not.toHaveBeenCalled();
   });
+  it("heads the card with the name jerv gave the track", () => {
+    show(card({ title: "Last Shuttle Out" }));
+    expect(screen.getByText("Last Shuttle Out")).toBeInTheDocument();
+  });
+
+  it("an older card without a name shows no heading", () => {
+    const { container } = show(card());
+    expect(container.querySelector(".tv-music-title")).toBeNull();
+  });
 });

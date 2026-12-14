@@ -9,6 +9,7 @@ test_images_render_pg.py, because asyncpg connections are bound to the loop that
 
 import asyncio
 import hashlib
+import io
 from collections.abc import AsyncIterator, Awaitable, Iterator
 from pathlib import Path
 from typing import TypeVar
@@ -16,6 +17,7 @@ from typing import TypeVar
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
@@ -556,3 +558,27 @@ def test_a_cover_is_drawn_kept_and_served(
     assert served.headers["content-type"].startswith("image/png")
     # The track itself is unchanged: the cover is the only column the route wrote.
     assert client.get(f"/api/music/generated/{music_id}").json()["prompt"].startswith("dark")
+
+
+def test_a_painted_preview_is_kept_only_on_keep(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, fake, url = app_client
+    sha = _run(app.state.blob_store.put(FAKE_MP3))
+    music_id = _run(_insert_chat_track(url, sha))
+    preview = client.post(f"/api/music/generated/{music_id}/cover/paint")
+    assert preview.status_code == 200, preview.text
+    assert preview.content[:4] == b"\x89PNG"
+    # A preview is stored nowhere: the track still has no cover.
+    assert client.get(f"/api/music/generated/{music_id}").json()["cover"] is False
+    # The fake render's PNG is a header only; a real picture stands in for the kept preview.
+    picture = io.BytesIO()
+    Image.new("RGB", (64, 64), (20, 120, 90)).save(picture, format="PNG")
+    kept = client.put(
+        f"/api/music/generated/{music_id}/cover",
+        files={"file": ("cover.png", picture.getvalue(), "image/png")},
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["cover"] is True
+    served = client.get(f"/api/music/generated/{music_id}/cover")
+    assert served.status_code == 200 and served.content[:4] == b"\x89PNG"
