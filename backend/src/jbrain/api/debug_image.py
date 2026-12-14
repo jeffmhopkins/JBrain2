@@ -17,7 +17,7 @@ import base64
 from typing import Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.image_settings import (
@@ -185,7 +185,9 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
 
 
 class MusicProbeRequest(BaseModel):
-    prompt: str = "ambient, sci-fi, slow synth pads, distant drones, instrumental"
+    prompt: str = Field(
+        default="ambient, sci-fi, slow synth pads, distant drones, instrumental", max_length=2000
+    )
     duration_s: float = 30.0
     bpm: int | None = None
     keyscale: str | None = None

@@ -61,24 +61,44 @@ function pauseSafely(audio: HTMLAudioElement | null | undefined): void {
 export function useTrackPlayer(): TrackPlayer {
   const audioRef = useRef<HTMLAudioElement>(null);
   const urls = useRef(new Map<string, string>());
+  // One fetch per track at a time: a second tap while the first is loading shares it, so no
+  // URL is minted twice and leaked.
+  const inflight = useRef(new Map<string, Promise<string>>());
+  const mounted = useRef(true);
   const pendingSeek = useRef<number | null>(null);
   const [now, setNow] = useState<NowPlaying>(IDLE);
 
   useEffect(() => {
     const minted = urls.current;
+    mounted.current = true;
     return () => {
+      mounted.current = false;
       pauseSafely(audioRef.current);
       for (const url of minted.values()) URL.revokeObjectURL(url);
       minted.clear();
     };
   }, []);
 
-  const urlFor = useCallback(async (id: string): Promise<string> => {
+  const urlFor = useCallback((id: string): Promise<string> => {
     const cached = urls.current.get(id);
-    if (cached) return cached;
-    const url = URL.createObjectURL(await api.fetchMusicAudio(id));
-    urls.current.set(id, url);
-    return url;
+    if (cached) return Promise.resolve(cached);
+    const pending = inflight.current.get(id);
+    if (pending) return pending;
+    const fetching = api
+      .fetchMusicAudio(id)
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        // Landed after the screen closed: nothing will ever revoke it, so do it now.
+        if (!mounted.current) {
+          URL.revokeObjectURL(url);
+          throw new Error("unmounted");
+        }
+        urls.current.set(id, url);
+        return url;
+      })
+      .finally(() => inflight.current.delete(id));
+    inflight.current.set(id, fetching);
+    return fetching;
   }, []);
 
   // Point the element at a track (fetching its bytes first). Returns false when the

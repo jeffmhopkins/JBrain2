@@ -191,6 +191,43 @@ describe("MusicScreen", () => {
     expect(onOpenModels).toHaveBeenCalledTimes(1);
   });
 
+  it("a render refused for missing weights switches to Not installed", async () => {
+    stubFetch({
+      generate: () =>
+        jsonResponse(
+          {
+            detail:
+              "The music model (ACE-Step 1.5) isn't downloaded on this box yet. Run Ops → " +
+              "Update, or Download image model in Settings: it fetches it (~9 GB).",
+          },
+          400,
+        ),
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Calm space" }));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    expect(
+      await screen.findByRole("heading", { name: "Music model not installed" }),
+    ).toBeInTheDocument();
+  });
+
+  it("looks at the library again after a failed render", async () => {
+    const fetchMock = stubFetch({
+      generate: () => new Response("gateway timeout", { status: 524 }),
+    });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Combat" }));
+    const listCalls = () =>
+      fetchMock.mock.calls.filter(([input, init]) => {
+        const path = String(input instanceof Request ? input.url : input);
+        return path.endsWith("/api/music/generated") && (init?.method ?? "GET") === "GET";
+      }).length;
+    await waitFor(() => expect(listCalls()).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await screen.findByRole("alert");
+    await waitFor(() => expect(listCalls()).toBe(2));
+  });
+
   it("shows the no-room refusal's detail verbatim, with a retry", async () => {
     const detail =
       "Not enough free memory to render beside the loaded language model: 2.4 GB free above " +

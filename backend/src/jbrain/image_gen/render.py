@@ -100,6 +100,9 @@ MUSIC_KEYS: frozenset[str] = frozenset(
 )
 MUSIC_METRES: frozenset[str] = frozenset({"2", "3", "4", "6"})
 MUSIC_MEDIA_TYPE = "audio/mpeg"
+# A track's seed travels through the Music launcher as a JavaScript number, exact only to 2**53:
+# a wider one would come back rounded from "Reuse" and render a different track.
+MUSIC_SEED_BITS = 53
 
 # A bigint seed: positive and within the model's accepted range (random when absent).
 _SEED_BITS = 63
@@ -202,16 +205,16 @@ def _megapixels(resolution: str | None) -> float:
     return _RESOLUTIONS[resolution or _DEFAULT_RESOLUTION][1]
 
 
-def _resolve_seed(raw: object) -> int:
+def _resolve_seed(raw: object, bits: int = _SEED_BITS) -> int:
     """The seed to use AND record: the caller's value when given, else a fresh random
     one (so a random result stays reproducible)."""
     if isinstance(raw, int) and not isinstance(raw, bool):
         # The row's seed column is a signed BIGINT: a value past it would render and then
         # fail the insert, after the GPU work was spent.
-        if not 0 <= raw < 2**_SEED_BITS:
-            raise RenderValidationError(f"seed must be between 0 and {2**_SEED_BITS - 1}.")
+        if not 0 <= raw < 2**bits:
+            raise RenderValidationError(f"seed must be between 0 and {2**bits - 1}.")
         return raw
-    return secrets.randbits(_SEED_BITS)
+    return secrets.randbits(bits)
 
 
 def _png_dims(data: bytes) -> tuple[int, int] | None:
@@ -258,7 +261,7 @@ def _music_spec(
         keyscale=key,
         timesignature=metre,
         steps=0,
-        seed=_resolve_seed(seed),
+        seed=_resolve_seed(seed, MUSIC_SEED_BITS),
         model=MUSIC_MODEL,
     )
 
@@ -561,6 +564,12 @@ class ImageRenderService:
         """Admit one render against free memory, watch it, and schedule the unload after."""
         async with self._lock:
             self._cancel_idle()
+            if self._warm is not None and self._warm.files != model.files:
+                # A different model warm in ComfyUI (klein before a track, or the other way):
+                # this render needs none of its weights, so freeing it costs this render
+                # nothing and only means a reload later. It is ComfyUI's own model; the
+                # language model is never touched here.
+                await _to_completion(self._release(None))
             try:
                 stats = await self._admit(model)
             except BaseException:
@@ -576,6 +585,9 @@ class ImageRenderService:
                 async with box_events.span(box_events.IMAGE_RENDER, model.id, detail=detail):
                     yield stats
                 succeeded = True
+                # The render alone, before the settle's frees and cache drops: what a track's
+                # real-time factor is measured against.
+                stats.seconds = round(time.monotonic() - started, 1)
             except ImageGenError as exc:
                 # Once the watchdog fired, whatever ComfyUI reports (an interrupt, or a node
                 # that died as memory ran out) is the floor stop, and is said as one.
@@ -596,7 +608,8 @@ class ImageRenderService:
                         model, stats, succeeded=succeeded, breached=breached, watcher=watcher
                     )
                 )
-                stats.seconds = round(time.monotonic() - started, 1)
+                if not succeeded:
+                    stats.seconds = round(time.monotonic() - started, 1)
                 log.info(
                     "image_gen.render",
                     model=model.id,
@@ -713,9 +726,9 @@ class ImageRenderService:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
-        and the reading taken again. A warm model is never unloaded here: unloading frees at most
-        its weights, which a cold render then needs back, so it could only lose the warm model
-        and still be refused."""
+        and the reading taken again. The SAME model warm is never unloaded here: unloading frees at
+        most its weights, which a cold render then needs back, so it could only lose the warm
+        model and still be refused. (A different warm model was already freed in `_budgeted`.)"""
         free = _free_gb(self._read_memory)
         if free is not None and free - self._floor_gb < self._need_gb(model):
             await self._drop_cache()

@@ -333,10 +333,14 @@ export function MusicScreen({
       setRender({ phase: "done", result });
     } catch (err) {
       const failure = failureOf(err);
-      if (err instanceof ApiError && err.status === 400 && /not installed/i.test(err.message)) {
+      // The render core's words for missing weights (image_gen/render.py `_require`).
+      if (err instanceof ApiError && err.status === 400 && /isn't downloaded/i.test(err.message)) {
         setGate("notinstalled");
       }
       setRender({ phase: "error", ...failure, retry: req });
+      // A long track can outlast the tunnel's edge timeout while the box finishes and stores
+      // it, so look again rather than leave a finished track out of the library.
+      loadLibrary();
     }
   }
 

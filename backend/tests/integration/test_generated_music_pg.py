@@ -112,6 +112,12 @@ async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_session
         async with scoped_session(maker, NON_OWNER) as session:
             await repo.insert(session, **_row(prompt="sneaky"))
 
+    # Nor delete: the policy's USING hides the owner's row from a non-owner's DELETE.
+    async with scoped_session(maker, owner) as session:
+        owners_id = str((await repo.list(session, limit=1))[0].id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.delete(session, owners_id) is False
+
     async with scoped_session(maker, owner) as session:
         after = (await session.execute(text("SELECT count(*) FROM app.generated_music"))).scalar()
     assert after == before
@@ -248,11 +254,20 @@ def test_generate_list_serve_and_delete(
     audio = client.get(f"/api/music/generated/{track['id']}/audio")
     assert audio.status_code == 200 and audio.content == FAKE_MP3
     assert audio.headers["content-type"].startswith("audio/mpeg")
+    assert audio.headers["x-content-type-options"] == "nosniff"
 
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 204
     assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 404
     assert _run(_count(url)) == 0
+
+
+def test_an_overlong_prompt_is_refused(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, _url = app_client
+    resp = client.post("/api/music/generate", json={"prompt": "x" * 2001, "durationS": 30})
+    assert resp.status_code == 422 and fake.last_music is None
 
 
 def test_a_bad_request_is_a_400_and_stores_nothing(

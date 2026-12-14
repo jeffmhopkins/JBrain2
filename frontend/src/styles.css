@@ -3420,6 +3420,10 @@ a.devices-primary {
   color: var(--amber);
   background: var(--amber-tint);
 }
+.llm-chip-music {
+  color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+}
 
 /* The image service subsection — sits in the On-box models drawer beneath the LLM
    rows, sharing the unified meter above. */

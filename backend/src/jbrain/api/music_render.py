@@ -17,7 +17,7 @@ from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -61,8 +61,13 @@ class GeneratedMusicOut(_CamelModel):
     created_at: str
 
 
+# Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
+# text encoder and the row.
+PROMPT_MAX = 2000
+
+
 class GenerateMusicRequest(_CamelModel):
-    prompt: str
+    prompt: str = Field(max_length=PROMPT_MAX)
     duration_s: float = 60.0
     bpm: int | None = None
     keyscale: str | None = None

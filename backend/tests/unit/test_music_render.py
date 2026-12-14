@@ -2,6 +2,7 @@
 validation and defaults, the installed gate, the co-load refusal, the row it stores, the
 ComfyUI graph the driver fills, and the debug probe's speed reading. FakeImageGen, no network."""
 
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -52,6 +53,11 @@ class _MusicRepo:
         return GeneratedMusic(**kw)  # type: ignore[arg-type]
 
 
+class _ImageRepo:
+    async def insert(self, session: object, **kw: object) -> object:
+        return SimpleNamespace(**kw)
+
+
 @pytest.fixture(autouse=True)
 def _no_db_or_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     import jbrain.image_gen.render as render_mod
@@ -69,10 +75,13 @@ def _no_db_or_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("jbrain.llm.local_weights.drop_image_model_page_cache", lambda _d: 0.0)
 
 
-def _provision(root: Path) -> str:
-    model = catalog.get(MUSIC_MODEL)
-    assert model is not None
-    for f in model.files:
+def _provision(root: Path, *model_ids: str) -> str:
+    files = [
+        f
+        for mid in (model_ids or (MUSIC_MODEL,))
+        for f in catalog.get(mid).files  # type: ignore[union-attr]
+    ]
+    for f in files:
         (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
         (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
     return str(root)
@@ -83,22 +92,28 @@ async def _no_sleep(_: float) -> None:
 
 
 def _service(
-    models_dir: str, *, free_gb: float = 60.0, imagegen: object | None = None
+    models_dir: str,
+    *,
+    free_gb: float = 60.0,
+    imagegen: object | None = None,
+    gateway: FakeComfyUiGateway | None = None,
+    idle_unload_s: float = 0.0,
+    sleep: Any = None,
 ) -> tuple[ImageRenderService, FakeImageGen, _MusicRepo, _Blobs]:
     fake = imagegen or FakeImageGen()
     repo, blobs = _MusicRepo(), _Blobs()
     svc = ImageRenderService(
         fake,  # type: ignore[arg-type]
         blobs,  # type: ignore[arg-type]
-        object(),  # type: ignore[arg-type]  # the image repo: unused by music
+        _ImageRepo(),  # type: ignore[arg-type]
         object(),  # type: ignore[arg-type]
-        FakeComfyUiGateway(),
+        gateway or FakeComfyUiGateway(),
         models_dir,
         music_repo=repo,  # type: ignore[arg-type]
         read_memory=lambda: (121.0, 121.0 - free_gb),
         floor_gb=6.0,
-        idle_unload_s=0.0,
-        sleep=_no_sleep,
+        idle_unload_s=idle_unload_s,
+        sleep=sleep or _no_sleep,
     )
     return svc, fake, repo, blobs  # type: ignore[return-value]
 
@@ -247,3 +262,43 @@ async def test_the_music_probe_maps_errors(tmp_path: Path) -> None:
     with pytest.raises(HTTPException) as exc:
         await debug_image.music_probe(bad, ok, PRINCIPAL)
     assert exc.value.status_code == 400
+
+
+async def test_a_random_track_seed_survives_a_javascript_number(tmp_path: Path) -> None:
+    """The launcher's Reuse sends the seed back as a JS number: exact only below 2**53."""
+    svc, fake, _, _ = _service(_provision(tmp_path))
+    for _ in range(20):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30)
+        assert fake.last_music is not None and fake.last_music.seed < 2**53
+    with pytest.raises(RenderValidationError, match="seed"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30, seed=2**53)
+
+
+async def test_switching_models_frees_the_other_warm_model_first(tmp_path: Path) -> None:
+    """klein warm before a track (or a track before a picture): the render needs none of the
+    other model's weights, so it is freed rather than counted against the room."""
+    gateway = FakeComfyUiGateway()
+
+    async def sleep(seconds: float) -> None:
+        # The watchdog's 1 s ticks pass; the 300 s keep-warm timer never comes due here.
+        if seconds >= 300:
+            await asyncio.Event().wait()
+
+    svc, _, _, _ = _service(
+        _provision(tmp_path, MUSIC_MODEL, "flux2-klein-4b"),
+        gateway=gateway,
+        idle_unload_s=300,
+        sleep=sleep,
+    )
+    await svc.generate(_OWNER, prompt="a ship", aspect="square", resolution="tiny")
+    assert gateway.frees == [], "klein stays warm on its keep-warm timer"
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert len(gateway.frees) == 1, "klein freed before the track was admitted"
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert len(gateway.frees) == 1, "the same model warm is kept"
+
+
+async def test_render_seconds_are_the_render_alone(tmp_path: Path) -> None:
+    svc, _, repo, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert repo.inserted is not None and repo.inserted["render_seconds"] >= 0.0

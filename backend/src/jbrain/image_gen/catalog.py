@@ -107,6 +107,9 @@ _KLEIN_STEPS = 4
 # the two Qwen3 text encoders (0.6B for the caption, 1.7B as the planner that writes the audio
 # codes) and the music VAE. The standard model, not XL: ~9 GB of bf16 weights fit beside Qwen4
 # where XL's ~18.5 GB would not leave room for klein too (docs/plans/MUSIC_GEN_PLAN.md).
+# The graph saves through SaveAudioMP3, which ComfyUI now marks deprecated in favour of
+# SaveAudioAdvanced; it still runs and reports under "audio". Moving needs the newer node's
+# dynamic-combo inputs checked on the box's ComfyUI first.
 _ACE_REPO = "Comfy-Org/ACE-Step-1.5"
 _ACE_FILES = (
     ImageFile(
