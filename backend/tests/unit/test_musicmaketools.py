@@ -1,0 +1,201 @@
+"""jerv's `generate_music` handler (jbrain.agent.musicmaketools).
+
+The render core is faked (it has its own suite, test_image_render.py), so these pin the
+handler's own contract: what reaches the core, the card it shows, and the sentence the model
+gets back for every bad argument and documented failure.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, cast
+
+import pytest
+
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.musicmaketools import build_music_make_handlers
+from jbrain.db.session import SessionContext
+from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.render import ModelNotInstalledError, NoRoomError, RenderValidationError
+from jbrain.models.music import GeneratedMusic
+
+MUSIC_ID = uuid.UUID("0a1b2c3d-0000-4000-8000-0000000000dd")
+
+
+def _row() -> GeneratedMusic:
+    return GeneratedMusic(
+        id=MUSIC_ID,
+        blob_sha256="sha",
+        media_type="audio/mpeg",
+        model="ace-step-1.5-turbo",
+        prompt="ambient, calm",
+        duration_s=90.0,
+        bpm=84,
+        keyscale="D minor",
+        timesignature="4",
+        steps=8,
+        seed=418230,
+        render_seconds=47.2,
+    )
+
+
+class _Render:
+    """The shared render core: records each call, replays a scripted outcome."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[dict] = []
+
+    async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
+        self.calls.append(kw)
+        if kw["on_progress"] is not None:
+            kw["on_progress"](3, 8, None)
+        if self.error:
+            raise self.error
+        return _row()
+
+
+@dataclass
+class _Ctx:
+    session: SessionContext = field(
+        default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
+    )
+    emit_progress: Any = None
+
+
+def _ctx(**kw: Any) -> ToolContext:
+    return cast(ToolContext, _Ctx(**kw))
+
+
+def _tool(render: _Render):
+    return build_music_make_handlers(cast(Any, render))["generate_music"]
+
+
+@pytest.mark.asyncio
+async def test_a_track_reaches_the_core_and_shows_the_card() -> None:
+    render = _Render()
+    out = await _tool(render)(
+        {
+            "prompt": "  ambient, calm  ",
+            "seconds": "90",
+            "bpm": 84.4,
+            "key": "d min",
+            "time_signature": "3/4",
+            "seed": "7",
+        },
+        _ctx(),
+    )
+    kw = render.calls[0]
+    assert (kw["prompt"], kw["duration_s"], kw["bpm"], kw["keyscale"]) == (
+        "ambient, calm",
+        90.0,
+        84,
+        "D minor",
+    )
+    assert (kw["timesignature"], kw["seed"], kw["on_progress"]) == ("3", 7, None)
+    assert isinstance(out, ToolOutput)
+    assert out.view is not None and out.view.view == "generated_music"
+    assert out.view.data == {
+        "music_id": str(MUSIC_ID),
+        "prompt": "ambient, calm",
+        "duration_s": 90.0,
+        "bpm": 84,
+        "keyscale": "D minor",
+        "timesignature": "4",
+        "seed": 418230,
+        "model": "ace-step-1.5-turbo",
+        "render_seconds": 47.2,
+    }
+    # The id and seed are the model's handles for another take; no URL is ever handed over.
+    assert str(MUSIC_ID) in out and "seed 418230" in out and "http" not in out
+    assert out.result_brief == "90 s · 84 BPM"
+
+
+@pytest.mark.asyncio
+async def test_defaults_leave_the_frame_to_the_core() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "lo-fi"}, _ctx())
+    kw = render.calls[0]
+    assert kw["duration_s"] == 60.0
+    assert (kw["bpm"], kw["keyscale"], kw["timesignature"], kw["seed"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        ("D minor", "D minor"),
+        ("f# major", "F# major"),
+        ("Bbm", "Bb minor"),
+        ("E", "E major"),
+        ("Eb maj", "Eb major"),
+        ("H dorian", "H dorian"),  # unreadable: passed through for the core to refuse
+    ],
+)
+@pytest.mark.asyncio
+async def test_keys_are_spelled_the_way_the_core_wants(given: str, want: str) -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "x", "key": given}, _ctx())
+    assert render.calls[0]["keyscale"] == want
+
+
+@pytest.mark.parametrize(
+    ("args", "needle"),
+    [
+        ({}, "Give a `prompt`"),
+        ({"prompt": "   "}, "Give a `prompt`"),
+        ({"prompt": "x", "seconds": 5}, "`seconds` must be between 10 and 240"),
+        ({"prompt": "x", "seconds": "long"}, "`seconds` must be a number"),
+        ({"prompt": "x", "seconds": True}, "`seconds` must be a number"),
+        ({"prompt": "x", "bpm": 300}, "`bpm` must be between 40 and 200"),
+        ({"prompt": "x", "seed": "abc"}, "`seed` must be a whole number"),
+        ({"prompt": "x", "seed": 1.5}, "`seed` must be a whole number"),
+        ({"prompt": "x", "seed": False}, "`seed` must be a whole number"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_bad_arguments_are_refused_before_any_render(args: dict, needle: str) -> None:
+    render = _Render()
+    out = await _tool(render)(args, _ctx())
+    assert needle in out
+    assert render.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_long_prompt_is_capped() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "a" * 5000}, _ctx())
+    assert len(render.calls[0]["prompt"]) == 2000
+
+
+@pytest.mark.asyncio
+async def test_progress_goes_to_the_live_status_line_without_a_preview() -> None:
+    seen: list[tuple] = []
+    render = _Render()
+    await _tool(render)(
+        {"prompt": "x", "seconds": 30}, _ctx(emit_progress=lambda *a: seen.append(a))
+    )
+    assert seen == [(3, 8, None, "Composing 30 s of music, step 3 of 8")]
+
+
+@pytest.mark.parametrize(
+    ("error", "needle"),
+    [
+        (NoRoomError("needs 14 GB, 9 GB free."), "nothing was unloaded"),
+        (ModelNotInstalledError("isn't downloaded"), "isn't downloaded"),
+        (RenderValidationError("key must be"), "key must be"),
+        (ImageGenInterrupted("stop"), "The owner stopped the render"),
+        (ImageGenError("<html>rejected workflow</html>"), "The music model failed"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_each_render_failure_is_a_sentence(error: Exception, needle: str) -> None:
+    out = await _tool(_Render(error))({"prompt": "x"}, _ctx())
+    assert needle in out
+    assert not isinstance(out, ToolOutput)
+    assert "<html>" not in out

@@ -181,6 +181,7 @@ const STEP_LABELS: Record<string, string> = {
   // Media + vision
   analyze_image: "Analyzed an image",
   generate_image: "Painted a picture",
+  generate_music: "Composed a track",
   edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
   analyze_stream: "Analyzed a stream",
@@ -477,6 +478,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   hurricane: ["location"],
   analyze_image: ["prompt"],
   generate_image: ["prompt"],
+  generate_music: ["prompt"],
   edit_image: ["prompt"],
   analyze_stream: ["url"],
   compare_images: ["prompt"],

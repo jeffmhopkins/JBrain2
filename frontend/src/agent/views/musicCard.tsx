@@ -1,0 +1,151 @@
+// generated_music — jerv's generate_music card (docs/mocks/music-chat-card, the owner's pick
+// A "Player row", 2026-12-14): the Music launcher's own player in a chat frame. Play and a
+// seekable waveform, the musical frame on one line, Loop and Download chips, and the prompt,
+// seed, model and render time behind a details toggle. Data-only slots
+// {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds}:
+// the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
+
+import { type ReactNode, useEffect, useState } from "react";
+import type { GeneratedMusicOut } from "../../api/client";
+import { ChevronDownIcon, DownloadIcon, RepeatIcon } from "../../components/icons";
+import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
+
+// Every card in a chat has its own <audio>; starting one pauses the others, so two tracks
+// never play over each other.
+const playing = new Set<HTMLAudioElement>();
+
+function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
+  const id = typeof data.music_id === "string" ? data.music_id : "";
+  if (!id) return null;
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const str = (v: unknown): string => (typeof v === "string" ? v : "");
+  return {
+    id,
+    prompt: str(data.prompt),
+    durationS: num(data.duration_s),
+    bpm: num(data.bpm),
+    keyscale: str(data.keyscale),
+    timesignature: str(data.timesignature),
+    seed: num(data.seed),
+    model: str(data.model),
+    renderSeconds: num(data.render_seconds),
+    createdAt: "",
+  };
+}
+
+// The first style tags, as the Music screen titles a track; names the downloaded file.
+function fileStem(prompt: string): string {
+  const first = prompt.split(",")[0]?.trim().toLowerCase() ?? "";
+  return first.replace(/\W+/g, "-").replace(/^-|-$/g, "") || "track";
+}
+
+function modelLabel(model: string): string {
+  if (!model.startsWith("ace-step-1.5")) return model;
+  return model.includes("xl") ? "ACE-Step 1.5 XL" : "ACE-Step 1.5";
+}
+
+function metreLabel(beats: string): string {
+  return beats === "6" ? "6/8" : beats ? `${beats}/4` : "";
+}
+
+export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }): ReactNode {
+  const track = trackOf(data);
+  const player = useTrackPlayer();
+  const [loop, setLoop] = useState(false);
+  const [open, setOpen] = useState(false);
+  const { audioRef } = player;
+
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.loop = loop;
+  }, [audioRef, loop]);
+
+  useEffect(() => {
+    const el = audioRef.current;
+    return () => {
+      if (el) playing.delete(el);
+    };
+  }, [audioRef]);
+
+  if (!track) return null;
+
+  async function download(t: GeneratedMusicOut): Promise<void> {
+    let url: string;
+    try {
+      url = await player.urlFor(t.id);
+    } catch {
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${fileStem(t.prompt)}-${t.seed}.mp3`;
+    a.click();
+  }
+
+  const frame = [
+    track.bpm ? `${track.bpm} BPM` : "",
+    track.keyscale,
+    metreLabel(track.timesignature),
+  ].filter(Boolean);
+
+  return (
+    <div className="tv-music">
+      <TrackPlayerView track={track} player={player} />
+      <div className="tv-music-meta">
+        <b>{fmtTime(track.durationS)}</b>
+        {frame.map((f) => (
+          <span key={f}>{f}</span>
+        ))}
+      </div>
+      <div className="tv-music-acts">
+        <button
+          type="button"
+          className={`tv-music-chip${loop ? " on" : ""}`}
+          aria-pressed={loop}
+          onClick={() => setLoop((v) => !v)}
+        >
+          <RepeatIcon size={16} /> Loop
+        </button>
+        <button type="button" className="tv-music-chip" onClick={() => void download(track)}>
+          <DownloadIcon size={16} /> Download
+        </button>
+        <span className="tv-music-sp" />
+        <button
+          type="button"
+          className={`tv-music-more${open ? " open" : ""}`}
+          aria-expanded={open}
+          aria-label={open ? "Hide details" : "Show details"}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <ChevronDownIcon size={18} />
+        </button>
+      </div>
+      {open && (
+        <div className="tv-music-det">
+          <p>{track.prompt}</p>
+          <div className="tv-music-meta">
+            <span>seed {track.seed}</span>
+            <span>{modelLabel(track.model)}</span>
+            {track.renderSeconds > 0 && (
+              <span>rendered in {Math.round(track.renderSeconds)} s</span>
+            )}
+          </div>
+        </div>
+      )}
+      <audio
+        ref={audioRef}
+        preload="none"
+        hidden
+        {...player.audioHandlers}
+        onPlay={(e) => {
+          for (const other of playing) if (other !== e.currentTarget) other.pause();
+          playing.add(e.currentTarget);
+          player.audioHandlers.onPlay();
+        }}
+        onPause={(e) => {
+          playing.delete(e.currentTarget);
+          player.audioHandlers.onPause();
+        }}
+      />
+    </div>
+  );
+}

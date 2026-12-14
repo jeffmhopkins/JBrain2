@@ -139,6 +139,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Present only when image hosting is on; dropped from the registry otherwise.
         "generate_image",
         "edit_image",
+        # Compose an instrumental track with ACE-Step 1.5 on the box (musicmaketools): the
+        # Music launcher's render core, on the same memory rules and the same gate.
+        "generate_music",
         "transcribe",
         "analyze_video",
         "analyze_stream",

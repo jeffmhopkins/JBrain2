@@ -66,6 +66,7 @@ import {
 } from "./liveList";
 import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } from "./locationMap";
 import { MinecraftMapCard } from "./minecraftMapCard";
+import { GeneratedMusicCard } from "./musicCard";
 
 export interface ViewProps {
   data: Record<string, unknown>;
@@ -4229,6 +4230,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   location_map: LocationMap,
   place_card: PlaceCard,
   generated_image: GeneratedImage,
+  // jerv's generate_music track: the launcher's player in a chat frame (musicCard.tsx).
+  generated_music: GeneratedMusicCard,
   transcript: Transcript,
   video_analysis: VideoAnalysisView,
   task_status: TaskStatusView,

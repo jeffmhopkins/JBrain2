@@ -1,0 +1,123 @@
+<!doctype html>
+<!--
+  M5 music chat-card mock · VARIANT C — "Compact strip"
+  One 64 px strip: play, a one-line title with the frame under it, Loop and Download icons; a hairline progress at the foot. Tap the title to open the waveform and details.
+  Tokens-only (docs/reference/DESIGN.md); the card frame matches the live `.tool-view`
+  (--surface-2 / --border / 12px radius), accent --teal as in the Music launcher.
+  Data-only slots: {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model,
+  render_seconds}. PRODUCTION fetches /api/music/generated/{music_id}/audio; there is no real
+  audio here, the playhead is animated. Dashed strip = mock state switcher, not design.
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Music chat card — C — Compact strip</title>
+<style>
+  :root{
+    --bg:#0e0f11; --surface:#17181b; --surface-2:#1e2024; --border:#26282c;
+    --text:#e6e7e9; --text-2:#9a9da3; --text-3:#5c5f66; --surface-composer:#141518;
+    --steel:#7fa7c9; --steel-tint:rgba(127,167,201,.13); --amber:#c9a36a; --amber-tint:rgba(201,163,106,.13);
+    --teal:#6fb6b1; --mu:var(--teal);
+    --mu-tint:color-mix(in srgb,var(--teal) 13%,transparent);
+    --mu-tint-2:color-mix(in srgb,var(--teal) 22%,transparent);
+    --r-card:16px; --r-input:12px; --r-pill:999px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#000;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;justify-content:center;padding:28px}
+  button{font:inherit;color:inherit}
+  .phone{width:390px;height:820px;background:var(--bg);border-radius:34px;overflow:hidden;border:1px solid var(--border);display:flex;flex-direction:column}
+  .mockbar{display:flex;gap:5px;align-items:center;padding:6px 10px;border-bottom:1px dashed var(--border);background:var(--surface)}
+  .mockbar .ml{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3)}
+  .mockbar button{border:1px dashed var(--border);background:none;color:var(--text-2);font-size:11px;padding:4px 9px;border-radius:var(--r-pill);cursor:pointer}
+  .mockbar button.on{border-style:solid;border-color:var(--text-3);color:var(--text)}
+  .topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--surface)}
+  .topbar .t{font-size:17px;font-weight:600}
+  svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+  .bubble{max-width:82%;padding:11px 13px;border-radius:15px;font-size:14px;line-height:1.45}
+  .me{align-self:flex-end;background:var(--steel-tint);border:1px solid color-mix(in srgb,var(--steel) 30%,transparent);border-bottom-right-radius:5px}
+  .ai{align-self:flex-start;background:var(--surface-2);border:1px solid var(--border);border-bottom-left-radius:5px}
+  .composer{display:flex;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--border);background:var(--surface-composer)}
+  .composer input{flex:1;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-pill);padding:10px 14px;color:var(--text);font-size:14px}
+  .card{align-self:stretch;border:1px solid var(--border);border-radius:var(--r-input);background:var(--surface-2);overflow:hidden}
+  .pp{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--mu);color:var(--bg);display:grid;place-items:center;cursor:pointer}
+  .pp svg{stroke:none;fill:currentColor}
+  .wave{position:relative;height:40px;cursor:pointer;touch-action:none}
+  .wave svg{width:100%;height:100%;stroke:none}
+  .wave rect{fill:var(--text-3)} .wave rect.on{fill:var(--mu)}
+  .times{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .meta{font-size:11.5px;color:var(--text-3);display:flex;flex-wrap:wrap;gap:4px 8px}
+  .meta b{color:var(--text-2);font-weight:600}
+  .ib{width:44px;height:44px;display:grid;place-items:center;border-radius:var(--r-input);border:0;background:none;color:var(--text-2);cursor:pointer}
+  .ib:hover{background:var(--surface)} .ib.on{color:var(--mu);background:var(--mu-tint)}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--border);background:none;color:var(--text-2);font-size:13px;cursor:pointer}
+  .chip.on{color:var(--mu);border-color:color-mix(in srgb,var(--teal) 40%,transparent);background:var(--mu-tint)}
+  .chip svg{width:16px;height:16px}
+  .rendering{padding:12px}
+  .rendering .l{display:flex;justify-content:space-between;font-size:13px;color:var(--text-2)}
+  .bar{height:4px;border-radius:2px;background:var(--surface);margin-top:8px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--mu);width:37%;transition:width .3s}
+  .label{text-align:center;color:var(--text-2);font-size:12px;max-width:390px;line-height:1.45;margin:8px auto}
+  .label b{color:var(--text)}
+
+  .c .row{display:flex;align-items:center;gap:10px;padding:10px 6px 10px 10px}
+  .c .tx{flex:1;min-width:0;cursor:pointer;background:none;border:0;text-align:left;padding:0}
+  .c .tx .n{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:capitalize}
+  .c .hair{height:2px;background:var(--surface)}.c .hair i{display:block;height:100%;background:var(--mu)}
+  .c .ex{padding:8px 12px 12px;border-top:1px solid var(--border);font-size:12px;color:var(--text-2)}
+
+</style>
+</head>
+<body>
+<div>
+<div class="phone">
+  <div class="mockbar"><span class="ml">mock state</span>
+    <button data-s="render">Rendering</button><button data-s="result" class="on">Result</button><button data-s="refused">No room</button></div>
+  <div class="topbar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><div class="t">jerv</div></div>
+  <div class="chat">
+    <div class="bubble me">Make me a 90 second ambient starport track for the Traveller game.</div>
+    <div class="bubble ai" id="lead">On it. Rendering on the box.</div>
+    <div class="card" id="card"></div>
+    <div class="bubble ai" id="after">A slow, warm drone with distant PA chimes and a soft pulse, 90 s at 84 BPM in D minor.</div>
+  </div>
+  <div class="composer"><input placeholder="Message jerv…" /></div>
+</div>
+<p class="label">C · <b>Compact strip.</b> The lowest chrome. One strip that sits in the conversation like an attachment, a hairline shows the playhead. Tap the title to open the waveform scrubber and full prompt.</p>
+</div>
+<script>
+const T={id:"mus_7fa1",prompt:"ambient, sci-fi, starport, warm analog pads, distant PA chimes, soft sub pulse, spacious reverb, cinematic, calm",dur:90,bpm:84,key:"D minor",metre:"4",seed:418230,model:"ace-step-1.5-turbo",rs:47};
+const ICON={play:'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
+loop:'<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+dl:'<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+more:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>',note:'<svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>'};
+let st={t:0,playing:false,loop:false,open:false},timer=null;
+function fmt(s){s=Math.round(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+function wave(n){let s=7,o=[],d=.5;for(let i=0;i<n;i++){s=(s*16807)%2147483647;const r=s/2147483647,x=i/(n-1);
+ const env=Math.min(1,x*6)*Math.min(1,(1-x)*5);d=Math.max(.25,Math.min(1,d+(r-.5)*.18));o.push(.12+.88*env*d*(.65+.35*r))}return o}
+function waveSvg(n,h){const w=wave(n),cut=st.t/T.dur*n;return '<svg viewBox="0 0 '+n*4+' '+h+'" preserveAspectRatio="none">'+
+ w.map((v,i)=>{const hh=Math.max(3,v*h);return '<rect '+(i<cut?'class="on" ':'')+'x="'+(i*4+.5)+'" y="'+(h-hh)/2+'" width="2.6" height="'+hh+'" rx="1.3"/>'}).join("")+'</svg>'}
+function tick(){st.t+=0.5;if(st.t>=T.dur){if(st.loop)st.t=0;else{st.t=0;st.playing=false;clearInterval(timer);timer=null}}draw()}
+function toggle(){st.playing=!st.playing;if(st.playing&&!timer)timer=setInterval(tick,250);if(!st.playing){clearInterval(timer);timer=null}draw()}
+function seek(e,el){const b=el.getBoundingClientRect();st.t=Math.max(0,Math.min(T.dur,(e.clientX-b.left)/b.width*T.dur));draw()}
+let state="result";
+function draw(){const c=document.getElementById("card");
+ document.getElementById("lead").textContent=state==="result"?"Here it is.":"On it. Rendering on the box.";
+ document.getElementById("after").style.display=state==="result"?"":"none";
+ if(state==="render"){c.innerHTML='<div class="rendering"><div class="l"><span>Composing 90 s at 84 BPM</span><span>step 3 of 8</span></div><div class="bar"><i></i></div></div>';return}
+ if(state==="refused"){c.innerHTML='<div class="rendering" style="background:var(--amber-tint)"><div class="l" style="color:var(--amber)"><span>Not enough free memory for a track: needs about 14 GB, 9.2 GB free. Nothing was unloaded.</span></div></div>';return}
+ c.innerHTML=render();
+ c.querySelectorAll("[data-a=play]").forEach(b=>b.onclick=toggle);
+ c.querySelectorAll("[data-a=loop]").forEach(b=>b.onclick=()=>{st.loop=!st.loop;draw()});
+ c.querySelectorAll("[data-a=open]").forEach(b=>b.onclick=()=>{st.open=!st.open;draw()});
+ c.querySelectorAll(".wave").forEach(w=>w.onpointerdown=e=>seek(e,w));
+}
+function render(){const tags=T.prompt.split(",").map(s=>s.trim());return '<div class="c"><div class="row"><button class="pp" data-a="play" aria-label="Play">'+(st.playing?ICON.pause:ICON.play)+'</button><button class="tx" data-a="open"><div class="n">'+tags.slice(0,3).join(", ")+'</div><div class="meta"><span>'+fmt(st.t)+' / '+fmt(T.dur)+'</span><span>84 BPM</span><span>D minor</span></div></button><button class="ib '+(st.loop?'on':'')+'" data-a="loop" aria-label="Loop">'+ICON.loop+'</button><button class="ib" aria-label="Download">'+ICON.dl+'</button></div>'+
+'<div class="hair"><i style="width:'+(st.t/T.dur*100)+'%"></i></div>'+
+(st.open?'<div class="ex"><div class="wave">'+waveSvg(56,36)+'</div><div style="margin-top:6px">'+T.prompt+'</div><div class="meta" style="margin-top:6px"><span>4/4</span><span>seed '+T.seed+'</span><span>ACE-Step 1.5</span><span>rendered in '+T.rs+' s</span></div></div>':'')+'</div>'}
+document.querySelectorAll(".mockbar button").forEach(b=>b.onclick=()=>{state=b.dataset.s;document.querySelectorAll(".mockbar button").forEach(x=>x.classList.toggle("on",x===b));draw()});
+const q=new URLSearchParams(location.search).get("state");if(q)state=q;draw();
+</script>
+</body>
+</html>

@@ -38533,3 +38533,101 @@ button.plan-task-head {
   font-weight: 500;
   color: var(--steel);
 }
+
+/* ============================================================================
+   generated_music — jerv's chat track card (docs/mocks/music-chat-card, pick A):
+   the launcher's player (.muplayer) under the music accent, then the frame line,
+   Loop / Download chips and a details toggle. Tokens only.
+   ============================================================================ */
+.tv-music {
+  --mu: var(--teal);
+  --mu-tint: color-mix(in srgb, var(--teal) 13%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+}
+.tv-music .mupp {
+  width: 44px;
+  height: 44px;
+}
+.tv-music .muwave {
+  height: 40px;
+}
+.tv-music-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.tv-music-meta b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.tv-music-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tv-music-sp {
+  flex: 1;
+}
+.tv-music-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.tv-music-chip.on {
+  color: var(--mu);
+  border-color: color-mix(in srgb, var(--teal) 40%, transparent);
+  background: var(--mu-tint);
+}
+.tv-music-more {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.tv-music-more svg {
+  transition: transform 0.15s;
+}
+.tv-music-more.open svg {
+  transform: rotate(180deg);
+}
+.tv-music-chip:focus-visible,
+.tv-music-more:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.tv-music-det {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.tv-music-det p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+.fb-shell .bubble.ai:has(.tv-music) {
+  width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-music-more svg {
+    transition: none;
+  }
+}

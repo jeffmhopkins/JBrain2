@@ -1540,6 +1540,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "dad1993ac0eec0b18d00afc1aadbc21000a6c41d89af71e8243c45f11af5185f",
         ),
+        "generate_music.tool": (
+            "generate_music",
+            1,
+            "cc2b16077cdb48949e8fda6b250928f629d6b783619dba0d19034824e93f5a3e",
+        ),
         "edit_image.tool": (
             "edit_image",
             1,

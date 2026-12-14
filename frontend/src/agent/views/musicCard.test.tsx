@@ -1,0 +1,134 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../../api/client";
+import { ShareModeContext } from "../shareMode";
+import { ToolView } from "./registry";
+
+function card(over: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    music_id: "0a1b2c3d-0000-4000-8000-0000000000dd",
+    prompt: "ambient, sci-fi, starport, warm analog pads",
+    duration_s: 90,
+    bpm: 84,
+    keyscale: "D minor",
+    timesignature: "4",
+    seed: 418230,
+    model: "ace-step-1.5-turbo",
+    render_seconds: 47.2,
+    ...over,
+  };
+}
+
+function show(data: Record<string, unknown>) {
+  return render(
+    <ToolView payload={{ view: "generated_music", surface: "inline", data, refs: [] }} />,
+  );
+}
+
+const urlApi = URL as unknown as Record<string, unknown>;
+
+describe("generated_music card", () => {
+  let play: ReturnType<typeof vi.spyOn>;
+  let pause: ReturnType<typeof vi.spyOn>;
+  let n = 0;
+
+  beforeEach(() => {
+    // jsdom has no object URLs or media playback; lend them for these tests.
+    urlApi.createObjectURL = vi.fn(() => `blob:mock-${++n}`);
+    urlApi.revokeObjectURL = vi.fn();
+    play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      this.dispatchEvent(new Event("play"));
+      return Promise.resolve();
+    });
+    pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      this.dispatchEvent(new Event("pause"));
+    });
+    vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["mp3"]));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(urlApi, "createObjectURL");
+    Reflect.deleteProperty(urlApi, "revokeObjectURL");
+  });
+
+  it("shows the track's frame and keeps the prompt behind details", () => {
+    show(card({ timesignature: "6" }));
+    expect(screen.getByText("1:30", { selector: "b" })).toBeInTheDocument();
+    expect(screen.getByText("84 BPM")).toBeInTheDocument();
+    expect(screen.getByText("D minor")).toBeInTheDocument();
+    expect(screen.getByText("6/8")).toBeInTheDocument();
+    expect(screen.queryByText(/warm analog pads/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(screen.getByText(/warm analog pads/)).toBeInTheDocument();
+    expect(screen.getByText("seed 418230")).toBeInTheDocument();
+    expect(screen.getByText("ACE-Step 1.5")).toBeInTheDocument();
+    expect(screen.getByText("rendered in 47 s")).toBeInTheDocument();
+  });
+
+  it("plays the track's own bytes, fetched by id", async () => {
+    const { container } = show(card());
+    fireEvent.click(screen.getByRole("button", { name: "Play" }));
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(api.fetchMusicAudio).toHaveBeenCalledWith("0a1b2c3d-0000-4000-8000-0000000000dd");
+    expect(container.querySelector("audio")?.getAttribute("src")).toMatch(/^blob:mock-/);
+    expect(await screen.findByRole("button", { name: "Pause" })).toBeInTheDocument();
+  });
+
+  it("loops when Loop is on", () => {
+    const { container } = show(card());
+    const audio = container.querySelector("audio") as HTMLAudioElement;
+    const loop = screen.getByRole("button", { name: "Loop" });
+    expect(audio.loop).toBe(false);
+    fireEvent.click(loop);
+    expect(loop).toHaveAttribute("aria-pressed", "true");
+    expect(audio.loop).toBe(true);
+  });
+
+  it("starting one track pauses another card's", async () => {
+    show(card({ music_id: "a" }));
+    show(card({ music_id: "b" }));
+    const [first, second] = screen.getAllByRole("button", { name: "Play" });
+    fireEvent.click(first as HTMLElement);
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    fireEvent.click(second as HTMLElement);
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(2));
+    expect(pause).toHaveBeenCalled();
+    expect(screen.getAllByRole("button", { name: "Play" })).toHaveLength(1);
+  });
+
+  it("downloads under a name from the first tag and the seed", async () => {
+    let name = "";
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      name = this.download;
+    });
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(name).toBe("ambient-418230.mp3");
+  });
+
+  it("renders nothing without a track id", () => {
+    const { container } = show(card({ music_id: undefined }));
+    expect(container.querySelector(".tv-music")).toBeNull();
+  });
+
+  it("is withheld from a shared chat", () => {
+    render(
+      <ShareModeContext.Provider value={true}>
+        <ToolView
+          payload={{ view: "generated_music", surface: "inline", data: card(), refs: [] }}
+        />
+      </ShareModeContext.Provider>,
+    );
+    expect(screen.getByText("Track not included in shared chats")).toBeInTheDocument();
+    expect(api.fetchMusicAudio).not.toHaveBeenCalled();
+  });
+});

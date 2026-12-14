@@ -56,6 +56,7 @@ from jbrain.agent.minecrafttransport import build_minecraft_transport_handlers
 from jbrain.agent.minecraftwormhole import build_minecraft_wormhole_handlers
 from jbrain.agent.moltbooktools import build_moltbook_handlers
 from jbrain.agent.moltbookwritetools import build_moltbook_write_handlers
+from jbrain.agent.musicmaketools import build_music_make_handlers
 from jbrain.agent.ocrtools import build_ocr_handlers
 from jbrain.agent.paneltools import build_panel_handlers
 from jbrain.agent.portaltools import build_portal_handlers
@@ -1352,6 +1353,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 maker,
             )
+            # jerv's generate_music: the Music launcher's render core, on the same gate.
+            image_handlers |= build_music_make_handlers(app.state.image_render)
 
         # jerv's on-box audio transcription (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
         # Wired only when the whisper gateway is configured; the registry drops the
