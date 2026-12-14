@@ -591,6 +591,19 @@ button.vitals:focus-visible {
   min-width: 0;
   padding-right: 0;
 }
+.swipe-slide.has-lead {
+  display: flex;
+  align-items: center;
+}
+.swipe-slide.has-lead > .swipe-tap {
+  flex: 1;
+  min-width: 0;
+}
+.swipe-lead {
+  flex: none;
+  display: flex;
+  padding-left: 10px;
+}
 .swipe-more {
   flex: none;
   width: 44px;
@@ -26530,6 +26543,116 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-3);
 }
+/* The library's swipe rows (MusicLibrary.tsx): a SwipeRow, so the rail stars, tags, shares and
+   deletes; play is the row's lead button. */
+.murows > .swipe-row + .swipe-row {
+  border-top: 0;
+}
+.murowx {
+  border-bottom: 1px solid var(--border);
+}
+.murowx:last-child {
+  border-bottom: 0;
+}
+.murowx .swipe-slide {
+  background: var(--bg);
+}
+.murowx .swipe-lead {
+  padding-left: 0;
+}
+.murowx .swipe-tap {
+  min-height: 60px;
+  gap: 10px;
+  padding: 8px 0 8px 10px;
+}
+.murowx .murow-open {
+  min-height: 0;
+}
+.murowx.fresh {
+  animation: mu-pop 0.3s ease-out;
+}
+.murowx.playing .murn {
+  color: var(--mu);
+}
+.rail-star {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.rail-share {
+  background: var(--mu-tint);
+  color: var(--mu);
+}
+.mustar {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: 5px;
+  color: var(--amber);
+}
+.mutag.muowntag {
+  color: var(--mu);
+  background: var(--mu-tint);
+  border-color: transparent;
+  font-family: inherit;
+}
+.musort {
+  margin: 4px 0 10px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.musort button {
+  min-height: 36px;
+}
+.mutaghead {
+  margin: 14px 2px 2px;
+}
+.mutaggroup:first-of-type .mutaghead {
+  margin-top: 4px;
+}
+.mufile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+.mutagedit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.mutagedit .mutag {
+  min-height: 32px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.mutagadd {
+  font-family: inherit;
+}
+.mufile-save {
+  min-height: 44px;
+  margin-top: 6px;
+}
+.mushareurl {
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+.mures-titlerow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.mures-titlerow > .mures-title {
+  flex: 1;
+  min-width: 0;
+}
+.mustarbtn {
+  flex: none;
+  color: var(--text-3);
+}
+.mustarbtn.on {
+  color: var(--amber);
+}
 .muempty {
   padding: 28px 18px;
   text-align: center;
@@ -26564,7 +26687,8 @@ button.task-band:active {
     animation: none;
     height: 12px;
   }
-  .murowi.fresh {
+  .murowi.fresh,
+  .murowx.fresh {
     animation: none;
   }
   .mumood,
@@ -38639,6 +38763,7 @@ button.plan-task-head {
 }
 .tv-music-acts {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the library: sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -81,6 +81,17 @@ Then, on the owner's word the same evening:
   same cut through `POST /api/music/generated/{id}/loop` (`music/loop_store.py` is the shared
   cut-and-store). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
   repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
+- **The library** (owner, 2026-12-14): the Library tab sorts by date (default), name, tag or
+  star, and every row is a swipe rail (Star, Name & tags, Share, Delete). The name, star, tags
+  and an `in_library` flag are `generated_music` columns (migration 0306) behind a
+  column-level UPDATE grant, so the render record itself stays immutable; `PATCH
+  /api/music/generated/{id}` files a track. **jerv's tracks no longer land in the library by
+  themselves**: `generate_music` and `make_loop` store theirs with `in_library` false, and the
+  chat card's **Add to library** sets it (Download was already there). **Share** publishes a
+  track at its own JShare link (`POST /api/music/generated/{id}/share`): the track's own blob
+  becomes a JShare `audio` item, so no copy is stored, sharing again hands back the same link,
+  and JShare is where it is renamed or unpublished. This is the Music screen's library, not
+  M6's per-game set library, which still waits on M4.
 
 Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at
 1, 2 and 3 min, now that the decode is tiled) and the editing route for

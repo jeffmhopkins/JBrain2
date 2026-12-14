@@ -32,6 +32,7 @@ export function SwipeRow({
   label,
   expanded,
   more,
+  lead,
   className = "",
   children,
 }: {
@@ -46,6 +47,9 @@ export function SwipeRow({
   /** A visible ⋯ button that opens the rail too, named by this label: the swipe alone is
    *  invisible, and a list whose rail carries its edit and delete must show it has one. */
   more?: string;
+  /** Its own control before the tap target (the Music library's play button): a button
+   *  can't sit inside the row's button, and a swipe that began on it must not also press it. */
+  lead?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -121,12 +125,30 @@ export function SwipeRow({
         </div>
       )}
       <div
-        className={`swipe-slide${more ? " has-more" : ""}`}
+        className={`swipe-slide${more ? " has-more" : ""}${lead ? " has-lead" : ""}`}
         style={{ transform: `translateX(${offset}px)` }}
         onTouchStart={start}
         onTouchMove={move}
         onTouchEnd={end}
       >
+        {lead && (
+          <span
+            className="swipe-lead"
+            onClickCapture={(e) => {
+              if (dragged.current) {
+                dragged.current = false;
+                e.stopPropagation();
+                return;
+              }
+              if (open) {
+                e.stopPropagation();
+                onOpenChange(false);
+              }
+            }}
+          >
+            {lead}
+          </span>
+        )}
         <button
           type="button"
           className="swipe-tap"
