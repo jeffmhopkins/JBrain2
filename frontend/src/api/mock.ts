@@ -4566,6 +4566,7 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
       | "starred"
       | "tags"
       | "inLibrary"
+      | "cover"
     > &
       Partial<Pick<GeneratedMusicOut, "title" | "starred" | "tags">>
   > = [
@@ -4624,6 +4625,7 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
     starred: false,
     tags: [],
     inLibrary: true,
+    cover: false,
     ...s,
     id: `mock-track-${musicSeq++}`,
     model: "ace-step-1.5-turbo",
@@ -4669,6 +4671,7 @@ function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
     starred: false,
     tags: [],
     inLibrary: true,
+    cover: false,
   };
   musicLibrary.unshift(out);
   return out;
@@ -7215,7 +7218,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
     return json(made);
   }
-  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio|\/share)?$/);
+  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio|\/share|\/cover)?$/);
   if (musicMatch) {
     const trackId = decodeURIComponent(musicMatch[1] ?? "");
     const track = musicLibrary.find((t) => t.id === trackId);
@@ -7228,6 +7231,18 @@ export const mockFetch: typeof fetch = async (input, init) => {
       }
       Object.assign(track, patch);
       return json(track);
+    }
+    if (musicMatch[2] === "/cover" && method === "POST") {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      track.cover = true;
+      return json(track);
+    }
+    if (musicMatch[2] === "/cover" && method === "GET") {
+      if (!track.cover) return json({ detail: "no cover" }, 404);
+      return new Response(TRANSPARENT_PNG, {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
     }
     if (musicMatch[2] === "/share" && method === "POST") {
       const slug = `mockmusic${trackId.replace(/\W/g, "")}`.slice(0, 26).padEnd(26, "a");

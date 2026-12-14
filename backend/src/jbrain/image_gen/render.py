@@ -395,6 +395,11 @@ class ImageRenderService:
         decides on, from the same reader, so a status display can never disagree with it."""
         return _free_gb(self._read_memory), self._floor_gb
 
+    def busy(self) -> bool:
+        """Whether a render holds ComfyUI now. An on-demand extra (a song's cover) checks this to
+        refuse at once rather than queue for minutes behind a track."""
+        return self._lock.locked()
+
     def installed(self, model_id: str) -> bool:
         """Whether every weight file for `model_id` is on this box."""
         model = catalog.get(model_id)

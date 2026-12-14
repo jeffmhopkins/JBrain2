@@ -112,7 +112,11 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         "blob_sha256 = :sha OR source_sha256 = :sha",
         "a generated image (or the source it was edited from)",
     ),
-    BlobRef("app.generated_music", "blob_sha256 = :sha", "a track from the Music launcher"),
+    BlobRef(
+        "app.generated_music",
+        "blob_sha256 = :sha OR cover_sha256 = :sha",
+        "a track from the Music launcher (or its cover art)",
+    ),
     BlobRef("app.jlaunch_runs", "artifact_sha256 = :sha", "a jlaunch build artifact"),
     # MISSED WHEN 0208 ADDED IT, which is precisely the failure this module's header
     # describes: the migration that adds a blob column must add the row in the same PR, and
