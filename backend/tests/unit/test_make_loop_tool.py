@@ -278,3 +278,14 @@ async def test_a_fresh_track_too_short_to_loop_is_named_for_a_retry(
         {"prompt": "ambient", "bpm": 120, "bars": 8}, _ctx()
     )
     assert "holds at most" in out and f"music_id {SOURCE}" in out
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_track_that_will_not_decode_gets_no_retry_hint(
+    scoped: list[SessionContext],
+) -> None:
+    render = _Render(row=_track(blob_sha256="sha-new"))
+    out = await _make(render, _Repo({}), _Blobs({"sha-new": b"garbage"}))(
+        {"prompt": "ambient", "bars": 4}, _ctx()
+    )
+    assert "could not be decoded" in out and "fewer bars" not in out

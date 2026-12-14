@@ -161,7 +161,7 @@ def build_music_make_handlers(
                 _cut, audio, source.bpm, int(source.timesignature), bars
             )
         except looper.LoopError as exc:
-            if plan is None:
+            if plan is None or "holds at most" not in str(exc):
                 return str(exc)
             # The new track is stored either way; name it so a retry does not render again.
             return (

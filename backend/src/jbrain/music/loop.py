@@ -175,12 +175,14 @@ def _blend_head(audio: np.ndarray, start: int, length: int, crossfade: int) -> n
     Plain sin/cos gains hold the level only for unrelated signals; a good loop point is one
     where the two ARE alike, and there they would sum to a +3 dB swell (and clip a hot master).
     So the gains are normalized by the two signals' correlation r: equal power at r = 0,
-    equal gain at r = 1, and the summed level held flat in between."""
+    equal gain at r = 1, and the summed level held flat across the range. Opposed signals
+    (r < 0) would dip in the middle, so they are lifted the same way; r stops at -0.9 so the
+    normalizer never nears zero."""
     head = audio[start : start + crossfade]
     tail = audio[start + length : start + length + crossfade]
     a, b = _mono(head), _mono(tail)
     r = float(np.dot(a, b) / (np.sqrt(np.dot(a, a) * np.dot(b, b)) + _EPS))
-    r = min(1.0, max(0.0, r))
+    r = min(1.0, max(-0.9, r))
     t = (np.arange(crossfade, dtype=np.float64) + 0.5) / crossfade
     g_in, g_out = np.sin(t * np.pi / 2), np.cos(t * np.pi / 2)
     norm = np.sqrt(g_in**2 + g_out**2 + 2 * r * g_in * g_out)

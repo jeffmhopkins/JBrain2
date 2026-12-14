@@ -81,6 +81,20 @@ def test_a_steady_tone_loops_seamlessly_on_whole_bars() -> None:
     assert made.start_s * RATE / bar == pytest.approx(round(made.start_s * RATE / bar), abs=1e-3)
     assert made.start_s >= lp.HEAD_BARS * 60 * 4 / 90 - 1 / RATE
     assert made.score.ok, made.score
+    # 221.7 Hz meets itself out of phase at these bar lines (r < 0): the crossfade must not dip.
+    assert made.score.level_db < 0.5, made.score
+
+
+@pytest.mark.parametrize("bpm", [60, 90, 120])
+def test_an_out_of_phase_tone_holds_its_level_through_the_crossfade(bpm: int) -> None:
+    made = lp.make_loop(_tone(40, amp=0.5), RATE, bpm=bpm, beats_per_bar=4)
+    xfade = lp.crossfade_frames(bpm, RATE)
+    blend = made.audio[:xfade, 0]
+    steady = made.audio[xfade : 2 * xfade, 0]
+    assert float(np.sqrt(np.mean(blend**2)) / np.sqrt(np.mean(steady**2))) == pytest.approx(
+        1.0, abs=0.06
+    )
+    assert float(np.max(np.abs(made.audio))) < 0.52
 
 
 def test_the_same_tone_cut_without_a_crossfade_clicks() -> None:
