@@ -183,6 +183,7 @@ const STEP_LABELS: Record<string, string> = {
   generate_image: "Painted a picture",
   generate_music: "Composed a track",
   make_loop: "Made a seamless loop",
+  generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
   analyze_stream: "Analyzed a stream",
@@ -543,6 +544,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
 const NO_INLINE: ReadonlySet<string> = new Set([
   // takes no arguments — there is only one radio to release
   "sdr_stop",
+  // takes no arguments: it reports the box's image and music models
+  "generation_models",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",

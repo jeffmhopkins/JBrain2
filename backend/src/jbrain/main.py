@@ -26,6 +26,7 @@ from jbrain.agent.croptools import build_crop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
@@ -1362,6 +1363,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.generated_music_repo,
                 maker,
             )
+            # Which models those four run on, so jerv's prompt research names the real ones.
+            image_handlers |= build_generation_model_handlers(app.state.image_render)
 
         # jerv's on-box audio transcription (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
         # Wired only when the whisper gateway is configured; the registry drops the

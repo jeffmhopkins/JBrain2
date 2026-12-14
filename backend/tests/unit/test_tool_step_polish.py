@@ -169,6 +169,7 @@ _AUTHORS_BRIEF = {
     "generate_image",
     "generate_music",
     "make_loop",
+    "generation_models",
     "geocode_reverse",
     "gmail_archive",
     "gmail_bulk_label",
