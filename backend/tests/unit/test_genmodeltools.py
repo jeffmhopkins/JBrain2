@@ -56,3 +56,10 @@ async def test_handler_returns_the_report() -> None:
     out: Any = await handler({}, cast(ToolContext, None))
     assert out == report(render)
     assert out.result_brief == "FLUX.2 klein, ACE-Step 1.5"
+
+
+def test_music_arguments_match_the_tool() -> None:
+    from jbrain.agent import genmodeltools, musicmaketools
+
+    named = {k: v.split(" ")[0] for k, v in genmodeltools._MUSIC_ARG.items()}
+    assert named == {v: k for k, v in musicmaketools._MODELS.items()}

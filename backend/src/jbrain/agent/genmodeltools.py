@@ -60,7 +60,7 @@ NOTES: dict[str, str] = {
     ),
 }
 
-# Which tool argument picks each music model (musicmaketools._MODELS, inverted).
+# Which tool argument picks each music model: musicmaketools._MODELS inverted, a test pins it.
 _MUSIC_ARG = {MUSIC_MODEL: "standard (the default)", "ace-step-1.5-xl-turbo": "xl"}
 
 _RESEARCH = (
@@ -113,8 +113,9 @@ def report(render: ImageRenderService) -> str:
     parts = ["Image models (generate_image, edit_image):"]
     parts += [_line(m, render.installed(m.id)) for m in images]
     parts.append(
-        "Sizes: tiny 512, small 768, medium 1024, large 1280 px on the long edge; aspects "
-        "square, portrait 3:4, landscape 4:3, tall 9:16, wide 16:9."
+        "generate_image sizes: tiny 512, small 768, medium 1024, large 1280 px on the long "
+        "edge; aspects square, portrait 3:4, landscape 4:3, tall 9:16, wide 16:9. edit_image "
+        "keeps the source's aspect at the same pixel counts (0.26 to 1.6 megapixels)."
     )
     parts.append("")
     parts.append("Music models (generate_music, make_loop; pick with the `model` argument):")
