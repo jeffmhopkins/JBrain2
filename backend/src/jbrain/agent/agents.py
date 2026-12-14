@@ -82,7 +82,7 @@ RUN_PYTHON_TOOL = "run_python"
 MATH_TOOLS = frozenset({CALCULATE_TOOL, RUN_PYTHON_TOOL})
 
 # The spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md): the single tool jerv — and,
-# for nesting, the research/review children — calls to launch a bounded fan of
+# formerly for nesting, the children — calls to launch a bounded fan of
 # web-sandboxed children. It is `web`-gated (it drives web-class egress through its
 # children) and is in the registry's NEVER_DEFAULT set, so curator's `tools=None`
 # wildcard can never absorb it (review B3).
@@ -493,18 +493,14 @@ MINECRAFT_DAVE_INGAME_TOOLS = frozenset(
 # persona against this set BEFORE calling `agent_for` — which falls back to the
 # KB-capable curator on an unknown name — so a malformed or injected persona is
 # refused, never resolved to a knowledge agent.
-SUBAGENT_PERSONAS = frozenset(
-    {
-        "research",
-        "review",
-        "summarize",
-    }
-)
+# The review and summarize personas went with the feeding waves (JERV_PLANS_AND_TASKS_PLAN
+# P4): a check or a condensation is the parent's own job now, not a second child.
+SUBAGENT_PERSONAS = frozenset({"research"})
 
-# research / review children: the internet tools and the dataless clock — and NO
+# research children: the internet tools and the dataless clock — and NO
 # `spawn_subagent`. A child is always a leaf: child-initiated nesting was removed
 # (the model wouldn't use it reliably and it carried the depth>=1 brief-laundering
-# surface); `waves` gives jerv orchestrator-declared structure instead. Deliberately
+# surface); multi-step work is a `plan` instead. Deliberately
 # NO `current_location` (M2) either: the location read is never in a child persona.
 # This allowlist is a ceiling — a child's effective tools are still clamped to the
 # parent's at dispatch.
@@ -514,12 +510,6 @@ SUBAGENT_PERSONAS = frozenset(
 RESEARCH_TOOLS = WEB_TOOLS | frozenset(
     {*MATH_TOOLS, "news_search", "science_search", "news_feed", "current_time", "portal_search"}
 )
-REVIEW_TOOLS = RESEARCH_TOOLS
-# summarize: a transform that holds the arithmetic pair and nothing else — it cannot reach
-# the web and cannot spawn. The pair is granted because rolling a set of findings into a
-# summary is exactly where a total or a percentage gets quietly invented, which is the
-# failure this backstop exists for; it widens nothing else (neither tool reads or egresses).
-SUMMARIZE_TOOLS: frozenset[str] = MATH_TOOLS
 
 # The guided-intake interviewer's allowlist: EMPTY. A non-owner stranger drives this
 # persona, so it reads no knowledge base and may call no tool at all — capture is the
@@ -754,12 +744,6 @@ class AgentProfile:
     tools: frozenset[str] | None
     reads_knowledge_base: bool
     budget_multiplier: int = 1
-    # Hard per-run `web_search` / `web_fetch` ceilings the engine enforces for this persona
-    # (None = uncapped, the default), for a persona whose prompt states a budget the model
-    # ignores: the loop counts calls against these and refuses past them (ToolCallBudget in
-    # loop.py). No persona sets them since the research scout went with deep_research.
-    search_budget: int | None = None
-    fetch_budget: int | None = None
     # A per-persona grant of otherwise-excluded tools, admitted ahead of the registry's
     # web/NEVER_DEFAULT gates (toolregistry._admits `extra`). Lets a `tools=None` wildcard
     # agent hold ONE such tool without widening the wildcard for every web/spawn tool —
@@ -776,8 +760,6 @@ def _profile(
     reads_knowledge_base: bool,
     budget_multiplier: int = 1,
     extra_tools: frozenset[str] = frozenset(),
-    search_budget: int | None = None,
-    fetch_budget: int | None = None,
 ) -> AgentProfile:
     pf = load_prompt(_PROMPTS / filename)
     return AgentProfile(
@@ -789,8 +771,6 @@ def _profile(
         reads_knowledge_base=reads_knowledge_base,
         budget_multiplier=budget_multiplier,
         extra_tools=extra_tools,
-        search_budget=search_budget,
-        fetch_budget=fetch_budget,
     )
 
 
@@ -893,28 +873,13 @@ AGENTS: dict[str, AgentProfile] = {
     # The three web-sandboxed sub-agent personas jerv spawns (no KB, no location, no
     # memory; their turns are never episodically appended because reads_knowledge_base
     # is False and the spawn helper never records an episode). The tree budget (Wave
-    # S2) governs the fan as a whole; each child's own loop runs a focused chain (2x
-    # for the web-reading research/review, 1x for the tool-less summarize transform).
+    # S2) governs the fan as a whole; each child's own loop runs a focused 2x chain.
     "research": _profile(
         "research",
         "research.prompt",
         tools=RESEARCH_TOOLS,
         reads_knowledge_base=False,
         budget_multiplier=2,
-    ),
-    "review": _profile(
-        "review",
-        "review.prompt",
-        tools=REVIEW_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=2,
-    ),
-    "summarize": _profile(
-        "summarize",
-        "summarize.prompt",
-        tools=SUMMARIZE_TOOLS,
-        reads_knowledge_base=False,
-        budget_multiplier=1,
     ),
     # The guided-intake interviewer (docs/archive/GUIDED_INTAKE_PLAN.md). A closed, capture-only
     # persona a non-owner stranger runs: empty tool allowlist, no knowledge base, and a 1x
@@ -1062,8 +1027,10 @@ RETIRED_PERSONAS: dict[str, str] = {
     "research_deep": "research",
     "research_library": "research",
     "research_reports": "research",
-    "review_library": "review",
-    "review_reports": "review",
+    "review": "research",
+    "review_library": "research",
+    "review_reports": "research",
+    "summarize": "research",
 }
 
 

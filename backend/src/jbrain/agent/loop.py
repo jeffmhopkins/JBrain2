@@ -265,15 +265,13 @@ def computation_marker_note(n: int) -> str:
 @dataclass
 class ToolCallBudget:
     """A hard, engine-enforced ceiling on how many times one agent may call a given tool
-    this run — the mechanical backstop for a persona whose PROMPT states a budget the model
-    then ignores (the old research scout: gpt-oss treated a named-source list as a checklist
-    and searched once per outlet, then followed lead after lead, running to the step cap
-    regardless of the "AT MOST N" wording; MODEL_PROMPTING.md). The tool handler counts each
-    call against `used`, refuses the call once `used >= limit`, and annotates every result
-    with what's left, so the contract holds no matter the model or reasoning effort. Not
-    frozen — `used` is incremented in place; one instance is built per `run` (per child), so
-    the scope is exactly this agent's turn. The canvas, html and graph-write tools carry
-    their own; a persona can also set `web_search` / `web_fetch` caps."""
+    this run — the mechanical backstop for a budget a prompt states and the model ignores
+    (gpt-oss runs to the step cap regardless of "AT MOST N" wording; MODEL_PROMPTING.md).
+    The tool handler counts each call against `used`, refuses the call once `used >= limit`,
+    and annotates every result with what's left, so the contract holds no matter the model
+    or reasoning effort. Not frozen — `used` is incremented in place; one instance is built
+    per `run`, so the scope is exactly this agent's turn. The canvas, html and graph-write
+    tools carry their own."""
 
     limit: int
     used: int = 0
@@ -380,12 +378,6 @@ class ToolContext:
     # every remaining minute of its hour that way and never delivered its brief. The
     # handler escalates on the second refusal so the turn finishes instead.
     memory_write_refusals: list[int] = field(default_factory=list)
-    # Hard per-run tool-call ceilings (None = uncapped, the default for every persona but the
-    # scout). The web_search / web_fetch handlers count calls against these, refuse once spent,
-    # and append the remaining count to each result. Mutated in place (like `failed_fetches`) —
-    # the frozen field is the reference, `used` is not frozen.
-    search_budget: "ToolCallBudget | None" = None
-    fetch_budget: "ToolCallBudget | None" = None
     # The canvas ceilings (AGENT_CANVAS_PLAN §6.2, owner-ratified §10.4): 10 canvas calls
     # and 3 vision `look`s per turn. Needed as an ENGINE cap because a /chat turn is
     # supervised — SUPERVISED_MAX_STEPS is 500 — so a model fiddling with a figure would
@@ -1056,11 +1048,6 @@ class AgentLoop:
         # has been this call. The spawn service forwards it as a child context-fill meter,
         # the non-streaming twin of run_stream's UsageEvent.
         on_usage: Callable[[int, int], None] | None = None,
-        # Hard per-run ceilings on web_search / web_fetch calls (None = uncapped). The scout
-        # persona passes these so the engine — not the prompt — stops the over-search and the
-        # fetch loop (see ToolCallBudget).
-        search_budget: int | None = None,
-        fetch_budget: int | None = None,
         # Texts whose sites seed the URL provenance gate beyond `conversation` (see
         # `ToolContext.seen_sites`).
         seen_seed: Sequence[str] = (),
@@ -1087,8 +1074,6 @@ class AgentLoop:
             agent_tools=allowed,
             tree=tree,
             run_id=run_id,
-            search_budget=ToolCallBudget(limit=search_budget) if search_budget else None,
-            fetch_budget=ToolCallBudget(limit=fetch_budget) if fetch_budget else None,
             canvas_call_budget=ToolCallBudget(limit=CANVAS_CALL_BUDGET),
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
             html_render_budget=ToolCallBudget(limit=HTML_RENDER_BUDGET),

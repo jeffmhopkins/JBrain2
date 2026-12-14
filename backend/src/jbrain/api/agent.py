@@ -161,10 +161,8 @@ OwnerDep = Annotated[PrincipalInfo, Depends(owner_only)]
 # every in-flight LLM call (parent AND its sub-agents, via the gather cascade) and the
 # partial answer is persisted. Generous — above a legitimate multi-child serial fan —
 # so it only ever catches the pathological case, never a real turn.
-# Sized as the staged tree deadline (TREE_WALL_CLOCK_S=6600s) plus ~900s of post-fan
-# synthesis headroom. Raised 5400→7500 alongside jerv's 4→6 budget bump so a saturating
-# breadth-5 two-wave research run (which was landing ~30s under the old deadline) had
-# real room; the _TURN_IDLE_S progress watchdog still catches a genuine stall far sooner.
+# Sized as the tree deadline (TREE_WALL_CLOCK_S=6600s) plus ~900s of post-fan synthesis
+# headroom; the _TURN_IDLE_S progress watchdog still catches a genuine stall far sooner.
 #
 # The NUMBER lives in `models/agent.TURN_WALL_CLOCK`, not here, because this module is not
 # its only reader: a note conversation's stale-pass reclaim has to outlast a reply turn

@@ -1,6 +1,6 @@
 # Jerv plans and tasks — one plan tool, research as a plan
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** P1✅ P2🟡 P3🟡 P4🟡
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** P1✅ P2🟡 P3🟡 P4✅
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
 and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
@@ -344,7 +344,7 @@ existing had to move at once:
 - Jerv's research guidance in its prompt.
 - Runs as a parallel pipeline beside `deep_research` (owner, 2026-12-13): both stay offered while an A/B on `candidate_profile` and a set of open questions compares report quality, citations that check out, wall clock and tokens. The pipeline stays until the owner confirms the new one works.
 
-**P4 as built so far (2026-12-14): the pipeline is gone.** The owner confirmed P3 (the news
+**P4 as built (2026-12-14): the pipeline is gone.** The owner confirmed P3 (the news
 Task runs `news_briefing`, and a side-by-side briefing matched), and chose to drop the curator's
 `deep_produce` and `compare_candidates` with it rather than keep a slim engine (§9 Q1 answered:
 neither option, the curator simply loses the tool it was never prompted to use).
@@ -365,10 +365,16 @@ neither option, the curator simply loses the tool it was never prompted to use).
   `save_report`, the report library and its `deep_research_report` card. The PWA's step labels
   and renderers for the old tools stay (`_RETIRED` in `test_tool_step_polish.py`), so old chats
   read as they did; library rows keep their `tool` values.
-- Not yet: `spawn_subagent`'s waves, feeds and the review and summarize personas. Left with
-  them for that pass: the per-persona `search_budget` / `fetch_budget` plumbing (only the scout
-  set it) and the preset fields only the engine read (`min_reads`, `news_feeds`, `lean_tail`,
-  `output_kind`).
+- Second pass: `spawn_subagent` (v7) is one flat `tasks` fan of `research` children. The
+  staged `waves`, `feed` edges, template-bound briefs and feed blocks (`briefs.py` keeps only
+  the boundary tag and `neutralize_boundary`, which other tools use), `MAX_WAVES` and the
+  final-wave reserve are gone, and so are the `review` and `summarize` personas and prompts
+  (`RETIRED_PERSONAS` maps old rows under those names to `research`). A `waves` call is refused
+  with a pointer to a plan, and Jerv's prompt (`agent-jerv-v72`) sends dependent stages to a
+  plan. The per-persona `web_search` / `web_fetch` budgets (only the scout set them) and the
+  preset fields only the engine read (`min_reads`, `news_feeds`, `lean_tail`, `output_kind`)
+  are removed; a preset's default consumer is now `plan` (was `pipeline`). The PWA still
+  renders an old staged fan's grouped roster.
 
 **P4: delete, only after the owner confirms P3 works.**
 - Remove:

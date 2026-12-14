@@ -177,7 +177,7 @@ def template_names() -> list[str]:
     return [
         n
         for n in available()
-        if (p := get(n)) is not None and p.engine == "pipeline" and p.source_mode == "web"
+        if (p := get(n)) is not None and p.engine == "plan" and p.source_mode == "web"
     ]
 
 
