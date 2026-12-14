@@ -182,3 +182,77 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
         samples=stats.samples,
         png_base64=base64.b64encode(png).decode() if body.include_png else None,
     )
+
+
+class MusicProbeRequest(BaseModel):
+    prompt: str = "ambient, sci-fi, slow synth pads, distant drones, instrumental"
+    duration_s: float = 30.0
+    bpm: int | None = None
+    keyscale: str | None = None
+    timesignature: str | None = None
+    seed: int | None = None
+    # A 30 s MP3 is ~1 MB as base64; leave it out when only the numbers matter.
+    include_audio: bool = False
+
+
+class MusicProbeOut(BaseModel):
+    model: str
+    duration_s: float
+    bpm: int
+    keyscale: str
+    seed: int
+    seconds: float
+    # Seconds of music per second of render: above 1 is faster than real time.
+    realtime_factor: float
+    free_before_gb: float
+    min_free_gb: float
+    peak_gb: float
+    coload_gb: float
+    page_cache_dropped_gb: float
+    samples: list[float]
+    audio_base64: str | None = None
+
+
+@router.post("/music-probe")
+async def music_probe(body: MusicProbeRequest, request: Request, _p: DebugDep) -> MusicProbeOut:
+    """One budgeted track, not stored, and what it cost: how ACE-Step's `coload_gb` and its
+    speed on this box get measured without a terminal. The same errors as the image probe. A
+    long track can outlast the tunnel's ~100 s edge limit; measure with 30 s first."""
+    request.state.debug_detail = f"music probe {body.duration_s:g}s"
+    render = _render(request)
+    if render is None:
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    try:
+        audio, spec, stats = await render.render_music(
+            prompt=body.prompt,
+            duration_s=body.duration_s,
+            bpm=body.bpm,
+            keyscale=body.keyscale,
+            timesignature=body.timesignature,
+            seed=body.seed,
+        )
+    except (RenderValidationError, ModelNotInstalledError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ImageGenInterrupted as exc:
+        raise HTTPException(status_code=409, detail="the render was stopped") from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=502, detail=f"the music model failed: {exc}") from exc
+    model = catalog.get(spec.model)
+    return MusicProbeOut(
+        model=spec.model,
+        duration_s=spec.duration_s,
+        bpm=spec.bpm,
+        keyscale=spec.keyscale,
+        seed=spec.seed,
+        seconds=stats.seconds,
+        realtime_factor=round(spec.duration_s / stats.seconds, 2) if stats.seconds else 0.0,
+        free_before_gb=stats.free_before_gb,
+        min_free_gb=stats.min_free_gb,
+        peak_gb=stats.peak_gb,
+        coload_gb=model.coload_gb if model else 0.0,
+        page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
+        samples=stats.samples,
+        audio_base64=base64.b64encode(audio).decode() if body.include_audio else None,
+    )

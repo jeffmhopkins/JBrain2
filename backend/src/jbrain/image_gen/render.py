@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import math
 import secrets
 import time
@@ -48,17 +49,57 @@ from jbrain.image_gen.comfyui import (
     GenSpec,
     ImageGen,
     ImageGenError,
+    MusicSpec,
     OnProgress,
 )
 from jbrain.image_gen.gateway import ComfyUiGatewayError, ComfyUiMemory
 from jbrain.llm import gpu_guard, local_weights
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
+from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
 GEN_MODEL = "flux2-klein-4b"
 EDIT_MODEL = "flux2-klein-4b-edit"
+MUSIC_MODEL = "ace-step-1.5-turbo"
+
+# A track's length bounds. ACE-Step goes to ten minutes, but every second is latent the render
+# holds at once, and four minutes is past what a test or a scene loop needs.
+MUSIC_MIN_S = 10.0
+MUSIC_MAX_S = 240.0
+MUSIC_BPM_RANGE = (40, 200)
+# The defaults when the caller leaves tempo or key to the box: a slow minor, the ambient case.
+MUSIC_DEFAULT_BPM = 90
+MUSIC_DEFAULT_KEY = "D minor"
+MUSIC_DEFAULT_METRE = "4"
+# The text encoder's own vocabularies (ComfyUI's TextEncodeAceStepAudio1.5 combos); a value
+# outside them would be rejected by ComfyUI after the model had loaded.
+MUSIC_KEYS: frozenset[str] = frozenset(
+    f"{root} {quality}"
+    for quality in ("major", "minor")
+    for root in (
+        "C",
+        "C#",
+        "Db",
+        "D",
+        "D#",
+        "Eb",
+        "E",
+        "F",
+        "F#",
+        "Gb",
+        "G",
+        "G#",
+        "Ab",
+        "A",
+        "A#",
+        "Bb",
+        "B",
+    )
+)
+MUSIC_METRES: frozenset[str] = frozenset({"2", "3", "4", "6"})
+MUSIC_MEDIA_TYPE = "audio/mpeg"
 
 # A bigint seed: positive and within the model's accepted range (random when absent).
 _SEED_BITS = 63
@@ -184,6 +225,44 @@ def _png_dims(data: bytes) -> tuple[int, int] | None:
     return (width, height) if width > 0 and height > 0 else None
 
 
+def _music_spec(
+    *,
+    prompt: str,
+    duration_s: float,
+    bpm: int | None,
+    keyscale: str | None,
+    timesignature: str | None,
+    seed: object,
+) -> MusicSpec:
+    """The validated request, defaults filled, before any spend. `steps` is the model's."""
+    if not prompt.strip():
+        raise RenderValidationError("prompt is required.")
+    if not MUSIC_MIN_S <= duration_s <= MUSIC_MAX_S:
+        raise RenderValidationError(
+            f"length must be between {MUSIC_MIN_S:g} and {MUSIC_MAX_S:g} seconds."
+        )
+    low, high = MUSIC_BPM_RANGE
+    tempo = MUSIC_DEFAULT_BPM if bpm is None else bpm
+    if not low <= tempo <= high:
+        raise RenderValidationError(f"bpm must be between {low} and {high}.")
+    key = keyscale or MUSIC_DEFAULT_KEY
+    if key not in MUSIC_KEYS:
+        raise RenderValidationError('key must be a root and major or minor, like "D minor".')
+    metre = timesignature or MUSIC_DEFAULT_METRE
+    if metre not in MUSIC_METRES:
+        raise RenderValidationError("time signature must be one of 2, 3, 4 or 6.")
+    return MusicSpec(
+        prompt=prompt.strip(),
+        duration_s=float(duration_s),
+        bpm=tempo,
+        keyscale=key,
+        timesignature=metre,
+        steps=0,
+        seed=_resolve_seed(seed),
+        model=MUSIC_MODEL,
+    )
+
+
 def _free_gb(read_memory: MemoryReader) -> float | None:
     mem = read_memory()
     return None if mem is None else round(mem[0] - mem[1], 1)
@@ -224,6 +303,7 @@ class ImageRenderService:
         comfyui_gateway: ComfyUiMemory,
         models_dir: str = "",
         *,
+        music_repo: GeneratedMusicRepo | None = None,
         read_memory: MemoryReader = read_memory_gb,
         floor_gb: float = gpu_guard.MIN_FREE_GTT_GB,
         watch_interval: float = _WATCH_INTERVAL_S,
@@ -234,6 +314,7 @@ class ImageRenderService:
         self._imagegen = imagegen
         self._blob_store = blob_store
         self._repo = repo
+        self._music_repo = music_repo or GeneratedMusicRepo()
         self._maker = maker
         self._comfyui_gateway = comfyui_gateway
         self._models_dir = models_dir
@@ -394,9 +475,81 @@ class ImageRenderService:
             seed=spec.seed,
         )
 
+    async def render_music(
+        self,
+        *,
+        prompt: str,
+        duration_s: float,
+        bpm: int | None = None,
+        keyscale: str | None = None,
+        timesignature: str | None = None,
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> tuple[bytes, MusicSpec, RenderStats]:
+        """One instrumental track within the co-load budget, without the store: the debug probe
+        measures through this, so it measures exactly what the Music launcher does."""
+        spec = _music_spec(
+            prompt=prompt,
+            duration_s=duration_s,
+            bpm=bpm,
+            keyscale=keyscale,
+            timesignature=timesignature,
+            seed=seed,
+        )
+        model = self._require(MUSIC_MODEL)
+        spec = dataclasses.replace(spec, steps=model.steps)
+        detail = f"{spec.duration_s:g} s at {spec.bpm} BPM, {spec.steps} steps"
+        async with self._budgeted(model, detail) as stats:
+            audio = await self._imagegen.generate_music(spec, on_progress)
+        return audio, spec, stats
+
+    async def music(
+        self,
+        ctx: SessionContext,
+        *,
+        prompt: str,
+        duration_s: float,
+        bpm: int | None = None,
+        keyscale: str | None = None,
+        timesignature: str | None = None,
+        seed: object = None,
+        on_progress: OnProgress | None = None,
+    ) -> GeneratedMusic:
+        """Render a track and store it as one immutable row under the caller's RLS scope."""
+        audio, spec, stats = await self.render_music(
+            prompt=prompt,
+            duration_s=duration_s,
+            bpm=bpm,
+            keyscale=keyscale,
+            timesignature=timesignature,
+            seed=seed,
+            on_progress=on_progress,
+        )
+        sha = await self._blob_store.put(audio)
+        async with scoped_session(self._maker, ctx) as session:
+            return await self._music_repo.insert(
+                session,
+                blob_sha256=sha,
+                media_type=MUSIC_MEDIA_TYPE,
+                model=spec.model,
+                prompt=spec.prompt,
+                duration_s=spec.duration_s,
+                bpm=spec.bpm,
+                keyscale=spec.keyscale,
+                timesignature=spec.timesignature,
+                steps=spec.steps,
+                seed=spec.seed,
+                render_seconds=stats.seconds,
+            )
+
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
         if model is None or not weights.is_provisioned(self._models_dir, model):
+            if model is not None and model.kind == "music":
+                raise ModelNotInstalledError(
+                    "The music model (ACE-Step 1.5) isn't downloaded on this box yet. Run "
+                    "Ops → Update, or Download image model in Settings: it fetches it (~9 GB)."
+                )
             raise ModelNotInstalledError(
                 "The image model (FLUX.2 klein 4B) isn't downloaded on this box yet. Run "
                 "Ops → Update: it downloads the image models (~16 GB)."
@@ -575,8 +728,9 @@ class ImageRenderService:
         if room < need:
             raise NoRoomError(
                 f"Not enough free memory to render beside the loaded language model: "
-                f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and an image "
-                f"needs about {need:.0f} GB. Nothing was unloaded."
+                f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
+                f"{'a track' if model.kind == 'music' else 'an image'} needs about "
+                f"{need:.0f} GB. Nothing was unloaded."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
 

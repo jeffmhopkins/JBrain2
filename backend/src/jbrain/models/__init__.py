@@ -55,6 +55,7 @@ from jbrain.models.intake import IntakeLink, IntakeSession, IntakeSubmission
 from jbrain.models.jcode import JcodeSession
 from jbrain.models.jpet import PetMemory, PetState
 from jbrain.models.location import GeofenceState, LocationFix, PlaceGeofence
+from jbrain.models.music import GeneratedMusic
 from jbrain.models.telemetry import HostMetric, HostMetricHourly, LlmUsage
 from jbrain.models.wiki import (
     WikiArticle,
@@ -85,6 +86,7 @@ __all__ = [
     "Event",
     "Fact",
     "GeneratedImage",
+    "GeneratedMusic",
     "GeofenceState",
     "HostMetric",
     "HostMetricHourly",

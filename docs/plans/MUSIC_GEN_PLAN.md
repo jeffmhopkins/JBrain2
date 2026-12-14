@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** Scheduled · **Last verified:** 2026-12-13 · **Waves:** M0◻️ M1◻️ M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -9,6 +9,27 @@ table. Jerv also gets tools to make one-off tracks from chat, as well as the loo
 no vocals. This plan runs it the same way pictures run: ComfyUI on the box, the shared render
 core's memory rules, the BlobStore, and a background task that marks each piece ready or
 failed.
+
+## Status (2026-12-13)
+
+The owner asked for a Music launcher first, the sibling of the Images launcher, to test the
+model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in part:
+
+- ACE-Step 1.5 turbo is a **recommended** catalog entry (`image_gen/catalog.py`), so Ops →
+  Update or Settings' Download image model syncs its ~9.3 GB with no terminal step.
+- `workflows/ace_step_1_5_turbo.json` is Comfy-Org's text-to-music template in API form; the
+  driver fills tags, `[Instrumental]`, BPM, key, metre, length and seed, and reads the save
+  node's `audio` output.
+- `ImageRenderService.render_music` / `music` run under the same lock, co-load budget, watchdog
+  and keep-warm as pictures. `generated_music` (migration 0301, owner-only, immutable) stores
+  each track; `api/music_render.py` serves generate, the library, the audio and delete.
+- `POST /api/debug/image/music-probe` renders a track unstored and reports its cost and its
+  real-time factor, which is how `coload_gb` (14 GB, unmeasured) and speed get measured.
+- The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
+  pick (`../mocks/music-launcher/`).
+
+Left in M0: the on-box run (install, a 30 s and a 2 min track, the measured `coload_gb`, and
+the editing route for repaint and lego). Left in M1: the editing route itself.
 
 ## 1. Model choice
 

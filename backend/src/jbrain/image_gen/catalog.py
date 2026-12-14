@@ -57,7 +57,7 @@ class ImageModel:
 
     id: str  # stable settings-choice id
     label: str  # human label for the settings screen
-    kind: str  # "generate" (text->image) or "edit" (image->image)
+    kind: str  # "generate" (text->image), "edit" (image->image) or "music" (text->audio)
     workflow: str  # the workflows/ template filename the driver fills for it
     files: tuple[ImageFile, ...]  # everything ComfyUI needs to run it
     size_gb: float  # total on-disk download
@@ -103,6 +103,41 @@ _KLEIN_COLOAD_GB = 25.0
 _KLEIN_STEPS = 4
 
 
+# ACE-Step 1.5 turbo (ACE Studio + StepFun, MIT), Comfy-Org's split: the 8-step distilled DiT,
+# the two Qwen3 text encoders (0.6B for the caption, 1.7B as the planner that writes the audio
+# codes) and the music VAE. The standard model, not XL: ~9 GB of bf16 weights fit beside Qwen4
+# where XL's ~18.5 GB would not leave room for klein too (docs/plans/MUSIC_GEN_PLAN.md).
+_ACE_REPO = "Comfy-Org/ACE-Step-1.5"
+_ACE_FILES = (
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/diffusion_models/acestep_v1.5_turbo.safetensors",
+        dest_subdir="diffusion_models",
+    ),
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/text_encoders/qwen_0.6b_ace15.safetensors",
+        dest_subdir="text_encoders",
+    ),
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/text_encoders/qwen_1.7b_ace15.safetensors",
+        dest_subdir="text_encoders",
+    ),
+    ImageFile(
+        hf_repo=_ACE_REPO,
+        repo_path="split_files/vae/ace_1.5_vae.safetensors",
+        dest_subdir="vae",
+    ),
+)
+_ACE_SIZE_GB = 9.3
+_ACE_RESIDENT_GB = 9.5
+# Unmeasured: the weights plus the planner's KV and a few minutes of latent, with headroom.
+# The debug music probe is how it gets measured on the box, as klein's was.
+_ACE_COLOAD_GB = 14.0
+_ACE_STEPS = 8
+
+
 # Order is the order the settings screen and setup prompt present them.
 CATALOG: tuple[ImageModel, ...] = (
     ImageModel(
@@ -132,6 +167,20 @@ CATALOG: tuple[ImageModel, ...] = (
         recommended=True,
         note="The same klein weights driven through the reference-latent edit graph (up to two "
         "extra reference images), so edit adds no download.",
+    ),
+    ImageModel(
+        id="ace-step-1.5-turbo",
+        label="ACE-Step 1.5 · music",
+        kind="music",
+        workflow="ace_step_1_5_turbo.json",
+        files=_ACE_FILES,
+        size_gb=_ACE_SIZE_GB,
+        vram_gb=_ACE_RESIDENT_GB,
+        coload_gb=_ACE_COLOAD_GB,
+        steps=_ACE_STEPS,
+        recommended=True,
+        note="Instrumental music from a style prompt, BPM, key and length (10 s to 4 min), "
+        "8 distilled steps, beside the loaded LLM. MIT.",
     ),
 )
 

@@ -21,6 +21,7 @@ import type {
   EntityOut,
   FactOut,
   GeneratedImageOut,
+  GeneratedMusicOut,
   GraphEdge,
   GrowbotCal,
   GrowbotCheckpoint,
@@ -2052,6 +2053,17 @@ const IMAGE_SETTINGS: ImageSettings = {
       disk_gb: 16.1,
       vram_gb: 16.5,
       note: "Same weights as generate; edits with up to 3 reference images.",
+    },
+    {
+      id: "ace-step-1.5-turbo",
+      label: "ACE-Step 1.5 turbo · music",
+      kind: "music",
+      enabled: true,
+      recommended: true,
+      size_gb: 9.3,
+      disk_gb: 9.3,
+      vram_gb: 9.5,
+      note: "Instrumental tracks; renders beside the loaded language model.",
     },
   ],
   memory: { total_gb: 128, free_gb: 96 },
@@ -4512,6 +4524,140 @@ function recordRender(kind: "generate" | "edit", spec: MockGenSpec): GeneratedIm
   return out;
 }
 
+// The music launcher's library, newest first, and the fabricated render. Which state it
+// serves is read off the dev server's URL (`?music=empty|error|notinstalled|noroom|failed`),
+// as the SDR library does: the screen has no field to hide a switch in.
+function mockMusicState(): string {
+  try {
+    return new URLSearchParams(window.location.search).get("music") ?? "default";
+  } catch {
+    return "default";
+  }
+}
+
+let musicLibrary: GeneratedMusicOut[] = [];
+let musicSeq = 0;
+const MUSIC_RENDER_MS = 2600;
+
+function seedMusicLibrary(): GeneratedMusicOut[] {
+  const base = Date.parse("2026-12-12T21:14:00Z");
+  const seeds: Array<Omit<GeneratedMusicOut, "id" | "createdAt" | "model">> = [
+    {
+      prompt: "calm space, glassy arpeggios, wide reverb",
+      durationS: 45,
+      bpm: 84,
+      keyscale: "G major",
+      timesignature: "4",
+      seed: 550193,
+      renderSeconds: 29,
+    },
+    {
+      prompt: "derelict hull, metallic creaks, sparse piano, cold air",
+      durationS: 180,
+      bpm: 60,
+      keyscale: "A minor",
+      timesignature: "3",
+      seed: 88120417,
+      renderSeconds: 112,
+    },
+    {
+      prompt: "combat, driving percussion, distorted bass, alarms far off",
+      durationS: 60,
+      bpm: 140,
+      keyscale: "E minor",
+      timesignature: "4",
+      seed: 3310772,
+      renderSeconds: 40,
+    },
+    {
+      prompt: "starport bustle, warm keys, soft electronic beat",
+      durationS: 120,
+      bpm: 110,
+      keyscale: "F major",
+      timesignature: "4",
+      seed: 7012,
+      renderSeconds: 76,
+    },
+    {
+      prompt: "tense corridor, ticking pulse, low strings",
+      durationS: 90,
+      bpm: 96,
+      keyscale: "C minor",
+      timesignature: "4",
+      seed: 41902266,
+      renderSeconds: 58,
+    },
+  ];
+  return seeds.map((s, i) => ({
+    ...s,
+    id: `mock-track-${musicSeq++}`,
+    model: "ace-step-1.5-turbo",
+    createdAt: new Date(base - i * 26 * 3_600_000).toISOString(),
+  }));
+}
+musicLibrary = seedMusicLibrary();
+
+interface MockMusicSpec {
+  prompt?: string;
+  durationS?: number;
+  bpm?: number | null;
+  keyscale?: string | null;
+  timesignature?: string;
+  seed?: number | null;
+}
+
+function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
+  const durationS = spec.durationS ?? 60;
+  const out: GeneratedMusicOut = {
+    id: `mock-track-${musicSeq++}`,
+    prompt: spec.prompt ?? "",
+    durationS,
+    bpm: spec.bpm ?? 90,
+    keyscale: spec.keyscale ?? "D minor",
+    timesignature: spec.timesignature ?? "4",
+    seed: spec.seed ?? Math.floor(Math.random() * 4_294_967_295),
+    model: "ace-step-1.5-turbo",
+    renderSeconds: Math.round(12 + durationS * 0.5),
+    createdAt: new Date().toISOString(),
+  };
+  musicLibrary.unshift(out);
+  return out;
+}
+
+// A quiet two-note drone the length of the track (8 kHz, 8-bit mono WAV), so the mock
+// player has real audio to play and scrub; the pitch is keyed off the seed so tracks differ.
+function mockTrackWav(track: GeneratedMusicOut): Blob {
+  const rate = 8000;
+  const n = rate * track.durationS;
+  const bytes = new Uint8Array(44 + n);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, str: string) => {
+    for (let i = 0; i < str.length; i++) bytes[at + i] = str.charCodeAt(i);
+  };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + n, true);
+  text(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  text(36, "data");
+  view.setUint32(40, n, true);
+  const root = 110 * 2 ** ((track.seed % 12) / 12);
+  const beat = rate * (60 / track.bpm);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const pulse = 0.6 + 0.4 * Math.exp(-((i % beat) / beat) * 4);
+    const v =
+      (Math.sin(2 * Math.PI * root * t) + 0.5 * Math.sin(2 * Math.PI * root * 1.5 * t)) / 1.5;
+    bytes[44 + i] = 128 + Math.round(v * pulse * 22);
+  }
+  return new Blob([bytes], { type: "audio/wav" });
+}
+
 const VALID_DOMAINS = new Set(["general", "health", "finance", "location"]);
 
 // Fake passage search over the note fixtures: substring match per term, a
@@ -6718,7 +6864,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
   }
 
   // The on-box image service (ComfyUI) surfaced in the LLM drawer.
-  if (path === "/api/settings/image" && method === "GET") return json(IMAGE_SETTINGS);
+  if (path === "/api/settings/image" && method === "GET") {
+    // `?music=notinstalled` shows the music launcher's Not installed state.
+    if (mockMusicState() !== "notinstalled") return json(IMAGE_SETTINGS);
+    return json({
+      ...IMAGE_SETTINGS,
+      models: IMAGE_SETTINGS.models.map((m) =>
+        m.kind === "music" ? { ...m, enabled: false, disk_gb: null } : m,
+      ),
+    });
+  }
   if (path === "/api/settings/image/keep-warm") {
     if (method === "PUT") imageKeepWarm = Number(JSON.parse(String(init?.body)).seconds);
     return json({ seconds: imageKeepWarm });
@@ -6968,6 +7123,46 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const blob = attachmentBlobs.get(decodeURIComponent(blobMatch[1] ?? ""));
     if (!blob) return json({ detail: "unknown attachment" }, 404);
     return new Response(blob, { status: 200, headers: { "Content-Type": blob.type } });
+  }
+
+  // Music launcher. The render waits a couple of seconds (the honest delay) and the
+  // URL's `?music=` picks the empty, error and refusal states.
+  if (path === "/api/music/generated" && method === "GET") {
+    const state = mockMusicState();
+    if (state === "error") return json({ detail: "the music library didn't load" }, 500);
+    return json(state === "empty" ? [] : musicLibrary);
+  }
+  if (path === "/api/music/generate" && method === "POST") {
+    const state = mockMusicState();
+    await new Promise((resolve) => setTimeout(resolve, MUSIC_RENDER_MS));
+    if (state === "noroom") {
+      return json(
+        {
+          detail:
+            "Not enough free memory to render beside the loaded language model: 8.2 GB free " +
+            "above the 6 GB floor, and a track needs about 14 GB. Nothing was unloaded.",
+        },
+        503,
+      );
+    }
+    if (state === "failed") return json({ detail: "the music model failed mid-render" }, 502);
+    return json(recordMusic(JSON.parse(String(init?.body)) as MockMusicSpec));
+  }
+  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio)?$/);
+  if (musicMatch) {
+    const trackId = decodeURIComponent(musicMatch[1] ?? "");
+    const track = musicLibrary.find((t) => t.id === trackId);
+    if (!track) return json({ detail: "track not found" }, 404);
+    if (musicMatch[2] && method === "GET") {
+      return new Response(mockTrackWav(track), {
+        status: 200,
+        headers: { "Content-Type": "audio/wav" },
+      });
+    }
+    if (!musicMatch[2] && method === "DELETE") {
+      musicLibrary = musicLibrary.filter((t) => t.id !== trackId);
+      return new Response(null, { status: 204 });
+    }
   }
 
   // Image launcher (Wave L1). The gallery list, and the direct generate/edit
