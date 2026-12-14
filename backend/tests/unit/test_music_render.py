@@ -1,0 +1,341 @@
+"""On-box music through the shared render core (docs/plans/MUSIC_GEN_PLAN.md): the request's
+validation and defaults, the installed gate, the co-load refusal, the row it stores, the
+ComfyUI graph the driver fills, and the debug probe's speed reading. FakeImageGen, no network."""
+
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import HTTPException
+
+from jbrain.api import debug_image
+from jbrain.db.session import SessionContext
+from jbrain.image_gen import catalog
+from jbrain.image_gen.comfyui import INSTRUMENTAL_LYRICS, ComfyUiImageGen, MusicSpec
+from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
+from jbrain.image_gen.render import (
+    MUSIC_DEFAULT_BPM,
+    MUSIC_DEFAULT_KEY,
+    MUSIC_MODEL,
+    ImageRenderService,
+    ModelNotInstalledError,
+    NoRoomError,
+    RenderValidationError,
+)
+from jbrain.models.music import GeneratedMusic
+from tests.unit.fakes import FakeComfyUiGateway
+
+_OWNER = SessionContext(principal_id="owner-1", principal_kind="owner")
+PRINCIPAL: Any = SimpleNamespace(kind="debug")
+
+
+class _Blobs:
+    def __init__(self) -> None:
+        self.blobs: dict[str, bytes] = {}
+
+    async def put(self, data: bytes) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        self.blobs[digest] = data
+        return digest
+
+
+class _MusicRepo:
+    def __init__(self) -> None:
+        self.inserted: dict | None = None
+
+    async def insert(self, session: object, **kw: object) -> GeneratedMusic:
+        self.inserted = dict(kw)
+        return GeneratedMusic(**kw)  # type: ignore[arg-type]
+
+
+class _ImageRepo:
+    async def insert(self, session: object, **kw: object) -> object:
+        return SimpleNamespace(**kw)
+
+
+@pytest.fixture(autouse=True)
+def _no_db_or_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    import jbrain.image_gen.render as render_mod
+
+    class _Scoped:
+        def __init__(self, _maker: object, _ctx: object) -> None: ...
+
+        async def __aenter__(self) -> object:
+            return object()
+
+        async def __aexit__(self, *exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(render_mod, "scoped_session", _Scoped)
+    monkeypatch.setattr("jbrain.llm.local_weights.drop_image_model_page_cache", lambda _d: 0.0)
+
+
+def _provision(root: Path, *model_ids: str) -> str:
+    files = [
+        f
+        for mid in (model_ids or (MUSIC_MODEL,))
+        for f in catalog.get(mid).files  # type: ignore[union-attr]
+    ]
+    for f in files:
+        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    return str(root)
+
+
+async def _no_sleep(_: float) -> None:
+    return None
+
+
+def _service(
+    models_dir: str,
+    *,
+    free_gb: float = 60.0,
+    imagegen: object | None = None,
+    gateway: FakeComfyUiGateway | None = None,
+    idle_unload_s: float = 0.0,
+    sleep: Any = None,
+) -> tuple[ImageRenderService, FakeImageGen, _MusicRepo, _Blobs]:
+    fake = imagegen or FakeImageGen()
+    repo, blobs = _MusicRepo(), _Blobs()
+    svc = ImageRenderService(
+        fake,  # type: ignore[arg-type]
+        blobs,  # type: ignore[arg-type]
+        _ImageRepo(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        gateway or FakeComfyUiGateway(),
+        models_dir,
+        music_repo=repo,  # type: ignore[arg-type]
+        read_memory=lambda: (121.0, 121.0 - free_gb),
+        floor_gb=6.0,
+        idle_unload_s=idle_unload_s,
+        sleep=sleep or _no_sleep,
+    )
+    return svc, fake, repo, blobs  # type: ignore[return-value]
+
+
+async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> None:
+    svc, fake, repo, blobs = _service(_provision(tmp_path))
+    row = await svc.music(_OWNER, prompt="  ambient drones  ", duration_s=30, seed=5)
+    spec = fake.last_music
+    assert spec is not None
+    assert (spec.prompt, spec.duration_s, spec.seed) == ("ambient drones", 30.0, 5)
+    assert (spec.bpm, spec.keyscale, spec.timesignature) == (
+        MUSIC_DEFAULT_BPM,
+        MUSIC_DEFAULT_KEY,
+        "4",
+    )
+    assert spec.steps == 8 and spec.model == MUSIC_MODEL
+    assert repo.inserted is not None
+    assert repo.inserted["media_type"] == "audio/mpeg"
+    assert blobs.blobs[repo.inserted["blob_sha256"]] == FAKE_MP3
+    assert row.bpm == MUSIC_DEFAULT_BPM and row.render_seconds >= 0
+
+
+async def test_the_callers_tempo_key_and_metre_are_used(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path))
+    await svc.music(
+        _OWNER, prompt="combat", duration_s=60, bpm=150, keyscale="F# minor", timesignature="6"
+    )
+    assert fake.last_music is not None
+    assert (fake.last_music.bpm, fake.last_music.keyscale, fake.last_music.timesignature) == (
+        150,
+        "F# minor",
+        "6",
+    )
+
+
+@pytest.mark.parametrize(
+    ("kw", "match"),
+    [
+        ({"prompt": " "}, "prompt"),
+        ({"duration_s": 5}, "length"),
+        ({"duration_s": 600}, "length"),
+        ({"bpm": 20}, "bpm"),
+        ({"keyscale": "H minor"}, "key"),
+        ({"timesignature": "5"}, "time signature"),
+        ({"seed": -1}, "seed"),
+    ],
+)
+async def test_a_bad_request_is_refused_before_any_render(
+    tmp_path: Path, kw: dict, match: str
+) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path))
+    args: dict[str, Any] = {"prompt": "ambient", "duration_s": 30.0, **kw}
+    with pytest.raises(RenderValidationError, match=match):
+        await svc.music(_OWNER, **args)
+    assert fake.last_music is None
+
+
+async def test_without_its_weights_the_message_names_the_music_model(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(str(tmp_path))
+    with pytest.raises(ModelNotInstalledError, match="ACE-Step") as exc:
+        await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert "Ops → Update" in str(exc.value)
+    assert fake.last_music is None
+
+
+async def test_no_room_beside_the_llm_is_refused_with_the_numbers(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path), free_gb=10.0)
+    with pytest.raises(NoRoomError, match="a track needs about 14 GB"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is None
+
+
+async def test_the_driver_fills_the_ace_step_graph() -> None:
+    """Every knob lands on the node the graph reads it from, and the save node's audio output
+    is the file fetched back."""
+    submitted: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/prompt":
+            submitted.append(json.loads(request.content)["prompt"])
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if request.url.path == "/history/p1":
+            out = {"10": {"audio": [{"filename": "music_00001_.mp3", "subfolder": "jbrain"}]}}
+            return httpx.Response(200, json={"p1": {"outputs": out}})
+        if request.url.path == "/view":
+            assert request.url.params["filename"] == "music_00001_.mp3"
+            return httpx.Response(200, content=FAKE_MP3)
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        spec = MusicSpec(
+            prompt="tension, strings",
+            duration_s=45.0,
+            bpm=110,
+            keyscale="C minor",
+            timesignature="3",
+            steps=8,
+            seed=77,
+            model=MUSIC_MODEL,
+        )
+        assert await gen.generate_music(spec) == FAKE_MP3
+    (graph,) = submitted
+    encode = graph["5"]["inputs"]
+    assert encode["tags"] == "tension, strings" and encode["lyrics"] == INSTRUMENTAL_LYRICS
+    assert (encode["bpm"], encode["duration"], encode["keyscale"]) == (110, 45.0, "C minor")
+    assert (encode["timesignature"], encode["seed"]) == ("3", 77)
+    assert graph["7"]["inputs"]["seconds"] == 45.0
+    assert (graph["8"]["inputs"]["seed"], graph["8"]["inputs"]["steps"]) == (77, 8)
+
+
+async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) -> None:
+    svc, _, repo, blobs = _service(_provision(tmp_path))
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    body = debug_image.MusicProbeRequest(duration_s=30, seed=3, include_audio=True)
+    out = await debug_image.music_probe(body, request, PRINCIPAL)
+    assert (out.model, out.duration_s, out.seed) == (MUSIC_MODEL, 30.0, 3)
+    assert out.coload_gb == 14.0 and out.audio_base64
+    assert out.realtime_factor >= 0
+    assert repo.inserted is None and blobs.blobs == {}
+
+
+async def test_the_music_probe_maps_errors(tmp_path: Path) -> None:
+    off: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace()
+    )
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe(debug_image.MusicProbeRequest(), off, PRINCIPAL)
+    assert exc.value.status_code == 409
+
+    svc, _, _, _ = _service(_provision(tmp_path), free_gb=10.0)
+    tight: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe(debug_image.MusicProbeRequest(), tight, PRINCIPAL)
+    assert exc.value.status_code == 503
+
+    bad = debug_image.MusicProbeRequest(duration_s=1)
+    svc, _, _, _ = _service(_provision(tmp_path))
+    ok: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.music_probe(bad, ok, PRINCIPAL)
+    assert exc.value.status_code == 400
+
+
+async def test_a_random_track_seed_survives_a_javascript_number(tmp_path: Path) -> None:
+    """The launcher's Reuse sends the seed back as a JS number: exact only below 2**53."""
+    svc, fake, _, _ = _service(_provision(tmp_path))
+    for _ in range(20):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30)
+        assert fake.last_music is not None and fake.last_music.seed < 2**53
+    with pytest.raises(RenderValidationError, match="seed"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30, seed=2**53)
+
+
+async def test_switching_models_frees_the_other_warm_model_first(tmp_path: Path) -> None:
+    """klein warm before a track (or a track before a picture): the render needs none of the
+    other model's weights, so it is freed rather than counted against the room."""
+    gateway = FakeComfyUiGateway()
+
+    async def sleep(seconds: float) -> None:
+        # The watchdog's 1 s ticks pass; the 300 s keep-warm timer never comes due here.
+        if seconds >= 300:
+            await asyncio.Event().wait()
+
+    svc, _, _, _ = _service(
+        _provision(tmp_path, MUSIC_MODEL, "flux2-klein-4b"),
+        gateway=gateway,
+        idle_unload_s=300,
+        sleep=sleep,
+    )
+    await svc.generate(_OWNER, prompt="a ship", aspect="square", resolution="tiny")
+    assert gateway.frees == [], "klein stays warm on its keep-warm timer"
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert len(gateway.frees) == 1, "klein freed before the track was admitted"
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert len(gateway.frees) == 1, "the same model warm is kept"
+
+
+async def test_render_seconds_are_the_render_alone(tmp_path: Path) -> None:
+    svc, _, repo, _ = _service(_provision(tmp_path))
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert repo.inserted is not None and repo.inserted["render_seconds"] >= 0.0
+
+
+async def test_a_freed_model_is_waited_for_before_admission(tmp_path: Path) -> None:
+    """ComfyUI's /free unloads a moment after it answers: the track is admitted once the
+    room shows, not refused against klein's departing weights."""
+    gateway = FakeComfyUiGateway()
+    readings: list[float] = []
+
+    def read() -> tuple[float, float]:
+        # Tight until the free has been asked for, then the room comes back two reads later.
+        free = 10.0 if len(gateway.frees) == 0 or len(readings) < 3 else 60.0
+        if gateway.frees:
+            readings.append(free)
+        return 121.0, 121.0 - free
+
+    async def sleep(seconds: float) -> None:
+        if seconds >= 300:
+            await asyncio.Event().wait()
+
+    fake = FakeImageGen()
+    svc = ImageRenderService(
+        fake,
+        _Blobs(),  # type: ignore[arg-type]
+        _ImageRepo(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        gateway,
+        _provision(tmp_path, MUSIC_MODEL, "flux2-klein-4b"),
+        music_repo=_MusicRepo(),  # type: ignore[arg-type]
+        read_memory=lambda: (121.0, 61.0),
+        floor_gb=6.0,
+        idle_unload_s=300,
+        sleep=sleep,
+    )
+    await svc.generate(_OWNER, prompt="a ship", aspect="square", resolution="tiny")
+    svc._read_memory = read
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is not None and len(gateway.frees) == 1

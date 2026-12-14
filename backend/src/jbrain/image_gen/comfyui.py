@@ -96,6 +96,16 @@ _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),
 }
 
+# ACE-Step's graph is one KSampler, with the music's own knobs on its text encoder: the tags,
+# BPM, key, metre, length and the planner's seed all ride node 5, the latent's length node 7.
+_MUSIC_TEMPLATE = "ace_step_1_5_turbo.json"
+_MUSIC_ENCODE = "5"
+_MUSIC_LATENT = "7"
+_MUSIC_SAMPLER = "8"
+_MUSIC_GRAPHS: dict[str, str] = {"ace-step-1.5-turbo": _MUSIC_TEMPLATE}
+# ACE-Step reads lyrics; this tag is its convention for "no vocals".
+INSTRUMENTAL_LYRICS = "[Instrumental]"
+
 _INPUT_IMAGE_KEY = "image"
 
 # Up to 3 images total: the primary (the one being edited) plus up to 2 extra references.
@@ -152,6 +162,21 @@ class EditSpec:
     megapixels: float  # the output's total-pixel budget (the source is scaled to it)
 
 
+@dataclass(frozen=True)
+class MusicSpec:
+    """A text→music request: the style tags plus the musical frame ACE-Step conditions on.
+    `keyscale` and `timesignature` are already in the node's own vocabulary ("D minor", "4")."""
+
+    prompt: str
+    duration_s: float
+    bpm: int
+    keyscale: str
+    timesignature: str
+    steps: int
+    seed: int
+    model: str
+
+
 class ImageGen(Protocol):
     async def generate(
         self, spec: GenSpec, on_progress: OnProgress | None = None
@@ -165,6 +190,10 @@ class ImageGen(Protocol):
         *,
         extra_sources: Sequence[bytes] = (),
     ) -> bytes: ...  # PNG bytes — `source` is primary; `extra_sources` are references
+
+    async def generate_music(
+        self, spec: MusicSpec, on_progress: OnProgress | None = None
+    ) -> bytes: ...  # MP3 bytes
 
 
 def _load_template(name: str) -> dict[str, Any]:
@@ -209,6 +238,26 @@ class ComfyUiImageGen:
             workflow[node]["inputs"]["width"] = spec.width
             workflow[node]["inputs"]["height"] = spec.height
         return await self._run(workflow, on_progress)
+
+    async def generate_music(self, spec: MusicSpec, on_progress: OnProgress | None = None) -> bytes:
+        template = _MUSIC_GRAPHS.get(spec.model)
+        if template is None:
+            raise ImageGenError(f"no music graph for model {spec.model!r}")
+        workflow = _load_template(template)
+        encode = workflow[_MUSIC_ENCODE]["inputs"]
+        encode["tags"] = spec.prompt
+        encode["lyrics"] = INSTRUMENTAL_LYRICS
+        encode["bpm"] = spec.bpm
+        encode["duration"] = spec.duration_s
+        encode["keyscale"] = spec.keyscale
+        encode["timesignature"] = spec.timesignature
+        # The planner samples its audio codes from this seed, the sampler its noise: one seed
+        # for both, so a recorded seed repeats the whole track.
+        encode["seed"] = spec.seed
+        workflow[_MUSIC_LATENT]["inputs"]["seconds"] = spec.duration_s
+        workflow[_MUSIC_SAMPLER]["inputs"]["seed"] = spec.seed
+        workflow[_MUSIC_SAMPLER]["inputs"]["steps"] = spec.steps
+        return await self._run(workflow, on_progress, output="audio")
 
     @staticmethod
     def _gen_graph(model: str) -> tuple[str, _Binding]:
@@ -285,16 +334,20 @@ class ComfyUiImageGen:
             }
             guider[side] = [ref_id, 0]
 
-    async def _run(self, workflow: dict[str, Any], on_progress: OnProgress | None) -> bytes:
-        """Submit + await the final image. With `on_progress` we drive ComfyUI's
-        WebSocket for live step/preview ticks; without one we use the plain
-        submit→poll path (the fake + every existing caller)."""
+    async def _run(
+        self, workflow: dict[str, Any], on_progress: OnProgress | None, *, output: str = "images"
+    ) -> bytes:
+        """Submit + await the final file. `output` is the history key the save node reports
+        under ("images" or "audio"). With `on_progress` we drive ComfyUI's WebSocket for live
+        step/preview ticks; without one we use the plain submit→poll path."""
         if on_progress is None:
             prompt_id = await self._submit(workflow)
-            return await self._await(prompt_id)
-        return await self._run_ws(workflow, on_progress)
+            return await self._await(prompt_id, output)
+        return await self._run_ws(workflow, on_progress, output)
 
-    async def _run_ws(self, workflow: dict[str, Any], on_progress: OnProgress) -> bytes:
+    async def _run_ws(
+        self, workflow: dict[str, Any], on_progress: OnProgress, output: str = "images"
+    ) -> bytes:
         """Connect ComfyUI's /ws FIRST (so no early frames are missed), submit under
         the same client_id, drive `on_progress` from the progress + preview frames
         until the run ends, then fetch the final image over HTTP (already complete)."""
@@ -313,7 +366,7 @@ class ComfyUiImageGen:
         except (OSError, InvalidURI, WebSocketException) as exc:
             raise ImageGenError(f"ComfyUI websocket failed: {exc}") from exc
         assert prompt_id is not None  # set before any normal exit from the `with`
-        return await self._await(prompt_id)
+        return await self._await(prompt_id, output)
 
     async def _drive_ws(
         self, ws: AsyncIterable[str | bytes], prompt_id: str, on_progress: OnProgress
@@ -407,21 +460,21 @@ class ComfyUiImageGen:
             raise ImageGenError(f"ComfyUI rejected the workflow: {body!r}")
         return str(prompt_id)
 
-    async def _await(self, prompt_id: str) -> bytes:
-        """Poll /history until the run's outputs carry an image, then fetch it.
+    async def _await(self, prompt_id: str, output: str = "images") -> bytes:
+        """Poll /history until the run's outputs carry a file under `output`, then fetch it.
 
         Bounded by the overall timeout; each empty poll sleeps `poll_interval`."""
         deadline = self._monotonic() + self._timeout
         while True:
-            image_ref = await self._poll_once(prompt_id)
+            image_ref = await self._poll_once(prompt_id, output)
             if image_ref is not None:
                 return await self._fetch_view(image_ref)
             if self._monotonic() >= deadline:
                 raise ImageGenTimeout(f"ComfyUI did not finish within {self._timeout:g}s")
             await self._sleep(self._poll_interval)
 
-    async def _poll_once(self, prompt_id: str) -> dict[str, Any] | None:
-        """Return the first output image ref once present, else None (keep polling)."""
+    async def _poll_once(self, prompt_id: str, output: str = "images") -> dict[str, Any] | None:
+        """Return the first output file ref under `output` once present, else None."""
         try:
             resp = await self._client.get(f"{self._base}/history/{prompt_id}")
             resp.raise_for_status()
@@ -445,7 +498,7 @@ class ComfyUiImageGen:
         if not isinstance(outputs, dict):
             return None
         for node_output in outputs.values():
-            images = node_output.get("images") if isinstance(node_output, dict) else None
+            images = node_output.get(output) if isinstance(node_output, dict) else None
             if isinstance(images, list) and images:
                 first = images[0]
                 if isinstance(first, dict) and first.get("filename"):

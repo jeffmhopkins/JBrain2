@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Sequence
 
-from jbrain.image_gen.comfyui import EditSpec, GenSpec, OnProgress
+from jbrain.image_gen.comfyui import EditSpec, GenSpec, MusicSpec, OnProgress
 
 # A known-good 1x1 truecolor PNG — real \x89PNG\r\n\x1a\n magic + IHDR/IDAT/IEND.
 _PNG_1X1 = base64.b64decode(
@@ -19,6 +19,9 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # An edit has no requested dims (the graph keeps the source aspect), so the fake answers with a
 # fixed ~1 MP size unless a test overrides it.
 _EDIT_DIMS = (1024, 1024)
+# An ID3v2 header and one MPEG-1 Layer III frame header: enough for the audio sniff to call it
+# an MP3, which is all the store and serve paths look at.
+FAKE_MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x64" + b"\x00" * 64
 
 
 def _png_with_dims(width: int, height: int) -> bytes:
@@ -51,6 +54,7 @@ class FakeImageGen:
         # (step, total, preview) ticks the last call emitted — lets a test assert the
         # handler wired its progress callback through.
         self.progress: list[tuple[int, int, bytes | None]] = []
+        self.last_music: MusicSpec | None = None
 
     def _emit(self, on_progress: OnProgress | None, steps: int) -> None:
         """Simulate a 50% then 100% tick (with a tiny preview) when a callback is given."""
@@ -78,3 +82,8 @@ class FakeImageGen:
         self.last_sources = [source, *extra_sources]
         self._emit(on_progress, spec.steps)
         return _png_with_dims(*(self.out_dims or _EDIT_DIMS))
+
+    async def generate_music(self, spec: MusicSpec, on_progress: OnProgress | None = None) -> bytes:
+        self.last_music = spec
+        self._emit(on_progress, spec.steps)
+        return FAKE_MP3

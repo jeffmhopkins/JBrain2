@@ -16,7 +16,7 @@ def test_catalog_entries_are_well_formed() -> None:
     ids = [m.id for m in catalog.CATALOG]
     assert len(ids) == len(set(ids)), "catalog ids must be unique"
     for m in catalog.CATALOG:
-        assert m.kind in {"generate", "edit"}
+        assert m.kind in {"generate", "edit", "music"}
         assert m.files, "a model must download at least one file"
         assert m.steps > 0
         # Every file lands in a ComfyUI subdir the server actually reads.
@@ -40,8 +40,29 @@ def test_every_model_references_a_real_workflow_template() -> None:
         assert (workflows / m.workflow).is_file(), f"{m.id} -> missing {m.workflow}"
 
 
-def test_recommended_set_is_klein_generate_and_edit() -> None:
-    assert catalog.recommended_ids() == ("flux2-klein-4b", "flux2-klein-4b-edit")
+def test_recommended_set_is_klein_and_the_music_model() -> None:
+    # Recommended is what Ops → Update syncs, so music installs with no terminal step.
+    assert catalog.recommended_ids() == (
+        "flux2-klein-4b",
+        "flux2-klein-4b-edit",
+        "ace-step-1.5-turbo",
+    )
+
+
+def test_the_music_model_is_ace_step_turbo_and_its_template_names_its_files() -> None:
+    """The graph loads weights by file name, so the template and the catalog must agree."""
+    model = catalog.get("ace-step-1.5-turbo")
+    assert model is not None and model.kind == "music" and model.steps == 8
+    names = {Path(f.repo_path).name for f in model.files}
+    raw = (resources.files("jbrain.image_gen") / "workflows" / model.workflow).read_text()
+    graph = json.loads(raw)
+    loaded = {
+        v
+        for node in graph.values()
+        for k, v in node["inputs"].items()
+        if k in {"unet_name", "clip_name1", "clip_name2", "vae_name"}
+    }
+    assert loaded == names
 
 
 def test_generate_and_edit_are_the_same_weights() -> None:

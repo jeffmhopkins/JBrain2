@@ -142,6 +142,7 @@ from jbrain.api import (
     member,
     minecraft_share,
     mqtt,
+    music_render,
     notes,
     notifications,
     ops,
@@ -293,6 +294,7 @@ from jbrain.minecraft.door import DaveDoor, run_dave_door
 from jbrain.minecraft.sessions import SessionDrain, run_session_drain
 from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
@@ -726,6 +728,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
         app.state.generated_image_repo = GeneratedImageRepo()
+        app.state.generated_music_repo = GeneratedMusicRepo()
         app.state.backup_shelf = FsBackupShelf(settings.backups_dir)
         app.state.job_queue = PgJobQueue(maker)
         # Deferred media-analysis results (DEFERRED_TOOL_CALLS_PLAN.md P2): the store the
@@ -1311,6 +1314,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # render drops their page-cache copy so it never counts against the budget.
                 models_dir=settings.comfyui_models_dir,
                 keep_warm_loader=lambda: settings_store.image_keep_warm_s(SYSTEM_CTX),
+                music_repo=app.state.generated_music_repo,
             )
         else:
             app.state.image_gen = None
@@ -2428,6 +2432,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(images_render.list_router, prefix="/api")
     if settings.comfyui_url:
         app.include_router(images_render.router, prefix="/api")
+    # The Music launcher: the library always, the render only where ComfyUI is configured.
+    app.include_router(music_render.list_router, prefix="/api")
+    if settings.comfyui_url:
+        app.include_router(music_render.router, prefix="/api")
     app.include_router(image_settings_api.router, prefix="/api")
     # Public, unauthenticated setup-script delivery (irm .../install/grok.ps1 | iex).
     # Carries no secrets; the script prompts for the access token at runtime.
