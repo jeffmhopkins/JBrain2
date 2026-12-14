@@ -1,5 +1,6 @@
 """The owner-only Music launcher API (docs/plans/MUSIC_GEN_PLAN.md): render a track with
-ACE-Step 1.5 through the shared render core, list and delete the library, and serve a track.
+ACE-Step 1.5 through the shared render core, list and delete the library, file a track (name,
+star, tags, in or out of the library), share one at a JShare link, and serve a track.
 
 `POST /music/jobs` starts a render in the background and `GET /music/jobs/{id}` reports its
 step and its track, so a long render never holds a request past the tunnel's edge timeout;
@@ -16,6 +17,7 @@ Every route is `OwnerDep` and runs on an RLS-scoped session over the owner-only
 
 from __future__ import annotations
 
+import re
 from typing import cast
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -24,7 +26,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.api.deps import OwnerDep
+from jbrain.api import jshare as jshare_api
+from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import scoped_session
@@ -40,6 +43,8 @@ from jbrain.image_gen.render import (
     NoRoomError,
     RenderValidationError,
 )
+from jbrain.jshare import store as jshare_store
+from jbrain.jshare.content import new_slug
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop_store
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
@@ -76,6 +81,12 @@ class GeneratedMusicOut(_CamelModel):
     media_type: str
     # A seamless loop's length in whole bars (make_loop), None for a plain track.
     loop_bars: int | None
+    # The library's own fields: the owner's name (blank: the screen names it from the style),
+    # star, tags, and whether the library lists it (a chat track starts outside).
+    title: str
+    starred: bool
+    tags: list[str]
+    in_library: bool
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -114,6 +125,10 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         language=row.language,
         media_type=row.media_type,
         loop_bars=row.loop_bars,
+        title=row.title,
+        starred=row.starred,
+        tags=list(row.tags),
+        in_library=row.in_library,
     )
 
 
@@ -157,6 +172,117 @@ async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request
         media_type=row.media_type,
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+@list_router.get("/generated/{music_id}")
+async def get_generated_music(
+    music_id: str, owner: OwnerDep, request: Request
+) -> GeneratedMusicOut:
+    """One track, in the library or not: the chat card asks whether its track was added."""
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _repo(request).get(session, music_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return _summary(row)
+
+
+TITLE_MAX = 120
+TAG_MAX = 32
+TAGS_MAX = 12
+
+
+class FileMusicRequest(_CamelModel):
+    """What the library may change about a track; an absent field stays as it is."""
+
+    title: str | None = Field(default=None, max_length=TITLE_MAX)
+    starred: bool | None = None
+    tags: list[str] | None = Field(default=None, max_length=TAGS_MAX)
+    in_library: bool | None = None
+
+
+def _clean_tags(raw: list[str]) -> list[str]:
+    """Lowercased, whitespace collapsed, blanks and repeats dropped, first-seen order kept, so
+    "Boss Fight" and "boss  fight" sort as one tag."""
+    seen: list[str] = []
+    for tag in raw:
+        clean = " ".join(tag.split()).lower()
+        if len(clean) > TAG_MAX:
+            raise HTTPException(status_code=422, detail=f"A tag is at most {TAG_MAX} characters.")
+        if clean and clean not in seen:
+            seen.append(clean)
+    return seen
+
+
+@list_router.patch("/generated/{music_id}")
+async def file_generated_music(
+    music_id: str, body: FileMusicRequest, owner: OwnerDep, request: Request
+) -> GeneratedMusicOut:
+    """Name, star, tag, or add a track to (or take it out of) the library. Only these columns
+    take an UPDATE (migration 0306); what was rendered never changes."""
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _repo(request).file(
+            session,
+            music_id,
+            title=" ".join(body.title.split()) if body.title is not None else None,
+            starred=body.starred,
+            tags=_clean_tags(body.tags) if body.tags is not None else None,
+            in_library=body.in_library,
+        )
+    if row is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return _summary(row)
+
+
+def _file_stem(row: GeneratedMusic) -> str:
+    """The shared file's name: the owner's title, else the style's first tag, as the screen's
+    Download names it."""
+    words = row.title or row.prompt.split(",")[0]
+    stem = re.sub(r"[^\w]+", "-", words.strip().lower(), flags=re.UNICODE).strip("-_")
+    return stem[:60].strip("-_") or "track"
+
+
+def _share_title(row: GeneratedMusic) -> str:
+    if row.title:
+        return row.title
+    first = ", ".join(t.strip() for t in row.prompt.split(",")[:2] if t.strip())
+    return (first[:1].upper() + first[1:])[:TITLE_MAX] if first else "Untitled track"
+
+
+@list_router.post("/generated/{music_id}/share")
+async def share_generated_music(
+    music_id: str, owner: OwnerDep, request: Request, settings: SettingsDep
+) -> jshare_api.ShareItemOut:
+    """Publish a track at its own JShare link, where anyone with the link can play it and the
+    owner can rename or unpublish it like any other share. The track's own bytes are shared,
+    so no copy is stored; sharing it again hands back the same link."""
+    ctx = ctx_for(owner)
+    maker = _maker(request)
+    async with scoped_session(maker, ctx) as session:
+        row = await _repo(request).get(session, music_id)
+    blobs = _blobs(request)
+    if row is None or not await blobs.exists(row.blob_sha256):
+        raise HTTPException(status_code=404, detail="track not found")
+    base = await jshare_api.share_base(request, settings)
+    found = await jshare_store.find_by_blob(maker, ctx, row.blob_sha256, "audio")
+    if found is not None:
+        return jshare_api.item_out(found, base)
+    item = await jshare_store.add(
+        maker,
+        ctx,
+        slug=new_slug(),
+        title=_share_title(row),
+        kind="audio",
+        filename=f"{_file_stem(row)}.{_EXT.get(row.media_type, 'mp3')}",
+        media_type=row.media_type,
+        size_bytes=blobs.path_for(row.blob_sha256).stat().st_size,
+        blob_sha256=row.blob_sha256,
+        site_root="",
+    )
+    return jshare_api.item_out(item, base)
+
+
+# The two types a track is stored as (a render, a loop); JShare serves the type on the row.
+_EXT = {"audio/mpeg": "mp3", "audio/flac": "flac"}
 
 
 @list_router.delete("/generated/{music_id}", status_code=204)

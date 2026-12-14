@@ -80,7 +80,8 @@ class _Repo:
 
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = kw
-        return GeneratedMusic(id=uuid.uuid4(), **kw)
+        # The library columns' server defaults, which a row built in Python doesn't get.
+        return GeneratedMusic(id=uuid.uuid4(), title="", starred=False, tags=[], **kw)
 
 
 class _Render:
@@ -141,6 +142,8 @@ async def test_a_chat_track_becomes_a_flac_loop_row(scoped: list[SessionContext]
     assert kw is not None
     assert kw["media_type"] == "audio/flac" and kw["loop_bars"] == 8
     assert kw["source_id"] == SOURCE and kw["blob_sha256"] == "sha-loop"
+    # A chat loop waits for the card's Add to library (owner, 2026-12-14).
+    assert kw["in_library"] is False
     assert kw["duration_s"] == pytest.approx(16.0, abs=0.01)  # 8 bars of 4/4 at 120 BPM
     assert (kw["prompt"], kw["bpm"], kw["seed"], kw["model"]) == (
         "ambient, calm",
@@ -172,7 +175,9 @@ async def test_a_prompt_renders_a_track_sized_for_the_loop(scoped: list[SessionC
     assert kw["duration_s"] == 22.0
     assert (kw["bpm"], kw["seed"], kw["model"]) == (120, 3, "ace-step-1.5-xl-turbo")
     assert "lyrics" not in kw  # loops are instrumental
+    assert kw["in_library"] is False
     assert isinstance(out, ToolOutput) and repo.inserted and repo.inserted["loop_bars"] == 8
+    assert repo.inserted["in_library"] is False
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,9 @@ loop), and stores it as its own FLAC row beside the track.
 
 The result is the `generated_music` chat card. Its data slots are the row's musical frame, and
 the card fetches the bytes from the owner-only audio route by `music_id` (never a URL from the
-model). Every failure is a sentence for the model, not a stack trace.
+model). A chat track is stored outside the Music library (owner, 2026-12-14: jerv's music
+should not land there by itself); the card's Add to library puts it in. Every failure is a
+sentence for the model, not a stack trace.
 """
 
 from __future__ import annotations
@@ -109,6 +111,7 @@ def build_music_make_handlers(
                 language=language,
                 model=model,
                 on_progress=_progress(ctx, seconds),
+                in_library=False,
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
@@ -152,6 +155,7 @@ def build_music_make_handlers(
                     seed=plan.seed,
                     model=plan.model,
                     on_progress=_progress(ctx, plan.seconds),
+                    in_library=False,
                 )
             except _RENDER_ERRORS as exc:
                 return _failure(exc)
@@ -166,6 +170,7 @@ def build_music_make_handlers(
                 blob_store=blob_store,
                 repo=repo,
                 maker=maker,
+                in_library=False,
             )
         except FileNotFoundError:
             return "That track's audio is missing from the box, so it cannot be looped."
@@ -414,10 +419,11 @@ def _shown(row: GeneratedMusic) -> ToolOutput:
     summary = (
         f"Track made and shown (music_id {row.id}, {row.duration_s:g} s at {row.bpm} BPM,"
         f" {row.keyscale}, {metre}, {sung}, seed {row.seed})."
-        " The owner can play, loop and download it from the card, and it is in the Music"
-        " screen's library. Describe it in a sentence from the prompt you gave; you cannot"
-        " hear it. Do not paste a link. To vary it, call generate_music again with the same"
-        " seed and a changed prompt, or a new seed for a different take."
+        " The owner can play, loop, download it and add it to the Music library from the"
+        " card; it is not in the library until they do. Describe it in a sentence from the"
+        " prompt you gave; you cannot hear it. Do not paste a link. To vary it, call"
+        " generate_music again with the same seed and a changed prompt, or a new seed for a"
+        " different take."
     )
     return ToolOutput(
         summary,
@@ -440,8 +446,9 @@ def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) ->
     summary = (
         f"Seamless loop made and shown (music_id {row.id}, {row.loop_bars} bars of {metre} at"
         f" {row.bpm} BPM, {row.duration_s:g} s, cut from {start_s:g} s into track"
-        f" {row.source_id}). {seam} The card plays it on repeat; it is in the Music screen's"
-        " library too. You cannot hear it: describe it from the prompt. Do not paste a link."
+        f" {row.source_id}). {seam} The card plays it on repeat, and its Add to library"
+        " files it in the Music library. You cannot hear it: describe it from the prompt."
+        " Do not paste a link."
     )
     return ToolOutput(
         summary,

@@ -121,6 +121,24 @@ async def list_items(
     return [_row(r) for r in rows]
 
 
+async def find_by_blob(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, sha256: str, kind: str
+) -> ShareItem | None:
+    """The owner's oldest live item of this kind holding these bytes, so sharing the same
+    thing twice hands back the link already out rather than minting a second one."""
+    async with scoped_session(maker, ctx) as session:
+        row = (
+            await session.execute(
+                text(
+                    f"SELECT {_FIELDS} FROM app.jshare_items"
+                    " WHERE blob_sha256 = :sha AND kind = :kind ORDER BY created_at, id LIMIT 1"
+                ),
+                {"sha": sha256, "kind": kind},
+            )
+        ).first()
+    return _row(row) if row is not None else None
+
+
 async def rename(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, item_id: str, title: str
 ) -> ShareItem | None:
