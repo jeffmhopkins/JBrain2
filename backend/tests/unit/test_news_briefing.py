@@ -1,5 +1,5 @@
 """The `news_briefing` tool (jbrain.agent.news_briefing): the briefing engine on its own door,
-with its save path, framing and phases moved out of deep_research. All deps faked."""
+with its own save path, framing and phases. All deps faked."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from jbrain.agent.news_briefing import (
     NEWS_BRIEFING_TOOL,
     NewsBriefingRef,
     NewsBriefingService,
-    finalize_sources,
 )
 from jbrain.agent.research_presets import date_variables, render_preset
 from jbrain.db.session import SessionContext
@@ -111,17 +110,15 @@ async def test_a_marker_past_the_registry_is_dropped(saved: list[dict]) -> None:
     assert "[^9]" not in str(out)
 
 
-async def test_a_failed_save_is_swallowed_unless_required(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_failed_save_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
     async def boom(maker: object, **kw: object) -> None:
         raise RuntimeError("db down")
 
     monkeypatch.setattr(news_briefing, "persist_report", boom)
     rp = render_preset("daily_news", {"today": "Thu", "now": "Thu 6am"})
     svc = _service(maker=object())
-    out = await svc.run(CTX, rp, tool=NEWS_BRIEFING_TOOL)
+    out = await svc.run(CTX, rp)
     assert "## Sources" in str(out)
-    with pytest.raises(RuntimeError):
-        await _service(maker=object()).run(CTX, rp, tool=NEWS_BRIEFING_TOOL, require_persist=True)
 
 
 async def test_no_db_skips_the_save_and_the_zone_read() -> None:
@@ -136,31 +133,6 @@ async def test_a_zone_read_failure_falls_back_to_utc() -> None:
     assert await _service(maker=object()).owner_tz(CTX) is None
 
 
-async def test_deep_research_daily_news_delegates_and_keeps_its_row(saved: list[dict]) -> None:
-    from jbrain.agent.deep_research import DeepResearchService
-
-    rp = render_preset("daily_news", {"today": "Thu", "now": "Thu 6am"})
-    svc = DeepResearchService(
-        router=_FakeRouter([_full_report()]),  # type: ignore[arg-type]
-        spawn=object(),  # type: ignore[arg-type]
-        maker=object(),  # type: ignore[arg-type]
-        feeds=_FakeFeeds(_FEEDS),  # type: ignore[arg-type]
-    )
-    out = await svc._run_briefing(CTX, rp)
-    assert isinstance(out, ToolOutput) and out.view is not None
-    assert str(out).startswith(f"DEEP RESEARCH REPORT — {rp.question}\n")
-    assert "\n(complexity: deep; 1 sub-agent finding(s); gap round skipped" in str(out)
-    assert [r["tool"] for r in saved] == ["deep_research"]
-    row = saved[0]
-    assert (row["complexity"], row["rounds"], row["sub_agents"]) == ("deep", 1, 1)
-    assert (row["analyzed"], row["revised"], row["truncated"]) == (False, False, False)
-    assert (row["source_mode"], row["retention_days"]) == ("web", 7)
-    assert [s["read"] for s in row["sources"]] == [True]
-    data = out.view.data
-    assert (data["sub_agents"], data["rounds"]) == (1, 1)
-    assert data["children"][0]["persona"] == "research_fetch"
-
-
 async def test_an_unbound_ref_refuses() -> None:
     assert (await NewsBriefingRef()({}, CTX)).startswith("Refused")
 
@@ -169,9 +141,3 @@ def test_date_variables_carry_today_and_now() -> None:
     v = date_variables("America/New_York")
     assert set(v) == {"today", "now"}
     assert v["today"].split(",")[0] == v["now"].split(",")[0]  # the same weekday
-
-
-def test_finalize_sources_is_shared_with_deep_research() -> None:
-    from jbrain.agent import deep_research
-
-    assert deep_research._finalize_sources is finalize_sources

@@ -200,31 +200,15 @@ async def test_curator_keeps_its_selected_scope() -> None:
     assert sessions.created[0]["scopes"] == ("health",)
 
 
+@pytest.mark.parametrize("name", ["Morning brief", "The Daily News"])
 @pytest.mark.asyncio
-async def test_a_news_task_runs_as_a_fan_root_so_deep_research_is_available() -> None:
-    # A task titled with "news" opts into `root_tree`, seeding the turn as a sub-agent fan
-    # root so its steps may call deep_research / deepest_research (else those refuse).
+async def test_a_headless_task_stays_fan_less(name: str) -> None:
+    # A headless task never seeds a sub-agent fan, a "news" title included: the news task
+    # calls `news_briefing`, which needs no tree, and an unattended fan is minutes of spawn
+    # work the owner never opted into on a plain scheduled tick.
     executor = FakeExecutor()
     runner = _runner(executor=executor)
-    await runner.run(OWNER, _task(name="The Daily News"), trigger="schedule")
-    assert executor.calls[0]["root_tree"] is True
-
-
-@pytest.mark.asyncio
-async def test_the_news_gate_is_case_insensitive() -> None:
-    executor = FakeExecutor()
-    runner = _runner(executor=executor)
-    await runner.run(OWNER, _task(name="NEWS digest"), trigger="schedule")
-    assert executor.calls[0]["root_tree"] is True
-
-
-@pytest.mark.asyncio
-async def test_a_non_news_task_stays_fan_less() -> None:
-    # Every other headless task leaves `root_tree` False — an unattended deep run is minutes
-    # of spawn work the owner never opted into on a plain scheduled tick.
-    executor = FakeExecutor()
-    runner = _runner(executor=executor)
-    await runner.run(OWNER, _task(name="Morning brief"), trigger="schedule")
+    await runner.run(OWNER, _task(name=name), trigger="schedule")
     assert executor.calls[0]["root_tree"] is False
 
 

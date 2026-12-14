@@ -912,19 +912,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "remove_external_video",
         # check_channel is `web`-classed (jerv-only): lists a channel's new uploads.
         "check_channel",
-        # deep_research is `web`-classed + NEVER_DEFAULT: jerv's bounded research run
-        # over the fan, never offered to the curator wildcard.
-        "deep_research",
-        # deep_produce is `read`-classed + NEVER_DEFAULT: the same engine, jerv's choice of
-        # artifact (plan/table/…); jerv-only in W1, never the curator wildcard.
-        "deep_produce",
-        # decompose_research is `web`-classed + NEVER_DEFAULT: the task-agent one-shot
-        # sub-fan (DEEPEST_RESEARCH_TOOL_PLAN.md, R2), reached only by the research_deep
-        # persona allowlist, never the curator wildcard.
-        "decompose_research",
-        # deepest_research is `web`-classed + NEVER_DEFAULT: jerv's enqueue-and-return
-        # kickoff for a no-holds background run (R7), never the curator wildcard.
-        "deepest_research",
         # The deep-research report library (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md) —
         # `web`-classed (jerv-only), reading/managing the research-report corpus via a
         # purpose-built scope, never the curator wildcard.
@@ -1700,36 +1687,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "1667c8ab4f7a3f715719722944b9398a5cbeffc95a70bd237399f4ee46ca8c86",
         ),
-        "deep_research.tool": (
-            "deep_research",
-            14,
-            "318354cbad0b7a5a8581fc158cbb249cb384a30038f00104e567e38b40888198",
-        ),
         # The daily briefing on its own engine (JERV_PLANS_AND_TASKS_PLAN.md P3).
         "news_briefing.tool": (
             "news_briefing",
             1,
             "806b99e8f004ae00f05486792861155e9d4bf590cb0438e81f83e2ca1be5fb5f",
         ),
-        "deep_produce.tool": (
-            "deep_produce",
-            6,
-            "50f5b8ce52e420a97e2ab6e051b708adac6039ddfbc7143bfe8ddd0b2e2db455",
-        ),
-        "decompose_research.tool": (
-            "decompose_research",
-            2,
-            "15027015ca5ab1af73e06c61f2c7c953c654a02e1d3200a3860f27b5f740a7ea",
-        ),
-        "deepest_research.tool": (
-            "deepest_research",
-            3,
-            "d33b754e680dbe77063bbe541878e967886e160ea1fb084f546a0c2f110070f5",
-        ),
         "research_report.tool": (
             "research_report",
-            2,
-            "720c5da64ac3999d0f3b83c45c58408d1f67191e3115133859b393afed375533",
+            3,
+            "d3d424979048532249b8960f35326281986e0774a022825128feacc00b2ed1c4",
         ),
         "show_research_report.tool": (
             "show_research_report",
@@ -1749,8 +1716,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "plan.tool": (
             "plan",
-            3,
-            "ca59edeb28a15cd8e3da7cd007e63f8d4c3d9d3db577133f9e0bce1f3f1c4c37",
+            4,
+            "71781f6fe8f7028e41faaf879e1a2f0b94857dc9daf36df53f1fa6c54cbf7c84",
         ),
         "task_note.tool": (
             "task_note",

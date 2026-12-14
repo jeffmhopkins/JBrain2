@@ -23,7 +23,6 @@ from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.continuation import PlanContinuationRunner, run_plan_continuation_loop
 from jbrain.agent.croptools import build_crop_handlers
-from jbrain.agent.deepest_tool import DeepestHandle
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
@@ -1643,7 +1642,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             images=app.state.generated_image_repo,
             attachments=app.state.turn_attachments,
         )
-        deepest_handle = DeepestHandle()
         app.state.agent_registry = build_registry(
             app.state.search_service,
             app.state.notes_repo,
@@ -1663,20 +1661,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             external_reverse,
             router=app.state.llm_router,
             settings=settings_store,
-            embed=app.state.embed_client,
-            # The SAME FeedClient the news_feed tool uses, so the deep-research engine's Wave-B
-            # feed pre-pull and a scout's news_feed call share one cache (NEWS_FEED_PLAN.md).
+            # SearXNG, the URL fetcher and the feeds back the news briefing's deterministic gather
+            # (DAILY_NEWS_V2_PLAN.md): the same instances the web tools use, so they share a cache.
             feeds=news_feeds,
-            # SearXNG + the URL fetcher back the `engine: briefing` deterministic-gather builder
-            # (DAILY_NEWS_V2_PLAN.md) — the same instances the web tools use.
             searxng=searxng,
             fetcher=web_fetcher,
-            # The free, keyless public-records clients backing the deterministic pre-gather
-            # (CANDIDATE_PROFILE_V2_PLAN.md) — the SAME instances the `public_records` tool uses.
-            wikidata=app.state.wikidata,
-            courtlistener=app.state.courtlistener,
-            nppes=app.state.nppes,
-            federal_register=app.state.federal_register,
             image_handlers=image_handlers,
             transcribe_handlers=transcribe_handlers,
             sdr_handlers=sdr_handlers,
@@ -1717,24 +1706,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 TeiEmbedClient(settings.embed_url),
                 proposals=app.state.agent_proposals,
             ),
-            # Deepest-research off-turn transports (R6): the NotifyBus deep-link nudge and the
-            # FCM poke (owner tokens resolved live per tick); `deepest_handle` hands the wired
-            # kickoff service back out for the lifespan resume/drain hooks below.
-            notify_bus=app.state.notify_bus,
-            push=app.state.push_notifier,
-            fcm_token_repo=app.state.fcm_token_repo,
-            deepest_handle=deepest_handle,
-        )
-        # The background deepest-research supervisor (resume interrupted runs at startup,
-        # drain in-flight ones at shutdown); None when deepest isn't wired (no router).
-        app.state.deepest = deepest_handle.service
-        # A restart (deploy/crash) kills the lane's in-process tasks, so re-drive any run left
-        # 'running' in the checkpoint table. Detached so a slow DB never blocks boot; stored so
-        # the task isn't GC'd. Best-effort inside resume_interrupted (never raises into boot).
-        app.state.deepest_resume_task = (
-            asyncio.create_task(app.state.deepest.resume_interrupted())
-            if app.state.deepest is not None
-            else None
         )
         app.state.agent_runlog = AgentRunLog(maker)
         # Close any agent/subagent run rows a prior process left 'running' — a crash/OOM/
@@ -2244,16 +2215,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.wait_for(
                     asyncio.gather(*warm_tasks, return_exceptions=True), timeout=5.0
                 )
-        # Drain in-flight deepest runs: cancel + AWAIT (bounded) so each records a terminal
-        # status via run_deepest's cancel path — which opens a fresh session — BEFORE the
-        # engine is disposed, the same pool-outlives-cleanup ordering the live turns need.
-        resume_task = getattr(app.state, "deepest_resume_task", None)
-        if resume_task is not None:
-            resume_task.cancel()
-        deepest = getattr(app.state, "deepest", None)
-        if deepest is not None:
-            with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(deepest.drain(), timeout=10.0)
         await app.state.supervisor_client.aclose()
         if image_gen_client is not None:
             await image_gen_client.aclose()

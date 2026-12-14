@@ -275,21 +275,21 @@ def test_extra_tools_admits_ahead_of_web_and_never_default_gates(tmp_path: Path)
     """A wildcard (allow=None) agent excludes web-class and NEVER_DEFAULT tools; a per-agent
     `extra` grant admits a named one ahead of BOTH gates, still bounded by domain visibility,
     without widening the wildcard for the rest."""
-    # A read-class tool whose NAME is in NEVER_DEFAULT (deep_produce), a web tool, and a plain
+    # A read-class tool whose NAME is in NEVER_DEFAULT (prefs_read), a web tool, and a plain
     # read tool — the last always visible to the wildcard.
-    dp = registered(SEARCH_TOOL.replace("name: search", "name: deep_produce"), tmp_path, "dp.tool")
+    dp = registered(SEARCH_TOOL.replace("name: search", "name: prefs_read"), tmp_path, "dp.tool")
     web = registered(_WEB_TOOL, tmp_path, "web.tool")
     plain = registered(SEARCH_TOOL, tmp_path, "search.tool")
     registry = ToolRegistry([dp, web, plain])
 
-    # Wildcard WITHOUT the grant: NEVER_DEFAULT deep_produce + web both excluded.
+    # Wildcard WITHOUT the grant: NEVER_DEFAULT prefs_read + web both excluded.
     base = registry.allowed_names({"general"}, None)
     assert base == {"search"}
-    # WITH extra={deep_produce}: admitted ahead of the NEVER_DEFAULT gate; web still excluded;
+    # WITH extra={prefs_read}: admitted ahead of the NEVER_DEFAULT gate; web still excluded;
     # the rest of the wildcard is unchanged (no widening).
-    grant = frozenset({"deep_produce"})
+    grant = frozenset({"prefs_read"})
     granted = registry.allowed_names({"general"}, None, grant)
-    assert granted == {"search", "deep_produce"}
+    assert granted == {"search", "prefs_read"}
     assert {t.name for t in registry.schemas_for({"general"}, None, grant)} == granted
     # extra also beats the web gate when a web tool is the granted one.
     assert "web" in registry.allowed_names({"general"}, None, frozenset({"web"}))
@@ -301,8 +301,8 @@ def test_extra_tools_still_respects_domain_visibility(tmp_path: Path) -> None:
     """A granted tool is still bounded by its declared domains — a health-domain grant is
     invisible to a session that doesn't hold `health`."""
     health_dp = registered(
-        LAB_TOOL.replace("name: read_lab", "name: deep_produce"), tmp_path, "dp.tool"
+        LAB_TOOL.replace("name: read_lab", "name: prefs_read"), tmp_path, "dp.tool"
     )
     registry = ToolRegistry([health_dp])
-    assert registry.allowed_names({"general"}, None, frozenset({"deep_produce"})) == set()
-    assert registry.allowed_names({"health"}, None, frozenset({"deep_produce"})) == {"deep_produce"}
+    assert registry.allowed_names({"general"}, None, frozenset({"prefs_read"})) == set()
+    assert registry.allowed_names({"health"}, None, frozenset({"prefs_read"})) == {"prefs_read"}

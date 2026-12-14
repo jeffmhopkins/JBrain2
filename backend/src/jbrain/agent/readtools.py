@@ -19,20 +19,12 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
     from jbrain.citygeocode import CityGeocoder
-    from jbrain.embed import EmbedClient
     from jbrain.geocode import NominatimReverseClient
     from jbrain.llm.router import LlmRouter
-    from jbrain.notify import NotifyBus
-    from jbrain.push.repo import FcmTokenRepo
-    from jbrain.push.sender import PushNotifier
     from jbrain.settings_store import SqlSettingsStore
-    from jbrain.web.federal_register import FederalRegisterClient
     from jbrain.web.feeds import FeedClient
     from jbrain.web.fetch import WebFetcher
-    from jbrain.web.nppes import NppesClient
-    from jbrain.web.public_records import CourtListenerClient
     from jbrain.web.search import SearxngClient
-    from jbrain.web.wikidata import WikidataClient
 
 from jbrain.agent.appointmenttools import (
     build_appointment_handlers,
@@ -46,15 +38,6 @@ from jbrain.agent.charttools import build_chart_handlers
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
-from jbrain.agent.deep_research import DeepProduceRef, DeepResearchRef, DeepResearchService
-from jbrain.agent.deepest_lane import DeepestRunLane
-from jbrain.agent.deepest_progress import DeepestProgressChannel
-from jbrain.agent.deepest_tool import (
-    DeepestHandle,
-    DeepestKickoffService,
-    DeepestResearchRef,
-    _owner_principal_id,
-)
 from jbrain.agent.geocodetools import build_geocode_handlers
 from jbrain.agent.jmoltjournaltools import build_jmolt_journal_handlers
 from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
@@ -82,7 +65,7 @@ from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.sessiontools import build_session_handlers
-from jbrain.agent.spawn import DecomposeRef, SpawnRef, SpawnService
+from jbrain.agent.spawn import SpawnRef, SpawnService
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis.neighborhood import (
@@ -1219,14 +1202,9 @@ def build_registry(
     external_reverse: "NominatimReverseClient | None" = None,
     router: "LlmRouter | None" = None,
     settings: "SqlSettingsStore | None" = None,
-    embed: "EmbedClient | None" = None,
     feeds: "FeedClient | None" = None,
     searxng: "SearxngClient | None" = None,
     fetcher: "WebFetcher | None" = None,
-    wikidata: "WikidataClient | None" = None,
-    courtlistener: "CourtListenerClient | None" = None,
-    nppes: "NppesClient | None" = None,
-    federal_register: "FederalRegisterClient | None" = None,
     image_handlers: dict[str, ToolHandler] | None = None,
     transcribe_handlers: dict[str, ToolHandler] | None = None,
     sdr_handlers: dict[str, ToolHandler] | None = None,
@@ -1250,10 +1228,6 @@ def build_registry(
     research_report_handlers: dict[str, ToolHandler] | None = None,
     moltbook_handlers: dict[str, ToolHandler] | None = None,
     moltbook_write_handlers: dict[str, ToolHandler] | None = None,
-    notify_bus: "NotifyBus | None" = None,
-    push: "PushNotifier | None" = None,
-    fcm_token_repo: "FcmTokenRepo | None" = None,
-    deepest_handle: DeepestHandle | None = None,
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
     read tools, the Tier-A memory tools, the list tools (which write the owner's
@@ -1267,20 +1241,7 @@ def build_registry(
     Fails at startup if a sidecar and handler don't match exactly, so a new .tool
     can never ship unwired."""
     spawn_ref = SpawnRef()
-    # Deep research is late-bound like the spawn primitive: its service needs the spawn
-    # service (which needs the very registry being built), so it is wired below once both
-    # exist (docs/plans/DEEP_RESEARCH_TOOL_PLAN.md).
-    deep_research_ref = DeepResearchRef()
     news_briefing_ref = NewsBriefingRef()
-    # The deep_produce verb shares the same DeepResearchService (one engine, two verbs);
-    # late-bound below alongside deep_research (DEEP_PRODUCE_PLAN.md, W1).
-    deep_produce_ref = DeepProduceRef()
-    # The two-tier decomposition primitive (a task agent's one-shot sub-fan), late-bound
-    # to the same spawn service (DEEPEST_RESEARCH_TOOL_PLAN.md, R2).
-    decompose_ref = DecomposeRef()
-    # The no-holds background research kickoff (enqueue-and-return), late-bound to the lane
-    # + the deep-research service below (DEEPEST_RESEARCH_TOOL_PLAN.md, R7).
-    deepest_research_ref = DeepestResearchRef()
     registry = load_registry(
         TOOLS_DIR,
         {
@@ -1461,22 +1422,8 @@ def build_registry(
             # registry exists. jerv (+ research/review children) reach it by
             # allowlist; curator's tools=None never does (NEVER_DEFAULT).
             "spawn_subagent": spawn_ref,
-            # The deep-research primitive: a bounded plan→gather→reflect→refill→
-            # synthesize→critique run over the same fan. jerv-only + NEVER_DEFAULT
-            # (curator's tools=None never absorbs it), wired below once the spawn
-            # service exists (deep research runs its fans through it).
-            "deep_research": deep_research_ref,
+            # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
-            # The deep-produce verb — the same engine as deep_research, jerv-only +
-            # NEVER_DEFAULT, wired to the shared service below (DEEP_PRODUCE_PLAN.md, W1).
-            "deep_produce": deep_produce_ref,
-            # The task-agent decomposition tool: a research_deep child reaches it by
-            # allowlist (jerv holds it only for the parent⊆child clamp); NEVER_DEFAULT, so
-            # curator's tools=None never absorbs it. Wired below with the spawn service.
-            "decompose_research": decompose_ref,
-            # The deepest-research kickoff: enqueue-and-return, jerv-only + NEVER_DEFAULT,
-            # wired below with the lane + the deep-research service it drives.
-            "deepest_research": deepest_research_ref,
         },
         optional=(
             OPTIONAL_IMAGE_TOOLS
@@ -1514,63 +1461,7 @@ def build_registry(
             runlog=AgentRunLog(maker),
             transcript=AgentTranscript(maker),
         )
-        # Deep research runs its gather/refill/critique fans through the spawn service,
-        # so it is wired once that exists. Same guard: no router → the ref stays unbound
-        # and a deep_research call refuses cleanly.
-        deep_research_ref.service = DeepResearchService(
-            router=router,
-            spawn=spawn_ref.service,
-            maker=maker,
-            embed=embed,
-            feeds=feeds,
-            searxng=searxng,
-            fetcher=fetcher,
-            # The free public-records clients backing the deterministic pre-gather
-            # (CANDIDATE_PROFILE_V2_PLAN.md) — the same instances the `public_records` tool uses.
-            wikidata=wikidata,
-            courtlistener=courtlistener,
-            nppes=nppes,
-            federal_register=federal_register,
-        )
         news_briefing_ref.service = NewsBriefingService(
             router=router, maker=maker, feeds=feeds, searxng=searxng, fetcher=fetcher
         )
-        # deep_produce is the same engine, a different verb: share the one service instance.
-        deep_produce_ref.service = deep_research_ref.service
-        # decompose_research forwards to the same spawn service (it spawns the sub-fan).
-        decompose_ref.service = spawn_ref.service
-
-        # Deepest research: a single background lane (one run at a time by default) and a
-        # progress channel with all three off-turn legs wired — the durable chat transcript,
-        # the NotifyBus deep-link nudge, and (when a real push notifier is deployed) an FCM
-        # poke to owner devices whose tokens are resolved live per tick. The kickoff service
-        # drives the deep-research service in deepest mode and also owns resume/drain.
-        async def _owner_push_tokens() -> list[str]:
-            # The owner's live device tokens, resolved per progress tick (best-effort). Empty
-            # when no push notifier / token repo is configured, so the poke leg no-ops.
-            if fcm_token_repo is None:
-                return []
-            owner_pid = await _owner_principal_id(maker)
-            if owner_pid is None:
-                return []
-            owner_ctx = SessionContext(principal_id=owner_pid, principal_kind="owner")
-            return await fcm_token_repo.tokens_for_subjects(owner_ctx, [owner_pid])
-
-        deepest_kickoff = DeepestKickoffService(
-            lane=DeepestRunLane(),
-            service=deep_research_ref.service,
-            progress=DeepestProgressChannel(
-                transcript=AgentTranscript(maker),
-                notify=notify_bus,
-                push=push,
-                push_tokens_provider=_owner_push_tokens,
-            ),
-            maker=maker,
-        )
-        deepest_research_ref.service = deepest_kickoff
-        # Expose the wired service so the app lifespan can resume interrupted runs at startup
-        # and drain in-flight ones at shutdown (it can't build the service — that needs the
-        # registry-backed DeepResearchService created just above).
-        if deepest_handle is not None:
-            deepest_handle.service = deepest_kickoff
     return registry

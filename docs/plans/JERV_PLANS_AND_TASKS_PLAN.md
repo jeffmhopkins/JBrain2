@@ -1,6 +1,6 @@
 # Jerv plans and tasks — one plan tool, research as a plan
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · **Waves:** P1✅ P2🟡 P3🟡 P4◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** P1✅ P2🟡 P3🟡 P4🟡
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
 and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
@@ -343,6 +343,29 @@ existing had to move at once:
 - `news_briefing`, with the briefing save path and progress view moved out of `deep_research.py`, and the news Task moved onto it.
 - Jerv's research guidance in its prompt.
 - Runs as a parallel pipeline beside `deep_research` (owner, 2026-12-13): both stay offered while an A/B on `candidate_profile` and a set of open questions compares report quality, citations that check out, wall clock and tokens. The pipeline stays until the owner confirms the new one works.
+
+**P4 as built so far (2026-12-14): the pipeline is gone.** The owner confirmed P3 (the news
+Task runs `news_briefing`, and a side-by-side briefing matched), and chose to drop the curator's
+`deep_produce` and `compare_candidates` with it rather than keep a slim engine (§9 Q1 answered:
+neither option, the curator simply loses the tool it was never prompted to use).
+- Deleted: `deep_research.py`, `deep_produce`, `deepest_research` and its four modules,
+  `decompose_research`, `research_scratchpad.py`, the `compare_candidates` preset, the
+  `research_scout` / `research_fetch` / `research_deep` personas and the four library and
+  report personas with their prompts, and `DEEPEST_RUN_TOOLS`. `TreeState` loses the two-tier
+  depth, the one-shot decomposition and the stage time reserve; `can_spawn_at` is the fixed
+  root-only rule again.
+- The deepest runtime: the startup resume and shutdown drain in `main.py` and their registry
+  wiring are gone, and a migration drops `app.research_run_state`. The deploying update's
+  old process still runs its own shutdown drain, which cancels an in-flight run and posts its
+  stopped notice into the chat, and the new process has no resume, so no run is left half-run.
+- A Task titled "news" no longer seeds a sub-agent fan: `news_briefing` needs none.
+- Jerv's prompt (`agent-jerv-v71`) makes a plan the way to research; the analyzed-video library
+  is read with `external_video` directly.
+- Kept: `news_briefing` and its engine, `research_presets.py` (the templates and `daily_news`),
+  `save_report`, the report library and its `deep_research_report` card. The PWA's step labels
+  and renderers for the old tools stay (`_RETIRED` in `test_tool_step_polish.py`), so old chats
+  read as they did; library rows keep their `tool` values.
+- Not yet: `spawn_subagent`'s waves, feeds and the review and summarize personas.
 
 **P4: delete, only after the owner confirms P3 works.**
 - Remove:

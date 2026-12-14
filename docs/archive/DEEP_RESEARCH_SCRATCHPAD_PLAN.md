@@ -1,6 +1,6 @@
 # Deep-research scratchpad — a run-scoped findings ledger
 
-> **Status:** In progress · **Last verified:** 2026-08-23 · **Waves:** P1✅ P1.5✅ P2◻️
+> **Status:** Superseded · **Last verified:** 2026-12-14 — by `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4, which deleted the pipeline this plan built: research is now a plan Jerv works in its own context, filed with `save_report`. Prior status: In progress · **Waves:** P1✅ P1.5✅ P2◻️
 > (P1 = the in-memory ledger + the scope-model refactor of `deep_research._run`, shipped
 > with unit coverage and a byte-identical no-regression seam. **P1.5 = the behavioral change**:
 > the synthesizer is fed a per-finding claim→source binding so it cites the source a finding

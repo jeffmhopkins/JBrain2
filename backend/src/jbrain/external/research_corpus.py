@@ -1,12 +1,12 @@
-"""Persist a completed deep-research report into the report library, and search/read it back.
+"""Persist a completed research report into the report library, and search/read it back.
 
 The single writer + reader for `app.research_reports` (0140), mirroring the external-video
-corpus (`external.corpus`): the `deep_research` tool calls `persist_report` when a run finishes,
-and jerv's report tools (list / search / read / show / remove_research_report) read it back under
-the corpus `external` scope (migration 0136), so a persona whose own session is empty-scoped (jerv)
-reaches the report library and NOTHING owner-authored. A report has no timeline, so — unlike the
-video corpus — there are no passage chunks: search is a single report-level hybrid (FTS over the
-generated `tsv` + a `summary_embedding` dense leg, fused RRF).
+corpus (`external.corpus`): `save_report` and `news_briefing` call `persist_report` when a run
+finishes, and jerv's report tools (list / search / read / show / remove_research_report) read it
+back under the corpus `external` scope (migration 0136), so a persona whose own session is
+empty-scoped (jerv) reaches the report library and NOTHING owner-authored. A report has no
+timeline, so — unlike the video corpus — there are no passage chunks: search is a single
+report-level hybrid (FTS over the generated `tsv` + a `summary_embedding` dense leg, fused RRF).
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ async def persist_report(
     """Upsert the library row for one completed report and enqueue its summary embedding. Keyed on
     `(question_hash, tool)` (migration 0148): a re-run of the same question BY THE SAME TOOL
     replaces the older report (newest wins) and NULLs the embedding so `embed_research_report`
-    re-fills it, while a deep and a deepest report on one question coexist as distinct rows.
+    re-fills it, while a plan report and a briefing on one question coexist as distinct rows.
     Runs under `SYSTEM_CTX`.
 
     `retention_days` (REPORT_EXPIRY_PLAN.md): when set, stamp `expires_at = now() + N days` so the
@@ -138,8 +138,8 @@ async def persist_report(
         "truncated": truncated,
         "sources": json.dumps(sources or []),
         "source_mode": source_mode,
-        # The library column is NOT NULL DEFAULT 'deep_research' (0148); a None from a
-        # pre-tag caller is the deep_research tool.
+        # The library column is NOT NULL DEFAULT 'deep_research' (0148), the tool that wrote
+        # every untagged row.
         "tool": tool or "deep_research",
         # NULL = keep forever; an int stamps expires_at = now() + N days (below).
         "retention_days": retention_days,
@@ -266,7 +266,7 @@ async def list_reports_scoped(
 @dataclass(frozen=True)
 class SessionReportRef:
     """A pointer to a report PRODUCED in one agent session — the material for jerv's cross-turn
-    reference line (api.agent._research_report_blocks). A deep_research call's return value is
+    reference line (api.agent._research_report_blocks). A save_report call's return value is
     intra-turn (ChatMessageIn carries only role+content), so after the turn that produced it jerv
     can no longer see the report and has mistaken a finished run for 'only the JSON prompt / not
     run yet' (CROSS_TURN_TOOL_RESULTS_PLAN.md). The report itself stays durable in the library;

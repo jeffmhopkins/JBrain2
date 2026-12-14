@@ -261,7 +261,7 @@ class WebSource(BaseModel):
     title: str
     # Whether an agent actually OPENED this page and read its full content (a `web_fetch`,
     # a read_artifact, a video/image fetch), as opposed to a source that only surfaced as a
-    # `web_search` result row and was never opened. Deep-research uses this to keep a
+    # `web_search` result row and was never opened. save_report uses this to keep a
     # contents claim ("page X says/omits Y") from citing a page nobody read — a search hit
     # carries only its title+snippet, not the page's text, so it can't back such a claim.
     # Default False so every existing construction and persisted `{url,title}` row is
@@ -437,9 +437,9 @@ class ToolProgressEvent(BaseModel):
     # A human-readable phase for a multi-step tool (None for image gen's step bar).
     label: str | None = None
     # The ORDERED stage names for THIS run, so the progress UI renders the engine's actual
-    # phases instead of a hardcoded list — `step` is the 1-based index into it. deep_research's
-    # `briefing` engine sends its own (Gather/Read/Write); None keeps the pipeline's fixed
-    # timeline (the frontend falls back to its canonical stage list), so old runs are unchanged.
+    # phases instead of a hardcoded list — `step` is the 1-based index into it. The briefing
+    # engine sends its own (Gather/Read/Write); None keeps the old pipeline's fixed timeline
+    # (the frontend falls back to its canonical stage list), so old runs still render.
     phases: list[str] | None = None
     # The model's live reasoning ("thinking") trace for a phase driven by a HYBRID reasoner — the
     # briefing writer streams the TAIL of its `<think>` channel here so the owner sees the model

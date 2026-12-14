@@ -57,8 +57,8 @@ _TASK = "agent.turn"
 # larger ceiling costs nothing there. Both the initial write and the one repair pass use it.
 _WRITER_MAX_TOKENS = 32000
 
-# The builder's OWN progress timeline (deep_research's `pipeline` engine has its own, fixed one).
-# It rides in the ToolProgressEvent so the PWA draws THESE stages instead of the pipeline's eight:
+# The builder's OWN progress timeline. It rides in the ToolProgressEvent so the PWA draws THESE
+# stages instead of the old research pipeline's eight:
 # the two deterministic, model-free steps (feeds+search, then force-fetch) are shown as their own
 # phases so the owner sees the zero-token gather happening, then the streamed writer.
 BRIEFING_PHASES: tuple[str, ...] = ("Gather", "Read", "Write")

@@ -5,7 +5,6 @@ adapter, no model cooperation."""
 from jbrain.agent.tree import (
     CHILD_MAX_COST_TOKENS,
     CHILD_MAX_STEPS,
-    DEEPEST_MAX_DEPTH,
     MAX_DEPTH,
     MIN_VIABLE_CHILD_BUDGET,
     ROOT_RESERVE_FRACTION,
@@ -71,9 +70,8 @@ def test_children_stop_at_the_pool_but_the_root_reserve_survives() -> None:
 
 def test_children_stop_early_when_a_stage_reserve_is_carved() -> None:
     """The spend-time stop honors `stage_reserve`, so a greedy producer fan is halted
-    at the reserve — never allowed to eat the slice a later stage (deep_research's
-    analyst/critique, or a staged final wave) was promised. Matches the admission gate:
-    `children_exhausted` is exactly `children_remaining() == 0`."""
+    at the reserve — never allowed to eat the slice a staged final wave was promised.
+    Matches the admission gate: `children_exhausted` is exactly `children_remaining() == 0`."""
     tree = TreeState.rooted(800_000)  # children pool 10.0M
     tree.stage_reserve = 600_000  # carve a review slice off the pool
     tree.charge(9_400_000)  # producers have eaten the pool DOWN TO the reserve
@@ -135,97 +133,8 @@ def test_rooted_stamps_a_wall_clock_deadline() -> None:
     assert tree.stage_reserve == 0
 
 
-def test_can_spawn_at_is_run_scoped() -> None:
-    """Depth is capped by the tree's own `max_depth`, not a global constant. The default
-    (1) reproduces the shipped rule — only the root spawns; a deepest run raises its own
-    tree to 2 so a depth-1 task agent may spawn one tier, while depth 2 stays a leaf."""
-    default = TreeState.rooted(800_000)
-    assert default.max_depth == 1
-    assert default.can_spawn_at(0)  # root spawns
-    assert not default.can_spawn_at(1)  # a child is a leaf
-
-    deep = TreeState.rooted(800_000)
-    deep.max_depth = 2
-    assert deep.can_spawn_at(0) and deep.can_spawn_at(1)  # orchestrator + task agent
-    assert not deep.can_spawn_at(2)  # sub agent is a hard leaf
-
-
-def test_rooted_deepest_is_the_only_two_tier_mint() -> None:
-    """A background deepest run seeds max_depth=DEEPEST_MAX_DEPTH (2) and the owner-set
-    ceiling; the interactive/scheduled constructors stay at MAX_DEPTH (1), so the extra
-    tier can never appear outside a deepest run."""
-    deep = TreeState.rooted_deepest(budget_tokens=50_000_000, wall_clock_s=3600)
-    assert deep.max_depth == DEEPEST_MAX_DEPTH == 2
-    assert deep.tree_budget == 50_000_000
-    assert deep.root_reserve == int(50_000_000 * ROOT_RESERVE_FRACTION)
-    assert deep.can_spawn_at(0) and deep.can_spawn_at(1)  # orchestrator + task agent
-    assert not deep.can_spawn_at(2)  # sub agent is a leaf
-    # The ordinary constructors never mint the extra tier (negative-depth isolation).
-    assert TreeState.rooted(800_000).max_depth == MAX_DEPTH == 1
-    assert TreeState().max_depth == MAX_DEPTH
-
-
-def test_for_resume_rewinds_counters_and_remaining_clock() -> None:
-    """A resumed deepest run rewinds spent/agents to the last committed round (never
-    re-spends the budget or double-counts the re-run round against the agent cap) and
-    carries the remaining wall-clock, at two-tier depth."""
-    t = TreeState.for_resume(
-        budget_tokens=50_000_000, spent=12_000_000, agents_spawned=7, seconds_left=1800
-    )
-    assert t.max_depth == DEEPEST_MAX_DEPTH
-    assert t.tree_budget == 50_000_000
-    assert t.spent == 12_000_000  # rewound to the committed value, not zero
-    assert t.agents_spawned == 7
-    assert t.can_admit(5) and not t.can_admit(6)  # 7 already counted against the 12 cap
-    assert t.deadline is not None and not t.out_of_time()
-    # A past (exhausted) wall-clock resumes already out of time — the ceiling still bites.
-    spent = TreeState.for_resume(budget_tokens=1, spent=0, agents_spawned=0, seconds_left=0)
-    assert spent.out_of_time()
-
-
-def test_task_agent_wall_clock_covers_its_serial_subfan() -> None:
-    """A research_deep task agent must contain its own (serialized) decompose sub-fan within
-    its turn, so it gets a larger wall-clock than a leaf child — room for the sub-fan plus its
-    own gather/synthesis — else 'deepest' truncates toward single-tier."""
-    from jbrain.agent.tree import (
-        CHILD_WALL_CLOCK_S,
-        MAX_SUBFAN_PER_TASK_AGENT,
-        TASK_AGENT_WALL_CLOCK_S,
-    )
-
-    assert TASK_AGENT_WALL_CLOCK_S > CHILD_WALL_CLOCK_S
-    assert TASK_AGENT_WALL_CLOCK_S == CHILD_WALL_CLOCK_S * (MAX_SUBFAN_PER_TASK_AGENT + 1)
-
-
-def test_stage_seconds_left_subtracts_the_time_reserve() -> None:
-    """A producer child's clock (`stage_seconds_left`) is the remaining tree time minus the
-    slice held for a not-yet-run review stage; with no reserve it equals `seconds_left`, and
-    an unbounded (None) deadline passes through as None (a flat fan is unaffected)."""
-    import time
-
-    tree = TreeState(deadline=time.monotonic() + 1000)
-    both = tree.stage_seconds_left(), tree.seconds_left()
-    assert both[0] is not None and both[1] is not None
-    assert abs(both[0] - both[1]) < 1.0  # no reserve → identical but for clock drift between calls
-    tree.time_reserve = 300.0
-    left, stage = tree.seconds_left(), tree.stage_seconds_left()
-    assert left is not None and stage is not None
-    assert abs((left - stage) - 300.0) < 1.0  # the reserve is carved off the producer clock
-    tree.time_reserve = 10_000.0  # a reserve larger than what's left floors at 0, never negative
-    assert tree.stage_seconds_left() == 0.0
-    assert TreeState().stage_seconds_left() is None  # unbounded deadline → None
-
-
-def test_can_admit_time_gates_on_the_stage_clock_floor() -> None:
-    """The wall-clock admission floor seats a fan only if the stage-clock (after the reserve)
-    covers MIN_VIABLE_CHILD_SECONDS per child; an unbounded deadline admits any fan."""
-    import time
-
-    from jbrain.agent.tree import MIN_VIABLE_CHILD_SECONDS
-
-    tree = TreeState(deadline=time.monotonic() + 3 * MIN_VIABLE_CHILD_SECONDS + 5)
-    assert tree.can_admit_time(3)  # 3 × floor fits
-    assert not tree.can_admit_time(4)  # 4 × floor does not
-    tree.time_reserve = MIN_VIABLE_CHILD_SECONDS  # carve one child's worth for a review stage
-    assert tree.can_admit_time(2) and not tree.can_admit_time(3)  # one fewer producer now fits
-    assert TreeState().can_admit_time(99)  # no deadline → only structural caps apply
+def test_only_the_root_spawns() -> None:
+    tree = TreeState.rooted(800_000)
+    assert MAX_DEPTH == 1
+    assert tree.can_spawn_at(0)
+    assert not tree.can_spawn_at(1)  # a child is a hard leaf

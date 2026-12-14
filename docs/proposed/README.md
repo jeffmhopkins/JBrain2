@@ -1,6 +1,6 @@
 # Proposed (not scheduled)
 
-> **Status:** Living · **Last verified:** 2026-12-13
+> **Status:** Living · **Last verified:** 2026-12-14
 
 Forward-looking design specs **dropped in for the record but not on the
 roadmap** — the icebox: ideas worth keeping shaped, kept out of the active-plan
@@ -89,13 +89,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   domain, fenced content stays fenced). Composed from four research passes (loop seam, existing
   machinery, accurate accounting, strategy + safety). Motivated by jmolt's autonomous hour and
   jerv's long fan turns.
-- `DEEP_RESEARCH_MODULE_SPLIT_PLAN.md` — break the ~2,300-line `deep_research.py`
-  orchestrator monolith into topic modules (`research_sources.py`, `research_directives.py`,
-  `research_report_view.py`, `research_backstops.py`), leaving `DeepResearchService` in
-  `deep_research.py`. A pure mechanical move with NO behavior change; the one gotcha is
-  re-exporting the moved private helpers from `deep_research` so the tests' imports still
-  resolve. Its own PR, done in a git-push-capable session. Follows from the scratchpad work
-  (PR #1049).
 _(`DITOO_PLAN.md` was superseded by `ROOM_ENDPOINT_PLAN.md` when the owner dropped the Ditoo
 for two Wi-Fi AMOLED endpoints, and now lives in `../archive/`.
 `ROOM_ENDPOINT_PLAN.md` itself was promoted to `../plans/` (Scheduled) on 2026-09-19, when the
@@ -103,10 +96,11 @@ two panels arrived and the owner set the constraints that decide its delivery pa
 The jcode plans, `GUIDED_INTAKE_PLAN.md`, and `SUBAGENT_SPAWNING_PLAN.md` were
 promoted out of the icebox and have since shipped; `JPET_PLAN.md` and `JPET_V2_PLAN.md`
 shipped and now live in `../archive/`. `EXTERNAL_VIDEO_INGESTION_PLAN.md`,
-`DEEP_RESEARCH_TOOL_PLAN.md`, and
-`VIDEO_IMAGE_TOOLS_PLAN.md` were promoted to `../plans/` and are in progress.
+and `VIDEO_IMAGE_TOOLS_PLAN.md` were promoted to `../plans/` and are in progress;
+`DEEP_RESEARCH_TOOL_PLAN.md` was too, and was superseded into `../archive/` with
+`DEEP_RESEARCH_MODULE_SPLIT_PLAN.md` when the pipeline was deleted.
 `ENTITY_GRAPH_INGEST_V2_PLAN.md` was ratified and promoted to `../plans/` (In progress — V1 landed).
-`DEEP_PRODUCE_PLAN.md` was reviewed, hardened, and promoted to `../plans/` (In progress — W1✅ W2✅ W3◻️).
+`DEEP_PRODUCE_PLAN.md` was reviewed, hardened, promoted to `../plans/`, and later superseded into `../archive/`.
 `TOOL_CATALOG_PLAN.md` was promoted to `../plans/` (In progress — W1 umbrellas shipped).
 `JMOLT_PLAN.md` was researched (three passes: platform/repo/culture digest, persona
 workshop `../research/jmolt/PERSONA_CANDIDATES.md`, threat model

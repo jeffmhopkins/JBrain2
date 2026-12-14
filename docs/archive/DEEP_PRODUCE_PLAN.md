@@ -1,6 +1,6 @@
 # Deep Produce — one produce engine, two verbs
 
-> **Status:** In progress · **Last verified:** 2026-08-23 · **Waves:** W1✅ W2✅ W3◻️
+> **Status:** Superseded · **Last verified:** 2026-12-14 — by `../plans/JERV_PLANS_AND_TASKS_PLAN.md` P4, which deleted the pipeline this plan built: research is now a plan Jerv works in its own context, filed with `save_report`. The curator's `deep_produce` went with it (owner, 2026-12-14). Prior status: In progress · **Waves:** W1✅ W2✅ W3◻️
 
 Generalize the `deep_research` pipeline into a single **produce engine** behind an
 abstraction layer, surfaced as two verbs:

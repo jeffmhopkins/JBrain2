@@ -32,7 +32,6 @@ gathered children.
 import asyncio
 import contextlib
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import structlog
@@ -63,10 +62,8 @@ from jbrain.agent.tree import (
     CHILD_WALL_CLOCK_S,
     MAX_CHILDREN_PER_PARENT,
     MAX_PARALLEL,
-    MAX_SUBFAN_PER_TASK_AGENT,
     MAX_WAVES,
     MIN_VIABLE_CHILD_BUDGET,
-    TASK_AGENT_WALL_CLOCK_S,
     TreeState,
     child_steps_for,
 )
@@ -81,7 +78,7 @@ _TITLE_LEN = 120  # a child session title is a short label; longer is clamped
 # The LLM task a child loop runs on (mirrors AgentLoop's default) — consulted to
 # detect a local route, which serializes the fan (see _effective_max_parallel).
 _CHILD_TASK = "agent.turn"
-# Children share the research slot with deep research: a fan of them in the interactive slot
+# Children run on the research slot: a fan of them in the interactive slot
 # would evict the jerv prefix the parent turn is about to reuse for its synthesis.
 _CHILD_SLOT_ROLE = SlotRole.RESEARCH
 
@@ -94,10 +91,6 @@ _PHASE = {
     "research": "researching",
     "review": "reviewing",
     "summarize": "summarizing",
-    "research_library": "researching",
-    "review_library": "reviewing",
-    "research_scout": "scouting",
-    "research_fetch": "reading",
 }
 
 
@@ -150,10 +143,9 @@ class _ChildResult:
     wave: int = 0
     fed_from: tuple[str, ...] = ()
     # The web pages this child's internet tools actually reached (the real URLs, captured
-    # from the tool calls — never parsed from prose). Carried up so a caller like
-    # deep_research can build a GLOBAL citation registry: the child's `[^n]` markers are
-    # local and die at this boundary otherwise, so without this the URLs behind a fan's
-    # findings are lost and the final report can't render tappable favicon citations.
+    # from the tool calls — never parsed from prose). Carried up so the parent can cite the
+    # pages behind a child's findings: the child's `[^n]` markers are local and die at this
+    # boundary otherwise.
     web_sources: tuple[WebSource, ...] = ()
 
 
@@ -442,11 +434,8 @@ class SpawnService:
         if ctx.tree is None:
             return _refuse("sub-agent spawning is only available in an interactive owner turn.")
         # --- depth cap (structural, no model cooperation) ---------------------
-        # Run-scoped (`tree.max_depth`, default 1): in an ordinary run only the root
-        # (jerv, depth 0) may spawn and a child is always a leaf; a deepest-research run
-        # raises its own tree to 2 so a task agent may spawn one tier of sub agents. The
-        # cap is on the tree, never a global constant, so the extra tier can't leak into
-        # jerv's ordinary fan. Belt-and-suspenders with the persona allowlists.
+        # Only the root (jerv, depth 0) may spawn; a child is always a leaf.
+        # Belt-and-suspenders with the persona allowlists.
         if not ctx.tree.can_spawn_at(ctx.depth):
             return _refuse("a sub-agent cannot spawn its own sub-agents; only jerv fans out.")
 
@@ -526,21 +515,13 @@ class SpawnService:
         plans: list[_ChildPlan],
         *,
         max_parallel: int,
-        emit_view: bool = True,
     ) -> list[_ChildResult]:
         """Mint, launch, and await one flat fan of pre-validated, already-admitted
         plans; return the structured results in plan order. This is the single fan
-        execution path — shared by the `spawn_subagent` flat fan and by
-        `deep_research`'s gather/refill rounds — so the parent⊆child clamp, the
-        `no_memory` / no-location sandbox, and the lineage all apply identically no
-        matter who launches the fan. The caller owns validation, admission
-        (`tree.admit`), and folding the results into an observation/view.
-
-        `emit_view=False` suppresses the per-settle `subagent_synthesis` roster view:
-        `deep_research` runs several internal fans and emits its OWN `deep_research_report`
-        view, so the fan's roster card must not persist a second, competing card (it would
-        settle to the last internal fan — the critique — and misrepresent the run). The
-        live `subagent_spawned`/`_done` rows still fire, so the agents are still visible."""
+        execution path for both a flat fan and each wave, so the parent⊆child clamp, the
+        `no_memory` / no-location sandbox, and the lineage all apply identically. The
+        caller owns validation, admission (`tree.admit`), and folding the results into an
+        observation/view."""
         owner_ctx = SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")
         sem = asyncio.Semaphore(max_parallel)
 
@@ -582,9 +563,8 @@ class SpawnService:
             with _about_child(plan, child):
                 res = await self._run_child(ctx, owner_ctx, tree, sem, plan, child)
             collected[i] = res
-            if emit_view:
-                settled = [r for r in collected if r is not None]
-                _emit(ctx, ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
+            settled = [r for r in collected if r is not None]
+            _emit(ctx, ToolViewEvent(tool_call_id="", view=_synthesis_view(settled)))
             return res
 
         # asyncio.gather, when this task is canceled (a Stop / shutdown), cancels every
@@ -596,97 +576,6 @@ class SpawnService:
         return await asyncio.gather(
             *(_run_and_collect(i, plan, child) for i, (plan, child) in enumerate(minted))
         )
-
-    async def run_research_fan(
-        self,
-        ctx: ToolContext,
-        *,
-        briefs: Sequence[tuple[str, str]],
-        persona: str = "research",
-        effort: str | None = None,
-        max_parallel: int | None = None,
-    ) -> list[_ChildResult]:
-        """Run one flat fan of `persona` children for `deep_research`'s gather/refill
-        rounds and return the structured results (no observation/view fold — the caller
-        composes the report). `briefs` is `(label, brief_text)` per child.
-
-        Enforces the SAME admission and sandbox as the `spawn_subagent` flat fan by
-        going through `_execute_fan`; the caller (`deep_research`) is responsible for
-        the depth/tree guards and for keeping total children across its rounds within
-        `MAX_CHILDREN_PER_PARENT`. Returns `[]` when the fan cannot be admitted (tree
-        total or budget floor), so the caller renders a coverage-limited report rather
-        than failing — a refused refill is not a crash."""
-        tree = ctx.tree
-        if tree is None or not briefs:
-            return []
-        plans = [_ChildPlan(persona, label, brief, effort) for label, brief in briefs]
-        if not tree.can_admit(len(plans)) or not tree.can_admit_budget(len(plans)):
-            return []
-        tree.admit(len(plans))
-        n = await self._effective_max_parallel(max_parallel)
-        # emit_view=False: deep_research emits its own deep_research_report view, so the
-        # internal fans must not persist a competing subagent_synthesis roster card.
-        return await self._execute_fan(ctx, tree, plans, max_parallel=n, emit_view=False)
-
-    async def decompose_fan(self, ctx: ToolContext, args: dict) -> str:
-        """Handle a task agent's `decompose_research` call: spawn ONE bounded fan of
-        depth-2 sub agents over the given sub-briefs and hand their cited findings back as
-        escaped data (the feeding-waves envelope). The two-tier amplification controls
-        (docs/archive/DEEPEST_RESEARCH_TOOL_PLAN.md, R2) live here:
-
-        - **depth-guarded** — refuses at depth 0 (the orchestrator plans its own fan) and
-          past the run's `max_depth` (a sub agent is a leaf), so it is inert unless a
-          deepest run seeded a two-tier tree and this is a depth-1 task agent.
-        - **one-shot** — a task agent decomposes at most once (the `decomposed` set on the
-          tree), so it cannot read its first sub-fan's fetched content and then spawn a
-          second fan embedding it + an attacker URL (the lateral cross-fan exfil path).
-        - **per-parent cap `K`** — at most `MAX_SUBFAN_PER_TASK_AGENT` sub agents, bounding
-          how much attacker-steered research one laundered task-agent brief can spawn.
-
-        The sub agents run the plain `research` persona (no `decompose_research`), so the
-        recursion is exactly one tier; the parent⊆child clamp keeps a sub agent from ever
-        holding decompose. A refused/empty fan degrades to a plain note, never a crash."""
-        if ctx.tree is None:
-            return _refuse("decomposition is only available inside a research run.")
-        # Task-agent tier only: depth 0 is the orchestrator (it plans its own fan);
-        # depth == max_depth is a leaf sub agent. Both are structurally refused here, so a
-        # bug elsewhere can't turn decompose into an escalation path.
-        if ctx.depth == 0:
-            return _refuse("only a task agent decomposes; the orchestrator plans its own fan.")
-        if not ctx.tree.can_spawn_at(ctx.depth):
-            return _refuse("a sub agent is a leaf; it cannot decompose further.")
-        # One-shot tracking keys on the task agent's own session id; without one there is
-        # no way to enforce the single-decomposition bound, so fail closed.
-        agent_id = ctx.agent_session_id
-        if not agent_id:
-            return _refuse("decomposition needs an established agent session.")
-        if ctx.tree.has_decomposed(agent_id):
-            return _refuse("a task agent may decompose only once; research the parts you have.")
-        subtopics = args.get("subtopics")
-        if not isinstance(subtopics, list) or not subtopics:
-            return _refuse("provide a non-empty `subtopics` array (one sub-brief per sub agent).")
-        if len(subtopics) > MAX_SUBFAN_PER_TASK_AGENT:
-            return _refuse(
-                f"{len(subtopics)} sub agents requested; a decomposition may launch at most "
-                f"{MAX_SUBFAN_PER_TASK_AGENT}."
-            )
-        briefs: list[tuple[str, str]] = []
-        for i, st in enumerate(subtopics):
-            if not isinstance(st, dict):
-                return _refuse(f"subtopic {i} is not an object.")
-            raw_brief = st.get("brief")
-            if not isinstance(raw_brief, str) or not raw_brief.strip():
-                return _refuse(f"subtopic {i} needs a non-empty `brief`.")
-            raw_title = st.get("title")
-            label = raw_title.strip() if isinstance(raw_title, str) and raw_title.strip() else ""
-            briefs.append((label or f"part {i + 1}", raw_brief.strip()))
-        # Mark the one-shot BEFORE spawning so a concurrent re-entry can't double-spawn.
-        ctx.tree.note_decomposition(agent_id)
-        children = await self.run_research_fan(ctx, briefs=briefs, persona="research", effort="low")
-        fed = [(c.label, c.persona, c.summary) for c in children if c.ok and c.summary.strip()]
-        if not fed:
-            return "The sub agents returned no usable findings; research this yourself."
-        return compose_feed_block(fed)
 
     async def _spawn_waves(self, ctx: ToolContext, args: dict) -> str:
         """Run an ordered sequence of disconnected waves, feeding each wave's summaries
@@ -1104,20 +993,10 @@ class SpawnService:
             # outlive TREE_WALL_CLOCK_S the way an unbounded one used to (a stalled fan
             # hammering blocked sites otherwise ran on to the per-child cap × batches).
             # Computed before the try so it's always bound for the timeout handler below.
-            # A research_deep task agent gets the larger allowance — it must contain its own
-            # (serialized) decompose sub-fan, not just a single leaf's work.
-            _base_wall_clock = (
-                TASK_AGENT_WALL_CLOCK_S if persona == "research_deep" else CHILD_WALL_CLOCK_S
-            )
-            # `stage_seconds_left` (not `seconds_left`) so a producer fan is bounded by the
-            # clock MINUS any slice reserved for a not-yet-run review stage — the wall-clock
-            # twin of the `stage_reserve` token gate, so gather can't run the deadline down
-            # and leave the analyst/critique a 75s (or 0s) scrap. 0 `time_reserve` (every flat
-            # fan, and the review fans once their own slice is released) makes it a no-op.
-            _tree_left = tree.stage_seconds_left()
-            child_timeout = _base_wall_clock
+            _tree_left = tree.seconds_left()
+            child_timeout = CHILD_WALL_CLOCK_S
             if _tree_left is not None:
-                child_timeout = min(_base_wall_clock, _tree_left)
+                child_timeout = min(CHILD_WALL_CLOCK_S, _tree_left)
             try:
                 result = await asyncio.wait_for(
                     loop.run(
@@ -1151,8 +1030,8 @@ class SpawnService:
                         # The child starts from the parent's provenance set, not from the
                         # brief: the brief is the parent MODEL's text, so an address it
                         # invented there must not become fetchable by being handed down. A
-                        # parent with no set (the deepest orchestrator) leaves the child to
-                        # seed from its own conversation.
+                        # parent with no set leaves the child to seed from its own
+                        # conversation.
                         seen_sites=ctx.seen_sites,
                     ),
                     timeout=child_timeout,
@@ -1387,17 +1266,3 @@ class SpawnRef:
         if self.service is None:
             return _refuse("sub-agent spawning is not available in this configuration.")
         return await self.service.spawn_fan(ctx, args)
-
-
-class DecomposeRef:
-    """Late-bound handler for the `decompose_research` tool (a task agent's one-shot
-    sub-fan), mirroring `SpawnRef`: bound to the SpawnService once the registry it
-    launches children on exists. An unbound ref refuses cleanly."""
-
-    def __init__(self) -> None:
-        self.service: SpawnService | None = None
-
-    async def __call__(self, args: dict, ctx: ToolContext) -> str:
-        if self.service is None:
-            return _refuse("decomposition is not available in this configuration.")
-        return await self.service.decompose_fan(ctx, args)

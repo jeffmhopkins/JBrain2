@@ -246,21 +246,6 @@ async def test_writer_with_no_headings_fails_loudly_even_when_body_is_nonempty()
     assert result.writer_failed is True and result.failure_detail
 
 
-async def test_run_briefing_refuses_loudly_on_a_writer_failure() -> None:
-    from jbrain.agent.deep_research import DeepResearchService
-    from jbrain.agent.research_presets import render_preset
-
-    rp = render_preset("daily_news", {"today": "Thu", "now": "Thu 6am"})
-    svc = DeepResearchService(
-        router=_FakeRouter(["", ""], stop_reason="max_tokens", reasoning="t" * 3000),  # type: ignore[arg-type]
-        spawn=object(),  # type: ignore[arg-type]
-        feeds=_FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]}),  # type: ignore[arg-type]
-    )
-    out = str(await svc._run_briefing(CTX, rp))
-    assert "refused" in out.lower()
-    assert "writer failed to produce" in out.lower()  # the loud, specific refusal
-
-
 async def test_missing_section_triggers_exactly_one_repair() -> None:
     feeds = _FakeFeeds(
         {
@@ -364,16 +349,6 @@ async def test_empty_gather_returns_empty_without_calling_the_writer() -> None:
     assert router.prompts == []  # the writer was never called
 
 
-async def test_run_briefing_refuses_a_totally_empty_gather() -> None:
-    from jbrain.agent.deep_research import DeepResearchService
-    from jbrain.agent.research_presets import render_preset
-
-    rp = render_preset("daily_news", {"today": "Thu", "now": "Thu 6am"})
-    svc = DeepResearchService(router=_FakeRouter([_full_report()]), spawn=object())  # type: ignore[arg-type]
-    out = str(await svc._run_briefing(CTX, rp))
-    assert "refused" in out.lower()  # a hollow briefing is refused, not shipped
-
-
 async def test_completeness_check_is_heading_based_and_ampersand_tolerant() -> None:
     feeds = _FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="Z" * 500)]})
     # The writer spells "&" as "and" (a TTS rule) and mentions topics in prose — the heading-based,
@@ -415,49 +390,6 @@ def test_beats_cover_the_six_content_sections() -> None:
     # The fixed beats map to exactly the content sections (not the greeting/sign-off).
     beat_sections = {b.section for b in _BRIEFING_BEATS}
     assert beat_sections == set(_SECTIONS[1:-1])
-
-
-async def test_engine_briefing_routes_through_the_builder_and_frames_like_the_pipeline() -> None:
-    # An `engine: briefing` preset (daily_news) routes DeepResearchService to the builder, which
-    # frames + finalizes the report exactly like a pipeline run (library card / view parity).
-    from jbrain.agent.deep_research import DeepResearchService
-    from jbrain.agent.research_presets import render_preset
-
-    rp = render_preset(
-        "daily_news",
-        {"today": "Thursday, August 13, 2026", "now": "Thursday, August 13, 2026 at 6:15 AM EDT"},
-    )
-    assert rp.engine == "briefing"
-    svc = DeepResearchService(
-        router=_FakeRouter([_full_report()]),  # type: ignore[arg-type]
-        spawn=object(),  # type: ignore[arg-type]  # unused by the briefing path
-        feeds=_FakeFeeds({"space": [_feed_item("https://nasa.gov/a", body="X" * 500)]}),  # type: ignore[arg-type]
-    )
-    out = str(await svc._run_briefing(CTX, rp))
-    assert "DEEP RESEARCH REPORT" in out  # framed like a pipeline run
-    assert "## Space Industry" in out
-    assert "## Sources" in out  # the trailing Sources block was rebuilt from the [^n] markers
-
-
-class _ChunkRouter:
-    """Streams the thinking and then the draft a chunk at a time, like a real model."""
-
-    def __init__(self, width: int) -> None:
-        self.think = [f"think{i} ".ljust(width) for i in range(10)]
-        self.words = [f"word{i} ".ljust(width) for i in range(10)]
-
-    async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
-        for t in self.think:
-            yield ReasoningChunk(text=t)
-        for w in self.words:
-            yield TextChunk(text=w)
-        yield LlmTurn(
-            text="".join(self.words),
-            tool_calls=(),
-            stop_reason="end_turn",  # type: ignore[arg-type]
-            usage=LlmUsage(10, 20),
-            reasoning="".join(self.think),
-        )
 
 
 async def test_the_writer_streams_on_a_clock_not_a_character_count(monkeypatch) -> None:  # noqa: ANN001

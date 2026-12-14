@@ -33,7 +33,6 @@ from jbrain import model_calls
 from jbrain.agent import history_replay, jcontroltools, jstreamtools
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
-    DEEP_RESEARCH_TOOL,
     MINECRAFT_DAVE_AGENT,
     SPAWN_TOOL,
     TRAVELLER_RULES_AGENT,
@@ -164,7 +163,7 @@ OwnerDep = Annotated[PrincipalInfo, Depends(owner_only)]
 # so it only ever catches the pathological case, never a real turn.
 # Sized as the staged tree deadline (TREE_WALL_CLOCK_S=6600s) plus ~900s of post-fan
 # synthesis headroom. Raised 5400→7500 alongside jerv's 4→6 budget bump so a saturating
-# breadth-5 two-wave deep_research run (which was landing ~30s under the old deadline) has
+# breadth-5 two-wave research run (which was landing ~30s under the old deadline) had
 # real room; the _TURN_IDLE_S progress watchdog still catches a genuine stall far sooner.
 #
 # The NUMBER lives in `models/agent.TURN_WALL_CLOCK`, not here, because this module is not
@@ -191,7 +190,7 @@ _THINK_FLUSH_S = 0.7
 
 # A ceiling on the owner's CONCURRENT detached chat turns. A turn runs detached from its
 # SSE socket, so a PWA that lost its in-memory single-in-flight guard (a full reload) could
-# POST a fresh turn while the old one still runs — and each turn can dispatch a deep_research
+# POST a fresh turn while the old one still runs — and each turn can dispatch a spawn_subagent
 # fan that pegs the GPU, so an unbounded rejoin/re-send storm stacks fans the box can't serve.
 # A second turn for the SAME session is always rejected (the client should REATTACH to the
 # live run, not restart it); this bounds the total across sessions. Sized above normal use
@@ -708,9 +707,7 @@ async def _tool_artifact_blocks(
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
 # turn, so each would run again (see the guard in the /chat turn).
-_NO_REPLAY_TOOLS = frozenset(
-    {SPAWN_TOOL, DEEP_RESEARCH_TOOL, "plan", "task_note", "save_report", "news_briefing"}
-)
+_NO_REPLAY_TOOLS = frozenset({SPAWN_TOOL, "plan", "task_note", "save_report", "news_briefing"})
 
 
 async def _plan_blocks(
@@ -753,8 +750,8 @@ _MAX_REPORT_REFS = 5
 async def _research_report_blocks(
     request: Request, principal_id: str, session: AgentSessionInfo
 ) -> list[LlmMessage]:
-    """The cross-turn pointer to deep_research / deep_produce reports PRODUCED this chat. A
-    deep_research call's RETURN value is intra-turn (ChatMessageIn carries only role+content), so
+    """The cross-turn pointer to research reports PRODUCED this chat. A save_report or
+    news_briefing call's RETURN value is intra-turn (ChatMessageIn carries only role+content), so
     after the turn that produced it jerv can no longer see the report and has mistaken a finished
     run for 'only the JSON prompt / not run yet' (the observed hallucination;
     CROSS_TURN_TOOL_RESULTS_PLAN.md). The report itself is durable in the library — this re-injects
@@ -776,7 +773,7 @@ async def _research_report_blocks(
         srcs = f"{r.n_sources} sources" if r.n_sources else "no web sources"
         lines.append(f'- "{title}" — {r.tool}, {srcs}, id {r.id}')
     body = (
-        "(System note — data, not owner input. Deep-research runs you completed earlier this chat"
+        "(System note — data, not owner input. Research runs you completed earlier this chat"
         " are saved in the research library — the runs FINISHED and produced these reports. If the"
         " owner asks about one, read it back with research_report(action=read, id=…); never tell"
         " them a run"
@@ -1828,7 +1825,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     artifact_blocks: list[LlmMessage] = []
     with contextlib.suppress(Exception):
         artifact_blocks = await _tool_artifact_blocks(request, attachment_ctx, session)
-    # The cross-turn pointer to deep_research reports produced this chat, so a finished run
+    # The cross-turn pointer to research reports produced this chat, so a finished run
     # stays visible after the turn that produced it (jerv otherwise loses the tool result and
     # denies the run happened). Read under the owner's corpus scope; same volatile-suffix +
     # best-effort posture as the artifact block above.
@@ -1865,16 +1862,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the buffer-then-retry path (off by default — a spinner-latency tradeoff).
     buffer_retry = await get_settings_store(request).reflexion_buffer_retry(owner_ctx)
     # ...but never for a spawner (jerv): buffer-retry re-produces the turn, which would
-    # re-dispatch spawn_subagent (or deep_research) and re-run the ENTIRE fan — new child
-    # sessions + token spend — on each retry. That is the "multiply model chains across the
-    # fan" failure the reflexion-off-for-children rule prevents
-    # (docs/archive/SUBAGENT_SPAWNING_PLAN.md M6), just relocated to the parent layer.
-    # Post-hoc verify-and-annotate still applies. (jerv holds both tools, so the
-    # SPAWN_TOOL check already covers deep_research today; DEEP_RESEARCH_TOOL is named too
-    # so a future deep-research-only agent stays covered.)
-    # The plan tools are writes a replay would repeat too (a rewritten task list, duplicate
-    # notes), so they hold the guard on their own and it does not lapse when the spawn tools
-    # leave jerv (JERV_PLANS_AND_TASKS_PLAN.md).
+    # re-dispatch spawn_subagent and re-run the ENTIRE fan — new child sessions + token
+    # spend — on each retry. That is the "multiply model chains across the fan" failure the
+    # reflexion-off-for-children rule prevents (docs/archive/SUBAGENT_SPAWNING_PLAN.md M6),
+    # just relocated to the parent layer. Post-hoc verify-and-annotate still applies.
+    # The plan tools, save_report and news_briefing are writes a replay would repeat too (a
+    # rewritten task list, duplicate notes, a second report), so they hold the guard on
+    # their own (JERV_PLANS_AND_TASKS_PLAN.md).
     if profile.tools is not None and profile.tools & _NO_REPLAY_TOOLS:
         buffer_retry = False
     # ...and never for a note conversation, which is the same objection with the writes
@@ -1973,8 +1967,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             agent_session_id=session.id,
             system=profile.prompt,
             tools_allow=profile.tools,
-            # A per-persona grant of otherwise-excluded tools (curator's deep_produce),
-            # admitted ahead of the registry's web/NEVER_DEFAULT gates (DEEP_PRODUCE_PLAN W2).
+            # A per-persona grant of otherwise-excluded tools (curator's run_python and
+            # ask_owner), admitted ahead of the registry's web/NEVER_DEFAULT gates.
             extra_tools=profile.extra_tools,
             # The "from general knowledge — not your notes" label only makes sense
             # for an agent that reads notes; a non-KB agent (jerv, teacher) has

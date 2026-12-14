@@ -72,10 +72,6 @@ ToolHandler = Callable[..., Awaitable[Any]]
 NEVER_DEFAULT: frozenset[str] = frozenset(
     {
         "spawn_subagent",
-        "deep_research",
-        "decompose_research",
-        "deepest_research",
-        "deep_produce",
         "prefs_read",
         "prefs_write",
         "resolve_entity",
@@ -184,8 +180,8 @@ class ToolRegistry:
         explicitly allowlisted, so the Full Brain `curator` never gains arbitrary
         internet access. `extra` is a per-agent grant of otherwise-excluded tools (a
         wildcard agent's `extra_tools`): a name in `extra` is admitted ahead of the
-        web/NEVER_DEFAULT rejections, so e.g. curator can hold `deep_produce` without
-        widening its wildcard for every other web/spawn tool (DEEP_PRODUCE_PLAN.md, D1).
+        web/NEVER_DEFAULT rejections, so e.g. curator can hold `ask_owner` without
+        widening its wildcard for every other web/spawn tool.
         `hidden` is a per-turn runtime exclusion (a backend the tool needs is down —
         e.g. ComfyUI unreachable hides the image-gen tools) applied ahead of every
         other rule, so an unavailable tool is neither offered nor callable this turn."""

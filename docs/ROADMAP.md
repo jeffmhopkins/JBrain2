@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-13
+> **Status:** Living · **Last verified:** 2026-12-14
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -239,9 +239,12 @@ deferred.)*
   task list with sub-tasks and one-line results, `task_note` keeps each task's findings, a
   rewrite that changes approved work goes back for approval, and Jerv can `ask_owner` with a
   recommended option. P2's budget half 🟡: a plan's run stops on steps, tokens or time,
-  larger when approved to **Run in background**. P3 started 🟡: `save_report` files a
-  report jerv wrote by working a plan, citing only pages its tools read, beside
-  `deep_research`. Next: the candidate templates and `news_briefing` (P3), and deleting the old pipeline only once the owner confirms (P4).
+  larger when approved to **Run in background**. P3 🟡: `save_report` files a report jerv
+  wrote by working a plan, citing only pages its tools read; the candidate templates and
+  `news_briefing` shipped. P4 🟡: the old pipeline is deleted (`deep_research`,
+  `deep_produce`, `deepest_research`, `decompose_research`, the deepest runtime and its
+  table, `compare_candidates`); trimming `spawn_subagent`'s waves, feeds and extra personas
+  is next.
 
 ## Phase 7 — Outer ring — Mostly shipped
 
@@ -384,7 +387,7 @@ third-party content is not a source of truth. Built on the shipped `analyze_stre
 and the sandboxed-`jerv` `search_external_video` + `check_channel` tools); W3 (a recurring Jerv Task for
 scheduling — no workflow-engine machinery) open.
 
-**In progress:** Deep research tool (build plan: `docs/plans/DEEP_RESEARCH_TOOL_PLAN.md`) — a
+**Superseded** (deleted in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Deep research tool (build plan: `docs/archive/DEEP_RESEARCH_TOOL_PLAN.md`) — a
 dedicated jerv-only `deep_research` tool that turns one question into a structured, cited report by
 orchestrating the existing web-sandboxed sub-agent fan across a bounded
 plan→gather→reflect→one-refill→synthesize→critique/revise run (a complexity skip matrix + tiered
@@ -422,7 +425,7 @@ migration 0144, and per-mode gather/refill/review routing), DV2 (jerv steering, 
 via migration 0142, and the report-view provenance chip), and DV3 (the source-mode chip) all shipped.
 *Open follow-ons:* an attachment-video "fourth mode" and library-mode breadth tuning.
 
-**In progress:** Deep produce (build plan: `docs/plans/DEEP_PRODUCE_PLAN.md`) — generalize the shipped
+**Superseded** (deleted in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Deep produce (build plan: `docs/archive/DEEP_PRODUCE_PLAN.md`) — generalize the shipped
 `deep_research` pipeline into one `produce()` engine behind an abstraction layer, surfaced as two
 verbs: `deep_research` (the report preset, behavior-preserving) and `deep_produce` (a caller-supplied
 `Directive` — objective + `output_kind` — producing a plan/table/brief/differential/timeline). Access
@@ -795,11 +798,11 @@ only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed of
 SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs plus the discovery
 hook. S1–S5 shipped (#971, #981); E1 (raw-egress toggle) deferred on the shared-container caveat.
 
-**In progress:** Report presets (build plan: `docs/plans/REPORT_PRESET_PLAN.md`) — P1 (checked-in
+**Superseded** (`plans/JERV_PLANS_AND_TASKS_PLAN.md` P4; the presets live on as plan templates): Report presets (build plan: `docs/archive/REPORT_PRESET_PLAN.md`) — P1 (checked-in
 `{{variable}}`-parameterized report presets; the `candidate_profile` preset) shipped; P2 (batch
 runs) and P3 (a compare-and-contrast preset from the library) open.
 
-**In progress:** Deep-research scratchpad (build plan: `docs/plans/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`)
+**Superseded** (deleted in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Deep-research scratchpad (build plan: `docs/archive/DEEP_RESEARCH_SCRATCHPAD_PLAN.md`)
 — an in-memory, run-scoped findings ledger with an explicit visibility model for `deep_research`.
 P1 + P1.5 landed; P2 (scope-model unlocks) deferred until a comparison mode needs it.
 

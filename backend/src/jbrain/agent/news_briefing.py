@@ -1,11 +1,10 @@
 """The `news_briefing` tool: the daily-news `briefing` engine as a tool of its own.
 
 The engine (deterministic gather, force-fetch, one tool-less writer: `daily_briefing.py`) used to
-be reachable only as a `deep_research` preset. Research is moving onto Jerv's own plans
+be reachable only as a `deep_research` preset. Research moved onto Jerv's own plans
 (`docs/plans/JERV_PLANS_AND_TASKS_PLAN.md` §6), and a briefing is not research: it has fixed
-beats and no angles to steer. So the briefing keeps its engine and gets its own door, and the
-save path, its framing and its progress phases live here rather than inside `deep_research.py`,
-which P4 deletes. Until then `deep_research(preset=daily_news)` delegates to this same code.
+beats and no angles to steer. So the briefing kept its engine and got its own door, with its
+save path, framing and progress phases here.
 """
 
 from __future__ import annotations
@@ -114,8 +113,8 @@ class NewsBriefingService:
             return None
 
     async def brief(self, ctx: ToolContext, args: dict) -> str:
-        """The `news_briefing` tool. Unlike `deep_research` it needs no sub-agent tree, so a
-        headless scheduled task can run it without the fan-out opt-in."""
+        """The `news_briefing` tool. It needs no sub-agent tree, so a headless scheduled task
+        can run it."""
         name = args.get("preset") or DEFAULT_PRESET
         if not isinstance(name, str) or name not in _briefing_presets():
             return _refuse(f"unknown briefing {name!r}; choose one of {_briefing_presets()}.")
@@ -137,18 +136,10 @@ class NewsBriefingService:
             kind="Daily briefing",
             purpose=f"Writing the {name} briefing",
         ):
-            return await self.run(ctx, rp, tool=NEWS_BRIEFING_TOOL)
+            return await self.run(ctx, rp)
 
-    async def run(
-        self,
-        ctx: ToolContext,
-        rp: RenderedPreset,
-        *,
-        tool: str,
-        require_persist: bool = False,
-    ) -> str:
-        """Gather, write and save one briefing. `tool` is the library row's tool, so a run from
-        `news_briefing` and one from `deep_research` on the same day are separate rows."""
+    async def run(self, ctx: ToolContext, rp: RenderedPreset) -> str:
+        """Gather, write and save one briefing."""
         result: BriefingResult = await self._builder.build(
             ctx,
             question=rp.question,
@@ -187,8 +178,6 @@ class NewsBriefingService:
             result=result,
             findings=findings,
             truncated=truncated,
-            tool=tool,
-            require_persist=require_persist,
         )
         return ToolOutput(
             _frame(report, rp.question, findings, result.coverage_limited),
@@ -205,11 +194,8 @@ class NewsBriefingService:
         result: BriefingResult,
         findings: int,
         truncated: bool,
-        tool: str,
-        require_persist: bool,
     ) -> None:
-        """Best-effort by default (the owner already sees the card); `require_persist` is for a
-        caller whose only delivery is the library row, so a lost write fails the run."""
+        """Best-effort: the owner already sees the card, so a lost write never fails the run."""
         if self._maker is None:
             return
         try:
@@ -229,14 +215,12 @@ class NewsBriefingService:
                     {"url": ws.url, "title": ws.title, "read": ws.read} for ws in result.sources
                 ],
                 source_mode=rp.source_mode,
-                tool=tool,
+                tool=NEWS_BRIEFING_TOOL,
                 retention_days=rp.retention_days,
                 model_spec=ctx.model_override,
             )
         except Exception:  # noqa: BLE001 - best-effort; the briefing already rendered
             log.warning("news_briefing.persist_failed", exc_info=True)
-            if require_persist:
-                raise
 
 
 def _phase(
@@ -271,7 +255,7 @@ def _frame(report: str, question: str, findings: int, coverage_limited: bool) ->
 def _view(
     report: str, rp: RenderedPreset, result: BriefingResult, findings: int, truncated: bool
 ) -> ViewPayload:
-    """The same `deep_research_report` card a pipeline run shows, so the library card, the
+    """The `deep_research_report` card every saved report shows, so the library card, the
     read-aloud sections and the citation chips need nothing new."""
     return ViewPayload(
         view="deep_research_report",

@@ -75,8 +75,8 @@ LEGACY_VOICE_PREFIX = "(By voice from my desk panel: answer in a sentence or two
 
 STILL_WORKING = "Still working on that. The answer will be in the app."
 #: JT2's cap on following a turn with progress flowing. Past it the panel is told the turn is
-#: still going (it finishes into the "Desk panel" chat regardless); the deepest research runs
-#: hours, and five minutes is long past anything a person stands at a panel for.
+#: still going (it finishes into the "Desk panel" chat regardless); a research plan runs
+#: for many minutes, and five minutes is long past anything a person stands at a panel for.
 AGENT_STREAM_CAP_S = 300.0
 STILL_WORKING_STREAM = (
     "This is taking a while, so I'll keep at it. The answer will be in our Desk panel chat."
