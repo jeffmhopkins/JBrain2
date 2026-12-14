@@ -16534,8 +16534,9 @@ button.small {
   cursor: pointer;
 }
 /* Gallery mode (a chat's Artifacts shelf): where you are, and side buttons for a
-   pointer that can't swipe. The image springs back from a short drag. */
-.fb-lightbox-img:not(.dragging) {
+   pointer that can't swipe. Only the release of a short swipe eases (.spring), so
+   pinch, pan and wheel keep tracking the input 1:1. */
+.fb-lightbox-img.spring {
   transition: transform 160ms ease-out, opacity 160ms ease-out;
 }
 .fb-lightbox-count {

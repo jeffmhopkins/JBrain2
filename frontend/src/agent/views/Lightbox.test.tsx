@@ -89,6 +89,27 @@ describe("Lightbox", () => {
       expect(img()).toHaveAttribute("src", "/a.png");
     });
 
+    it("eases only the spring-back of a short swipe, never a zoom", () => {
+      render(<Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />);
+      fireEvent.wheel(overlay(), { deltaY: -100, clientX: 512, clientY: 384 });
+      expect(img().classList.contains("spring")).toBe(false);
+      fireEvent.wheel(overlay(), { deltaY: 100, clientX: 512, clientY: 384 });
+      swipe(-20, 0);
+      expect(img().classList.contains("spring")).toBe(true);
+      fireEvent.pointerDown(overlay(), { pointerId: 2, clientX: 500, clientY: 400 });
+      expect(img().classList.contains("spring")).toBe(false);
+    });
+
+    it("doesn't swipe a drag that starts on a button", () => {
+      const { getByRole } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      const next = getByRole("button", { name: "Next image" });
+      fireEvent.pointerDown(next, { pointerId: 1, clientX: 900, clientY: 400 });
+      fireEvent.pointerUp(next, { pointerId: 1, clientX: 700, clientY: 400 });
+      expect(img()).toHaveAttribute("src", "/a.png");
+    });
+
     it("pages with the arrow keys and the side buttons", () => {
       const { getByRole, queryByRole } = render(
         <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,

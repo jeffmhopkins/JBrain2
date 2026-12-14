@@ -44,9 +44,13 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
 export function ArtifactsPanel({ messages, onClose, shown = true }: Props): ReactNode {
   const artifacts = useMemo(() => collectArtifacts(messages), [messages]);
   const [open, setOpen] = useState<Artifact | null>(null);
-  // The still opened full screen, as its place in the shelf's stills: the viewer pages
-  // through all of them in the panel's order from there.
-  const [lightbox, setLightbox] = useState<number | null>(null);
+  // The stills as they stood when one was opened full screen, and which: the viewer pages
+  // through them in the panel's order. A snapshot, so a still the chat makes while the
+  // viewer is open can't shift the newest-first list under the picture being looked at.
+  const [lightbox, setLightbox] = useState<{
+    items: { key: string; src: string; alt: string }[];
+    at: number;
+  } | null>(null);
   useEffect(() => {
     if (!shown) setLightbox(null);
   }, [shown]);
@@ -66,7 +70,7 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
 
   const tap = (a: Artifact) => {
     const at = gallery.findIndex((g) => g.key === a.key);
-    if (at >= 0) setLightbox(at);
+    if (at >= 0) setLightbox({ items: gallery, at });
     else setOpen(a);
   };
 
@@ -158,12 +162,12 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
           </>
         )}
       </div>
-      {lightbox !== null && shown && gallery[lightbox] && (
+      {lightbox && shown && lightbox.items[lightbox.at] && (
         <Lightbox
-          src={gallery[lightbox].src}
-          alt={gallery[lightbox].alt}
-          items={gallery}
-          startIndex={lightbox}
+          src={lightbox.items[lightbox.at]?.src ?? ""}
+          alt={lightbox.items[lightbox.at]?.alt ?? ""}
+          items={lightbox.items}
+          startIndex={lightbox.at}
           onClose={() => setLightbox(null)}
         />
       )}

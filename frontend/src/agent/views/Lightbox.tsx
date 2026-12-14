@@ -57,11 +57,18 @@ export function Lightbox({
   // travelled, so the image follows the finger before it pages or closes.
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [drag, setDrag] = useState({ x: 0, y: 0 });
+  // Eases the image home after a swipe that didn't page or close. Off for every other
+  // move, so a pinch, a pan and the wheel still track 1:1.
+  const [spring, setSpring] = useState(false);
   const go = (next: number): void => {
     if (!gallery || next < 0 || next >= gallery.length) return;
     setIndex(next);
-    setT(IDENTITY);
   };
+  // A new still always opens at fit.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the page only.
+  useEffect(() => {
+    setT(IDENTITY);
+  }, [index]);
   // Active pointers (id → last client position): one pans, two pinch.
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinch = useRef<{ dist: number; scale: number } | null>(null);
@@ -90,9 +97,7 @@ export function Lightbox({
   function setIndexBy(step: number): void {
     setIndex((i) => {
       const next = i + step;
-      if (next < 0 || next >= count.current) return i;
-      setT(IDENTITY);
-      return next;
+      return next < 0 || next >= count.current ? i : next;
     });
   }
 
@@ -125,6 +130,10 @@ export function Lightbox({
   }
 
   function onPointerDown(e: ReactPointerEvent): void {
+    // The close and paging buttons take their own click; a drag begun on one must not
+    // also swipe, or a mouse would page twice (the swipe, then the click).
+    if ((e.target as Element).closest?.("button")) return;
+    setSpring(false);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     moved.current = false;
@@ -140,6 +149,8 @@ export function Lightbox({
     // on the pointer stream keeps the image free of mouse-only click handlers.
     const now = Date.now();
     if (e.target instanceof HTMLImageElement && now - lastTap.current < 300) {
+      // The second tap zooms; a drag on it is not a swipe.
+      swipe.current = null;
       if (t.scale > 1) setT(IDENTITY);
       else zoomAround(e.clientX, e.clientY, DOUBLE_TAP_SCALE);
     }
@@ -178,6 +189,7 @@ export function Lightbox({
     if (pointers.current.size < 2) pinch.current = null;
     const start = swipe.current;
     swipe.current = null;
+    if (drag.x || drag.y) setSpring(true);
     setDrag({ x: 0, y: 0 });
     if (!start || e.type === "pointercancel") return;
     const dx = e.clientX - start.x;
@@ -251,7 +263,7 @@ export function Lightbox({
       <img
         // Keyed on the still, so paging swaps the element and no zoom carries over.
         key={shown.src}
-        className={`fb-lightbox-img${drag.x || drag.y ? " dragging" : ""}`}
+        className={`fb-lightbox-img${spring ? " spring" : ""}`}
         src={shown.src}
         alt={shown.alt}
         draggable={false}

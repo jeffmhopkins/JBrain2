@@ -66,6 +66,29 @@ describe("ArtifactsPanel", () => {
     );
   });
 
+  it("keeps the open still put when the chat makes a new one", () => {
+    const { rerender } = render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));
+    const newer = {
+      ...streamingAssistant(),
+      streaming: false,
+      views: [
+        {
+          view: "generated_image",
+          surface: "inline" as const,
+          data: { image_id: "g2", prompt: "a hare" },
+          refs: [],
+        },
+      ],
+    };
+    rerender(<ArtifactsPanel messages={[...messages, newer]} onClose={vi.fn()} />);
+    expect(document.querySelector(".fb-lightbox-img")).toHaveAttribute(
+      "src",
+      "/api/images/generated/g1",
+    );
+    expect(document.querySelector(".fb-lightbox-count")?.textContent).toBe("1 / 2");
+  });
+
   it("drops the full-screen viewer when the panel closes under it", () => {
     const { rerender } = render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));
