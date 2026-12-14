@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 7
+version: 8
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -37,10 +37,10 @@ params:
             description: "One of: text | line | arrow | rect | callout | label_box | html | delete | move | clear. text = words at (x,y). line = (x,y) to (x2,y2); arrow = the same with a head at (x2,y2). rect = a box at (x,y) sized w by h. callout = a text bubble at (x,y) with a leader line to (x2,y2) — point at a thing and say what it is. label_box = a box around (x,y,w,h) captioned with `text` — the photo-annotation op. html = render real HTML+CSS inside the box at (x,y,w,h). delete / move act on an earlier op's `id`; clear removes every mark."
           x:
             type: number
-            description: Left/start x in pixels (0 = left edge).
+            description: Left/start x in pixels, or 0-1000 with units norm1000 (0 = left edge).
           y:
             type: number
-            description: "Top/start y in pixels (0 = TOP edge; y grows DOWNWARD)."
+            description: "Top/start y in pixels, or 0-1000 with units norm1000 (0 = TOP edge; y grows DOWNWARD)."
           x2:
             type: number
             description: End x — for line / arrow / callout, the point being pointed AT.
@@ -61,7 +61,7 @@ params:
             description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, render_html or fetch_image returned, at most 4 per block."
           tone:
             type: string
-            description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. auto (default) is high contrast against what is underneath. Do NOT send hex."
+            description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. danger is rose, warn amber, info steel blue, ok green, accent violet, neutral near-black; auto (default) is rose over a picture and near-black on a blank sheet. Do NOT send hex."
           size:
             type: number
             description: "Text size in pixels (default 28; 44 for a title, 20 for a small note)."
@@ -101,7 +101,7 @@ coordinates, on a blank sheet or on top of an image. This is the tool for **"put
 around this in the photo"**, **"point at the X and label it"**, **"annotate this
 screenshot"**, and **"sketch a quick diagram of A to B to C"**.
 
-Coordinates are pixels from the TOP-LEFT: x grows right, y grows DOWN. Every call returns
+Coordinates are pixels from the TOP-LEFT (or 0-1000 with `units: "norm1000"`): x grows right, y grows DOWN. Every call returns
 the canvas id, its size, and every mark on it with its id, so you always know the current
 state — read that back rather than guessing what is there.
 
@@ -120,9 +120,14 @@ sized and positioned by its CSS, so a blank sheet can hold a generated picture b
 two pictures side by side. To put marks over ONE picture instead, open the canvas on it with
 `on_image_id`.
 
-**If you can see images, every result carries the canvas as it stands**: look at it, aim
-with `units: "norm1000"` at where you see each thing, and check the next result before
-adding more. No arithmetic: a 3072x4080 photo and a 1024x768 sheet are both 0-1000.
+**If a canvas result says the canvas is attached, you can see it** — no `look` needed, and
+no doubt about it. Read each position straight off the picture as 0-1000 fractions of its
+width and height (still x, y, w, h — not corners), and draw with `units: "norm1000"`. Never
+estimate pixels in the size you think it is displayed at and convert: a 3072x4080 photo
+and a 1024x768 sheet are both 0-1000, and a center or a margin on that scale is simple
+enough to pick directly. Then check the next result before adding more. A picture not
+already in view (an older one, or a generated one from an earlier turn) can be opened with
+no ops: the result shows it to you.
 
 **If you cannot see images, you cannot see the canvas.** Pass `look` to have the on-box vision model read it back to
 you — that is how you find *where* a thing is in the owner's photo before you box it, and how
