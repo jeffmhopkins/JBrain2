@@ -34,6 +34,7 @@ from jbrain.image_gen.render import (
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
+    music_need_gb,
 )
 from jbrain.llm import gpu_guard
 
@@ -213,6 +214,9 @@ class MusicProbeOut(BaseModel):
     min_free_gb: float
     peak_gb: float
     coload_gb: float
+    # What admission asked free for this length: `coload_gb` plus the per-minute cost. The
+    # number `peak_gb` should stay under, and the one to tune from it.
+    need_gb: float
     page_cache_dropped_gb: float
     samples: list[float]
     audio_base64: str | None = None
@@ -260,6 +264,7 @@ async def music_probe(body: MusicProbeRequest, request: Request, _p: DebugDep) -
         min_free_gb=stats.min_free_gb,
         peak_gb=stats.peak_gb,
         coload_gb=model.coload_gb if model else 0.0,
+        need_gb=round(music_need_gb(model, spec.duration_s), 1) if model else 0.0,
         page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
         samples=stats.samples,
         audio_base64=base64.b64encode(audio).decode() if body.include_audio else None,

@@ -316,6 +316,18 @@ async def _to_completion(coro: Coroutine[Any, Any, None]) -> None:
     task.result()
 
 
+def length_gb(model: ImageModel, duration_s: float) -> float:
+    """What a track of `duration_s` needs free beyond the model's `coload_gb`: the catalog's
+    per-minute cost. Admission without it sized a 4 min track like a 10 s one, and a long XL
+    render took the box down (2026-12-14)."""
+    return model.coload_gb_per_min * duration_s / 60.0
+
+
+def music_need_gb(model: ImageModel, duration_s: float) -> float:
+    """A cold track's whole admission figure, for the probe and status to report."""
+    return model.coload_gb + length_gb(model, duration_s)
+
+
 class ImageRenderService:
     """The shared generate/edit core, constructed once in main.py on the ComfyUI gate.
 
@@ -536,7 +548,8 @@ class ImageRenderService:
         entry = self._require(spec.model)
         spec = dataclasses.replace(spec, steps=entry.steps)
         detail = f"{spec.duration_s:g} s at {spec.bpm} BPM, {spec.steps} steps"
-        async with self._budgeted(entry, detail) as stats:
+        extra = length_gb(entry, spec.duration_s)
+        async with self._budgeted(entry, detail, extra_gb=extra) as stats:
             audio = await self._imagegen.generate_music(spec, on_progress)
         return audio, spec, stats
 
@@ -604,8 +617,12 @@ class ImageRenderService:
         return model
 
     @contextlib.asynccontextmanager
-    async def _budgeted(self, model: ImageModel, detail: str) -> AsyncIterator[RenderStats]:
-        """Admit one render against free memory, watch it, and schedule the unload after."""
+    async def _budgeted(
+        self, model: ImageModel, detail: str, *, extra_gb: float = 0.0
+    ) -> AsyncIterator[RenderStats]:
+        """Admit one render against free memory, watch it, and schedule the unload after.
+        `extra_gb` is what this render needs beyond the model's own `coload_gb`: a track's
+        length cost (`length_gb`)."""
         async with self._lock:
             self._cancel_idle()
             if self._warm is not None and self._warm.files != model.files:
@@ -614,9 +631,9 @@ class ImageRenderService:
                 # nothing and only means a reload later. It is ComfyUI's own model; the
                 # language model is never touched here.
                 await _to_completion(self._release(None))
-                await self._await_freed(model)
+                await self._await_freed(model, extra_gb)
             try:
-                stats = await self._admit(model)
+                stats = await self._admit(model, extra_gb)
             except BaseException:
                 # A refused (or cancelled) admission must not strand a warm model with no timer,
                 # at exactly the moment memory is tight: put it back on the current setting.
@@ -767,7 +784,7 @@ class ImageRenderService:
             await self._release(None)
             log.info("image_gen.idle_unloaded", after_s=after_s)
 
-    async def _admit(self, model: ImageModel) -> RenderStats:
+    async def _admit(self, model: ImageModel, extra_gb: float = 0.0) -> RenderStats:
         """Refuse unless free memory clears the floor by what this render still has to add:
         the full `coload_gb` from cold, or only the part beyond the weights when the same
         weights are still warm. Short of that, a stale page-cache copy of the weights is dropped
@@ -775,37 +792,43 @@ class ImageRenderService:
         most its weights, which a cold render then needs back, so it could only lose the warm
         model and still be refused. (A different warm model was already freed in `_budgeted`.)"""
         free = _free_gb(self._read_memory)
-        if free is not None and free - self._floor_gb < self._need_gb(model):
+        if free is not None and free - self._floor_gb < self._need_gb(model, extra_gb):
             await self._drop_cache()
             free = _free_gb(self._read_memory)
         if free is None:
             # With no reading there is no way to keep the promise this module makes.
             raise NoRoomError("Can't read the box's free memory, so the render didn't start.")
         room = round(free - self._floor_gb, 1)
-        need = self._need_gb(model)
+        need = self._need_gb(model, extra_gb)
         if room < need:
+            what = "this track" if model.kind == "music" else "an image"
+            # Only a track's need depends on what was asked, so only it can say what would fit.
+            shorter = (
+                " A shorter track needs less." if model.kind == "music" and extra_gb > 0 else ""
+            )
             raise NoRoomError(
                 f"Not enough free memory to render beside the loaded language model: "
                 f"{room:.1f} GB free above the {self._floor_gb:.0f} GB floor, and "
-                f"{'a track' if model.kind == 'music' else 'an image'} needs about "
-                f"{need:.0f} GB. The language model was not touched."
+                f"{what} needs about {need:.0f} GB.{shorter} The language model was not "
+                "touched."
             )
         return RenderStats(model=model.id, free_before_gb=free, min_free_gb=free)
 
-    async def _await_freed(self, model: ImageModel) -> None:
+    async def _await_freed(self, model: ImageModel, extra_gb: float = 0.0) -> None:
         """ComfyUI's /free only flags its worker to unload, so the weights leave a moment after
         it answers: wait briefly for the room to show before `_admit` reads it, or the render
         would be refused against weights already on their way out."""
-        need = self._need_gb(model)
+        need = self._need_gb(model, extra_gb)
         for _ in range(_FREED_POLLS):
             free = _free_gb(self._read_memory)
             if free is not None and free - self._floor_gb >= need:
                 return
             await self._sleep(_FREED_POLL_S)
 
-    def _need_gb(self, model: ImageModel) -> float:
+    def _need_gb(self, model: ImageModel, extra_gb: float = 0.0) -> float:
         warm = self._warm is not None and self._warm.files == model.files
-        return model.coload_gb - model.vram_gb if warm else model.coload_gb
+        base = model.coload_gb - model.vram_gb if warm else model.coload_gb
+        return base + extra_gb
 
     async def _watch(self, stats: RenderStats, breached: asyncio.Event) -> None:
         """Sample free memory, shed the weights' page-cache copy, and stop the render at the

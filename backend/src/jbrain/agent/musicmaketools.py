@@ -28,7 +28,12 @@ import structlog
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.db.session import scoped_session
-from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
+from jbrain.image_gen.comfyui import (
+    ImageGenError,
+    ImageGenInterrupted,
+    ImageGenUnsupported,
+    OnProgress,
+)
 from jbrain.image_gen.render import (
     MUSIC_BPM_RANGE,
     MUSIC_DEFAULT_BPM,
@@ -473,7 +478,7 @@ def _failure(exc: Exception) -> str:
             f"{exc} Tell the owner; nothing was unloaded. They can free memory, or ask again"
             " for a shorter track or the standard model."
         )
-    if isinstance(exc, ModelNotInstalledError | RenderValidationError):
+    if isinstance(exc, ModelNotInstalledError | RenderValidationError | ImageGenUnsupported):
         return str(exc)
     if isinstance(exc, ImageGenInterrupted):
         return "The owner stopped the render. Nothing was saved."

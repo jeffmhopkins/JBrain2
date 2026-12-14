@@ -7159,7 +7159,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (state === "error") return json({ detail: "the music library didn't load" }, 500);
     return json(state === "empty" ? [] : musicLibrary);
   }
-  if (path === "/api/music/generate" && method === "POST") {
+  if ((path === "/api/music/generate" || path === "/api/music/jobs") && method === "POST") {
     const state = mockMusicState();
     await new Promise((resolve) => setTimeout(resolve, MUSIC_RENDER_MS));
     if (state === "noroom") {
@@ -7173,7 +7173,24 @@ export const mockFetch: typeof fetch = async (input, init) => {
       );
     }
     if (state === "failed") return json({ detail: "the music model failed mid-render" }, 502);
-    return json(recordMusic(JSON.parse(String(init?.body)) as MockMusicSpec));
+    const made = recordMusic(JSON.parse(String(init?.body)) as MockMusicSpec);
+    // The job route answers once the honest delay is over, so the screen's first look finds
+    // it already done.
+    if (path === "/api/music/jobs") {
+      return json(
+        {
+          id: made.id,
+          state: "done",
+          step: 8,
+          total: 8,
+          errorStatus: null,
+          error: null,
+          track: made,
+        },
+        202,
+      );
+    }
+    return json(made);
   }
   const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio)?$/);
   if (musicMatch) {

@@ -16,7 +16,12 @@ from fastapi import HTTPException
 from jbrain.api import debug_image
 from jbrain.db.session import SessionContext
 from jbrain.image_gen import catalog
-from jbrain.image_gen.comfyui import INSTRUMENTAL_LYRICS, ComfyUiImageGen, MusicSpec
+from jbrain.image_gen.comfyui import (
+    INSTRUMENTAL_LYRICS,
+    ComfyUiImageGen,
+    ImageGenUnsupported,
+    MusicSpec,
+)
 from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
 from jbrain.image_gen.render import (
     MUSIC_DEFAULT_BPM,
@@ -26,6 +31,8 @@ from jbrain.image_gen.render import (
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
+    length_gb,
+    music_need_gb,
 )
 from jbrain.models.music import GeneratedMusic
 from tests.unit.fakes import FakeComfyUiGateway
@@ -211,7 +218,7 @@ async def test_without_its_weights_the_message_names_the_music_model(tmp_path: P
 
 async def test_no_room_beside_the_llm_is_refused_with_the_numbers(tmp_path: Path) -> None:
     svc, fake, _, _ = _service(_provision(tmp_path), free_gb=10.0)
-    with pytest.raises(NoRoomError, match="a track needs about 14 GB"):
+    with pytest.raises(NoRoomError, match="this track needs about 15 GB"):
         await svc.music(_OWNER, prompt="ambient", duration_s=30)
     assert fake.last_music is None
 
@@ -295,7 +302,7 @@ async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) 
     body = debug_image.MusicProbeRequest(duration_s=30, seed=3, include_audio=True)
     out = await debug_image.music_probe(body, request, PRINCIPAL)
     assert (out.model, out.duration_s, out.seed) == (MUSIC_MODEL, 30.0, 3)
-    assert out.coload_gb == 14.0 and out.audio_base64
+    assert out.coload_gb == 14.0 and out.need_gb == 15.0 and out.audio_base64
     assert out.realtime_factor >= 0
     assert repo.inserted is None and blobs.blobs == {}
 
@@ -415,3 +422,108 @@ async def test_a_freed_model_is_waited_for_before_admission(tmp_path: Path) -> N
     svc._read_memory = read
     await svc.music(_OWNER, prompt="ambient", duration_s=30)
     assert fake.last_music is not None and len(gateway.frees) == 1
+
+
+async def test_a_longer_track_needs_more_room(tmp_path: Path) -> None:
+    """Admission grows with the track: a 4 min render used to be sized like a 10 s one, and a
+    3 min track took the box down (2026-12-14). 16 GB above the floor fits 30 s (15 GB) but
+    not 4 min (22 GB), and the refusal says a shorter one needs less."""
+    standard = catalog.get(MUSIC_MODEL)
+    assert standard is not None
+    assert length_gb(standard, 240) == 8.0 and music_need_gb(standard, 30) == 15.0
+    svc, fake, _, _ = _service(_provision(tmp_path), free_gb=22.0)
+    with pytest.raises(NoRoomError, match="needs about 22 GB. A shorter track needs less"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=240)
+    assert fake.last_music is None
+    await svc.music(_OWNER, prompt="ambient", duration_s=30)
+    assert fake.last_music is not None
+
+
+async def test_xl_costs_more_per_minute_than_standard() -> None:
+    xl, standard = catalog.get("ace-step-1.5-xl-turbo"), catalog.get(MUSIC_MODEL)
+    assert xl is not None and standard is not None
+    assert xl.coload_gb_per_min > standard.coload_gb_per_min > 0
+    assert all(m.coload_gb_per_min == 0 for m in catalog.CATALOG if m.kind != "music")
+
+
+def _music_spec(duration_s: float) -> MusicSpec:
+    return MusicSpec(
+        prompt="drone",
+        duration_s=duration_s,
+        bpm=90,
+        keyscale="D minor",
+        timesignature="4",
+        steps=8,
+        seed=1,
+        model=MUSIC_MODEL,
+    )
+
+
+def _audio_handler(submitted: list[dict], asked: list[str], *, tiled: bool | None):
+    """A ComfyUI that has the tiled decoder (True), lacks it (False) or can't say (None)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/object_info/"):
+            asked.append(request.url.path)
+            if tiled is None:
+                return httpx.Response(500)
+            node = request.url.path.rsplit("/", 1)[1]
+            return httpx.Response(200, json={node: {"input": {}}} if tiled else {})
+        if request.url.path == "/prompt":
+            submitted.append(json.loads(request.content)["prompt"])
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if request.url.path == "/history/p1":
+            out = {"10": {"audio": [{"filename": "m.mp3", "subfolder": "jbrain"}]}}
+            return httpx.Response(200, json={"p1": {"outputs": out}})
+        return httpx.Response(200, content=FAKE_MP3)
+
+    return handler
+
+
+async def test_the_driver_decodes_in_tiles_where_comfyui_can() -> None:
+    """The one-pass decode of a 3 min track is what hung the box: where ComfyUI has the tiled
+    decoder the graph uses it, and the answer is asked once per process."""
+    submitted: list[dict] = []
+    asked: list[str] = []
+    handler = _audio_handler(submitted, asked, tiled=True)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        await gen.generate_music(_music_spec(180.0))
+        await gen.generate_music(_music_spec(30.0))
+    decode = submitted[0]["9"]
+    assert decode["class_type"] == "VAEDecodeAudioTiled"
+    assert (decode["inputs"]["tile_size"], decode["inputs"]["overlap"]) == (512, 64)
+    assert decode["inputs"]["samples"] == ["8", 0] and decode["inputs"]["vae"] == ["3", 0]
+    assert asked == ["/object_info/VAEDecodeAudioTiled"]
+
+
+async def test_without_the_tiled_decoder_only_short_tracks_render() -> None:
+    submitted: list[dict] = []
+    asked: list[str] = []
+    handler = _audio_handler(submitted, asked, tiled=False)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        await gen.generate_music(_music_spec(60.0))
+        with pytest.raises(ImageGenUnsupported, match="longer than 60 s"):
+            await gen.generate_music(_music_spec(61.0))
+    assert len(submitted) == 1 and submitted[0]["9"]["class_type"] == "VAEDecodeAudio"
+
+
+async def test_an_unreadable_node_list_is_asked_again() -> None:
+    submitted: list[dict] = []
+    asked: list[str] = []
+    handler = _audio_handler(submitted, asked, tiled=None)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        await gen.generate_music(_music_spec(30.0))
+        await gen.generate_music(_music_spec(30.0))
+    assert len(asked) == 2
+
+
+async def test_an_unsupported_track_is_a_clean_400_and_a_tool_answer(tmp_path: Path) -> None:
+    from jbrain.agent.musicmaketools import _failure
+    from jbrain.api.music_render import classify
+
+    exc = ImageGenUnsupported("tracks longer than 60 s are refused")
+    assert classify(exc) == (400, "tracks longer than 60 s are refused")
+    assert _failure(exc) == "tracks longer than 60 s are refused"

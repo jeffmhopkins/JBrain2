@@ -368,3 +368,46 @@ def test_an_unknown_track_is_a_404(
 ) -> None:
     client, *_ = app_client
     assert client.get("/api/music/generated/not-a-uuid/audio").status_code == 404
+
+
+def _await_job(client: TestClient, job_id: str) -> dict:
+    import time
+
+    for _ in range(200):
+        job = client.get(f"/api/music/jobs/{job_id}").json()
+        if job["state"] != "running":
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the job never finished")
+
+
+def test_a_background_render_is_polled_to_its_track(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """The launcher's long-render path: the start answers at once with a job, and the poll
+    carries the track once it lands, so no request outlives the tunnel's edge timeout."""
+    client, _app, fake, url = app_client
+    started = client.post("/api/music/jobs", json={"prompt": "calm space", "durationS": 180})
+    assert started.status_code == 202, started.text
+    body = started.json()
+    assert set(body) == {"id", "state", "step", "total", "errorStatus", "error", "track"}
+    job = _await_job(client, body["id"])
+    assert job["state"] == "done" and job["errorStatus"] is None
+    assert job["track"]["durationS"] == 180.0
+    assert fake.last_music is not None and fake.last_music.duration_s == 180.0
+    assert _run(_count(url)) == 1
+    listed = client.get("/api/music/generated").json()
+    assert [t["id"] for t in listed] == [job["track"]["id"]]
+
+
+def test_a_failed_background_render_carries_the_routes_words(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, _fake, url = app_client
+    started = client.post("/api/music/jobs", json={"prompt": "x", "durationS": 1})
+    job = _await_job(client, started.json()["id"])
+    assert job["state"] == "failed" and job["errorStatus"] == 400
+    assert "length must be between" in job["error"] and job["track"] is None
+    assert _run(_count(url)) == 0
+    missing = client.get("/api/music/jobs/nope")
+    assert missing.status_code == 404 and "restarted" in missing.json()["detail"]

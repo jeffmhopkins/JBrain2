@@ -101,6 +101,16 @@ _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
 _MUSIC_ENCODE = "5"
 _MUSIC_LATENT = "7"
 _MUSIC_SAMPLER = "8"
+_MUSIC_DECODE = "9"
+# The templates decode in one pass, which holds the whole track's waveform activations at
+# once: a burst between the watchdog's samples that ComfyUI's interrupt (checked between
+# nodes) cannot stop. The tiled node decodes a bounded window at a time instead. Its tile is
+# in latent frames (25 a second), so 512 is about 20 s; the overlap hides the joins.
+_TILED_AUDIO_DECODE = "VAEDecodeAudioTiled"
+_AUDIO_TILE = 512
+_AUDIO_OVERLAP = 64
+# Without the tiled node (an older ComfyUI) a single-pass decode is only allowed this long.
+UNTILED_MUSIC_MAX_S = 60.0
 # Both sizes share the graph; only the files their loaders name differ.
 _MUSIC_GRAPHS: dict[str, str] = {
     "ace-step-1.5-turbo": "ace_step_1_5_turbo.json",
@@ -133,6 +143,11 @@ def _was_interrupted(status: dict[str, Any]) -> bool:
     return any(
         isinstance(m, list | tuple) and m and m[0] == "execution_interrupted" for m in messages
     )
+
+
+class ImageGenUnsupported(ImageGenError):
+    """This ComfyUI can't run what was asked safely (a node it lacks). Raised before anything
+    is queued, and its message is meant for the owner as it stands."""
 
 
 class ImageGenInterrupted(ImageGenError):
@@ -230,6 +245,7 @@ class ComfyUiImageGen:
         self._client = client
         self._timeout = timeout
         self._poll_interval = poll_interval
+        self._nodes: dict[str, bool] = {}
         self._monotonic = monotonic
         self._sleep = sleep
 
@@ -264,7 +280,35 @@ class ComfyUiImageGen:
         workflow[_MUSIC_LATENT]["inputs"]["seconds"] = spec.duration_s
         workflow[_MUSIC_SAMPLER]["inputs"]["seed"] = spec.seed
         workflow[_MUSIC_SAMPLER]["inputs"]["steps"] = spec.steps
+        if await self._has_node(_TILED_AUDIO_DECODE):
+            decode = workflow[_MUSIC_DECODE]
+            decode["class_type"] = _TILED_AUDIO_DECODE
+            decode["inputs"]["tile_size"] = _AUDIO_TILE
+            decode["inputs"]["overlap"] = _AUDIO_OVERLAP
+        elif spec.duration_s > UNTILED_MUSIC_MAX_S:
+            raise ImageGenUnsupported(
+                f"This box's ComfyUI can't decode a track in pieces, so tracks longer than "
+                f"{UNTILED_MUSIC_MAX_S:g} s are refused. Ops → Update brings a newer one."
+            )
         return await self._run(workflow, on_progress, output="audio")
+
+    async def _has_node(self, class_type: str) -> bool:
+        """Whether ComfyUI has a node class, from `/object_info/<class>` (an empty object when
+        it doesn't). A definite answer is remembered for this process; an unreachable ComfyUI
+        reads as absent and is asked again next time."""
+        known = self._nodes.get(class_type)
+        if known is not None:
+            return known
+        try:
+            resp = await self._client.get(f"{self._base}/object_info/{class_type}")
+            resp.raise_for_status()
+            body = resp.json()
+        except (httpx.HTTPError, ValueError):
+            log.info("image_gen.object_info_unreadable", node=class_type, exc_info=True)
+            return False
+        present = isinstance(body, dict) and class_type in body
+        self._nodes[class_type] = present
+        return present
 
     @staticmethod
     def _gen_graph(model: str) -> tuple[str, _Binding]:

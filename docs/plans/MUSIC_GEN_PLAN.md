@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the length-sized guard, tiled decode and background renders) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -33,9 +33,23 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
 
 Measured on the box 2026-12-13 (the owner's launcher renders, standard model, beside Qwen4):
 a cold 30 s track in 29 s (the first load included), a warm 30 s in 17 s and a 2 min in 59 s,
-so about **2× faster than real time**, scaling a little better than linearly. A 3 min track
-(~90 s) stays inside the tunnel's ~100 s edge limit; a 4 min one does not, and lands in the
-library on the screen's later re-list.
+so about **2× faster than real time**, scaling a little better than linearly.
+
+**A 3 min track with lyrics hung the box (2026-12-14).** ComfyUI's log shows the planner and
+all 8 steps finished; it died in `VAEDecodeAudio`, which decoded the whole track in one pass.
+Free memory fell through the floor inside that one node, the watchdog's interrupt could not stop
+it (ComfyUI checks between nodes), and the kernel's GPU workers stalled until a power cycle.
+Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 min. The fix:
+
+- The driver decodes with `VAEDecodeAudioTiled` (about 20 s of audio a tile) wherever ComfyUI
+  has it, asked once from `/object_info`; without it, tracks over 60 s are refused.
+- Admission adds a per-minute cost (`coload_gb_per_min`: 2 GB standard, 3 GB XL, unmeasured
+  and generous), so a long track that won't fit is refused with the numbers and a hint that a
+  shorter one needs less. The music probe reports `need_gb` at its length beside `peak_gb`.
+- The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
+  every 2 s (the step shows on the render card), so a long track never holds a request past
+  the tunnel's ~100 s edge timeout. Jobs live in the API process; a restart loses only a render
+  that was in flight. `POST /api/music/generate` stays as the one-request form.
 
 Then, on the owner's word the same evening:
 
@@ -64,7 +78,8 @@ Then, on the owner's word the same evening:
   type). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
   repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
 
-Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
+Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at
+1, 2 and 3 min, now that the decode is tiled) and the editing route for
 repaint and lego. Left in M1: the editing route itself.
 
 ### Prompting ACE-Step

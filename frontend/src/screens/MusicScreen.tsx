@@ -251,7 +251,7 @@ const BLANK: Form = {
 
 type RenderState =
   | { phase: "idle" }
-  | { phase: "running"; startedAt: number; durationS: number }
+  | { phase: "running"; startedAt: number; durationS: number; step?: number; total?: number }
   | { phase: "done"; result: GeneratedMusicOut }
   | { phase: "error"; kind: "noroom" | "failed"; message: string; retry: GenerateMusicRequest };
 
@@ -359,7 +359,16 @@ export function MusicScreen({
   const libRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const relist = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(relist.current), []);
+  // Stops a background render's polling when the screen closes; the render itself goes on and
+  // lands in the library.
+  const leaving = useRef(new AbortController());
+  useEffect(
+    () => () => {
+      window.clearTimeout(relist.current);
+      leaving.current.abort();
+    },
+    [],
+  );
 
   // `quiet`: a background re-check that keeps what is shown when it fails.
   function loadLibrary(quiet = false): () => void {
@@ -449,11 +458,17 @@ export function MusicScreen({
   async function runRender(req: GenerateMusicRequest): Promise<void> {
     setRender({ phase: "running", startedAt: Date.now(), durationS: req.durationS });
     try {
-      const result = await api.generateMusic(req);
+      const result = await api.renderMusic(req, {
+        signal: leaving.current.signal,
+        onStep: (step, total) =>
+          setRender((r) => (r.phase === "running" ? { ...r, step, total } : r)),
+      });
+      if (leaving.current.signal.aborted) return;
       setLibrary((prev) => [result, ...(prev ?? []).filter((t) => t.id !== result.id)]);
       setFresh(result.id);
       setRender({ phase: "done", result });
     } catch (err) {
+      if (leaving.current.signal.aborted) return;
       const failure = failureOf(err);
       let retry = req;
       // The render core's words for missing weights (image_gen/render.py `_require`). Only the
@@ -890,7 +905,9 @@ export function MusicScreen({
             )}
           </button>
         </fieldset>
-        <p className="munote mujerv">you can also ask jerv for a track or a seamless loop in chat</p>
+        <p className="munote mujerv">
+          you can also ask jerv for a track or a seamless loop in chat
+        </p>
 
         <RenderCard
           state={render}
@@ -1053,6 +1070,11 @@ function RenderCard({
           <span className="murend-ph">
             <b>rendering</b> · beside the language model
           </span>
+          {state.total ? (
+            <span className="murend-step">
+              step {state.step} of {state.total}
+            </span>
+          ) : null}
           <span className="murend-el" aria-label="elapsed">
             {fmtTime(elapsed)}
           </span>
