@@ -1,7 +1,7 @@
-"""Generated music ORM + repo (migration 0301). `generated_music` is owner-only, like
+"""Generated music ORM + repo (migrations 0301, 0304). `generated_music` is owner-only, like
 `generated_images`: one immutable row per track the Music launcher renders, recording the
-result blob and the musical frame it was asked for (tags, length, BPM, key, metre, seed) so a
-track can be rendered again.
+result blob and the musical frame it was asked for (tags, length, BPM, key, metre, seed, and
+the lyrics, blank for an instrumental, with their language) so a track can be rendered again.
 
 `GeneratedMusicRepo` takes the caller's already-RLS-scoped session, so the owner-only firewall
 is Postgres', not these methods'.
@@ -47,6 +47,8 @@ class GeneratedMusic(Base):
     steps: Mapped[int] = mapped_column(Integer)
     seed: Mapped[int] = mapped_column(BigInteger)
     render_seconds: Mapped[float] = mapped_column(Float)
+    lyrics: Mapped[str] = mapped_column(Text, server_default="")
+    language: Mapped[str] = mapped_column(Text, server_default="en")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -68,6 +70,8 @@ class GeneratedMusicRepo:
         steps: int,
         seed: int,
         render_seconds: float,
+        lyrics: str = "",
+        language: str = "en",
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -81,6 +85,8 @@ class GeneratedMusicRepo:
             steps=steps,
             seed=seed,
             render_seconds=render_seconds,
+            lyrics=lyrics,
+            language=language,
         )
         session.add(row)
         await session.flush()

@@ -6,6 +6,10 @@ describe("swipe-down dismiss", () => {
     expect(swipeDismisses("rpg")).toBe(false);
   });
 
+  it("never closes Music, whose player scrubs by drag", () => {
+    expect(swipeDismisses("music")).toBe(false);
+  });
+
   it("leaves the maps to their own drags", () => {
     expect(swipeDismisses("graph")).toBe(false);
     expect(swipeDismisses("location")).toBe(false);

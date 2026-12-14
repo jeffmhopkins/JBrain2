@@ -134,6 +134,19 @@ async def test_a_track_renders_with_defaults_and_is_stored(tmp_path: Path) -> No
     assert repo.inserted["media_type"] == "audio/mpeg"
     assert blobs.blobs[repo.inserted["blob_sha256"]] == FAKE_MP3
     assert row.bpm == MUSIC_DEFAULT_BPM and row.render_seconds >= 0
+    assert (spec.lyrics, spec.language) == ("", "en")
+    assert (repo.inserted["lyrics"], repo.inserted["language"]) == ("", "en")
+
+
+async def test_lyrics_and_their_language_reach_the_render_and_the_row(tmp_path: Path) -> None:
+    svc, fake, repo, _ = _service(_provision(tmp_path))
+    await svc.music(
+        _OWNER, prompt="synthpop", duration_s=30, lyrics="  [verse]\nStars  ", language="ja"
+    )
+    assert fake.last_music is not None
+    assert (fake.last_music.lyrics, fake.last_music.language) == ("[verse]\nStars", "ja")
+    assert repo.inserted is not None
+    assert (repo.inserted["lyrics"], repo.inserted["language"]) == ("[verse]\nStars", "ja")
 
 
 async def test_the_callers_tempo_key_and_metre_are_used(tmp_path: Path) -> None:
@@ -159,6 +172,8 @@ async def test_the_callers_tempo_key_and_metre_are_used(tmp_path: Path) -> None:
         ({"keyscale": "H minor"}, "key"),
         ({"timesignature": "5"}, "time signature"),
         ({"seed": -1}, "seed"),
+        ({"language": "xx"}, "language"),
+        ({"model": "flux2-klein-4b"}, "music model"),
     ],
 )
 async def test_a_bad_request_is_refused_before_any_render(
@@ -168,6 +183,21 @@ async def test_a_bad_request_is_refused_before_any_render(
     args: dict[str, Any] = {"prompt": "ambient", "duration_s": 30.0, **kw}
     with pytest.raises(RenderValidationError, match=match):
         await svc.music(_OWNER, **args)
+    assert fake.last_music is None
+
+
+async def test_xl_renders_through_its_own_graph_and_budget(tmp_path: Path) -> None:
+    svc, fake, repo, _ = _service(_provision(tmp_path, "ace-step-1.5-xl-turbo"), free_gb=40.0)
+    await svc.music(_OWNER, prompt="orchestral", duration_s=30, model="ace-step-1.5-xl-turbo")
+    assert fake.last_music is not None and fake.last_music.model == "ace-step-1.5-xl-turbo"
+    assert repo.inserted is not None and repo.inserted["model"] == "ace-step-1.5-xl-turbo"
+
+
+async def test_xl_without_its_weights_names_xl_and_its_size(tmp_path: Path) -> None:
+    # Only the standard model is on disk: asking for XL must not fall back to it.
+    svc, fake, _, _ = _service(_provision(tmp_path))
+    with pytest.raises(ModelNotInstalledError, match=r"ACE-Step 1\.5 XL\).*~18 GB"):
+        await svc.music(_OWNER, prompt="ambient", duration_s=30, model="ace-step-1.5-xl-turbo")
     assert fake.last_music is None
 
 
@@ -221,8 +251,40 @@ async def test_the_driver_fills_the_ace_step_graph() -> None:
     assert encode["tags"] == "tension, strings" and encode["lyrics"] == INSTRUMENTAL_LYRICS
     assert (encode["bpm"], encode["duration"], encode["keyscale"]) == (110, 45.0, "C minor")
     assert (encode["timesignature"], encode["seed"]) == ("3", 77)
+    assert encode["language"] == "en"
     assert graph["7"]["inputs"]["seconds"] == 45.0
     assert (graph["8"]["inputs"]["seed"], graph["8"]["inputs"]["steps"]) == (77, 8)
+
+
+async def test_the_driver_sends_lyrics_when_the_track_sings() -> None:
+    submitted: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/prompt":
+            submitted.append(json.loads(request.content)["prompt"])
+            return httpx.Response(200, json={"prompt_id": "p1"})
+        if request.url.path == "/history/p1":
+            out = {"10": {"audio": [{"filename": "m.mp3", "subfolder": "jbrain"}]}}
+            return httpx.Response(200, json={"p1": {"outputs": out}})
+        return httpx.Response(200, content=FAKE_MP3)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        spec = MusicSpec(
+            prompt="folk",
+            duration_s=30.0,
+            bpm=90,
+            keyscale="G major",
+            timesignature="4",
+            steps=8,
+            seed=1,
+            model=MUSIC_MODEL,
+            lyrics="[chorus]\nla la",
+            language="es",
+        )
+        await gen.generate_music(spec)
+    encode = submitted[0]["5"]["inputs"]
+    assert (encode["lyrics"], encode["language"]) == ("[chorus]\nla la", "es")
 
 
 async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) -> None:
@@ -236,6 +298,20 @@ async def test_the_music_probe_reports_speed_and_stores_nothing(tmp_path: Path) 
     assert out.coload_gb == 14.0 and out.audio_base64
     assert out.realtime_factor >= 0
     assert repo.inserted is None and blobs.blobs == {}
+
+
+async def test_the_music_probe_passes_lyrics_and_the_model(tmp_path: Path) -> None:
+    svc, fake, _, _ = _service(_provision(tmp_path, "ace-step-1.5-xl-turbo"), free_gb=40.0)
+    request: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(image_render=svc)), state=SimpleNamespace()
+    )
+    body = debug_image.MusicProbeRequest(
+        duration_s=30, lyrics="[verse]\nhi", language="de", model="ace-step-1.5-xl-turbo"
+    )
+    out = await debug_image.music_probe(body, request, PRINCIPAL)
+    assert fake.last_music is not None
+    assert (fake.last_music.lyrics, fake.last_music.language) == ("[verse]\nhi", "de")
+    assert out.model == "ace-step-1.5-xl-turbo" and out.coload_gb == 24.0
 
 
 async def test_the_music_probe_maps_errors(tmp_path: Path) -> None:

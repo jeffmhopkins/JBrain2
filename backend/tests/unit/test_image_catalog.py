@@ -4,6 +4,8 @@ import json
 from importlib import resources
 from pathlib import Path
 
+import pytest
+
 from jbrain.image_gen import catalog, weights
 
 # The box's free memory above its floor with Qwen4 35B-A3B (Q8 engram) resident, measured
@@ -46,12 +48,16 @@ def test_recommended_set_is_klein_and_the_music_model() -> None:
         "flux2-klein-4b",
         "flux2-klein-4b-edit",
         "ace-step-1.5-turbo",
+        "ace-step-1.5-xl-turbo",
     )
 
 
-def test_the_music_model_is_ace_step_turbo_and_its_template_names_its_files() -> None:
+@pytest.mark.parametrize("model_id", ["ace-step-1.5-turbo", "ace-step-1.5-xl-turbo"])
+def test_each_music_model_is_ace_step_turbo_and_its_template_names_its_files(
+    model_id: str,
+) -> None:
     """The graph loads weights by file name, so the template and the catalog must agree."""
-    model = catalog.get("ace-step-1.5-turbo")
+    model = catalog.get(model_id)
     assert model is not None and model.kind == "music" and model.steps == 8
     names = {Path(f.repo_path).name for f in model.files}
     raw = (resources.files("jbrain.image_gen") / "workflows" / model.workflow).read_text()
