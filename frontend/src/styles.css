@@ -16704,14 +16704,19 @@ button.small {
   color: var(--text-3);
   margin: calc(6px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
 }
+/* A masonry of two columns: each still keeps its own shape, whole and uncropped (a
+   rendered page's caption or stat panel sits at its edge, and a square crop cut exactly
+   that off; a letterboxed square wasted most of a tall page's tile). */
 .fb-shell .art-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(6px * var(--font-scale));
+  columns: 2;
+  column-gap: calc(6px * var(--font-scale));
 }
 .fb-shell .art-tile {
   position: relative;
-  aspect-ratio: 1 / 1;
+  display: block;
+  width: 100%;
+  margin: 0 0 calc(6px * var(--font-scale));
+  break-inside: avoid;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -16722,23 +16727,23 @@ button.small {
 }
 .fb-shell .art-tile img {
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
   display: block;
 }
 .fb-shell .art-tile-set {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  aspect-ratio: 1 / 1;
   padding: calc(6px * var(--font-scale));
   font-size: var(--fs-micro);
   text-align: center;
 }
+/* Top-left: a page's caption sits at its bottom edge, and the tag must not cover it. */
 .fb-shell .art-tile-tag {
   position: absolute;
   left: calc(5px * var(--font-scale));
-  bottom: calc(5px * var(--font-scale));
+  top: calc(5px * var(--font-scale));
   font-size: calc(10px * var(--font-scale));
   padding: calc(1px * var(--font-scale)) calc(6px * var(--font-scale));
   border-radius: 999px;

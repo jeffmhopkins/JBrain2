@@ -130,15 +130,28 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
                     type="button"
                     key={a.key}
                     className="art-tile"
-                    aria-label={`${a.title} · ${origin(a)}`}
+                    aria-label={`${a.title} · ${"made" in a && a.made ? `${a.made} · ` : ""}${origin(a)}`}
                     onClick={() => tap(a)}
                   >
                     {src ? (
-                      <img src={src} alt="" loading="lazy" />
+                      <img
+                        src={src}
+                        alt=""
+                        loading="lazy"
+                        style={
+                          "width" in a && a.width && a.height
+                            ? { aspectRatio: `${a.width} / ${a.height}` }
+                            : undefined
+                        }
+                      />
                     ) : (
                       <span className="art-tile-set">{a.title}</span>
                     )}
-                    {a.origin === "upload" && <span className="art-tile-tag">yours</span>}
+                    {a.origin === "upload" ? (
+                      <span className="art-tile-tag">yours</span>
+                    ) : "made" in a && a.made ? (
+                      <span className="art-tile-tag">{a.made}</span>
+                    ) : null}
                   </button>
                 );
               })}

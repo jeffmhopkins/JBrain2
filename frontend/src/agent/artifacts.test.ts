@@ -42,6 +42,7 @@ describe("collectArtifacts", () => {
     ]);
     expect(got.map((a) => a.key)).toEqual(["music:m1", "img:c1"]);
     expect(got[1]?.title).toBe("Canvas");
+    expect(got[1]).toMatchObject({ made: "canvas" });
   });
 
   it("classifies uploads by media type", () => {
@@ -81,6 +82,20 @@ describe("collectArtifacts", () => {
     expect(got.map((a) => [a.kind, a.title])).toEqual([
       ["image", "2 crops · faces"],
       ["report", "Why is the sky blue?"],
+    ]);
+  });
+
+  it("keeps a rendered page apart from the picture it was laid over", () => {
+    // The box's "Frog Makeup Photo Edit" chat: an edit, then a page captioning it.
+    const got = collectArtifacts([
+      assistant(
+        view("generated_image", { image_id: "base", kind: "edit", width: 896, height: 1184 }),
+        view("generated_image", { image_id: "page", provenance: "html", width: 1800 }),
+      ),
+    ]);
+    expect(got.map((a) => [a.key, "made" in a ? a.made : undefined])).toEqual([
+      ["img:page", "page"],
+      ["img:base", undefined],
     ]);
   });
 });
