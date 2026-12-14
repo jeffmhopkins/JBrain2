@@ -16533,6 +16533,47 @@ button.small {
   color: #fff;
   cursor: pointer;
 }
+/* Gallery mode (a chat's Artifacts shelf): where you are, and side buttons for a
+   pointer that can't swipe. Only the release of a short swipe eases (.spring), so
+   pinch, pan and wheel keep tracking the input 1:1. */
+.fb-lightbox-img.spring {
+  transition: transform 160ms ease-out, opacity 160ms ease-out;
+}
+.fb-lightbox-count {
+  position: absolute;
+  top: max(20px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.fb-lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 1;
+  display: flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+}
+.fb-lightbox-nav.prev {
+  left: max(10px, env(safe-area-inset-left));
+}
+.fb-lightbox-nav.next {
+  right: max(10px, env(safe-area-inset-right));
+}
+.fb-lightbox-nav svg,
 .fb-lightbox-close svg {
   width: 20px;
   height: 20px;

@@ -41,4 +41,105 @@ describe("Lightbox", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  describe("as a gallery", () => {
+    const items = [
+      { src: "/a.png", alt: "first" },
+      { src: "/b.png", alt: "second" },
+      { src: "/c.png", alt: "third" },
+    ];
+    const img = () => document.querySelector(".fb-lightbox-img") as HTMLImageElement;
+    const overlay = () => document.querySelector(".fb-lightbox") as HTMLElement;
+    function swipe(dx: number, dy: number): void {
+      fireEvent.pointerDown(overlay(), { pointerId: 1, clientX: 500, clientY: 400 });
+      fireEvent.pointerMove(overlay(), { pointerId: 1, clientX: 500 + dx, clientY: 400 + dy });
+      fireEvent.pointerUp(overlay(), { pointerId: 1, clientX: 500 + dx, clientY: 400 + dy });
+    }
+
+    it("opens at the tapped still and says where it is", () => {
+      render(<Lightbox src="/b.png" alt="second" items={items} startIndex={1} onClose={vi.fn()} />);
+      expect(img()).toHaveAttribute("src", "/b.png");
+      expect(document.querySelector(".fb-lightbox-count")?.textContent).toBe("2 / 3");
+    });
+
+    it("pages with a sideways swipe, in order, without wrapping", () => {
+      const onClose = vi.fn();
+      render(<Lightbox src="/a.png" alt="first" items={items} onClose={onClose} />);
+      swipe(80, 0); // rightward at the first: nothing before it
+      expect(img()).toHaveAttribute("src", "/a.png");
+      swipe(-80, 5);
+      expect(img()).toHaveAttribute("src", "/b.png");
+      swipe(-80, 0);
+      swipe(-80, 0); // past the last: stays
+      expect(img()).toHaveAttribute("src", "/c.png");
+      expect(document.querySelector(".fb-lightbox-count")?.textContent).toBe("3 / 3");
+      swipe(90, 0);
+      expect(img()).toHaveAttribute("src", "/b.png");
+      // A swipe is not a backdrop tap: the viewer stays open.
+      fireEvent.click(overlay());
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("ignores a short drag, and pans rather than pages when zoomed", () => {
+      render(<Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />);
+      swipe(-20, 0);
+      expect(img()).toHaveAttribute("src", "/a.png");
+      fireEvent.wheel(overlay(), { deltaY: -100, clientX: 512, clientY: 384 });
+      swipe(-200, 0);
+      expect(img()).toHaveAttribute("src", "/a.png");
+    });
+
+    it("eases only the spring-back of a short swipe, never a zoom", () => {
+      render(<Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />);
+      fireEvent.wheel(overlay(), { deltaY: -100, clientX: 512, clientY: 384 });
+      expect(img().classList.contains("spring")).toBe(false);
+      fireEvent.wheel(overlay(), { deltaY: 100, clientX: 512, clientY: 384 });
+      swipe(-20, 0);
+      expect(img().classList.contains("spring")).toBe(true);
+      fireEvent.pointerDown(overlay(), { pointerId: 2, clientX: 500, clientY: 400 });
+      expect(img().classList.contains("spring")).toBe(false);
+    });
+
+    it("doesn't swipe a drag that starts on a button", () => {
+      const { getByRole } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      const next = getByRole("button", { name: "Next image" });
+      fireEvent.pointerDown(next, { pointerId: 1, clientX: 900, clientY: 400 });
+      fireEvent.pointerUp(next, { pointerId: 1, clientX: 700, clientY: 400 });
+      expect(img()).toHaveAttribute("src", "/a.png");
+    });
+
+    it("pages with the arrow keys and the side buttons", () => {
+      const { getByRole, queryByRole } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      expect(queryByRole("button", { name: "Previous image" })).toBeNull();
+      fireEvent.click(getByRole("button", { name: "Next image" }));
+      expect(img()).toHaveAttribute("src", "/b.png");
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      expect(img()).toHaveAttribute("src", "/c.png");
+      expect(queryByRole("button", { name: "Next image" })).toBeNull();
+      fireEvent.keyDown(window, { key: "ArrowLeft" });
+      expect(img()).toHaveAttribute("src", "/b.png");
+    });
+  });
+
+  it("closes on a swipe down, and not on a swipe up", () => {
+    const onClose = vi.fn();
+    render(<Lightbox src="/img.png" alt="x" onClose={onClose} />);
+    const overlay = document.querySelector(".fb-lightbox") as HTMLElement;
+    fireEvent.pointerDown(overlay, { pointerId: 1, clientX: 500, clientY: 400 });
+    fireEvent.pointerUp(overlay, { pointerId: 1, clientX: 505, clientY: 300 });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.pointerDown(overlay, { pointerId: 1, clientX: 500, clientY: 300 });
+    fireEvent.pointerUp(overlay, { pointerId: 1, clientX: 505, clientY: 420 });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no counter or paging for a single image", () => {
+    render(<Lightbox src="/img.png" alt="x" onClose={vi.fn()} />);
+    expect(document.querySelector(".fb-lightbox-count")).toBeNull();
+    expect(document.querySelector(".fb-lightbox-nav")).toBeNull();
+  });
 });
