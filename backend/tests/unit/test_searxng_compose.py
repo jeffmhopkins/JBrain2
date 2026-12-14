@@ -74,7 +74,7 @@ def test_search_spreads_across_several_engines() -> None:
     # sources are enabled so one engine's 429 (suspended_time) can't blank a query.
     settings = _settings()
     engines = {e["name"]: e for e in settings.get("engines", [])}
-    for name in ("brave", "bing", "mojeek", "qwant", "startpage"):
+    for name in ("brave", "mojeek", "qwant", "startpage"):
         assert name in engines, f"{name} must be enabled to spread search load"
         assert engines[name].get("disabled") is not True, f"{name} must not be disabled"
 
@@ -90,6 +90,15 @@ def test_a_broken_engine_is_disabled_explicitly_not_merely_omitted() -> None:
         "bing news must be listed with `disabled: true` — omitting it leaves the enabled "
         "built-in definition standing"
     )
+
+
+def test_bing_is_disabled_explicitly() -> None:
+    """From this box's IP Bing searches only the query's FIRST word (2026-12-14: three brown
+    pelican searches, one limited to bird sites, all led by Brown University). Its hits looked
+    like a healthy blend, so web_search never fell through to the hosted tiers. Keep it off
+    until a multi-word query is measured answering on topic again."""
+    engines = {e["name"]: e for e in _settings().get("engines", [])}
+    assert engines.get("bing", {}).get("disabled") is True
 
 
 def test_duckduckgo_is_disabled_explicitly() -> None:
