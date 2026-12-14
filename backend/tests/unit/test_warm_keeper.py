@@ -186,6 +186,14 @@ async def test_leaves_the_box_alone_while_code_mode_holds_it() -> None:
     assert r.converses == []
 
 
+async def test_leaves_the_box_alone_while_a_render_holds_it_even_for_its_own_model() -> None:
+    """Code mode reserving jerv's own model must not let it load beside a lent render."""
+    r = _FakeRouter("gpt-oss-120b")
+    keeper = _keeper(router=r, gateway=_FakeGateway(), hold={"gpt-oss-120b", "music-render"})
+    assert await keeper.reconcile_once() is True
+    assert r.converses == []
+
+
 async def test_primes_via_the_real_turn_path_when_not_resident() -> None:
     r = _FakeRouter("gpt-oss-120b")
     keeper = _keeper(router=r, gateway=_FakeGateway())

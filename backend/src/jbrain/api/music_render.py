@@ -37,6 +37,7 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
+from jbrain.image_gen.llm_lend import LlmLender
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
@@ -50,6 +51,8 @@ from jbrain.music import loop_store
 from jbrain.music.cover import cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
+from jbrain.queue import SYSTEM_CTX
+from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
@@ -110,6 +113,8 @@ class GenerateMusicRequest(_CamelModel):
     language: str | None = Field(default=None, max_length=16)
     # A music catalog id; blank is the standard model.
     model: str | None = Field(default=None, max_length=64)
+    # The owner said yes to unloading the language model for this render (`llm_lend`).
+    free_llm: bool = False
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -394,6 +399,39 @@ def _jobs(request: Request) -> RenderJobs[GeneratedMusic]:
 
 
 async def _render_row(
+    body: GenerateMusicRequest,
+    owner: PrincipalInfo,
+    request: Request,
+    on_progress: OnProgress | None,
+) -> GeneratedMusic:
+    if not body.free_llm:
+        return await _render_one(body, owner, request, on_progress)
+    async with _lender(request).lend():
+        return await _render_one(body, owner, request, on_progress)
+
+
+def _lender(request: Request) -> LlmLender:
+    # Made on first use, like the jobs: the services it reaches are read per lend.
+    state = request.app.state
+    lender = getattr(state, "music_lender", None)
+    if lender is None:
+        store = cast("SqlSettingsStore", state.settings_store)
+
+        async def set_hold(until: float | None) -> None:
+            await store.set_render_hold(SYSTEM_CTX, until)
+
+        lender = LlmLender(
+            gateway=lambda: getattr(state, "local_gateway", None),
+            set_hold=set_hold,
+            free_renderer=lambda: cast(ImageRenderService, state.image_render).free_now(),
+            residency=lambda: getattr(state, "residency", None),
+            keeper=lambda: getattr(state, "warm_keeper", None),
+        )
+        state.music_lender = lender
+    return cast(LlmLender, lender)
+
+
+async def _render_one(
     body: GenerateMusicRequest,
     owner: PrincipalInfo,
     request: Request,

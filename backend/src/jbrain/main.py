@@ -26,6 +26,7 @@ from jbrain.agent.croptools import build_crop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
@@ -768,6 +769,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # reserved forever (the worker paused). Boot is safe: no night is in flight yet.
         with suppress(Exception):
             await settings_store.set_night_hold_names(SYSTEM_CTX, [])
+        # And a render's: one in flight died with the process, so its language model must load.
+        with suppress(Exception):
+            await settings_store.set_render_hold(SYSTEM_CTX, None)
         # Budget and WATCH every load against the iGPU's device pool (GTT), not just system
         # RAM. The two are accounted separately on an APU, and counting only system RAM let
         # loads whose real device cost far exceeded their catalog estimate freeze this host —
@@ -859,7 +863,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # refuses to load any model outside code mode's reserved set, so nothing evicts its
                 # models or co-loads past physical RAM. Read per load (SYSTEM_CTX), identically
                 # wired in the worker.
-                hold_loader=lambda: settings_store.code_mode_hold_names(SYSTEM_CTX),
+                hold_loader=lambda: settings_store.load_hold_names(SYSTEM_CTX),
                 # The operator's end-of-turn restore switch (Settings → LLM). Read per restore,
                 # so flipping it takes effect on the next turn with no restart.
                 auto_restore_loader=lambda: settings_store.llm_local_auto_restore(SYSTEM_CTX),
@@ -1362,6 +1366,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.generated_music_repo,
                 maker,
             )
+            # Which models those four run on, so jerv's prompt research names the real ones.
+            image_handlers |= build_generation_model_handlers(app.state.image_render)
 
         # jerv's on-box audio transcription (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
         # Wired only when the whisper gateway is configured; the registry drops the

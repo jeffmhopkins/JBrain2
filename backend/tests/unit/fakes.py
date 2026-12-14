@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -711,8 +712,24 @@ class FakeSettingsStore:
     async def set_night_hold_names(self, ctx: object, served_models: Sequence[str]) -> None:
         self.values["jmolt_night_hold_name"] = sorted({m for m in served_models if m})
 
+    async def render_hold_names(self, ctx: object) -> frozenset[str]:
+        raw = self.values.get("render_hold_until")
+        if isinstance(raw, bool) or not isinstance(raw, int | float) or raw <= time.time():
+            return frozenset()
+        return frozenset({"music-render"})
+
+    async def set_render_hold(self, ctx: object, until: float | None) -> None:
+        self.values["render_hold_until"] = until
+
+    async def load_hold_names(self, ctx: object) -> frozenset[str]:
+        return await self.code_mode_hold_names(ctx) | await self.render_hold_names(ctx)
+
     async def box_hold_names(self, ctx: object) -> frozenset[str]:
-        return await self.code_mode_hold_names(ctx) | await self.night_hold_names(ctx)
+        return (
+            await self.code_mode_hold_names(ctx)
+            | await self.night_hold_names(ctx)
+            | await self.render_hold_names(ctx)
+        )
 
     async def mark_growbot_awake(self, ctx: object, now: float | None = None) -> None:
         marks = self.values.get("growbot_awake_marks", 0)
