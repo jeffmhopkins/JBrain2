@@ -4201,6 +4201,8 @@ export interface EditImageRequest {
 /** The on-box music model's id in `GET /api/settings/image`'s catalog: its
  * `enabled` is false until the weights are downloaded. */
 export const MUSIC_MODEL_ID = "ace-step-1.5-turbo";
+/** The larger music model, a per-render switch in the Music form (owner, 2026-12-13). */
+export const MUSIC_XL_MODEL_ID = "ace-step-1.5-xl-turbo";
 
 /** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
 export type MusicTimeSignature = "2" | "3" | "4" | "6";
@@ -4218,10 +4220,14 @@ export interface GeneratedMusicOut {
   model: string;
   renderSeconds: number;
   createdAt: string;
+  /** Blank for an instrumental. */
+  lyrics: string;
+  /** ACE-Step's code for the lyrics' language ("en", "ja", …). */
+  language: string;
 }
 
 /** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
- * `seed` lets the server pick (90 BPM, D minor, random). */
+ * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;
   durationS: number;
@@ -4229,6 +4235,10 @@ export interface GenerateMusicRequest {
   keyscale?: string | null;
   timesignature?: MusicTimeSignature;
   seed?: number | null;
+  lyrics?: string;
+  language?: string | null;
+  /** A music catalog id; absent is the standard model. */
+  model?: string | null;
 }
 
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,

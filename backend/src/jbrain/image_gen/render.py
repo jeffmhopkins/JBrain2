@@ -63,6 +63,8 @@ log = structlog.get_logger()
 GEN_MODEL = "flux2-klein-4b"
 EDIT_MODEL = "flux2-klein-4b-edit"
 MUSIC_MODEL = "ace-step-1.5-turbo"
+# The music models a request may name; blank is the standard one.
+MUSIC_MODELS: frozenset[str] = frozenset({MUSIC_MODEL, "ace-step-1.5-xl-turbo"})
 
 # A track's length bounds. ACE-Step goes to ten minutes, but every second is latent the render
 # holds at once, and four minutes is past what a test or a scene loop needs.
@@ -100,6 +102,17 @@ MUSIC_KEYS: frozenset[str] = frozenset(
 )
 MUSIC_METRES: frozenset[str] = frozenset({"2", "3", "4", "6"})
 MUSIC_MEDIA_TYPE = "audio/mpeg"
+# The codes ComfyUI's TextEncodeAceStepAudio1.5 node accepts for the lyrics' language; a code
+# it doesn't list fails the whole graph, so it is checked here, before any spend.
+MUSIC_LANGUAGES: frozenset[str] = frozenset(
+    {
+        *("ar", "az", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "fa", "fi", "fr"),
+        *("he", "hi", "hr", "ht", "hu", "id", "is", "it", "ja", "ko", "la", "lt", "ms", "ne"),
+        *("nl", "no", "pa", "pl", "pt", "ro", "ru", "sa", "sk", "sr", "sv", "sw", "ta", "te"),
+        *("th", "tl", "tr", "uk", "ur", "vi", "yue", "zh", "unknown"),
+    }
+)
+MUSIC_DEFAULT_LANGUAGE = "en"
 # A track's seed travels through the Music launcher as a JavaScript number, exact only to 2**53:
 # a wider one would come back rounded from "Reuse" and render a different track.
 MUSIC_SEED_BITS = 53
@@ -239,6 +252,9 @@ def _music_spec(
     keyscale: str | None,
     timesignature: str | None,
     seed: object,
+    lyrics: str | None = None,
+    language: str | None = None,
+    model: str | None = None,
 ) -> MusicSpec:
     """The validated request, defaults filled, before any spend. `steps` is the model's."""
     if not prompt.strip():
@@ -257,6 +273,12 @@ def _music_spec(
     metre = timesignature or MUSIC_DEFAULT_METRE
     if metre not in MUSIC_METRES:
         raise RenderValidationError("time signature must be one of 2, 3, 4 or 6.")
+    model_id = model or MUSIC_MODEL
+    if model_id not in MUSIC_MODELS:
+        raise RenderValidationError(f"model {model_id!r} isn't a music model.")
+    lang = language or MUSIC_DEFAULT_LANGUAGE
+    if lang not in MUSIC_LANGUAGES:
+        raise RenderValidationError(f"language {lang!r} isn't one ACE-Step knows.")
     return MusicSpec(
         prompt=prompt.strip(),
         duration_s=float(duration_s),
@@ -265,7 +287,9 @@ def _music_spec(
         timesignature=metre,
         steps=0,
         seed=_resolve_seed(seed, MUSIC_SEED_BITS),
-        model=MUSIC_MODEL,
+        model=model_id,
+        lyrics=(lyrics or "").strip(),
+        language=lang,
     )
 
 
@@ -490,10 +514,14 @@ class ImageRenderService:
         keyscale: str | None = None,
         timesignature: str | None = None,
         seed: object = None,
+        lyrics: str | None = None,
+        language: str | None = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> tuple[bytes, MusicSpec, RenderStats]:
-        """One instrumental track within the co-load budget, without the store: the debug probe
-        measures through this, so it measures exactly what the Music launcher does."""
+        """One track (instrumental unless `lyrics`) within the co-load budget, without the
+        store: the debug probe measures through this, so it measures exactly what the Music
+        launcher does."""
         spec = _music_spec(
             prompt=prompt,
             duration_s=duration_s,
@@ -501,11 +529,14 @@ class ImageRenderService:
             keyscale=keyscale,
             timesignature=timesignature,
             seed=seed,
+            lyrics=lyrics,
+            language=language,
+            model=model,
         )
-        model = self._require(MUSIC_MODEL)
-        spec = dataclasses.replace(spec, steps=model.steps)
+        entry = self._require(spec.model)
+        spec = dataclasses.replace(spec, steps=entry.steps)
         detail = f"{spec.duration_s:g} s at {spec.bpm} BPM, {spec.steps} steps"
-        async with self._budgeted(model, detail) as stats:
+        async with self._budgeted(entry, detail) as stats:
             audio = await self._imagegen.generate_music(spec, on_progress)
         return audio, spec, stats
 
@@ -519,6 +550,9 @@ class ImageRenderService:
         keyscale: str | None = None,
         timesignature: str | None = None,
         seed: object = None,
+        lyrics: str | None = None,
+        language: str | None = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> GeneratedMusic:
         """Render a track and store it as one immutable row under the caller's RLS scope."""
@@ -529,6 +563,9 @@ class ImageRenderService:
             keyscale=keyscale,
             timesignature=timesignature,
             seed=seed,
+            lyrics=lyrics,
+            language=language,
+            model=model,
             on_progress=on_progress,
         )
         sha = await self._blob_store.put(audio)
@@ -546,15 +583,19 @@ class ImageRenderService:
                 steps=spec.steps,
                 seed=spec.seed,
                 render_seconds=stats.seconds,
+                lyrics=spec.lyrics,
+                language=spec.language,
             )
 
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
         if model is None or not weights.is_provisioned(self._models_dir, model):
             if model is not None and model.kind == "music":
+                name = model.label.split(" · ")[0]
                 raise ModelNotInstalledError(
-                    "The music model (ACE-Step 1.5) isn't downloaded on this box yet. Run "
-                    "Ops → Update, or Download image model in Settings: it fetches it (~9 GB)."
+                    f"The music model ({name}) isn't downloaded on this box yet. Run "
+                    "Ops → Update, or Download image model in Settings: it fetches it "
+                    f"(~{model.size_gb:.0f} GB)."
                 )
             raise ModelNotInstalledError(
                 "The image model (FLUX.2 klein 4B) isn't downloaded on this box yet. Run "

@@ -59,11 +59,15 @@ class GeneratedMusicOut(_CamelModel):
     model: str
     render_seconds: float
     created_at: str
+    lyrics: str
+    language: str
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
 # text encoder and the row.
 PROMPT_MAX = 2000
+# A song's worth of verses and choruses with section tags; a 4 min track sings no more.
+LYRICS_MAX = 4000
 
 
 class GenerateMusicRequest(_CamelModel):
@@ -73,6 +77,10 @@ class GenerateMusicRequest(_CamelModel):
     keyscale: str | None = None
     timesignature: str | None = None
     seed: int | None = None
+    lyrics: str = Field(default="", max_length=LYRICS_MAX)
+    language: str | None = Field(default=None, max_length=16)
+    # A music catalog id; blank is the standard model.
+    model: str | None = Field(default=None, max_length=64)
 
 
 def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
@@ -87,6 +95,8 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         model=row.model,
         render_seconds=row.render_seconds,
         created_at=row.created_at.isoformat(),
+        lyrics=row.lyrics,
+        language=row.language,
     )
 
 
@@ -145,7 +155,8 @@ async def delete_generated_music(music_id: str, owner: OwnerDep, request: Reques
 async def generate_music(
     body: GenerateMusicRequest, owner: OwnerDep, request: Request
 ) -> GeneratedMusicOut:
-    """Render one instrumental track. Typed render errors map to a clean 400/409/502/503."""
+    """Render one track, instrumental unless it carries lyrics. Typed render errors map to a
+    clean 400/409/502/503."""
     try:
         row = await _render(request).music(
             ctx_for(owner),
@@ -155,6 +166,9 @@ async def generate_music(
             keyscale=body.keyscale,
             timesignature=body.timesignature,
             seed=body.seed,
+            lyrics=body.lyrics,
+            language=body.language,
+            model=body.model,
         )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
