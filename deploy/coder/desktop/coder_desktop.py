@@ -164,7 +164,9 @@ def chromium_argv(url: str, sandbox: bool, profile: Path) -> list[str]:
         "--start-maximized",
     ]
     if not sandbox:
-        argv.append("--no-sandbox")
+        # `--test-type` drops the "unsupported command-line flag" bar `--no-sandbox` brings:
+        # it takes a strip of every screenshot the agent reads and of the owner's view.
+        argv += ["--no-sandbox", "--test-type"]
     # `--` ends Chromium's switches, so a URL can never be read as one.
     return [*argv, "--", url]
 
