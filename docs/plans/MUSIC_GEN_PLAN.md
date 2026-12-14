@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5◻️ M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -48,6 +48,13 @@ Then, on the owner's word the same evening:
   `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
 - **Presets rewritten from ACE-Step's own prompting guide** (below).
 - **No swipe-down close** on the Music screen (its scrubber drags).
+- jerv's `generate_music` (M5, the first tool, `agent/musicmaketools.py`): a one-off track
+  from a prompt with optional lyrics, language, model (standard or XL), length, BPM, key,
+  metre and seed, through the same `ImageRenderService.music` path and the same
+  refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
+  pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
+  behind a toggle. `make_loop`, `add_music_layer` and `build_music_set` still wait on M2 to
+  M4.
 
 Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
 repaint and lego. Left in M1: the editing route itself.
