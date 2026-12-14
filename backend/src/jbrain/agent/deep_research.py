@@ -53,7 +53,6 @@ import contextlib
 import json
 import math
 import re
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -66,7 +65,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import model_calls
 from jbrain.agent.briefs import compose_feed_block, prepend_feed
 from jbrain.agent.contracts import ToolProgressEvent, ViewPayload, WebSource
-from jbrain.agent.daily_briefing import PREVIEW_INTERVAL_S
+from jbrain.agent.daily_briefing import PreviewClock
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.news_briefing import NewsBriefingService
 from jbrain.agent.news_briefing import finalize_sources as _finalize_sources
@@ -2806,7 +2805,8 @@ class DeepResearchService:
         step = _REVISE_STEP if revising else _WRITE_STEP
         label = _REVISE_LABEL if revising else _WRITE_LABEL
         parts: list[str] = []
-        last_flush = 0.0
+        clock = PreviewClock()
+        streamed = 0
         final: LlmTurn | None = None
         try:
             async for part in self._router.converse_stream(
@@ -2819,11 +2819,10 @@ class DeepResearchService:
                 if isinstance(part, TextChunk):
                     if part.text:
                         parts.append(part.text)
+                        streamed += len(part.text)
                         # On a clock, like the briefing writer: a character stride drew the
                         # report a paragraph at a time.
-                        now = time.monotonic()
-                        if now - last_flush >= PREVIEW_INTERVAL_S:
-                            last_flush = now
+                        if clock.due(streamed):
                             self._write_preview(ctx, step, label, "".join(parts))
                 elif isinstance(part, LlmTurn):
                     final = part

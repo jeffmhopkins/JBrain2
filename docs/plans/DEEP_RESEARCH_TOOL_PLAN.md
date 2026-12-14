@@ -222,7 +222,7 @@ event or data changes; still driven by the existing `step` + `preview` `ToolProg
 they showed only a spinner while the longest one (writing the ~6k-token report) ran. Two
 fixes: (1) **streaming synthesis** — `_synthesize` now streams via `converse_stream`,
 accumulating the draft and emitting it into the phase event's `preview` on a clock
-(`PREVIEW_INTERVAL_S`, a quarter second; it was a 240-character stride until 2026-12-14, which
+(`PreviewClock`: every half second once 64 new characters have arrived; it was a 240-character stride until 2026-12-14, which
 drew the report a paragraph at a time), and the PWA paces each frame out, so the report is watched being written; usage is charged
 from the closing `LlmTurn`. (2) **phase checklist** — the PWA renders the deep_research
 live tool as an 8-stage checklist (`DeepResearchProgress`, driven by the existing `step`

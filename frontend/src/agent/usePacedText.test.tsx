@@ -73,4 +73,35 @@ describe("usePacedText", () => {
     rerender({ t: "no pacing here", s: true });
     expect(result.current).toBe("no pacing here");
   });
+
+  it("speeds up to close a big gap instead of trailing it", () => {
+    const burst = "x".repeat(3000);
+    const { result, rerender } = renderHook(({ t, s }) => usePacedText(t, s), {
+      initialProps: { t: "", s: true },
+    });
+    rerender({ t: burst, s: true });
+    frame(0);
+    frame(100); // the configured rate alone would show about a dozen characters
+    expect(result.current.length).toBeGreaterThan(300);
+    frame(1000);
+    expect(result.current).toBe(burst);
+  });
+
+  it("paces replacement text from what it shares with the old text", () => {
+    const { result, rerender } = renderHook(({ t, s }) => usePacedText(t, s), {
+      initialProps: { t: "", s: true },
+    });
+    rerender({ t: "the first draft, written out in full", s: true });
+    frame(0);
+    frame(5000);
+    expect(result.current).toBe("the first draft, written out in full");
+
+    rerender({ t: "the second draft, now being written again", s: true });
+    expect(result.current).toBe("the ");
+    frame(5001);
+    frame(5020);
+    expect(result.current.length).toBeLessThan("the second draft, now being written again".length);
+    frame(9000);
+    expect(result.current).toBe("the second draft, now being written again");
+  });
 });

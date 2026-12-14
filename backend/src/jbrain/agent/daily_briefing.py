@@ -64,11 +64,32 @@ _WRITER_MAX_TOKENS = 32000
 BRIEFING_PHASES: tuple[str, ...] = ("Gather", "Read", "Write")
 # The writer's draft and thinking are flushed to the progress preview on a clock, not a character
 # count: a 200-character stride made the thinking pane jump a sentence at a time (owner,
-# 2026-12-13). A frame every quarter second keeps a slow stretch moving, and the PWA paces each
-# frame out (`usePacedText`), so it reads as smooth streaming without an event per token or a
-# whole-draft re-send every few tokens. Only the TAIL of the thinking is sent, since it can run to
-# megabytes; the PWA stitches the overlapping tails back into one stream.
-PREVIEW_INTERVAL_S = 0.25
+# 2026-12-13). The PWA paces each frame out (`usePacedText`), so a frame twice a second already
+# reads as smooth streaming. It is not faster because every frame re-sends the whole draft and the
+# live turn buffers every frame, so the frame count is what a long, slow write costs in memory.
+# Only the TAIL of the thinking is sent, since it can run to megabytes; the PWA stitches the
+# overlapping tails back into one stream.
+PREVIEW_INTERVAL_S = 0.5
+# A frame also waits for this much new text, so a slow trickle doesn't re-send the draft for a word.
+PREVIEW_MIN_CHARS = 64
+
+
+class PreviewClock:
+    """When a streamed preview is due: once `PREVIEW_INTERVAL_S` has passed AND
+    `PREVIEW_MIN_CHARS` of new text has arrived since the last frame."""
+
+    def __init__(self) -> None:
+        self._at = 0.0
+        self._chars = 0
+
+    def due(self, chars: int) -> bool:
+        now = time.monotonic()
+        if now - self._at < PREVIEW_INTERVAL_S or chars - self._chars < PREVIEW_MIN_CHARS:
+            return False
+        self._at, self._chars = now, chars
+        return True
+
+
 _REASON_PREVIEW_TAIL = 1200
 
 # The builder's progress callback: `(step, label, preview, reasoning)`, where `step` is the 1-based
@@ -519,16 +540,18 @@ class DailyBriefingBuilder:
     ) -> _WriteOutcome:
         """One writer turn through the LLM adapter (never a provider SDK directly, invariant #1),
         using the pipeline's synthesizer system prompt. STREAMED so the caller can surface the
-        briefing being written live: `on_stream`, if given, receives `(draft, reasoning_tail)` every
-        ~stride chars on EITHER channel (and once more at the end). Both current values ride every
-        call so the progress event never drops one — the frozen empty Write pane the owner saw was
-        the writer thinking for minutes with its `<think>` trace discarded; now it streams. Usage is
-        recorded once at the router from the closing turn — the streamed chunks carry none — so
-        accounting is unchanged. Returns a `_WriteOutcome` with the text AND the stop-reason / token
-        diagnostics, so `build` can tell a hollow briefing apart from a real one and log why."""
+        briefing being written live: `on_stream`, if given, receives `(draft, reasoning_tail)`
+        whenever the `PreviewClock` says a frame is due (and once more at the end). Both current
+        values ride every call so the progress event never drops one — the frozen empty Write pane
+        the owner saw was the writer thinking for minutes with its `<think>` trace discarded; now it
+        streams. Usage is recorded once at the router from the closing turn — the streamed chunks
+        carry none — so accounting is unchanged. Returns a `_WriteOutcome` with the text AND the
+        stop-reason / token diagnostics, so `build` can tell a hollow briefing apart from a real one
+        and log why."""
         parts: list[str] = []
         reason_parts: list[str] = []
-        last_flush = 0.0
+        clock = PreviewClock()
+        streamed = 0
         final: LlmTurn | None = None
 
         def _flush() -> None:
@@ -552,9 +575,8 @@ class DailyBriefingBuilder:
                     if not part.text:
                         continue
                     (parts if isinstance(part, TextChunk) else reason_parts).append(part.text)
-                    now = time.monotonic()
-                    if now - last_flush >= PREVIEW_INTERVAL_S:
-                        last_flush = now
+                    streamed += len(part.text)
+                    if clock.due(streamed):
                         _flush()
                 elif isinstance(part, LlmTurn):
                     final = part

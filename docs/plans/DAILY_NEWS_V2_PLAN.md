@@ -84,7 +84,7 @@ is bounded by one writer pass, not a fan.
 - `agent/daily_briefing.py` — the builder now drives its OWN progress timeline (`BRIEFING_PHASES`
   = Gather / Read / Write): the gather and the force-fetch are split into two distinct
   deterministic, zero-token phases (each fired with a status line via a `progress` callback), and
-  the writer is **streamed** (`converse_stream`, previewed on a quarter-second clock, `PREVIEW_INTERVAL_S`, since 2026-12-14; the PWA paces each frame and stitches the overlapping thinking tails into one stream)
+  the writer is **streamed** (`converse_stream`, previewed on a half-second clock that also waits for 64 new characters, `PreviewClock`, since 2026-12-14; the PWA paces each frame and stitches the overlapping thinking tails into one stream)
   so the PWA renders the briefing being written live.
 - `agent/contracts.py` — `ToolProgressEvent.phases` carries the run's own ordered stage names, so
   the progress UI draws the engine's real phases instead of a hardcoded list (None = the pipeline's

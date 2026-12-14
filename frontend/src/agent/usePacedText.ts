@@ -33,6 +33,18 @@ export function usePacedText(target: string, streaming: boolean): string {
   const targetRef = useRef(target);
   const raf = useRef<number | null>(null);
   const last = useRef<number | null>(null);
+  // The reveal assumes the text only grows. When it is replaced instead (a research run's Revise
+  // draft after its Write draft, a restarted stream), typing resumes from what the two share, so
+  // the new text is paced rather than shown whole up to the old length.
+  if (target !== targetRef.current) {
+    const prev = targetRef.current;
+    const kept = Math.floor(shown.current);
+    if (!target.startsWith(prev.slice(0, kept))) {
+      let common = 0;
+      while (common < kept && prev[common] === target[common]) common++;
+      shown.current = common;
+    }
+  }
   targetRef.current = target;
 
   // Pace only an actively streaming turn (and only when pacing is on). A settled
@@ -83,5 +95,7 @@ export function usePacedText(target: string, streaming: boolean): string {
     [],
   );
 
-  return pacing ? target.slice(0, Math.min(shownLen, target.length)) : target;
+  return pacing
+    ? target.slice(0, Math.min(shownLen, Math.floor(shown.current), target.length))
+    : target;
 }

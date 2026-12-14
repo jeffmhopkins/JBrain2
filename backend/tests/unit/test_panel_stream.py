@@ -634,3 +634,13 @@ def test_a_panel_that_asks_for_steps_gets_them_and_no_tool_status() -> None:
     ]
     assert recs[2][1] == b"\x00web_search \xc2\xb7 tides" and recs[3][1] == b"\x00\x01"
     assert kinds[-1] == panel_stream.END
+
+
+def test_a_repeated_progress_label_is_said_once() -> None:
+    st = panel_stream.Steps()
+    st.feed(_frame({"type": "tool_call", "id": "a", "name": "web_search", "arguments": {}}))
+    tick = _frame({"type": "tool_progress", "tool_call_id": "a", "label": "Writing"})
+    assert st.feed(tick) == [panel_stream.step_start_record(0, "web_search · Writing")]
+    assert st.feed(tick) == []  # the next preview frame of the same phase
+    nxt = _frame({"type": "tool_progress", "tool_call_id": "a", "label": "Revising"})
+    assert st.feed(nxt) == [panel_stream.step_start_record(0, "web_search · Revising")]

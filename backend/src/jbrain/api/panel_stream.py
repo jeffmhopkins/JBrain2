@@ -276,6 +276,9 @@ class Steps:
     tools: int = 0
     _ids: dict[str, int] = field(default_factory=dict)
     _labels: dict[int, str] = field(default_factory=dict)
+    # The last progress line said per step: a streaming tool re-sends its label with every preview
+    # frame, and the panel needs a record only when the line changes.
+    _said: dict[int, str] = field(default_factory=dict)
 
     def feed(self, frame: bytes) -> list[bytes]:
         event = _event(frame)
@@ -297,7 +300,10 @@ class Steps:
             index = self._ids.get(str(event.get("tool_call_id", "")))
             label = event.get("label")
             if index is not None and isinstance(label, str) and label.strip():
-                out.append(step_start_record(index, f"{self._labels[index]} · {label}"))
+                line = f"{self._labels[index]} · {label}"
+                if self._said.get(index) != line:
+                    self._said[index] = line
+                    out.append(step_start_record(index, line))
         elif kind == "tool_result":
             index = self._ids.pop(str(event.get("tool_call_id", "")), None)
             if index is not None:
