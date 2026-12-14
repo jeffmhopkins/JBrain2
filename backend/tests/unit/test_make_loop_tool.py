@@ -82,7 +82,7 @@ class _Repo:
     async def insert(self, session: object, **kw: Any) -> GeneratedMusic:
         self.inserted = kw
         # The library columns' server defaults, which a row built in Python doesn't get.
-        return GeneratedMusic(id=uuid.uuid4(), title="", starred=False, tags=[], **kw)
+        return GeneratedMusic(id=uuid.uuid4(), **{"title": "", "starred": False, "tags": [], **kw})
 
 
 class _Render:

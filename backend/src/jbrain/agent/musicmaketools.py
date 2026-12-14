@@ -52,6 +52,7 @@ from jbrain.image_gen.render import (
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop as looper
 from jbrain.music import loop_store
+from jbrain.music.title import clean_title
 from jbrain.storage import BlobStore
 
 if TYPE_CHECKING:
@@ -112,6 +113,7 @@ def build_music_make_handlers(
                 model=model,
                 on_progress=_progress(ctx, seconds),
                 in_library=False,
+                title=clean_title(str(arguments.get("title") or "")),
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
@@ -446,6 +448,7 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
         surface="inline",
         data={
             "music_id": str(row.id),
+            "title": row.title,
             "prompt": row.prompt,
             "duration_s": row.duration_s,
             "bpm": row.bpm,

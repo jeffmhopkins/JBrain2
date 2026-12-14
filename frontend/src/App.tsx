@@ -841,7 +841,12 @@ export function App() {
       {card === "image" && <ImageScreen onClose={climbFromCard} />}
       {/* Music is the image launcher's sibling: the same self-contained overlay. */}
       {card === "music" && (
-        <MusicScreen onClose={climbFromCard} onOpenModels={() => openCard("llm-settings")} />
+        <MusicScreen
+          onClose={climbFromCard}
+          onOpenModels={() => openCard("llm-settings")}
+          onOpenVitals={() => openCard("vitals")}
+          syncStatus={notes.syncStatus}
+        />
       )}
       {card === "radio" && <RadioScreen onClose={climbFromCard} />}
 

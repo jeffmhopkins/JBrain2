@@ -9972,6 +9972,54 @@ export const api = {
     return response.blob();
   },
 
+  /** A fresh cover from the track's own words, as a PNG preview: nothing is kept until
+   * `keepMusicCover`. Refused with a sentence while the box renders something else. */
+  async paintMusicCover(id: string): Promise<Blob> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/cover/paint`,
+      jsonInit("POST", {}),
+    );
+    return response.blob();
+  },
+
+  /** A cover changed by `prompt` with the box's edit model, into a preview like a paint's.
+   * `source` is an unkept preview to edit; without it the stored cover is edited. */
+  async editMusicCover(id: string, prompt: string, source?: Blob): Promise<Blob> {
+    const form = new FormData();
+    form.append("prompt", prompt);
+    if (source) form.append("file", source, source instanceof File ? source.name : "preview.png");
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/cover/edit`, {
+      method: "POST",
+      body: form,
+    });
+    return response.blob();
+  },
+
+  /** Keep a picture (a preview, or one the owner chose) as the track's cover. */
+  async keepMusicCover(id: string, picture: Blob): Promise<GeneratedMusicOut> {
+    const form = new FormData();
+    form.append("file", picture, picture instanceof File ? picture.name : "cover.png");
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/cover`, {
+      method: "PUT",
+      body: form,
+    });
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** Name a track with the language model. `onlyIfUnnamed` files the name only on a track
+   * with none (the after-render ask); `keep: false` files nothing and returns the track with
+   * the suggestion in `title` (Playback's Suggest a name). */
+  async nameGeneratedMusic(
+    id: string,
+    opts: { onlyIfUnnamed?: boolean; keep?: boolean } = {},
+  ): Promise<GeneratedMusicOut> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/title`,
+      jsonInit("POST", { onlyIfUnnamed: opts.onlyIfUnnamed ?? false, keep: opts.keep ?? true }),
+    );
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
   async fetchMusicAudio(id: string): Promise<Blob> {
     const response = await request(`/api/music/generated/${encodeURIComponent(id)}/audio`);
     return response.blob();

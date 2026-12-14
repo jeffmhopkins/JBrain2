@@ -6,6 +6,7 @@ import {
   groupByTag,
   matchesQuery,
   sortTracks,
+  tidyLyrics,
   trackName,
   withTags,
 } from "./MusicLibrary";
@@ -277,5 +278,23 @@ describe("MusicLibrary", () => {
     show();
     fireEvent.click(within(openRail("Zen garden")).getByRole("button", { name: /Share/ }));
     await screen.findByText(/no public address/);
+  });
+});
+
+describe("tidyLyrics", () => {
+  it("folds a song double-spaced line by line, keeping its section breaks", () => {
+    const raw = "[Verse 1]\n\nA pink elephant\n\nWith a box\n\n\n\n[Chorus]\n\nMerry Christmas";
+    expect(tidyLyrics(raw)).toBe(
+      "[Verse 1]\nA pink elephant\nWith a box\n\n[Chorus]\nMerry Christmas",
+    );
+  });
+  it("leaves a song written with single breaks as written, and folds stray runs to one", () => {
+    const raw = "[Verse]\r\nDown in the swamp\r\nLittle mud puppies\n\n\n\n[Chorus]\nSwamp puppies";
+    expect(tidyLyrics(raw)).toBe(
+      "[Verse]\nDown in the swamp\nLittle mud puppies\n\n[Chorus]\nSwamp puppies",
+    );
+  });
+  it("keeps the break before a section tag even when every gap is one blank line", () => {
+    expect(tidyLyrics("[Verse]\n\nA\n\nB\n\n[Chorus]\n\nC")).toBe("[Verse]\nA\nB\n\n[Chorus]\nC");
   });
 });

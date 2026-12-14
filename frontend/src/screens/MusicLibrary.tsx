@@ -32,9 +32,36 @@ const SORTS: Array<{ id: LibrarySort; label: string }> = [
 const SORT_KEY = "jbrain.music.librarySort";
 
 // The server's own caps (api/music_render.py TITLE_MAX, TAG_MAX, TAGS_MAX).
-const TITLE_MAX = 120;
+export const TITLE_MAX = 120;
 const TAG_MAX = 32;
 const TAGS_MAX = 12;
+
+/** Lyrics as a reader wants them. A model that puts a blank line after every sung line (no two
+ * lines ever touch) double-spaces the whole song (owner's screenshot, 2026-12-14): there one
+ * blank line is only a line break, while a longer gap, or the gap before a [Section] tag, stays
+ * a section break. Otherwise runs of blank lines fold to one. */
+export function tidyLyrics(text: string): string {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  const filled = (l: string | undefined) => l !== undefined && l.trim() !== "";
+  const touching = lines.some((l, i) => filled(l) && filled(lines[i + 1]));
+  const sung = lines.filter((l) => filled(l)).length;
+  const kept: string[] = [];
+  let gap = 0;
+  for (const line of lines) {
+    if (!filled(line)) {
+      gap += 1;
+      continue;
+    }
+    if (kept.length > 0 && gap > 0) {
+      const section = /^\s*\[[^\]]*\]\s*$/.test(line);
+      const folding = !touching && sung > 1;
+      if (!folding || gap > 1 || section) kept.push("");
+    }
+    gap = 0;
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
 
 /** A track's name as the owner reads it: theirs, else the style's first two tags. */
 export function trackName(t: Pick<GeneratedMusicOut, "title" | "prompt">): string {

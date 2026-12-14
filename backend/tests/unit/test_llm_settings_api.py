@@ -86,6 +86,7 @@ def test_get_defaults_grok_and_low_for_empty_store(
     assert {t["id"] for t in body["tasks"]} == set(TASK_DEFAULTS) - {
         "session.title",
         "research.title",
+        "music.title",
         "browse.step",
     }
     effort = {t["id"]: t["reasoning_effort"] for t in body["tasks"]}
@@ -410,6 +411,7 @@ def test_title_tasks_are_hidden_from_the_picker() -> None:
     c, _ = _authed_client(settings)
     ids = {t["id"] for t in c.get("/api/settings/llm").json()["tasks"]}
     assert "session.title" not in ids and "research.title" not in ids
+    assert "music.title" not in ids
     assert "agent.turn" in ids  # the routable tasks are still offered
 
 

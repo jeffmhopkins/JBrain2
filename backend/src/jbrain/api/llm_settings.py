@@ -105,6 +105,7 @@ TASK_LABELS: dict[str, str] = {
     "vision.caption": "Vision caption",
     "video.summarize": "Video summary",
     "research.title": "Research report title",
+    "music.title": "Song title",
     "browse.step": "Browser agent step",
     "wiki.rewrite": "Wiki rewrite",
     "wiki.ground": "Wiki grounding",
@@ -125,9 +126,11 @@ TASK_LABELS: dict[str, str] = {
 # The chat-title twin is gone: jerv names its own chat mid-turn via `name_session`, so there
 # is no second completion to route or to hide (jbrain.agent.sessiontools).
 #
+# `music.title` follows agent.turn the same way (music/title.py).
+#
 # `browse.step` is hidden for the same reason: the browse sub-agent follows agent.turn, so a
 # picker entry for it would be a control that does nothing.
-_HIDDEN_TASKS: frozenset[str] = frozenset({"research.title", "browse.step"})
+_HIDDEN_TASKS: frozenset[str] = frozenset({"research.title", "music.title", "browse.step"})
 # Following agent.turn's MODEL does not make a task's reasoning LEVEL meaningless: the router
 # still applies a per-engine level to a followed task. So the browse step stays on the
 # per-engine reasoning list (named there, since no picker row names it) — its level sets how

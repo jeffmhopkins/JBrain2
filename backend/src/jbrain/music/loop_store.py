@@ -57,5 +57,7 @@ async def store_loop(
             loop_bars=made.bars,
             source_id=source.id,
             in_library=in_library,
+            # The loop is the same song: it carries its name, and the screen marks it a loop.
+            title=source.title or "",
         )
     return row, made

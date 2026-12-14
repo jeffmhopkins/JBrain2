@@ -25830,42 +25830,6 @@ button.task-band:active {
   align-items: center;
   gap: 12px;
 }
-.muscreen-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--mu);
-  box-shadow: 0 0 0 4px var(--mu-tint);
-  margin: 0 4px;
-}
-.muscreen-dot.off {
-  background: var(--text-3);
-  box-shadow: 0 0 0 4px var(--surface-2);
-}
-.muscreen-dot.warn {
-  background: var(--amber);
-  box-shadow: 0 0 0 4px var(--amber-tint);
-}
-.muscreen-lib-btn {
-  position: relative;
-}
-.muscreen-badge {
-  position: absolute;
-  top: 2px;
-  right: 0;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--mu);
-  color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  line-height: 1;
-}
-
 .muresidency {
   background: var(--mu-tint);
   border: 1px solid var(--border);
@@ -26214,20 +26178,97 @@ button.task-band:active {
 .muact:hover {
   color: var(--text);
 }
-.mudanger {
-  width: 100%;
-  margin-top: 10px;
-  color: var(--rose);
-  background: var(--rose-tint);
-  border-color: color-mix(in srgb, var(--rose) 40%, var(--border));
+/* Playback's Delete: quiet and apart from the actions, so it is never the button a thumb finds
+   first (owner, 2026-12-14: "cleanup the UI at the bottom"). Tap-again confirms. */
+.mudelete {
+  display: block;
+  margin: 18px auto 0;
+  min-height: 44px;
+  padding: 0 14px;
+  background: none;
+  border: 0;
+  border-radius: var(--r-input);
+  font: inherit;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  cursor: pointer;
 }
-.mudanger:hover {
+.mudelete:hover {
   color: var(--rose);
 }
-.mudanger.armed {
+.mudelete.armed {
   color: var(--bg);
   background: var(--rose);
-  border-color: var(--rose);
+  font-weight: 600;
+}
+/* Playback's actions right under the player, as an even grid, so a label never wraps. */
+.muacts.mugrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0 4px;
+}
+.muacts.mugrid .muact {
+  white-space: nowrap;
+  min-width: 0;
+}
+.mucoverbtn {
+  display: block;
+  margin: 0 auto 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  width: min(220px, 60%);
+}
+.mucoverbtn .mucoverart {
+  width: 100%;
+  margin: 0;
+}
+.mucoverempty {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.mutitlebtn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mutitlebtn svg {
+  flex: none;
+  color: var(--text-3);
+}
+.mutitleform {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+.mutitleform input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+}
+.mutitleform .muact {
+  flex: none;
+  padding: 0 14px;
+}
+.mutitletools {
+  display: flex;
+  gap: 16px;
 }
 .mulink {
   background: none;
@@ -38931,6 +38972,11 @@ button.plan-task-head {
   object-fit: cover;
   border-radius: 12px;
 }
+.tv-music-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+}
 .tv-music-note {
   margin: 0;
   font-size: var(--fs-secondary);
@@ -39027,4 +39073,86 @@ button.plan-task-head {
   .tv-music-more svg {
     transition: none;
   }
+}
+
+/* The shared picture sheet (components/PictureEditor.tsx): an RPG portrait and a track's
+   cover. The picture large, then Keep / Discard, the change box, and Paint / Choose. */
+.pic {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pic-img {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 1;
+  margin: 0 auto;
+  border-radius: var(--r-card);
+  object-fit: cover;
+  font-size: 96px;
+  transition: opacity 0.2s;
+}
+.pic-img.busy {
+  opacity: 0.5;
+}
+.pic-row {
+  display: flex;
+  gap: 8px;
+}
+.pic-row > .pic-btn {
+  flex: 1;
+}
+.pic-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
+.pic-btn.pri {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.pic-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pic-note {
+  display: block;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+}
+.pic-error {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--danger-text);
+}
+.pic-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+  font-weight: 500;
+}
+.pic-field textarea {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
 }

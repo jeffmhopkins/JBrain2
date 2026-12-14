@@ -18,9 +18,10 @@ Every route is `OwnerDep` and runs on an RLS-scoped session over the owner-only
 from __future__ import annotations
 
 import re
-from typing import cast
+from collections.abc import Awaitable
+from typing import Annotated, Any, cast
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
@@ -46,12 +47,20 @@ from jbrain.image_gen.render import (
 )
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
+from jbrain.llm import LlmError, LlmRouter
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop_store
-from jbrain.music.cover import cover_prompt
+from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
+from jbrain.music.title import suggest_title
 from jbrain.queue import SYSTEM_CTX
+from jbrain.rpg.portrait import (
+    MAX_UPLOAD_BYTES,
+    PictureTooLarge,
+    PortraitError,
+    shrink_picture,
+)
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
@@ -264,6 +273,53 @@ async def file_generated_music(
     if row is None:
         raise HTTPException(status_code=404, detail="track not found")
     return _summary(row)
+
+
+class NameMusicRequest(_CamelModel):
+    # The launcher asks once a render lands; it must not overwrite a name the owner typed while
+    # the model was thinking, so it sends this and the name is filed only on an untitled track.
+    only_if_unnamed: bool = False
+    # Playback's Suggest a name sends False: the name comes back to fill the field and is
+    # filed only when the owner saves it, so Cancel loses nothing.
+    keep: bool = True
+
+
+@list_router.post("/generated/{music_id}/title")
+async def name_generated_music(
+    music_id: str, body: NameMusicRequest, owner: OwnerDep, request: Request
+) -> GeneratedMusicOut:
+    """Name a track with the language model (music/title.py), and file the name unless `keep`
+    is false (then the track comes back with the suggestion in `title`, unsaved). A request of
+    its own, never part of the render: a render that lent the model its memory would otherwise
+    hold its answer for the model's reload, past the tunnel's timeout."""
+    row = await _track(request, owner, music_id)
+    if body.only_if_unnamed and row.title:
+        return _summary(row)
+    router = cast("LlmRouter | None", getattr(request.app.state, "llm_router", None))
+    if router is None:
+        raise HTTPException(status_code=503, detail="No language model is set up to name it.")
+    try:
+        title = await suggest_title(
+            router, style=row.prompt, lyrics=row.lyrics, ref=f"music:{row.id}"
+        )
+    except LlmError as exc:
+        raise HTTPException(
+            status_code=502, detail="The language model couldn't name it just now."
+        ) from exc
+    title = _one_line(title)[:TITLE_MAX]
+    if not title:
+        raise HTTPException(status_code=502, detail="The language model gave no name; try again.")
+    if not body.keep:
+        return _summary(row).model_copy(update={"title": title})
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        repo = _repo(request)
+        if body.only_if_unnamed:
+            filed = await repo.name_if_untitled(session, music_id, title)
+        else:
+            filed = await repo.file(session, music_id, title=title)
+    if filed is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return _summary(filed)
 
 
 def _file_stem(row: GeneratedMusic) -> str:
@@ -506,6 +562,122 @@ async def make_music_cover(music_id: str, owner: OwnerDep, request: Request) -> 
         raise HTTPException(status_code=status, detail=detail) from exc
     sha = await _blobs(request).put(png)
     async with scoped_session(_maker(request), ctx) as session:
+        filed = await _repo(request).set_cover(session, music_id, sha)
+    if filed is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return _summary(filed)
+
+
+# The cover sheet (owner, 2026-12-14: "like the profile pictures and RPG"): a repaint or an edit
+# comes back as a preview stored nowhere, and only Keep files it, so backing out of the sheet
+# never loses the cover the track has. The flow is the RPG portrait's (api/rpg_characters.py).
+_BUSY = "The box is rendering something else; try the cover once that's done."
+# A chosen picture is kept at no more than the render's own size, so a 12 MP photo never sits
+# behind a 120 px card thumbnail.
+_COVER_SIDE = 1024
+
+
+async def _track(request: Request, owner: PrincipalInfo, music_id: str) -> GeneratedMusic:
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
+        row = await _repo(request).get(session, music_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    return row
+
+
+def _idle_render(request: Request) -> ImageRenderService:
+    # Best-effort like make_music_cover's: the lock and admission are the real guard.
+    render = _render(request)
+    if render.busy():
+        raise HTTPException(status_code=409, detail=_BUSY)
+    return render
+
+
+async def _drawn(work: Awaitable[tuple[Any, ...]]) -> bytes:
+    try:
+        return cast(bytes, (await work)[0])
+    except Exception as exc:
+        status, detail = classify(exc)
+        if status == 502:
+            detail = "the image model did not respond"
+        raise HTTPException(status_code=status, detail=detail) from exc
+
+
+def _preview(png: bytes) -> Response:
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+async def _picture(file: UploadFile) -> bytes:
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    try:
+        return await shrink_picture(data, side=_COVER_SIDE, fmt="PNG", noun="A cover")
+    except PortraitError as exc:
+        too_big = len(data) > MAX_UPLOAD_BYTES or isinstance(exc, PictureTooLarge)
+        raise HTTPException(413 if too_big else 415, str(exc)) from None
+
+
+@router.post("/generated/{music_id}/cover/paint")
+async def paint_music_cover(music_id: str, owner: OwnerDep, request: Request) -> Response:
+    """A fresh cover from the track's own words, as a preview: nothing is kept until the owner
+    keeps it with `PUT /generated/{id}/cover`."""
+    row = await _track(request, owner, music_id)
+    render = _idle_render(request)
+    return _preview(
+        await _drawn(
+            render.render_generate(
+                prompt=cover_prompt(row.prompt, row.lyrics, row.title),
+                aspect=_COVER_ASPECT,
+                resolution=_COVER_RESOLUTION,
+            )
+        )
+    )
+
+
+@router.post("/generated/{music_id}/cover/edit")
+async def edit_music_cover(
+    music_id: str,
+    owner: OwnerDep,
+    request: Request,
+    prompt: Annotated[str, Form(min_length=1, max_length=COVER_EDIT_MAX, pattern=r"\S")],
+    file: UploadFile | None = None,
+) -> Response:
+    """Change a cover by the owner's words with the edit model, into a preview like a paint's.
+    The source is `file` when sent (a preview not kept yet, so edits stack before Keep), else
+    the track's stored cover."""
+    row = await _track(request, owner, music_id)
+    # An empty file part is no upload, as on the RPG portrait route.
+    if file is not None and file.filename:
+        source: bytes | None = await _picture(file)
+    elif row.cover_sha256 is not None and await _blobs(request).exists(row.cover_sha256):
+        source = await _blobs(request).get(row.cover_sha256)
+    else:
+        source = None
+    if source is None:
+        raise HTTPException(
+            status_code=409, detail="There is no cover to edit yet: paint one first."
+        )
+    render = _idle_render(request)
+    return _preview(
+        await _drawn(
+            render.render_edit(
+                prompt=cover_edit_prompt(prompt),
+                source_bytes=source,
+                resolution=_COVER_RESOLUTION,
+            )
+        )
+    )
+
+
+@list_router.put("/generated/{music_id}/cover")
+async def keep_music_cover(
+    music_id: str, owner: OwnerDep, request: Request, file: UploadFile
+) -> GeneratedMusicOut:
+    """Keep a picture as the track's cover: a previewed paint or edit, or one the owner chose.
+    Re-encoded on the way in, so only a clean PNG is ever stored or served. On the always-on
+    router: choosing a picture needs no image model."""
+    await _track(request, owner, music_id)
+    sha = await _blobs(request).put(await _picture(file))
+    async with scoped_session(_maker(request), ctx_for(owner)) as session:
         filed = await _repo(request).set_cover(session, music_id, sha)
     if filed is None:
         raise HTTPException(status_code=404, detail="track not found")

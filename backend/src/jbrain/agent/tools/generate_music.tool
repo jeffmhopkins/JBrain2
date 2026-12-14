@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -27,6 +27,9 @@ params:
     lyrics:
       type: string
       description: "Words to sing, with section tags on their own lines: [Intro], [Verse], [Pre-Chorus], [Chorus], [Bridge], [Outro] (a hyphen adds a cue, e.g. [Chorus - anthemic]). Leave out for an instrumental. Name the voice in the prompt (e.g. \"female breathy vocal\"). Only when the owner asks for a song."
+    title:
+      type: string
+      description: "The song's name as a record would print it, 1 to 5 words in Title Case (e.g. \"Swamp Puppies\", \"Neon Overpass\"): from the hook or chorus of a song, or an evocative name for an instrumental. Never a genre description. Always give one."
     language:
       type: string
       description: "The lyrics' language as a code: en (default), es, fr, de, it, pt, ja, ko, zh, and most others ACE-Step knows."
@@ -38,15 +41,15 @@ params:
       description: Reuse a seed from an earlier track to keep its take while changing the prompt (optional; omitted = random).
   required: [prompt]
 examples:
-  - {prompt: "ambient, sci-fi, starport, calm, warm analog pads, distant PA chimes, soft sub pulse, spacious reverb, cinematic", seconds: 90, bpm: 84, key: "D minor"}
+  - {prompt: "ambient, sci-fi, starport, calm, warm analog pads, distant PA chimes, soft sub pulse, spacious reverb, cinematic", title: "Last Shuttle Out", seconds: 90, bpm: 84, key: "D minor"}
   - {prompt: "orchestral, tense, suspenseful, low strings ostinato, taiko hits, brass swells, dark cinematic, driving", seconds: 60, bpm: 120, key: "C minor"}
   - {prompt: "chiptune, upbeat, adventurous, square-wave lead, arpeggiated bass, 8-bit drums, retro video game"}
-  - {prompt: "indie folk, warm, nostalgic, acoustic guitar, soft piano, male gentle vocal, intimate recording", lyrics: "[Verse]\nThe kettle sings, the morning's slow\n[Chorus]\nStay a while, don't go", seconds: 75}
+  - {prompt: "indie folk, warm, nostalgic, acoustic guitar, soft piano, male gentle vocal, intimate recording", lyrics: "[Verse]\nThe kettle sings, the morning's slow\n[Chorus]\nStay a while, don't go", title: "Stay a While", seconds: 75}
 ---
 Compose a track on the owner's own box with ACE-Step 1.5 (instrumental, or a song when you
 pass `lyrics`) and show it in the chat as a player card (play, seek, loop, download). It renders beside the language model at
-about twice real time once warm; the first one loads the model (~15-30 s more). The track also
-lands in the Music screen's library.
+about twice real time once warm; the first one loads the model (~15-30 s more). The card
+offers Add to library: a chat track joins the Music library only when the owner adds it.
 
 **Good at:** video-game and film-style background music, ambient beds and drones, moods for a
 scene (calm, tension, combat, exploration), and most genres (orchestral, synthwave, lo-fi,

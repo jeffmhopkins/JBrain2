@@ -91,6 +91,7 @@ class GeneratedMusicRepo:
         loop_bars: int | None = None,
         source_id: uuid.UUID | None = None,
         in_library: bool = True,
+        title: str = "",
     ) -> GeneratedMusic:
         row = GeneratedMusic(
             blob_sha256=blob_sha256,
@@ -109,6 +110,7 @@ class GeneratedMusicRepo:
             loop_bars=loop_bars,
             source_id=source_id,
             in_library=in_library,
+            title=title,
         )
         session.add(row)
         await session.flush()
@@ -168,6 +170,26 @@ class GeneratedMusicRepo:
                 .values(**values)
                 .execution_options(synchronize_session=False)
             )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
+    async def name_if_untitled(
+        self, session: AsyncSession, music_id: str, title: str
+    ) -> GeneratedMusic | None:
+        """Give a track a name only while it has none, in one statement, so a name the owner
+        saves meanwhile is never overwritten. The row as it now stands, or None."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        await session.execute(
+            update(GeneratedMusic)
+            .where(GeneratedMusic.id == key, GeneratedMusic.title == "")
+            .values(title=title)
+            .execution_options(synchronize_session=False)
+        )
         row = await self.get(session, music_id)
         if row is not None:
             await session.refresh(row)

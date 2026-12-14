@@ -22,6 +22,8 @@ import {
   musicFileExt,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { PictureSheet, usePictureEditor } from "../components/PictureEditor";
+import { TopBarVitals } from "../components/TopBarVitals";
 import {
   AlertTriangleIcon,
   ChevronLeftIcon,
@@ -29,7 +31,6 @@ import {
   DownloadIcon,
   ExpandIcon,
   ImageIcon,
-  ListIcon,
   MusicIcon,
   PencilIcon,
   RefreshIcon,
@@ -40,8 +41,9 @@ import {
   UndoIcon,
   ZapIcon,
 } from "../components/icons";
+import type { SyncStatus } from "../notes/useNotes";
 import { useArmed } from "../review/useArmed";
-import { MusicLibrary, TrackShareSheet, trackName } from "./MusicLibrary";
+import { MusicLibrary, TITLE_MAX, TrackShareSheet, tidyLyrics, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
 import { replaceCover, useCoverUrl } from "./musicCover";
 
@@ -386,10 +388,15 @@ function reducedMotion(): boolean {
 export function MusicScreen({
   onClose,
   onOpenModels,
+  onOpenVitals,
+  syncStatus = "synced",
 }: {
   onClose: () => void;
   /** Opens LLM Settings, where On-box models → Image models installs the music model. */
   onOpenModels: () => void;
+  /** Opens Box vitals from the GPU chart top right, as every other screen's top bar does. */
+  onOpenVitals?: () => void;
+  syncStatus?: SyncStatus;
 }): ReactNode {
   const [form, setForm] = useState<Form>(BLANK);
   const [cardOpen, setCardOpen] = useState(true);
@@ -563,6 +570,10 @@ export function MusicScreen({
       setLibrary((prev) => [result, ...(prev ?? []).filter((t) => t.id !== result.id)]);
       setFresh(result.id);
       setRender({ phase: "done", result });
+      // Named after the render, in a request of its own (owner, 2026-12-14: "our
+      // auto-generated titles need to be better"). Best effort: a track the model can't name
+      // keeps its style-derived name, and Playback's Suggest a name asks again.
+      api.nameGeneratedMusic(result.id, { onlyIfUnnamed: true }).then(named, () => {});
     } catch (err) {
       if (leaving.current.signal.aborted) return;
       const failure = failureOf(err);
@@ -658,6 +669,15 @@ export function MusicScreen({
     setRender((r) => (r.phase === "done" && r.result.id === t.id ? { ...r, result: t } : r));
   }
 
+  // Only the name from the after-render ask: a star or tag the owner set while the model was
+  // thinking may have landed since, and this row predates it.
+  function named(t: GeneratedMusicOut): void {
+    const rename = (x: GeneratedMusicOut) => (x.id === t.id ? { ...x, title: t.title } : x);
+    setLibrary((prev) => (prev ?? []).map(rename));
+    setDetailState((d) => (d ? rename(d) : d));
+    setRender((r) => (r.phase === "done" ? { ...r, result: rename(r.result) } : r));
+  }
+
   async function star(t: GeneratedMusicOut): Promise<void> {
     try {
       filed(await api.fileGeneratedMusic(t.id, { starred: !t.starred }));
@@ -699,11 +719,6 @@ export function MusicScreen({
     SIG_LABEL[form.sig],
     form.seed.trim() ? `seed ${form.seed.trim()}` : "random seed",
   ].join(" · ");
-  const dotClass = locked
-    ? " off"
-    : render.phase === "error" && render.kind === "noroom"
-      ? " warn"
-      : "";
   const tracks = library ?? [];
   // Held as its own mode, not read off the length: a minute typed on the way to 1.5 is a
   // preset's length, and the box must not vanish under the owner's thumb.
@@ -725,25 +740,11 @@ export function MusicScreen({
           <ChevronLeftIcon size={22} />
           <span className="screen-title">Music</span>
         </button>
+        {/* The house top bar's GPU chart, linking to Box vitals (owner, 2026-12-14). It
+            replaced a library shortcut the Library tab made redundant and a readiness dot
+            that said nothing the Generate tab's banner doesn't. */}
         <div className="muscreen-nav-right">
-          <span
-            className={`muscreen-dot${dotClass}`}
-            role="status"
-            aria-label={
-              locked
-                ? "Music model not ready"
-                : "Music model ready, renders beside the language model"
-            }
-          />
-          <button
-            type="button"
-            className="icon-btn muscreen-lib-btn"
-            onClick={() => setTab("library")}
-            aria-label={`Open the library (${tracks.length} tracks)`}
-          >
-            <ListIcon size={20} />
-            {tracks.length > 0 && <span className="muscreen-badge">{tracks.length}</span>}
-          </button>
+          <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />
         </div>
       </header>
       <EngineBanner />
@@ -1208,6 +1209,8 @@ export function MusicScreen({
         {tab === "playback" &&
           (shown ? (
             <PlaybackPane
+              // A cover sheet opened on one track must not carry its preview to the next.
+              key={shown.id}
               track={shown}
               player={player}
               onDownload={(t) => void download(t)}
@@ -1290,6 +1293,8 @@ function TrackActions({
   onReuse,
   onLoop,
   onShare,
+  extra,
+  grid = false,
 }: {
   track: GeneratedMusicOut;
   onDownload: (t: GeneratedMusicOut) => void;
@@ -1298,6 +1303,11 @@ function TrackActions({
   onLoop: LoopHandler;
   /** Playback's Share; the render card leaves it out. */
   onShare?: () => void;
+  /** Playback's own actions (Cover) at the end of the same set. */
+  extra?: ReactNode;
+  /** Playback lays the set out as an even grid of short labels, so none wraps (owner,
+   * 2026-12-14: "cleanup the UI at the bottom"). */
+  grid?: boolean;
 }): ReactNode {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<number | null | undefined>(undefined);
@@ -1314,7 +1324,7 @@ function TrackActions({
 
   return (
     <>
-      <div className="muacts">
+      <div className={grid ? "muacts mugrid" : "muacts"}>
         <button type="button" className="muact" onClick={() => onDownload(track)}>
           <DownloadIcon size={15} /> Download
         </button>
@@ -1344,6 +1354,7 @@ function TrackActions({
             </button>
           </>
         )}
+        {extra}
       </div>
       {picking && track.loopBars == null && (
         <div className="muloop">
@@ -1548,51 +1559,34 @@ function PlaybackPane({
 }): ReactNode {
   const [sharing, setSharing] = useState(false);
   const cover = useCoverUrl(track);
-  const [drawing, setDrawing] = useState<{ id: string; note: string | null; busy: boolean }>({
-    id: track.id,
-    note: null,
-    busy: false,
-  });
-  const coverState = drawing.id === track.id ? drawing : { id: track.id, note: null, busy: false };
-
-  // On demand only (owner, 2026-12-14): the image model draws it from the style and lyrics,
-  // through the same one-at-a-time memory guard as every render.
-  async function makeCover(): Promise<void> {
-    const id = track.id;
-    // Only this track's state: a cover finishing after a switch to another track must not
-    // overwrite that track's button or note.
-    const settle = (note: string | null) =>
-      setDrawing((d) => (d.id === id ? { id, note, busy: false } : d));
-    setDrawing({ id, note: null, busy: true });
-    try {
-      const filed = await api.makeMusicCover(id);
-      replaceCover(id);
+  // The cover works like an RPG portrait (owner, 2026-12-14): a tap opens it large, with
+  // Repaint, Edit by typed words and Choose a picture, each a preview until Keep. Every paint
+  // and edit goes through the same one-at-a-time memory guard as a render.
+  const editor = usePictureEditor({
+    paint: () => api.paintMusicCover(track.id),
+    edit: (change, source) => api.editMusicCover(track.id, change, source),
+    keep: async (blob) => {
+      const filed = await api.keepMusicCover(track.id, blob);
+      replaceCover(track.id);
       onFiled(filed);
-      settle(null);
-    } catch (err) {
-      settle(err instanceof ApiError && err.message ? err.message : "The cover couldn't be drawn.");
-    }
-  }
+    },
+  });
   // Tap-again confirm for the destructive delete (DESIGN "Buttons").
   const [armed, tap] = useArmed();
   const deleteArmed = armed === "delete";
   return (
     <section className="muout mucardbox musheet" aria-label={trackName(track)}>
       {cover && (
-        <img className="mucoverart" src={cover} alt={`Cover art for ${trackName(track)}`} />
-      )}
-      <div className="mures-titlerow">
-        <div className="mures-title">{trackName(track)}</div>
         <button
           type="button"
-          className={`icon-btn mustarbtn${track.starred ? " on" : ""}`}
-          aria-pressed={track.starred}
-          aria-label={track.starred ? "Unstar" : "Star"}
-          onClick={() => onStar(track)}
+          className="mucoverbtn"
+          aria-label={`Open the cover of ${trackName(track)}`}
+          onClick={editor.show}
         >
-          <StarIcon size={20} filled={track.starred} />
+          <img className="mucoverart" src={cover} alt={`Cover art for ${trackName(track)}`} />
         </button>
-      </div>
+      )}
+      <TrackTitle track={track} onFiled={onFiled} onStar={onStar} />
       {track.tags.length > 0 && (
         <div className="murm">
           {track.tags.map((tag) => (
@@ -1606,54 +1600,183 @@ function PlaybackPane({
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
       <TrackPlayerView track={track} player={player} bars={60} />
-      <div className="musheet-label">prompt</div>
-      <div className="musheet-prompt">{track.prompt}</div>
-      {track.lyrics && (
-        <>
-          <div className="musheet-label">lyrics</div>
-          <div className="musheet-prompt mulyrics-read">{track.lyrics}</div>
-        </>
-      )}
-      <MetaLine track={track} full />
       <TrackActions
-        key={track.id}
         track={track}
         onDownload={onDownload}
         onNewSeed={onNewSeed}
         onReuse={onReuse}
         onLoop={onLoop}
         onShare={() => setSharing(true)}
+        grid
+        extra={
+          <button type="button" className="muact" onClick={editor.show}>
+            <ImageIcon size={15} /> {track.cover ? "Cover" : "Add cover"}
+          </button>
+        }
       />
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
-      {canDraw && (
-        <div className="muacts">
-          <button
-            type="button"
-            className="muact"
-            disabled={coverState.busy}
-            onClick={() => void makeCover()}
-          >
-            <ImageIcon size={15} />{" "}
-            {coverState.busy ? "Drawing the cover…" : track.cover ? "New cover" : "Make cover"}
-          </button>
-        </div>
+      {editor.open && (
+        <PictureSheet
+          editor={editor}
+          current={cover}
+          canRender={canDraw}
+          words={{
+            title: `Cover · ${trackName(track)}`,
+            alt: `Cover art for ${trackName(track)}`,
+            keep: "Keep this cover",
+            paint: cover ? "Repaint" : "Paint a cover",
+            changeHint: "What to change: make it night, add a red kite, softer colors.",
+            footnote: canDraw
+              ? "Painted from the song's style and words, with no lettering. Edits change the picture shown above."
+              : "This box has no image model, so choose a picture for the cover.",
+            fileLabel: "Cover file",
+          }}
+          empty={
+            <span className="pic-img mucoverempty" aria-hidden="true">
+              <MusicIcon size={64} />
+            </span>
+          }
+        />
       )}
-      {coverState.note && (
-        <p className="munote" role="alert">
-          {coverState.note}
-        </p>
+      <div className="musheet-label">prompt</div>
+      <div className="musheet-prompt">{track.prompt}</div>
+      {track.lyrics && (
+        <>
+          <div className="musheet-label">lyrics</div>
+          <div className="musheet-prompt mulyrics-read">{tidyLyrics(track.lyrics)}</div>
+        </>
       )}
+      <MetaLine track={track} full />
       <button
         type="button"
-        className={`muact mudanger${deleteArmed ? " armed" : ""}`}
+        className={`mudelete${deleteArmed ? " armed" : ""}`}
         onClick={() => {
           if (tap("delete")) onDelete(track);
         }}
         onBlur={() => deleteArmed && tap("delete")}
       >
-        {deleteArmed ? "tap again — deletes this track" : "Delete"}
+        {deleteArmed ? "Tap again to delete this track" : "Delete track"}
       </button>
     </section>
+  );
+}
+
+/** Playback's title: the name, tap to rename in place (Enter or Save keeps it), and Suggest,
+ * which asks the language model for a name from the lyrics and puts it in the field
+ * (owner, 2026-12-14). */
+function TrackTitle({
+  track,
+  onFiled,
+  onStar,
+}: {
+  track: GeneratedMusicOut;
+  onFiled: (t: GeneratedMusicOut) => void;
+  onStar: (t: GeneratedMusicOut) => void;
+}): ReactNode {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"" | "save" | "name">("");
+  const [note, setNote] = useState<string | null>(null);
+  async function save(): Promise<void> {
+    if (draft === null) return;
+    const title = draft.trim();
+    if (title === track.title) {
+      setDraft(null);
+      return;
+    }
+    setBusy("save");
+    setNote(null);
+    try {
+      onFiled(await api.fileGeneratedMusic(track.id, { title }));
+      setDraft(null);
+    } catch (err) {
+      setNote(err instanceof ApiError && err.message ? err.message : "The name didn't save.");
+    } finally {
+      setBusy("");
+    }
+  }
+  async function suggest(): Promise<void> {
+    setBusy("name");
+    setNote(null);
+    try {
+      // Only a suggestion: it fills the field and is filed when the owner saves, so Cancel
+      // keeps the old name.
+      const suggested = await api.nameGeneratedMusic(track.id, { keep: false });
+      setDraft(suggested.title);
+    } catch (err) {
+      setNote(err instanceof ApiError && err.message ? err.message : "No name came back.");
+    } finally {
+      setBusy("");
+    }
+  }
+  return (
+    <>
+      <div className="mures-titlerow">
+        {draft === null ? (
+          <button
+            type="button"
+            className="mures-title mutitlebtn"
+            aria-label={`Rename ${trackName(track)}`}
+            onClick={() => setDraft(track.title)}
+          >
+            {trackName(track)} <PencilIcon size={14} />
+          </button>
+        ) : (
+          <form
+            className="mutitleform"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            <input
+              // biome-ignore lint/a11y/noAutofocus: the owner just tapped the title to rename it
+              autoFocus
+              aria-label="Track name"
+              maxLength={TITLE_MAX}
+              value={draft}
+              placeholder={trackName({ title: "", prompt: track.prompt })}
+              disabled={busy !== ""}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setDraft(null);
+              }}
+            />
+            <button type="submit" className="muact" disabled={busy !== ""}>
+              {busy === "save" ? "Saving…" : "Save"}
+            </button>
+          </form>
+        )}
+        <button
+          type="button"
+          className={`icon-btn mustarbtn${track.starred ? " on" : ""}`}
+          aria-pressed={track.starred}
+          aria-label={track.starred ? "Unstar" : "Star"}
+          onClick={() => onStar(track)}
+        >
+          <StarIcon size={20} filled={track.starred} />
+        </button>
+      </div>
+      {draft !== null && (
+        <div className="mutitletools">
+          <button
+            type="button"
+            className="mulink"
+            disabled={busy !== ""}
+            onClick={() => void suggest()}
+          >
+            {busy === "name" ? "Thinking of a name…" : "Suggest a name"}
+          </button>
+          <button type="button" className="mulink" onClick={() => setDraft(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {note && (
+        <p className="munote" role="alert">
+          {note}
+        </p>
+      )}
+    </>
   );
 }
 

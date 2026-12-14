@@ -9,6 +9,7 @@ test_images_render_pg.py, because asyncpg connections are bound to the loop that
 
 import asyncio
 import hashlib
+import io
 from collections.abc import AsyncIterator, Awaitable, Iterator
 from pathlib import Path
 from typing import TypeVar
@@ -16,6 +17,7 @@ from typing import TypeVar
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
@@ -151,6 +153,23 @@ async def test_tracks_are_immutable(maker: async_sessionmaker) -> None:
                 text("UPDATE app.generated_music SET prompt = 'x' WHERE id = cast(:id AS uuid)"),
                 {"id": music_id},
             )
+
+
+async def test_a_model_s_name_lands_only_on_an_untitled_track(maker: async_sessionmaker) -> None:
+    """The after-render name is one conditional UPDATE: a name the owner saved while the model
+    was thinking stands, and another owner's track is out of reach."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        blank = str((await repo.insert(session, **_row())).id)
+        mine = str((await repo.insert(session, **_row(), title="Mine")).id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.name_if_untitled(session, blank, "Theirs") is None
+    async with scoped_session(maker, owner) as session:
+        named = await repo.name_if_untitled(session, blank, "Swamp Puppies")
+        kept = await repo.name_if_untitled(session, mine, "Swamp Puppies")
+    assert named is not None and named.title == "Swamp Puppies"
+    assert kept is not None and kept.title == "Mine"
 
 
 async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker) -> None:
@@ -556,3 +575,27 @@ def test_a_cover_is_drawn_kept_and_served(
     assert served.headers["content-type"].startswith("image/png")
     # The track itself is unchanged: the cover is the only column the route wrote.
     assert client.get(f"/api/music/generated/{music_id}").json()["prompt"].startswith("dark")
+
+
+def test_a_painted_preview_is_kept_only_on_keep(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, fake, url = app_client
+    sha = _run(app.state.blob_store.put(FAKE_MP3))
+    music_id = _run(_insert_chat_track(url, sha))
+    preview = client.post(f"/api/music/generated/{music_id}/cover/paint")
+    assert preview.status_code == 200, preview.text
+    assert preview.content[:4] == b"\x89PNG"
+    # A preview is stored nowhere: the track still has no cover.
+    assert client.get(f"/api/music/generated/{music_id}").json()["cover"] is False
+    # The fake render's PNG is a header only; a real picture stands in for the kept preview.
+    picture = io.BytesIO()
+    Image.new("RGB", (64, 64), (20, 120, 90)).save(picture, format="PNG")
+    kept = client.put(
+        f"/api/music/generated/{music_id}/cover",
+        files={"file": ("cover.png", picture.getvalue(), "image/png")},
+    )
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["cover"] is True
+    served = client.get(f"/api/music/generated/{music_id}/cover")
+    assert served.status_code == 200 and served.content[:4] == b"\x89PNG"

@@ -7217,7 +7217,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
     }
     return json(made);
   }
-  const musicMatch = path.match(/^\/api\/music\/generated\/([^/]+)(\/audio|\/share|\/cover)?$/);
+  const musicMatch = path.match(
+    /^\/api\/music\/generated\/([^/]+)(\/audio|\/share|\/cover|\/cover\/paint|\/cover\/edit|\/title)?$/,
+  );
   if (musicMatch) {
     const trackId = decodeURIComponent(musicMatch[1] ?? "");
     const track = musicLibrary.find((t) => t.id === trackId);
@@ -7234,6 +7236,35 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (musicMatch[2] === "/cover" && method === "POST") {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       track.cover = true;
+      return json(track);
+    }
+    if (
+      (musicMatch[2] === "/cover/paint" || musicMatch[2] === "/cover/edit") &&
+      method === "POST"
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return new Response(TRANSPARENT_PNG, {
+        status: 200,
+        headers: { "Content-Type": "image/png" },
+      });
+    }
+    if (musicMatch[2] === "/cover" && method === "PUT") {
+      track.cover = true;
+      return json(track);
+    }
+    if (musicMatch[2] === "/title" && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        onlyIfUnnamed?: boolean;
+        keep?: boolean;
+      };
+      if (body.onlyIfUnnamed && track.title) return json(track);
+      const words = (track.lyrics.split("\n").find((l) => l.trim() && !l.startsWith("[")) ?? "")
+        .split(/\s+/)
+        .slice(0, 3)
+        .join(" ");
+      const name = words || "Lanterns Over the Bay";
+      if (body.keep === false) return json({ ...track, title: name });
+      track.title = name;
       return json(track);
     }
     if (musicMatch[2] === "/cover" && method === "GET") {

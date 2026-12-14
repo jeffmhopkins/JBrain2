@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -101,18 +101,41 @@ Then, on the owner's word the same evening:
   becomes a JShare `audio` item, so no copy is stored, sharing again hands back the same link
   (an advisory lock makes two shares at once one), deleting the track unpublishes it, and JShare is where it is renamed or unpublished. This is the Music screen's library, not
   M6's per-game set library, which still waits on M4.
-- **Covers** (owner, 2026-12-14: "only on demand", and no memory trouble): Playback's **Make
-  cover** draws a square cover with klein at the core's *small* size (768 px), from a prompt
-  built in `music/cover.py` out of the track's style, name and first four sung lines (no model
-  call, and no lettering asked for). `POST /api/music/generated/{id}/cover` renders through
-  `ImageRenderService.render_generate`, so it takes the same lock as every track and picture
-  and is admitted only if it fits beside the language model; while anything else holds the
-  lock it is refused at once (409, `busy()`), never queued behind a minutes-long track. The PNG
-  is `generated_music.cover_sha256` (migration 0307, in the column-level UPDATE grant and in
-  `blob_refs`), served at `GET …/{id}/cover`; it is not a `generated_images` row, so covers stay
-  out of the Images gallery. jerv's chat card has the same **Make cover** chip (owner,
-  2026-12-14), on the same route. A replaced cover's PNG stays in the blob store, keep-all like the
-  audio.
+- **Covers** (owner, 2026-12-14: "only on demand", and no memory trouble): a cover is drawn
+  with klein at the core's *small* size (768 px), square, from a prompt built in
+  `music/cover.py` out of the track's style and its title's and first four sung lines' content
+  words (no model call). klein has no negative prompt and paints any sentence it is shown as
+  lettering: the first covers quoted lyric lines and came back with them scrawled across the
+  sky (owner: "cover art needs to say no text"), so no line is ever quoted, the frame is "a
+  painted illustration", not an "album cover" (which the model knows with a title on it), and
+  the prompt ends by saying every surface is unmarked. Every render path goes through
+  `ImageRenderService`, so it takes the same lock as every track and picture and is admitted
+  only if it fits beside the language model; while anything else holds the lock it is refused
+  at once (409, `busy()`), never queued behind a minutes-long track. The PNG is
+  `generated_music.cover_sha256` (migration 0307, in the column-level UPDATE grant and in
+  `blob_refs`), served at `GET …/{id}/cover`; it is not a `generated_images` row, so covers
+  stay out of the Images gallery.
+  - **The cover sheet** (owner, 2026-12-14: like "the profile pictures and RPG"): Playback's
+    Cover action, or a tap on the cover, opens the shared picture sheet
+    (`components/PictureEditor.tsx`, the same one the Traveller's portrait uses). **Repaint**
+    (`POST …/{id}/cover/paint`) and **Edit the picture** by typed words (`POST …/{id}/cover/edit`,
+    klein's edit model on an unkept preview or the kept cover, the no-lettering rule appended)
+    return a PNG preview stored nowhere; **Choose a picture** previews a file. Only **Keep**
+    (`PUT …/{id}/cover`) stores one, re-encoded to a PNG of at most 1024 px a side, so backing
+    out never loses the old cover. Keep is on the always-on router: choosing a picture needs no
+    image model. jerv's chat card keeps its one-tap **Make cover** chip on
+    `POST …/{id}/cover`, which draws and keeps in one step. A replaced cover's PNG stays in the
+    blob store, keep-all like the audio.
+- **Titles** (owner, 2026-12-14: "our auto-generated titles need to be better"): a track with
+  no name showed the first two clauses of its style ("Cheerful kids song · playful and
+  quirky"). jerv now names its own tracks: `generate_music` takes a `title` (from the hook or
+  chorus, or an evocative name for an instrumental), so a chat track costs no second call. A
+  launcher render asks once it lands, in a request of its own (`POST …/{id}/title` with
+  `onlyIfUnnamed`, so a name the owner typed meanwhile stands): `music/title.py` makes one
+  low-tier one-shot on the `music.title` router task, which follows `agent.turn` in the small
+  slot (never the chat's primed prefix) and is hidden from the per-task picker like the report
+  title. A failure files nothing and the style-derived name stays. Playback's title renames in
+  place on a tap, with **Suggest a name** on the same route; a loop carries its source's name.
 
 **The memory estimate, measured (2026-12-14).** The first guesses (14 GB + 2 GB a minute
 standard, 24 GB + 3 GB a minute XL) refused the owner's 3 min XL track with 26.1 GB free
