@@ -2127,7 +2127,8 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
 - **Share** is a sheet that makes the track's **JShare** link as it opens (the same link again
   if it was shared before): the link, **Copy link** and **Send** (the phone's share sheet,
   else the clipboard), and a line saying anyone with it can play and download it and that
-  JShare is where it is unpublished. A box with no public address says so instead of a link.
+  JShare is where it is unpublished. Deleting the track takes its link down too. A box with no
+  public address says so instead of a link.
 - **Playback** carries the same star beside the title (outline, amber filled when starred),
   the tags under it, and **Share** among the actions.
 - **jerv's tracks** (the `generated_music` chat card) are not in the library until the card's

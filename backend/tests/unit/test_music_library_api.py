@@ -4,6 +4,7 @@ store are faked here; the real UPDATE grant and RLS are pinned in test_generated
 
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,12 @@ class _Repo:
     def __init__(self, rows: dict[str, GeneratedMusic]) -> None:
         self.rows = rows
         self.filed: dict[str, Any] | None = None
+
+    async def delete(self, session: object, music_id: str) -> bool:
+        return self.rows.pop(music_id, None) is not None
+
+    async def holds_blob(self, session: object, sha: str) -> bool:
+        return any(r.blob_sha256 == sha for r in self.rows.values())
 
     async def get(self, session: object, music_id: str) -> GeneratedMusic | None:
         return self.rows.get(music_id)
@@ -156,27 +163,29 @@ def _item(**over: Any) -> ShareItem:
 
 
 class _Share:
-    """JShare's store: what was looked up and added."""
+    """JShare's store: what was found-or-added, and what was unpublished by blob."""
 
     def __init__(self, found: ShareItem | None = None) -> None:
         self.found = found
-        self.looked: tuple | None = None
         self.added: dict[str, Any] | None = None
+        self.unpublished: list[tuple[str, str]] = []
 
-    async def find_by_blob(self, maker: object, ctx: object, sha: str, kind: str):
-        self.looked = (sha, kind)
-        return self.found
-
-    async def add(self, maker: object, ctx: object, **kw: Any) -> ShareItem:
+    async def find_or_add(self, maker: object, ctx: object, **kw: Any) -> ShareItem:
+        if self.found is not None:
+            return self.found
         self.added = kw
-        return _item(**{k: v for k, v in kw.items() if k != "slug"}, slug=kw["slug"])
+        return _item(**kw)
+
+    async def delete_by_blob(self, maker: object, ctx: object, sha: str, kind: str) -> int:
+        self.unpublished.append((sha, kind))
+        return 1
 
 
 @pytest.fixture
 def share(monkeypatch: pytest.MonkeyPatch) -> _Share:
     fake = _Share()
-    monkeypatch.setattr(music_render.jshare_store, "find_by_blob", fake.find_by_blob)
-    monkeypatch.setattr(music_render.jshare_store, "add", fake.add)
+    monkeypatch.setattr(music_render.jshare_store, "find_or_add", fake.find_or_add)
+    monkeypatch.setattr(music_render.jshare_store, "delete_by_blob", fake.delete_by_blob)
 
     async def _base(_request: object, _settings: object) -> str:
         return "https://box.example"
@@ -191,7 +200,6 @@ async def test_sharing_publishes_the_track_s_own_bytes(share: _Share, tmp_path: 
     out = await music_render.share_generated_music(
         str(SOURCE), OWNER, _request(repo, blobs), SETTINGS
     )
-    assert share.looked == ("sha-src", "audio")
     added = share.added
     assert added is not None
     assert (added["kind"], added["media_type"], added["blob_sha256"]) == (
@@ -236,3 +244,26 @@ async def test_sharing_a_missing_track_or_its_missing_audio_is_a_404(
             str(SOURCE), OWNER, _request(repo, _Blobs(tmp_path, held)), SETTINGS
         )
     assert exc.value.status_code == 404 and share.added is None
+
+
+async def test_deleting_a_track_unpublishes_its_link(share: _Share) -> None:
+    repo = _Repo({str(SOURCE): _row()})
+    await music_render.delete_generated_music(str(SOURCE), OWNER, _request(repo))
+    assert share.unpublished == [("sha-src", "audio")]
+
+
+async def test_a_link_another_track_still_plays_stays_up(share: _Share) -> None:
+    repo = _Repo({str(SOURCE): _row(), "twin": _row(id=uuid.uuid4())})
+    await music_render.delete_generated_music(str(SOURCE), OWNER, _request(repo))
+    assert share.unpublished == []
+    with pytest.raises(HTTPException) as exc:
+        await music_render.delete_generated_music(str(SOURCE), OWNER, _request(repo))
+    assert exc.value.status_code == 404
+
+
+async def test_control_characters_never_reach_the_row() -> None:
+    repo = _Repo({str(SOURCE): _row()})
+    body = music_render.FileMusicRequest(title="Night\x00drive", tags=["boss\x00fight", "\x07"])
+    await music_render.file_generated_music(str(SOURCE), body, OWNER, _request(repo))
+    assert repo.filed is not None
+    assert (repo.filed["title"], repo.filed["tags"]) == ("Night drive", ["boss fight"])

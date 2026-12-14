@@ -89,8 +89,8 @@ Then, on the owner's word the same evening:
   themselves**: `generate_music` and `make_loop` store theirs with `in_library` false, and the
   chat card's **Add to library** sets it (Download was already there). **Share** publishes a
   track at its own JShare link (`POST /api/music/generated/{id}/share`): the track's own blob
-  becomes a JShare `audio` item, so no copy is stored, sharing again hands back the same link,
-  and JShare is where it is renamed or unpublished. This is the Music screen's library, not
+  becomes a JShare `audio` item, so no copy is stored, sharing again hands back the same link
+  (an advisory lock makes two shares at once one), deleting the track unpublishes it, and JShare is where it is renamed or unpublished. This is the Music screen's library, not
   M6's per-game set library, which still waits on M4.
 
 Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at

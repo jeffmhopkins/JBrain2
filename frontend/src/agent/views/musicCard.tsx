@@ -81,6 +81,8 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   const trackId = track?.id ?? "";
 
   useEffect(() => {
+    setAdded(null);
+    setAdding("idle");
     if (!trackId) return;
     let stale = false;
     api.getGeneratedMusic(trackId).then(

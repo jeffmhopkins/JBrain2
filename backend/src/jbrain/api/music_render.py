@@ -200,12 +200,20 @@ class FileMusicRequest(_CamelModel):
     in_library: bool | None = None
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _one_line(value: str) -> str:
+    """Control characters out (Postgres text refuses NUL) and whitespace collapsed."""
+    return " ".join(_CONTROL.sub(" ", value).split())
+
+
 def _clean_tags(raw: list[str]) -> list[str]:
     """Lowercased, whitespace collapsed, blanks and repeats dropped, first-seen order kept, so
     "Boss Fight" and "boss  fight" sort as one tag."""
     seen: list[str] = []
     for tag in raw:
-        clean = " ".join(tag.split()).lower()
+        clean = _one_line(tag).lower()
         if len(clean) > TAG_MAX:
             raise HTTPException(status_code=422, detail=f"A tag is at most {TAG_MAX} characters.")
         if clean and clean not in seen:
@@ -223,7 +231,7 @@ async def file_generated_music(
         row = await _repo(request).file(
             session,
             music_id,
-            title=" ".join(body.title.split()) if body.title is not None else None,
+            title=_one_line(body.title) if body.title is not None else None,
             starred=body.starred,
             tags=_clean_tags(body.tags) if body.tags is not None else None,
             in_library=body.in_library,
@@ -263,10 +271,7 @@ async def share_generated_music(
     if row is None or not await blobs.exists(row.blob_sha256):
         raise HTTPException(status_code=404, detail="track not found")
     base = await jshare_api.share_base(request, settings)
-    found = await jshare_store.find_by_blob(maker, ctx, row.blob_sha256, "audio")
-    if found is not None:
-        return jshare_api.item_out(found, base)
-    item = await jshare_store.add(
+    item = await jshare_store.find_or_add(
         maker,
         ctx,
         slug=new_slug(),
@@ -276,7 +281,6 @@ async def share_generated_music(
         media_type=row.media_type,
         size_bytes=blobs.path_for(row.blob_sha256).stat().st_size,
         blob_sha256=row.blob_sha256,
-        site_root="",
     )
     return jshare_api.item_out(item, base)
 
@@ -287,11 +291,19 @@ _EXT = {"audio/mpeg": "mp3", "audio/flac": "flac"}
 
 @list_router.delete("/generated/{music_id}", status_code=204)
 async def delete_generated_music(music_id: str, owner: OwnerDep, request: Request) -> Response:
-    """Delete one track. A foreign or missing id is a clean 404. The blob stays (keep-all)."""
-    async with scoped_session(_maker(request), ctx_for(owner)) as session:
-        removed = await _repo(request).delete(session, music_id)
-    if not removed:
+    """Delete one track. A foreign or missing id is a clean 404. The blob stays (keep-all), but
+    its JShare link goes with it: a deleted song should stop playing for whoever has the link,
+    unless another track still holds the same bytes."""
+    ctx = ctx_for(owner)
+    repo = _repo(request)
+    async with scoped_session(_maker(request), ctx) as session:
+        row = await repo.get(session, music_id)
+        removed = row is not None and await repo.delete(session, music_id)
+        still_held = row is not None and await repo.holds_blob(session, row.blob_sha256)
+    if row is None or not removed:
         raise HTTPException(status_code=404, detail="track not found")
+    if not still_held:
+        await jshare_store.delete_by_blob(_maker(request), ctx, row.blob_sha256, "audio")
     return Response(status_code=204)
 
 

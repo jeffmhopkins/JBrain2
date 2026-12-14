@@ -170,6 +170,14 @@ class GeneratedMusicRepo:
             await session.refresh(row)
         return row
 
+    async def holds_blob(self, session: AsyncSession, sha256: str) -> bool:
+        """Whether any track the session can see still plays these bytes (a loop never shares
+        its source's, but two renders of the same bytes would)."""
+        found = await session.execute(
+            select(GeneratedMusic.id).where(GeneratedMusic.blob_sha256 == sha256).limit(1)
+        )
+        return found.first() is not None
+
     async def delete(self, session: AsyncSession, music_id: str) -> bool:
         """Delete one row by id. The blob stays: blobs are content-addressed and keep-all."""
         try:

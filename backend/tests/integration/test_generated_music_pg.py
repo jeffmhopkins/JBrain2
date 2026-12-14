@@ -521,3 +521,17 @@ def test_a_shared_track_plays_at_its_jshare_link(
     # Unpublishing frees no bytes the track still holds.
     assert client.delete(f"/api/jshare/items/{item['id']}").status_code == 204
     assert client.get(f"/api/music/generated/{music_id}/audio").status_code == 200
+
+
+def test_deleting_a_shared_track_takes_its_link_down(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    sha = _run(app.state.blob_store.put(b"ID3" + b"\1" * 64))
+    music_id = _run(_insert_chat_track(url, sha))
+    item = client.post(f"/api/music/generated/{music_id}/share").json()
+    assert client.get(f"/s/{item['slug']}/").status_code == 200
+    assert client.delete(f"/api/music/generated/{music_id}").status_code == 204
+    assert client.get(f"/s/{item['slug']}/").status_code == 404
+    slugs = [i["slug"] for i in client.get("/api/jshare/items").json()]
+    assert item["slug"] not in slugs

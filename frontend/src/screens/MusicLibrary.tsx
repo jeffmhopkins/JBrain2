@@ -432,7 +432,8 @@ export function TrackShareSheet({
   const [state, setState] = useState<ShareState>({ phase: "making" });
   const [status, setStatus] = useState("");
 
-  // Sharing twice hands back the same link, so a second run of this (StrictMode) is harmless.
+  // The server makes one link per track even for two shares at once, so a second run of this
+  // (StrictMode) hands back the same link.
   useEffect(() => {
     let stale = false;
     api.shareGeneratedMusic(track.id).then(
