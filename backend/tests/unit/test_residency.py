@@ -1689,7 +1689,7 @@ async def test_a_promised_model_that_does_not_fit_yet_is_tried_again(
     rearmed: list[int] = []
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=160.0, used=150.0)
-    monkeypatch.setattr(coord, "_rearm_restore", lambda: rearmed.append(1))
+    monkeypatch.setattr(coord, "_rearm_restore", lambda delay_s=None: rearmed.append(1))
     coord.give_back(["gpt-oss-120b"])
     await asyncio.gather(*list(coord._tasks))  # noqa: SLF001
     assert gw.loaded == [] and rearmed == [1]

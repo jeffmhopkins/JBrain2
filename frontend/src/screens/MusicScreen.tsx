@@ -1395,8 +1395,13 @@ function RenderCard({
   // A new render, or a new result, closes a confirm left open on the one before.
   // biome-ignore lint/correctness/useExhaustiveDependencies: closing on any new state is the point
   useEffect(() => setAsking(false), [state]);
+  const offerRef = useRef<HTMLButtonElement>(null);
+  const wasAsking = useRef(false);
   useEffect(() => {
+    // Into the confirm on open; back to the offer on Cancel, not lost to the page.
     if (asking) unloadRef.current?.focus();
+    else if (wasAsking.current) offerRef.current?.focus();
+    wasAsking.current = asking;
   }, [asking]);
   if (state.phase === "idle") return null;
 
@@ -1479,7 +1484,12 @@ function RenderCard({
               <RefreshIcon size={15} /> Try again
             </button>
             {state.kind === "noroom" && !state.retry.freeLlm ? (
-              <button type="button" className="muact" onClick={() => setAsking(true)}>
+              <button
+                ref={offerRef}
+                type="button"
+                className="muact"
+                onClick={() => setAsking(true)}
+              >
                 Unload the language model and render
               </button>
             ) : null}

@@ -140,11 +140,30 @@ async def test_a_timed_out_unload_that_went_through_is_still_given_back() -> Non
     assert freed == ["qwen"] and box.residency.given == ["qwen"]
 
 
-async def test_a_model_that_would_not_unload_is_not_given_back() -> None:
+async def test_a_model_claimed_before_the_unload_is_given_back_even_if_it_stayed() -> None:
+    """Claimed up front, so a cancel mid-unload or a timed-out one still gives it back; a
+    model that never left is skipped by the restore, so the claim costs nothing."""
     box = _Box({"qwen"}, fail_unload=True)
     async with box.lender.lend() as freed:
         pass
-    assert freed == [] and box.residency.calls == 0 and box.log[-1] == "release"
+    assert freed == [] and box.residency.given == ["qwen"] and box.log[-1] == "release"
+
+
+async def test_a_lend_that_starts_during_the_release_keeps_its_hold() -> None:
+    box = _Box({"qwen"})
+    entered = asyncio.Event()
+    real = box.set_hold
+
+    async def racing(until: float | None) -> None:
+        await real(until)
+        if until is None and not entered.is_set():
+            entered.set()
+            box.lender._active += 1  # noqa: SLF001 — a lend entering mid-release
+
+    box.lender._set_hold = racing  # noqa: SLF001
+    async with box.lender.lend():
+        pass
+    assert box.log[-2:] == ["release", "hold"] and box.residency.calls == 0
 
 
 async def test_a_release_that_fails_still_gives_the_model_back() -> None:

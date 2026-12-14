@@ -88,7 +88,6 @@ class LlmLender:
             if self._beat is None or self._beat.done():
                 self._beat = asyncio.create_task(self._heartbeat())
             freed = await self._unload_all()
-            self._freed.update(freed)
             log.info("image_gen.llm_lent", freed=freed, lends=self._active)
             yield freed
         finally:
@@ -104,6 +103,10 @@ class LlmLender:
         if gateway is None:
             return []
         before = set(await gateway.running())
+        # Claimed before the first unload: a cancel mid-way, or an unload that timed out with
+        # the model still stopping, must still give it back. Restoring a model that never left
+        # costs nothing; the restore skips what is resident.
+        self._freed.update(before)
         with box_events.because("a music render you approved needs the box"):
             for served in sorted(before):
                 try:
@@ -133,13 +136,23 @@ class LlmLender:
             await self._free_renderer()
         if self._active > 0:
             return  # a new lend began while ComfyUI freed; it now owns the hold and the debt
-        if self._beat is not None:
-            self._beat.cancel()
-            self._beat = None
+        beat, self._beat = self._beat, None
+        if beat is not None:
+            beat.cancel()
+            # Awaited, so a beat mid-write can't land after the release below.
+            with contextlib.suppress(asyncio.CancelledError):
+                await beat
         try:
             await self._set_hold(None)
         except Exception:  # noqa: BLE001 — the hold lapses within HOLD_SPAN_S; restore retries
             log.warning("image_gen.lend_hold_release_failed", exc_info=True)
+        if self._active > 0:
+            # A lend began during the release: put its hold back and leave the debt to it.
+            with contextlib.suppress(Exception):
+                await self._set_hold(self._clock() + HOLD_SPAN_S)
+            if self._beat is None or self._beat.done():
+                self._beat = asyncio.create_task(self._heartbeat())
+            return
         freed, self._freed = sorted(self._freed), set()
         residency = self._residency()
         if residency is not None and freed:

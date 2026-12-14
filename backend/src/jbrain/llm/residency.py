@@ -99,8 +99,11 @@ _BOX_LOCK_KEY = admission.BOX_LOCK_KEY
 # has finished a model load (measured at 100-200 s here), short enough that the box is back in
 # its remembered state within one idle stretch rather than at the next conversation.
 RESTORE_RETRY_S = 240.0
-# How many times a model a render was promised back is retried when it does not fit yet.
-OWED_TRIES = 5
+# A model a render was promised back is retried soon and often when it does not fit yet: the
+# render's memory leaves ComfyUI a few seconds after its /free answers. Past the tries it is an
+# ordinary displaced model again.
+OWED_TRIES = 8
+OWED_RETRY_S = 15.0
 
 
 def pg_box_lock(maker: async_sessionmaker[AsyncSession]) -> BoxLock:
@@ -1292,9 +1295,7 @@ class ResidencyCoordinator:
         # hold clears (jcode OFF clears the flag before it fires its own restore, so that path
         # is unaffected).
         if await self._held_names():
-            if self._owed and self._owed_tries < OWED_TRIES:
-                self._owed_tries += 1
-                self._rearm_restore()
+            self._retry_owed()
             return
         # An engine switch draining: a restore load now would land in the engine about to stop.
         try:
@@ -1338,11 +1339,19 @@ class ResidencyCoordinator:
         # A promised model that did not fit yet (the render's memory still settling) is tried
         # again rather than left for the next end of turn, a few times at most.
         self._owed &= self._displaced
-        if self._owed and self._owed_tries < OWED_TRIES:
-            self._owed_tries += 1
-            self._rearm_restore()
+        self._retry_owed()
 
-    def _rearm_restore(self) -> None:
+    def _retry_owed(self) -> None:
+        if not self._owed:
+            return
+        if self._owed_tries >= OWED_TRIES:
+            # Spent: back under the owner's switch, like any displaced model.
+            self._owed.clear()
+            return
+        self._owed_tries += 1
+        self._rearm_restore(OWED_RETRY_S)
+
+    def _rearm_restore(self, delay_s: float | None = None) -> None:
         """Try again after a skip. Without this a skipped restore waits for the next END OF
         TURN — `schedule_restore` fires from a finished agent turn and from code-mode power-off,
         nowhere else — so a collision on the last turn of the evening leaves the box in its
@@ -1350,7 +1359,7 @@ class ResidencyCoordinator:
         members are still in `_displaced`; all that is missing is an occasion."""
 
         async def _later() -> None:
-            await asyncio.sleep(RESTORE_RETRY_S)
+            await asyncio.sleep(RESTORE_RETRY_S if delay_s is None else delay_s)
             await self._restore()
 
         task = asyncio.create_task(_later())
