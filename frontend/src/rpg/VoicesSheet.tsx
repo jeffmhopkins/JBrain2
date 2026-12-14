@@ -3,7 +3,7 @@
 // last touch, so dragging a slider is one write. Every voice can be heard before it is kept.
 
 import { useEffect, useRef, useState } from "react";
-import { type RpgVoices, type RpgVoicesIn, api } from "../api/client";
+import { ApiError, type RpgVoices, type RpgVoicesIn, api } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { PlayIcon } from "../components/icons";
 import { voiceLabel } from "../voices";
@@ -147,7 +147,13 @@ export function VoicesSheet({ onClose }: { onClose: () => void }) {
         setSaved(true);
         setError("");
       } catch (e) {
-        // Kept for the next save, under anything changed since.
+        // A refusal (a 4xx) would be refused again, and would sink every later change with
+        // it: it is dropped. Anything else (the box busy, the network) is kept for the next
+        // save, under anything changed since.
+        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+          setError(`Not saved: ${errorText(e)}`);
+          return;
+        }
         pending.current = merge(body, pending.current);
         setError(`Not saved: ${errorText(e)}. It tries again with your next change.`);
       }

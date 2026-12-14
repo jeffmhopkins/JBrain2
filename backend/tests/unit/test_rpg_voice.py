@@ -286,3 +286,23 @@ def test_a_huge_line_is_bounded() -> None:
         [gm(text)] * 3, 0, voices=Voices(), gm_name="V", crew=[], npcs=[], assigned={}
     )
     assert got.next == 2
+
+
+def test_a_pronoun_tag_with_nobody_before_is_vesper_s_and_titles_do_not_end_sentences() -> None:
+    npcs = [*NPCS, Npc("dax", "Dax"), Npc("hale", "Dr. Hale")]
+    lines = said([gm('"Run," he says, turning to Dax.')], npcs=npcs)
+    assert lines[0][1] == "Vesper"
+    assert said([gm('"Hi," said Dr. Hale.')], npcs=npcs)[0][1] == "Dr. Hale"
+    assert said([gm('"Hi," Dr. Hale says.')], npcs=npcs)[0][1] == "Dr. Hale"
+
+
+def test_an_npc_is_not_carried_over_a_crew_member_s_line() -> None:
+    npcs = [*NPCS, Npc("dax", "Dax")]
+    lines = said([gm('"Hi," Dax says. "Go," Rin says. "Now."')], npcs=npcs)
+    assert [who for _, who, t, _ in lines if t in ("Hi,", "Go,", "Now.")] == [
+        "Dax",
+        "Rin Okafor",
+        "Vesper",
+    ]
+    lines = said([gm('Dax nods to Rin. "Go," Rin says. "Now."')], npcs=npcs)
+    assert lines[-1][1:3] == ("Vesper", "Now.")

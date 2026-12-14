@@ -115,7 +115,11 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       const el = audio.current ?? new Audio();
       audio.current = el;
       const url = URL.createObjectURL(blob);
+      let settled = false;
       const done = (how: "played" | "blocked" = "played") => {
+        // Once: a late play() rejection after "error" must not clear the next clip's handlers.
+        if (settled) return;
+        settled = true;
         el.onended = null;
         el.onerror = null;
         if (finish.current === stopNow) finish.current = null;
@@ -177,7 +181,8 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
     reading.current = mine;
     let again = false;
     try {
-      const s = await api.rpgVoiceScript(id, cursor.current);
+      const from = cursor.current;
+      const s = await api.rpgVoiceScript(id, from);
       if (!live.current || gen.current !== mine) return;
       cursor.current = s.next;
       setError("");
@@ -185,7 +190,8 @@ export function useTableVoice(id: number, lines: number, lastGm: number): TableV
       queue.current.push(...parts.map((part, i) => ({ part, first: i === 0 })));
       void pump();
       // Lines that landed while this read was out are read next.
-      again = s.next < linesRef.current;
+      // Only while the box moves on, so a read that gets no further never loops.
+      again = s.next > from && s.next < linesRef.current;
     } catch {
       if (live.current) setError("The table's voices couldn't be read. The next line tries again.");
     } finally {

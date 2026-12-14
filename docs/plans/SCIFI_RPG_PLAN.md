@@ -334,16 +334,18 @@ model call. The rules are tried in order:
 2. Otherwise, the first NPC named in the sentence before the line.
 3. Then the last NPC named earlier in that paragraph.
 4. Then the NPC who spoke last in the same entry. A crew member is never carried over like
-   this: only their own tag reaches them.
-5. Then the first NPC named in the sentence right after the line.
-6. Then the last NPC named anywhere before the line in that entry.
+   this (only their own tag reaches them), and no NPC is carried over a crew member's line.
+5. Then the first NPC named in the sentence right after the line, unless that sentence is a
+   tag.
+6. Then the last NPC named anywhere before the line in that entry, unless a crew member said
+   the line before.
 
 A name counts in full, or by any word of it (three letters or more, not a title) that names
 only one speaker. Single quotes count as a line only when the line opens on a letter and
 closes on punctuation, so "'til" and "the Makers' gate" stay prose. Struck lines, rolls, table
 talk and thinking are never read. Long narration is cut at sentence ends into renders of up to
 300 characters, so the first words come back quickly. A read covers at most 60 lines or 20,000
-characters, and at most 64 quotes per line. Names are found once per line, so a long or hostile
+characters, and only a line's first 64 quotes are found as lines. Names are found once per line, so a long or hostile
 line can't stall the api.
 
 The settings are one owner-only `app.settings` row (`rpg_voices`). The **Voices** sheet sets

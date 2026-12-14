@@ -250,8 +250,8 @@ _SAID: Final = re.compile(
     re.I,
 )
 _PRONOUN_TAG: Final = re.compile(r"^\W*(she|he|they|it)\s+\w+", re.I)
-# A line past this many quotes is read by Vesper: attribution is per quote, so a line built to
-# be thousands of quotes long must not hold the api's loop.
+# Only a line's first this-many quotes are found as lines; past them the rest is Vesper's
+# prose, so a line built of thousands of quotes never holds the api's loop.
 QUOTES_MAX: Final = 64
 # What one script read attributes at most; the rest waits for the next read.
 READ_CHARS_MAX: Final = 20_000
@@ -346,20 +346,30 @@ class _Line:
         return [(at, w) for at, w in self.found if start <= at < end]
 
 
+# A sentence ends on its punctuation, never on the period of "Dr." or "Mr.".
+_STOP: Final = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bSt)[.!?…](?=\s|$)")
+
+
 def _sentence_end(text: str, start: int, end: int) -> int:
     """Where the sentence that starts at `start` ends, within `end`."""
-    m = re.search(r"[.!?…](?=\s|$)|\n", text[start:end])
+    m = re.search(rf"{_STOP.pattern}|\n", text[start:end])
     return start + m.end() if m else end
 
 
-def _speaker(line: _Line, pieces: list[_Piece], i: int, last: str | None) -> str | None:
+def _speaker(
+    line: _Line, pieces: list[_Piece], i: int, last: str | None, *, after_crew: bool = False
+) -> str | None:
+    """Who says quote `i`. `last` is the NPC who said the entry's previous NPC line; after a
+    line a crew member said, nobody from before it is carried over it."""
     q = pieces[i]
     nxt = pieces[i + 1] if i + 1 < len(pieces) and not pieces[i + 1].quoted else None
     prose = line.prose
+    tagged = False
     if nxt is not None:
         tag_end = _sentence_end(prose, nxt.start, nxt.end)
         tag = prose[nxt.start : tag_end]
         said = _SAID.search(tag)
+        tagged = said is not None
         # `"Hold it," Sela says.` or `says Sela`: the name beside the verb says it. A tag that
         # opens on a pronoun (`she says, turning to Dax`) names someone else after it.
         if said and not _PRONOUN_TAG.match(tag):
@@ -372,7 +382,7 @@ def _speaker(line: _Line, pieces: list[_Piece], i: int, last: str | None) -> str
     prev_end = pieces[i - 1].start if i > 0 and not pieces[i - 1].quoted else q.start
     par_start = max(prose.rfind("\n", 0, q.start) + 1, prev_end)
     region = prose[par_start : q.start]
-    ends = [m.end() for m in re.finditer(r"[.!?…](?=\s)", region.rstrip())]
+    ends = [m.end() for m in _STOP.finditer(region.rstrip())]
     sentence_start = par_start + (ends[-1] if ends else 0)
     # `Sela turns to Rin. "Get out."`: the one who acts in the sentence before speaks.
     here = line.npcs(sentence_start, q.start)
@@ -383,11 +393,14 @@ def _speaker(line: _Line, pieces: list[_Piece], i: int, last: str | None) -> str
         return here[-1]
     if last:
         return last
-    # `"You're late." Sela folds her arms.`: nobody before, so the one who acts right after.
-    if nxt is not None:
+    # `"You're late." Sela folds her arms.`: nobody before, so the one who acts right after. A
+    # tag (`he says, turning to Dax`) is not someone acting.
+    if nxt is not None and not tagged:
         here = line.npcs(nxt.start, _sentence_end(prose, nxt.start, nxt.end))
         if here:
             return here[0]
+    if after_crew:
+        return None
     here = line.npcs(0, q.start)
     return here[-1] if here else None
 
@@ -530,14 +543,17 @@ def script(
             pieces = _pieces(text)
             line = _Line(text, pieces, names)
             last: str | None = None
+            after_crew = False
             for i, piece in enumerate(pieces):
                 words = piece.text
                 if not piece.quoted:
                     parts += say(gm_name, gm.voice, gm.pitch, words)
                     continue
-                who = _speaker(line, pieces, i, last)
-                # A crew member is reached only by a tag of their own, never carried on.
-                last = who if who in by_npc else last
+                who = _speaker(line, pieces, i, last, after_crew=after_crew)
+                # A crew member is reached only by a tag of their own and is never carried on;
+                # nor is an NPC carried over a crew member's line.
+                after_crew = who in by_seat
+                last = who if who in by_npc else None if after_crew else last
                 if who in by_npc:
                     parts += say(by_npc[who].name, npc_voice(who), 0.0, words)
                 elif who in by_seat:

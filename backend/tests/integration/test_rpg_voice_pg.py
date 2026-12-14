@@ -4,7 +4,10 @@ voice settings row round-trips; and none of it is reachable but by the owner (ru
 
 from __future__ import annotations
 
+import contextlib
+
 import pytest
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.rpg import voice
@@ -65,5 +68,9 @@ async def test_no_one_but_the_owner_reaches_the_voices(maker: async_sessionmaker
     # The settings row is app.settings', owner-only like the tuning row beside it.
     for ctx in SETTINGS_NON_OWNERS:
         assert (await rpg.voices(ctx)).gm == voice.GmVoice(), ctx
+        # A write is refused or reaches nothing; the owner's row is untouched either way.
+        with contextlib.suppress(DBAPIError):
+            await rpg.set_voices(ctx, voice.Voices(gm=voice.GmVoice("kokoro-am_puck")))
+    assert (await rpg.voices(OWNER)).gm == voice.GmVoice("kokoro-af_nicole")
     assert await rpg.game_voice_on(OWNER, game)
     assert await rpg.npc_voices(OWNER, camp) == {"ivo": "kokoro-am_puck"}

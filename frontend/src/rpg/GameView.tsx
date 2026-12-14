@@ -419,7 +419,7 @@ export function GameView({ id, onClose }: { id: number; onClose: () => void }) {
           title={
             tv.on
               ? tv.needsTap
-                ? "Voice is on. Tap to let this device play it."
+                ? "Voice is on. Tap to let this device play it; tap again after to turn it off."
                 : "Vesper and the table read each new line aloud. Tap to turn off."
               : "Voice is off. Tap to hear the table read aloud."
           }
