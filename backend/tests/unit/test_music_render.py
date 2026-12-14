@@ -584,6 +584,9 @@ async def test_a_background_probe_is_polled_to_its_numbers(tmp_path: Path) -> No
         debug_image.MusicProbeRequest(duration_s=30, seed=5), request, PRINCIPAL
     )
     assert job.state == "running"
+    with pytest.raises(HTTPException) as busy:
+        await debug_image.start_music_probe(debug_image.MusicProbeRequest(), request, PRINCIPAL)
+    assert busy.value.status_code == 409
     await asyncio.gather(*debug_image._PROBE_TASKS)  # noqa: SLF001 - let the probe land
     done = await debug_image.music_probe_status(job.id, PRINCIPAL)
     assert done.state == "done" and done.result is not None and done.result.seed == 5

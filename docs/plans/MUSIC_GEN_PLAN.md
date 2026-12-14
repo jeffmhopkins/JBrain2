@@ -53,7 +53,7 @@ Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 
   LLM: an 8 min track asks for 16 GB more than its base (standard) or 24 GB (XL), so the box
   may refuse it until the probe measures the real growth at 5 and 8 min and the cost is set
   from that. The ComfyUI wait grows with the length (`music_timeout`: 3 s per second of audio
-  plus 4 min, never under the image's 10 min). ACE-Step's guide warns long tracks can repeat or
+  plus 4 min, never under the box's configured ComfyUI wait). ACE-Step's guide warns long tracks can repeat or
   wander; the screen's custom length says so.
 - The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
   every 2 s (the step shows on the render card), so a long track never holds a request past

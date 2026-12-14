@@ -260,6 +260,9 @@ async def start_music_probe(
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    # One at a time: probes queue on the render lock, and eviction must never drop a live one.
+    if any(j.state == "running" for j in _PROBES.values()):
+        raise HTTPException(status_code=409, detail="a music probe is already running")
     job = MusicProbeJobOut(id=uuid.uuid4().hex, state="running")
     _PROBES[job.id] = job
     while len(_PROBES) > _PROBES_KEPT:
