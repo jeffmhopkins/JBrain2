@@ -221,3 +221,9 @@ def test_a_label_box_at_the_top_edge_keeps_its_caption_on_canvas() -> None:
     png = render_png(scene)
     top_band = _open(png).convert("RGB").crop((0, 0, 300, 100))
     assert len({c for _n, c in _counted(top_band)}) > 1
+
+
+def test_a_page_is_refused_rather_than_drawn_as_fractions() -> None:
+    page = Scene(canvas_id="pg", background=Background(kind="page", width=400, height=300))
+    with pytest.raises(RenderError, match="HTML renderer"):
+        render_png(page)

@@ -319,7 +319,9 @@ debug API's `POST /sql`, and file the medians here.
 **Shipped.** `draw/scene.py` carries page scenes (`v: 2`, `Background(kind="page")` with `pad`
 and `theme`), `Scene.kind` / `flowing` / `frame_size`, the `set` / `resize` / `edit` ops,
 `apply_ops(…, marks_allowed=)` and the inner-id listing. The page markup cap is pinned equal
-to `htmlrender.MAX_MARKUP_BYTES` by a test. Nothing opens a page yet: that is F2.
+to `htmlrender.MAX_MARKUP_BYTES` by a test. Nothing opens a page yet: that is F2, and the
+compositor refuses a page scene until then. The new ops are already accepted on today's
+photo and sketch canvases, though `canvas.tool` describes them only from F2.
 
 In `draw/scene.py`, with the scene format moving to `v: 2`:
 

@@ -47,6 +47,8 @@ MARK_KINDS = tuple(kind for kind in DRAW_OPS if kind != "html")
 BOX_KINDS = ("rect", "label_box", "html")
 # Which marks carry a caption `set` can change; each also requires one when drawn.
 TEXT_KINDS = ("text", "label_box", "callout")
+# What the renderer actually reads `fill` on: a set that draws nothing is a silent lie.
+FILL_KINDS = ("rect", "label_box")
 SET_FIELDS = ("html", "text", "tone", "size", "fill")
 
 # `html` places a browser-rendered block at a rect (AGENT_CANVAS_PLAN §3b). It exists
@@ -534,8 +536,12 @@ def _set(element: Element, raw: dict[str, Any]) -> Element:
             raise _OpRejected(f"unknown tone {tone!r} — tones are {', '.join(TONES)}")
         changes["tone"] = tone
     if "size" in given:
+        if element.kind not in TEXT_KINDS:
+            raise _OpRejected(f"a {element.kind} has no text whose size to set")
         changes["size"] = _bounded(_number(raw, "size", element.size), MIN_TEXT_PX, MAX_TEXT_PX)
     if "fill" in given:
+        if element.kind not in FILL_KINDS:
+            raise _OpRejected(f"a {element.kind} has no box to fill")
         changes["fill"] = bool(raw.get("fill"))
     return replace(element, **changes)
 
@@ -718,7 +724,9 @@ def _bounded(value: float, low: float, high: float) -> float:
     return min(high, max(low, value))
 
 
-_INNER_ID = re.compile(r"""\bid\s*=\s*["']([^"'\s>]+)["']""")
+# Inside a tag only, and not the tail of `data-id`: a listed id the model then aims an
+# `edit` at must be one that is really there.
+_INNER_ID = re.compile(r"""<[^>]*?(?<![\w-])id\s*=\s*["']([^"'\s>]+)["']""")
 MAX_LISTED_IDS = 12
 
 

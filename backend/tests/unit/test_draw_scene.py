@@ -496,6 +496,8 @@ def test_set_html_replaces_markup() -> None:
         ("e1", {"tone": "plaid"}, "unknown tone"),
         ("e1", {"html": "<p>"}, "not an html component"),
         ("e2", {"text": "x"}, "a rect has no caption"),
+        ("e2", {"size": 30}, "a rect has no text whose size"),
+        ("e1", {"fill": True}, "a text has no box to fill"),
         ("e3", {"tone": "ok"}, "styles itself in its markup"),
         ("e3", {"html": "  "}, "delete the component instead"),
     ],
@@ -663,3 +665,13 @@ def test_set_refuses_blank_caption() -> None:
     scene, _ = _apply([{"op": "text", "x": 1, "y": 1, "text": "a"}])
     _, report = apply_ops(scene, [{"op": "set", "id": "e1", "text": "  "}])
     assert "needs non-empty text" in _skipped(report)
+
+
+def test_inner_ids_skip_data_attributes_and_text() -> None:
+    assert inner_ids('<p data-id="x" id="real">id = "t"</p>') == ["real"]
+
+
+def test_fixed_page_clamps_y_to_the_content_box() -> None:
+    scene, report = apply_ops(_page(pad=50), [{"op": "rect", "x": 0, "y": 700, "w": 10, "h": 300}])
+    assert scene.elements[0].at["y2"] == 800.0
+    assert "y+h=1000 is outside 0..800" in report.notes[0]
