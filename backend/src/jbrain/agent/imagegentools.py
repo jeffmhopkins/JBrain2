@@ -49,9 +49,6 @@ class TextDetector(Protocol):
     async def ocr(self, data: bytes, media_type: str = "application/octet-stream") -> OcrResult: ...
 
 
-# A picture analyze_image hands a vision-capable turn model: the size an attached photo is
-# seen at, since the model is reading it in place of the describe pass.
-NATIVE_VIEW_SIDE = 2048
 
 log = structlog.get_logger()
 
@@ -232,7 +229,7 @@ def build_image_handlers(
             return result.text.strip()
 
         picture = (
-            await asyncio.to_thread(model_view, source_bytes, side=NATIVE_VIEW_SIDE)
+            await asyncio.to_thread(model_view, source_bytes)
             if ctx.can_see_images
             else None
         )
