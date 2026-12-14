@@ -10,7 +10,6 @@
 import {
   type KeyboardEvent,
   type ReactNode,
-  type TouchEvent,
   createContext,
   useCallback,
   useContext,
@@ -118,7 +117,6 @@ import {
 /** One save per settled stepper: the value moves at once, the PUT goes out when tapping or
  *  typing stops, so four taps are one /gamerule and one toast. */
 export const RULE_DEBOUNCE_MS = 700;
-const SWIPE_DOWN_PX = 56;
 
 export type Page =
   | { kind: "worlds" }
@@ -732,8 +730,8 @@ export function ErrLine() {
   );
 }
 
-/** A pushed page: its own back bar over the screen, climbed by back, swipe-down or the
- *  platform Back gesture (it registers in the shared back-layer stack, like a Sheet). */
+/** A pushed page: its own back bar over the screen, climbed by back or the platform Back
+ *  gesture (it registers in the shared back-layer stack, like a Sheet). */
 function Layer({
   title,
   onBack,
@@ -747,48 +745,20 @@ function Layer({
   const w = useW();
   const root = useRef<HTMLDivElement>(null);
   const covered = useCovered(w, root);
-  const body = useRef<HTMLElement>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
   // A pushed page takes focus at its back button, so a keyboard or screen reader lands on it.
   useEffect(() => {
     back.current?.focus({ preventScroll: true });
   }, []);
-  // The card's own swipe-down would close all of Minecraft; a layer climbs one level.
-  function onTouchStart(e: TouchEvent) {
-    e.stopPropagation();
-    const t = e.touches[0];
-    const atTop = (body.current?.scrollTop ?? 0) <= 4;
-    start.current = atTop && t ? { x: t.clientX, y: t.clientY } : null;
-  }
-  function onTouchMove(e: TouchEvent) {
-    e.stopPropagation();
-    const s = start.current;
-    const t = e.touches[0];
-    if (!s || !t) return;
-    const dy = t.clientY - s.y;
-    if (dy > SWIPE_DOWN_PX && dy > Math.abs(t.clientX - s.x) * 2) {
-      start.current = null;
-      onBack();
-    }
-  }
   return (
-    <div
-      className="subscreen mc-layer"
-      ref={root}
-      aria-hidden={covered || undefined}
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-    >
+    <div className="subscreen mc-layer" ref={root} aria-hidden={covered || undefined}>
       <header className="top-bar">
         <button type="button" className="back-btn" onClick={onBack} aria-label="Back" ref={back}>
           <ChevronLeftIcon size={22} />
           <span className="screen-title">{title}</span>
         </button>
       </header>
-      <main className="screen-body mc-screen" ref={body}>
-        {children}
-      </main>
+      <main className="screen-body mc-screen">{children}</main>
     </div>
   );
 }

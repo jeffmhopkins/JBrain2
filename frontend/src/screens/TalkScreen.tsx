@@ -4,17 +4,15 @@
 // composer, and a per-topic reply box. Owner-only. The wiki stays machine-written — Talk is the
 // front-end over the sanctioned levers; the Editor (live agent) voice arrives in Wave T2.
 //
-// Mirrors the reader's shell: the loading|error|done machine, the useEffect fetch, the
-// swipe-down-to-close handler, TopBar + screen-body. Mutations update local board state in place.
+// Mirrors the reader's shell: the loading|error|done machine, the useEffect fetch,
+// TopBar + screen-body. Mutations update local board state in place.
 
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { type WikiTalkOut, type WikiTalkPost, type WikiTalkTopic, api } from "../api/client";
 import { TopBar } from "../components/TopBar";
 import { BookIcon, CheckIcon, ChevronRightIcon, PlusIcon } from "../components/icons";
 import type { SyncStatus } from "../notes/useNotes";
 import { talkTime } from "./wiki/talkTime";
-
-const SWIPE_DOWN_PX = 112;
 
 type TalkState = { phase: "loading" } | { phase: "error" } | { phase: "done"; board: WikiTalkOut };
 
@@ -42,8 +40,6 @@ export function TalkScreen({ articleId, syncStatus, onClose, onOpenArticle }: Ta
   const [failed, setFailed] = useState(false);
   // Topics whose owner reply is awaiting the Editor's (agent) response.
   const [responding, setResponding] = useState<Set<string>>(new Set());
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -63,27 +59,6 @@ export function TalkScreen({ articleId, syncStatus, onClose, onOpenArticle }: Ta
       stale = true;
     };
   }, [articleId]);
-
-  function onTouchStart(event: TouchEvent) {
-    if ((scrollerRef.current?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-
-  function onTouchMove(event: TouchEvent) {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    const dx = Math.abs(t.clientX - start.x);
-    if (dy > SWIPE_DOWN_PX && dy > dx * 2) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
 
   function toggle(id: string) {
     setOpen((prev) => {
@@ -179,9 +154,9 @@ export function TalkScreen({ articleId, syncStatus, onClose, onOpenArticle }: Ta
   const board = state.phase === "done" ? state.board : null;
 
   return (
-    <div className="subscreen subscreen-talk" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen subscreen-talk">
       <TopBar title={board ? board.title : "Talk"} onBack={onClose} syncStatus={syncStatus} />
-      <main className="screen-body talk-view" ref={scrollerRef}>
+      <main className="screen-body talk-view">
         {state.phase === "loading" && <p className="analysis-quiet">loading discussion…</p>}
         {state.phase === "error" && (
           <p className="analysis-quiet">couldn't load the discussion — reopen to retry.</p>

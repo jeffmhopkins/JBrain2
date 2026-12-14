@@ -1,4 +1,4 @@
-import { Suspense, type TouchEvent, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
 import { type CardNav, climb, openFrom, pickTile } from "./cardNav";
@@ -60,7 +60,6 @@ import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
 import { WikiLandingScreen } from "./screens/WikiLandingScreen";
 import { WikiScreen } from "./screens/WikiScreen";
-import { swipeDismisses } from "./swipeDismiss";
 import { useBackGesture } from "./useBackGesture";
 
 // The RPG (rules engine screens, dice, sheets) is the largest screen by far; loading it on
@@ -555,46 +554,12 @@ export function App() {
     );
   }
 
-  // Navigation is a tree: home → (swipe up) → launcher → (tap) → card
-  // screen. Swiping DOWN climbs back up a level — card screen reopens the
-  // launcher here; the launcher's own down-swipe returns home. Armed only
-  // when the screen is scrolled to the top so it never fights scrolling.
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const subRef = useRef<HTMLDivElement | null>(null);
-
-  function onSubTouchStart(event: TouchEvent) {
-    // Some cards own their vertical drags (swipeDismiss.ts): don't arm the dismiss over them.
-    if (!swipeDismisses(card)) {
-      swipeStart.current = null;
-      return;
-    }
-    const scroller = subRef.current?.querySelector("main");
-    // A sheet or dialog in the card owns its own drags (its body scrolls, and only its grab
-    // dismisses it); the card's swipe-down must not read them.
-    const inLayer = (event.target as Element).closest(".sheet-scrim, .dialog-scrim") !== null;
-    if (inLayer || (scroller?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-
-  function onSubTouchMove(event: TouchEvent) {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    const dx = Math.abs(t.clientX - start.x);
-    if (dy > 56 && dy > dx * 2) {
-      swipeStart.current = null;
-      // The same one level as the chevron and the back gesture: a card's own inner screen
-      // (a Drills run, a device page) climbs off before the card does.
-      closeTopLayer();
-    }
-  }
-
-  // The platform back gesture climbs one level, exactly like swipe-down: close
+  // Navigation is a tree: home → (swipe up) → launcher → (tap) → card screen. Only the
+  // launcher dismisses on a swipe down; a card screen climbs by its back chevron or the
+  // platform back gesture, never a swipe, so a drag that starts at the top of a page (a
+  // scroll, a map pan, a slider) can't drop the owner out of it (owner, 2026-12-14).
+  //
+  // The platform back gesture climbs one level, like the chevron: close
   // the topmost open layer, in the same z-order the overlays render. Sheets
   // (and any future <Dialog>) self-register in the shared back-layer stack and
   // render above every screen, so they count via `modalDepth` and close first;
@@ -757,12 +722,7 @@ export function App() {
         card !== "jcode" &&
         card !== "coder" &&
         card !== "jlaunch" && (
-          <div
-            className={`subscreen${cardClosing ? " subscreen-closing" : ""}`}
-            ref={subRef}
-            onTouchStart={onSubTouchStart}
-            onTouchMove={onSubTouchMove}
-          >
+          <div className={`subscreen${cardClosing ? " subscreen-closing" : ""}`}>
             <TopBar
               title={SCREEN_TITLES[card]}
               // The chevron is the back gesture made visible: it climbs one level (an RPG

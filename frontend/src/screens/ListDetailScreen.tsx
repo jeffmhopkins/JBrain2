@@ -1,22 +1,14 @@
 // A list's checklist — the detail layer over the Lists grid (docs/mocks/
 // lists-home-card.html). A slide-up layer like the note/entity views: back
-// chevron + swipe-down exit. The whole row toggles an item; Edit mode reveals
+// chevron + back gesture exit. The whole row toggles an item; Edit mode reveals
 // reorder (drag the ≡ handle), inline rename, per-item delete, plus rename/
 // delete the list. Every action writes directly (lists are the owner's own data).
 
-import {
-  type PointerEvent as ReactPointerEvent,
-  type TouchEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { type ListItemOut, type ListOut, api } from "../api/client";
 import { TopBar } from "../components/TopBar";
 import { DOMAIN_COLOR } from "../notes/modes";
 import type { SyncStatus } from "../notes/useNotes";
-
-const SWIPE_DOWN_PX = 112;
 
 type State = { phase: "loading" } | { phase: "error" } | { phase: "done" };
 
@@ -49,7 +41,6 @@ export function ListDetailScreen({ listId, syncStatus, onClose }: ListDetailScre
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState("");
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const dragId = useRef<string | null>(null);
 
   useEffect(() => {
@@ -71,32 +62,6 @@ export function ListDetailScreen({ listId, syncStatus, onClose }: ListDetailScre
       stale = true;
     };
   }, [listId]);
-
-  // --- swipe-down at scroll-top climbs back, like every card layer. A drag
-  // reorder or a focused input opts out so the gestures don't fight. ---
-  function onTouchStart(event: TouchEvent): void {
-    const target = event.target as HTMLElement;
-    if (dragId.current || target.closest("input, .ld-grip")) {
-      swipeStart.current = null;
-      return;
-    }
-    if ((scrollerRef.current?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-  function onTouchMove(event: TouchEvent): void {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    if (dy > SWIPE_DOWN_PX && dy > Math.abs(t.clientX - start.x) * 2) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
 
   function toggle(item: ListItemOut): void {
     const next = !item.checked;
@@ -164,7 +129,7 @@ export function ListDetailScreen({ listId, syncStatus, onClose }: ListDetailScre
   }
 
   return (
-    <div className="subscreen subscreen-list" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen subscreen-list">
       <TopBar title="List" onBack={onClose} syncStatus={syncStatus} />
       <div className="screen-body list-detail" ref={scrollerRef}>
         {state.phase === "loading" && <p className="analysis-quiet">loading list…</p>}

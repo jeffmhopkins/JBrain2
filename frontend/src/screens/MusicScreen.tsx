@@ -719,8 +719,6 @@ export function MusicScreen({
   }
 
   return (
-    // No swipe-down close: the scrubber drags and the form scrolls (owner, 2026-12-13). The
-    // back arrow or the back gesture leave.
     <div className="subscreen muscreen">
       <header className="muscreen-nav">
         <button type="button" className="back-btn" onClick={onClose} aria-label="Back">

@@ -632,11 +632,7 @@ export function ResearchScreen({ onOpen, onOpenInJerv, undoMs = UNDO_MS }: Resea
   const nVideos = videos?.length ?? 0;
 
   return (
-    <main
-      className="screen-body rl-screen"
-      onTouchStart={(e) => e.stopPropagation()}
-      onTouchMove={(e) => e.stopPropagation()}
-    >
+    <main className="screen-body rl-screen">
       <div className="seg-row rl-seg">
         <button
           type="button"
