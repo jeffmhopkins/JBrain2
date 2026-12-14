@@ -39,6 +39,7 @@ from jbrain.agent.chat_images import (
     vision_read_spec,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.ingest.imageprep import upright_for_model
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
 from jbrain.models.images import GeneratedImageRepo
@@ -133,12 +134,15 @@ def build_compare_handlers(
                 f" 1). Compare them yourself to answer: {prompt}." + THIS_TURN_ONLY
             )
             return await _shown(text, prompt, resolved, ctx, show, seen)
+        upright = await asyncio.gather(
+            *(asyncio.to_thread(upright_for_model, data, "image/*") for data in resolved)
+        )
         images = [
             LlmImage(
                 media_type=sniff_image_media_type(data) or "image/png",
                 data=base64.b64encode(data).decode(),
             )
-            for data in resolved
+            for data, _ in upright
         ]
         # Reuse the conversation's own vision-capable pick for the read (no residency swap on
         # the memory-bound box), exactly like analyze_image; None → the agent.vision default.

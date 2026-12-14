@@ -10,11 +10,14 @@ reaches the model.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import threading
+from collections import OrderedDict
 
 import pymupdf
 import structlog
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 log = structlog.get_logger()
 
@@ -92,7 +95,7 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
             img = ImageOps.exif_transpose(img)  # honor camera rotation before measuring
             width, height = img.size
             if max(width, height) <= MAX_SIDE:
-                return data, media_type
+                return upright_for_model(data, media_type)
             scale = MAX_SIDE / max(width, height)
             resized = img.resize(
                 (max(1, round(width * scale)), max(1, round(height * scale))),
@@ -102,7 +105,78 @@ def downscale_for_vision(data: bytes, media_type: str) -> tuple[bytes, str]:
                 resized = resized.convert("RGB")
             buf = io.BytesIO()
             resized.save(buf, format="JPEG", quality=JPEG_QUALITY)
-    except (UnidentifiedImageError, OSError) as exc:
+    except Exception as exc:  # noqa: BLE001 — incl. a decompression bomb; fall open
         log.info("vision.downscale_skipped", media_type=media_type, error=str(exc))
         return data, media_type
     return buf.getvalue(), "image/jpeg"
+
+
+_EXIF_ORIENTATION = 0x0112
+# The tag values that name an actual rotation or flip; anything else (0, 1, junk) is upright.
+_ROTATED = range(2, 9)
+# Re-encoded images are remembered by content hash: an anchored photo is sent again on
+# every later turn of its chat, and redoing the decode-rotate-encode each time would cost
+# seconds per turn in a photo-heavy chat.
+_UPRIGHT_CACHE_SIZE = 64
+# None records "already upright, send as is": a PNG's EXIF read decodes the whole image,
+# so the verdict is worth remembering as much as a re-encode.
+_upright_cache: OrderedDict[bytes, tuple[bytes, str] | None] = OrderedDict()
+_upright_lock = threading.Lock()
+
+
+def upright_for_model(data: bytes, media_type: str) -> tuple[bytes, str]:
+    """The image with its EXIF rotation applied, for a model that reads raw pixels.
+
+    A phone photo is often stored sideways with an orientation tag that every browser
+    honors and no vision encoder does (llama.cpp's loader ignores EXIF), so the owner saw
+    the shelf upright while jerv saw it on its side and spent minutes reasoning about which
+    shelf was the bottom one. Untagged or already-upright bytes pass through unchanged, and
+    the re-encode is deterministic, so a history-anchored image still matches the cached
+    prefix turn over turn. A rotated image is also capped at `MAX_SIDE`, since it is being
+    re-encoded anyway. Any decode failure (a decompression bomb, malformed EXIF) falls open
+    to the original bytes: this runs on every turn's history, so raising here would break
+    the chat for good."""
+    key = hashlib.sha256(data).digest()
+    with _upright_lock:
+        if key in _upright_cache:
+            _upright_cache.move_to_end(key)
+            hit = _upright_cache[key]
+            return (data, media_type) if hit is None else hit
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            if img.getexif().get(_EXIF_ORIENTATION, 1) not in _ROTATED:
+                _remember(key, None)
+                return data, media_type
+            upright = ImageOps.exif_transpose(img)
+            width, height = upright.size
+            if max(width, height) > MAX_SIDE:
+                scale = MAX_SIDE / max(width, height)
+                upright = upright.resize(
+                    (max(1, round(width * scale)), max(1, round(height * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+            buf = io.BytesIO()
+            _flatten(upright).save(buf, format="JPEG", quality=JPEG_QUALITY)
+    except Exception as exc:  # noqa: BLE001 — a bad image must not fail the turn
+        log.info("vision.upright_skipped", media_type=media_type, error=str(exc))
+        return data, media_type
+    result = (buf.getvalue(), "image/jpeg")
+    _remember(key, result)
+    return result
+
+
+def _remember(key: bytes, result: tuple[bytes, str] | None) -> None:
+    with _upright_lock:
+        _upright_cache[key] = result
+        while len(_upright_cache) > _UPRIGHT_CACHE_SIZE:
+            _upright_cache.popitem(last=False)
+
+
+def _flatten(img: Image.Image) -> Image.Image:
+    """RGB or L for JPEG; transparency goes onto white so dark-on-clear text stays legible."""
+    if img.mode in ("RGB", "L"):
+        return img
+    rgba = img.convert("RGBA")
+    sheet = Image.new("RGB", rgba.size, "white")
+    sheet.paste(rgba, mask=rgba.getchannel("A"))
+    return sheet

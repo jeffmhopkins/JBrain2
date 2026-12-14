@@ -27,6 +27,7 @@ import pymupdf
 
 from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.db.session import SessionContext
+from jbrain.ingest.imageprep import upright_for_model
 from jbrain.llm import LlmImage
 from jbrain.storage import BlobStore
 
@@ -58,7 +59,8 @@ class _Converted:
 
 
 def _image_block(info: AttachmentInfo, data: bytes, *, can_see_images: bool) -> _Converted:
-    image = LlmImage(media_type=info.media_type, data=_b64(data))
+    data, media_type = upright_for_model(data, info.media_type)
+    image = LlmImage(media_type=media_type, data=_b64(data))
     # The note's wording follows the SAME vision gate that decides whether the bytes ride
     # inline (api.agent). When the turn model is vision-capable the bytes ARE in view, so
     # tell it to look directly — otherwise it dutifully delegates to analyze_image while its
@@ -211,7 +213,8 @@ async def anchored_image_content(
             data = await blobs.get(info.sha256)
         except FileNotFoundError:
             continue  # row outlived its blob — skip, like build_attachment_content
-        images.append(LlmImage(media_type=info.media_type, data=_b64(data)))
+        data, media_type = await asyncio.to_thread(upright_for_model, data, info.media_type)
+        images.append(LlmImage(media_type=media_type, data=_b64(data)))
         names.append(f'"{info.filename}" (id {info.id})')
     if not images:
         return [], ""
@@ -245,7 +248,8 @@ async def carry_forward_content(
             data = await blobs.get(info.sha256)
         except FileNotFoundError:
             continue  # row outlived its blob — skip, like build_attachment_content
-        images.append(LlmImage(media_type=info.media_type, data=_b64(data)))
+        data, media_type = await asyncio.to_thread(upright_for_model, data, info.media_type)
+        images.append(LlmImage(media_type=media_type, data=_b64(data)))
         text_blocks.append(
             f'[earlier image "{info.filename}" (id {info.id}) — carried forward from a previous '
             "turn so you can see it again; describe or re-evaluate it directly.]"

@@ -27,6 +27,7 @@ from jbrain.agent.chat_images import (
     vision_read_spec,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.ingest.imageprep import upright_for_model
 from jbrain.ingest.ocr import OCR_MAX_TOKENS, OCR_STRENGTH
 from jbrain.llm import LlmImage, LlmRouter
 from jbrain.llm.errors import LlmError
@@ -190,7 +191,9 @@ def build_image_handlers(
         source = await _source_bytes(arguments, ctx, tool="analyze_image")
         if isinstance(source, str):
             return source  # a clean error — no spend
-        source_bytes, _ = source
+        # Upright before anything reads it: the describe pass, the OCR pass and the text
+        # detector all see raw pixels, and a sideways phone photo misleads all three.
+        source_bytes, _ = await asyncio.to_thread(upright_for_model, source[0], "image/*")
         media_type = _sniff_media_type(source_bytes)
         image = LlmImage(media_type=media_type, data=base64.b64encode(source_bytes).decode())
 
@@ -217,8 +220,8 @@ def build_image_handlers(
         )
         if picture is not None:
             # A model that can see describes the image itself, from the picture attached
-            # here; only the verbatim text pass below still runs, because a transcription
-            # read at full resolution is what it cannot do by eye.
+            # here; only the verbatim text pass below still runs, because a dedicated
+            # transcription pass is what it cannot match by eye.
             description, has_text = (
                 f"The image is attached: look at it yourself to answer: {prompt}." + THIS_TURN_ONLY,
                 await _detect_text(source_bytes, media_type),
