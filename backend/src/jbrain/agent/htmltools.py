@@ -283,7 +283,7 @@ async def inline_image_refs(
             return InlinedHtml(
                 html,
                 f"No image {image_id}. Use an image_id a tool returned (generate_image,"
-                " edit_image, render_html, fetch_image); an attachment's id does not"
+                " edit_image, crop_regions, render_html, fetch_image); an attachment's id does not"
                 " work here, so edit_image it first, or open a canvas on it with"
                 " on_attachment_id.",
             )

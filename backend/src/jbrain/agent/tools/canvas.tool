@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 8
+version: 9
 permission: web
 cost_class: standard
 # NOTE: no JSON-Schema `enum` anywhere below, and an op is ONE FLAT object rather than a
@@ -58,7 +58,7 @@ params:
             description: The words, for text / callout / label_box. A label, not a paragraph.
           html:
             type: string
-            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, render_html or fetch_image returned, at most 4 per block."
+            description: "For op=html: real HTML with inline CSS, rendered by a browser inside the box. Use it for anything the shape ops are clumsy at — wrapped paragraphs, lists, small tables, a styled card. Flexbox, border-radius, box-shadow and rgba all work. It has NO network: no external images, fonts, scripts or stylesheets — inline everything. The one exception is a picture from this chat: write src=\"jbrain-image:<image_id>\" on an <img> (or url(jbrain-image:<image_id>) in CSS) with an id generate_image, edit_image, crop_regions, render_html or fetch_image returned, at most 4 per block. A crop fills its box with style=\"width:100%;height:100%;object-fit:cover\"."
           tone:
             type: string
             description: "One of: auto | danger | warn | info | ok | accent | neutral. Meaning, not color — the app owns the palette. danger is rose, warn amber, info steel blue, ok green, accent violet, neutral near-black; auto (default) is rose over a picture and near-black on a blank sheet. Do NOT send hex."
@@ -94,6 +94,7 @@ examples:
   - {width: 1024, height: 640, ops: [{op: "text", x: 40, y: 60, text: "Backup flow", size: 44}, {op: "rect", x: 60, y: 140, w: 240, h: 110}, {op: "text", x: 90, y: 205, text: "Laptop"}, {op: "arrow", x: 310, y: 195, x2: 470, y2: 195}, {op: "rect", x: 480, y: 140, w: 240, h: 110}, {op: "text", x: 515, y: 205, text: "NAS"}]}
   - {canvas_id: "cv1a2b3c", ops: [{op: "html", x: 60, y: 520, w: 460, h: 130, html: "<div style='background:rgba(207,138,143,.92);border-radius:14px;padding:14px 18px;font:600 22px system-ui;color:#fff'>Drain valve — leaking<div style='font-weight:400;font-size:16px;opacity:.9'>wet since Tuesday · check monthly</div></div>"}]}
   - {canvas_id: "cv1a2b3c", ops: [{op: "move", id: "e2", dx: -40}, {op: "delete", id: "e5"}]}
+  - {canvas_id: "cv1a2b3c", units: "norm1000", ops: [{op: "html", x: 140, y: 620, w: 200, h: 200, html: "<img src='jbrain-image:<crop image_id>' style='width:100%;height:100%;object-fit:cover'>"}]}
   - {canvas_id: "cv1a2b3c", units: "norm1000", ops: [{op: "label_box", x: 412, y: 230, w: 60, h: 48, text: "1"}, {op: "label_box", x: 555, y: 301, w: 58, h: 50, text: "2"}]}
 ---
 Draw exact marks — text, lines, arrows, boxes, callouts, and real HTML blocks — at pixel
@@ -117,8 +118,11 @@ inline every style and never reference an external image, font, script or styles
 picture from this chat is the exception: `<img src="jbrain-image:<image_id>">` places a
 `generate_image` / `edit_image` (or `render_html` / `fetch_image`) picture inside the block,
 sized and positioned by its CSS, so a blank sheet can hold a generated picture beside text or
-two pictures side by side. To put marks over ONE picture instead, open the canvas on it with
-`on_image_id`.
+two pictures side by side. A `crop_regions` crop works the same way, so a piece cut from one
+picture can be pasted onto another: open the canvas on the target picture and add an `html`
+block at the spot, its `<img>` the crop's id filling the box (e.g. an X cut from one board
+placed in a cell of a blank one). To put marks over ONE picture instead, open the canvas on
+it with `on_image_id`.
 
 **If a canvas result says the canvas is attached, you can see it** — no `look` needed, and
 no doubt about it. Read each position straight off the picture as 0-1000 fractions of its
