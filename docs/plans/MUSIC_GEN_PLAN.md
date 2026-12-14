@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the music memory estimate measured on the box; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -27,7 +27,7 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
   settles §7's "memory beside klein" question. `generated_music` (migration 0301, owner-only, immutable) stores
   each track; `api/music_render.py` serves generate, the library, the audio and delete.
 - `POST /api/debug/image/music-probe` renders a track unstored and reports its cost and its
-  real-time factor, which is how `coload_gb` (14 GB, unmeasured) and speed get measured.
+  real-time factor, which is how `coload_gb` and speed get measured.
   `POST .../music-probe/start` runs it in the background and `GET .../music-probe/{id}` reads
   it, for 5 and 8 min tracks that outlast the tunnel's edge.
 - The Music launcher (`screens/MusicScreen.tsx`): mock A plus mock C's mood presets, owner's
@@ -45,14 +45,12 @@ Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 
 
 - The driver decodes with `VAEDecodeAudioTiled` (about 20 s of audio a tile) wherever ComfyUI
   has it, asked once from `/object_info`; without it, tracks over 60 s are refused.
-- Admission adds a per-minute cost (`coload_gb_per_min`: 2 GB standard, 3 GB XL, unmeasured
-  and generous), so a long track that won't fit is refused with the numbers and a hint that a
+- Admission adds a per-minute cost (`coload_gb_per_min`, measured below), so a long track that won't fit is refused with the numbers and a hint that a
   shorter one needs less. The music probe reports `need_gb` at its length beside `peak_gb`.
 - Tracks go to 8 min (`MUSIC_MAX_S` 480; ACE-Step itself goes to 10), for the owner's 5 to 8
   minute game pieces (2026-12-14). The per-minute cost decides whether one fits beside the
-  LLM: an 8 min track asks for 16 GB more than its base (standard) or 24 GB (XL), so the box
-  may refuse it until the probe measures the real growth at 5 and 8 min and the cost is set
-  from that. The ComfyUI wait grows with the length (`music_timeout`: 3 s per second of audio
+  LLM: an 8 min track asks for 8 GB more than its base, and the render's floor watch backs
+  that until the background probe measures 5 and 8 min on the box. The ComfyUI wait grows with the length (`music_timeout`: 3 s per second of audio
   plus 4 min, never under the box's configured ComfyUI wait). ACE-Step's guide warns long tracks can repeat or
   wander; the screen's custom length says so.
 - The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
@@ -67,7 +65,7 @@ Then, on the owner's word the same evening:
   (migration 0304), so Reuse and New seed sing the same song.
 - **XL as a switch, not a replacement** (owner: "keep it as an option so I can switch"):
   `ace-step-1.5-xl-turbo` is a second recommended music entry (the 4B DiT with the 4B planner,
-  ~18.5 GB, `coload_gb` 24 unmeasured), picked per render by a Standard | XL row; the request's
+  ~18.5 GB, `coload_gb` 20, measured below), picked per render by a Standard | XL row; the request's
   `model` names it. It fits beside Qwen4 alone; a warm klein is freed first, as for any switch.
 - **Presets rewritten from ACE-Step's own prompting guide** (below).
 - **No swipe-down close** on the Music screen (its scrubber drags).
@@ -91,9 +89,18 @@ Then, on the owner's word the same evening:
   cut-and-store). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
   repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
 
-Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at
-1, 2 and 3 min, now that the decode is tiled) and the editing route for
-repaint and lego. Left in M1: the editing route itself.
+**The memory estimate, measured (2026-12-14).** The first guesses (14 GB + 2 GB a minute
+standard, 24 GB + 3 GB a minute XL) refused the owner's 3 min XL track with 26.1 GB free
+above the floor (33 GB asked), while the box had rendered that track leaving 17+ GB free. The
+debug probe beside the LLM, tiled decode: standard peaked at 12.5 GB cold for 30 s and added
+4.3 GB warm for 60 s sung; XL peaked at 15.8 GB cold for 30 s and added 5.9 and 3.8 GB warm
+for 60 and 90 s sung, so length costs little once the decode is tiled. Now standard is 14 GB
++ 1 GB a minute and XL 20 GB + 1 GB a minute (3 min XL asks 23 GB, 8 min 28 GB). A warm
+model is never admitted on less than 6 GB (`_WARM_MIN_GB`), since XL's coload sits barely
+over its weights while a warm render still measured 5.9 GB.
+
+Left in M0: the background probe at 5 and 8 min for both sizes, to confirm the per-minute
+cost, and the editing route for repaint and lego. Left in M1: the editing route itself.
 
 ### Prompting ACE-Step
 
@@ -158,9 +165,8 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **A render never evicts the LLM** (`image_gen/render.py`). Music uses the same co-load budget,
   floor watchdog and keep-warm timer. `_admit` also never unloads a warm ComfyUI model to make
   room for the SAME model. A different warm ComfyUI model (klein before a track) is freed
-  first, since the render needs none of its weights; see §7. XL ships with an unmeasured
-  24 GB budget (inside the 28 GB room beside Qwen4 on paper); the debug probe's `model` measures
-  it on the box.
+  first, since the render needs none of its weights; see §7. XL's budget is 20 GB plus 1 GB a
+  minute, measured with the debug probe's `model` on the box (above).
 - **No terminal** (CLAUDE.md #10). Install, update and uninstall go through the PWA, the same way
   as "Download image model": a catalog entry, `scripts/comfyui-setup.sh` and
   `deploy/image-models-sync.sh` reading it, the supervisor's provision one-shot, On-box models.
