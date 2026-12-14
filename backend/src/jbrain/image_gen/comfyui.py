@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import AsyncIterable, Awaitable, Callable, Sequence
 from dataclasses import dataclass
@@ -118,6 +119,37 @@ _MUSIC_GRAPHS: dict[str, str] = {
 }
 # ACE-Step reads lyrics; this tag is its convention for "no vocals", so blank lyrics send it.
 INSTRUMENTAL_LYRICS = "[Instrumental]"
+
+# ACE-Step sings what its caption and its lyrics both ask for. Plain lines under a caption with
+# no voice in it ("Children's") came back an instrumental (2026-12-14): its guide wants the
+# voice named in the caption and the lyrics tagged by section. What the owner typed is stored
+# as typed; only what the encoder reads gains the missing half.
+_VOICE_WORDS = re.compile(
+    r"\b(vocal\w*|voices?|sung|sing(?:s|er|ers|ing)?|choir|choral|rap(?:s|per|pers|ping)?"
+    r"|a ?cappella|acapella|duet|tenor|soprano|humming)\b",
+    re.I,
+)
+_SECTION_TAG = re.compile(r"^\s*\[[^\]]+\]", re.M)
+_ONLY_TAG = re.compile(r"^\s*\[[^\]]*\]\s*$")
+
+
+def sung_caption(caption: str, lyrics: str | None) -> str:
+    """The caption the encoder reads: a sung track's gains "vocals" unless it names a voice.
+    Lyrics that are only section tags (`[Instrumental]`, `[Intro - ambient]`) sing nothing, so
+    they leave the caption alone."""
+    if not lyrics or _VOICE_WORDS.search(caption) or not _has_words(lyrics):
+        return caption
+    return f"{caption.rstrip().rstrip(',')}, vocals" if caption.strip() else "vocals"
+
+
+def _has_words(lyrics: str) -> bool:
+    return any(line.strip() and not _ONLY_TAG.match(line) for line in lyrics.splitlines())
+
+
+def sung_lyrics(lyrics: str) -> str:
+    """Lyrics with no section tag at all are sung as one verse."""
+    return lyrics if _SECTION_TAG.search(lyrics) else f"[Verse]\n{lyrics}"
+
 
 _INPUT_IMAGE_KEY = "image"
 
@@ -267,8 +299,8 @@ class ComfyUiImageGen:
             raise ImageGenError(f"no music graph for model {spec.model!r}")
         workflow = _load_template(template)
         encode = workflow[_MUSIC_ENCODE]["inputs"]
-        encode["tags"] = spec.prompt
-        encode["lyrics"] = spec.lyrics or INSTRUMENTAL_LYRICS
+        encode["tags"] = sung_caption(spec.prompt, spec.lyrics)
+        encode["lyrics"] = sung_lyrics(spec.lyrics) if spec.lyrics else INSTRUMENTAL_LYRICS
         encode["language"] = spec.language
         encode["bpm"] = spec.bpm
         encode["duration"] = spec.duration_s

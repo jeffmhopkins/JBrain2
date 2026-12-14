@@ -716,6 +716,32 @@ describe("what the box was doing", () => {
     expect(screen.queryByText(/rendered an image/)).not.toBeInTheDocument();
   });
 
+  it("names a music render as a track, not an image", async () => {
+    opsVitalsEvents.mockResolvedValue([
+      event({
+        kind: "image_render",
+        subject: "ace-step-1.5-turbo",
+        status: "ok",
+        at_ms: Date.now() - 60_000,
+        ended_ms: Date.now() - 1_000,
+      }),
+      event({ kind: "image_render", subject: "ace-step-1.5-xl-turbo", status: "running" }),
+      event({
+        kind: "image_render",
+        subject: "ace-step-1.5-turbo",
+        status: "failed",
+        at_ms: Date.now() - 90_000,
+        ended_ms: Date.now() - 80_000,
+      }),
+    ]);
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("composed a track (ace-step-1.5-turbo)")).toBeInTheDocument();
+    expect(screen.getByText("composing a track (ace-step-1.5-xl-turbo)…")).toBeInTheDocument();
+    expect(screen.getByText("track failed (ace-step-1.5-turbo)")).toBeInTheDocument();
+    expect(screen.queryByText(/an image/)).not.toBeInTheDocument();
+  });
+
   it("does not draw an empty card on a quiet box", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
     await waitFor(() => expect(opsVitalsEvents).toHaveBeenCalled());

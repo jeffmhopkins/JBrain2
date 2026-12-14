@@ -291,6 +291,7 @@ async def test_the_driver_sends_lyrics_when_the_track_sings() -> None:
         )
         await gen.generate_music(spec)
     encode = submitted[0]["5"]["inputs"]
+    assert encode["tags"] == "folk, vocals"
     assert (encode["lyrics"], encode["language"]) == ("[chorus]\nla la", "es")
 
 
@@ -541,3 +542,24 @@ async def test_an_unreachable_comfyui_is_a_failure_not_an_old_one() -> None:
         with pytest.raises(ImageGenError, match="could not reach") as exc:
             await gen.generate_music(_music_spec(180.0))
     assert not isinstance(exc.value, ImageGenUnsupported) and submitted == []
+
+
+def test_a_sung_track_names_its_voice_and_its_section() -> None:
+    """Plain lines under a caption with no voice in it came back instrumental (2026-12-14)."""
+    from jbrain.image_gen.comfyui import sung_caption, sung_lyrics
+
+    assert sung_caption("Children's", "twinkle") == "Children's, vocals"
+    assert sung_caption("folk, ", "la") == "folk, vocals"
+    assert sung_caption("", "la") == "vocals"
+    assert sung_caption("folk, female breathy vocal", "la") == "folk, female breathy vocal"
+    assert sung_caption("choir, organ", "la") == "choir, organ"
+    assert sung_caption("ambient pads", None) == "ambient pads"
+    assert sung_caption("ambient pads", "[Intro - ambient]\n\n[Outro]") == "ambient pads"
+    assert sung_caption("ambient pads", "[Instrumental]") == "ambient pads"
+    assert sung_caption("folk, male vocalist", "la") == "folk, male vocalist"
+    assert sung_caption("a cappella", "la") == "a cappella"
+    # Words that only start like a voice word are not one.
+    assert sung_caption("rapid single", "la") == "rapid single, vocals"
+    assert sung_lyrics("twinkle\nlittle star") == "[Verse]\ntwinkle\nlittle star"
+    assert sung_lyrics("[chorus]\nla la") == "[chorus]\nla la"
+    assert sung_lyrics("  [Verse 1]\nhi") == "  [Verse 1]\nhi"

@@ -26242,6 +26242,12 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-2);
 }
+.muloop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
 .murend-step {
   margin-left: auto;
   font-family: var(--font-mono);

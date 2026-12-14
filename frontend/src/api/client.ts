@@ -9869,6 +9869,20 @@ export const api = {
     return job.track;
   },
 
+  /** Cut a seamless loop of whole bars from a stored track, stored as its own FLAC row (the
+   * same path as jerv's make_loop). `seamOk` false: the join scored rough. */
+  async makeMusicLoop(
+    id: string,
+    // null loops as much of the track as fits, in whole 4-bar phrases.
+    bars: number | null,
+  ): Promise<{ track: GeneratedMusicOut; seamOk: boolean }> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/loop`,
+      jsonInit("POST", { bars }),
+    );
+    return (await response.json()) as { track: GeneratedMusicOut; seamOk: boolean };
+  },
+
   async deleteGeneratedMusic(id: string): Promise<void> {
     await request(`/api/music/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
   },

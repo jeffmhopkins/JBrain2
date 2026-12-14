@@ -31,6 +31,7 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshIcon,
+  RepeatIcon,
   SlidersIcon,
 } from "../components/icons";
 import { useArmed } from "../review/useArmed";
@@ -95,6 +96,11 @@ const VOCALS = [
 ];
 
 const DURATIONS = [30, 60, 120, 180];
+// The length row's "auto": sized from the lyrics at render time (`lyricsLengthS`).
+const AUTO_LEN = 0;
+const AUTO_FALLBACK_S = 60;
+// Quarter-note beats in a bar of each metre; 6/8 is two dotted quarters, three quarters long.
+const BAR_BEATS: Record<string, number> = { "2": 2, "3": 3, "4": 4, "6": 3 };
 // After an edge timeout, when to look for the track the box was still finishing.
 const RELIST_AFTER_MS = 90_000;
 const BPM_MIN = 40;
@@ -256,6 +262,18 @@ type RenderState =
   | { phase: "error"; kind: "noroom" | "failed"; message: string; retry: GenerateMusicRequest };
 
 type Gate = "unknown" | "ready" | "notinstalled" | "disabled";
+
+/** A length that fits the lyrics, since the model needs one up front: about two bars a sung
+ *  line, a bar for each section tag's turn, and four bars of intro and outro, rounded up to
+ *  10 s within 30 s to 4 min (owner, 2026-12-14: "is there a way to have time auto?"). */
+export function lyricsLengthS(lyrics: string, bpm: number, sig: string): number {
+  const lines = lyrics.split("\n").map((l) => l.trim());
+  const tags = lines.filter((l) => /^\[[^\]]*\]$/.test(l)).length;
+  const sung = lines.filter((l) => l && !/^\[[^\]]*\]$/.test(l)).length;
+  const bar = ((BAR_BEATS[sig] ?? 4) * 60) / bpm;
+  const seconds = bar * (2 * sung + tags + 4);
+  return Math.min(240, Math.max(30, Math.ceil(seconds / 10) * 10));
+}
 
 function durLabel(s: number): string {
   if (s < 60) return `${s} s`;
@@ -444,7 +462,7 @@ export function MusicScreen({
     const bpm = parseIntOrNull(f.bpm);
     return {
       prompt: f.prompt.trim(),
-      durationS: f.durationS,
+      durationS: lengthOf(f),
       bpm: bpm === null ? null : Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)),
       keyscale: f.keyscale || null,
       timesignature: f.sig,
@@ -488,6 +506,20 @@ export function MusicScreen({
       if (err instanceof ApiError && (err.status === 504 || err.status === 524)) {
         relist.current = window.setTimeout(() => loadLibrary(true), RELIST_AFTER_MS);
       }
+    }
+  }
+
+  // Cut a seamless loop from a track (the same path as jerv's make_loop) and open it. Resolves
+  // to the words to show beside the picker: the failure, or a note on a join that scored rough.
+  async function makeLoop(t: GeneratedMusicOut, bars: number | null): Promise<string | null> {
+    try {
+      const out = await api.makeMusicLoop(t.id, bars);
+      setLibrary((prev) => [out.track, ...(prev ?? [])]);
+      setFresh(out.track.id);
+      setDetail(out.track);
+      return out.seamOk ? null : "The join may be audible; another length may loop cleaner.";
+    } catch (err) {
+      return err instanceof ApiError ? err.message : "The loop couldn't be made.";
     }
   }
 
@@ -550,12 +582,21 @@ export function MusicScreen({
     setDetail(null);
   }
 
+  // The seconds a render of this form asks for: "auto" sized from the lyrics, or 60 s when
+  // there are none to size from.
+  function lengthOf(f: Form): number {
+    if (f.durationS !== AUTO_LEN) return f.durationS;
+    if (!f.vocals || !f.lyrics.trim()) return AUTO_FALLBACK_S;
+    const bpm = parseIntOrNull(f.bpm) ?? BPM_DEFAULT;
+    return lyricsLengthS(f.lyrics, Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), f.sig);
+  }
+
   const locked = gate === "notinstalled" || gate === "disabled";
   const running = render.phase === "running";
   const bpmShown = parseIntOrNull(form.bpm);
   const summary = [
     form.xl ? "XL" : "standard",
-    durLabel(form.durationS),
+    form.durationS === AUTO_LEN ? `auto, ${durLabel(lengthOf(form))}` : durLabel(form.durationS),
     bpmShown === null ? "auto BPM" : `${bpmShown} BPM`,
     form.keyscale || "auto key",
     SIG_LABEL[form.sig],
@@ -697,7 +738,14 @@ export function MusicScreen({
                   type="button"
                   className={form.vocals === v.on ? "on" : ""}
                   aria-pressed={form.vocals === v.on}
-                  onClick={() => setForm((f) => ({ ...f, vocals: v.on }))}
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      vocals: v.on,
+                      // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
+                      durationS: !v.on && f.durationS === AUTO_LEN ? AUTO_FALLBACK_S : f.durationS,
+                    }))
+                  }
                 >
                   {v.label}
                 </button>
@@ -788,7 +836,11 @@ export function MusicScreen({
                 <div className="murow">
                   <div className="murow-head">
                     <span className="murow-label">length</span>
-                    <span className="murow-hint">the model writes to this length</span>
+                    <span className="murow-hint">
+                      {form.durationS === AUTO_LEN
+                        ? `auto: ${durLabel(lengthOf(form))} for these lyrics`
+                        : "the model writes to this length"}
+                    </span>
                   </div>
                   <div className="mumseg">
                     {DURATIONS.map((d) => (
@@ -802,6 +854,17 @@ export function MusicScreen({
                         {durLabel(d)}
                       </button>
                     ))}
+                    {form.vocals ? (
+                      <button
+                        type="button"
+                        className={form.durationS === AUTO_LEN ? "on" : ""}
+                        aria-pressed={form.durationS === AUTO_LEN}
+                        title="fits the length to the lyrics"
+                        onClick={() => edit({ durationS: AUTO_LEN })}
+                      >
+                        auto
+                      </button>
+                    ) : null}
                   </div>
                 </div>
                 <div className="murow">
@@ -916,6 +979,7 @@ export function MusicScreen({
           onDownload={(t) => void download(t)}
           onNewSeed={newSeed}
           onReuse={reuse}
+          onLoop={makeLoop}
         />
 
         <div className="mulibhead" ref={libRef}>
@@ -995,6 +1059,7 @@ export function MusicScreen({
           onDownload={(t) => void download(t)}
           onNewSeed={newSeed}
           onReuse={reuse}
+          onLoop={makeLoop}
           onDelete={(t) => void remove(t)}
         />
       )}
@@ -1006,35 +1071,89 @@ function MetaLine({ track, full }: { track: GeneratedMusicOut; full: boolean }):
   return <div className="mumeta">{metaParts(track, full).join(" · ")}</div>;
 }
 
+type LoopHandler = (t: GeneratedMusicOut, bars: number | null) => Promise<string | null>;
+
+// Short cells for a chord bed, and Longest (null: as much of the track as fits, in whole
+// 4-bar phrases) for game music that runs minutes (owner, 2026-12-14: "don't cut it all short").
+const LOOP_BARS: (number | null)[] = [4, 8, 16, 32, null];
+
 function TrackActions({
   track,
   onDownload,
   onNewSeed,
   onReuse,
+  onLoop,
 }: {
   track: GeneratedMusicOut;
   onDownload: (t: GeneratedMusicOut) => void;
   onNewSeed: (t: GeneratedMusicOut) => void;
   onReuse: (t: GeneratedMusicOut) => void;
+  onLoop: LoopHandler;
 }): ReactNode {
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState<number | null | undefined>(undefined);
+  const [note, setNote] = useState<string | null>(null);
+
+  async function loop(bars: number | null): Promise<void> {
+    setBusy(bars);
+    setNote(null);
+    const said = await onLoop(track, bars);
+    setBusy(undefined);
+    setNote(said);
+    if (said === null) setPicking(false);
+  }
+
   return (
-    <div className="muacts">
-      <button type="button" className="muact" onClick={() => onDownload(track)}>
-        <DownloadIcon size={15} /> Download
-      </button>
-      {/* A seamless loop (jerv's make_loop) is cut audio, not a render: re-rendering it from
-          its length would make a plain track of loop length, so it offers only Download. */}
-      {track.loopBars == null && (
-        <>
-          <button type="button" className="muact" onClick={() => onNewSeed(track)}>
-            <RefreshIcon size={15} /> New seed
-          </button>
-          <button type="button" className="muact" onClick={() => onReuse(track)}>
-            <SlidersIcon size={15} /> Reuse
-          </button>
-        </>
+    <>
+      <div className="muacts">
+        <button type="button" className="muact" onClick={() => onDownload(track)}>
+          <DownloadIcon size={15} /> Download
+        </button>
+        {/* A seamless loop is cut audio, not a render: re-rendering it from its length would
+            make a plain track of loop length, and looping it again changes nothing, so it
+            offers only Download. */}
+        {track.loopBars == null && (
+          <>
+            <button type="button" className="muact" onClick={() => onNewSeed(track)}>
+              <RefreshIcon size={15} /> New seed
+            </button>
+            <button type="button" className="muact" onClick={() => onReuse(track)}>
+              <SlidersIcon size={15} /> Reuse
+            </button>
+            <button
+              type="button"
+              className={`muact${picking ? " on" : ""}`}
+              aria-expanded={picking}
+              onClick={() => setPicking((v) => !v)}
+            >
+              <RepeatIcon size={15} /> Loop
+            </button>
+          </>
+        )}
+      </div>
+      {picking && track.loopBars == null && (
+        <div className="muloop">
+          <span className="munote">seamless loop of</span>
+          <div className="mumseg">
+            {LOOP_BARS.map((b) => (
+              <button
+                key={b ?? "longest"}
+                type="button"
+                disabled={busy !== undefined}
+                onClick={() => void loop(b)}
+              >
+                {busy === b ? "cutting…" : b === null ? "Longest" : `${b} bars`}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
-    </div>
+      {note && (
+        <p className="munote" aria-live="polite">
+          {note}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -1045,6 +1164,7 @@ function RenderCard({
   onDownload,
   onNewSeed,
   onReuse,
+  onLoop,
 }: {
   state: RenderState;
   player: TrackPlayer;
@@ -1052,6 +1172,7 @@ function RenderCard({
   onDownload: (t: GeneratedMusicOut) => void;
   onNewSeed: (t: GeneratedMusicOut) => void;
   onReuse: (t: GeneratedMusicOut) => void;
+  onLoop: LoopHandler;
 }): ReactNode {
   if (state.phase === "idle") return null;
 
@@ -1116,7 +1237,14 @@ function RenderCard({
       </div>
       <TrackPlayerView track={t} player={player} bars={58} />
       <MetaLine track={t} full />
-      <TrackActions track={t} onDownload={onDownload} onNewSeed={onNewSeed} onReuse={onReuse} />
+      <TrackActions
+        key={t.id}
+        track={t}
+        onDownload={onDownload}
+        onNewSeed={onNewSeed}
+        onReuse={onReuse}
+        onLoop={onLoop}
+      />
     </div>
   );
 }
@@ -1128,6 +1256,7 @@ function TrackSheet({
   onDownload,
   onNewSeed,
   onReuse,
+  onLoop,
   onDelete,
 }: {
   track: GeneratedMusicOut;
@@ -1136,6 +1265,7 @@ function TrackSheet({
   onDownload: (t: GeneratedMusicOut) => void;
   onNewSeed: (t: GeneratedMusicOut) => void;
   onReuse: (t: GeneratedMusicOut) => void;
+  onLoop: LoopHandler;
   onDelete: (t: GeneratedMusicOut) => void;
 }): ReactNode {
   // Tap-again confirm for the destructive delete (DESIGN "Buttons").
@@ -1162,6 +1292,7 @@ function TrackSheet({
           onDownload={onDownload}
           onNewSeed={onNewSeed}
           onReuse={onReuse}
+          onLoop={onLoop}
         />
         <button
           type="button"

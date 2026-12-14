@@ -41,7 +41,9 @@ from jbrain.image_gen.render import (
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
+from jbrain.music import loop_store
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
+from jbrain.music.loop import LoopError
 from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
@@ -165,6 +167,48 @@ async def delete_generated_music(music_id: str, owner: OwnerDep, request: Reques
     if not removed:
         raise HTTPException(status_code=404, detail="track not found")
     return Response(status_code=204)
+
+
+class MakeLoopRequest(_CamelModel):
+    # Whole bars; None loops as much of the track as fits, in whole 4-bar phrases (the
+    # screen's "Longest": minutes of game music, not a short cell).
+    bars: int | None = Field(default=None, ge=1, le=256)
+
+
+class MakeLoopOut(_CamelModel):
+    track: GeneratedMusicOut
+    # Whether the join scored clean; a flagged one still plays, and another length may join
+    # better.
+    seam_ok: bool
+
+
+@list_router.post("/generated/{music_id}/loop", status_code=201)
+async def make_music_loop(
+    music_id: str, body: MakeLoopRequest, owner: OwnerDep, request: Request
+) -> MakeLoopOut:
+    """Cut a seamless loop of whole bars from a stored track and store it as its own FLAC row,
+    the same path as jerv's make_loop. No ComfyUI, so it is on the always-mounted router."""
+    ctx = ctx_for(owner)
+    async with scoped_session(_maker(request), ctx) as session:
+        source = await _repo(request).get(session, music_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="track not found")
+    if source.loop_bars is not None:
+        raise HTTPException(status_code=400, detail="that track is already a seamless loop")
+    try:
+        row, made = await loop_store.store_loop(
+            source,
+            body.bars,
+            ctx=ctx,
+            blob_store=_blobs(request),
+            repo=_repo(request),
+            maker=_maker(request),
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="that track's audio is missing") from exc
+    except LoopError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return MakeLoopOut(track=_summary(row), seam_ok=made.score.ok)
 
 
 def classify(exc: BaseException) -> tuple[int, str]:

@@ -1,6 +1,6 @@
 ---
 name: make_loop
-version: 1
+version: 2
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -17,7 +17,7 @@ params:
       description: "Style tags for a new track to render and loop, written as for generate_music (genre, mood, instruments, timbre, production). Give this OR source_music_id."
     bars:
       type: integer
-      description: "Loop length in whole bars, 1 to 64 (optional). Omitted: the longest whole phrase (a multiple of 4) the track holds, or 16 bars for a new track."
+      description: "Loop length in whole bars, 1 to 256 (optional). Omitted: the longest whole phrase (a multiple of 4) the track holds, or 32 bars for a new track. Game and scene music wants long loops (32 bars or more, a minute or several), so it does not repeat noticeably; short loops (4-8 bars) suit a chord bed or a sting."
     bpm:
       type: integer
       description: "With prompt only: tempo, 40 to 200 (default 90). Ambient beds 60-90, tension 100-130, combat 130-170."

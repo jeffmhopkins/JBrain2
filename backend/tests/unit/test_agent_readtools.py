@@ -1542,8 +1542,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "make_loop.tool": (
             "make_loop",
-            1,
-            "0dc8cfc6569e3b600b90cf5c4ebc2c5aabb92dd74d4a023e9556a13bc81045fe",
+            2,
+            "1cf9b19c63a06844237d515ad31ab2fc25318c804b116e0cfde7ca30cbfbc7b9",
         ),
         "generate_music.tool": (
             "generate_music",

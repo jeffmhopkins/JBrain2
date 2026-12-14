@@ -658,6 +658,11 @@ function eventDot(event: BoxEvent): string {
   return event.ended_ms === null ? "run" : "done";
 }
 
+// An ACE-Step model: its renders share the image core's event kind (`image_gen/catalog.py`).
+function isMusicModel(subject: string): boolean {
+  return subject.startsWith("ace-step");
+}
+
 /** One event as a sentence. Present tense while it is happening — "loading gpt-oss-120b…"
  *  is the line the owner needs during the spike, and it has to read as NOW.
  *
@@ -723,6 +728,12 @@ function eventLabel(event: BoxEvent): string {
     return `gave up on the ${event.subject.replace(/_/g, " ")} job — its model cannot fit`;
   }
   if (event.kind === "image_render") {
+    // Music renders through the same core and the same event kind, so the model names the
+    // work: an ACE-Step row is a track, not a picture (owner, 2026-12-14).
+    if (isMusicModel(event.subject)) {
+      if (failed) return `track failed (${event.subject})`;
+      return `${running ? "composing" : "composed"} a track (${event.subject})${running ? "…" : ""}`;
+    }
     if (failed) return `image render failed (${event.subject})`;
     return `render${running ? "ing" : "ed"} an image (${event.subject})${running ? "…" : ""}`;
   }
