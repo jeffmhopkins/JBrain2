@@ -1252,11 +1252,22 @@ describe("buildColumns", () => {
     samples: [{ at_ms: at - 200_000, gpu, gpu_max }],
   });
 
+  it("gives an image render and a music render their own colors", () => {
+    const grid = {
+      start_ms: at - 300_000,
+      step_ms: 300_000,
+      busy_s: { chat: [0, 0], images: [100, 0], music: [200, 0] },
+    };
+    const { columns } = buildColumns(range, [], wide(90), grid, at + 1);
+    // A render is no model call, but the box's render record splits it out of the gray.
+    expect(columns[0]?.parts).toEqual([0, 0, 0, 0, 30, 60]);
+  });
+
   it("colors the GPU reading by the share of time each feature held a model", () => {
     const { columns } = buildColumns(range, [], wide(80, 95), busy(225, 75), at + 1);
     const [first, second] = columns;
     // Held for the whole bucket: all 80% is colored, 3:1 games to coder.
-    expect(first?.parts).toEqual([0, 60, 20, 0]);
+    expect(first?.parts).toEqual([0, 60, 20, 0, 0, 0]);
     expect(first?.peak).toBe(95);
     expect(second?.gpu).toBeNull();
   });
@@ -1316,7 +1327,7 @@ describe("buildColumns", () => {
   it("does not draw another range's attribution onto this one's grid", () => {
     const stale = { ...busy(300, 0), step_ms: 10_000 };
     const { columns } = buildColumns(range, [], wide(80), stale, at + 1);
-    expect(columns[0]?.parts).toEqual([0, 0, 0, 0]);
+    expect(columns[0]?.parts).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
   it("places the ring's samples on the box's clock", () => {
