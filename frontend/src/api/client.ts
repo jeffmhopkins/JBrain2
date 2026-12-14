@@ -4254,6 +4254,22 @@ export const MUSIC_POLL_MISSES = 15;
 
 /** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
  * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
+export type MusicAssistMode = "random" | "expand" | "edit";
+
+/** The Music launcher's writing help. Snake case: the route's model has no camel aliases. */
+export interface MusicAssistRequest {
+  field: "style" | "lyrics";
+  mode: MusicAssistMode;
+  change?: string;
+  style: string;
+  lyrics: string;
+  language: string;
+  /** null is the launcher's auto length, sized from the lyrics. */
+  duration_s: number | null;
+  bpm: number | null;
+  timesignature: string;
+}
+
 export interface GenerateMusicRequest {
   prompt: string;
   durationS: number;
@@ -9881,6 +9897,22 @@ export const api = {
       jsonInit("POST", { bars }),
     );
     return (await response.json()) as { track: GeneratedMusicOut; seamOk: boolean };
+  },
+
+  /** Draft a style caption or lyrics with the agent's model (`POST /music/assist`): Random from
+   * scratch, Expand on what the field holds, or Edit it by the owner's own `change`. */
+  async assistMusic(body: MusicAssistRequest): Promise<string> {
+    const response = await request("/api/music/assist", jsonInit("POST", body));
+    return ((await response.json()) as { text: string }).text;
+  },
+
+  /** A tempo and key that suit the style and lyrics (`POST /music/assist/frame`). */
+  async suggestMusicFrame(
+    style: string,
+    lyrics: string,
+  ): Promise<{ bpm: number; keyscale: string }> {
+    const response = await request("/api/music/assist/frame", jsonInit("POST", { style, lyrics }));
+    return (await response.json()) as { bpm: number; keyscale: string };
   },
 
   async deleteGeneratedMusic(id: string): Promise<void> {

@@ -142,6 +142,7 @@ from jbrain.api import (
     member,
     minecraft_share,
     mqtt,
+    music_assist,
     music_render,
     notes,
     notifications,
@@ -2407,6 +2408,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(images_render.router, prefix="/api")
     # The Music launcher: the library always, the render only where ComfyUI is configured.
     app.include_router(music_render.list_router, prefix="/api")
+    app.include_router(music_assist.router, prefix="/api")
     if settings.comfyui_url:
         app.include_router(music_render.router, prefix="/api")
     app.include_router(image_settings_api.router, prefix="/api")
