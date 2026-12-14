@@ -303,12 +303,12 @@ describe("SettingsScreen category grid", () => {
     expect(closeTopModalLayer()).toBe(false);
   });
 
-  it("climbs to the grid on a down-swipe from the top of the page", () => {
+  it("stays open on a down-swipe from the top of the page; only back climbs", () => {
     setup("Radio");
     const page = screen.getByText("Amateur callsign").closest(".subscreen") as HTMLElement;
     fireEvent.touchStart(page, { touches: [{ clientX: 100, clientY: 100 }] });
-    fireEvent.touchMove(page, { touches: [{ clientX: 102, clientY: 200 }] });
-    expect(screen.queryByText("Amateur callsign")).not.toBeInTheDocument();
+    fireEvent.touchMove(page, { touches: [{ clientX: 102, clientY: 300 }] });
+    expect(screen.getByText("Amateur callsign")).toBeInTheDocument();
   });
 });
 

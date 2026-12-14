@@ -3,7 +3,6 @@
 // platform Back gesture (a back layer, like a Sheet); closing it ends the creature's session
 // on this phone the way closing its tab did.
 
-import type { TouchEvent } from "react";
 import { useBackLayer } from "../backLayers";
 import { ChevronLeftIcon, ExternalLinkIcon } from "./icons";
 
@@ -38,15 +37,8 @@ export function GrowbotFrame({
   onBrowser: () => void;
 }) {
   useBackLayer(onClose);
-  // The card screen's own swipe-down would close the whole card under the creature.
-  const keep = (e: TouchEvent) => e.stopPropagation();
   return (
-    <section
-      className="gb-frame"
-      aria-label={`GrowBot — ${name}`}
-      onTouchStart={keep}
-      onTouchMove={keep}
-    >
+    <section className="gb-frame" aria-label={`GrowBot — ${name}`}>
       <header className="top-bar gb-frame-bar">
         <button type="button" className="back-btn" onClick={onClose} aria-label="Close GrowBot">
           <ChevronLeftIcon size={22} />

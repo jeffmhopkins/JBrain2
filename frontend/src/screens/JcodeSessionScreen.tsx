@@ -393,7 +393,7 @@ export function JcodeSessionScreen({
   const terminalLive = !stopped && !needsLoad && !loading && !warmError;
 
   return (
-    <section className={`jcode-screen${shared ? " jcode-screen--wide" : ""}`}>
+    <section className="jcode-screen">
       <header className="jcode-bar">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to sessions">
           <ChevronLeftIcon size={22} />

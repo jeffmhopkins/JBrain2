@@ -1,5 +1,5 @@
-// Native back = climb one level, the same as the swipe-down every stacked layer
-// already honors (docs/reference/DESIGN.md navigation tree). Two hosts drive it:
+// Native back = climb one level, the same as the back chevron every stacked layer
+// carries (docs/reference/DESIGN.md navigation tree). Two hosts drive it:
 //
 // 1. The PWA / browser, which has no URL router — so the OS/browser back gesture would
 //    otherwise leave the PWA. We mirror the open-layer stack into the History API and keep
@@ -31,7 +31,7 @@ function nativeHost(): boolean {
 }
 
 /** Wire the platform back gesture to `onBack` while `depth` layers are open. `onBack` must
- * close exactly one layer (the topmost), like the swipe-down. Back never exits the app: at
+ * close exactly one layer (the topmost), like the chevron. Back never exits the app: at
  * depth 0 the gesture is consumed (browser: root trap re-arms; native: app backgrounds). */
 export function useBackGesture(depth: number, onBack: () => void): void {
   const onBackRef = useRef(onBack);

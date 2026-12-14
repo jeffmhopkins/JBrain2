@@ -15,7 +15,7 @@
 // show on its own; Files is the canonical attachment manager (manifest rows + per-file
 // sheet).
 
-import { type TouchEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Markdown } from "../agent/markdown";
 import type { SearchResult } from "../api/client";
 import { attachmentUrl } from "../api/client";
@@ -123,8 +123,6 @@ function BodyParagraphs({ body }: { body: string }) {
     </div>
   );
 }
-
-const SWIPE_DOWN_PX = 112;
 
 /** Pipeline status, derived client-side: PDFs/text are searchable once the
  * note is indexed; images become searchable once the async OCR job has
@@ -345,8 +343,6 @@ export function NoteScreen({
   useEffect(() => setView(source), [source]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [deleteArmed, setDeleteArmed] = useState(false);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   // A search opening only carries the preview; swap in the full note (body,
   // attachments, ingest state) once the cache/page-walk finds it.
@@ -361,32 +357,10 @@ export function NoteScreen({
     };
   }, [source, resolve]);
 
-  // Swipe-down at scroll-top climbs back, same as every card layer.
-  function onTouchStart(event: TouchEvent) {
-    if ((scrollerRef.current?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-
-  function onTouchMove(event: TouchEvent) {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    const dx = Math.abs(t.clientX - start.x);
-    if (dy > SWIPE_DOWN_PX && dy > dx * 2) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
-
   const noteId = view.id;
 
   return (
-    <div className="subscreen subscreen-note" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen subscreen-note">
       <TopBar title="Note" onBack={onClose} syncStatus={syncStatus} />
       {/* Head + tabs sit OUTSIDE the scroller: the Thread tab pins a composer to the
           bottom edge and gives the transcript its own scroll box, so the screen's chrome
@@ -465,7 +439,7 @@ export function NoteScreen({
         </div>
       </div>
 
-      <div className="screen-body note-view" ref={scrollerRef}>
+      <div className="screen-body note-view">
         {tab === "note" && (
           <>
             <BodyParagraphs body={view.body} />

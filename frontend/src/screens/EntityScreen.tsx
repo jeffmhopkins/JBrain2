@@ -5,9 +5,9 @@
 // values sit behind a quiet "N earlier →" disclosure that opens the property's
 // timeline in the shared <Sheet>; machine-retracted facts are excluded from the
 // value view entirely. Inbound edges, mentions. A slide-up tree layer like the
-// note view: back chevron + swipe-down exit.
+// note view: back chevron + back gesture exit.
 
-import { type ChangeEvent, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { EdgeValue, MarkedText, StatusChip } from "../analysis/bits";
 import { edgePath, factSpan } from "../analysis/format";
 import { type EntityOut, type EntityPredicate, type FactOut, api } from "../api/client";
@@ -16,8 +16,6 @@ import { EntityTypeIcon } from "../entities/kinds";
 import { DOMAIN_COLOR, DOMAIN_TITLE } from "../notes/modes";
 import type { SyncStatus } from "../notes/useNotes";
 import { EntityHistorySheet } from "./EntityHistorySheet";
-
-const SWIPE_DOWN_PX = 112;
 
 type EntityState = { phase: "loading" } | { phase: "error" } | { phase: "done"; entity: EntityOut };
 
@@ -126,8 +124,6 @@ export function EntityScreen({
   // copied onto the wiki article at upload and rebuild (not a claim, never machine-edited).
   const [photoBusy, setPhotoBusy] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     let stale = false;
@@ -161,36 +157,10 @@ export function EntityScreen({
     }
   }
 
-  // Swipe-down at scroll-top climbs back, same as every card layer.
-  function onTouchStart(event: TouchEvent) {
-    if ((scrollerRef.current?.scrollTop ?? 0) > 4) {
-      swipeStart.current = null;
-      return;
-    }
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-
-  function onTouchMove(event: TouchEvent) {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    const dy = t.clientY - start.y;
-    const dx = Math.abs(t.clientX - start.x);
-    if (dy > SWIPE_DOWN_PX && dy > dx * 2) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
-
   return (
-    <div
-      className="subscreen subscreen-entity"
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-    >
+    <div className="subscreen subscreen-entity">
       <TopBar title="Entity" onBack={onClose} syncStatus={syncStatus} />
-      <div className="screen-body entity-view" ref={scrollerRef}>
+      <div className="screen-body entity-view">
         {state.phase === "loading" && <p className="analysis-quiet">loading entity…</p>}
         {state.phase === "error" && (
           <p className="analysis-quiet">couldn't load this entity — reopen to retry.</p>

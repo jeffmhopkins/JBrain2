@@ -148,11 +148,10 @@ export function TerminalPane({
           onClosedRef.current?.(ev?.code ?? 1000);
         }
       };
-      // Refit on the panel's ACTUAL size, not just window resizes. A share-link recipient
-      // on desktop gets a full-width screen (.jcode-screen--wide), but the window never
-      // resizes after load — so a mount-time fit that measured before the wide layout
-      // settled would leave the terminal frozen at a narrow mobile column, the rest of the
-      // panel bare background. Observing the host refits the moment its real width lands
+      // Refit on the panel's ACTUAL size, not just window resizes. The screen fills the
+      // window, but a phone turning sideways or a desktop window that never resizes after
+      // load can both leave a mount-time fit that measured before the layout settled frozen
+      // at the wrong width, the rest of the panel bare background. Observing the host refits the moment its real width lands
       // (the observer fires on first observe) and on every later change, filling the panel.
       const ro = new ResizeObserver(() => fit.fit());
       ro.observe(el);

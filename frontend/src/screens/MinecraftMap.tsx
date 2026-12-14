@@ -16,7 +16,6 @@ import {
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
-  type TouchEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -2201,9 +2200,6 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
     setSnap(order[i] ?? "min");
   }
 
-  // The card's swipe-down would close all of Minecraft; on the map a drag is a pan.
-  const stop = (e: TouchEvent) => e.stopPropagation();
-
   const now = nowS();
   const days = dayStrip(
     sessions,
@@ -2277,8 +2273,6 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
       className={`subscreen mc-layer mc-map${short ? " short" : ""}${tiny ? " tiny" : ""}`}
       ref={root}
       aria-hidden={covered || undefined}
-      onTouchStart={stop}
-      onTouchMove={stop}
     >
       <div
         className="mc-map-view"

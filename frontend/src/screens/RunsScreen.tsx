@@ -642,14 +642,7 @@ export function RunsScreen({ onClose }: RunsScreenProps) {
   const countText = `${countN} run${total === 1 ? "" : "s"}${parts.length ? ` · ${parts.join(" · ")}` : ""}`;
 
   return (
-    // Runs can mount inside Ops's `.subscreen`, whose down-swipe dismiss
-    // (App.tsx) would otherwise bubble through and climb out from under this
-    // overlay. Swallow touch events here so that gesture never arms over Runs.
-    <section
-      className="runs-screen"
-      onTouchStart={(e) => e.stopPropagation()}
-      onTouchMove={(e) => e.stopPropagation()}
-    >
+    <section className="runs-screen">
       <header className="runs-bar">
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Back to Ops">
           <ChevronLeftIcon size={22} />

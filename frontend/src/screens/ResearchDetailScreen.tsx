@@ -1,12 +1,12 @@
 // The Research Library detail layer (docs/reference/DESIGN.md "Research Library"). A
-// slide-up layer over the list, like the list/wiki/entity views: own TopBar + swipe-down
+// slide-up layer over the list, like the list/wiki/entity views: own TopBar + back gesture
 // exit. A report renders its provenance strip + report_md through the shared <Markdown>
 // path (the same renderer an assistant turn and the deep_research_report view use); a video
 // renders the settled <VideoAnalysis> card (YouTube embed via video_id, filmstrip, summary
 // + transcript). The per-item actions (open-in-jerv / copy / download / open-source) live on
 // the list's consolidated ⋯ menu (ResearchScreen), not here — this layer is pure reading.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ReportPlayer, type ReportReadAloud } from "../agent/ReportPlayer";
 import { type CiteTarget, Markdown } from "../agent/markdown";
 import { useReadAloud } from "../agent/useReadAloud";
@@ -16,8 +16,6 @@ import { TopBar } from "../components/TopBar";
 import { VideoAnalysis } from "../components/VideoAnalysis";
 import type { SyncStatus } from "../notes/useNotes";
 import type { ResearchKind } from "./ResearchScreen";
-
-const SWIPE_DOWN_PX = 112;
 
 type State =
   | { phase: "loading" }
@@ -35,7 +33,6 @@ interface ResearchDetailScreenProps {
 
 export function ResearchDetailScreen({ kind, id, syncStatus, onClose }: ResearchDetailScreenProps) {
   const [state, setState] = useState<State>({ phase: "loading" });
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   // Read-aloud for the opened report — the same TTS the deep-research card offers, so a report
   // reached through the Research Library can be played here without pasting it into chat. Gated on
   // the brain_read_aloud setting + a usable engine (device voice or the box's piper voices); when
@@ -61,32 +58,10 @@ export function ResearchDetailScreen({ kind, id, syncStatus, onClose }: Research
     };
   }, [kind, id]);
 
-  // Swipe-down-at-top climbs back, like every card layer (an input/scroll opts out).
-  function onTouchStart(event: React.TouchEvent): void {
-    const target = event.target as HTMLElement;
-    const scroller = event.currentTarget.querySelector<HTMLElement>(".rl-detail");
-    if (target.closest("input, textarea, video, iframe, .tv-vid-strip")) return;
-    if ((scroller?.scrollTop ?? 0) > 4) return;
-    const t = event.touches[0];
-    swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
-  }
-  function onTouchMove(event: React.TouchEvent): void {
-    const start = swipeStart.current;
-    const t = event.touches[0];
-    if (!start || !t) return;
-    if (
-      t.clientY - start.y > SWIPE_DOWN_PX &&
-      t.clientY - start.y > Math.abs(t.clientX - start.x) * 2
-    ) {
-      swipeStart.current = null;
-      onClose();
-    }
-  }
-
   const title = kind === "report" ? "Report" : "Video analysis";
 
   return (
-    <div className="subscreen" onTouchStart={onTouchStart} onTouchMove={onTouchMove}>
+    <div className="subscreen">
       <TopBar title={title} onBack={onClose} syncStatus={syncStatus} />
       <div className="screen-body rl-detail">
         {state.phase === "loading" && <p className="muted rl-empty">Loading…</p>}
