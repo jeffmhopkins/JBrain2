@@ -1751,11 +1751,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # its longest round converting pixels between three frames and drafting the page
         # in its thinking before writing it again). A model that sees the render is told
         # to check it itself and leave `look`, a blind model's second vision call, out, and to
-        # draft a layout and look rather than settle placement in its thinking.
+        # draft a layout and look rather than settle placement in its thinking. An owner's
+        # attached photo goes in a page by its id too (the owner, 2026-12-14).
         "render_html.tool": (
             "render_html",
             5,
-            "e3ef4ef05b964b3f21f266c356c0c83c05b34e6bf998c60d6fda26f11fbe7b29",
+            "de3e17be10601ed0a44835f9a901f56769c706ad260bdd6bfc23c9fabe9839e2",
         ),
         # v10: an uncertain placement is drafted, looked at and moved by id, not
         # settled in the model's thinking (the owner, 2026-12-14, after a 7-minute figure).

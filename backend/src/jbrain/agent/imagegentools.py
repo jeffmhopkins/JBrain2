@@ -49,7 +49,6 @@ class TextDetector(Protocol):
     async def ocr(self, data: bytes, media_type: str = "application/octet-stream") -> OcrResult: ...
 
 
-
 log = structlog.get_logger()
 
 
@@ -228,11 +227,7 @@ def build_image_handlers(
                 return None
             return result.text.strip()
 
-        picture = (
-            await asyncio.to_thread(model_view, source_bytes)
-            if ctx.can_see_images
-            else None
-        )
+        picture = await asyncio.to_thread(model_view, source_bytes) if ctx.can_see_images else None
         if picture is not None:
             # A model that can see describes the image itself, from the picture attached
             # here; only the verbatim text pass below still runs, because a dedicated
