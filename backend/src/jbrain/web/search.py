@@ -944,8 +944,8 @@ class SearxngClient:
         A window that comes back with NOTHING from SearXNG is retried once WITHOUT it, and the
         widened result is returned flagged (`window_dropped`). A recency window is far more
         destructive than it looks: SearXNG SKIPS every engine that lacks `time_range_support`
-        outright (on this deployment that drops bing and wikipedia — the latter being the
-        infobox source, so the knowledge panel goes too), and the engines that survive filter
+        outright (on this deployment that drops wikipedia — the infobox source, so the
+        knowledge panel goes too), and the engines that survive filter
         on when a page was PUBLISHED, which blanks any query about an evergreen page. Observed
         live: nine `since="day"` searches for local cinema showtimes returned zero results each
         while the same query with no window returned ten — the agent burned a whole turn

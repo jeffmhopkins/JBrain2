@@ -1289,8 +1289,8 @@ uses), for a general query that wants recent results without forcing the news ca
 **and a window that comes back empty is retried once WITHOUT it**, with the widened result
 labeled so the model knows what it is reading. A window is far more destructive than it
 looks: SearXNG skips every engine lacking `time_range_support` outright (on this deployment
-that drops **bing** and **wikipedia**, the latter being the infobox source, so the knowledge
-panel goes with it), and the survivors filter on when a page was **published**, which blanks
+that drops **wikipedia**, the infobox source, so the knowledge panel goes with it; Bing, the
+other one, is now off altogether), and the survivors filter on when a page was **published**, which blanks
 any query about an evergreen page. Measured live on 2026-09-01: nine `since="day"` searches
 for local cinema showtimes returned zero results each while the same query with no window
 returned ten — the agent spent the whole turn rewording a query whose wording was never the
