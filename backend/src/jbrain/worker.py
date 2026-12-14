@@ -644,8 +644,9 @@ async def reconcile_at_start(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> bool:
     """Reconcile the ledger against what is running, retrying while either side is not up
-    yet. Returns whether it ran; giving up never stops the worker, it only leaves the TTL
-    sweep and the next start to catch a phantom."""
+    yet. Returns whether it ran. Run beside the job loop, not before it: a box without the
+    local-LLM profile never answers `/running`, and five minutes of retries must not hold every
+    job up. Giving up leaves the next start to catch a phantom."""
     for attempt in range(1, attempts + 1):
         try:
             # `running_states`, not `running`: an unreachable gateway reads as an empty set
@@ -653,7 +654,11 @@ async def reconcile_at_start(
             states = await gateway.running_states()
             if states is None:
                 raise ConnectionError("the model gateway did not answer /running")
-            phantoms, foreign = await ledger.reconcile(set(states))
+            # The api may finish a load between this read and the ledger's: a row it just
+            # moved to RESIDENT must not be swept, so a model seen by a second read counts
+            # too (a failed second read adds nothing, and the first still stands).
+            after = await gateway.running_states() or {}
+            phantoms, foreign = await ledger.reconcile(set(states) | set(after))
         except Exception as exc:
             if attempt == attempts:
                 log.warning("worker.reservations_reconcile_gave_up", error=str(exc))
@@ -1103,17 +1108,18 @@ async def run() -> None:
     preconditions: dict[str, Precondition] = {
         "reasoning_model_loaded": model_already_loaded(router, llm_gateway, task="triage.classify"),
     }
+    reconcile_task: asyncio.Task[bool] | None = None
     try:
         # The shadow dispatcher reads its `workflow_dispatch` gate through the same
         # live settings store the LLM router uses, so the operator can silence it
         # without a redeploy.
-        # RECONCILE ONCE, before the first job runs. Rows for models that are no longer on the
+        # RECONCILE ONCE, at start. Rows for models that are no longer on the
         # box are charges nobody will ever release; left alone they shrink the budget for good
         # and the box slowly refuses everything. Only SETTLED rows are swept — a PLANNED or
         # STARTING row is what a load in progress looks like, and llama-swap owns the model
-        # processes, so this process restarting killed nothing. Retried while the database or
-        # the gateway is still coming up (`reconcile_at_start`), then given up on.
-        await reconcile_at_start(llm_gateway, worker_reservations)
+        # processes, so this process restarting killed nothing. Retried in the background while
+        # the database or the gateway is still coming up (`reconcile_at_start`).
+        reconcile_task = asyncio.create_task(reconcile_at_start(llm_gateway, worker_reservations))
         await run_loop(
             maker,
             handlers,
@@ -1125,6 +1131,8 @@ async def run() -> None:
             reservations=worker_reservations,
         )
     finally:
+        if reconcile_task is not None:
+            reconcile_task.cancel()
         await slot_broker.aclose()
         if supervisor_client is not None:
             await supervisor_client.aclose()

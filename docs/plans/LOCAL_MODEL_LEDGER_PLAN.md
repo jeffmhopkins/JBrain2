@@ -309,9 +309,10 @@ processes with no row are foreign. Roll a reservation back explicitly on every f
 with a TTL as backstop — and **do not expire a reservation whose transition is still running**
 (a 90 s model load must not be swept at 30 s).
 
-The worker's startup reconcile (`worker.reconcile_at_start`) retries every 5 s for up to five
-minutes while Postgres or the gateway is not up yet, and reads the gateway through
-`running_states()` so a failed read is retried rather than taken as an empty box. A single
+The worker's startup reconcile (`worker.reconcile_at_start`) runs beside the job loop and retries
+every 5 s for up to five minutes while Postgres or the gateway is not up yet. It reads the
+gateway through `running_states()`, so a failed read is retried rather than taken as an empty
+box, and reads it again after the ledger so a load landing in between is not swept. A single
 try after a hard power cut (2026-12-14) met Postgres still replaying its WAL, was swallowed,
 and left the crashed model's RESIDENT row charged. The warm keeper then refused to reload the
 model ("62.3 promised") until the row was released by hand.
