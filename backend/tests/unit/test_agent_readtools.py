@@ -1545,6 +1545,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "1cf9b19c63a06844237d515ad31ab2fc25318c804b116e0cfde7ca30cbfbc7b9",
         ),
+        "generation_models.tool": (
+            "generation_models",
+            1,
+            "b0596863c17ed297e37951dca3c38ff9f2125dbcfe6dbcfbc9ffb35429e0bc15",
+        ),
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
         "generate_music.tool": (
             "generate_music",

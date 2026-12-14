@@ -107,6 +107,9 @@ OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image
 # toolkit (agent/musicmaketools.py), wired on the same ComfyUI gate as generate_image and
 # dropped from the registry without it.
 OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music", "make_loop"})
+# `generation_models` reports what those image and music tools run on (agent/genmodeltools.py),
+# on the same gate: with no on-box generation there is nothing to report.
+OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
 # jerv's on-box audio transcription sidecar, dropped from the registry when the
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})
@@ -1432,6 +1435,7 @@ def build_registry(
         optional=(
             OPTIONAL_IMAGE_TOOLS
             | OPTIONAL_MUSIC_TOOLS
+            | OPTIONAL_GENMODEL_TOOL
             | OPTIONAL_TRANSCRIBE_TOOL
             | OPTIONAL_SDR_TOOLS
             | OPTIONAL_VIDEO_TOOL
