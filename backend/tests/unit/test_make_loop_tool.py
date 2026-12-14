@@ -119,6 +119,7 @@ def scoped(monkeypatch: pytest.MonkeyPatch) -> list[SessionContext]:
         yield object()
 
     monkeypatch.setattr("jbrain.agent.musicmaketools.scoped_session", _scoped)
+    monkeypatch.setattr("jbrain.music.loop_store.scoped_session", _scoped)
     return seen
 
 
@@ -175,15 +176,27 @@ async def test_a_prompt_renders_a_track_sized_for_the_loop(scoped: list[SessionC
 
 
 @pytest.mark.asyncio
-async def test_a_prompt_with_no_bars_asks_for_sixteen_within_the_length_cap(
+async def test_a_prompt_with_no_bars_asks_for_thirty_two_within_the_length_cap(
     scoped: list[SessionContext],
 ) -> None:
     render = _Render(row=_track(bpm=40))
     await _make(render, _Repo({}), _Blobs({"sha-src": _wav(10)}))(
         {"prompt": "drone", "bpm": 40}, _ctx()
     )
-    # 16 bars at 40 BPM would be 6 s a bar, past the 240 s cap: it shrinks to what fits.
+    # 32 bars at 40 BPM would be 6 s a bar, past the 240 s cap: it shrinks to what fits.
     assert render.calls[0]["duration_s"] <= 240
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_with_no_bars_renders_a_minutes_long_loop(
+    scoped: list[SessionContext],
+) -> None:
+    """Game music wants long loops: 32 bars of 4/4 at 120 BPM is 64 s of loop."""
+    render = _Render(row=_track())
+    await _make(render, _Repo({}), _Blobs({"sha-src": _wav(10)}))(
+        {"prompt": "drone", "bpm": 120}, _ctx()
+    )
+    assert render.calls[0]["duration_s"] >= 64
 
 
 @pytest.mark.parametrize(
@@ -191,7 +204,7 @@ async def test_a_prompt_with_no_bars_asks_for_sixteen_within_the_length_cap(
     [
         ({}, "exactly one source"),
         ({"source_music_id": "x", "prompt": "y"}, "exactly one source"),
-        ({"source_music_id": "x", "bars": 0}, "`bars` must be a whole number from 1 to 64"),
+        ({"source_music_id": "x", "bars": 0}, "`bars` must be a whole number from 1 to 256"),
         ({"source_music_id": "x", "bars": 2.5}, "`bars` must be a whole number"),
         ({"prompt": "y", "bpm": 60, "bars": 64, "time_signature": "6"}, "at most 37 bars"),
         ({"prompt": "y", "time_signature": "x/4"}, "`time_signature` must be one of"),

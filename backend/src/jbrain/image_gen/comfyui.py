@@ -125,16 +125,25 @@ INSTRUMENTAL_LYRICS = "[Instrumental]"
 # voice named in the caption and the lyrics tagged by section. What the owner typed is stored
 # as typed; only what the encoder reads gains the missing half.
 _VOICE_WORDS = re.compile(
-    r"\b(vocal|vocals|voice|voices|sung|singing|singer|sings|choir|rap|rapping)\b", re.I
+    r"\b(vocal\w*|voices?|sung|sing(?:s|er|ers|ing)?|choir|choral|rap(?:s|per|pers|ping)?"
+    r"|a ?cappella|acapella|duet|tenor|soprano|humming)\b",
+    re.I,
 )
 _SECTION_TAG = re.compile(r"^\s*\[[^\]]+\]", re.M)
+_ONLY_TAG = re.compile(r"^\s*\[[^\]]*\]\s*$")
 
 
 def sung_caption(caption: str, lyrics: str | None) -> str:
-    """The caption the encoder reads: a sung track's gains "vocals" unless it names a voice."""
-    if not lyrics or _VOICE_WORDS.search(caption):
+    """The caption the encoder reads: a sung track's gains "vocals" unless it names a voice.
+    Lyrics that are only section tags (`[Instrumental]`, `[Intro - ambient]`) sing nothing, so
+    they leave the caption alone."""
+    if not lyrics or _VOICE_WORDS.search(caption) or not _has_words(lyrics):
         return caption
     return f"{caption.rstrip().rstrip(',')}, vocals" if caption.strip() else "vocals"
+
+
+def _has_words(lyrics: str) -> bool:
+    return any(line.strip() and not _ONLY_TAG.match(line) for line in lyrics.splitlines())
 
 
 def sung_lyrics(lyrics: str) -> str:

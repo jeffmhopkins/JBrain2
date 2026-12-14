@@ -91,6 +91,11 @@ function stubFetch({ library = [], installed = true, xlInstalled = true, generat
       if (!res.ok) return res;
       return jsonResponse(doneJob(await res.json()), 202);
     }
+    if (/\/api\/music\/generated\/[^/]+\/loop$/.test(path) && method === "POST") {
+      const bars = JSON.parse(String(init?.body)).bars;
+      const made = track({ id: "loop1", loopBars: bars ?? 64, mediaType: "audio/flac" });
+      return jsonResponse({ track: made, seamOk: true }, 201);
+    }
     if (/\/api\/music\/generated\/[^/]+$/.test(path) && method === "DELETE") {
       return new Response(null, { status: 204 });
     }
@@ -221,6 +226,30 @@ describe("MusicScreen", () => {
     expect([body.lyrics, body.language]).toEqual(["[verse]\nthe road home", "fr"]);
   });
 
+  it("auto length sizes the track from the lyrics, and leaves with Instrumental", async () => {
+    const m = stubFetch({});
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    expect(screen.queryByRole("button", { name: "auto" })).not.toBeInTheDocument();
+    fireEvent.change(promptField(), { target: { value: "children's song, female vocal" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lyrics" }));
+    const lines = Array.from({ length: 16 }, (_, i) => `line ${i}`);
+    fireEvent.change(screen.getByLabelText("lyrics"), {
+      target: {
+        value: ["[Verse]", ...lines.slice(0, 8), "[Chorus]", ...lines.slice(8)].join("\n"),
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "auto" }));
+    // 16 lines x 2 bars + 2 tags + 4 bars = 38 bars of 4/4 at 90 BPM: 101 s, so 110 s.
+    expect(screen.getByText("auto: 1:50 for these lyrics")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Render track" }));
+    await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
+    const post = m.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).durationS).toBe(110);
+    fireEvent.click(screen.getByRole("button", { name: "Instrumental" }));
+    expect(screen.queryByRole("button", { name: "auto" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1 min" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("the XL switch sends the XL model, and Reuse of an XL track keeps it", async () => {
     const m = stubFetch({ library: [track({ id: "x1", model: "ace-step-1.5-xl-turbo" })] });
     render(<MusicScreen onClose={noop} onOpenModels={noop} />);
@@ -285,6 +314,20 @@ describe("MusicScreen", () => {
     await waitFor(() => expect(m.mock.calls.some(([, i]) => i?.method === "POST")).toBe(true));
     const post = m.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body)).lyrics).toBe("");
+  });
+
+  it("Loop offers short cells and Longest, and Longest sends no bar count", async () => {
+    const m = stubFetch({ library: [track({ id: "song" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Derelict hull/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Loop" }));
+    for (const name of ["4 bars", "8 bars", "16 bars", "32 bars", "Longest"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Longest" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Longest" })).toBeNull());
+    const post = m.mock.calls.find(([u]) => String(u).endsWith("/api/music/generated/song/loop"));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ bars: null });
   });
 
   it("Reuse of a sung track brings back its lyrics, and the sheet shows them", async () => {

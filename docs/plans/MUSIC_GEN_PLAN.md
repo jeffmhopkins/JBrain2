@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -75,7 +75,11 @@ Then, on the owner's word the same evening:
   encoder delay is a gap at every repeat. `make_loop` loops a track from the chat, or renders
   one sized for the loop from a prompt, and stores the loop as its own `generated_music` row
   (`loop_bars`, `source_id`, migration 0305; the audio route now serves each row's stored
-  type). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
+  type). A loop defaults to 32 bars and may run to 256, and with no bar count the cut takes the
+  longest whole 4-bar phrase run that fits, since game music wants minutes-long loops (owner,
+  2026-12-14); short cells stay for chord beds. The Music screen's **Loop** action makes the
+  same cut through `POST /api/music/generated/{id}/loop` (`music/loop_store.py` is the shared
+  cut-and-store). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
   repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
 
 Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at

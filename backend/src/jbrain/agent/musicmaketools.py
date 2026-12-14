@@ -17,7 +17,6 @@ model). Every failure is a sentence for the model, not a stack trace.
 
 from __future__ import annotations
 
-import asyncio
 import math
 import re
 from dataclasses import dataclass
@@ -50,6 +49,7 @@ from jbrain.image_gen.render import (
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop as looper
+from jbrain.music import loop_store
 from jbrain.storage import BlobStore
 
 if TYPE_CHECKING:
@@ -67,8 +67,10 @@ _MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
 _METRE_LABELS = {"2": "2/4", "3": "3/4", "4": "4/4", "6": "6/8"}
 # A loop asked for with no length: sixteen bars is a scene's worth of music before it repeats.
-_DEFAULT_LOOP_BARS = 16
-_MAX_LOOP_BARS = 64
+# Game music wants long loops, minutes not seconds (owner, 2026-12-14: "don't cut it all
+# short"): a new track defaults to 32 bars, and the cap is the most a 4 min track can hold.
+_DEFAULT_LOOP_BARS = 32
+_MAX_LOOP_BARS = 256
 
 # Every failure the render core is documented to raise; anything else is a bug and
 # propagates to the loop's own handler rather than being dressed up as a sentence.
@@ -158,13 +160,16 @@ def build_music_make_handlers(
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Cutting a seamless loop")
         try:
-            audio = await blob_store.get(source.blob_sha256)
+            row, made = await loop_store.store_loop(
+                source,
+                bars,
+                ctx=ctx.session,
+                blob_store=blob_store,
+                repo=repo,
+                maker=maker,
+            )
         except FileNotFoundError:
             return "That track's audio is missing from the box, so it cannot be looped."
-        try:
-            made, flac = await asyncio.to_thread(
-                _cut, audio, source.bpm, int(source.timesignature), bars
-            )
         except looper.LoopError as exc:
             if plan is None or "holds at most" not in str(exc):
                 return str(exc)
@@ -172,26 +177,6 @@ def build_music_make_handlers(
             return (
                 f"{exc} The track it rendered is kept (music_id {source.id}): make_loop it"
                 " again with source_music_id and fewer bars."
-            )
-        sha = await blob_store.put(flac)
-        async with scoped_session(maker, ctx.session) as session:
-            row = await repo.insert(
-                session,
-                blob_sha256=sha,
-                media_type=looper.LOOP_MEDIA_TYPE,
-                model=source.model,
-                prompt=source.prompt,
-                duration_s=round(made.seconds, 3),
-                bpm=source.bpm,
-                keyscale=source.keyscale,
-                timesignature=source.timesignature,
-                steps=source.steps,
-                seed=source.seed,
-                render_seconds=source.render_seconds,
-                lyrics=source.lyrics,
-                language=source.language,
-                loop_bars=made.bars,
-                source_id=source.id,
             )
         return _shown_loop(row, made.score, made.start_s)
 
@@ -264,12 +249,6 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         model=_model(arguments),
         bars=fits,
     )
-
-
-def _cut(data: bytes, bpm: int, beats: int, bars: int | None) -> tuple[looper.Loop, bytes]:
-    audio, rate = looper.decode(data)
-    made = looper.make_loop(audio, rate, bpm=bpm, beats_per_bar=beats, bars=bars)
-    return made, looper.encode_flac(made.audio, made.rate)
 
 
 def _prompt(arguments: dict) -> str:

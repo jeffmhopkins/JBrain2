@@ -554,6 +554,12 @@ def test_a_sung_track_names_its_voice_and_its_section() -> None:
     assert sung_caption("folk, female breathy vocal", "la") == "folk, female breathy vocal"
     assert sung_caption("choir, organ", "la") == "choir, organ"
     assert sung_caption("ambient pads", None) == "ambient pads"
+    assert sung_caption("ambient pads", "[Intro - ambient]\n\n[Outro]") == "ambient pads"
+    assert sung_caption("ambient pads", "[Instrumental]") == "ambient pads"
+    assert sung_caption("folk, male vocalist", "la") == "folk, male vocalist"
+    assert sung_caption("a cappella", "la") == "a cappella"
+    # Words that only start like a voice word are not one.
+    assert sung_caption("rapid single", "la") == "rapid single, vocals"
     assert sung_lyrics("twinkle\nlittle star") == "[Verse]\ntwinkle\nlittle star"
     assert sung_lyrics("[chorus]\nla la") == "[chorus]\nla la"
     assert sung_lyrics("  [Verse 1]\nhi") == "  [Verse 1]\nhi"
