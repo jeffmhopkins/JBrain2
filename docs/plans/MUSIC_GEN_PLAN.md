@@ -81,8 +81,8 @@ Then, on the owner's word the same evening:
   same cut through `POST /api/music/generated/{id}/loop` (`music/loop_store.py` is the shared
   cut-and-store). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
   repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
-- **The library** (owner, 2026-12-14): the Library tab sorts by date (default), name, tag or
-  star, and every row is a swipe rail (Star, Name & tags, Share, Delete). The name, star, tags
+- **The library** (owner, 2026-12-14): the Library tab searches name, style, tags and lyrics,
+  filters by tag, sorts by date (default), name, tag or star, and every row is a swipe rail (Star, Name & tags, Share, Delete). The name, star, tags
   and an `in_library` flag are `generated_music` columns (migration 0306) behind a
   column-level UPDATE grant, so the render record itself stays immutable; `PATCH
   /api/music/generated/{id}` files a track. **jerv's tracks no longer land in the library by

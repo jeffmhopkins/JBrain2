@@ -1,5 +1,5 @@
-// The Music launcher's Library tab (owner, 2026-12-14): sort by date (the default), name, tag
-// or star; every row a SwipeRow whose rail stars, tags, shares and deletes, as the Chats list's
+// The Music launcher's Library tab (owner, 2026-12-14): a search over name, style, tags and
+// lyrics, a row of tag filters, and a sort by date (the default), name, tag or star; every row a SwipeRow whose rail stars, tags, shares and deletes, as the Chats list's
 // rows do, since a row with that many actions wants a menu rather than buttons. Play stays its
 // own button on the row. Tags are the owner's own; a track shares at a JShare link.
 
@@ -12,6 +12,7 @@ import {
   CopyIcon,
   PauseIcon,
   PlayIcon,
+  SearchIcon,
   SendIcon,
   ShareIcon,
   StarIcon,
@@ -74,6 +75,22 @@ export function groupByTag(tracks: GeneratedMusicOut[]): Array<[string, Generate
   return out;
 }
 
+/** Every word of the query somewhere in the track's name, style, tags or lyrics, so "goth
+ *  vocal" finds "Creepy goth female vocals". */
+export function matchesQuery(t: GeneratedMusicOut, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = [trackName(t), t.prompt, t.tags.join(" "), t.lyrics].join(" ").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/** The tracks carrying every picked tag (none picked: all of them). */
+export function withTags(tracks: GeneratedMusicOut[], picked: string[]): GeneratedMusicOut[] {
+  return picked.length === 0
+    ? tracks
+    : tracks.filter((t) => picked.every((p) => t.tags.includes(p)));
+}
+
 function readSort(): LibrarySort {
   try {
     const v = localStorage.getItem(SORT_KEY);
@@ -109,6 +126,16 @@ export function MusicLibrary({
   const [failed, setFailed] = useState<string | null>(null);
   const { isArmed, arm } = useArm();
   const known = [...new Set(tracks.flatMap((t) => t.tags))].sort();
+  const [query, setQuery] = useState("");
+  const [pickedTags, setPickedTags] = useState<string[]>([]);
+  // A tag filter whose last track lost the tag drops out rather than hiding everything.
+  const picked = pickedTags.filter((t) => known.includes(t));
+  const shown = withTags(tracks, picked).filter((t) => matchesQuery(t, query));
+
+  function toggleTag(tag: string): void {
+    setRailId(null);
+    setPickedTags(picked.includes(tag) ? picked.filter((t) => t !== tag) : [...picked, tag]);
+  }
 
   function setSort(next: LibrarySort): void {
     setSortState(next);
@@ -228,6 +255,34 @@ export function MusicLibrary({
 
   return (
     <>
+      <div className="musearch">
+        <SearchIcon size={16} />
+        <input
+          type="search"
+          aria-label="Search the library"
+          placeholder="Search name, style, tags or lyrics"
+          value={query}
+          onChange={(e) => {
+            setRailId(null);
+            setQuery(e.target.value);
+          }}
+        />
+      </div>
+      {known.length > 0 && (
+        <fieldset className="mutagfilter" aria-label="Show only tracks tagged">
+          {known.map((tag) => (
+            <button
+              key={tag}
+              type="button"
+              aria-pressed={picked.includes(tag)}
+              className={`mutag mutagpick${picked.includes(tag) ? " on" : ""}`}
+              onClick={() => toggleTag(tag)}
+            >
+              <TagIcon size={12} /> {tag}
+            </button>
+          ))}
+        </fieldset>
+      )}
       <fieldset className="mumseg musort" aria-label="Sort the library by">
         {SORTS.map((s) => (
           <button
@@ -247,14 +302,29 @@ export function MusicLibrary({
         </p>
       )}
       {sort === "tag" ? (
-        groupByTag(tracks).map(([tag, group]) => (
+        groupByTag(shown).map(([tag, group]) => (
           <section key={tag || "untagged"} className="mutaggroup" aria-label={tag || "untagged"}>
             <div className="musect mutaghead">{tag || "untagged"}</div>
             <div className="murows">{group.map((t) => row(t, tag))}</div>
           </section>
         ))
       ) : (
-        <div className="murows">{sortTracks(tracks, sort).map((t) => row(t, ""))}</div>
+        <div className="murows">{sortTracks(shown, sort).map((t) => row(t, ""))}</div>
+      )}
+      {shown.length === 0 && (
+        <div className="muempty">
+          No tracks match.{" "}
+          <button
+            type="button"
+            className="mulink"
+            onClick={() => {
+              setQuery("");
+              setPickedTags([]);
+            }}
+          >
+            Clear the search and filters
+          </button>
+        </div>
       )}
       {editing && (
         <TrackFileSheet

@@ -1,7 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GeneratedMusicOut, type ShareItem, api } from "../api/client";
-import { MusicLibrary, groupByTag, sortTracks, trackName } from "./MusicLibrary";
+import {
+  MusicLibrary,
+  groupByTag,
+  matchesQuery,
+  sortTracks,
+  trackName,
+  withTags,
+} from "./MusicLibrary";
 import type { TrackPlayer } from "./MusicPlayer";
 
 function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
@@ -108,6 +115,23 @@ describe("the library's order", () => {
   });
 });
 
+describe("the library's search and filters", () => {
+  it("matches every word across name, style, tags and lyrics", () => {
+    const t = track({ title: "Night drive", prompt: "creepy goth, female vocals", tags: ["boss"] });
+    expect(matchesQuery(t, "goth VOCAL")).toBe(true);
+    expect(matchesQuery(t, "night boss")).toBe(true);
+    expect(matchesQuery(t, "goth jazz")).toBe(false);
+    expect(matchesQuery(track({ lyrics: "the kettle sings" }), "kettle")).toBe(true);
+    expect(matchesQuery(t, "  ")).toBe(true);
+  });
+
+  it("keeps the tracks carrying every picked tag", () => {
+    expect(withTags(LIB, []).length).toBe(3);
+    expect(withTags(LIB, ["combat"]).map((t) => t.id)).toEqual(["c"]);
+    expect(withTags(LIB, ["combat", "calm"])).toEqual([]);
+  });
+});
+
 describe("MusicLibrary", () => {
   afterEach(() => {
     cleanup();
@@ -126,6 +150,26 @@ describe("MusicLibrary", () => {
     cleanup();
     show();
     expect(names()[0]).toBe("Starport bustle");
+  });
+
+  it("search narrows the rows, and an empty result offers to clear", () => {
+    show();
+    fireEvent.change(screen.getByLabelText("Search the library"), { target: { value: "zen" } });
+    expect(names()).toEqual(["Zen garden"]);
+    fireEvent.change(screen.getByLabelText("Search the library"), { target: { value: "jazz" } });
+    expect(screen.getByText(/No tracks match/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear the search and filters" }));
+    expect(names().length).toBe(3);
+  });
+
+  it("a tag filter shows only its tracks, and tapping it again shows all", () => {
+    show();
+    const calm = screen.getByRole("button", { name: "calm" });
+    fireEvent.click(calm);
+    expect(calm.getAttribute("aria-pressed")).toBe("true");
+    expect(names()).toEqual(["Starport bustle"]);
+    fireEvent.click(calm);
+    expect(names().length).toBe(3);
   });
 
   it("the Tag sort shows a heading per tag", () => {

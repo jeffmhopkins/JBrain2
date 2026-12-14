@@ -26594,6 +26594,57 @@ button.task-band:active {
   border-color: transparent;
   font-family: inherit;
 }
+.musearch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 4px 0 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 0 12px;
+  min-height: 44px;
+  color: var(--text-3);
+}
+.musearch:focus-within {
+  border-color: var(--mu);
+}
+.musearch input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.musearch input::placeholder {
+  color: var(--text-3);
+}
+.mutagfilter {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  scrollbar-width: none;
+}
+.mutagfilter .mutagpick {
+  flex: none;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.mutagpick.on {
+  color: var(--mu);
+  background: var(--mu-tint);
+  border-color: transparent;
+}
 .musort {
   margin: 4px 0 10px;
   padding: 0;
