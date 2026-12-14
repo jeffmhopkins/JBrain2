@@ -68,21 +68,6 @@ def test_children_stop_at_the_pool_but_the_root_reserve_survives() -> None:
     assert tree.tree_budget - tree.spent == tree.root_reserve
 
 
-def test_children_stop_early_when_a_stage_reserve_is_carved() -> None:
-    """The spend-time stop honors `stage_reserve`, so a greedy producer fan is halted
-    at the reserve — never allowed to eat the slice a staged final wave was promised.
-    Matches the admission gate: `children_exhausted` is exactly `children_remaining() == 0`."""
-    tree = TreeState.rooted(800_000)  # children pool 10.0M
-    tree.stage_reserve = 600_000  # carve a review slice off the pool
-    tree.charge(9_400_000)  # producers have eaten the pool DOWN TO the reserve
-    assert tree.children_remaining() == 0
-    assert tree.children_exhausted()  # a producer child must stop, leaving the reserve
-    assert not tree.root_exhausted()  # neither reserve has been touched
-    tree.stage_reserve = 0  # the reserved stage is reached — its slice is released
-    assert tree.children_remaining() == 600_000
-    assert not tree.children_exhausted()  # the review child may now spend it
-
-
 def test_root_exhausts_only_at_the_whole_pool() -> None:
     tree = TreeState.rooted(800_000)
     tree.charge(tree.tree_budget)  # spend the whole tree, reserve included
@@ -103,34 +88,21 @@ def test_unseeded_budget_is_inert() -> None:
     assert not tree.children_exhausted()
 
 
-def test_out_of_time_tracks_the_staged_deadline() -> None:
-    """F2: the staged wall-clock deadline is the structural bound the per-child clock
-    never provided; an unbounded (None) deadline never fires."""
+def test_seconds_left_tracks_the_tree_deadline() -> None:
+    """Each child's timeout is clamped to what is left of the tree deadline; an unbounded
+    (None) deadline leaves only the per-child clock."""
     import time
 
-    assert TreeState(deadline=time.monotonic() - 1).out_of_time()
-    assert not TreeState(deadline=time.monotonic() + 100).out_of_time()
-    assert not TreeState().out_of_time()  # no deadline → never
-
-
-def test_children_remaining_honors_the_final_wave_reserve() -> None:
-    """F2: the staged final-wave reserve is carved off the children's pool so an
-    over-spending earlier wave cannot starve the deliverable wave. 0 for a flat fan."""
-    tree = TreeState(tree_budget=500_000, root_reserve=100_000)
-    assert tree.children_remaining() == 400_000  # no stage reserve by default
-    tree.stage_reserve = 150_000
-    assert tree.children_remaining() == 250_000
-    assert not tree.can_admit_budget(3)  # 250k < 3 × 125k floor
-    tree.stage_reserve = 0  # released to the final wave
-    assert tree.children_remaining() == 400_000
+    assert TreeState(deadline=time.monotonic() - 1).seconds_left() == 0.0
+    left = TreeState(deadline=time.monotonic() + 100).seconds_left()
+    assert left is not None and 0 < left <= 100
+    assert TreeState().seconds_left() is None  # no deadline → unbounded
 
 
 def test_rooted_stamps_a_wall_clock_deadline() -> None:
-    """A rooted tree carries the staged deadline (a flat fan ignores it)."""
     tree = TreeState.rooted(800_000)
     assert tree.deadline is not None
-    assert not tree.out_of_time()
-    assert tree.stage_reserve == 0
+    assert (tree.seconds_left() or 0) > 0
 
 
 def test_only_the_root_spawns() -> None:

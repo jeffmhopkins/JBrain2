@@ -442,10 +442,10 @@ def _with_structured_data(out: str, result: FetchResult, *, offset: int, find: s
     return out + block
 
 
-def _with_budget_note(out: str, note: str) -> str:
-    """Append a tool-budget note to a handler result while preserving a ToolOutput's
-    `web_sources` (a fetched page stays citable). Plain-str results just get the text
-    appended. The result brief rides along too, so a note never costs the chip its title."""
+def _with_note(out: str, note: str) -> str:
+    """Append a note to a handler result while preserving a ToolOutput's `web_sources` (a
+    fetched page stays citable). Plain-str results just get the text appended. The result
+    brief rides along too, so a note never costs the chip its title."""
     if not note:
         return out
     if isinstance(out, ToolOutput):
@@ -531,35 +531,6 @@ def build_web_handlers(
         query = str(arguments.get("query", "")).strip()
         if not query:
             return "web_search needs a non-empty query."
-        # Hard search budget (scouts only; None = uncapped). Enforced HERE, in the engine,
-        # because the prompt's "AT MOST N searches" ceiling is one gpt-oss ignores — it runs
-        # to the step cap regardless (MODEL_PROMPTING.md). Refuse once spent, WITHOUT a network
-        # call, and point the model at web_fetch + returning its sources. The check and the
-        # increment sit together with no await between them, so even a concurrently-dispatched
-        # batch of searches can't slip past the ceiling.
-        budget = ctx.search_budget
-        if budget is not None and budget.exhausted:
-            return (
-                f"SEARCH BUDGET SPENT — you have used all {budget.limit} of your web_search "
-                "calls and cannot search again. Do not keep trying to search. Open the leads "
-                "you already found with web_fetch, then END your reply with the RECOMMENDED "
-                "SOURCES: block."
-            )
-        if budget is not None:
-            budget.used += 1
-        budget_note = ""
-        if budget is not None:
-            left = budget.remaining
-            budget_note = (
-                f"\n\n[SEARCH BUDGET: {left} web_search call(s) left of {budget.limit}"
-                + (
-                    " — that was your LAST one; stop searching, web_fetch your leads, and return"
-                    " your RECOMMENDED SOURCES."
-                    if left == 0
-                    else ". web_fetch is unlimited."
-                )
-                + "]"
-            )
         limit = max(1, min(int(arguments.get("limit", 6) or 6), _MAX_LIMIT))
         # Optional recency window (SearXNG time_range) — "prices this week", a recent release.
         # A bad value is ignored (widest results) rather than erroring; blank = no window.
@@ -577,7 +548,7 @@ def build_web_handlers(
         try:
             result = await search.search(query, limit, time_range=since, options=options)
         except WebSearchError as exc:
-            return str(exc) + budget_note
+            return str(exc)
         # The client already retried a blanked window without it (search.py). Say so, because
         # the model chose the window and would otherwise read widened results as if they were
         # filtered — and because "today's showtimes" is the very question that tempts a `since`
@@ -597,14 +568,14 @@ def build_web_handlers(
         hits = result.hits
         if not hits:
             if extras:
-                return ToolOutput(extras + window_note + health_note + budget_note)
+                return ToolOutput(extras + window_note + health_note)
             # A window that blanked the search has ALREADY been retried away, so rewording the
             # query is the only thing left to vary — say that, or the model spends its whole
             # turn rephrasing against a filter that was never the problem.
             tried = (
                 f" (searched the last {window}, then again with no time limit)" if window else ""
             )
-            return f"No web results for '{query}'{tried}." + health_note + budget_note
+            return f"No web results for '{query}'{tried}." + health_note
         # Drop hits on a host recently found paywalled/bot-walled/unreadable (the 24h skip
         # list) — reading one would only waste a fetch on a wall — and tell the model how many
         # were hidden so it knows the result set was pruned, not thin.
@@ -616,13 +587,12 @@ def build_web_handlers(
         )
         if not kept:
             if extras:
-                return ToolOutput(extras + note + window_note + health_note + budget_note)
+                return ToolOutput(extras + note + window_note + health_note)
             return (
                 f"No usable web results for '{query}': all {hidden} were on sites recently found"
                 " paywalled or inaccessible (skipped for the next day). Try a different query."
                 + window_note
                 + health_note
-                + budget_note
             )
         lines = [
             f"- {h.title}\n  {h.url}"
@@ -642,14 +612,7 @@ def build_web_handlers(
             " read the page before reporting or citing anything from it):"
         )
         return ToolOutput(
-            extras
-            + header
-            + "\n"
-            + "\n".join(lines)
-            + note
-            + window_note
-            + health_note
-            + budget_note,
+            extras + header + "\n" + "\n".join(lines) + note + window_note + health_note,
             web_sources=web_sources,
         )
 
@@ -662,41 +625,17 @@ def build_web_handlers(
         since = str(arguments.get("since", "day")).strip().lower() or "day"
         if since not in NEWS_TIME_RANGES:
             since = "day"
-        # News search hits the same upstreams as web_search, so it draws on the SAME scout
-        # budget — else a scout could sidestep its ceiling by switching tools (agents.py).
-        budget = ctx.search_budget
-        if budget is not None and budget.exhausted:
-            return (
-                f"SEARCH BUDGET SPENT — you have used all {budget.limit} of your search "
-                "calls and cannot search again. Open the leads you already found with "
-                "web_fetch, then END your reply with the RECOMMENDED SOURCES: block."
-            )
-        if budget is not None:
-            budget.used += 1
-        budget_note = ""
-        if budget is not None:
-            left = budget.remaining
-            budget_note = (
-                f"\n\n[SEARCH BUDGET: {left} search call(s) left of {budget.limit}"
-                + (
-                    " — that was your LAST one; stop searching, web_fetch your leads, and return"
-                    " your RECOMMENDED SOURCES."
-                    if left == 0
-                    else ". web_fetch is unlimited."
-                )
-                + "]"
-            )
         limit = max(1, min(int(arguments.get("limit", 6) or 6), _MAX_LIMIT))
         if emit:
             emit("web_search", f"news: {query}")
         try:
             hits = await search.search_news(query, time_range=since, limit=limit)
         except WebSearchError as exc:
-            return str(exc) + budget_note
+            return str(exc)
         if not hits:
             return (
                 f"No recent news for '{query}' in the last {since}. Try a broader `since` "
-                "(week/month) or a different topic." + budget_note
+                "(week/month) or a different topic."
             )
         # Drop hosts on the 24h paywall/bot-wall skip list, same as web_search — a listed outlet
         # (a Reuters/WSJ that already blocked us) is a dead lead the reader can't open.
@@ -710,7 +649,6 @@ def build_web_handlers(
             return (
                 f"No usable news for '{query}': all {hidden} were on sites recently found "
                 "paywalled or inaccessible (skipped for the next day). Try a different topic."
-                + budget_note
             )
         # Each line leads with the article's own date (freshness at a glance) and its outlet, then
         # the URL and snippet — a dated lead the reader opens, ordered by SearXNG's blended rank.
@@ -733,48 +671,23 @@ def build_web_handlers(
                 f"\n\n(The news engines that filter by date were unavailable, so these are the"
                 f" unfiltered results kept to the last {since} by each story's own date.)"
             )
-        return ToolOutput(
-            header + "\n" + "\n".join(lines) + note + budget_note, web_sources=web_sources
-        )
+        return ToolOutput(header + "\n" + "\n".join(lines) + note, web_sources=web_sources)
 
     async def science_search_tool(arguments: dict, ctx: ToolContext) -> str:
         query = str(arguments.get("query", "")).strip()
         if not query:
             return "science_search needs a non-empty query."
-        # Shares the scout's search budget like web_search/news_search (same anti-bypass reason).
-        budget = ctx.search_budget
-        if budget is not None and budget.exhausted:
-            return (
-                f"SEARCH BUDGET SPENT — you have used all {budget.limit} of your search "
-                "calls and cannot search again. Open the leads you already found with "
-                "web_fetch, then END your reply with the RECOMMENDED SOURCES: block."
-            )
-        if budget is not None:
-            budget.used += 1
-        budget_note = ""
-        if budget is not None:
-            left = budget.remaining
-            budget_note = (
-                f"\n\n[SEARCH BUDGET: {left} search call(s) left of {budget.limit}"
-                + (
-                    " — that was your LAST one; stop searching, web_fetch your leads, and return"
-                    " your RECOMMENDED SOURCES."
-                    if left == 0
-                    else ". web_fetch is unlimited."
-                )
-                + "]"
-            )
         limit = max(1, min(int(arguments.get("limit", 6) or 6), _MAX_LIMIT))
         if emit:
             emit("web_search", f"science: {query}")
         try:
             hits = await search.search_science(query, limit)
         except WebSearchError as exc:
-            return str(exc) + budget_note
+            return str(exc)
         if not hits:
             return (
                 f"No scholarly results for '{query}'. Try different terms, or web_search for a "
-                "review/secondary source." + budget_note
+                "review/secondary source."
             )
         blocked = await domain_skips.active_hosts() if domain_skips is not None else frozenset()
         kept = [h for h in hits if normalize_host(h.url) not in blocked]
@@ -785,7 +698,7 @@ def build_web_handlers(
         if not kept:
             return (
                 f"No usable scholarly results for '{query}': all {hidden} were on sites recently "
-                "found paywalled or inaccessible. Try different terms." + budget_note
+                "found paywalled or inaccessible. Try different terms."
             )
         # Each line carries the paper's authors + date (the citation signal) then URL + abstract
         # snippet — a scholarly lead the reader opens (an arXiv/PMC page, often with a free PDF).
@@ -800,9 +713,7 @@ def build_web_handlers(
             " it before reporting or citing. Prefer a peer-reviewed/primary source over a preprint"
             " when both exist):"
         )
-        return ToolOutput(
-            header + "\n" + "\n".join(lines) + note + budget_note, web_sources=web_sources
-        )
+        return ToolOutput(header + "\n" + "\n".join(lines) + note, web_sources=web_sources)
 
     async def news_feed_tool(arguments: dict, ctx: ToolContext) -> str:
         # Curated per-category RSS/Atom pull (docs/plans/NEWS_FEED_PLAN.md): dated article leads,
@@ -813,32 +724,6 @@ def build_web_handlers(
         known = ", ".join(feeds.categories())
         if not category:
             return f"news_feed needs a category — one of: {known}."
-        # news_feed is a DISCOVERY call like news_search, so it draws on the SAME scout search
-        # budget: a scout can't turn one tool into an unbounded fan of outbound feed fetches (the
-        # model runs to its step cap regardless of the prompt), and can't dodge the search ceiling
-        # by pulling feeds instead of searching. Uncapped outside the scout (budget is None).
-        budget = ctx.search_budget
-        if budget is not None and budget.exhausted:
-            return (
-                f"SEARCH BUDGET SPENT — you have used all {budget.limit} of your search "
-                "calls and cannot search again. Open the leads you already found with "
-                "web_fetch, then END your reply with the RECOMMENDED SOURCES: block."
-            )
-        if budget is not None:
-            budget.used += 1
-        budget_note = ""
-        if budget is not None:
-            left = budget.remaining
-            budget_note = (
-                f"\n\n[SEARCH BUDGET: {left} search call(s) left of {budget.limit}"
-                + (
-                    " — that was your LAST one; stop searching, web_fetch your leads, and return"
-                    " your RECOMMENDED SOURCES."
-                    if left == 0
-                    else ". web_fetch is unlimited."
-                )
-                + "]"
-            )
         since = str(arguments.get("since", "day")).strip().lower() or "day"
         limit = max(1, min(int(arguments.get("limit", 8) or 8), _MAX_LIMIT))
         if emit:
@@ -847,12 +732,11 @@ def build_web_handlers(
             items = await feeds.fetch_category(category, since=since, limit=limit)
         except WebFetchError as exc:
             # The client swallows per-feed errors; this only fires on an unexpected failure.
-            return str(exc) + budget_note
+            return str(exc)
         if not items:
             return (
                 f"No feed items for category '{category}' in the last {since} (known categories: "
                 f"{known}). Try a broader `since`, a different category, or news_search."
-                + budget_note
             )
         # Drop hosts on the 24h paywall/bot-wall skip list, same as news_search — a listed outlet
         # is a dead lead the reader can't open (and a stale full-body item isn't worth citing).
@@ -865,9 +749,7 @@ def build_web_handlers(
         if not kept:
             return (
                 f"No usable feed items for '{category}': all {hidden} were on sites recently found"
-                " paywalled or inaccessible. Try a different category or news_search."
-                + note
-                + budget_note
+                " paywalled or inaccessible. Try a different category or news_search." + note
             )
         blocks: list[str] = []
         for it in kept:
@@ -894,14 +776,14 @@ def build_web_handlers(
             " web_fetch them again). Items marked 'lead only' are UNVERIFIED leads — web_fetch the"
             " URL and read the page before citing. Check each item's date against today:"
         )
-        rendered = header + "\n\n" + "\n\n---\n\n".join(blocks) + note + budget_note
+        rendered = header + "\n\n" + "\n\n---\n\n".join(blocks) + note
         return ToolOutput(rendered, web_sources=web_sources)
 
     async def web_fetch_tool(arguments: dict, ctx: ToolContext) -> str:
         url = str(arguments.get("url", "")).strip()
         if not url:
             return "web_fetch needs a url."
-        # The provenance gate, ahead of everything — the skip list, the budget, the network:
+        # The provenance gate, ahead of everything — the skip list, the network:
         # an address whose site the conversation never produced is one the model made up
         # (agent/url_provenance.py). A plain result, so no memo or skip list learns from it.
         refused = url_provenance.refusal(url, ctx.seen_sites)
@@ -949,34 +831,6 @@ def build_web_handlers(
                 )
         if method not in ("GET", "POST"):
             return "web_fetch method must be GET or POST."
-        # Hard fetch budget (scouts only; None = uncapped). Once web_search was capped, the
-        # scout's fetch loop became the new runaway — one scout pulled 23 pages through the
-        # reader fallback in ~10 min — so bound the reads too. web_fetch is the reader's
-        # lifeblood, so this ceiling is looser than search's; past it, refuse WITHOUT a network
-        # read and tell the scout to return its sources. Counted HERE, after arg validation, so
-        # only real fetch ATTEMPTS spend the budget (a bad-args return never does).
-        fbudget = ctx.fetch_budget
-        if fbudget is not None and fbudget.exhausted:
-            return (
-                f"FETCH BUDGET SPENT — you have opened all {fbudget.limit} of your web_fetch "
-                "pages and cannot fetch again. Stop opening pages. From what you have already "
-                "read, END your reply with the RECOMMENDED SOURCES: block (the best article "
-                "URLs you reached)."
-            )
-        if fbudget is not None:
-            fbudget.used += 1
-        fetch_note = ""
-        if fbudget is not None:
-            left = fbudget.remaining
-            fetch_note = (
-                f"\n\n[FETCH BUDGET: {left} web_fetch call(s) left of {fbudget.limit}"
-                + (
-                    " — that was your LAST page; stop fetching and return your RECOMMENDED SOURCES."
-                    if left == 0
-                    else "."
-                )
-                + "]"
-            )
         # A POST hits a JSON/search API endpoint the GET-only path can't. It does NOT take the
         # youtube path (a bare API call, not a video page) nor the failed-fetch backstop (that
         # keys a dead GET URL; the same endpoint is legitimately POSTed with different bodies) —
@@ -1005,19 +859,16 @@ def build_web_handlers(
                 )
             except WebFetchError as exc:
                 await _record_block(url, exc)
-                return _with_budget_note(str(exc), fetch_note)
+                return str(exc)
             await _remember(ctx, result, url, "web_fetch")
-            return _with_budget_note(
-                _present_result(
-                    result,
-                    url=url,
-                    offset=offset,
-                    find=find,
-                    find_regex=find_regex,
-                    outline_only=outline_only,
-                    extract=extract,
-                ),
-                fetch_note,
+            return _present_result(
+                result,
+                url=url,
+                offset=offset,
+                find=find,
+                find_regex=find_regex,
+                outline_only=outline_only,
+                extract=extract,
             )
         # A YouTube URL reads as a lightweight title+channel+description+captions view (no media
         # download, no GPU) that pages/keyword-jumps like any page. A None result (unresolvable —
@@ -1032,17 +883,14 @@ def build_web_handlers(
                     markdown, url=url, title=title, offset=offset, find=find, find_regex=find_regex
                 )
                 await _remember(ctx, result, url, "youtube")
-                return _with_budget_note(
-                    _present_result(
-                        result,
-                        url=url,
-                        offset=offset,
-                        find=find,
-                        find_regex=find_regex,
-                        outline_only=outline_only,
-                        extract=extract,
-                    ),
-                    fetch_note,
+                return _present_result(
+                    result,
+                    url=url,
+                    offset=offset,
+                    find=find,
+                    find_regex=find_regex,
+                    outline_only=outline_only,
+                    extract=extract,
                 )
         # A public GitHub repo/folder/file reads from a snapshot of the repo: the whole folder,
         # line-numbered files, a search across every file. Rendered through the same windowing
@@ -1057,7 +905,7 @@ def build_web_handlers(
                 page = await github.read(url, find=find, regex=find_regex or extract)
             except GitHubUnavailable as exc:
                 if not exc.fallback:
-                    return _with_budget_note(exc.message, fetch_note)
+                    return exc.message
                 if exc.plain_url:
                     # A file the snapshot lists but cannot show: read the raw file instead.
                     url = exc.plain_url
@@ -1089,20 +937,19 @@ def build_web_handlers(
                         outline_only=outline_only,
                         extract=extract and bool(page.find),
                     )
-                    return _with_budget_note(presented, fetch_note)
+                    return presented
         # Break the re-fetch loop: a URL that already failed this turn (a 404 the model
         # keeps reconstructing, a bot-wall) will keep failing, so refuse it without a
-        # network call and point at web_search instead of burning the budget on it. Keyed
+        # network call and point at web_search instead. Keyed
         # by URL only (offset-independent) — a dead page is dead at any offset.
         key = _fetch_key(url)
         prior = ctx.failed_fetches.get(key)
         if prior is not None:
             status = f"HTTP {prior}" if prior else "an error"
-            return _with_budget_note(
+            return (
                 f"You already fetched {url} this turn and it returned {status}. It will keep"
                 " failing — do not fetch it again. If it was a 404 the page does not exist at"
-                " that URL; web_search for the correct page (or a different source) instead.",
-                fetch_note,
+                " that URL; web_search for the correct page (or a different source) instead."
             )
         if emit:
             emit("web_fetch", url)
@@ -1122,7 +969,7 @@ def build_web_handlers(
             # for a day, and the snapshot path already reads around it.
             if not github_url:
                 await _record_block(url, exc)
-            return _with_budget_note(str(exc) + github_note, fetch_note)
+            return str(exc) + github_note
         await _remember(ctx, result, url, "web_fetch")
         browse_gate.record_fetch(ctx.browser_needed, result, url, offset=offset, find=find)
         presented = _present_result(
@@ -1136,7 +983,7 @@ def build_web_handlers(
         )
         presented = _with_structured_data(presented, result, offset=offset, find=find)
         hinted = _with_browse_hint(presented, result, url, ctx, offset=offset, find=find)
-        return _with_budget_note(hinted, github_note + fetch_note)
+        return _with_note(hinted, github_note)
 
     async def read_artifact_tool(arguments: dict, ctx: ToolContext) -> str:
         # read_artifact is only registered when the artifact store is wired, so these are

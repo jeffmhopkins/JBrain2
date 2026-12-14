@@ -10,7 +10,7 @@ from email.utils import formatdate
 import httpx
 import pytest
 
-from jbrain.agent.loop import ToolCallBudget, ToolContext, ToolOutput
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.db.session import SessionContext
 from jbrain.web.feeds import FeedClient
@@ -1507,22 +1507,6 @@ async def test_news_search_rejects_an_empty_query() -> None:
     assert "needs a non-empty query" in str(out)
 
 
-async def test_news_search_shares_the_scout_search_budget() -> None:
-    # news_search draws on the SAME ToolCallBudget as web_search, so a scout can't dodge its
-    # ceiling by switching tools: one news_search plus the cap's worth of web_search exhausts it.
-    handlers = build_web_handlers(
-        _searx(lambda r: httpx.Response(200, json=_SEARX_NEWS_OK)), WebFetcher()
-    )
-    ctx = _budget_ctx(1)
-    first = await handlers["news_search"]({"query": "fed"}, ctx)
-    assert isinstance(first, ToolOutput)  # the one allowed call succeeds
-    # The budget is now spent — a following web_search is refused by the shared counter.
-    second = await handlers["web_search"]({"query": "fed"}, ctx)
-    assert "SEARCH BUDGET SPENT" in str(second)
-
-
-# --- news_feed handler (curated per-category RSS/Atom) ------------------------
-
 _FEED_NOW = 1_786_000_000  # a fixed wall clock for deterministic recency windows
 _FEED_LONG = "This is a full feed article body sentence with substance. " * 20
 
@@ -1595,25 +1579,6 @@ async def test_news_feed_lists_known_categories_for_an_unknown_one() -> None:
     assert "No feed items" in out and "space" in out
 
 
-async def test_news_feed_shares_the_scout_search_budget() -> None:
-    # news_feed is a discovery call, so it draws on the SAME ToolCallBudget as web_search/
-    # news_search: a scout can't dodge the ceiling (or fan out unbounded feed fetches) by
-    # switching to feeds — one news_feed plus the cap's worth of search exhausts it.
-    feeds = _feed_client(
-        {"https://feed.example/rss": _feed_rss(_feed_summary("https://space.example/a"))},
-        {"space": ["https://feed.example/rss"]},
-    )
-    handlers = build_web_handlers(SearxngClient(""), WebFetcher(), feeds=feeds)
-    ctx = _budget_ctx(1)
-    first = await handlers["news_feed"]({"category": "space"}, ctx)
-    assert isinstance(first, ToolOutput)  # the one allowed call succeeds
-    second = await handlers["web_search"]({"query": "x"}, ctx)
-    assert "SEARCH BUDGET SPENT" in str(second)  # the shared counter is now spent
-
-
-# --- web_search extras (infobox + instant answers) and the recency window ------
-
-
 async def test_web_search_leads_with_the_infobox_and_answers() -> None:
     handlers = build_web_handlers(
         _searx(lambda r: httpx.Response(200, json=_SEARX_INFOBOX_OK)), WebFetcher()
@@ -1661,138 +1626,6 @@ async def test_science_search_requests_science_and_surfaces_authors() -> None:
     assert calls[0].url.params["categories"] == "science"
     assert "Vaswani, Shazeer, Parmar" in str(out) and "arxiv.org/abs/1706.03762" in str(out)
     assert out.web_sources[0].url == "https://arxiv.org/abs/1706.03762"
-
-
-async def test_science_search_shares_the_scout_budget() -> None:
-    handlers = build_web_handlers(
-        _searx(lambda r: httpx.Response(200, json=_SEARX_SCIENCE_OK)), WebFetcher()
-    )
-    ctx = _budget_ctx(1)
-    assert isinstance(await handlers["science_search"]({"query": "x"}, ctx), ToolOutput)
-    assert "SEARCH BUDGET SPENT" in str(await handlers["web_search"]({"query": "y"}, ctx))
-
-
-# --- scout search budget (the engine-enforced ceiling the prompt alone can't hold) ---
-
-
-def _budget_ctx(limit: int) -> ToolContext:
-    """A ToolContext carrying its own fresh, mutable search ToolCallBudget — one per test so the
-    `used` counter never leaks between them."""
-    return ToolContext(
-        session=SessionContext(principal_kind="owner"),
-        scopes=(),
-        search_budget=ToolCallBudget(limit=limit),
-    )
-
-
-def _fetch_budget_ctx(limit: int) -> ToolContext:
-    """A ToolContext with a fresh fetch ToolCallBudget (search left uncapped)."""
-    return ToolContext(
-        session=SessionContext(principal_kind="owner"),
-        scopes=(),
-        fetch_budget=ToolCallBudget(limit=limit),
-    )
-
-
-async def test_web_search_annotates_remaining_budget() -> None:
-    # Every search result tells the scout how many calls it has left — the "update the middle
-    # with searches left" contract — and points it at the uncapped web_fetch.
-    handlers = build_web_handlers(
-        _searx(lambda r: httpx.Response(200, json=_SEARX_OK)), WebFetcher()
-    )
-    out = await handlers["web_search"]({"query": "python news"}, _budget_ctx(8))
-    assert isinstance(out, ToolOutput)  # a served search still carries its citation sources
-    assert "SEARCH BUDGET: 7 web_search call(s) left of 8" in str(out)
-    assert "web_fetch is unlimited" in str(out)
-
-
-async def test_web_search_last_call_note_then_refusal() -> None:
-    # A limit of 2: the 2nd search is flagged as the last, and the 3rd is REFUSED by the engine
-    # — no network call is made for it — regardless of what the model tries.
-    calls: list[httpx.Request] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        calls.append(request)
-        return httpx.Response(200, json=_SEARX_OK)
-
-    handlers = build_web_handlers(_searx(handle), WebFetcher())
-    ctx = _budget_ctx(2)
-
-    first = str(await handlers["web_search"]({"query": "one"}, ctx))
-    assert "SEARCH BUDGET: 1 web_search call(s) left of 2" in first
-
-    second = str(await handlers["web_search"]({"query": "two"}, ctx))
-    assert "SEARCH BUDGET: 0 web_search call(s) left of 2" in second
-    assert "that was your LAST one" in second
-
-    # The 7th-search-style overflow: refused before any network call, and told to fetch + return.
-    refused = str(await handlers["web_search"]({"query": "three"}, ctx))
-    assert "SEARCH BUDGET SPENT" in refused
-    assert "RECOMMENDED SOURCES" in refused
-    assert len(calls) == 2  # the refused search never reached the network
-
-
-async def test_web_search_uncapped_by_default_has_no_budget_note() -> None:
-    # No budget on the context (every persona but the scout): the result is byte-for-byte what it
-    # always was — no budget annotation leaks into an ordinary agent's search.
-    handlers = build_web_handlers(
-        _searx(lambda r: httpx.Response(200, json=_SEARX_OK)), WebFetcher()
-    )
-    out = str(await handlers["web_search"]({"query": "python"}, CTX))
-    assert "SEARCH BUDGET" not in out
-
-
-async def test_web_fetch_annotates_remaining_budget() -> None:
-    # A served fetch tells the scout how many pages it has left AND stays citable (web_sources
-    # preserved through the annotation).
-    def handle(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=_HTML, headers={"content-type": "text/html"})
-
-    handlers = build_web_handlers(
-        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
-    )
-    out = await handlers["web_fetch"]({"url": "https://x.example/p"}, _fetch_budget_ctx(10))
-    assert isinstance(out, ToolOutput)
-    assert out.web_sources and out.web_sources[0].url == "https://x.example/p"
-    assert "FETCH BUDGET: 9 web_fetch call(s) left of 10" in str(out)
-
-
-async def test_web_fetch_last_page_note_then_refusal() -> None:
-    # A limit of 2: the 2nd fetch is flagged as the last, the 3rd is REFUSED with no network
-    # read — the fix for the scout that looped to 23 fetches.
-    urls: list[str] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        urls.append(str(request.url))
-        return httpx.Response(200, content=_HTML, headers={"content-type": "text/html"})
-
-    handlers = build_web_handlers(
-        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
-    )
-    ctx = _fetch_budget_ctx(2)
-
-    first = str(await handlers["web_fetch"]({"url": "https://x.example/1"}, ctx))
-    assert "FETCH BUDGET: 1 web_fetch call(s) left of 2" in first
-
-    second = str(await handlers["web_fetch"]({"url": "https://x.example/2"}, ctx))
-    assert "FETCH BUDGET: 0 web_fetch call(s) left of 2" in second
-    assert "that was your LAST page" in second
-
-    refused = str(await handlers["web_fetch"]({"url": "https://x.example/3"}, ctx))
-    assert "FETCH BUDGET SPENT" in refused
-    assert "RECOMMENDED SOURCES" in refused
-    assert not any("x.example/3" in u for u in urls)  # the refused fetch never hit the network
-
-
-async def test_web_fetch_uncapped_by_default_has_no_budget_note() -> None:
-    def handle(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=_HTML, headers={"content-type": "text/html"})
-
-    handlers = build_web_handlers(
-        SearxngClient(""), WebFetcher(transport=httpx.MockTransport(handle))
-    )
-    out = str(await handlers["web_fetch"]({"url": "https://x.example/p"}, CTX))
-    assert "FETCH BUDGET" not in out
 
 
 async def test_fetch_rejects_non_http_scheme() -> None:

@@ -1428,6 +1428,8 @@ function SubagentSynthesis({ data, onOpenSession }: ViewProps): ReactNode {
       persona: String(c.persona ?? ""),
       summary: typeof c.summary === "string" ? c.summary : "",
       sessionId: typeof c.session_id === "string" ? c.session_id : "",
+      // The skip and wave fields come only from chats that ran the staged fan removed in
+      // JERV_PLANS_AND_TASKS_PLAN P4; kept so those transcripts still render as they ran.
       skipped: c.skipped === true,
       skipReason: typeof c.skip_reason === "string" ? c.skip_reason : "",
       wave: typeof c.wave === "number" ? c.wave : 0,

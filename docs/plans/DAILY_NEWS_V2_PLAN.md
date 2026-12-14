@@ -62,9 +62,8 @@ is bounded by one writer pass, not a fan.
   `engine: briefing` (dropping the pipeline-only `news_feeds`/`min_reads` knobs — the builder
   gathers itself) and the `daily_news_v2` twin was deleted. The scheduled daily task points at the
   `daily_news` preset name, so it picked up the briefing engine with no scheduler change. The
-  pipeline's two-phase scout→read gather + feed pre-pull is now unused by any shipped preset
-  (still present for any future `min_reads` preset; the fetch-first tests exercise it via a
-  synthetic pipeline twin).
+  pipeline's two-phase scout→read gather + feed pre-pull was then unused by any shipped preset,
+  and was deleted with the pipeline and its preset knobs in `JERV_PLANS_AND_TASKS_PLAN.md` P4.
 
 ## V1 surface (shipped this plan)
 

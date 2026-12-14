@@ -4,11 +4,9 @@
 # reliable force-fetch/extract) → ONE tool-less writer over the real article text → a deterministic
 # section-completeness check → at most one repair. No scout/reader fan, no analyst/critique/revise.
 # The `briefing` engine gathers by FIXED beats (in daily_briefing.py), so `angles` below are unused
-# documentation and `news_feeds`/`min_reads` are intentionally absent (the builder pulls feeds
-# itself; those knobs are pipeline-only).
+# documentation (the builder pulls feeds itself).
 name: daily_news
 description: A spoken, text-to-speech-ready daily news briefing for the morning commute — top national, economy, world, heavy space-industry and AI coverage (SpaceX/Tesla/Musk whenever there's news), then local Space Coast (Port St. John & Titusville). Neutral multi-source synthesis, no sports or entertainment, about ten minutes read aloud.
-output_kind: brief
 sources: web
 engine: briefing
 # Keep only a rolling week of briefings: the nightly expiry sweep reaps a run 7 days on
