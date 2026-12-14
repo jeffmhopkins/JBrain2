@@ -215,7 +215,7 @@ CATALOG: tuple[ImageModel, ...] = (
         coload_gb_per_min=_ACE_COLOAD_GB_PER_MIN,
         steps=_ACE_STEPS,
         recommended=True,
-        note="Music from a style prompt, BPM, key and length (10 s to 4 min), instrumental or "
+        note="Music from a style prompt, BPM, key and length (10 s to 8 min), instrumental or "
         "sung from lyrics, 8 distilled steps, beside the loaded LLM. MIT.",
     ),
     # Recommended too, so Ops → Update fetches it and the Music screen can switch to it with no

@@ -211,7 +211,7 @@ async def test_a_prompt_with_no_bars_renders_a_minutes_long_loop(
         ({"source_music_id": "x", "prompt": "y"}, "exactly one source"),
         ({"source_music_id": "x", "bars": 0}, "`bars` must be a whole number from 1 to 256"),
         ({"source_music_id": "x", "bars": 2.5}, "`bars` must be a whole number"),
-        ({"prompt": "y", "bpm": 60, "bars": 64, "time_signature": "6"}, "at most 37 bars"),
+        ({"prompt": "y", "bpm": 60, "bars": 128, "time_signature": "6"}, "at most 77 bars"),
         ({"prompt": "y", "time_signature": "x/4"}, "`time_signature` must be one of"),
         ({"prompt": "y", "time_signature": "100"}, "`time_signature` must be one of"),
         ({"prompt": "y", "model": "huge"}, "`model` must be standard or xl"),

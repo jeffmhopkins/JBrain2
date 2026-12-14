@@ -123,7 +123,7 @@ def sung_lines(duration_s: float | None, bpm: int | None, beats: int) -> str:
             "bridge, about 20 to 28 sung lines. The track's length will follow the lyrics."
         )
     bar = beats * 60.0 / (bpm or 90)
-    lines = max(4, min(40, math.floor((duration_s / bar - 12) / 2)))
+    lines = max(4, min(90, math.floor((duration_s / bar - 12) / 2)))
     return (
         f"the track is {round(duration_s)} seconds, room for about {lines} sung lines in all. "
         "Fewer lines for a short track: a 30 second track is one verse or one chorus."

@@ -233,7 +233,7 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         raise _Invalid("`time_signature` must be one of 2, 3, 4 or 6.")
     beats = int(metre or MUSIC_DEFAULT_METRE)
     wanted = bars or _DEFAULT_LOOP_BARS
-    # At the slowest tempo and the longest bar one bar always fits (9 s a bar, 240 s a track),
+    # At the slowest tempo and the longest bar one bar always fits (9 s a bar, minutes a track),
     # so the default only satisfies the type checker.
     fits = max(
         (n for n in range(1, wanted + 1) if _loop_seconds(n, tempo, beats) <= MUSIC_MAX_S),

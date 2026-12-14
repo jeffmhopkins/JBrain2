@@ -85,6 +85,8 @@ def test_the_length_reckoning_matches_the_screens() -> None:
     assert "about 24 sung lines" in assist.sung_lines(120, 120, 4)
     assert "about 4 sung lines" in assist.sung_lines(10, 60, 4)
     assert "full song" in assist.sung_lines(None, None, 4)
+    # An 8 min track asks for a song that long, not a 4 min one.
+    assert "about 84 sung lines" in assist.sung_lines(480, 90, 4)
 
 
 async def test_an_empty_answer_is_asked_again_then_refused() -> None:
