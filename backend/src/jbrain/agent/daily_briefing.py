@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,15 +62,34 @@ _WRITER_MAX_TOKENS = 32000
 # the two deterministic, model-free steps (feeds+search, then force-fetch) are shown as their own
 # phases so the owner sees the zero-token gather happening, then the streamed writer.
 BRIEFING_PHASES: tuple[str, ...] = ("Gather", "Read", "Write")
-# The writer is streamed; flush the accumulated draft into the progress preview every ~this many
-# chars so the PWA renders the briefing being written without an event per token (mirrors the
-# pipeline synthesizer's _SYNTH_PREVIEW_STRIDE).
-_WRITE_PREVIEW_STRIDE = 240
-# A hybrid reasoner emits its `<think>` trace BEFORE any visible briefing text — often for minutes.
-# Stream that reasoning too so the Write pane shows the model working instead of a frozen empty
-# spinner (the 7-minute blank the owner hit). Only the TAIL is sent (the trace can run to
-# megabytes), on its own stride, as a live "thinking" ticker — never the whole accumulation.
-_REASON_PREVIEW_STRIDE = 200
+# The writer's draft and thinking are flushed to the progress preview on a clock, not a character
+# count: a 200-character stride made the thinking pane jump a sentence at a time (owner,
+# 2026-12-13). The PWA paces each frame out (`usePacedText`), so a frame twice a second already
+# reads as smooth streaming. It is not faster because every frame re-sends the whole draft and the
+# live turn buffers every frame, so the frame count is what a long, slow write costs in memory.
+# Only the TAIL of the thinking is sent, since it can run to megabytes; the PWA stitches the
+# overlapping tails back into one stream.
+PREVIEW_INTERVAL_S = 0.5
+# A frame also waits for this much new text, so a slow trickle doesn't re-send the draft for a word.
+PREVIEW_MIN_CHARS = 64
+
+
+class PreviewClock:
+    """When a streamed preview is due: once `PREVIEW_INTERVAL_S` has passed AND
+    `PREVIEW_MIN_CHARS` of new text has arrived since the last frame."""
+
+    def __init__(self) -> None:
+        self._at = 0.0
+        self._chars = 0
+
+    def due(self, chars: int) -> bool:
+        now = time.monotonic()
+        if now - self._at < PREVIEW_INTERVAL_S or chars - self._chars < PREVIEW_MIN_CHARS:
+            return False
+        self._at, self._chars = now, chars
+        return True
+
+
 _REASON_PREVIEW_TAIL = 1200
 
 # The builder's progress callback: `(step, label, preview, reasoning)`, where `step` is the 1-based
@@ -520,16 +540,18 @@ class DailyBriefingBuilder:
     ) -> _WriteOutcome:
         """One writer turn through the LLM adapter (never a provider SDK directly, invariant #1),
         using the pipeline's synthesizer system prompt. STREAMED so the caller can surface the
-        briefing being written live: `on_stream`, if given, receives `(draft, reasoning_tail)` every
-        ~stride chars on EITHER channel (and once more at the end). Both current values ride every
-        call so the progress event never drops one — the frozen empty Write pane the owner saw was
-        the writer thinking for minutes with its `<think>` trace discarded; now it streams. Usage is
-        recorded once at the router from the closing turn — the streamed chunks carry none — so
-        accounting is unchanged. Returns a `_WriteOutcome` with the text AND the stop-reason / token
-        diagnostics, so `build` can tell a hollow briefing apart from a real one and log why."""
+        briefing being written live: `on_stream`, if given, receives `(draft, reasoning_tail)`
+        whenever the `PreviewClock` says a frame is due (and once more at the end). Both current
+        values ride every call so the progress event never drops one — the frozen empty Write pane
+        the owner saw was the writer thinking for minutes with its `<think>` trace discarded; now it
+        streams. Usage is recorded once at the router from the closing turn — the streamed chunks
+        carry none — so accounting is unchanged. Returns a `_WriteOutcome` with the text AND the
+        stop-reason / token diagnostics, so `build` can tell a hollow briefing apart from a real one
+        and log why."""
         parts: list[str] = []
         reason_parts: list[str] = []
-        since = rsince = 0
+        clock = PreviewClock()
+        streamed = 0
         final: LlmTurn | None = None
 
         def _flush() -> None:
@@ -549,23 +571,13 @@ class DailyBriefingBuilder:
                 # A scheduled background write: never jerv's interactive slot.
                 slot_role=SlotRole.SCHEDULED,
             ):
-                if isinstance(part, TextChunk):
-                    if part.text:
-                        parts.append(part.text)
-                        since += len(part.text)
-                        if since >= _WRITE_PREVIEW_STRIDE:
-                            since = 0
-                            _flush()
-                elif isinstance(part, ReasoningChunk):
-                    # The thinking channel: stream its tail live so a long think shows the
-                    # model working rather than a blank pane. Only the tail is sent (the
-                    # trace can be megabytes).
-                    if part.text:
-                        reason_parts.append(part.text)
-                        rsince += len(part.text)
-                        if rsince >= _REASON_PREVIEW_STRIDE:
-                            rsince = 0
-                            _flush()
+                if isinstance(part, TextChunk | ReasoningChunk):
+                    if not part.text:
+                        continue
+                    (parts if isinstance(part, TextChunk) else reason_parts).append(part.text)
+                    streamed += len(part.text)
+                    if clock.due(streamed):
+                        _flush()
                 elif isinstance(part, LlmTurn):
                     final = part
         except LlmStreamTruncatedError:
@@ -584,7 +596,10 @@ class DailyBriefingBuilder:
         # count, falling back to the streamed accumulation when the provider only streamed it.
         full_reason = (final.reasoning if final and final.reasoning else streamed_reason) or ""
         if on_stream is not None:
-            tail = full_reason[-_REASON_PREVIEW_TAIL:] if full_reason else ""
+            # The streamed trace for the closing frame, so its tail overlaps the ones before it
+            # (a provider's closing copy can differ in whitespace or tags and break the stitch).
+            shown = streamed_reason or full_reason
+            tail = shown[-_REASON_PREVIEW_TAIL:] if shown else ""
             on_stream(report or None, tail or None)
         return _WriteOutcome(
             text=report,

@@ -13,6 +13,8 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { BrainGlyph } from "./glyphs";
 import { Markdown } from "./markdown";
 import type { ToolActivity } from "./transcript";
+import { usePacedText } from "./usePacedText";
+import { useStitchedTail, useTailWindow } from "./useStitchedTail";
 
 const DR_PHASES = [
   "Plan",
@@ -24,6 +26,10 @@ const DR_PHASES = [
   "Critique",
   "Revise",
 ] as const;
+
+function atBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+}
 
 export function DeepResearchProgress({
   tool,
@@ -41,11 +47,14 @@ export function DeepResearchProgress({
   // pipeline stages it never enters. Old runs (no `phases`) fall back, byte-unchanged.
   const phases = p?.phases ?? DR_PHASES;
   const step = p?.step ?? 0; // 1-based; 0 before the first phase event lands
-  const preview = p?.preview ?? "";
+  // Both channels arrive in frames (a re-sent draft, a sliding thinking tail), so they are paced
+  // on the client to read like any other streamed text rather than a block at a time.
+  const live = p !== undefined;
+  const preview = usePacedText(p?.preview ?? "", live);
   // The writer's live "thinking" tail (the briefing engine streams it): shown as a collapsible
   // disclosure so a long think reads as the model working, not a frozen empty pane — but stays out
   // of the way of the briefing draft once it starts streaming.
-  const reasoning = p?.reasoning ?? "";
+  const reasoning = useTailWindow(usePacedText(useStitchedTail(p?.reasoning ?? ""), live));
   // The stage whose slot the detail/fan/report hang under: the live ordinal, or Plan while
   // we wait for the first phase event (so a fan that spawned pre-phase still has a home).
   const active = step > 0 ? step : 1;
@@ -57,9 +66,21 @@ export function DeepResearchProgress({
     const el = paneRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [preview]);
+  // The thinking box follows its stream the same way, with its own scrolled-up memory.
+  const thinkRef = useRef<HTMLDivElement | null>(null);
+  const thinkStick = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reasoning` is the scroll trigger
+  useEffect(() => {
+    const el = thinkRef.current;
+    if (el && thinkStick.current) el.scrollTop = el.scrollHeight;
+  }, [reasoning]);
   function onScroll(): void {
     const el = paneRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+    if (el) stick.current = atBottom(el);
+  }
+  function onThinkScroll(): void {
+    const el = thinkRef.current;
+    if (el) thinkStick.current = atBottom(el);
   }
   return (
     <output className="fb-drp" aria-live="polite">
@@ -92,7 +113,9 @@ export function DeepResearchProgress({
                         <BrainGlyph className="fb-act-ic" />
                         <span className="fb-act-lab">Thinking…</span>
                       </summary>
-                      <div className="fb-thinking-trace">{reasoning}</div>
+                      <div className="fb-thinking-trace" ref={thinkRef} onScroll={onThinkScroll}>
+                        {reasoning}
+                      </div>
                     </details>
                   )}
                   {preview && (

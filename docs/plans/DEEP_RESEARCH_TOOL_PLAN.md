@@ -1,6 +1,6 @@
 # Deep Research Tool — Build Plan
 
-> **Status:** In progress · **Last verified:** 2026-08-23 · **Waves:** D1✅ D2✅ D3✅ (mock-gate sign-off ◻️) (v1 shipped; v2 orchestration merged; v3 on-box budget tuning merged; v4 report library merged; v5 budget-8M + meter fix merged (PR #902); v6 short sub-agent row titles + pinned header + fan auto-scroll merged (PR #903/#904); v7 streaming report + phase checklist; v8 checklist → vertical timeline with the fan nested in the active stage; v9 render gpt-oss harmony citations; v10 critique fed the cited SOURCES for citation-faithfulness checking; v11 report-depth upgrade (8–10 page `deep` reports); v12 evidence-grade signposting + scope note; v13 budget+wall-clock bump for saturating breadth-5 runs; v14 quantitative-provenance rule + citation-attribution fidelity + recommendation-grade signpost; v15 citation reliability — synth must-cite + question-aware source curator + entity-disambiguation queries; v16 registry culled by embedding rank + zero-citation re-synth backstop (the 501-source ballot failure); mock-gate sign-off pending)
+> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** D1✅ D2✅ D3✅ (mock-gate sign-off ◻️) (v1 shipped; v2 orchestration merged; v3 on-box budget tuning merged; v4 report library merged; v5 budget-8M + meter fix merged (PR #902); v6 short sub-agent row titles + pinned header + fan auto-scroll merged (PR #903/#904); v7 streaming report + phase checklist; v8 checklist → vertical timeline with the fan nested in the active stage; v9 render gpt-oss harmony citations; v10 critique fed the cited SOURCES for citation-faithfulness checking; v11 report-depth upgrade (8–10 page `deep` reports); v12 evidence-grade signposting + scope note; v13 budget+wall-clock bump for saturating breadth-5 runs; v14 quantitative-provenance rule + citation-attribution fidelity + recommendation-grade signpost; v15 citation reliability — synth must-cite + question-aware source curator + entity-disambiguation queries; v16 registry culled by embedding rank + zero-citation re-synth backstop (the 501-source ballot failure); mock-gate sign-off pending)
 
 **v16 revision (0 cited · 501 reached — the LLM curator couldn't prune a large noisy registry).**
 A citation-rich District-1 candidate report gathered 501 sources but cited NONE. The v15 LLM
@@ -221,8 +221,9 @@ event or data changes; still driven by the existing `step` + `preview` `ToolProg
 **synthesize**, **revise**) are jerv's own model calls — they spawn no sub-agent row, so
 they showed only a spinner while the longest one (writing the ~6k-token report) ran. Two
 fixes: (1) **streaming synthesis** — `_synthesize` now streams via `converse_stream`,
-accumulating the draft and emitting it into the phase event's `preview` every
-`_SYNTH_PREVIEW_STRIDE` chars, so the report is watched being written; usage is charged
+accumulating the draft and emitting it into the phase event's `preview` on a clock
+(`PreviewClock`: every half second once 64 new characters have arrived; it was a 240-character stride until 2026-12-14, which
+drew the report a paragraph at a time), and the PWA paces each frame out, so the report is watched being written; usage is charged
 from the closing `LlmTurn`. (2) **phase checklist** — the PWA renders the deep_research
 live tool as an 8-stage checklist (`DeepResearchProgress`, driven by the existing `step`
 ordinal) with the active stage pulsing and prior stages checked, plus the streaming report

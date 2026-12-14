@@ -437,3 +437,80 @@ async def test_engine_briefing_routes_through_the_builder_and_frames_like_the_pi
     assert "DEEP RESEARCH REPORT" in out  # framed like a pipeline run
     assert "## Space Industry" in out
     assert "## Sources" in out  # the trailing Sources block was rebuilt from the [^n] markers
+
+
+class _ChunkRouter:
+    """Streams the thinking and then the draft a chunk at a time, like a real model."""
+
+    def __init__(self, width: int) -> None:
+        self.think = [f"think{i} ".ljust(width) for i in range(10)]
+        self.words = [f"word{i} ".ljust(width) for i in range(10)]
+
+    async def converse_stream(self, task, *, system, messages, max_tokens, **kw):  # noqa: ANN001
+        for t in self.think:
+            yield ReasoningChunk(text=t)
+        for w in self.words:
+            yield TextChunk(text=w)
+        yield LlmTurn(
+            text="".join(self.words),
+            tool_calls=(),
+            stop_reason="end_turn",  # type: ignore[arg-type]
+            usage=LlmUsage(10, 20),
+            reasoning="".join(self.think),
+        )
+
+
+async def test_the_writer_streams_on_a_clock_not_a_character_count(monkeypatch) -> None:  # noqa: ANN001
+    import jbrain.agent.daily_briefing as db
+
+    frames: list[tuple[str | None, str | None]] = []
+    now = [0.0]
+
+    def tick() -> float:
+        now[0] += db.PREVIEW_INTERVAL_S  # every chunk lands a frame apart
+        return now[0]
+
+    monkeypatch.setattr(db.time, "monotonic", tick)
+    big = _ChunkRouter(db.PREVIEW_MIN_CHARS)
+    await _builder(big)._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    # One frame per chunk plus the closing frame: nothing is held back for a long stride.
+    assert len(frames) == 21
+    assert frames[0] == (None, big.think[0])
+    assert frames[-1][0] == "".join(big.words).strip()
+
+    frames.clear()
+    monkeypatch.setattr(db.time, "monotonic", lambda: 1.0)  # a burst inside one frame
+    await _builder(_ChunkRouter(db.PREVIEW_MIN_CHARS))._write(
+        "u", on_stream=lambda d, r: frames.append((d, r))
+    )
+    assert len(frames) == 2  # the first chunk, then only the closing frame
+
+
+async def test_a_slow_trickle_waits_for_enough_new_text(monkeypatch) -> None:  # noqa: ANN001
+    import jbrain.agent.daily_briefing as db
+
+    frames: list[tuple[str | None, str | None]] = []
+    now = [0.0]
+
+    def tick() -> float:
+        now[0] += db.PREVIEW_INTERVAL_S
+        return now[0]
+
+    monkeypatch.setattr(db.time, "monotonic", tick)
+    width = db.PREVIEW_MIN_CHARS // 4
+    await _builder(_ChunkRouter(width))._write("u", on_stream=lambda d, r: frames.append((d, r)))
+    # Every frame carries a whole draft, so a word-sized chunk never earns one on its own.
+    assert len(frames) == 20 // 4 + 1
+
+
+def test_the_preview_clock_needs_both_time_and_new_text(monkeypatch) -> None:  # noqa: ANN001
+    import jbrain.agent.daily_briefing as db
+
+    now = [10.0]
+    monkeypatch.setattr(db.time, "monotonic", lambda: now[0])
+    clock = db.PreviewClock()
+    assert clock.due(db.PREVIEW_MIN_CHARS)
+    assert not clock.due(db.PREVIEW_MIN_CHARS * 3)  # plenty of text, too soon
+    now[0] += db.PREVIEW_INTERVAL_S
+    assert not clock.due(db.PREVIEW_MIN_CHARS + 1)  # time enough, too little text
+    assert clock.due(db.PREVIEW_MIN_CHARS * 3)

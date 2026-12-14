@@ -12,6 +12,10 @@ import { getTokenRate } from "../tokenRate";
 // Tokens are a feel knob, not a billing count — convert to characters at a rough
 // English average so the rate maps to a visible reveal speed.
 const CHARS_PER_TOKEN = 4;
+// The reveal never trails the arrived text by more than about this long: when a fast model or a
+// burst outruns the configured rate, the drip speeds up to close the gap instead of falling
+// further behind and then snapping the rest in at the end.
+const MAX_LAG_S = 0.75;
 
 function instant(): boolean {
   return (
@@ -29,6 +33,18 @@ export function usePacedText(target: string, streaming: boolean): string {
   const targetRef = useRef(target);
   const raf = useRef<number | null>(null);
   const last = useRef<number | null>(null);
+  // The reveal assumes the text only grows. When it is replaced instead (a research run's Revise
+  // draft after its Write draft, a restarted stream), typing resumes from what the two share, so
+  // the new text is paced rather than shown whole up to the old length.
+  if (target !== targetRef.current) {
+    const prev = targetRef.current;
+    const kept = Math.floor(shown.current);
+    if (!target.startsWith(prev.slice(0, kept))) {
+      let common = 0;
+      while (common < kept && prev[common] === target[common]) common++;
+      shown.current = common;
+    }
+  }
   targetRef.current = target;
 
   // Pace only an actively streaming turn (and only when pacing is on). A settled
@@ -54,7 +70,8 @@ export function usePacedText(target: string, streaming: boolean): string {
       if (last.current === null) last.current = now;
       const dt = (now - last.current) / 1000;
       last.current = now;
-      shown.current = Math.min(len, shown.current + getTokenRate() * CHARS_PER_TOKEN * dt);
+      const rate = Math.max(getTokenRate() * CHARS_PER_TOKEN, (len - shown.current) / MAX_LAG_S);
+      shown.current = Math.min(len, shown.current + rate * dt);
       setShownLen(Math.floor(shown.current));
       raf.current = requestAnimationFrame(tick);
     };
@@ -78,5 +95,7 @@ export function usePacedText(target: string, streaming: boolean): string {
     [],
   );
 
-  return pacing ? target.slice(0, Math.min(shownLen, target.length)) : target;
+  return pacing
+    ? target.slice(0, Math.min(shownLen, Math.floor(shown.current), target.length))
+    : target;
 }

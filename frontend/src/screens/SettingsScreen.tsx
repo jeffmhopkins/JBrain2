@@ -939,8 +939,9 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                 <h2 className="settings-label">Response typing speed</h2>
                 <p className="settings-meta">
                   how fast the assistant's answer types out, in tokens per second — the reveal is
-                  paced steadily so fast local models read as smooth typing rather than snapping in.
-                  Instant turns pacing off; the full answer shows the moment it lands.
+                  paced steadily so fast local models read as smooth typing rather than snapping in,
+                  and speeds up when it would fall more than a moment behind the model. Instant
+                  turns pacing off; the full answer shows the moment it lands.
                 </p>
                 <div className="theme-picker" aria-label="Response typing speed">
                   {TOKEN_RATES.map((rate) => (
