@@ -629,6 +629,13 @@ describe("MusicScreen", () => {
     await libraryRow();
     fireEvent.click(screen.getByRole("button", { name: /^Play Derelict hull/ }));
     await waitFor(() => expect(play).toHaveBeenCalled());
+    // The Playback tab says something is playing, whatever tab is open.
+    fireEvent.play(container.querySelector("audio") as HTMLAudioElement);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("tab", { name: /Playback/ })).getByRole("img", { name: "playing" }),
+      ).toBeInTheDocument(),
+    );
     expect(create).toHaveBeenCalledTimes(1);
     expect(container.querySelector("audio")?.getAttribute("src")).toBe("blob:mock-t5");
     unmount();

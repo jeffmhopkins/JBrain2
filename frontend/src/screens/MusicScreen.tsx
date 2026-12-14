@@ -746,6 +746,15 @@ export function MusicScreen({
             onClick={() => setTab(id)}
           >
             {TAB_LABEL[id]}
+            {/* Something is playing: three moving bars on Playback, from any tab (owner,
+                2026-12-14). */}
+            {id === "playback" && player.now.playing && (
+              <span className="mueq" role="img" aria-label="playing">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             {id === "library" && tracks.length > 0 && (
               <span className="mucnt"> {tracks.length}</span>
             )}
