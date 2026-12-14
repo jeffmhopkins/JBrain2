@@ -26458,6 +26458,10 @@ button.task-band:active {
   color: var(--bg);
   display: grid;
   place-items: center;
+  padding: 0;
+}
+.mupp svg {
+  display: block;
 }
 .mupp.sm {
   width: 44px;

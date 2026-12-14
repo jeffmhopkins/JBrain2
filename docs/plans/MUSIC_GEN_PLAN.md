@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -139,6 +139,19 @@ models to `residency.give_back`, which restores them even with the auto-restore 
 retries a few times if they don't fit yet. A crash leaves at most five minutes of hold, and boot
 clears it. The yes covers one render; jerv's tool never unloads. A deliberate load from Settings
 or the debug API is the owner's override and does not check the hold.
+
+**Loops that fade out and in (owner, 2026-12-14).** A 30 s loop jerv made dipped to silence and
+came back at every repeat. Re-rendering its track on the box showed why: the 40 s track it was
+cut from held music for only ~20 s, then silence, and the cut took in both. ACE-Step writes a
+song, with an intro and an ending, and a 60 s render wound down from ~33 s and fell silent
+near 50 s. Now `music/loop.py` cuts from the track's body (its first to last bar within 5 dB of
+its sustained level, bar-smoothed), tries every bar line in it, and scores a loop whose first or
+last bar sits 4 dB or more under its middle as a fade. Its spectral part is the jump past the
+music's own quarter-second motion either side of the join, since real music never scores 0
+there. A track rendered for a loop is sized so the loop is at most 60% of it (45 s at least,
+`render_seconds`). jerv's `make_loop` takes `seconds` and turns it into whole 4-bar phrases
+(30 s at 72 BPM is 8 bars), after jerv spent a minute and a half on that arithmetic and
+landed on 9, and a rough join comes back in words (fades, level step, change of sound, click).
 
 Left in M0: the background probe at 5 and 8 min for both sizes, to confirm the per-minute
 cost, and the editing route for repaint and lego. Left in M1: the editing route itself.

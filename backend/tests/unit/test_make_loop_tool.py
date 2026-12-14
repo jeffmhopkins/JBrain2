@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from jbrain.agent import musicmaketools
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.musicmaketools import build_music_make_handlers
 from jbrain.db.session import SessionContext
@@ -171,8 +172,9 @@ async def test_a_prompt_renders_a_track_sized_for_the_loop(scoped: list[SessionC
         {"prompt": "ambient", "bpm": 120, "bars": 8, "model": "xl", "seed": 3}, _ctx()
     )
     kw = render.calls[0]
-    # 1 bar of intro + 8 + half a bar of outro + a bar of slack, at 2 s a bar, plus a 0.5 s beat.
-    assert kw["duration_s"] == 22.0
+    # A short loop still renders the 45 s floor, so it comes from the track's middle: ACE-Step
+    # writes an intro and an ending a loop must stay clear of (owner, 2026-12-14).
+    assert kw["duration_s"] == 45.0
     assert (kw["bpm"], kw["seed"], kw["model"]) == (120, 3, "ace-step-1.5-xl-turbo")
     assert "lyrics" not in kw  # loops are instrumental
     assert kw["in_library"] is False
@@ -188,8 +190,9 @@ async def test_a_prompt_with_no_bars_asks_for_thirty_two_within_the_length_cap(
     await _make(render, _Repo({}), _Blobs({"sha-src": _wav(10)}))(
         {"prompt": "drone", "bpm": 40}, _ctx()
     )
-    # 32 bars at 40 BPM would be 6 s a bar, past the 240 s cap: it shrinks to what fits.
-    assert render.calls[0]["duration_s"] <= 240
+    # 32 bars at 40 BPM is 192 s of loop: the track is the least that holds it clear of its
+    # intro and ending, within the 480 s cap.
+    assert 192 + 8 + 14 <= render.calls[0]["duration_s"] <= 480
 
 
 @pytest.mark.asyncio
@@ -211,7 +214,7 @@ async def test_a_prompt_with_no_bars_renders_a_minutes_long_loop(
         ({"source_music_id": "x", "prompt": "y"}, "exactly one source"),
         ({"source_music_id": "x", "bars": 0}, "`bars` must be a whole number from 1 to 256"),
         ({"source_music_id": "x", "bars": 2.5}, "`bars` must be a whole number"),
-        ({"prompt": "y", "bpm": 60, "bars": 128, "time_signature": "6"}, "at most 77 bars"),
+        ({"prompt": "y", "bpm": 60, "bars": 128, "time_signature": "6"}, "at most 75 bars"),
         ({"prompt": "y", "time_signature": "x/4"}, "`time_signature` must be one of"),
         ({"prompt": "y", "time_signature": "100"}, "`time_signature` must be one of"),
         ({"prompt": "y", "model": "huge"}, "`model` must be standard or xl"),
@@ -307,3 +310,25 @@ async def test_a_fresh_track_that_will_not_decode_gets_no_retry_hint(
         {"prompt": "ambient", "bars": 4}, _ctx()
     )
     assert "could not be decoded" in out and "fewer bars" not in out
+
+
+@pytest.mark.parametrize(
+    ("seconds", "bpm", "beats", "bars"),
+    [(30, 72, 4, 8), (30, 80, 4, 8), (60, 90, 4, 24), (8, 60, 4, 2), (120, 120, 3, 80)],
+)
+def test_seconds_become_whole_phrases(seconds: float, bpm: float, beats: int, bars: int) -> None:
+    """jerv spent a minute and a half on bar arithmetic and landed on 9 bars, mid-phrase: the
+    tool takes seconds and answers in whole 4-bar phrases."""
+    assert musicmaketools.bars_for_seconds(seconds, bpm, beats) == bars
+
+
+@pytest.mark.asyncio
+async def test_a_prompt_with_seconds_renders_that_many_phrases(
+    scoped: list[SessionContext],
+) -> None:
+    render = _Render(row=_track(blob_sha256="sha-new", bpm=72, duration_s=60.0))
+    repo = _Repo({})
+    await _make(render, repo, _Blobs({"sha-new": _wav(60)}))(
+        {"prompt": "ambient", "bpm": 72, "seconds": 30}, _ctx()
+    )
+    assert repo.inserted and repo.inserted["loop_bars"] == 8
