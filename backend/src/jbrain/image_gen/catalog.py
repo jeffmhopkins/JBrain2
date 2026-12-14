@@ -72,6 +72,10 @@ class ImageModel:
     # In the recommended set the setup script provisions by default.
     recommended: bool
     note: str = ""
+    # A track's cost grows with its length (the latent, the planner's codes, the decode's
+    # tiles), so a music render needs `coload_gb` plus this much per minute of audio. Zero
+    # for images, whose size is capped by resolution instead.
+    coload_gb_per_min: float = 0.0
 
 
 # FLUX.2 [klein] 4B's ComfyUI split (Comfy-Org's repackaging of the BFL release): the
@@ -138,6 +142,10 @@ _ACE_RESIDENT_GB = 9.5
 # Unmeasured: the weights plus the planner's KV and a few minutes of latent, with headroom.
 # The debug music probe is how it gets measured on the box, as klein's was.
 _ACE_COLOAD_GB = 14.0
+# Unmeasured too, and deliberately generous: a 3 min track with lyrics took the box down
+# (2026-12-14) when its admission ignored length. Both sizes share the VAE, whose decode now
+# runs in tiles, so the growth left is mostly the DiT's latent and the planner's codes.
+_ACE_COLOAD_GB_PER_MIN = 2.0
 _ACE_STEPS = 8
 
 # ACE-Step 1.5 XL turbo: the 4B-parameter DiT and the 4B planner (Comfy-Org's own XL turbo
@@ -161,6 +169,8 @@ _ACE_XL_SIZE_GB = 18.5
 _ACE_XL_RESIDENT_GB = 19.0
 # Unmeasured, like the standard model's: weights plus the planner's KV and latent, headroom.
 _ACE_XL_COLOAD_GB = 24.0
+# The 4B DiT carries more activation per latent frame than the 2B.
+_ACE_XL_COLOAD_GB_PER_MIN = 3.0
 
 
 # Order is the order the settings screen and setup prompt present them.
@@ -202,6 +212,7 @@ CATALOG: tuple[ImageModel, ...] = (
         size_gb=_ACE_SIZE_GB,
         vram_gb=_ACE_RESIDENT_GB,
         coload_gb=_ACE_COLOAD_GB,
+        coload_gb_per_min=_ACE_COLOAD_GB_PER_MIN,
         steps=_ACE_STEPS,
         recommended=True,
         note="Music from a style prompt, BPM, key and length (10 s to 4 min), instrumental or "
@@ -218,6 +229,7 @@ CATALOG: tuple[ImageModel, ...] = (
         size_gb=_ACE_XL_SIZE_GB,
         vram_gb=_ACE_XL_RESIDENT_GB,
         coload_gb=_ACE_XL_COLOAD_GB,
+        coload_gb_per_min=_ACE_XL_COLOAD_GB_PER_MIN,
         steps=_ACE_STEPS,
         recommended=True,
         note="The larger ACE-Step: a 4B DiT and 4B planner for richer arrangements and vocals, "

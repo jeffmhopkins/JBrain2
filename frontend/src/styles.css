@@ -26242,6 +26242,15 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-2);
 }
+.murend-step {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.murend-step + .murend-el {
+  margin-left: 0;
+}
 .mupulse {
   display: flex;
   align-items: flex-end;

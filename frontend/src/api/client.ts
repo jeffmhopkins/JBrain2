@@ -4224,7 +4224,33 @@ export interface GeneratedMusicOut {
   lyrics: string;
   /** ACE-Step's code for the lyrics' language ("en", "ja", …). */
   language: string;
+  /** "audio/flac" for a seamless loop, "audio/mpeg" for a render. */
+  mediaType: string;
+  /** A seamless loop's length in whole bars (jerv's make_loop); null for a plain track. */
+  loopBars: number | null;
 }
+
+/** The file extension a track downloads under, from the type the server stored it as. */
+export function musicFileExt(mediaType: string): string {
+  return mediaType === "audio/flac" ? "flac" : "mp3";
+}
+
+/** A background render (`POST /api/music/jobs`): its sampler step while it runs, the track
+ * once done, or the words `/api/music/generate` would have failed with. */
+export interface MusicJobOut {
+  id: string;
+  state: "running" | "done" | "failed";
+  step: number;
+  total: number;
+  errorStatus: number | null;
+  error: string | null;
+  track: GeneratedMusicOut | null;
+}
+
+/** How often a background render is asked after, and how many failed asks in a row (a phone
+ * that dropped its connection, a tunnel blip) are ridden out before giving up on it. */
+export const MUSIC_POLL_MS = 2000;
+export const MUSIC_POLL_MISSES = 15;
 
 /** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
  * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
@@ -9794,8 +9820,8 @@ export const api = {
     await request(`/api/images/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
-  // --- Music launcher. The render is synchronous (tens of seconds to minutes) and
-  // every route is owner-only.
+  // --- Music launcher. A render runs as a background job the screen polls (tens of
+  // seconds to minutes), and every route is owner-only.
 
   async listGeneratedMusic(): Promise<GeneratedMusicOut[]> {
     const response = await request("/api/music/generated");
@@ -9805,6 +9831,42 @@ export const api = {
   async generateMusic(req: GenerateMusicRequest): Promise<GeneratedMusicOut> {
     const response = await request("/api/music/generate", jsonInit("POST", req));
     return (await response.json()) as GeneratedMusicOut;
+  },
+
+  /** Render a track as a background job and wait for it by polling, so no single request
+   * outlives the tunnel's ~100 s edge timeout (a 3 min track used to come back a 502 while
+   * the box was still rendering). `onStep` hears the sampler's progress. A failed job throws
+   * the same `ApiError` the one-shot route would have. */
+  async renderMusic(
+    req: GenerateMusicRequest,
+    opts: { onStep?: (step: number, total: number) => void; signal?: AbortSignal } = {},
+  ): Promise<GeneratedMusicOut> {
+    const started = await request("/api/music/jobs", jsonInit("POST", req));
+    let job = (await started.json()) as MusicJobOut;
+    let misses = 0;
+    while (job.state === "running") {
+      await new Promise((resolve) => setTimeout(resolve, MUSIC_POLL_MS));
+      if (opts.signal?.aborted) throw new ApiError(499, "stopped waiting for the render");
+      try {
+        const res = await request(`/api/music/jobs/${encodeURIComponent(job.id)}`);
+        job = (await res.json()) as MusicJobOut;
+        misses = 0;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          throw new ApiError(502, "The box restarted during the render, so it was lost.");
+        }
+        // Signed out or refused: no number of retries brings that back.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw err;
+        misses += 1;
+        if (misses >= MUSIC_POLL_MISSES) throw err;
+        continue;
+      }
+      opts.onStep?.(job.step, job.total);
+    }
+    if (job.state === "failed" || !job.track) {
+      throw new ApiError(job.errorStatus ?? 502, job.error ?? "the music model did not respond");
+    }
+    return job.track;
   },
 
   async deleteGeneratedMusic(id: string): Promise<void> {

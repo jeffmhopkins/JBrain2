@@ -73,6 +73,12 @@ dependencies = [
     # The enrollment QR on the box's own screen (docs/plans/OWNER_TUNNEL_PLAN.md §3.5), drawn
     # as SVG the wall shows; pure Python, no imaging dependency.
     "segno>=1.6",
+    # The music loop toolkit (jbrain/music/loop.py, docs/plans/MUSIC_GEN_PLAN.md M2): numpy for
+    # the bar math, crossfade and seam scoring; soundfile to decode a track's MP3 and write the
+    # loop as FLAC. soundfile's wheel bundles libsndfile (MP3 since 1.1), so the slim image
+    # needs no system package.
+    "numpy>=2.0",
+    "soundfile>=0.13",
 ]
 
 [project.optional-dependencies]

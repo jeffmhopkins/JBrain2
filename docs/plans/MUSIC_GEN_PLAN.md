@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** M0🟡 M1🟡 M2◻️ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the length-sized guard, tiled decode and background renders) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -33,9 +33,23 @@ model on the box before any jerv or RPG tools (2026-12-13). Built, M0 and M1 in 
 
 Measured on the box 2026-12-13 (the owner's launcher renders, standard model, beside Qwen4):
 a cold 30 s track in 29 s (the first load included), a warm 30 s in 17 s and a 2 min in 59 s,
-so about **2× faster than real time**, scaling a little better than linearly. A 3 min track
-(~90 s) stays inside the tunnel's ~100 s edge limit; a 4 min one does not, and lands in the
-library on the screen's later re-list.
+so about **2× faster than real time**, scaling a little better than linearly.
+
+**A 3 min track with lyrics hung the box (2026-12-14).** ComfyUI's log shows the planner and
+all 8 steps finished; it died in `VAEDecodeAudio`, which decoded the whole track in one pass.
+Free memory fell through the floor inside that one node, the watchdog's interrupt could not stop
+it (ComfyUI checks between nodes), and the kernel's GPU workers stalled until a power cycle.
+Admission had sized the render by `coload_gb` alone, the same for 10 s as for 4 min. The fix:
+
+- The driver decodes with `VAEDecodeAudioTiled` (about 20 s of audio a tile) wherever ComfyUI
+  has it, asked once from `/object_info`; without it, tracks over 60 s are refused.
+- Admission adds a per-minute cost (`coload_gb_per_min`: 2 GB standard, 3 GB XL, unmeasured
+  and generous), so a long track that won't fit is refused with the numbers and a hint that a
+  shorter one needs less. The music probe reports `need_gb` at its length beside `peak_gb`.
+- The Music screen renders through `POST /api/music/jobs` and polls `GET /api/music/jobs/{id}`
+  every 2 s (the step shows on the render card), so a long track never holds a request past
+  the tunnel's ~100 s edge timeout. Jobs live in the API process; a restart loses only a render
+  that was in flight. `POST /api/music/generate` stays as the one-request form.
 
 Then, on the owner's word the same evening:
 
@@ -53,10 +67,19 @@ Then, on the owner's word the same evening:
   metre and seed, through the same `ImageRenderService.music` path and the same
   refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
   pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
-  behind a toggle. `make_loop`, `add_music_layer` and `build_music_set` still wait on M2 to
-  M4.
+  behind a toggle.
+- **The loop toolkit (M2, done)** and jerv's `make_loop` (M5, the second tool):
+  `music/loop.py` cuts the best-seamed whole-bar loop from a track (bar-aligned starts past
+  the intro, a one-beat crossfade, gains set by how alike the two sides are so the level holds, into what followed the loop's last bar, a
+  seam score of level step, spectral jump and wrap click) and writes it as FLAC, since MP3's
+  encoder delay is a gap at every repeat. `make_loop` loops a track from the chat, or renders
+  one sized for the loop from a prompt, and stores the loop as its own `generated_music` row
+  (`loop_bars`, `source_id`, migration 0305; the audio route now serves each row's stored
+  type). The card opens a loop with Loop on. A seam the scorer flags is reported, not fixed:
+  repainting it is M3. `add_music_layer` and `build_music_set` wait on M3 and M4.
 
-Left in M0: the measured `coload_gb` for both sizes (the debug probe) and the editing route for
+Left in M0: the measured `coload_gb` and `coload_gb_per_min` for both sizes (the debug probe at
+1, 2 and 3 min, now that the decode is tiled) and the editing route for
 repaint and lego. Left in M1: the editing route itself.
 
 ### Prompting ACE-Step
@@ -126,10 +149,13 @@ Magenta RealTime 2 (live, steerable streaming) is noted for a possible live mode
 - **The editing route.** Repaint and lego through whichever of three routes M0 shows working:
   native ComfyUI nodes, the `ComfyUI-AceMusic` pack (our own image layer), or ACE-Step's own
   `acestep-api` as a sidecar on the same ROCm base (its own profile and install button).
-- **Loop toolkit** (pure Python and numpy, no GPU). Snaps a clip to whole bars at its BPM,
-  rotates it so the join sits mid-clip, crossfades with equal power, scores the seam (a level
-  jump, a spectral jump, clicks), and reads and writes FLAC and Ogg Opus through `soundfile`
-  (bundled libsndfile, a new backend dependency).
+- **Loop toolkit** (pure Python and numpy, no GPU; built, `music/loop.py`). Snaps a clip to
+  whole bars at its BPM, crossfades the join (level held, whether the two sides are alike or not) into the audio that followed the
+  loop's last bar, picks the bar-aligned start whose seam scores best (a level jump, a
+  spectral jump, a click), and reads MP3 and writes FLAC through `soundfile` (bundled
+  libsndfile). Rotating so the join sits mid-clip is left to the seam repair below, which needs
+  it for the repaint window. Ogg Opus was dropped: FLAC is sample-exact, which a gapless loop
+  needs.
 - **The seam repair**, which uses both. Rotate, repaint the window around the join, rotate back,
   re-score, and retry once.
 - **Intensity sets.** One mood (for example a starport) is a calm bed plus layers (tension,

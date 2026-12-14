@@ -1,9 +1,12 @@
 """The owner-only Music launcher API (docs/plans/MUSIC_GEN_PLAN.md): render a track with
 ACE-Step 1.5 through the shared render core, list and delete the library, and serve a track.
 
-`POST /music/generate` drives one render through `app.state.image_render`, the same service
-and the same co-load budget as the Images launcher: a track renders beside the resident
-language model or is refused with the numbers, never by unloading it. It mounts only when
+`POST /music/jobs` starts a render in the background and `GET /music/jobs/{id}` reports its
+step and its track, so a long render never holds a request past the tunnel's edge timeout;
+`POST /music/generate` is the same render in one request. Both drive it through
+`app.state.image_render`, the same service and the same co-load budget as the Images launcher:
+a track renders beside the resident language model or is refused with the numbers, never by
+unloading it. It mounts only when
 ComfyUI is configured, so an unconfigured box 404s it; the library routes read existing rows
 and are always mounted.
 
@@ -23,16 +26,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.api.deps import OwnerDep
 from jbrain.api.notes import ctx_for
+from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import scoped_session
-from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.comfyui import (
+    ImageGenError,
+    ImageGenInterrupted,
+    ImageGenUnsupported,
+    OnProgress,
+)
 from jbrain.image_gen.render import (
-    MUSIC_MEDIA_TYPE,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
+from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
@@ -61,6 +70,10 @@ class GeneratedMusicOut(_CamelModel):
     created_at: str
     lyrics: str
     language: str
+    # "audio/flac" for a loop, "audio/mpeg" for a render; the download names its file by it.
+    media_type: str
+    # A seamless loop's length in whole bars (make_loop), None for a plain track.
+    loop_bars: int | None
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -97,6 +110,8 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         created_at=row.created_at.isoformat(),
         lyrics=row.lyrics,
         language=row.language,
+        media_type=row.media_type,
+        loop_bars=row.loop_bars,
     )
 
 
@@ -128,7 +143,8 @@ async def list_generated_music(owner: OwnerDep, request: Request) -> list[Genera
 @list_router.get("/generated/{music_id}/audio")
 async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request) -> FileResponse:
     """A track's bytes. RLS-scoped, so a row the owner can't see is a 404, never a 403. The type
-    is the one the render wrote; nothing the client sent ever reaches it."""
+    is the one the server wrote with the row (an MP3 render, a FLAC loop); nothing the client
+    sent ever reaches it."""
     blobs = _blobs(request)
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         row = await _repo(request).get(session, music_id)
@@ -136,7 +152,7 @@ async def serve_generated_music(music_id: str, owner: OwnerDep, request: Request
         raise HTTPException(status_code=404, detail="track not found")
     return FileResponse(
         blobs.path_for(row.blob_sha256),
-        media_type=MUSIC_MEDIA_TYPE,
+        media_type=row.media_type,
         headers={"X-Content-Type-Options": "nosniff"},
     )
 
@@ -151,31 +167,109 @@ async def delete_generated_music(music_id: str, owner: OwnerDep, request: Reques
     return Response(status_code=204)
 
 
+def classify(exc: BaseException) -> tuple[int, str]:
+    """A render failure as (HTTP status, owner-facing detail): one mapping for the one-shot
+    route and the background job, so both fail in the same words."""
+    if isinstance(exc, RenderValidationError | ModelNotInstalledError | ImageGenUnsupported):
+        return 400, str(exc)
+    if isinstance(exc, NoRoomError):
+        return 503, str(exc)
+    if isinstance(exc, ImageGenInterrupted):
+        return 409, "the render was stopped"
+    if isinstance(exc, ImageGenError):
+        return 502, "the music model did not respond"
+    raise exc
+
+
+def _jobs(request: Request) -> RenderJobs[GeneratedMusic]:
+    # Made on first use rather than in main.py's lifespan: it holds no resource, only the
+    # renders this process started.
+    jobs = getattr(request.app.state, "music_jobs", None)
+    if jobs is None:
+        jobs = RenderJobs[GeneratedMusic](classify)
+        request.app.state.music_jobs = jobs
+    return cast("RenderJobs[GeneratedMusic]", jobs)
+
+
+async def _render_row(
+    body: GenerateMusicRequest,
+    owner: PrincipalInfo,
+    request: Request,
+    on_progress: OnProgress | None,
+) -> GeneratedMusic:
+    return await _render(request).music(
+        ctx_for(owner),
+        prompt=body.prompt,
+        duration_s=body.duration_s,
+        bpm=body.bpm,
+        keyscale=body.keyscale,
+        timesignature=body.timesignature,
+        seed=body.seed,
+        lyrics=body.lyrics,
+        language=body.language,
+        model=body.model,
+        on_progress=on_progress,
+    )
+
+
 @router.post("/generate")
 async def generate_music(
     body: GenerateMusicRequest, owner: OwnerDep, request: Request
 ) -> GeneratedMusicOut:
-    """Render one track, instrumental unless it carries lyrics. Typed render errors map to a
-    clean 400/409/502/503."""
+    """Render one track in this request, instrumental unless it carries lyrics. Typed render
+    errors map to a clean 400/409/502/503. A track that renders past the tunnel's ~100 s edge
+    timeout should go through `/music/jobs` instead."""
     try:
-        row = await _render(request).music(
-            ctx_for(owner),
-            prompt=body.prompt,
-            duration_s=body.duration_s,
-            bpm=body.bpm,
-            keyscale=body.keyscale,
-            timesignature=body.timesignature,
-            seed=body.seed,
-            lyrics=body.lyrics,
-            language=body.language,
-            model=body.model,
-        )
-    except (RenderValidationError, ModelNotInstalledError) as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except NoRoomError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except ImageGenInterrupted as exc:
-        raise HTTPException(status_code=409, detail="the render was stopped") from exc
-    except ImageGenError as exc:
-        raise HTTPException(status_code=502, detail="the music model did not respond") from exc
+        row = await _render_row(body, owner, request, None)
+    except Exception as exc:
+        status, detail = classify(exc)
+        raise HTTPException(status_code=status, detail=detail) from exc
     return _summary(row)
+
+
+class MusicJobOut(_CamelModel):
+    """A background render. Matches the frontend `MusicJobOut` (client.ts)."""
+
+    id: str
+    # running | done | failed
+    state: str
+    step: int
+    total: int
+    # A failed job's status and words, as `/music/generate` would have answered them.
+    error_status: int | None
+    error: str | None
+    track: GeneratedMusicOut | None
+
+
+def _job_out(job: Job[GeneratedMusic]) -> MusicJobOut:
+    failed = job.state == "failed"
+    return MusicJobOut(
+        id=job.id,
+        state=job.state,
+        step=job.step,
+        total=job.total,
+        error_status=job.status if failed else None,
+        error=job.detail if failed else None,
+        track=_summary(job.result) if job.result is not None else None,
+    )
+
+
+@router.post("/jobs", status_code=202)
+async def start_music_job(
+    body: GenerateMusicRequest, owner: OwnerDep, request: Request
+) -> MusicJobOut:
+    """Start a render in the background and answer at once with its job: the screen polls
+    `GET /music/jobs/{id}` for the step and the track, so no request outlives the tunnel."""
+    try:
+        job = _jobs(request).start(lambda progress: _render_row(body, owner, request, progress))
+    except JobLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    return _job_out(job)
+
+
+@router.get("/jobs/{job_id}")
+async def get_music_job(job_id: str, owner: OwnerDep, request: Request) -> MusicJobOut:
+    job = _jobs(request).get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="no such render (the box may have restarted)")
+    return _job_out(job)

@@ -103,9 +103,10 @@ _DEFAULT_LIMIT = 8
 # (agent/imagemaketools.py), wired only when image hosting is on. Each is dropped from the
 # registry when its handler is not passed, so an unconfigured box silently lacks it.
 OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image"})
-# jerv's `generate_music` over the Music launcher's render core (agent/musicmaketools.py),
-# wired on the same ComfyUI gate as generate_image and dropped from the registry without it.
-OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music"})
+# jerv's `generate_music` over the Music launcher's render core, and `make_loop` over the loop
+# toolkit (agent/musicmaketools.py), wired on the same ComfyUI gate as generate_image and
+# dropped from the registry without it.
+OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music", "make_loop"})
 # jerv's on-box audio transcription sidecar, dropped from the registry when the
 # whisper gateway is unconfigured (graceful degrade, like the image tools).
 OPTIONAL_TRANSCRIBE_TOOL = frozenset({"transcribe"})

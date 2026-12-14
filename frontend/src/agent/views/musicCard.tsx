@@ -3,11 +3,11 @@
 // seekable waveform, the musical frame on one line, Loop and Download chips, and the prompt,
 // seed, model and render time behind a details toggle. Data-only slots
 // {music_id, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
-// lyrics, language}:
+// lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
 
 import { type ReactNode, useEffect, useState } from "react";
-import type { GeneratedMusicOut } from "../../api/client";
+import { type GeneratedMusicOut, musicFileExt } from "../../api/client";
 import { ChevronDownIcon, DownloadIcon, RepeatIcon } from "../../components/icons";
 import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 
@@ -33,6 +33,8 @@ function trackOf(data: Record<string, unknown>): GeneratedMusicOut | null {
     createdAt: "",
     lyrics: str(data.lyrics),
     language: str(data.language),
+    mediaType: str(data.media_type) || "audio/mpeg",
+    loopBars: typeof data.loop_bars === "number" && data.loop_bars > 0 ? data.loop_bars : null,
   };
 }
 
@@ -54,7 +56,8 @@ function metreLabel(beats: string): string {
 export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }): ReactNode {
   const track = trackOf(data);
   const player = useTrackPlayer();
-  const [loop, setLoop] = useState(false);
+  // A seamless loop (make_loop) is made to repeat, so its card opens with Loop on.
+  const [loop, setLoop] = useState(track?.loopBars != null);
   const [open, setOpen] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const { audioRef } = player;
@@ -83,11 +86,12 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     }
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${fileStem(t.prompt)}-${t.seed}.mp3`;
+    a.download = `${fileStem(t.prompt)}-${t.seed}${t.loopBars ? "-loop" : ""}.${musicFileExt(t.mediaType)}`;
     a.click();
   }
 
   const frame = [
+    track.loopBars ? `seamless loop · ${track.loopBars} bars` : "",
     track.bpm ? `${track.bpm} BPM` : "",
     track.keyscale,
     metreLabel(track.timesignature),

@@ -1353,8 +1353,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 maker,
             )
-            # jerv's generate_music: the Music launcher's render core, on the same gate.
-            image_handlers |= build_music_make_handlers(app.state.image_render)
+            # jerv's generate_music and make_loop: the Music launcher's render core, on the
+            # same gate, and the loop toolkit over the tracks it stores.
+            image_handlers |= build_music_make_handlers(
+                app.state.image_render,
+                app.state.blob_store,
+                app.state.generated_music_repo,
+                maker,
+            )
 
         # jerv's on-box audio transcription (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
         # Wired only when the whisper gateway is configured; the registry drops the

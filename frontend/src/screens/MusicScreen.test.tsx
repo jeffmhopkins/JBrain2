@@ -17,6 +17,8 @@ function track(over: Partial<GeneratedMusicOut>): GeneratedMusicOut {
     createdAt: new Date().toISOString(),
     lyrics: "",
     language: "en",
+    mediaType: "audio/mpeg",
+    loopBars: null,
     ...over,
   };
 }
@@ -55,6 +57,10 @@ function settings(musicEnabled: boolean, xlEnabled = true): ImageSettings {
 
 const noop = () => {};
 
+function doneJob(t: unknown) {
+  return { id: "job1", state: "done", step: 8, total: 8, errorStatus: null, error: null, track: t };
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -79,8 +85,11 @@ function stubFetch({ library = [], installed = true, xlInstalled = true, generat
       return jsonResponse(settings(installed, xlInstalled));
     }
     if (path.endsWith("/api/music/generated") && method === "GET") return jsonResponse(library);
-    if (path.endsWith("/api/music/generate") && method === "POST") {
-      return generate ? generate() : jsonResponse(track({ id: "new", seed: 555111222 }));
+    if (path.endsWith("/api/music/jobs") && method === "POST") {
+      // `generate` answers as the render would; a success comes back as an already-done job.
+      const res = generate ? generate() : jsonResponse(track({ id: "new", seed: 555111222 }));
+      if (!res.ok) return res;
+      return jsonResponse(doneJob(await res.json()), 202);
     }
     if (/\/api\/music\/generated\/[^/]+$/.test(path) && method === "DELETE") {
       return new Response(null, { status: 204 });
@@ -447,5 +456,14 @@ describe("MusicScreen", () => {
     play.mockRestore();
     Reflect.deleteProperty(urlApi, "createObjectURL");
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
+  });
+
+  it("offers a seamless loop only Download, since it is cut audio, not a render", async () => {
+    stubFetch({ library: [track({ id: "l1", loopBars: 8, mediaType: "audio/flac" })] });
+    render(<MusicScreen onClose={noop} onOpenModels={noop} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open Derelict hull/ }));
+    expect(await screen.findByRole("button", { name: /Download/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New seed/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reuse/ })).toBeNull();
   });
 });

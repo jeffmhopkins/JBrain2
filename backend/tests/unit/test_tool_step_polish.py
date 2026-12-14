@@ -168,6 +168,7 @@ _AUTHORS_BRIEF = {
     "find_when_at",
     "generate_image",
     "generate_music",
+    "make_loop",
     "geocode_reverse",
     "gmail_archive",
     "gmail_bulk_label",

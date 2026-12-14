@@ -134,6 +134,21 @@ describe("generated_music card", () => {
     expect(await screen.findByRole("button", { name: /Download failed/ })).toBeInTheDocument();
   });
 
+  it("opens a seamless loop with Loop on and downloads it as FLAC", async () => {
+    let name = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      name = this.download;
+    });
+    const { container } = show(card({ loop_bars: 8, media_type: "audio/flac", duration_s: 16 }));
+    expect(screen.getByText("seamless loop · 8 bars")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-pressed", "true");
+    expect((container.querySelector("audio") as HTMLAudioElement).loop).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    await waitFor(() => expect(name).toBe("ambient-418230-loop.flac"));
+  });
+
   it("renders nothing without a track id", () => {
     const { container } = show(card({ music_id: undefined }));
     expect(container.querySelector(".tv-music")).toBeNull();

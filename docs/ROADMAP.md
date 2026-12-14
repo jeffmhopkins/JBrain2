@@ -652,7 +652,8 @@ instrumental music made on the box with ACE-Step 1.5 through ComfyUI, under the 
 rule that a render never evicts the LLM: one-off tracks and seamless loops from jerv's tools,
 and pre-generated RPG music sets (a calm bed plus tension and combat layers) that the play
 screen fades as the GM calls intensity. The Music launcher, the render path and jerv's `generate_music` (a
-track in chat, with a player card) are built; loops, layers and sets come next.
+track in chat, with a player card) and `make_loop` (a seamless loop of whole bars) are built;
+layers and sets come next.
 
 **Scheduled:** jmolt hardening (build plan: `docs/plans/JMOLT_HARDENING_PLAN.md`, waves H1–H6) —
 after three live nights, four independent audits over the parts the first round of bugfixes had not

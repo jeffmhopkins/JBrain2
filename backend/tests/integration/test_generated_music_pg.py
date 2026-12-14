@@ -97,6 +97,23 @@ async def test_owner_round_trips_a_track(maker: async_sessionmaker) -> None:
     assert music_id in {str(r.id) for r in listed}
 
 
+async def test_a_loop_keeps_its_bars_and_its_source(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        track = await repo.insert(session, **_row())
+        made = await repo.insert(
+            session, **_row(media_type="audio/flac", loop_bars=8, source_id=track.id)
+        )
+        loop_id = str(made.id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, loop_id)
+        plain = await repo.get(session, str(track.id))
+    assert got is not None and got.loop_bars == 8 and got.source_id == track.id
+    assert got.media_type == "audio/flac"
+    assert plain is not None and plain.loop_bars is None and plain.source_id is None
+
+
 async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()
@@ -245,8 +262,11 @@ def test_generate_list_serve_and_delete(
         "createdAt",
         "lyrics",
         "language",
+        "mediaType",
+        "loopBars",
     }
     assert (track["lyrics"], track["language"]) == ("", "en")
+    assert (track["mediaType"], track["loopBars"]) == ("audio/mpeg", None)
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
     assert fake.last_music is not None and fake.last_music.duration_s == 30.0
     assert _run(_count(url)) == 1
@@ -263,6 +283,33 @@ def test_generate_list_serve_and_delete(
     assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 404
     assert _run(_count(url)) == 0
+
+
+async def _insert_loop(url: str, sha: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            row = await GeneratedMusicRepo().insert(
+                s, **_row(blob_sha256=sha, media_type="audio/flac", loop_bars=8)
+            )
+            return str(row.id)
+    finally:
+        await engine.dispose()
+
+
+def test_a_loop_is_served_as_the_flac_it_was_stored_as(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, app, _fake, url = app_client
+    flac = b"fLaC" + b"\0" * 60
+    sha = _run(app.state.blob_store.put(flac))
+    loop_id = _run(_insert_loop(url, sha))
+    audio = client.get(f"/api/music/generated/{loop_id}/audio")
+    assert audio.status_code == 200 and audio.content == flac
+    assert audio.headers["content-type"].startswith("audio/flac")
+    listed = client.get("/api/music/generated").json()
+    assert (listed[0]["mediaType"], listed[0]["loopBars"]) == ("audio/flac", 8)
 
 
 def test_a_sung_track_keeps_its_lyrics(
@@ -321,3 +368,46 @@ def test_an_unknown_track_is_a_404(
 ) -> None:
     client, *_ = app_client
     assert client.get("/api/music/generated/not-a-uuid/audio").status_code == 404
+
+
+def _await_job(client: TestClient, job_id: str) -> dict:
+    import time
+
+    for _ in range(200):
+        job = client.get(f"/api/music/jobs/{job_id}").json()
+        if job["state"] != "running":
+            return job
+        time.sleep(0.02)
+    raise AssertionError("the job never finished")
+
+
+def test_a_background_render_is_polled_to_its_track(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    """The launcher's long-render path: the start answers at once with a job, and the poll
+    carries the track once it lands, so no request outlives the tunnel's edge timeout."""
+    client, _app, fake, url = app_client
+    started = client.post("/api/music/jobs", json={"prompt": "calm space", "durationS": 180})
+    assert started.status_code == 202, started.text
+    body = started.json()
+    assert set(body) == {"id", "state", "step", "total", "errorStatus", "error", "track"}
+    job = _await_job(client, body["id"])
+    assert job["state"] == "done" and job["errorStatus"] is None
+    assert job["track"]["durationS"] == 180.0
+    assert fake.last_music is not None and fake.last_music.duration_s == 180.0
+    assert _run(_count(url)) == 1
+    listed = client.get("/api/music/generated").json()
+    assert [t["id"] for t in listed] == [job["track"]["id"]]
+
+
+def test_a_failed_background_render_carries_the_routes_words(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, _fake, url = app_client
+    started = client.post("/api/music/jobs", json={"prompt": "x", "durationS": 1})
+    job = _await_job(client, started.json()["id"])
+    assert job["state"] == "failed" and job["errorStatus"] == 400
+    assert "length must be between" in job["error"] and job["track"] is None
+    assert _run(_count(url)) == 0
+    missing = client.get("/api/music/jobs/nope")
+    assert missing.status_code == 404 and "restarted" in missing.json()["detail"]

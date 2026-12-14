@@ -1,6 +1,6 @@
 # One row per instance, two columns
 
-> **Status:** In progress · **Last verified:** 2026-09-22 · **Waves:** L0✅ L1✅ L1a✅ L2a✅ L2a-m✅ L2b✅ L3◻️
+> **Status:** In progress · **Last verified:** 2026-12-14 (the startup reconcile now retries while Postgres or the gateway is still coming up) · **Waves:** L0✅ L1✅ L1a✅ L2a✅ L2a-m✅ L2b✅ L3◻️
 
 > Replaces step 2 of W0 in `LOCAL_MODEL_ACCESS_PLAN.md`, which was attempted and withdrawn —
 > see that plan's "STEP 2 WAS ATTEMPTED AND WITHDRAWN" for the three anti-patterns it turned
@@ -308,6 +308,14 @@ Persist the ledger and reconcile at startup: rows with no live process are phant
 processes with no row are foreign. Roll a reservation back explicitly on every failure path,
 with a TTL as backstop — and **do not expire a reservation whose transition is still running**
 (a 90 s model load must not be swept at 30 s).
+
+The worker's startup reconcile (`worker.reconcile_at_start`) runs beside the job loop and retries
+every 5 s for up to five minutes while Postgres or the gateway is not up yet. It reads the
+gateway through `running_states()`, so a failed read is retried rather than taken as an empty
+box, and reads it again after the ledger so a load landing in between is not swept. A single
+try after a hard power cut (2026-12-14) met Postgres still replaying its WAL, was swallowed,
+and left the crashed model's RESIDENT row charged. The warm keeper then refused to reload the
+model ("62.3 promised") until the row was released by hand.
 
 **Landed so far — the ledger exists and is proven against real Postgres; nothing consults it
 yet.** Split at the one seam that is safe to split at: the ledger is additive until an admission
