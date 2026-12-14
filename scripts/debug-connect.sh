@@ -656,6 +656,7 @@ except Exception: print("")')
     done
     # The body goes through a file: base64 photos pass curl's ~128 KiB single-argument limit.
     BODY_FILE="$(mktemp)"
+    trap 'rm -f "$BODY_FILE"' EXIT  # the message must not outlive a failed body build
     MSG="$MSG" SESSION="$SESSION" TITLE="$TITLE" MODEL="$MODEL" EFFORT="$EFFORT" IMAGES="$IMAGES" python3 - >"$BODY_FILE" <<'PY'
 import base64, json, mimetypes, os
 b = {"message": os.environ["MSG"]}

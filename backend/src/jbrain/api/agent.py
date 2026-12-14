@@ -225,13 +225,17 @@ class AnswerIn(BaseModel):
     answer: str
 
 
-def owner_spoke(request: Request, body: "ChatRequest") -> bool:
+def owner_spoke(request: Request, body: "ChatRequest", session: AgentSessionInfo) -> bool:
     """Whether this turn's words count as the OWNER's for the gates that trust only his
     words: revealing the on-request tools (JStream, JControl), JControl typing what he said
     without a card, and a JStream step's later-turn confirm. A turn the debug console sent
     (`debug.agent_turn`, which marks `request.state`, a thing no client can set) is written
-    by the token holder, so it never counts, though it runs as the owner otherwise."""
-    return body.owner_authored and not getattr(request.state, "debug_turn", False)
+    by the token holder, so it never counts, though it runs as the owner otherwise. Nor
+    does any turn in a debug chat: those gates read the whole replayed history, where the
+    token holder's earlier messages sit as `user` turns beside his."""
+    if getattr(request.state, "debug_turn", False) or session.origin == "debug":
+        return False
+    return body.owner_authored
 
 
 class ChatRequest(BaseModel):
@@ -1539,7 +1543,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # words in this chat ask for them, so the rest of the time they cost jerv no context at
     # all. Never on a system-resumed turn: its new run would otherwise count as the "later
     # turn" a JStream step's two-turn confirm waits for, with no owner message in between.
-    if owner_spoke(request, body):
+    if owner_spoke(request, body, session):
         owner_texts = [body.message, *(m.content for m in history_text if m.role == "user")]
         loop.hear_owner(owner_texts)
         reveal = jstreamtools.reveal_for(owner_texts)

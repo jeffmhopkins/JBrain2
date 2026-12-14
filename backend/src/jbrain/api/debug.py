@@ -4,9 +4,10 @@ Every route is gated by `DebugDep` — a live, revocable, time-boxed capability
 token (and the JBRAIN_DEBUG_ACCESS_ENABLED flag). The surface is read-leaning: run a
 prompt through the LLM adapter, run READ-ONLY SQL, read container logs, and
 inspect/switch live LLM routing. The routes that write (Coder sessions, RPG tuning,
-deploys, a Jerv turn in its own marked chat) say so in their own docstrings. There are
-no owner-management routes here, and the capability-token lookup is physically distinct
-from the owner-cookie path, so a debug token can never escalate.
+deploys) say so in their own docstrings; `POST /agent/turn` acts AS the owner through
+Jerv's tool set, fenced from his consent gates. There are no owner-management routes
+here, and the capability-token lookup is physically distinct from the owner-cookie
+path, so a debug token never becomes an owner session or mints another credential.
 
 This is an owner-authorized debugging aid for a TEST box: SQL runs under an owner
 RLS context (full read, no domain firewall) but inside a READ-ONLY transaction, so
@@ -49,6 +50,7 @@ from jbrain.agent.grounding import (
     parse_grounding,
     to_pixels,
 )
+from jbrain.agent.session import AgentSessionInfo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api import engine as engine_api
@@ -3908,6 +3910,73 @@ class AgentTurnIn(BaseModel):
     reasoning_effort: str | None = None
 
 
+async def _debug_turn(
+    body: AgentTurnIn, request: Request, images: list[tuple[AgentTurnImageIn, bytes]]
+) -> tuple[AgentSessionInfo, list[str], str | None, Any]:
+    """Make or check the debug chat, attach the images and start the turn. Whatever fails
+    takes back what this call made: a new chat whole, or a continued chat's attachments,
+    so retries leave nothing behind in the owner's list."""
+    from jbrain.api import agent as agent_api  # the chat module imports half the app
+    from jbrain.api.chat_attachments import store_attachment
+
+    maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
+    owner_id = await owner_principal_id(maker)
+    if owner_id is None:
+        raise HTTPException(status_code=503, detail="no owner on this box")
+    owner = PrincipalInfo(id=owner_id, kind="owner", label="owner (debug console)")
+    owner_ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
+    sessions = agent_api.get_agent_sessions(request)
+    attachments = agent_api.get_turn_attachments(request)
+    if body.session_id:
+        info = await sessions.get(owner_ctx, body.session_id)
+        if info is None or info.agent != body.agent or info.origin != DEBUG_ORIGIN:
+            raise HTTPException(status_code=404, detail="no debug chat with that id")
+        made = None
+    else:
+        info = made = await sessions.create(
+            owner_ctx,
+            domain_scopes=[],
+            title=DEBUG_TITLE_PREFIX + (body.title or "turn"),
+            agent=body.agent,
+            origin=DEBUG_ORIGIN,
+        )
+    attachment_ids: list[str] = []
+    try:
+        for image, data in images:
+            stored = await store_attachment(
+                attachments,
+                request.app.state.blob_store,
+                owner_ctx,
+                info,
+                data,
+                image.filename,
+                image.media_type,
+            )
+            attachment_ids.append(stored.id)
+        request.state.debug_turn = True  # read by agent.owner_spoke; no client can set it
+        resp = await agent_api.chat(
+            request,
+            owner,
+            agent_api.ChatRequest(
+                session_id=info.id,
+                message=body.message,
+                attachment_ids=attachment_ids,
+                model=body.model,
+                reasoning_effort=body.reasoning_effort,
+            ),
+        )
+    except BaseException:
+        with contextlib.suppress(Exception):
+            if made is not None:
+                await sessions.delete(owner_ctx, made.id)
+            else:
+                for attachment_id in attachment_ids:
+                    await attachments.remove(owner_ctx, attachment_id)
+        raise
+    run_id = resp.headers.get("X-Run-Id") or None
+    return info, attachment_ids, run_id, request.app.state.live_turns.get(run_id or "")
+
+
 @router.post("/agent/turn", status_code=202)
 async def agent_turn(body: AgentTurnIn, request: Request, _p: DebugDep) -> JobSubmitOut:
     """**Run one Jerv chat turn as the owner**, a BACKGROUND JOB — poll `/jobs/{job_id}`.
@@ -3926,9 +3995,6 @@ async def agent_turn(body: AgentTurnIn, request: Request, _p: DebugDep) -> JobSu
       owner can tell it in his list), never in one of his own;
     - one runs at a time, so the token cannot take the owner's live-turn slots.
     409 while one runs or the chat is busy, 429 at the live-turn cap, as for the PWA."""
-    from jbrain.api import agent as agent_api  # the chat module imports half the app
-    from jbrain.api.chat_attachments import store_attachment
-
     if body.agent not in DEBUG_TURN_AGENTS:
         raise HTTPException(
             status_code=422, detail=f"agent must be one of: {', '.join(sorted(DEBUG_TURN_AGENTS))}"
@@ -3949,62 +4015,15 @@ async def agent_turn(body: AgentTurnIn, request: Request, _p: DebugDep) -> JobSu
     running -= {task for task in running if task.done()}
     if running:
         raise HTTPException(status_code=409, detail="a debug turn is already running")
-
-    maker = cast(async_sessionmaker[AsyncSession], request.app.state.session_maker)
-    owner_id = await owner_principal_id(maker)
-    if owner_id is None:
-        raise HTTPException(status_code=503, detail="no owner on this box")
-    owner = PrincipalInfo(id=owner_id, kind="owner", label="owner (debug console)")
-    owner_ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
-    sessions = agent_api.get_agent_sessions(request)
-    made = not body.session_id
-    if body.session_id:
-        info = await sessions.get(owner_ctx, body.session_id)
-        if info is None or info.agent != body.agent or info.origin != DEBUG_ORIGIN:
-            raise HTTPException(status_code=404, detail="no debug chat with that id")
-    else:
-        info = await sessions.create(
-            owner_ctx,
-            domain_scopes=[],
-            title=DEBUG_TITLE_PREFIX + (body.title or "turn"),
-            agent=body.agent,
-            origin=DEBUG_ORIGIN,
-        )
-    attachment_ids = [
-        (
-            await store_attachment(
-                agent_api.get_turn_attachments(request),
-                request.app.state.blob_store,
-                owner_ctx,
-                info,
-                data,
-                image.filename,
-                image.media_type,
-            )
-        ).id
-        for image, data in images
-    ]
-    request.state.debug_turn = True  # read by agent.owner_spoke; no client can set it
+    # Held from here, before the first await, so two requests sent together cannot both
+    # pass the check above; the turn's own task takes over the slot once it is live.
+    slot: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    running.add(slot)
     try:
-        resp = await agent_api.chat(
-            request,
-            owner,
-            agent_api.ChatRequest(
-                session_id=info.id,
-                message=body.message,
-                attachment_ids=attachment_ids,
-                model=body.model,
-                reasoning_effort=body.reasoning_effort,
-            ),
-        )
-    except HTTPException:
-        if made:
-            # A refused first turn would leave an empty chat in the owner's list per retry.
-            with contextlib.suppress(Exception):
-                await sessions.delete(owner_ctx, info.id)
-        raise
-    run_id = resp.headers.get("X-Run-Id") or None
-    live = request.app.state.live_turns.get(run_id or "")
+        info, attachment_ids, run_id, live = await _debug_turn(body, request, images)
+    finally:
+        running.discard(slot)
+        slot.cancel()
     if live is not None and live.task is not None:
         running.add(live.task)
     request.state.debug_detail = (

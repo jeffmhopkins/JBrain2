@@ -72,6 +72,15 @@ class _Live:
         self.task.cancel()
 
 
+@dataclass
+class _Attachments:
+    removed: list[str] = field(default_factory=list)
+
+    async def remove(self, ctx: Any, attachment_id: str) -> str:
+        self.removed.append(attachment_id)
+        return attachment_id
+
+
 class _Resp:
     headers = {"X-Run-Id": "run-1"}
 
@@ -91,7 +100,11 @@ def wired(
 
     async def chat(request: Any, principal: Any, body: Any) -> _Resp:
         chats.append(
-            {"principal": principal, "body": body, "spoke": agent_api.owner_spoke(request, body)}
+            {
+                "principal": principal,
+                "body": body,
+                "spoke": agent_api.owner_spoke(request, body, cast(Any, _Info("s", "jerv", "pwa"))),
+            }
         )
 
         async def _turn() -> None:
@@ -106,7 +119,8 @@ def wired(
 
     monkeypatch.setattr(debug, "owner_principal_id", owner)
     monkeypatch.setattr(agent_api, "get_agent_sessions", lambda request: sessions)
-    monkeypatch.setattr(agent_api, "get_turn_attachments", lambda request: None)
+    attachments = _Attachments()
+    monkeypatch.setattr(agent_api, "get_turn_attachments", lambda request: attachments)
     monkeypatch.setattr(agent_api, "chat", chat)
     monkeypatch.setattr(chat_attachments, "store_attachment", store)
     _state(client).live_turns = {}
@@ -269,7 +283,63 @@ def test_the_owner_s_own_words_still_count(monkeypatch) -> None:  # noqa: ANN001
     from types import SimpleNamespace
 
     body = agent_api.ChatRequest(session_id="s", message="open JControl")
+    his = cast(Any, _Info("s", "jerv", "pwa"))
     plain = cast(Any, SimpleNamespace(state=SimpleNamespace()))
-    assert agent_api.owner_spoke(plain, body)
+    assert agent_api.owner_spoke(plain, body, his)
     marked = cast(Any, SimpleNamespace(state=SimpleNamespace(debug_turn=True)))
-    assert not agent_api.owner_spoke(marked, body)
+    assert not agent_api.owner_spoke(marked, body, his)
+
+
+def test_the_owner_typing_in_a_debug_chat_does_not_count_either() -> None:
+    # The gates read the replayed history, where the token holder's turns sit as `user`.
+    from types import SimpleNamespace
+
+    body = agent_api.ChatRequest(session_id="s", message="yes, confirm")
+    plain = cast(Any, SimpleNamespace(state=SimpleNamespace()))
+    assert not agent_api.owner_spoke(plain, body, cast(Any, _Info("s", "jerv", "debug")))
+
+
+def test_the_slot_is_held_before_the_first_await(wired, monkeypatch) -> None:  # noqa: ANN001
+    client, key, _, _, _ = wired
+    seen: list[int] = []
+
+    async def owner(maker: Any) -> str:
+        seen.append(len(_state(client).debug_agent_turns))
+        return OWNER
+
+    monkeypatch.setattr(debug, "owner_principal_id", owner)
+    r = client.post("/api/debug/agent/turn", json={"message": "x"}, headers=_auth(key))
+    assert r.status_code == 202 and seen == [1]
+
+
+def test_a_crashed_first_turn_leaves_no_chat(wired, monkeypatch) -> None:  # noqa: ANN001
+    client, key, sessions, _, _ = wired
+
+    async def boom(request: Any, principal: Any, body: Any) -> _Resp:
+        raise RuntimeError("blob store down")
+
+    monkeypatch.setattr(agent_api, "chat", boom)
+    with pytest.raises(RuntimeError):
+        client.post("/api/debug/agent/turn", json={"message": "x"}, headers=_auth(key))
+    assert sessions.deleted == ["s1"]
+    assert not _state(client).debug_agent_turns
+
+
+def test_a_refused_turn_in_a_continued_chat_takes_its_photos_back(wired, monkeypatch) -> None:  # noqa: ANN001
+    client, key, sessions, _, _ = wired
+    sessions.rows["d1"] = _Info("d1", "jerv")
+
+    async def busy(request: Any, principal: Any, body: Any) -> _Resp:
+        raise HTTPException(status_code=409, detail="chat busy")
+
+    monkeypatch.setattr(agent_api, "chat", busy)
+    image = {"filename": "a.png", "media_type": "image/png", "data_b64": PNG}
+    r = client.post(
+        "/api/debug/agent/turn",
+        json={"message": "x", "session_id": "d1", "images": [image, image]},
+        headers=_auth(key),
+    )
+    assert r.status_code == 409
+    attachments = cast(_Attachments, agent_api.get_turn_attachments(cast(Any, None)))
+    assert attachments.removed == ["att1", "att2"]
+    assert sessions.deleted == [] and "d1" in sessions.rows

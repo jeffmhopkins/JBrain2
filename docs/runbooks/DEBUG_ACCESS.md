@@ -674,8 +674,11 @@ be exposed publicly):
 - **Acting as the owner through Jerv** (`POST /agent/turn`): the token can run Jerv turns
   as the owner, so it can use what Jerv can use (web, browse, generation, the desk
   panel's notices). The owner-consent gates are kept from it: its words are never his,
-  so JControl (his PCs) and JStream stay hidden and unconfirmable, its chats are its own
-  and marked "Debug · …", and a Proposal it causes still waits for the owner's tap.
+  so JControl (his PCs) and JStream stay hidden and unconfirmable (in a debug chat even
+  when he types there himself, since its history holds the token's words), its chats are
+  its own and marked "Debug · …", and a Proposal it causes still waits for the owner's
+  tap. Everything else Jerv's owner tool set does, this token can do: treat it as owner
+  write access, not a read-only console.
 
 ## Reachability
 
