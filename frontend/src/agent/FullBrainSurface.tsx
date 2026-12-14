@@ -570,6 +570,7 @@ export function FullBrainSurface({
             key={fb.active?.id ?? "none"}
             messages={fb.messages}
             onClose={() => setPanel("none")}
+            shown={panel === "artifacts"}
           />
         )}
       </aside>

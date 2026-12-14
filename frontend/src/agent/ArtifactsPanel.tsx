@@ -6,7 +6,7 @@
 // in the full-screen viewer, a track or report on its own card here in the panel, an
 // uploaded recording in the browser's player, any other file in a new tab.
 
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { chatAttachmentUrl, generatedImageUrl } from "../api/client";
 import { FileIcon, MusicIcon, NoteIcon, SpeakerIcon, VideoIcon } from "../components/icons";
 import { type Artifact, collectArtifacts } from "./artifacts";
@@ -17,6 +17,10 @@ import { ToolView } from "./views/registry";
 interface Props {
   messages: readonly TranscriptMessage[];
   onClose: () => void;
+  /** The panel is on screen. The full-screen viewer is portaled out of the panel, so
+   * when the panel closes (back gesture, swipe) the viewer is dropped with it rather
+   * than left over the bare chat. */
+  shown?: boolean;
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -37,10 +41,13 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
   return <FileIcon size={18} />;
 }
 
-export function ArtifactsPanel({ messages, onClose }: Props): ReactNode {
+export function ArtifactsPanel({ messages, onClose, shown = true }: Props): ReactNode {
   const artifacts = useMemo(() => collectArtifacts(messages), [messages]);
   const [open, setOpen] = useState<Artifact | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  useEffect(() => {
+    if (!shown) setLightbox(null);
+  }, [shown]);
 
   const stills = artifacts.filter((a) => a.kind === "image");
   const media = artifacts.filter((a) => a.kind === "audio" || a.kind === "video");
@@ -140,7 +147,7 @@ export function ArtifactsPanel({ messages, onClose }: Props): ReactNode {
           </>
         )}
       </div>
-      {lightbox && (
+      {lightbox && shown && (
         <Lightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />
       )}
     </section>

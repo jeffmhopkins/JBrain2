@@ -2244,6 +2244,41 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".proposal-sheet.open")).not.toBeInTheDocument();
   });
 
+  it("closes a proposal sheet when the owner switches to another chat", async () => {
+    vi.spyOn(api, "getProposal").mockReturnValue(new Promise(() => {}));
+    const listSessions = vi.fn(async () => [
+      session({ id: "s1", title: "First" }),
+      session({ id: "s2", title: "Second" }),
+    ]);
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> =>
+        id === "s1"
+          ? [
+              {
+                role: "assistant",
+                content: "Drafted the link.",
+                tools: [
+                  {
+                    id: "t1",
+                    name: "draft_intake_link",
+                    ok: true,
+                    sources: [],
+                    proposal: { proposal_id: "p1", kind: "intake-link" },
+                  },
+                ],
+              },
+            ]
+          : [{ role: "assistant", content: "other chat", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript })} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Review proposal/ }));
+    await waitFor(() => expect(document.querySelector(".proposal-sheet.open")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("open-sessions"));
+    fireEvent.click(screen.getByText("Second"));
+    await screen.findByText("other chat");
+    expect(document.querySelector(".proposal-sheet.open")).not.toBeInTheDocument();
+  });
+
   it("renders an inline approval card (not the panel chip) for an inline-able kind", async () => {
     // A correction is acted on IN the conversation: the interactive card, not a
     // navigational chip to the panel (docs/archive/INLINE_APPROVALS_PLAN.md).

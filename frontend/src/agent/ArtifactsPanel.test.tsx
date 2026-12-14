@@ -54,6 +54,14 @@ describe("ArtifactsPanel", () => {
     expect(document.querySelector(".fb-lightbox")).not.toBeNull();
   });
 
+  it("drops the full-screen viewer when the panel closes under it", () => {
+    const { rerender } = render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));
+    expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+    rerender(<ArtifactsPanel messages={messages} onClose={vi.fn()} shown={false} />);
+    expect(document.querySelector(".fb-lightbox")).toBeNull();
+  });
+
   it("opens a report on its own card, and goes back to the shelf", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     fireEvent.click(screen.getByText("Why foxes?"));

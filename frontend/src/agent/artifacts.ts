@@ -1,4 +1,4 @@
-// What the Artifacts dock lists (the right-swipe panel that replaced Proposals, owner
+// What the Artifacts dock lists (the left-swipe panel that replaced Proposals, owner
 // 2026-12-14): the things a conversation MADE or was GIVEN, folded out of the transcript
 // the chat already holds. Pure, so it is derived on every render from `fb.messages` and
 // can never disagree with the conversation — a turn that streams a new image grows the

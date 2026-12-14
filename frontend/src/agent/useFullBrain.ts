@@ -574,6 +574,12 @@ export function useFullBrain(
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, Record<string, string>>>({});
   // The open chat's id — the key the transcript loads against.
   const activeId = active?.id ?? null;
+  // A proposal sheet belongs to the chat its chip is in: switching chats (a Tasks handoff,
+  // a new chat, a mode switch) closes it rather than leaving it over another conversation.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the chat id only.
+  useEffect(() => {
+    setOpenProposal(null);
+  }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
   const messages = (activeId !== null ? messagesBySession[activeId] : undefined) ?? EMPTY_MESSAGES;
