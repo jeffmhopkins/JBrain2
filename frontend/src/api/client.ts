@@ -4235,8 +4235,6 @@ export function musicFileExt(mediaType: string): string {
   return mediaType === "audio/flac" ? "flac" : "mp3";
 }
 
-/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
- * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 /** A background render (`POST /api/music/jobs`): its sampler step while it runs, the track
  * once done, or the words `/api/music/generate` would have failed with. */
 export interface MusicJobOut {
@@ -4254,6 +4252,8 @@ export interface MusicJobOut {
 export const MUSIC_POLL_MS = 2000;
 export const MUSIC_POLL_MISSES = 15;
 
+/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
+ * `seed` lets the server pick (90 BPM, D minor, random). Blank `lyrics` is an instrumental. */
 export interface GenerateMusicRequest {
   prompt: string;
   durationS: number;
@@ -9855,6 +9855,8 @@ export const api = {
         if (err instanceof ApiError && err.status === 404) {
           throw new ApiError(502, "The box restarted during the render, so it was lost.");
         }
+        // Signed out or refused: no number of retries brings that back.
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) throw err;
         misses += 1;
         if (misses >= MUSIC_POLL_MISSES) throw err;
         continue;

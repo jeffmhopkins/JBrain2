@@ -12,7 +12,7 @@ import contextlib
 import inspect
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import httpx
 import structlog
@@ -619,6 +619,54 @@ async def run_loop(
         await asyncio.sleep(POLL_SECONDS)
 
 
+# After a hard power cut Postgres replays its WAL before it takes connections, and the
+# gateway may not be up yet either. One try at boot met "the database system is starting
+# up" (2026-12-14), was swallowed, and left the crashed Qwen4's RESIDENT row charged: the
+# warm keeper then refused to reload the model ("62.3 promised") until someone intervened.
+RECONCILE_ATTEMPTS = 60
+RECONCILE_INTERVAL_S = 5.0
+
+
+class _Running(Protocol):
+    async def running_states(self) -> dict[str, str] | None: ...
+
+
+class _Reconciles(Protocol):
+    async def reconcile(self, resident: set[str]) -> tuple[list[str], list[str]]: ...
+
+
+async def reconcile_at_start(
+    gateway: _Running,
+    ledger: _Reconciles,
+    *,
+    attempts: int = RECONCILE_ATTEMPTS,
+    interval_s: float = RECONCILE_INTERVAL_S,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> bool:
+    """Reconcile the ledger against what is running, retrying while either side is not up
+    yet. Returns whether it ran; giving up never stops the worker, it only leaves the TTL
+    sweep and the next start to catch a phantom."""
+    for attempt in range(1, attempts + 1):
+        try:
+            # `running_states`, not `running`: an unreachable gateway reads as an empty set
+            # there, and reconciling against that would discharge every live model.
+            states = await gateway.running_states()
+            if states is None:
+                raise ConnectionError("the model gateway did not answer /running")
+            phantoms, foreign = await ledger.reconcile(set(states))
+        except Exception as exc:
+            if attempt == attempts:
+                log.warning("worker.reservations_reconcile_gave_up", error=str(exc))
+                return False
+            log.info("worker.reservations_reconcile_retry", attempt=attempt, error=str(exc))
+            await sleep(interval_s)
+            continue
+        if phantoms or foreign:
+            log.warning("worker.reservations_reconciled", phantoms=len(phantoms), foreign=foreign)
+        return True
+    return False
+
+
 async def run() -> None:
     # Install the capture-tapped log chain so each job's structured-log trace lands
     # on its run step (the Runs "full logs" view); a no-scope job logs as normal.
@@ -1063,17 +1111,9 @@ async def run() -> None:
         # box are charges nobody will ever release; left alone they shrink the budget for good
         # and the box slowly refuses everything. Only SETTLED rows are swept — a PLANNED or
         # STARTING row is what a load in progress looks like, and llama-swap owns the model
-        # processes, so this process restarting killed nothing. Best-effort: a reconciliation
-        # that cannot run must not stop the worker from working.
-        with contextlib.suppress(Exception):
-            resident = await llm_gateway.running()
-            phantoms, foreign = await worker_reservations.reconcile(resident)
-            if phantoms or foreign:
-                log.warning(
-                    "worker.reservations_reconciled",
-                    phantoms=len(phantoms),
-                    foreign=foreign,
-                )
+        # processes, so this process restarting killed nothing. Retried while the database or
+        # the gateway is still coming up (`reconcile_at_start`), then given up on.
+        await reconcile_at_start(llm_gateway, worker_reservations)
         await run_loop(
             maker,
             handlers,

@@ -294,13 +294,17 @@ class ComfyUiImageGen:
 
     async def _has_node(self, class_type: str) -> bool:
         """Whether ComfyUI has a node class, from `/object_info/<class>` (an empty object when
-        it doesn't). A definite answer is remembered for this process; an unreachable ComfyUI
-        reads as absent and is asked again next time."""
+        it doesn't). A definite answer is remembered for this process. An unreachable ComfyUI
+        is an `ImageGenError`, not "absent": telling the owner to update a ComfyUI that was only
+        briefly down would be the wrong advice. An odd answer reads as absent, asked again."""
         known = self._nodes.get(class_type)
         if known is not None:
             return known
         try:
             resp = await self._client.get(f"{self._base}/object_info/{class_type}")
+        except httpx.TransportError as exc:
+            raise ImageGenError("could not reach ComfyUI") from exc
+        try:
             resp.raise_for_status()
             body = resp.json()
         except (httpx.HTTPError, ValueError):

@@ -52,6 +52,24 @@ async def test_a_failure_is_classified() -> None:
     assert (job.state, job.status, job.detail) == ("failed", 503, "classified: no room")
 
 
+async def test_a_crash_outside_the_render_still_ends_the_job() -> None:
+    """A store or database error is not a render error: `classify` lets it through, and the
+    job must still end rather than read "running" until it is pruned."""
+
+    async def run(_progress: OnProgress) -> str:
+        raise RuntimeError("blob store down")
+
+    def strict(exc: BaseException) -> tuple[int, str]:
+        raise exc
+
+    jobs: RenderJobs[str] = RenderJobs(strict, max_jobs=1)
+    job = jobs.start(run)
+    assert job.task is not None
+    await job.task
+    assert (job.state, job.status) == ("failed", 500)
+    jobs.start(run)  # the crashed job no longer holds the only place
+
+
 async def test_a_cancelled_job_reads_as_stopped() -> None:
     async def run(_progress: OnProgress) -> str:
         await asyncio.Event().wait()

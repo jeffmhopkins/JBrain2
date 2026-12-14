@@ -121,6 +121,22 @@ describe("api.renderMusic", () => {
     expect((err as ApiError).message).toMatch(/restarted/);
   });
 
+  it("a refused poll (signed out) is final at once", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (_input, init) => {
+        if (init?.method === "POST") return json(job("running"), 202);
+        polls += 1;
+        return json({ detail: "not signed in" }, 401);
+      }),
+    );
+    const err = await settle(api.renderMusic({ prompt: "x", durationS: 60 })).catch((e) => e);
+    expect((err as ApiError).status).toBe(401);
+    expect(polls).toBe(1);
+  });
+
   it("stops waiting when its signal aborts", async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

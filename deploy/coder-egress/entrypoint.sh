@@ -7,6 +7,13 @@ set -eu
 
 coder-acl init
 
+# A hard power cut leaves Squid's PID file in the container's own layer, and a restart keeps
+# that layer. In the new container that PID is often this script's own rotate loop, so Squid
+# decided it was "already running" and exited, and the restart policy looped it until the
+# container was recreated (2026-12-14). Nothing else runs Squid here, so any file left at
+# this point is stale.
+rm -f /run/squid/squid.pid /run/squid.pid
+
 # Squid rotates only when told to. Every minute, if the access log is over 50 MiB, rotate
 # it (one old file kept, `logfile_rotate 1`), so a busy sandbox cannot fill the disk.
 (

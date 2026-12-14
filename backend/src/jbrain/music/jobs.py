@@ -71,7 +71,7 @@ class RenderJobs(Generic[T]):
 
     def start(self, run: Callable[[OnProgress], Awaitable[T]]) -> Job[T]:
         self._prune()
-        if sum(1 for j in self._jobs.values() if j.state == "running") >= self._max_jobs:
+        if sum(1 for j in self._jobs.values() if j.finished_at is None) >= self._max_jobs:
             raise JobLimitError("too many renders are already waiting; try again shortly")
         job: Job[T] = Job(id=uuid4().hex)
         self._jobs[job.id] = job
@@ -93,7 +93,13 @@ class RenderJobs(Generic[T]):
             job.state, job.status, job.detail = "failed", 409, "the render was stopped"
             raise
         except Exception as exc:
-            job.status, job.detail = self._classify(exc)
+            try:
+                job.status, job.detail = self._classify(exc)
+            except Exception:
+                # Not a render error (the store, the database, a bug): still an end, or the
+                # screen would poll a job that reads "running" until it is pruned.
+                job.status, job.detail = 500, "the render failed on the box"
+                log.exception("music.job_crashed", job=job.id)
             job.state = "failed"
             log.info("music.job_failed", job=job.id, status=job.status, error=str(exc))
         finally:

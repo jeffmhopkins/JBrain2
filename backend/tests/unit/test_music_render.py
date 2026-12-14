@@ -459,7 +459,7 @@ def _music_spec(duration_s: float) -> MusicSpec:
     )
 
 
-def _audio_handler(submitted: list[dict], asked: list[str], *, tiled: bool | None):
+def _audio_handler(submitted: list[dict], asked: list[str], *, tiled: bool | str | None):
     """A ComfyUI that has the tiled decoder (True), lacks it (False) or can't say (None)."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -467,6 +467,8 @@ def _audio_handler(submitted: list[dict], asked: list[str], *, tiled: bool | Non
             asked.append(request.url.path)
             if tiled is None:
                 return httpx.Response(500)
+            if tiled == "down":
+                raise httpx.ConnectError("refused")
             node = request.url.path.rsplit("/", 1)[1]
             return httpx.Response(200, json={node: {"input": {}}} if tiled else {})
         if request.url.path == "/prompt":
@@ -527,3 +529,15 @@ async def test_an_unsupported_track_is_a_clean_400_and_a_tool_answer(tmp_path: P
     exc = ImageGenUnsupported("tracks longer than 60 s are refused")
     assert classify(exc) == (400, "tracks longer than 60 s are refused")
     assert _failure(exc) == "tracks longer than 60 s are refused"
+
+
+async def test_an_unreachable_comfyui_is_a_failure_not_an_old_one() -> None:
+    from jbrain.image_gen.comfyui import ImageGenError
+
+    submitted: list[dict] = []
+    handler = _audio_handler(submitted, [], tiled="down")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        gen = ComfyUiImageGen("http://comfyui:8188", client, sleep=_no_sleep)
+        with pytest.raises(ImageGenError, match="could not reach") as exc:
+            await gen.generate_music(_music_spec(180.0))
+    assert not isinstance(exc.value, ImageGenUnsupported) and submitted == []
