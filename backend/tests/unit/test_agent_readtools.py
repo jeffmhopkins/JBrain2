@@ -1540,10 +1540,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "dad1993ac0eec0b18d00afc1aadbc21000a6c41d89af71e8243c45f11af5185f",
         ),
+        # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
             "make_loop",
-            2,
-            "1cf9b19c63a06844237d515ad31ab2fc25318c804b116e0cfde7ca30cbfbc7b9",
+            3,
+            "949901068e2e1c681f00fae6f3a0afc15f2d69540ca487a5d8610347fb8e1469",
         ),
         "generation_models.tool": (
             "generation_models",

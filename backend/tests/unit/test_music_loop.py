@@ -3,6 +3,8 @@ change of timbre, no model. The seam scorer's thresholds are pinned here."""
 
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -178,7 +180,9 @@ def test_the_kept_score_is_the_whole_loop_s_own() -> None:
     # Candidates are scored on a slice of frames, not a full copy; the slice must read the
     # same seam the finished loop has.
     made = lp.make_loop(_noise(30), RATE, bpm=100, beats_per_bar=4)
-    assert lp.score_seam(made.audio, RATE, lp.crossfade_frames(100, RATE)) == made.score
+    # (The fade part is read off the track's beat levels, so it rides on the slice's score.)
+    seam = lp.score_seam(made.audio, RATE, lp.crossfade_frames(100, RATE))
+    assert dataclasses.replace(seam, fade_db=made.score.fade_db) == made.score
 
 
 def test_a_mono_seam_scores_like_a_one_channel_one() -> None:
@@ -216,3 +220,61 @@ def test_a_swell_inside_the_crossfade_is_scored() -> None:
     loud = made.audio.copy()
     loud[:xfade] *= 2.0
     assert lp.score_seam(loud, RATE, xfade).level_db > lp.LEVEL_OK_DB
+
+
+# --- a song's intro and ending ----------------------------------------------------------------
+
+
+def _song(seconds: float, ramp_s: float, fade_s: float) -> np.ndarray:
+    """Steady noise that ramps in and fades out, as a rendered track does."""
+    audio = _noise(seconds)
+    env = np.ones(len(audio), dtype=np.float32)
+    ramp, fade = round(ramp_s * RATE), round(fade_s * RATE)
+    env[:ramp] = np.linspace(0.0, 1.0, ramp)
+    env[len(env) - fade :] = np.linspace(1.0, 0.0, fade)
+    return audio * env[:, None]
+
+
+def test_a_loop_is_cut_from_the_body_not_the_intro_or_the_ending() -> None:
+    """The owner heard a loop fade out and back in at every repeat: the cut had taken in the
+    track's ending. It must sit between the ramp-in and the fade-out."""
+    made = lp.make_loop(_song(60, ramp_s=6, fade_s=12), RATE, bpm=72, beats_per_bar=4, bars=8)
+    assert made.start_s >= 3.0, "inside the ramp-in"
+    assert made.start_s + made.seconds <= 60 - 12 + 4.0, "inside the fade-out"
+    assert made.score.fade_db < lp.FADE_OK_DB and made.score.ok, made.score
+
+
+def test_a_loop_that_must_take_in_the_ending_is_scored_as_a_fade() -> None:
+    audio = _song(40, ramp_s=1, fade_s=15)
+    made = lp.make_loop(audio, RATE, bpm=120, beats_per_bar=4, bars=18)
+    assert made.score.fade_db > lp.FADE_OK_DB
+    assert not made.score.ok
+
+
+def test_unasked_the_loop_is_the_longest_phrase_the_body_holds() -> None:
+    made = lp.make_loop(_song(60, ramp_s=6, fade_s=12), RATE, bpm=120, beats_per_bar=4)
+    assert made.bars % lp.PHRASE_BARS == 0
+    # Within 3 dB of the sustained level: at most ~3.5 s into a 12 s linear fade.
+    assert made.start_s + made.seconds <= 60 - 12 + 3.6
+    assert made.score.ok, made.score
+
+
+def test_a_track_rendered_for_a_loop_leaves_room_for_its_intro_and_ending() -> None:
+    bar_s = 4 * 60 / 72
+    seconds = lp.render_seconds(9, 72, 4, 480.0)
+    assert seconds >= lp.RENDER_HEAD_S + 9 * bar_s + lp.RENDER_TAIL_S
+    assert seconds >= (lp.RENDER_HEAD_S + 10 * bar_s) / lp.RENDER_BODY_FRACTION
+    # A loop near the cap gets the least track that holds it, never past the cap.
+    assert lp.render_seconds(100, 72, 4, 480.0) == 480.0
+    assert lp.least_render_seconds(100, 72, 4) <= 480.0
+
+
+def test_a_track_that_ended_early_does_not_call_its_silence_the_body() -> None:
+    """A track whose music stops a quarter of the way in: the body is the music."""
+    audio = _song(60, ramp_s=1, fade_s=1)
+    audio[round(15 * RATE) :] = 0.0
+    levels = lp.beat_levels(audio, RATE, 120)
+    _, end = lp.body_bounds(levels, 0.5 * RATE, 4)
+    assert end <= 16 * RATE
+    made = lp.make_loop(audio, RATE, bpm=120, beats_per_bar=4)
+    assert made.start_s + made.seconds <= 16.0

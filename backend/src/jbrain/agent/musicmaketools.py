@@ -143,6 +143,17 @@ def build_music_make_handlers(
                     "That track is already a seamless loop; it repeats as it is. To make a"
                     " different loop, use the track it came from or a new prompt."
                 )
+            if bars is None:
+                try:
+                    target = _loop_target_s(arguments)
+                except _Invalid as exc:
+                    return str(exc)
+                if target is not None:
+                    beats = int(source.timesignature or MUSIC_DEFAULT_METRE)
+                    try:
+                        bars = bars_for_seconds(target, source.bpm, beats)
+                    except _Invalid as exc:
+                        return str(exc)
         else:
             try:
                 source = await render.music(
@@ -191,6 +202,35 @@ class _Invalid(ValueError):
     """A bad argument; its message is the sentence the model gets back."""
 
 
+def _loop_target_s(arguments: dict) -> float | None:
+    seconds = _number(arguments, "seconds")
+    if seconds is None:
+        return None
+    if not 2 <= seconds <= MUSIC_MAX_S:
+        raise _Invalid(f"`seconds` must be from 2 to {MUSIC_MAX_S:g}.")
+    return seconds
+
+
+def bars_for_seconds(seconds: float, bpm: float, beats: int) -> int:
+    """The whole bars nearest `seconds` at this tempo, in whole 4-bar phrases once a phrase
+    fits: a loop that ends mid-phrase is heard as a stumble at every repeat, so a 30 s ask at
+    72 BPM is 8 bars (26.7 s), not 9 (owner, 2026-12-14: jerv spent a minute and a half on
+    that arithmetic and landed on 9)."""
+    bar_s = beats * 60.0 / bpm
+    exact = seconds / bar_s
+    if exact < looper.PHRASE_BARS:
+        bars = max(1, math.floor(exact + 0.5))
+    else:
+        phrases = math.floor(exact / looper.PHRASE_BARS + 0.5)
+        bars = max(looper.PHRASE_BARS, phrases * looper.PHRASE_BARS)
+    if bars > _MAX_LOOP_BARS:
+        raise _Invalid(
+            f"{seconds:g} s is {bars} bars at {bpm:g} BPM, past the {_MAX_LOOP_BARS}-bar"
+            " limit: ask for fewer seconds."
+        )
+    return bars
+
+
 def _bars(arguments: dict) -> int | None:
     bars = _number(arguments, "bars")
     if bars is None:
@@ -215,13 +255,10 @@ class _LoopRender:
 
 # A bar is `beats` beats of the track's BPM, read as ACE-Step's time signature input reads it:
 # its "6" (6/8) counts six beats a bar. A loop cut on that reckoning still lands on bar lines
-# whichever beat the model felt, so at worst a "bar" here spans two of the music's.
-def _loop_seconds(bars: int, bpm: float, beats: int) -> float:
-    """How long a track must be to hold `bars` of loop: the toolkit's intro and outro margins,
-    the crossfade, and a bar of slack for the model ending a little early."""
-    bar_s = beats * 60.0 / bpm
-    crossfade_s = min(1.5, max(0.05, 60.0 / bpm))
-    return (looper.HEAD_BARS + bars + looper.TAIL_BARS + 1) * bar_s + crossfade_s
+# whichever beat the model felt, so at worst a "bar" here spans two of the music's. The track is
+# rendered long enough that the loop comes from its body, clear of its intro and its ending
+# (`looper.render_seconds`).
+_loop_seconds = looper.least_render_seconds
 
 
 def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
@@ -232,6 +269,10 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
     if (metre or MUSIC_DEFAULT_METRE) not in MUSIC_METRES:
         raise _Invalid("`time_signature` must be one of 2, 3, 4 or 6.")
     beats = int(metre or MUSIC_DEFAULT_METRE)
+    # `bars` wins: `seconds` is read only without it.
+    target = _loop_target_s(arguments) if bars is None else None
+    if target is not None:
+        bars = bars_for_seconds(target, tempo, beats)
     wanted = bars or _DEFAULT_LOOP_BARS
     # At the slowest tempo and the longest bar one bar always fits (9 s a bar, minutes a track),
     # so the default only satisfies the type checker.
@@ -240,13 +281,21 @@ def _loop_render(arguments: dict, bars: int | None) -> _LoopRender:
         default=1,
     )
     if bars is not None and fits < bars:
+        if target is not None:
+            longest = fits * beats * 60.0 / tempo
+            raise _Invalid(
+                f"At {tempo} BPM the longest loop a track holds is {longest:.0f} s ({fits} bars);"
+                " ask for fewer seconds."
+            )
         raise _Invalid(
             f"At {tempo} BPM a track holds at most {fits} bars of loop; ask for {fits} or fewer,"
             " or raise the `bpm`."
         )
     return _LoopRender(
         prompt=prompt,
-        seconds=float(math.ceil(max(MUSIC_MIN_S, _loop_seconds(fits, tempo, beats)))),
+        seconds=float(
+            math.ceil(max(MUSIC_MIN_S, looper.render_seconds(fits, tempo, beats, MUSIC_MAX_S)))
+        ),
         bpm=bpm,
         metre=metre,
         seed=_seed(arguments),
@@ -438,14 +487,14 @@ def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) ->
         "The join scored clean."
         if score.ok
         else (
-            f"The join may be audible (a {score.level_db:g} dB level step, spectral jump"
-            f" {score.spectral:g}, click {score.click:g}): say so, and offer another take with a"
-            " new seed, or fewer bars."
+            f"The join may be audible ({_seam_words(score)}): say so plainly, and offer another"
+            " take (a new seed renders a different track) or a loop of a different length cut"
+            " from the same track (source_music_id with other bars)."
         )
     )
     summary = (
         f"Seamless loop made and shown (music_id {row.id}, {row.loop_bars} bars of {metre} at"
-        f" {row.bpm} BPM, {row.duration_s:g} s, cut from {start_s:g} s into track"
+        f" {row.bpm} BPM, {row.duration_s:.1f} s, cut from {start_s:.1f} s into track"
         f" {row.source_id}). {seam} The card plays it on repeat, and its Add to library"
         " files it in the Music library. You cannot hear it: describe it from the prompt."
         " Do not paste a link."
@@ -455,6 +504,20 @@ def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) ->
         view=music_view(row),
         result_brief=f"{row.loop_bars} bars · {'clean' if score.ok else 'check the join'}",
     )
+
+
+def _seam_words(score: looper.SeamScore) -> str:
+    """What is wrong with a join, in words the model can pass on, worst first."""
+    parts = []
+    if score.fade_db >= looper.FADE_OK_DB:
+        parts.append(f"it fades {score.fade_db:.0f} dB at one end, so it dips at each repeat")
+    if score.level_db >= looper.LEVEL_OK_DB:
+        parts.append(f"a {score.level_db:.1f} dB level step at the join")
+    if score.spectral >= looper.SPECTRAL_OK:
+        parts.append("the sound changes character across the join")
+    if score.click >= looper.CLICK_OK:
+        parts.append("a click at the wrap")
+    return "; ".join(parts) or "a rough join"
 
 
 def _failure(exc: Exception) -> str:

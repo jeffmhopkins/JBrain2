@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import { type GeneratedMusicOut, api } from "../api/client";
-import { PauseIcon, PlayIcon } from "../components/icons";
+import { PauseSolidIcon, PlaySolidIcon } from "../components/icons";
 
 export interface NowPlaying {
   id: string | null;
@@ -274,7 +274,11 @@ export function TrackPlayerView({
         onClick={() => player.toggle(track)}
         aria-label={playing ? "Pause" : "Play"}
       >
-        {playing ? <PauseIcon size={small ? 16 : 20} /> : <PlayIcon size={small ? 16 : 20} />}
+        {playing ? (
+          <PauseSolidIcon size={small ? 18 : 22} />
+        ) : (
+          <PlaySolidIcon size={small ? 18 : 22} />
+        )}
       </button>
       <div className="mupw">
         <div
