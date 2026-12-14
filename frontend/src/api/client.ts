@@ -4194,6 +4194,43 @@ export interface EditImageRequest {
   sourceImageId: string | null;
 }
 
+// --- Music launcher: the standalone on-box ACE-Step screen, the image launcher's
+// sibling (docs/reference/DESIGN.md "The music launcher"). Unlike the image rows,
+// this API is camelCase end to end.
+
+/** The on-box music model's id in `GET /api/settings/image`'s catalog: its
+ * `enabled` is false until the weights are downloaded. */
+export const MUSIC_MODEL_ID = "ace-step-1.5-turbo";
+
+/** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
+export type MusicTimeSignature = "2" | "3" | "4" | "6";
+
+/** One rendered track — the library row, the result, and what Reuse reads back.
+ * Every knob is the resolved value (the server's default when the form left it blank). */
+export interface GeneratedMusicOut {
+  id: string;
+  prompt: string;
+  durationS: number;
+  bpm: number;
+  keyscale: string;
+  timesignature: string;
+  seed: number;
+  model: string;
+  renderSeconds: number;
+  createdAt: string;
+}
+
+/** The render form. `durationS` is 10–240; `bpm` 40–200; a null `bpm` / `keyscale` /
+ * `seed` lets the server pick (90 BPM, D minor, random). */
+export interface GenerateMusicRequest {
+  prompt: string;
+  durationS: number;
+  bpm?: number | null;
+  keyscale?: string | null;
+  timesignature?: MusicTimeSignature;
+  seed?: number | null;
+}
+
 // No `bin_hz`: the width of a bin is `rate / N` off the band table's capture ladder,
 // chosen so the division is exact, and an override here could only ever declare a width
 // the transform did not use (SDR_IQ_SPECTRUM_PLAN F7).
@@ -9745,6 +9782,31 @@ export const api = {
   // (possibly shared by another render or an edit's source), so it stays.
   async deleteGeneratedImage(id: string): Promise<void> {
     await request(`/api/images/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  // --- Music launcher. The render is synchronous (tens of seconds to minutes) and
+  // every route is owner-only.
+
+  async listGeneratedMusic(): Promise<GeneratedMusicOut[]> {
+    const response = await request("/api/music/generated");
+    return (await response.json()) as GeneratedMusicOut[];
+  },
+
+  async generateMusic(req: GenerateMusicRequest): Promise<GeneratedMusicOut> {
+    const response = await request("/api/music/generate", jsonInit("POST", req));
+    return (await response.json()) as GeneratedMusicOut;
+  },
+
+  async deleteGeneratedMusic(id: string): Promise<void> {
+    await request(`/api/music/generated/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  // Fetched whole as a Blob (played from an object URL) rather than pointed at by an
+  // <audio src>: the route serves no byte ranges, so only a local blob can be scrubbed,
+  // and this way the bytes ride the authenticated transport like every other call.
+  async fetchMusicAudio(id: string): Promise<Blob> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/audio`);
+    return response.blob();
   },
 
   // ----- JPet: the wall pet, one server-authoritative state both surfaces render -----

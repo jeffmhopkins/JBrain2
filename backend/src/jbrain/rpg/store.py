@@ -1175,7 +1175,7 @@ class SqlRpg:
             )
             return bool(got.scalar_one_or_none())
 
-    # ---------- voiced play (migration 0301) ----------
+    # ---------- voiced play (migration 0302) ----------
 
     async def set_game_voice(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
         """The game's own switch for reading the table aloud, a column like `pictures`."""

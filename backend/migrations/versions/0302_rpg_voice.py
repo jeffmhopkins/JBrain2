@@ -8,15 +8,15 @@ talking the next time it is opened. A column rather than a key in `state`, as `p
 first time they spoke, so they keep it for the rest of the campaign even if the owner later
 changes Vesper's pools. Both tables already carry owner-only FORCE row-level security (0281).
 
-Revision ID: 0301
-Revises: 0300
+Revision ID: 0302
+Revises: 0301
 Create Date: 2026-12-14
 """
 
 from alembic import op
 
-revision = "0301"
-down_revision = "0300"
+revision = "0302"
+down_revision = "0301"
 branch_labels = None
 depends_on = None
 

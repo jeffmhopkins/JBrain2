@@ -319,7 +319,7 @@ and a "speaking pitch"). `rpg/voice.py` holds the rules:
   pitch. A character nobody has voiced yet gets a voice from the NPC pools that is not
   Vesper's, the same one each time.
 - **An NPC** who speaks for the first time gets the least-used voice of their pool, female or
-  male, and keeps it for the rest of the campaign (`rpg_campaigns.npc_voices`, migration 0301),
+  male, and keeps it for the rest of the campaign (`rpg_campaigns.npc_voices`, migration 0302),
   even if the pools change later. The GM gives the gender in `npc_add`'s `voice`, which is
   kept on the GM's hidden row. For an NPC added without one (older games, a pack's cast), the
   gender is read from the pronouns in the sentence that names them, plus a pronoun opening the

@@ -1,0 +1,298 @@
+"""The Music launcher's API and the `generated_music` table against real Postgres, with
+FakeImageGen (no ComfyUI, no network). The mandatory RLS isolation test for the new table: the
+owner round-trips a row, a non-owner principal sees none and cannot insert, and the rows are
+immutable. Then the routes end to end: generate stores a row and its blob, the library lists it,
+the audio serves, delete removes it, and a bad request or a missing model is a clean 400.
+
+The route tests are synchronous (TestClient + asyncio.run for direct-DB checks), like
+test_images_render_pg.py, because asyncpg connections are bound to the loop that made them."""
+
+import asyncio
+import hashlib
+from collections.abc import AsyncIterator, Awaitable, Iterator
+from pathlib import Path
+from typing import TypeVar
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain.auth import service
+from jbrain.auth.repo import SqlAuthRepo
+from jbrain.config import Settings
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.image_gen import catalog
+from jbrain.image_gen.fake import FAKE_MP3, FakeImageGen
+from jbrain.image_gen.render import MUSIC_MODEL, ImageRenderService
+from jbrain.main import create_app
+from jbrain.models.images import GeneratedImageRepo
+from jbrain.models.music import GeneratedMusicRepo
+from tests.conftest import docker_available
+from tests.integration.test_rls import database_url  # noqa: F401
+from tests.unit.fakes import FakeComfyUiGateway
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+_T = TypeVar("_T")
+NON_OWNER = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+
+
+def _run(coro: Awaitable[_T]) -> _T:
+    return asyncio.run(coro)  # type: ignore[arg-type]
+
+
+async def _owner_ctx(maker: async_sessionmaker) -> SessionContext:
+    async with scoped_session(maker, SessionContext(principal_kind="owner")) as s:
+        pid = (await s.execute(text("SELECT id FROM app.principals WHERE kind = 'owner'"))).scalar()
+    return SessionContext(principal_id=str(pid), principal_kind="owner")
+
+
+def _row(**over: object) -> dict:
+    row: dict = {
+        "blob_sha256": "ab" * 32,
+        "media_type": "audio/mpeg",
+        "model": MUSIC_MODEL,
+        "prompt": "ambient drones",
+        "duration_s": 30.0,
+        "bpm": 90,
+        "keyscale": "D minor",
+        "timesignature": "4",
+        "steps": 8,
+        "seed": 4242424242,
+        "render_seconds": 12.5,
+    }
+    row.update(over)
+    return row
+
+
+# ---------- RLS isolation (rule 3) ----------
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    m = async_sessionmaker(engine, expire_on_commit=False)
+    await service.rotate_owner_key(SqlAuthRepo(m))
+    yield m
+    await engine.dispose()
+
+
+async def test_owner_round_trips_a_track(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(session, **_row())
+        music_id = str(row.id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get(session, music_id)
+        listed = await repo.list(session, limit=500)
+    assert got is not None and got.seed == 4242424242 and got.keyscale == "D minor"
+    assert music_id in {str(r.id) for r in listed}
+
+
+async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        await repo.insert(session, **_row(prompt="owner's"))
+        before = (await session.execute(text("SELECT count(*) FROM app.generated_music"))).scalar()
+
+    async with scoped_session(maker, NON_OWNER) as session:
+        count = (await session.execute(text("SELECT count(*) FROM app.generated_music"))).scalar()
+    assert count == 0
+
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, NON_OWNER) as session:
+            await repo.insert(session, **_row(prompt="sneaky"))
+
+    # Nor delete: the policy's USING hides the owner's row from a non-owner's DELETE.
+    async with scoped_session(maker, owner) as session:
+        owners_id = str((await repo.list(session, limit=1))[0].id)
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.delete(session, owners_id) is False
+
+    async with scoped_session(maker, owner) as session:
+        after = (await session.execute(text("SELECT count(*) FROM app.generated_music"))).scalar()
+    assert after == before
+
+
+async def test_tracks_are_immutable(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    async with scoped_session(maker, owner) as session:
+        row = await GeneratedMusicRepo().insert(session, **_row())
+        music_id = str(row.id)
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text("UPDATE app.generated_music SET prompt = 'x' WHERE id = cast(:id AS uuid)"),
+                {"id": music_id},
+            )
+
+
+# ---------- the routes ----------
+
+
+class FileBlobStore:
+    """Content-addressed blobs on a temp dir, so the audio route's FileResponse has a file."""
+
+    def __init__(self, root: Path) -> None:
+        self._root = root
+
+    async def put(self, data: bytes) -> str:
+        digest = hashlib.sha256(data).hexdigest()
+        (self._root / digest).write_bytes(data)
+        return digest
+
+    def path_for(self, sha256: str) -> Path:
+        return self._root / sha256
+
+    async def exists(self, sha256: str) -> bool:
+        return (self._root / sha256).is_file()
+
+
+async def _clean_and_rotate(url: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        key = await service.rotate_owner_key(SqlAuthRepo(m))
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            await s.execute(text("DELETE FROM app.generated_music"))
+        return key
+    finally:
+        await engine.dispose()
+
+
+async def _count(url: str) -> int:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        m = async_sessionmaker(engine, expire_on_commit=False)
+        async with scoped_session(m, await _owner_ctx(m)) as s:
+            return (await s.execute(text("SELECT count(*) FROM app.generated_music"))).scalar() or 0
+    finally:
+        await engine.dispose()
+
+
+def _provision(root: Path) -> str:
+    model = catalog.get(MUSIC_MODEL)
+    assert model is not None
+    for f in model.files:
+        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    return str(root)
+
+
+@pytest.fixture
+def app_client(
+    database_url: str,  # noqa: F811
+    tmp_path: Path,
+) -> Iterator[tuple[TestClient, FastAPI, FakeImageGen, str]]:
+    fake = FakeImageGen()
+    (tmp_path / "blobs").mkdir()
+    (tmp_path / "models").mkdir()
+    blobs = FileBlobStore(tmp_path / "blobs")
+    settings = Settings(
+        secure_cookies=False, database_url=database_url, comfyui_url="http://comfyui:8188"
+    )
+    app = create_app(settings)
+    with TestClient(app) as client:
+        app.state.blob_store = blobs
+        app.state.generated_music_repo = GeneratedMusicRepo()
+        app.state.image_render = ImageRenderService(
+            fake,
+            blobs,  # type: ignore[arg-type]
+            GeneratedImageRepo(),
+            app.state.session_maker,
+            FakeComfyUiGateway(),
+            _provision(tmp_path / "models"),
+            music_repo=app.state.generated_music_repo,
+            read_memory=lambda: (121.0, 21.0),
+        )
+        owner_key = _run(_clean_and_rotate(database_url))
+        login = client.post(
+            "/api/auth/session", json={"owner_key": owner_key, "device_label": "it"}
+        )
+        assert login.status_code == 204
+        yield client, app, fake, database_url
+
+
+def test_generate_list_serve_and_delete(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, url = app_client
+    resp = client.post(
+        "/api/music/generate",
+        json={"prompt": "calm space", "durationS": 30, "bpm": 70, "keyscale": "A minor"},
+    )
+    assert resp.status_code == 200, resp.text
+    track = resp.json()
+    assert set(track) == {
+        "id",
+        "prompt",
+        "durationS",
+        "bpm",
+        "keyscale",
+        "timesignature",
+        "seed",
+        "model",
+        "renderSeconds",
+        "createdAt",
+    }
+    assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
+    assert fake.last_music is not None and fake.last_music.duration_s == 30.0
+    assert _run(_count(url)) == 1
+
+    listed = client.get("/api/music/generated").json()
+    assert [t["id"] for t in listed] == [track["id"]]
+
+    audio = client.get(f"/api/music/generated/{track['id']}/audio")
+    assert audio.status_code == 200 and audio.content == FAKE_MP3
+    assert audio.headers["content-type"].startswith("audio/mpeg")
+    assert audio.headers["x-content-type-options"] == "nosniff"
+
+    assert client.delete(f"/api/music/generated/{track['id']}").status_code == 204
+    assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
+    assert client.delete(f"/api/music/generated/{track['id']}").status_code == 404
+    assert _run(_count(url)) == 0
+
+
+def test_an_overlong_prompt_is_refused(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, _url = app_client
+    resp = client.post("/api/music/generate", json={"prompt": "x" * 2001, "durationS": 30})
+    assert resp.status_code == 422 and fake.last_music is None
+
+
+def test_a_bad_request_is_a_400_and_stores_nothing(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, _app, fake, url = app_client
+    resp = client.post("/api/music/generate", json={"prompt": "x", "durationS": 3})
+    assert resp.status_code == 400 and "length" in resp.json()["detail"]
+    assert fake.last_music is None and _run(_count(url)) == 0
+
+
+def test_a_missing_model_is_a_400_naming_the_fix(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str], tmp_path: Path
+) -> None:
+    client, app, _fake, _url = app_client
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    render = app.state.image_render
+    render._models_dir = str(empty)
+    resp = client.post("/api/music/generate", json={"prompt": "x", "durationS": 30})
+    assert resp.status_code == 400 and "ACE-Step" in resp.json()["detail"]
+
+
+def test_an_unknown_track_is_a_404(
+    app_client: tuple[TestClient, FastAPI, FakeImageGen, str],
+) -> None:
+    client, *_ = app_client
+    assert client.get("/api/music/generated/not-a-uuid/audio").status_code == 404

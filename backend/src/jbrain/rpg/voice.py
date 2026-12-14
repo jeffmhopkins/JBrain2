@@ -11,7 +11,7 @@ it, never asked of a model: a second call per turn would cost the box a GPU slot
 voice back behind it. A line with no name near it is Vesper's to read.
 
 Everything here is pure. The settings live in one owner-only `app.settings` row, a campaign's
-NPC voices on its own row (migration 0301), and the PWA renders each part through
+NPC voices on its own row (migration 0302), and the PWA renders each part through
 `/api/brain/tts`, which already applies the owner's pronunciations.
 """
 

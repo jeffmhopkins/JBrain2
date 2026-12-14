@@ -1,4 +1,4 @@
-"""Migration 0301 against real Postgres: a game's voice switch is off by default and set
+"""Migration 0302 against real Postgres: a game's voice switch is off by default and set
 without touching its state; a campaign's NPC voices are kept once given, first write wins; the
 voice settings row round-trips; and none of it is reachable but by the owner (rule 3)."""
 
