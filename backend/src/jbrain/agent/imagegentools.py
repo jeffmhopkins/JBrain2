@@ -102,11 +102,12 @@ def _sniff_media_type(data: bytes) -> str:
 
 
 def _size_note(data: bytes) -> str:
-    """The picture's real pixel size, for the attached-picture line. A seeing model reads
-    positions off what it is shown, not off the file, and without the true size it guesses
-    one (the pelican overlay reasoned in an imagined 1280x960 frame for a 1024x768 picture
-    and converted every position twice). Empty for bytes that will not open: the line
-    still stands without it."""
+    """The file's true pixel size, for the attached-picture line: it sets the shape of any
+    page or canvas built on the picture, and without it a seeing model guesses one (the
+    pelican overlay reasoned in an imagined 1280x960 frame for a 1024x768 picture and
+    converted every position twice). The view attached may be smaller; positions are read
+    off it as fractions, which hold at any size. Empty for bytes that will not open: the
+    line still stands without it."""
     try:
         with Image.open(io.BytesIO(data)) as opened:
             width, height = opened.size

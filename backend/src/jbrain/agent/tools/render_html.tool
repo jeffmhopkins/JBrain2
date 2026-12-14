@@ -52,7 +52,7 @@ no drop shadow around the whole page, and no outer margin or padding — `pad` h
 A frame inside a frame looks like a bug. Style the CONTENT: headings, table rules, chips, dividers,
 color on the parts that carry meaning.
 
-Leave `height` out. The image is measured to fit what you wrote, so a short card comes back short;
+Leave `height` out (an overlay on a picture, below, is the exception). The image is measured to fit what you wrote, so a short card comes back short;
 setting a height you guessed leaves a band of empty background that reads as a second frame.
 
 It has **no network**. External images, fonts, scripts and stylesheets are blocked, so inline
@@ -68,10 +68,14 @@ page lays the title, names, numbers or stat block over it in real HTML, which is
 spelled right. Give overlaid text a scrim (a semi-transparent panel or a text-shadow) so it reads
 on any part of the picture, and set `pad: 0` when the picture should run edge to edge.
 
-**Text over a picture is this tool**, whether the owner calls it a card, an overlay or a
-canvas: a title, a stat panel or a caption laid over a whole image. `canvas` is for pointing
-at things inside a picture (boxes, arrows, callouts). To overlay, make the page the picture's
-own shape (a 1024x768 picture: `width: 1200, height: 900`), place the picture with
+**Text over a picture a tool gave you is this tool** (generate_image, edit_image, fetch_image,
+crop_regions), whether the owner calls it a card, an overlay or a canvas: a title, a stat panel
+or a caption laid over the whole image. A photo the owner attached cannot go in a page: put
+text over it with `canvas` (`on_attachment_id`, an `html` op, `units: "norm1000"`), which is
+also the tool for pointing at things inside any picture (boxes, arrows, callouts). To overlay,
+make the page the picture's own shape — this is the one time to set `height`, because a page of
+absolutely placed layers has no height of its own to measure (a 1024x768 picture: `width:
+1200, height: 900`) — place the picture with
 `position:absolute;inset:0;width:100%;height:100%;object-fit:cover`, and place every overlay
 in percent (`left:4%;top:6%;width:30%`) read straight off the picture as fractions of its
 width and height. Never estimate pixels and convert between the picture's size, the size you
