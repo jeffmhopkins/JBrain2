@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import uuid
 from typing import TYPE_CHECKING
 
@@ -194,6 +195,17 @@ def chat_image_view(row: GeneratedImage) -> ViewPayload:
     )
 
 
+# An id or its leading part: at least the first group (8 hex digits), as a model writes it
+# when it can't copy all 36 characters, sometimes trailed by an ellipsis.
+_ID_PREFIX = re.compile(r"[0-9a-f]{8}[0-9a-f-]{0,28}")
+
+
+def id_prefix(value: str) -> str | None:
+    """`value` as a lowercase id prefix the image tools can look up, or None if it isn't one."""
+    cleaned = value.strip().lower().rstrip(".…")
+    return cleaned if _ID_PREFIX.fullmatch(cleaned) else None
+
+
 def _is_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
@@ -217,26 +229,36 @@ async def resolve_source(
     (bytes, sha) or a clean error string. A generated/grabbed/fetched image id is read
     from the owner-only `generated_images` under an owner-scoped session; a chat
     attachment id is read under the session's attachment context (RLS hides a foreign id
-    as a clean miss). A non-uuid id (a model guessing "latest") is a clean miss, never a
-    raw DB error. Hoisted here so analyze_image and the vision-compare tool share one
-    resolution path (invariant #3)."""
+    as a clean miss). An id may be shortened to its first 8+ characters (a model copies
+    a full uuid unreliably); a prefix that is not unique, or anything that is not an id (a
+    model guessing "latest"), is a clean miss, never a raw DB error.
+    Hoisted here so analyze_image and the vision-compare tool share one resolution path
+    (invariant #3)."""
     if image_id:
-        if not _is_uuid(image_id):
+        prefix = id_prefix(image_id)
+        if prefix is None:
             return "No generated image with that id is in this chat."
         async with scoped_session(maker, session_ctx) as session:
-            row = await repo.get(session, image_id)
+            if _is_uuid(image_id):
+                row = await repo.get(session, image_id)
+            else:
+                row = await repo.get_by_prefix(session, prefix)
         if row is None:
             return "No generated image with that id is in this chat."
         try:
             return await blobs.get(row.blob_sha256), row.blob_sha256
         except FileNotFoundError:
             return "That source image is no longer available."
-    if agent_session_id is None or not _is_uuid(attachment_id):
+    prefix = id_prefix(attachment_id)
+    if agent_session_id is None or prefix is None:
         return "No attached image with that id is in this chat."
     att_ctx = await attachments.session_read_context(session_ctx, agent_session_id)
     if att_ctx is None:
         return "No attached image with that id is in this chat."
-    info = await attachments.get(att_ctx, attachment_id)
+    if _is_uuid(attachment_id):
+        info = await attachments.get(att_ctx, attachment_id)
+    else:
+        info = await attachments.get_by_prefix(att_ctx, agent_session_id, prefix)
     if info is None:
         return "No attached image with that id is in this chat."
     try:

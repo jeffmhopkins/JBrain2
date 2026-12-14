@@ -10,6 +10,7 @@ from jbrain.agent import chat_images
 from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
+    id_prefix,
     image_dimensions,
     sniff_image_media_type,
     stitch_side_by_side,
@@ -108,3 +109,20 @@ def test_stitch_normalizes_mismatched_heights_and_skips_junk() -> None:
         assert img.height == 30  # normalized to the shortest real image
     with pytest.raises(UndecodableImage):
         stitch_side_by_side([b"junk", b"also junk"])  # none decode → clean error
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ("833eef90", "833eef90"),
+        ("833EEF90…", "833eef90"),
+        (" 833eef90-8e15... ", "833eef90-8e15"),
+        ("833eef90-8e15-4634-8811-843a5eef0042", "833eef90-8e15-4634-8811-843a5eef0042"),
+        ("833eef9", None),
+        ("latest", None),
+        ("833eef90%", None),
+        ("", None),
+    ],
+)
+def test_an_id_may_be_shortened_to_its_first_group(given: str, expected: str | None) -> None:
+    assert id_prefix(given) == expected
