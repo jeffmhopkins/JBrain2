@@ -7,6 +7,7 @@ import type { RpgSeat, TravellerTerm } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import { CampaignLog } from "./CampaignLog";
 import { ATTRIBUTES, Portrait } from "./CharacterView";
+import { CharacterVoiceCard } from "./CharacterVoice";
 import { Dots } from "./bits";
 import { STRESS_MAX, title } from "./game";
 import { TravellerSummary } from "./traveller/TravellerSheet";
@@ -27,9 +28,13 @@ export function SeatCharacter({
   skills?: Record<string, TravellerTerm> | undefined;
   onClose: () => void;
 }) {
+  // The owner's view only: a guest's page sets no voices.
   const log = (name: string) =>
     campaignId !== undefined && seat.character_id !== undefined ? (
-      <CampaignLog campaignId={campaignId} characterId={seat.character_id} name={name} />
+      <>
+        <CharacterVoiceCard id={seat.character_id} />
+        <CampaignLog campaignId={campaignId} characterId={seat.character_id} name={name} />
+      </>
     ) : null;
   const traveller = travellerSheet(seat);
   if (traveller) {

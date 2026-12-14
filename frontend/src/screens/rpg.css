@@ -2534,13 +2534,14 @@ fieldset.tv-pick {
   min-height: 32px;
   accent-color: var(--steel);
 }
-.rpg-vc-pool,
-.rpg-vc-char {
+.rpg-vc-pool {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-.rpg-vc-char + .rpg-vc-char {
-  border-top: 1px solid var(--border);
-  padding-top: 10px;
+.rpg-voices-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }

@@ -14,6 +14,7 @@ import {
   api,
 } from "../api/client";
 import { Sheet } from "../components/Sheet";
+import { SpeakerIcon } from "../components/icons";
 import { seatName, speaker } from "./game";
 
 /** "850", "12.3k", "512k", "1M": terse, as the agent chat's meter. */
@@ -127,6 +128,12 @@ export function RpgContextSheet({
 
   return (
     <Sheet title="Context and thinking" onClose={onClose}>
+      {onVoices && (
+        <button type="button" className="rpg-btn rpg-voices-btn" onClick={onVoices}>
+          <SpeakerIcon size={16} />
+          Voices: Vesper and NPCs
+        </button>
+      )}
       <span className="rpg-label">Context, as of each one's last call</span>
       <section className="rpg-card rpg-rows">
         {voices.map((v) => {
@@ -210,11 +217,6 @@ export function RpgContextSheet({
         })}
         <span className="rpg-f">· marks the shipped level.</span>
       </section>
-      {onVoices && (
-        <button type="button" className="rpg-btn" onClick={onVoices}>
-          Voices
-        </button>
-      )}
       {error && <p className="rpg-msg bad">{error}</p>}
     </Sheet>
   );
