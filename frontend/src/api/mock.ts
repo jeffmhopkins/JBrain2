@@ -46,6 +46,8 @@ import type {
   LlmProviderId,
   LlmSettings,
   LlmUsage,
+  LyricCheck,
+  LyricLine,
   MinecraftDim,
   MinecraftMapShare,
   MinecraftTimelinePart,
@@ -4613,8 +4615,20 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
       | "inLibrary"
       | "cover"
     > &
-      Partial<Pick<GeneratedMusicOut, "title" | "starred" | "tags">>
+      Partial<Pick<GeneratedMusicOut, "title" | "starred" | "tags" | "lyrics">>
   > = [
+    {
+      prompt: "warm indie folk, acoustic guitar, soft piano, male gentle vocal",
+      durationS: 96,
+      bpm: 92,
+      keyscale: "G major",
+      timesignature: "4",
+      seed: 2026121,
+      renderSeconds: 44,
+      title: "Stay a While",
+      lyrics:
+        "[Verse 1]\nThe kettle sings, the morning's slow\nThe window fogs with what we know\nYour coat still hanging by the door\nI'm not in a hurry anymore\n\n[Chorus]\nStay a while, don't go\nLet the light come in slow\n\n[Verse 2]\nThe radio hums an older tune\nThe table set for one too soon\nThe steam is rising like a prayer\n\n[Chorus]\nStay a while, don't go\nLet the light come in slow",
+    },
     {
       prompt: "calm space, glassy arpeggios, wide reverb",
       durationS: 45,
@@ -4674,7 +4688,7 @@ function seedMusicLibrary(): GeneratedMusicOut[] {
     ...s,
     id: `mock-track-${musicSeq++}`,
     model: "ace-step-1.5-turbo",
-    lyrics: "",
+    lyrics: s.lyrics ?? "",
     language: "en",
     mediaType: "audio/mpeg",
     loopBars: null,
@@ -4720,6 +4734,37 @@ function recordMusic(spec: MockMusicSpec): GeneratedMusicOut {
   };
   musicLibrary.unshift(out);
   return out;
+}
+
+// A sung track's lyric check: its lines spread over the track, the sixth and seventh skipped
+// and the fourth changed, so the sheet shows each state. An instrumental was never checked.
+function mockLyricCheck(track: GeneratedMusicOut): LyricCheck {
+  const texts: { text: string; section: string }[] = [];
+  let section = "";
+  for (const raw of track.lyrics.split("\n")) {
+    const line = raw.trim();
+    const tag = line.match(/^\[([^\]-]*)/);
+    if (tag) section = (tag[1] ?? "").trim();
+    else if (line) texts.push({ text: line, section });
+  }
+  if (!texts.length) return { version: 1, state: "none" };
+  const step = (track.durationS * 1000 * 0.8) / texts.length;
+  const lines: LyricLine[] = texts.map((t, n) => {
+    const status = n === 5 || n === 6 ? "skipped" : n === 3 ? "changed" : "sung";
+    const start = Math.round(4000 + n * step);
+    return {
+      n,
+      text: t.text,
+      section: t.section,
+      status,
+      start_ms: status === "skipped" ? null : start,
+      end_ms: status === "skipped" ? null : Math.round(start + step * 0.8),
+      confidence: status === "skipped" ? 0 : 0.8,
+      heard: status === "changed" ? "I'm not a worry any more" : status === "sung" ? t.text : "",
+    };
+  });
+  const sung = lines.filter((l) => l.status !== "skipped").length;
+  return { version: 1, state: "done", coverage: sung / lines.length, by: "model", lines };
 }
 
 // A quiet two-note drone the length of the track (8 kHz, 8-bit mono WAV), so the mock
@@ -7263,7 +7308,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return json(made);
   }
   const musicMatch = path.match(
-    /^\/api\/music\/generated\/([^/]+)(\/audio|\/share|\/cover|\/cover\/paint|\/cover\/edit|\/title)?$/,
+    /^\/api\/music\/generated\/([^/]+)(\/audio|\/share|\/cover|\/cover\/paint|\/cover\/edit|\/title|\/lyrics)?$/,
   );
   if (musicMatch) {
     const trackId = decodeURIComponent(musicMatch[1] ?? "");
@@ -7297,6 +7342,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
       track.cover = true;
       return json(track);
     }
+    if (musicMatch[2] === "/lyrics") return json(mockLyricCheck(track));
     if (musicMatch[2] === "/title" && method === "POST") {
       const body = JSON.parse(String(init?.body ?? "{}")) as {
         onlyIfUnnamed?: boolean;
