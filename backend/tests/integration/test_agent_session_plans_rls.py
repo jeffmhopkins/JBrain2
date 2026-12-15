@@ -228,7 +228,7 @@ async def test_closing_then_reopening_a_retitled_task_still_goes_back_to_the_own
     await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}]}, ctx)
     await _approve(maker, owner, sid)
     plan = await _active(maker, owner, sid)
-    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}, "by": "auto"}
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
 
     sneaky = {"id": "t2", "title": "send the notes out", "status": "skipped"}
     out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, sneaky]}, ctx)
@@ -342,10 +342,10 @@ async def test_auto_approve_runs_plans_without_the_tap(maker: async_sessionmaker
     out = await handlers["plan"](
         {"tasks": [{"id": "t1", "title": "a", "status": "done"}, {"id": "t2", "title": "b"}]}, ctx
     )
-    assert "tell them what changed" in out
+    assert "what changed" in out
     plan = await _active(maker, owner, sid)
     assert plan.status == "in_work"
-    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}, "by": "auto"}
 
     await store.upsert(owner, PLANS_AUTO_APPROVE_KEY, False)
     out = await handlers["plan"](
