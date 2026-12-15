@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,7 +34,7 @@ def game(transcript: list[dict[str, Any]] | None = None, *, on: bool = True) -> 
         "The Lantern job",
         "waiting",
         1,
-        {"seats": [], "pending": None, "scene": {"title": "Dock nine"}},
+        {"seats": [], "pending": None, "scene": {"title": "Dock nine", "look": "Dock nine, cold."}},
         AT,
         transcript
         if transcript is not None
@@ -67,6 +68,12 @@ class Store:
     async def picture(self, ctx: SessionContext, number: int, pid: int) -> PictureRow | None:
         self.seen.append(("picture", ctx))
         return next((p for p in self.rows if p.id == pid and number == 3), None)
+
+    async def character(self, ctx: SessionContext, number: int) -> Any:
+        return None
+
+    async def notes(self, ctx: SessionContext, campaign: int, kind: str | None = None) -> Any:
+        return [SimpleNamespace(visibility="table", body={"name": "Sela", "look": "Gray braid."})]
 
     async def set_game_pictures(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
         self.seen.append(("switch", ctx))
@@ -183,11 +190,13 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
     client = TestClient(app_with(store, painter))
     got = client.post("/api/rpg/games/3/pictures", json={"what": ""})
     assert got.status_code == 202 and got.json()["id"] == 2
+    # Painted in the scene's place, never from its title, with the looks of who may be seen.
     assert painter.asked[0] == {
         "at": 1,
         "source": "asked",
         "words": "The airlock hisses.",
-        "place": "Dock nine",
+        "place": "Dock nine, cold.",
+        "people": {"Sela": "Gray braid."},
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
@@ -201,6 +210,17 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
     )
     client.post("/api/rpg/games/3/pictures", json={})
     assert painter.asked[2]["words"] == "Old."
+    # The runner's own notice and a line of pure talk show nothing: the line before is painted
+    # (the budget notice came out as flowers on the box, 2026-12-14).
+    store.row = game(
+        [
+            {"t": "narration", "seat": "gm", "text": 'A lab door, blast-scorched. "Bridge."'},
+            {"t": "narration", "seat": "gm", "text": '"Move."'},
+            {"t": "narration", "seat": "gm", "text": "(The session ends here, at its budget.)"},
+        ]
+    )
+    client.post("/api/rpg/games/3/pictures", json={})
+    assert painter.asked[3]["words"] == "A lab door, blast-scorched."
 
 
 def test_picture_this_refusals(tmp_path: Path) -> None:

@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 import structlog
@@ -48,14 +48,27 @@ RESOLUTION: Final = "small"
 # The scene's own words are kept to this: klein reads a paragraph, not a page, and a long
 # narration's later sentences are dialogue and stakes, not what is in view.
 WORDS_MAX: Final = 600
-# One house look, so a game's pictures sit together. Literal, like the GM is told to be, and
-# never lettering: klein draws text badly.
+PLACE_MAX: Final = 300
+# A person in view is painted from their look, cut to this, and at most this many of them.
+LOOK_MAX: Final = 220
+PEOPLE_MAX: Final = 3
+# One house look, the crew portraits' own (owner, 2026-12-14: "I like the style it painted
+# the characters in"), so a game's pictures sit beside its faces. It leads the prompt: put
+# last, a long scene drifted back to photoreal on the box.
 STYLE: Final = (
-    "Cinematic wide shot, hard science fiction concept art: real engineering, worn and"
-    " patched, realistic light and materials. No text, no lettering, no captions, no border."
+    "Painterly science-fiction illustration, soft rim light, muted colors, grounded hard"
+    " science fiction with worn and patched real engineering."
 )
+# Never lettering: klein draws text badly.
+NO_TEXT: Final = "No text, no lettering, no captions, no border."
 _QUALITY: Final = 82
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
+# Spoken lines, in straight or curly quotes: a painter draws what is seen, not what is said.
+_QUOTED = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d")
+# The runner's own notices ("(The session ends here, at its budget.)"), never a scene.
+# Capitalized words a roster name may hold that are not a name ("The voice behind door 24").
+_NOT_NAMES: Final = frozenset({"The", "Captain", "Doctor", "Unmet"})
+_NOTICE = re.compile(r"^\s*\([^()]*\)\s*$")
 
 
 class PictureBusyError(Exception):
@@ -66,20 +79,79 @@ class PicturesUnavailableError(Exception):
     """The box can't paint: no image model wired or downloaded. The message says which."""
 
 
-def picture_prompt(words: str, *, place: str = "") -> str:
-    """What the image model is asked for: the place and what the crew sees, cut at a sentence
-    inside `WORDS_MAX`, then the house style."""
-    text = " ".join(str(words).split())
-    if len(text) > WORDS_MAX:
-        kept = ""
-        for sentence in _SENTENCE.split(text):
-            if len(kept) + len(sentence) + 1 > WORDS_MAX:
-                break
-            kept = f"{kept} {sentence}".strip()
-        text = kept or text[:WORDS_MAX]
-    place = " ".join(str(place).split())[:200]
-    head = f"{place}. {text}" if place and text else place or text
-    return f"{head} {STYLE}".strip()
+def visible(narration: str) -> str:
+    """What a narration shows, for the painter: its spoken lines and its questions to the
+    players dropped, and a notice of the runner's own reads as nothing. On the box "Picture
+    this" painted the budget notice as flowers, and a line that was all dialogue as two
+    strangers in a diner (2026-12-14)."""
+    text = str(narration)
+    if _NOTICE.match(text):
+        return ""
+    text = " ".join(_QUOTED.sub(" ", text).split())
+    kept = [s for s in _SENTENCE.split(text) if s and not s.rstrip().endswith("?")]
+    return " ".join(kept).strip()
+
+
+def _cut(text: str, limit: int) -> str:
+    """`text` cut at a sentence inside `limit`, or hard at it for one run-on sentence."""
+    if len(text) <= limit:
+        return text
+    kept = ""
+    for sentence in _SENTENCE.split(text):
+        if len(kept) + len(sentence) + 1 > limit:
+            break
+        kept = f"{kept} {sentence}".strip()
+    return kept or text[:limit]
+
+
+def _named(name: str, text: str) -> bool:
+    """Whether a person is named in `text`, by full name or by any one of their names alone:
+    the GM calls a man "Hahsh" as often as "Dalglee Hahsh"."""
+    names = {name.strip(), *re.findall(r"[A-Z][\w'-]{2,}", name)} - _NOT_NAMES
+    return any(re.search(rf"\b{re.escape(n)}\b", text) for n in names if n)
+
+
+def picture_prompt(words: str, *, place: str = "", people: Mapping[str, str] | None = None) -> str:
+    """What the image model is asked for: the house style, where they are, what is seen (cut
+    at a sentence inside `WORDS_MAX`), then how each person named in it looks. Never the
+    scene's title: "The Silent Calendula" was painted as flowers (2026-12-14)."""
+    text = _cut(" ".join(str(words).split()), WORDS_MAX)
+    place = _cut(" ".join(str(place).split()), PLACE_MAX)
+    head = f"{place} {text}".strip() if place and place not in text else text or place
+    seen = f"{place} {text}"
+    who = [
+        f"{name}: {_cut(' '.join(str(look).split()), LOOK_MAX)}"
+        for name, look in (people or {}).items()
+        if str(look).strip() and _named(name, seen)
+    ][:PEOPLE_MAX]
+    parts = [STYLE, head, f"How they look. {' '.join(who)}" if who else "", NO_TEXT]
+    return " ".join(p for p in parts if p)
+
+
+async def look_book(
+    store: SqlRpg, ctx: SessionContext, campaign: int, state: Mapping[str, Any]
+) -> dict[str, str]:
+    """How each person the crew may see looks, by name: each crew member's saved look, and
+    each NPC's from the table's roster (their `look`, else what the crew knows of them). Only
+    the table's rows: the painter shows what the crew sees."""
+    book: dict[str, str] = {}
+    for seat in state.get("seats") or []:
+        sheet = seat.get("sheet") or {}
+        number = seat.get("character_id")
+        if not sheet.get("name") or not isinstance(number, int):
+            continue
+        found = await store.character(ctx, number)
+        look = (found.story or {}).get("look") if found is not None else None
+        if isinstance(look, str) and look.strip():
+            book[str(sheet["name"])] = look
+    for note in await store.notes(ctx, campaign, "npc"):
+        if note.visibility != "table":
+            continue
+        name = str(note.body.get("name") or "").strip()
+        look = note.body.get("look") or note.body.get("known")
+        if name and isinstance(look, str) and look.strip() and name not in book:
+            book[name] = look
+    return book
 
 
 def _webp(png: bytes) -> bytes:
@@ -141,7 +213,15 @@ class ScenePainter:
         return self.available() and await self._store.game_pictures_on(ctx, game)
 
     async def paint(
-        self, ctx: SessionContext, game: int, *, at: int, source: str, words: str, place: str = ""
+        self,
+        ctx: SessionContext,
+        game: int,
+        *,
+        at: int,
+        source: str,
+        words: str,
+        place: str = "",
+        people: Mapping[str, str] | None = None,
     ) -> int:
         """Start a picture under transcript line `at` and return its id at once; the render
         runs in the background. Refuses when the box can't paint or one is still painting."""
@@ -156,7 +236,7 @@ class ScenePainter:
             raise PictureBusyError("A picture is still being painted; wait for it to land.")
         self._starting.add(game)
         try:
-            prompt = picture_prompt(words, place=place)
+            prompt = picture_prompt(words, place=place, people=people)
             number = await self._store.add_picture(ctx, game, at=at, source=source, prompt=prompt)
             if number is None:
                 raise LookupError("There is no such game.")
@@ -166,12 +246,22 @@ class ScenePainter:
         return number
 
     async def try_paint(
-        self, ctx: SessionContext, game: int, *, at: int, source: str, words: str, place: str = ""
+        self,
+        ctx: SessionContext,
+        game: int,
+        *,
+        at: int,
+        source: str,
+        words: str,
+        place: str = "",
+        people: Mapping[str, str] | None = None,
     ) -> int | None:
         """`paint` for the GM's own triggers: a box that can't paint, or a picture still
         painting, is no fault of the game's, so it is skipped and logged rather than raised."""
         try:
-            return await self.paint(ctx, game, at=at, source=source, words=words, place=place)
+            return await self.paint(
+                ctx, game, at=at, source=source, words=words, place=place, people=people
+            )
         except (PictureBusyError, PicturesUnavailableError, LookupError) as exc:
             log.info("rpg.picture_skipped", game=game, source=source, why=str(exc))
             return None
