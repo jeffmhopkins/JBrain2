@@ -22,8 +22,9 @@ until half the window has streamed, so a short answer is never cut on a few sent
 
 Repetitive output whose lines differ (an SVG's shapes at changing coordinates, numbered cases,
 real data) passes both. The trade is accepted; only the owner's chat is watched, and the owner can
-ask again. Tool-call arguments stream as parts and are watched like the rest: a call whose
-arguments became one block repeated is stopped before it runs (2026-12-15, a 30k-token argument
+ask again. Tool-call arguments stream as parts and get their own exact-loop watch (escaped JSON
+defeats the near check's structure skip): a call whose arguments became one block repeated is
+stopped before it runs (2026-12-15, a 30k-token argument
 that decoded unseen until the owner pressed Stop).
 """
 
@@ -71,7 +72,11 @@ class RepetitionWatch:
     """Feed it every streamed slice; `looping` turns True once the tail is one block repeated,
     or the same few sentences over and over."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, near: bool = True) -> None:
+        # `near=False` watches only for an exact loop: tool-call arguments arrive JSON-escaped,
+        # one "line" with literal \n in it, so the near check's skip of list items and
+        # headings never applies and a templated note body would read as a loop.
+        self._near = near
         self._tail = ""
         self._since = 0
         self.looping = False
@@ -84,7 +89,7 @@ class RepetitionWatch:
         if self._since >= CHECK_EVERY:
             self._since = 0
             exact = len(self._tail) >= WINDOW_CHARS + MIN_PERIOD and _periodic(self._tail)
-            self.looping = exact or _near_repeat(self._tail)
+            self.looping = exact or (self._near and _near_repeat(self._tail))
         return self.looping
 
 

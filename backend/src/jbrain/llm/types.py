@@ -296,11 +296,12 @@ class ReasoningChunk:
 
 @dataclass(frozen=True)
 class ToolCallChunk:
-    """One fragment of a tool call's arguments as the model writes them. `index` is the
-    call's place in the turn, `name` its tool once known ("" before). The fragment is raw
-    JSON text, not valid on its own: the parsed call still arrives only on the closing
-    LlmTurn. Streamed so a long argument (a hand-written page, a runaway) is seen and
-    counted as it is written instead of decoding unseen until the turn ends."""
+    """One fragment of a tool call's arguments as the model writes them. `index` tells one
+    call from the next in a turn (the provider's own number, which for Anthropic counts
+    content blocks, so not an ordinal), `name` is its tool once known ("" before). The
+    fragment is raw JSON text, not valid on its own: the parsed call still arrives only on
+    the closing LlmTurn. Streamed so a long argument (a hand-written page, a runaway) is
+    seen and counted as it is written instead of decoding unseen until the turn ends."""
 
     index: int
     name: str

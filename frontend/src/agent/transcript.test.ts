@@ -143,6 +143,13 @@ describe("applyEvent reducer", () => {
     expect(ms[0]?.draftCall).toBeUndefined();
   });
 
+  it("drops a draft call when the round turns out to be an answer", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call_delta", index: 0, name: "canvas", text: "{", chars: 1 });
+    ms = applyEvent(ms, { type: "text_delta", text: "Here it is." });
+    expect(ms[0]?.draftCall).toBeUndefined();
+  });
+
   it("keeps only a bounded tail of a runaway argument, with its true length", () => {
     let ms: TranscriptMessage[] = [streaming()];
     for (let i = 1; i <= 50; i++) {

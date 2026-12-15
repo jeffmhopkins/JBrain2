@@ -306,6 +306,9 @@ export function applyEvent(
   switch (event.type) {
     case "text_delta":
       next.text += event.text;
+      // Answer text means no call is being written: a cut stream retried unstreamed can come
+      // back as a plain answer, and its abandoned draft must not sit above it.
+      next.draftCall = undefined;
       // The answer has begun — the thinking phase is over (collapse the disclosure).
       next.thinking = false;
       break;

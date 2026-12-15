@@ -722,3 +722,35 @@ async def test_tool_arguments_count_as_written_on_the_vitals_row(
         pass
     # ~4 characters a token: the 4,000-character argument reads as ~1,000 written.
     assert progress and progress[-1] >= 1_000
+
+
+async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
+    """Escaped JSON is one long line, so the near-loop check's skip of list items never
+    applies; a tool argument gets the exact check only, and a real templated body runs."""
+    body = "".join(
+        f"- Task {i}: open. This task is not started yet. Nobody owns it right now.\n"
+        for i in range(300)
+    )
+    args = json.dumps({"content": body})
+    call = ToolCall(id="c1", name="note_write", arguments={"content": body})
+
+    class _Templated(FakeLlmClient):
+        async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+            self.stream_calls.append(kwargs)
+            for at in range(0, len(args), 40):
+                yield ToolCallChunk(index=0, name="note_write", text=args[at : at + 40])
+            yield LlmTurn("", (call,), "tool_use", LlmUsage(10, 10))
+
+    parts = [
+        p
+        async for p in _router(_Templated(), guard=_guard()).converse_stream(
+            "agent.turn",
+            system="s",
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "tool_use"
+    assert final.tool_calls == (call,)

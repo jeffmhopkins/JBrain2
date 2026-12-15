@@ -335,7 +335,7 @@ class ReasoningReclassify(BaseModel):
 class ToolCallDelta(BaseModel):
     """The arguments of the tool call the model is writing now, a slice at a time, so a long
     one (a hand-written page, or a runaway) is seen as it grows instead of the turn going
-    quiet. `index` is the call's place in its round, `name` its tool ("" until known),
+    quiet. `index` tells the round's calls apart (not an ordinal), `name` its tool ("" until known),
     `text` the raw JSON written since the last delta, `chars` the call's length so far (so a
     client that attached mid-call still shows the true size). Ephemeral: the whole call lands
     as `tool_call` once written, and nothing stores the slices."""

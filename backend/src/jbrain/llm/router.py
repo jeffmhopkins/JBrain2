@@ -1796,6 +1796,7 @@ class LlmRouter:
             # Only a stream let run past the base budget is watched: below it the cap stops a
             # loop soon enough, and the watch costs a string compare per thousand characters.
             watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
+            args_watch = RepetitionWatch(near=False) if watch is not None else None
             said: list[str] = []
             thought: list[str] = []
             try:
@@ -1844,7 +1845,11 @@ class LlmRouter:
                     yield part
                     if watch is None or isinstance(part, LlmTurn):
                         continue
-                    looping = watch.feed(part.text)
+                    looping = (
+                        args_watch.feed(part.text)
+                        if isinstance(part, ToolCallChunk) and args_watch is not None
+                        else watch.feed(part.text)
+                    )
                     if looping or pin.out_of_room():
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.

@@ -1168,12 +1168,13 @@ export function useFullBrain(
             research: { used: event.used, window: event.context_window },
           }));
         }
-        // Weigh generated text for the top bar's rate — the owner's own answer and
-        // thinking, plus any running sub-agent's, so a deep-research fan (parent idle
-        // for minutes, children streaming) still reads as the box working.
+        // Weigh generated text for the top bar's rate — the owner's own answer, thinking and
+        // tool-call arguments, plus any running sub-agent's, so a deep-research fan (parent
+        // idle for minutes, children streaming) still reads as the box working.
         if (
           event.type === "text_delta" ||
           event.type === "reasoning_delta" ||
+          event.type === "tool_call_delta" ||
           event.type === "subagent_delta"
         ) {
           recordStreamedText(event.text);
