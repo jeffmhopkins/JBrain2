@@ -1596,11 +1596,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v5: the track plays only from an <audio> in the page; a page with none gets one.
+        # v6: spectrum's gain and floor; the track plays only from an <audio> in the page.
         "check_video.tool": (
             "check_video",
-            5,
-            "003474c3ed2ec4aea5439ac3f9640a8395fd3fa9da0fd384d7fe84ca65a43e81",
+            6,
+            "46c106a4e19c0c55619915b01262d41abeb201d6a5c3c16e10c80d466f781646",
         ),
         "read_video.tool": (
             "read_video",
@@ -1766,6 +1766,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "4d5bc258625ce8d7c8c5650e73b7d6e4d07ddf4eb05b52c3bb4496dd50786750",
         ),
+        # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
             6,

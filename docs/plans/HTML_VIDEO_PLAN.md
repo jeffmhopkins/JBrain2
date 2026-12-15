@@ -496,4 +496,7 @@ for them before hand-writing effects. The prompt also has Jerv paint a video's s
 from its first one (`edit_image` with the first as source, keeping characters and style), the
 way RPG scenes keep their faces, since separate `generate_image` calls drew different girls. A hand-written song page that left out its `<audio>` rendered mute, so `build_project` now adds
 the chat's track from 0 s (`recipes.with_track`) to any page that plays no audio of its own,
-and `check_video` says so.
+and `check_video` says so. The owner's first JBFX video showed spectrum bands at zero most of the time: the track's bands
+are linear amplitudes and were squared, so a -20 dB band drew at 4%. JBFX and the spectrum
+recipe now read them in decibels over 36 dB, and `JBFX.spectrum` takes a documented `gain` and
+`floor` (Jerv had guessed both before they existed, then hand-rolled a drawer).
