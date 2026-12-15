@@ -507,4 +507,8 @@ text (`captions`, `titleCard`, `lowerThird`, `countUp`, `scramble`), looks (`par
 `synthGrid`, `beams`, `noiseWash`, `hueCycle`, and `spin` scaled by `coverScale` so a turned
 layer never shows its edges) and the maths (`lerp`, `ease`, `mix`, `fbm`, `clamp`), and
 `check_video` adds a hint, never an error, when a page redefines one of them. `fadeOut` fades
-the picture only: the renderer reads `<audio>` fades from the page's HTML before scripts run.
+the picture only: the renderer reads `<audio>` fades from the page's HTML before scripts run. JBFX v3 aims at production finish: SVG-filter grades (`grade` looks), `bloom`, `filmLook`,
+`lightLeak`, `beatFlash`, `chromatic` and `letterbox`; camera `shake`, `parallax` and `focusPull`;
+whip, glitch, dissolve and iris cuts in `slides` (or a list taking turns); `react` binding a
+property to a band of the track; and `kinetic` and `karaoke` text, where per-frame filters and
+moves on one element compose instead of overwriting each other.

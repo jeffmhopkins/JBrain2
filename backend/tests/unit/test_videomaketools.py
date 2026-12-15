@@ -786,6 +786,13 @@ def test_a_page_that_rebuilds_jbfx_gets_a_hint_never_an_error() -> None:
     assert hint is not None and hint.startswith("Hint (not an error): JBFX already has")
     for name in ("lerp", "ease", "fbm", "graticule", "slides", "spectrum"):
         assert f"JBFX.{name}" in hint
+    v3 = jbfx_hint(
+        "<script>function screenShake(el){}\nconst splitChars = (el) => [];\n"
+        "function rgbSplit(){}\nlet letterbox = () => 0;</script>"
+    )
+    assert v3 is not None
+    for name in ("shake", "kinetic", "chromatic", "letterbox"):
+        assert f"JBFX.{name}" in v3
     # Using JBFX, or naming something else, says nothing.
     assert jbfx_hint("<script>JBFX.drawLoop(tl, (t) => JBFX.spectrum(ctx, t));</script>") is None
     assert jbfx_hint("<script>function drawCity(){} const lerpish = 1;</script>") is None

@@ -260,6 +260,21 @@ _JBFX_SAME = {
     "scopeTrace": "oscilloscope",
     "kenBurns": "slides",
     "beatPulse": "pulse",
+    "shake": "shake",
+    "screenShake": "shake",
+    "cameraShake": "shake",
+    "rgbSplit": "chromatic",
+    "chromaticAberration": "chromatic",
+    "glitch": "chromatic",
+    "lightLeak": "lightLeak",
+    "filmGrain": "filmLook",
+    "letterbox": "letterbox",
+    "parallax": "parallax",
+    "colorGrade": "grade",
+    "splitText": "kinetic",
+    "splitChars": "kinetic",
+    "splitWords": "kinetic",
+    "karaoke": "karaoke",
 }
 _OWN_FUNCTION = re.compile(
     r"(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"

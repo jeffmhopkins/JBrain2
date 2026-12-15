@@ -67,16 +67,25 @@ function makeCanvas(w, h) {
 }
 function makeEl(text, id) {
   return {
-    id, textContent: text, style: {}, children: [],
+    id, textContent: text, style: {}, children: [], attrs: {},
     appendChild(c) { this.children.push(c); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
     querySelector() { return null; },
   };
 }
 global.document = {
   body: makeEl(""),
   createElement: (tag) => (tag === "canvas" ? makeCanvas(0, 0) : makeEl("", tag)),
+  createElementNS: (ns, tag) => makeEl("", tag),
+  createTextNode: (text) => ({ textContent: text }),
   querySelector: () => null,
 };
+// Every attribute of every SVG node the page holds, so a filter's per-frame state compares.
+function svgState(node, out = []) {
+  out.push([node.id, node.attrs]);
+  for (const c of node.children || []) svgState(c, out);
+  return JSON.stringify(out);
+}
 // A paused GSAP timeline as far as the helpers use one: callbacks and placed tweens.
 function makeTl(duration) {
   const tl = {
@@ -155,9 +164,10 @@ def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
 
 
 def test_the_library_stays_small() -> None:
-    # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in:
-    # one file a page loads with one tag beats a family of them Jerv must remember to load.
-    assert len(ad.jb_fx_js()) < 60_000
+    # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
+    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3: one file a
+    # page loads with one tag beats a family of them Jerv must remember to load.
+    assert len(ad.jb_fx_js()) < 90_000
 
 
 DRAWERS = """
@@ -166,7 +176,8 @@ const cases = [
   ["oscilloscope", {}], ["oscilloscope", {mode: "lissajous"}], ["waveform", {}], ["meter", {}],
   ["grain", {}], ["particles", {kind: "embers"}], ["particles", {kind: "snow"}],
   ["particles", {kind: "stars"}], ["particles", {kind: "bokeh"}], ["particles", {kind: "dust"}],
-  ["synthGrid", {}], ["beams", {}], ["noiseWash", {}],
+  ["synthGrid", {}], ["beams", {}], ["noiseWash", {}], ["lightLeak", {}], ["filmLook", {}],
+  ["beatFlash", {on: "beat", decay: 0.6}],
 ];
 const out = {};
 for (const [name, o] of cases) {
@@ -185,7 +196,7 @@ console.log(JSON.stringify(out));
 @pytest.mark.parametrize("with_track", [True, False])
 def test_every_drawer_is_a_pure_function_of_t(tmp_path: Path, with_track: bool) -> None:
     got = _run(tmp_path, DRAWERS, with_track=with_track)
-    assert len(got) == 16
+    assert len(got) == 19
     for key, result in got.items():
         assert result["same"], f"{key} drew differently at the same t"
         assert result["moves"], f"{key} drew the same at two different times"
@@ -380,7 +391,9 @@ console.log(JSON.stringify({placed: placed.map((s) => [s.el.id, s.start, s.dur])
 
 
 @needs_node
-@pytest.mark.parametrize("kind", ["crossfade", "push", "wipe", "zoom", "flash"])
+@pytest.mark.parametrize(
+    "kind", ["crossfade", "push", "wipe", "zoom", "flash", "whip", "glitch", "dissolve", "iris"]
+)
 def test_slides_captions_and_fade_out_place_their_tweens(tmp_path: Path, kind: str) -> None:
     got = _run(tmp_path, SCENES % kind, with_track=False)
     assert got["placed"] == [["a", 0, 4], ["b", 4, 4], ["c", 8, 4]]
@@ -472,3 +485,190 @@ console.log(JSON.stringify({mid, late, early, again, lerps}));
     assert got["again"] == got["mid"]  # a seek back shows the same frame again
     assert got["mid"][1] != "HELLO WORLD" and len(got["mid"][1]) <= len("HELLO WORLD")
     assert got["lerps"] == [2.5, 1, 1, "rgba(128,128,128,1)", True, True]
+
+
+@needs_node
+def test_timeline_helpers_place_their_tweens(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const box = makeTl(12), bars = JBFX.letterbox(box, {at: 1, until: 5, dur: 0.8});
+const par = makeTl(12), layers = [makeEl("", "back"), {el: makeEl("", "front"), depth: 1}];
+JBFX.parallax(layers, par, {start: 2, duration: 6});
+const kin = makeTl(12), title = makeEl("Hello big world", "title");
+const parts = JBFX.kinetic(title, kin, {style: "pop", start: 1, dur: 4});
+const kar = makeTl(12), lyric = makeEl("sing it loud", "lyric");
+const words = JBFX.karaoke(lyric, kar, {times: [1, 1.5, {start: 2}]});
+const line = title.children[0].children;
+console.log(JSON.stringify({
+  bars: bars.map((b) => [b.style.height, b.style.transformOrigin]),
+  box: box.tweens.map((x) => [x[0].scaleY, x[1].scaleY, x[2], x[1].duration]),
+  par: par.tweens.map((x) => [x[3], x[0].x, x[1].x, x[0].scale, x[1].scale, x[2]]),
+  parts: parts.map((p) => p.textContent).join(""), words: line.length,
+  spaces: line.filter((n) => n.textContent === " ").length,
+  kin: kin.tweens.map((x) => [x[2], x[1].stagger, x[1].autoAlpha, x[3]]),
+  kar: kar.tweens.map((x) => [x[3], x[2], x[1].color || null]),
+  dim: words.map((w) => w.style.opacity),
+}));
+""",
+        with_track=False,
+    )
+    # 2.39:1 inside 16:9 leaves (1080 - 1920 / 2.39) / 2 px top and bottom.
+    assert got["bars"] == [["138.3px", "50% 0%"], ["138.3px", "50% 100%"]]
+    assert got["box"] == [[0, 1, 1, 0.8], [1, 0, 5, 0.8]]
+    (back, front) = got["par"]
+    assert [back[0], front[0]] == ["back", "front"]
+    assert back[5] == front[5] == 2
+    # The nearer layer travels further, and both are scaled to keep their edges off screen.
+    assert front[2] - front[1] > back[2] - back[1] > 0
+    assert front[3] >= 1 + (front[2] - front[1]) / 1920 and back[3] > 1
+    assert front[4] > front[3]
+    assert got["parts"] == "Hellobigworld"
+    assert got["words"] == 5 and got["spaces"] == 2  # three words, the spaces kept between
+    assert got["kin"] == [[1, 0.035, 1, None], [4.5, None, 0, "title"]]
+    lit = [x for x in got["kar"] if x[2]]
+    assert [x[1] for x in lit] == [1, 1.5, 2]
+    assert all(x[2] == "#ffd84a" for x in lit)
+    assert got["dim"] == ["0.6", "0.6", "0.6"]
+
+
+SHAKE = """
+const tl = makeTl(8), a = makeEl("", "a"), b = makeEl("", "b"), c = makeEl("", "c");
+JBFX.shake(a, tl, {at: [1, 3], seed: 1});
+JBFX.shake(b, tl, {at: [1, 3], seed: 1});
+JBFX.shake(c, tl, {at: [1, 3], seed: 2});
+const seen = (t) => { tl.seek(t); return [a, b, c].map((e) => e.style.translate + " " +
+  e.style.rotate); };
+const first = seen(1.1), mid = [seen(3.05), seen(0.5), seen(2.9)], again = seen(1.1);
+console.log(JSON.stringify({first, again, mid}));
+"""
+
+
+@needs_node
+def test_shake_is_seeded_and_dies_away(tmp_path: Path) -> None:
+    got = _run(tmp_path, SHAKE, with_track=False)
+    a, b, c = got["first"]
+    assert a == b and a != c  # the same seed shakes the same, another seed differently
+    assert got["again"] == got["first"]  # a seek back lands on the same offset
+    assert a != "0.00px 0.00px 0.000deg"
+    still = "0.00px 0.00px 0.000deg"
+    assert got["mid"][1] == [still] * 3  # before the first hit
+    assert got["mid"][2] == [still] * 3  # the first hit has died away
+
+
+GLITCH = r"""
+const run = (seed) => {
+  const tl = makeTl(12), shots = ["a", "b", "c"].map((id) => makeEl("", id));
+  JBFX.slides(tl, shots, {to: 12, transition: "glitch", duration: 0.6, seed});
+  // The state of the filters the shots use now: an unused one may hold any old values.
+  const at = (t) => {
+    tl.seek(t);
+    const used = shots.map((s) => s.style.filter).join("|"), defs = document.body.children[0];
+    const live = defs.children[0].children.filter((f) => used.includes("#" + f.attrs.id + ")"));
+    return (used + live.map((f) => svgState(f)).join("")).replace(/jbfx-f\d+/g, "#");
+  };
+  const first = at(4.1), other = [at(8.2), at(1), at(3.9)], again = at(4.1);
+  const hit = shots.map((s) => s.style.filter);
+  at(6);
+  return {first, again, hit, calm: shots.map((s) => s.style.filter)};
+};
+const one = run(1), two = run(2);
+console.log(JSON.stringify({same: one.first === one.again, seeded: one.first !== two.first,
+  calm: one.calm, hit: one.hit}));
+"""
+
+
+@needs_node
+def test_glitch_cuts_are_seeded_and_pure_in_t(tmp_path: Path) -> None:
+    got = _run(tmp_path, GLITCH, with_track=False)
+    assert got["same"] and got["seeded"]
+    assert got["calm"] == ["none", "none", "none"]  # between cuts nothing is filtered
+    # Just after the cut at 4 s the incoming shot glitches; the others are left alone.
+    assert got["hit"][0] == "none" and got["hit"][1].startswith("url(#jbfx-f")
+    assert got["hit"][2] == "none"
+
+
+@needs_node
+def test_transitions_take_turns_from_a_list(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "const tl = makeTl(12), shots = ['a', 'b', 'c', 'd'].map((id) => makeEl('', id));\n"
+        "const p = JBFX.slides(tl, shots, {to: 12, transition: ['whip', 'iris']});\n"
+        "tl.seek(3.3);\n"
+        "const whip = shots.map((s) => s.style.filter);\n"
+        "tl.seek(6.2);\n"
+        "console.log(JSON.stringify({kinds: p.slice(1).map((s) => s.kind), whip,"
+        " mask: shots[2].style.maskImage, x: tl.tweens.filter((t) => 'x' in t[1] &&"
+        " t[1].ease === 'expo.inOut').map((t) => [t[3], t[2]])}));\n",
+        with_track=False,
+    )
+    assert got["kinds"] == ["whip", "iris", "whip"]
+    assert got["x"] == [["b", 3], ["a", 3], ["d", 9], ["c", 9]]
+    assert got["whip"][0].startswith("url(") and got["whip"][1].startswith("url(")
+    assert got["mask"].startswith("radial-gradient(")
+
+
+@needs_node
+def test_react_follows_the_tracks_level_at_the_seeked_time(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), s = makeEl("", "s"), g = makeEl("", "g"), o = makeEl("", "o");
+JBFX.react(s, tl, {prop: "scale", band: "bass", amount: 0.1});
+JBFX.react(g, tl, {prop: "brightness", band: "high"});
+JBFX.react(o, tl, {prop: "opacity", band: "level"});
+const rows = [];
+for (const t of [2.0, 5.3, 1.25, 3.5, 2.0]) {
+  tl.seek(t);
+  rows.push({t, scale: s.style.scale, want: (1 + JBFX.band(t, "bass") * 0.1).toFixed(4),
+    filter: g.style.filter,
+    wantF: "brightness(" + (1 + JBFX.band(t, "high") * 0.35).toFixed(3) + ")",
+    op: o.style.opacity, wantO: (0.4 + JBFX.band(t, "level") * 0.6).toFixed(3),
+    bass: JBFX.band(t, "bass")});
+}
+console.log(JSON.stringify(rows));
+""",
+        with_track=True,
+    )
+    for row in got:
+        assert row["scale"] == row["want"], row
+        assert row["filter"] == row["wantF"], row
+        assert row["op"] == row["wantO"], row
+    # The kicks fall on the half seconds: on one the bass is up, a quarter beat later it is not.
+    on_kick, between = got[0]["bass"], got[2]["bass"]
+    assert on_kick > between
+    assert got[0]["scale"] != got[2]["scale"]
+    assert got[0] == got[-1]  # a seek back reads the same frame
+
+
+@needs_node
+def test_finish_and_focus_helpers_compose_their_filters(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), e = makeEl("", "pic");
+e.style.filter = "contrast(1.1)";
+const url = JBFX.grade(e, {look: "noir", strength: 0});
+JBFX.focusPull(e, tl, {from: 10, to: 0, start: 1, dur: 2});
+JBFX.chromatic(e, tl, {at: [5], amount: 10});
+const at = (t) => { tl.seek(t); return [e.style.filter, e.style.scale]; };
+const before = at(0.5), mid = at(2), after = at(3.5), hit = at(5.05), later = at(7);
+const defs = document.body.children[0].children[0], grade = defs.children[0];
+log.length = 0;
+const ctx = makeCanvas(640, 360).getContext();
+JBFX.bloom(ctx, {strength: 0.5});
+console.log(JSON.stringify({url, before, mid, after, hit, later,
+  table: grade.children[1].children[0].attrs.tableValues, sat: grade.children[0].attrs.values,
+  bloom: log.filter((x) => x[0] === "drawImage" || x[1] === "filter").length}));
+""",
+        with_track=False,
+    )
+    url = got["url"]
+    assert got["before"] == [f"contrast(1.1) {url} blur(10.00px)", "1.0300"]
+    assert got["mid"][0] == f"contrast(1.1) {url} blur(5.00px)"
+    assert got["after"] == [f"contrast(1.1) {url}", "1.0000"]
+    assert got["hit"][0].startswith(f"contrast(1.1) {url} url(#jbfx-f")
+    assert got["later"] == got["after"]
+    # At strength 0 a look leaves the picture alone.
+    assert got["table"] == "0 0.25 0.5 0.75 1" and got["sat"] == "1"
+    assert got["bloom"] == 2

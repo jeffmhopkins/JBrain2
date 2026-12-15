@@ -1589,11 +1589,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v7: JBFX's scenes, captions, looks and maths, and an example slideshow with captions.
+        # v8: JBFX v3's grades, film looks, camera, glitch/whip/dissolve/iris cuts, react and
+        # kinetic text, grouped by what they are for.
         "check_video.tool": (
             "check_video",
-            7,
-            "62f6d2628fb0d78547ef018e164adadc6f50a20418f5426a957e743ee5af0f5c",
+            8,
+            "b5bc5051a13a9552e85ad9abde0350d591bf9d10c37bd44b7b2ad8c345c17669",
         ),
         "read_video.tool": (
             "read_video",

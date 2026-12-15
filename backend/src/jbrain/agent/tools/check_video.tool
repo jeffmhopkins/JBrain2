@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 7
+version: 8
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -70,27 +70,37 @@ for SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, CustomEase, Cust
 `gsap.registerPlugin(...)`); `vendor/d3.min.js` for scales, shapes and layouts; and
 `vendor/jb-fx.js` (`JBFX`), our helpers, every one a pure function of t that follows the track
 when there is one and moves gently when not. Use JBFX for spectrum, scope, graticule, beat
-pulse, Ken Burns, captions, transitions and cuts; never redefine lerp, ease or noise, and never
-redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
-`JBFX.drawLoop(tl, (t) => ...)` (the one way to drive a canvas), on `JBFX.canvas(el)`:
-- scenes: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
-  `slides(tl, shots, {transition: "crossfade"|"push"|"wipe"|"zoom"|"flash", duration})` (shots
-  are elements or {el, start, dur}; times from cutTimes when left out; each drifts, Ken Burns
-  by turns), `fadeOut(tl, {duration, color})` (the picture only: give the `<audio>` its own
-  `data-fade-out`), `kenBurns(el, tl, {...})`, `spin(el, tl, {turns, zoom})` and
-  `coverScale(w, h, angle, zoom)` (a turned layer that never shows its edges),
-  `hueCycle(el, tl, {period})`;
-- text: `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
+pulse, Ken Burns, captions, transitions, cuts, grades and film looks; never redefine lerp, ease
+or noise, and never redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w,
+h, ...})` inside `JBFX.drawLoop(tl, (t) => ...)` (the one way to drive a canvas), on
+`JBFX.canvas(el)`. Filter and move helpers on one element add up (grade first):
+- scenes and transitions: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
+  `slides(tl, shots, {transition, duration})` (shots are elements or {el, start, dur}; times
+  from cutTimes when left out; each drifts, Ken Burns by turns; transition "crossfade", "push",
+  "wipe", "zoom", "flash", "whip" (motion-blurred pan), "glitch" (slices and RGB split),
+  "dissolve" (noise burn), "iris", or a list taking turns), `fadeOut(tl, {duration, color})`
+  (the picture only: give the `<audio>` its own `data-fade-out`), `hueCycle(el, tl, {period})`;
+- camera: `kenBurns(el, tl, {...})`, `shake(el, tl, {on: "bar"|"beat", at, amount, decay,
+  seed})`, `parallax([back, ..., front], tl, {x, y, zoom})` (layers drift by depth, never
+  showing edges), `focusPull(el, tl, {from: 14, to: 0, start, dur})` (rack focus),
+  `letterbox(tl, {ratio: 2.39, at, until})`, `spin(el, tl, {turns, zoom})`, `coverScale`;
+- finish: `grade(el, {look: "warm"|"teal-orange"|"noir"|"vintage"|"vivid"|"cool", strength})`,
+  `bloom(el, {strength})`, `chromatic(el, tl, {on: "bar", at, amount})` (RGB split hits), and
+  drawers `filmLook(ctx, t, {weave: el})` (grain, flicker, dust, scratches, gate weave),
+  `lightLeak(ctx, t)`, `beatFlash(ctx, t, {on: "bar"})`, `grain`, `vignette`, `scanlines`;
+- audio-reactive: `react(el, tl, {prop: "scale"|"brightness"|"glow"|"opacity"|"blur", band:
+  "bass"|"mid"|"high"|"level", amount})`, `spectrum(ctx, t, {style: "bars"|"ring"|"wave",
+  colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,
+  `graticule`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return `gsap.to`, never
+  `tl.to`), `pulse(el, tl, {on: "beat"})`, `band(t, "bass")`, `bands(t, n)`, `level(t)`;
+- text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn", start, dur})` (letters or
+  words, SplitText when loaded), `karaoke(el, tl, {times: [word starts]})` (a lyric lit word by
+  word), `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
   for you), `titleCard(tl, el, {start, dur, style: "rise"|"fade"|"zoom"|"track"})`,
   `lowerThird(tl, el, {start, dur})`, `countUp(tl, el, {from, to, start, dur, decimals,
   prefix})`, `scramble(tl, el, {start, dur})`, `typewriter(el, tl, {start, cps})`, `fitText(el)`;
-- audio: `spectrum(ctx, t, {style: "bars"|"ring"|"wave", colors, gain, floor})`,
-  `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`, `graticule`,
-  `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return `gsap.to`, never `tl.to`),
-  `pulse(el, tl, {on: "beat"})`, `bands(t, n)`, `level(t)`;
 - looks: `particles(ctx, t, {kind: "embers"|"snow"|"stars"|"bokeh"|"dust"})`,
-  `synthGrid(ctx, t)`, `beams(ctx, t)`, `noiseWash(ctx, t, {colors})`, `glow`, `grain(ctx, t)`,
-  `scanlines`, `vignette`, `clear(ctx)`;
+  `synthGrid(ctx, t)`, `beams(ctx, t)`, `noiseWash(ctx, t, {colors})`, `glow`, `clear(ctx)`;
 - maths: `lerp`, `clamp`, `ease(x, "out"|"inOut"|"smooth"|"backOut"|...)`, `mix(c1, c2, u)`,
   `palette(colors, u)`, `fbm(x, y, seed)`, `noise1`/`noise2`, `hash`, `rng(seed)`.
 
@@ -105,9 +115,9 @@ redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...}
     JBFX.slides(tl, ["#s1", "#s2", "#s3"], {transition: "crossfade"});
     JBFX.captions(tl, [{text: "Six a.m.", start: cuts[0] + 0.5, dur: 4},
       {text: "She runs the house", start: cuts[1] + 0.5, dur: 4}]);
-    JBFX.fadeOut(tl, {duration: 2});
+    JBFX.grade("#root", {look: "warm", strength: 0.7}); JBFX.fadeOut(tl, {duration: 2});
     const fx = JBFX.canvas("#fx");
-    JBFX.drawLoop(tl, (t) => { JBFX.clear(fx); JBFX.particles(fx, t, {kind: "dust"});
+    JBFX.drawLoop(tl, (t) => { JBFX.clear(fx); JBFX.lightLeak(fx, t); JBFX.filmLook(fx, t);
       JBFX.vignette(fx); });</script>
 
 The loop is bounded: a draft takes 3 revisions (two lint fixes and one after the stills), and
