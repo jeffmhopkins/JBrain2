@@ -216,6 +216,9 @@ class Checked:
     small: bool
     images: tuple[Image, ...] = ()
     left_out: int = 0
+    # OpenCode's context compaction: its answer is a work-state summary for the model,
+    # which the chat folds into one row instead of showing as the reply (`is_compaction`).
+    compaction: bool = False
 
 
 def _number(value: object, name: str, high: float) -> float:
@@ -409,6 +412,36 @@ def _keep_newest(messages: list[dict[str, Any]], images: list[Image]) -> list[Im
     return images[-MAX_IMAGES:]
 
 
+# The opening of OpenCode's compaction agent's system prompt (1.19.6), and of the user
+# prompt its anchored-summary request ends with. OpenCode's ACP streams the summary as an
+# ordinary `agent_message_chunk`, with nothing to mark it, so the request is where it shows.
+# A sandbox that fakes either only gets its own text folded into a row.
+COMPACTION_SYSTEM = "You are a context summarization agent."
+COMPACTION_ASKS = (
+    "Create a new anchored summary from the conversation history",
+    "Construct a new summary that combines both.",
+)
+
+
+def _text_of(content: object) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "".join(
+            p["text"] for p in content if isinstance(p, dict) and isinstance(p.get("text"), str)
+        )
+    return ""
+
+
+def is_compaction(messages: list[dict[str, Any]]) -> bool:
+    """Whether a completion is OpenCode summarizing the session to compact it."""
+    system = next((m for m in messages if m["role"] == "system"), None)
+    if system is not None and _text_of(system["content"]).lstrip().startswith(COMPACTION_SYSTEM):
+        return True
+    last = messages[-1]
+    return last["role"] == "user" and any(a in _text_of(last["content"]) for a in COMPACTION_ASKS)
+
+
 def check_completion(
     payload: Mapping[str, Any],
     model: str,
@@ -453,4 +486,11 @@ def check_completion(
     if isinstance(effort, str) and effort in _EFFORTS:
         out["reasoning_effort"] = effort
     assert set(out) <= _FIELDS
-    return Checked(out, stream, requested == SMALL_ALIAS, tuple(kept), found.left_out)
+    return Checked(
+        out,
+        stream,
+        requested == SMALL_ALIAS,
+        tuple(kept),
+        found.left_out,
+        compaction=is_compaction(out["messages"]),
+    )

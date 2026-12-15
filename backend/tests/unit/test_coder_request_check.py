@@ -460,3 +460,51 @@ def test_only_the_newest_images_are_kept() -> None:
     assert kept[0]["content"] == [{"type": "text", "text": rc.OLDER_IMAGE_TEXT}]
     assert kept[1]["content"] == [{"type": "text", "text": rc.OLDER_IMAGE_TEXT}]
     assert kept[2]["content"][0]["type"] == "image_url"
+
+
+@pytest.mark.parametrize(
+    ("messages", "compaction"),
+    [
+        ([{"role": "user", "content": "fix the bug"}], False),
+        (
+            [
+                {"role": "system", "content": "  You are a context summarization agent. Etc."},
+                {"role": "user", "content": "anything"},
+            ],
+            True,
+        ),
+        (
+            [
+                {"role": "system", "content": [{"type": "text", "text": rc.COMPACTION_SYSTEM}]},
+                {"role": "user", "content": None},
+            ],
+            True,
+        ),
+        (
+            [
+                {"role": "system", "content": "You are OpenCode."},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"<conversation/>\n{rc.COMPACTION_ASKS[1]}"}
+                    ],
+                },
+            ],
+            True,
+        ),
+        # The ask quoted earlier in the chat is not this call being a compaction.
+        (
+            [
+                {"role": "user", "content": rc.COMPACTION_ASKS[0]},
+                {"role": "assistant", "content": "ok"},
+                {"role": "user", "content": "now the tests"},
+            ],
+            False,
+        ),
+    ],
+)
+def test_a_compaction_is_told_by_its_prompt(
+    messages: list[dict[str, Any]], compaction: bool
+) -> None:
+    payload = {"model": MODEL, "messages": messages}
+    assert check_completion(payload, MODEL, {}).compaction is compaction

@@ -99,6 +99,11 @@ WRITE_TOOL: Final = "write"
 # The jbrain MCP server's question for the owner, as OpenCode names an MCP tool
 # (`<server>_<tool>`): its checked input becomes the ask card once the call completes.
 ASK_TOOL: Final = "jbrain_ask"
+# OpenCode's context compaction, shown as one row (the frontend's `coder.compact` label)
+# whose result is the summary, rather than as the reply it would otherwise stream as. Its id
+# is one no ACP tool call has, so a sandbox's own call cannot collide with it.
+COMPACT_TOOL: Final = "coder.compact"
+COMPACT_ID: Final = "jbrain-compaction-"
 # How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
 MAX_KEPT_INPUTS: Final = 8
 
@@ -260,6 +265,10 @@ class Translator:
         # called since: see `_text_delta`.
         self.text_end = ""
         self.tool_since_text = False
+        # The open compaction row, and the summary streamed into it so far (its tail).
+        self.compact_id: str | None = None
+        self.summary = ""
+        self.compactions = 0
 
     def _charge(self, events: list[ChatEvent]) -> list[ChatEvent]:
         self.size += sum(len(e.model_dump_json()) for e in events)
@@ -275,9 +284,15 @@ class Translator:
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
             text = _content_text(update.get("content"))
+            if self.compact_id is not None:
+                # One past the cap, so `end_compaction`'s `tail` still sees a cut.
+                self.summary = (self.summary + text)[-(OUTPUT_TAIL + 1) :]
+                return []
             return self._charge([self._text_delta(text)]) if text else []
         if kind == "agent_thought_chunk":
             text = _content_text(update.get("content"))
+            if self.compact_id is not None:
+                return []
             return self._charge([ReasoningDelta(text=text)]) if text else []
         if kind == "tool_call":
             return self._charge(await self._tool_call(update))
@@ -292,6 +307,36 @@ class Translator:
         self.skipped[label] += 1
         log.info("coder.acp_unknown_update kind=%s", label)
         return []
+
+    def step(self, *, compaction: bool) -> list[ChatEvent]:
+        """The session's model began answering another of its main completions (the
+        runner's `count_completion`). Its prose starts a new paragraph, as after a tool:
+        each step's narration otherwise ran on into the last one's. A compaction step opens
+        the summary row; the next step of any other kind closes it."""
+        events: list[ChatEvent] = []
+        self.tool_since_text = True
+        if self.compact_id is not None and not compaction:
+            events.append(self.end_compaction())
+        if compaction and self.compact_id is None:
+            if len(self.calls) >= MAX_CALLS_PER_TURN:
+                raise TurnCapExceeded
+            self.compactions += 1
+            self.compact_id = f"{COMPACT_ID}{self.compactions}"
+            self.summary = ""
+            self.calls[self.compact_id] = (COMPACT_TOOL, {"title": "", "locations": []})
+            events.append(ToolCallEvent(id=self.compact_id, name=COMPACT_TOOL, arguments={}))
+        return self._charge(events)
+
+    def end_compaction(self) -> ToolResultEvent:
+        assert self.compact_id is not None
+        call_id, self.compact_id = self.compact_id, None
+        self.resulted.add(call_id)
+        summary, self.summary = tail(self.summary.strip()), ""
+        return ToolResultEvent(tool_call_id=call_id, ok=True, summary=summary)
+
+    def finish(self) -> list[ChatEvent]:
+        """A turn that ended cleanly while compacting: its summary row is done."""
+        return [self.end_compaction()] if self.compact_id is not None else []
 
     def _text_delta(self, text: str) -> TextDelta:
         """OpenCode streams each stretch of prose between tool calls with no break of its

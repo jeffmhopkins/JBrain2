@@ -55,6 +55,20 @@ SECRET_RE = re.compile(r"[A-Za-z0-9_-]{43}")
 # Catalog ids look like `qwen3.8-flash-next`; the api has already checked the name is on
 # the proxy's list, this only keeps anything else out of the sandbox's environment.
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+# The window OpenCode is told it has (CODER_CONTEXT): the api sends the jcode slot's
+# cap. The default is what the config held before the api sent one; the most, a 1M slot.
+CODER_DEFAULT_CONTEXT = 65536
+CODER_MAX_CONTEXT = 1 << 20
+CODER_MIN_CONTEXT = 4096
+
+
+def valid_context(context: object) -> bool:
+    return (
+        isinstance(context, int)
+        and not isinstance(context, bool)
+        and CODER_MIN_CONTEXT <= context <= CODER_MAX_CONTEXT
+    )
+
 
 CODER_GW_IMAGE = "jbrain2-coder-gw:local"
 CODER_ROLE_LABEL = "jbrain.coder.role"

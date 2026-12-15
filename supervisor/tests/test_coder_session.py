@@ -53,6 +53,7 @@ GIB = 2**30
 class SessionOps(FakeOps):
     def __init__(self) -> None:
         super().__init__()
+        self.contexts: list[int] = []
         self.labels = {
             CODER_IMAGE: "h1",
             CODER_GW_IMAGE: "h1",
@@ -100,9 +101,16 @@ class SessionOps(FakeOps):
         return core_ip or ""
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = False
+        self,
+        sid: str,
+        model: str,
+        net: SessionNet,
+        build: str,
+        desktop: bool = False,
+        context: int = 65536,
     ) -> None:
         self.calls.append(("sandbox", sid, model, net.sandbox, build))
+        self.contexts.append(context)
         if desktop:
             self.calls.append(("desktop", sid))
         self._maybe_fail("run_sandbox")
@@ -169,6 +177,24 @@ def test_create_builds_disk_network_gateway_sandbox_in_order(
         ("gateway", SID, TOKEN_A, RELAY, CORE_IP, "h1"),
         ("sandbox", SID, MODEL, "10.231.0.19", "h1"),
     ]
+    # An api that sends no window gets the image config's own.
+    assert ops.contexts == [65536]
+
+
+def test_create_hands_the_sandbox_the_slot_s_window(
+    sessions: CoderSessions, ops: SessionOps
+) -> None:
+    sessions.create(SID, TOKEN_A, RELAY, MODEL, context=1 << 20)
+    assert ops.contexts == [1 << 20]
+
+
+@pytest.mark.parametrize("context", [4095, (1 << 20) + 1, True])
+def test_create_refuses_a_window_out_of_range(
+    sessions: CoderSessions, ops: SessionOps, context: int
+) -> None:
+    with pytest.raises(ValueError, match="context"):
+        sessions.create(SID, TOKEN_A, RELAY, MODEL, context=context)
+    assert ops.calls == []
 
 
 def test_create_lists_the_new_gateway_in_its_mode_before_it_starts(
@@ -766,7 +792,13 @@ def client(sessions: CoderSessions, ops: SessionOps) -> TestClient:
     return TestClient(app)
 
 
-BODY = {"sid": SID, "model_token": TOKEN_A, "relay_secret": RELAY, "model": MODEL}
+BODY = {
+    "sid": SID,
+    "model_token": TOKEN_A,
+    "relay_secret": RELAY,
+    "model": MODEL,
+    "context": 262144,
+}
 LIMITS = {"max_live": 2, "disk_gb": 20, "disk_total_gb": 100}
 
 
@@ -805,6 +837,7 @@ def test_session_routes_end_to_end(client: TestClient, ops: SessionOps) -> None:
     )
     response = client.post("/coder/session", json=BODY, headers=AUTH)
     assert (response.status_code, response.json()["code"]) == (409, "sid")
+    assert ops.contexts == [BODY["context"]]
     status = client.get(f"/coder/session/{SID}", headers=AUTH).json()
     assert status["state"] == "running" and status["build_label_current"] is True
     listing = client.get("/coder/list", headers=AUTH).json()
@@ -851,6 +884,8 @@ def test_create_before_limits_is_a_coded_503(ops: SessionOps) -> None:
         ("POST", "/coder/session", {**BODY, "relay_secret": "short"}),
         ("POST", "/coder/session", {**BODY, "model": "../m"}),
         ("POST", "/coder/session", {**BODY, "image": "evil:latest"}),
+        ("POST", "/coder/session", {**BODY, "context": 1024}),
+        ("POST", "/coder/session", {**BODY, "context": (1 << 20) + 1}),
         ("POST", "/coder/session", {k: v for k, v in BODY.items() if k != "model"}),
         ("POST", "/coder/session/ABC/stop", None),
         ("DELETE", "/coder/session/abc", None),

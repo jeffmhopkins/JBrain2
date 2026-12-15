@@ -409,3 +409,49 @@ async def test_vnc_is_a_502_while_nothing_listens(tmp_path: Path) -> None:
         writer.close()
     finally:
         await r.close()
+
+
+# --- the model's window ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "window"),
+    [
+        ("262144", 262144),
+        (str(1 << 20), 1 << 20),
+        (None, None),
+        ("", None),
+        ("lots", None),
+        ("4095", None),
+        (str((1 << 20) + 1), None),
+    ],
+)
+def test_the_window_is_read_within_the_supervisor_s_bounds(
+    raw: str | None, window: int | None
+) -> None:
+    assert relay.parse_context(raw) == window
+
+
+WINDOW = {"limit": {"context": 1 << 20, "output": 32768}}
+
+
+def test_the_window_alone_overlays_the_session_model(tmp_path: Path) -> None:
+    got = relay.agent_overlay(config(tmp_path, context=1 << 20))
+    assert json.loads(got) == {
+        "provider": {"jbrain": {"models": {"{env:CODER_MODEL}": WINDOW}}}
+    }
+
+
+def test_the_window_merges_into_the_desktop_overlay(tmp_path: Path) -> None:
+    got = relay.agent_overlay(
+        config(tmp_path, desktop=("x",), desktop_config=str(OVERLAY), context=1 << 20)
+    )
+    data = json.loads(got)
+    model = data["provider"]["jbrain"]["models"]["{env:CODER_MODEL}"]
+    assert model["limit"] == WINDOW["limit"]
+    assert model["modalities"] == {"input": ["text", "image"], "output": ["text"]}
+    assert "desktop" in data["mcp"]
+
+
+def test_no_window_and_no_desktop_is_no_overlay(tmp_path: Path) -> None:
+    assert relay.agent_overlay(config(tmp_path)) is None

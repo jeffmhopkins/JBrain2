@@ -924,6 +924,7 @@ def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
         "no_proxy": "gw,localhost,127.0.0.1,::1",
         "NODE_USE_ENV_PROXY": "1",
         "CODER_MODEL": "qwen3.8-flash-next",
+        "CODER_CONTEXT": "65536",
         "HOME": "/home/coder",
     }
     mount = kw["mounts"][0]
@@ -946,9 +947,12 @@ def test_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
 
 
 def test_desktop_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) -> None:
-    ops.run_session_sandbox(SID, "qwen3.8-flash-next", NET, "d1", desktop=True)
+    ops.run_session_sandbox(
+        SID, "qwen3.8-flash-next", NET, "d1", desktop=True, context=262144
+    )
     container = client.containers.created[0]
     kw = container.kwargs
+    assert kw["environment"]["CODER_CONTEXT"] == "262144"
     assert kw["image"] == "jbrain2-coder-desktop:local"
     assert kw["entrypoint"] == ["/usr/local/bin/coder-relay"]
     assert kw["runtime"] == "runsc" and kw["read_only"] is True
@@ -961,12 +965,15 @@ def test_desktop_session_sandbox_shape(ops: CoderDockerOps, client: FakeClient) 
     assert container.started
 
 
-@pytest.mark.parametrize(("sid", "model"), [("bad", "m"), (SID, "-m")])
+@pytest.mark.parametrize(
+    ("sid", "model", "context"),
+    [("bad", "m", 65536), (SID, "-m", 65536), (SID, "m", 0), (SID, "m", 1 << 21)],
+)
 def test_session_sandbox_refuses_bad_values(
-    ops: CoderDockerOps, client: FakeClient, sid: str, model: str
+    ops: CoderDockerOps, client: FakeClient, sid: str, model: str, context: int
 ) -> None:
     with pytest.raises(ValueError):
-        ops.run_session_sandbox(sid, model, NET, "h1")
+        ops.run_session_sandbox(sid, model, NET, "h1", context=context)
     assert client.containers.created == []
 
 

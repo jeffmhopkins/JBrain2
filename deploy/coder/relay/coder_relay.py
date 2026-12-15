@@ -53,6 +53,7 @@ import sys
 import termios
 import threading
 from collections.abc import Mapping, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
 log = logging.getLogger("coder-relay")
@@ -98,6 +99,12 @@ PREVIEW_PORTS = range(5173, 5200)
 DESKTOP_ARGV = ("/usr/local/bin/coder-desktop",)
 DESKTOP_CONFIG = "/opt/coder/opencode-desktop.json"
 DESKTOP_CONFIG_CAP = 16 * 1024
+# The window OpenCode compacts against, from CODER_CONTEXT (the jcode slot's cap, which
+# the supervisor sets): the image's config names a fixed 64k, which compacted a session
+# every ~32k tokens on a slot that holds far more. Bounded as the supervisor bounds it.
+CONTEXT_RANGE = range(4096, (1 << 20) + 1)
+# The image config's own output limit, restated: the overlay replaces `limit` whole.
+CONTEXT_OUTPUT = 32768
 # A launcher that ran this long before it died starts its backoff again.
 DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
@@ -164,6 +171,8 @@ class Config:
     # Empty without the desktop; `main` sets both from CODER_DESKTOP.
     desktop: tuple[str, ...] = ()
     desktop_config: str = DESKTOP_CONFIG
+    # The model's window for OpenCode; None keeps the image config's.
+    context: int | None = None
     apt_restore: str = "/usr/local/bin/coder-apt-restore"
 
 
@@ -596,7 +605,7 @@ class Agent:
         if not os.path.isdir(cwd):
             cwd = self.config.home
         env = dict(os.environ, HOME=self.config.home)
-        overlay = desktop_overlay(self.config)
+        overlay = agent_overlay(self.config)
         if overlay is not None:
             env["OPENCODE_CONFIG_CONTENT"] = overlay
         self.proc = await asyncio.create_subprocess_exec(
@@ -700,6 +709,36 @@ def desktop_overlay(config: Config) -> str | None:
         log.warning("desktop config left out: %s", exc)
         return None
     return text
+
+
+def parse_context(value: str | None) -> int | None:
+    """CODER_CONTEXT as a window, or None (unset, or not one the supervisor sends)."""
+    try:
+        window = int(value or "")
+    except ValueError:
+        return None
+    return window if window in CONTEXT_RANGE else None
+
+
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def agent_overlay(config: Config) -> str | None:
+    """OPENCODE_CONFIG_CONTENT: the desktop's overlay, and the model's real window. The
+    desktop's text goes as it was read when there is no window to add."""
+    desktop = desktop_overlay(config)
+    if config.context is None:
+        return desktop
+    limit = {"context": config.context, "output": CONTEXT_OUTPUT}
+    window = {"provider": {"jbrain": {"models": {"{env:CODER_MODEL}": {"limit": limit}}}}}
+    return json.dumps(_merge(json.loads(desktop) if desktop else {}, window))
 
 
 class Desktop:
@@ -1270,7 +1309,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error("usage: coder-relay [--check]")
         return 2
     desktop = os.environ.get("CODER_DESKTOP") == "1"
-    asyncio.run(run(Config(desktop=DESKTOP_ARGV if desktop else ())))
+    context = parse_context(os.environ.get("CODER_CONTEXT"))
+    asyncio.run(run(Config(desktop=DESKTOP_ARGV if desktop else (), context=context)))
     return 0
 
 

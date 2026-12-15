@@ -541,6 +541,8 @@ async def test_launch_reserves_creates_and_clones_in_order() -> None:
         "model_token": prepared.model_token,
         "relay_secret": relay_secret(KEY, sid, 0),
         "model": MODEL,
+        # The window OpenCode compacts against: the jcode slot's cap, not a fixed 64k.
+        "context": cs.context_window(MODEL),
         "desktop": False,
     }
     assert ledger.events == [("advance", Phase.RESIDENT)]

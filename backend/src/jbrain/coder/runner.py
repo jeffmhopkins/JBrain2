@@ -66,12 +66,11 @@ from jbrain.coder.sessions import (
     CoderDeps,
     CoderRefused,
     SandboxRow,
+    context_window,
     gateway_base,
     owner_ctx,
 )
 from jbrain.db.session import SessionContext
-from jbrain.llm import local_catalog
-from jbrain.llm.slot_roles import JCODE_ROLE
 
 log = logging.getLogger(__name__)
 
@@ -128,12 +127,6 @@ def valid_acp_id(value: object) -> str | None:
     if isinstance(value, str) and 0 < len(value) <= MAX_ACP_ID and value.isprintable():
         return value
     return None
-
-
-def context_window(model: str) -> int:
-    """The meter's denominator: the jcode slot's cap on a pooled model."""
-    pool = local_catalog.pool_of(model)
-    return pool.cap(JCODE_ROLE) if pool is not None else local_catalog.context_window(model)
 
 
 # The most of an interruption's reason a turn keeps (a stderr tail plus its framing).
@@ -228,6 +221,7 @@ class _Turn:
     acp_id: str | None = None
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     end_reason: str = ""
+    translator: Translator | None = None
 
 
 class CoderRunner:
@@ -345,14 +339,20 @@ class CoderRunner:
         grace = self.grace[sid] = _Grace(now + GRACE.total_seconds(), GRACE_COMPLETIONS)
         return grace
 
-    def count_completion(self, sid: str) -> None:
+    def count_completion(self, sid: str, *, small: bool = False, compaction: bool = False) -> None:
         """The model began answering one of the session's completions: charge the turn, or
         the after-window. Counted then, not when the completion ends, so one the sandbox
-        abandons mid-stream is charged too."""
+        abandons mid-stream is charged too. A main-model one is also the turn's next step
+        (`Translator.step`); `coder-small` (titles) runs beside the steps, not as one."""
         self.busy.pop(sid, None)
         turn = self.turns.get(sid)
         if turn is not None:
             turn.completions += 1
+            if not small and turn.translator is not None:
+                try:
+                    self._emit(turn, turn.translator.step(compaction=compaction))
+                except TurnCapExceeded:
+                    self._end(turn, "truncated")
             return
         grace = self.grace.get(sid)
         if grace is not None:
@@ -511,6 +511,7 @@ class CoderRunner:
         acc = TranscriptAccumulator()
         live.acc = acc
         translator = Translator()
+        turn.translator = translator
         ctx = owner_ctx(turn.owner_id)
         stop_reason, status = "error", "error"
         conn: AcpConnection | None = None
@@ -686,6 +687,8 @@ class CoderRunner:
         # A normal end leaves its streams (OpenCode's title call) to finish inside the
         # after-window, which is bounded here in memory, whatever the row's close does.
         self._open_grace(turn.sid, time.monotonic())
+        if status == "done":
+            self._emit(turn, translator.finish())
         self._emit(turn, translator.interrupted())
         note = END_NOTES.get(stop_reason)
         if note is not None:

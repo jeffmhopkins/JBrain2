@@ -33,6 +33,7 @@ from supervisor.coder_host import (
     CODER_CORE_API_IP,
     CODER_CORE_GW_RANGE,
     CODER_CORE_SUBNET,
+    CODER_DEFAULT_CONTEXT,
     CODER_DESKTOP_IMAGE,
     CODER_DESKTOP_LABEL,
     CODER_DESKTOP_SANDBOX_MEM,
@@ -74,6 +75,7 @@ from supervisor.coder_host import (
     net_name,
     require_sid,
     sandbox_name,
+    valid_context,
 )
 from supervisor.coder_netmode import CoreGateway
 from supervisor.gateway import (
@@ -578,7 +580,13 @@ class CoderDockerOps:
         container.start()
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = False
+        self,
+        sid: str,
+        model: str,
+        net: SessionNet,
+        build: str,
+        desktop: bool = False,
+        context: int = CODER_DEFAULT_CONTEXT,
     ) -> None:
         """Create and start a session's `jbc-<sid>` running `coder-relay`: read-only
         root, the disk as the home directory, no secret in its environment. A desktop
@@ -586,9 +594,11 @@ class CoderDockerOps:
         require_sid(sid)
         if not MODEL_RE.fullmatch(model):
             raise ValueError("bad model name")
+        if not valid_context(context):
+            raise ValueError("bad context")
         common = self._common(sid, "sandbox", CODER_SESSION_KIND, build)
         common["labels"][CODER_MODEL_LABEL] = model
-        env = {"CODER_MODEL": model, "HOME": CODER_HOME}
+        env = {"CODER_MODEL": model, "CODER_CONTEXT": str(context), "HOME": CODER_HOME}
         if desktop:
             common["labels"][CODER_DESKTOP_LABEL] = "1"
             env["CODER_DESKTOP"] = "1"

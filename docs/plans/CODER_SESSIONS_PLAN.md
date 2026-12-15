@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -1648,8 +1648,9 @@ types a secret into a page there, is outside what the box can fence.
 
 | ACP | Chat event | Renders as |
 |---|---|---|
-| `agent_message_chunk` (text) | `text_delta` | the answer, paced |
+| `agent_message_chunk` (text) | `text_delta` | the answer, paced; each main completion's prose starts a new paragraph |
 | `agent_thought_chunk` | `reasoning_delta` | the reasoning fold |
+| text and thoughts of a **compaction** completion (told at the model route by OpenCode's summarizer prompt, `request_check.is_compaction`; ACP marks nothing) | one `tool_call` `coder.compact`, its `tool_result` summary the summary's tail | one "Summarized the conversation" row, not the reply |
 | `tool_call` (`kind`: read, edit, delete, move, search, execute, think, fetch, switch_mode, other) | `tool_call` (name `coder.<kind>`, arguments = title + locations) | a tool row; runs of one kind fold into one Worked row (`stepGroups.ts`) |
 | `tool_call_update` changing title, kind or input | **new** `tool_call_patch` (by call id) | the row's label updates in place |
 | `tool_call_update` with status completed/failed | `tool_result` (`ok` from status, summary from text content) | the row's result |
