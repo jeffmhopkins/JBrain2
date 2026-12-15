@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 5
+version: 6
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -70,7 +70,9 @@ for SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, CustomEase, Cust
 `gsap.registerPlugin(...)`); `vendor/d3.min.js` for scales, shapes and layouts; and
 `vendor/jb-fx.js`, our helpers, every drawer a pure function of t: `JBFX.drawLoop(tl, fn)` (the
 one way to drive a canvas), `JBFX.canvas(el)`, `JBFX.clear(ctx)`, `JBFX.spectrum(ctx, t,
-{style: "bars"|"ring"|"wave", colors: [c1, c2], x, y, w, h})`, `oscilloscope` (mode "wave" or
+{style: "bars"|"ring"|"wave", colors: [c1, c2], x, y, w, h, gain, floor})` (gain 1 reads
+the track as a meter would, up to about 1.5 for taller bars; floor, 0.03 by default, is the
+level no band drops below), `oscilloscope` (mode "wave" or
 "lissajous"), `waveform`, `meter`, `graticule`, `glow`, `grain(ctx, t)`, `scanlines`,
 `vignette`, `kenBurns(el, tl, {...})`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return
 `gsap.to`, never `tl.to`),

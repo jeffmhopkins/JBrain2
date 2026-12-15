@@ -305,3 +305,29 @@ console.log(JSON.stringify({beats: JBFX.onBeats(makeTl(0), () => {}), refused,
     assert got["beats"] == [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]
     assert "gsap.to" in got["refused"]
     assert not got["nan"]
+
+
+@needs_node
+def test_a_tracks_bands_stand_off_the_floor_most_of_the_time(tmp_path: Path) -> None:
+    # The owner's song video showed bands at zero most of the time: linear amplitudes squared
+    # drop a typical frame to a few percent. Read as a meter reads them, they stand up.
+    got = _run(
+        tmp_path,
+        "const xs = [];\n"
+        "for (let i = 0; i < 160; i++) xs.push(...JBFX.bands(0.5 + i * 0.045, 16));\n"
+        "xs.sort((a, b) => a - b);\n"
+        "const g = JBFX.bands(3.1, 16, 0.8, 2), g1 = JBFX.bands(3.1, 16, 0.8);\n"
+        "const floored = JBFX.bands(3.1, 16, 0.8, 1, 0.3);\n"
+        "// A typical music frame: every band a tenth of its loud end, about -20 dB.\n"
+        "const real = JBAudio.bandsAt; JBAudio.bandsAt = () => new Array(16).fill(0.1);\n"
+        "const tenth = JBFX.bands(3.1, 16, 0); JBAudio.bandsAt = real;\n"
+        "console.log(JSON.stringify({median: xs[xs.length >> 1], top: xs[xs.length - 1],"
+        " louder: g.every((v, i) => v >= g1[i]), low: Math.min(...floored), tenth: tenth[8]}));\n",
+        with_track=True,
+    )
+    assert got["median"] > 0.2
+    assert got["top"] <= 1.0
+    assert got["louder"]
+    assert got["low"] >= 0.3
+    # Squared, a -20 dB band drew at 4% of full height; read in decibels it stands near a third.
+    assert 0.25 < got["tenth"] < 0.45

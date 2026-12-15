@@ -3,7 +3,7 @@
 Pure: bytes in, bytes out. No DB, no LLM, no network.
 
 **Why PyMuPDF and not Pillow.** There is no server-side renderer in this codebase to
-extend — `charttools` emits a data-only view the frontend draws, and `image_gen.render`
+extend — the chart tools emitted data-only views the frontend drew, and `image_gen.render`
 is the diffusion driver — so the choice was only which already-pinned dependency to
 repurpose. Pillow's `ImageDraw` cannot antialias a diagonal (verified: visibly jaggy
 arrow shafts) and its bundled Aileron font renders `—` and CJK as tofu. PyMuPDF is

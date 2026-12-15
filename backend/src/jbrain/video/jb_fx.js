@@ -84,10 +84,18 @@
     return x - Math.floor(x);
   }
 
+  // The track's bands are linear amplitudes over each band's own loud end, so most of a song
+  // sits far below 1: read in decibels over RANGE_DB, the way a meter shows them, so a band
+  // with anything in it stands up off the floor instead of squashing to nothing.
+  var RANGE_DB = 36;
+  function heard(v) {
+    return clamp(1 + (20 * Math.log10(Math.max(v, 1e-6))) / RANGE_DB, 0, 1);
+  }
+
   // Without a track: a slow drifting spectrum tilted toward the bass, kicked on a 120 BPM grid.
   function rawBands(t) {
     var A = track();
-    if (A) return A.bandsAt(t);
+    if (A) return A.bandsAt(t).map(heard);
     var kick = Math.exp(-6 * synPhase(t, 60 / SYN_BPM)), out = new Array(NB);
     for (var j = 0; j < NB; j++) {
       var n = 0.5 + 0.5 * noise2(j * 0.45, t * 0.9, 11);
@@ -130,8 +138,9 @@
   }
 
   // n values in [0, 1] from the 16 bands: cosine resampling, a 3-tap blur across neighbours,
-  // then a gentle square so quiet bands sit low and peaks stand out.
-  function bands(t, n, smoothing) {
+  // `gain`, then a mild curve so the floor stays low and peaks stand out.
+  function bands(t, n, smoothing, gain, floor) {
+    var gn = Math.max(0, gain === undefined ? 1 : gain), fl = clamp(floor === undefined ? 0.03 : floor, 0, 0.9);
     n = Math.max(2, n || NB);
     var b = held(rawBands, t, smoothing === undefined ? 0.8 : smoothing), m = b.length - 1;
     var r = new Array(n);
@@ -143,7 +152,7 @@
     var s = new Array(n);
     for (var k = 0; k < n; k++) {
       var v = 0.25 * r[Math.max(0, k - 1)] + 0.5 * r[k] + 0.25 * r[Math.min(n - 1, k + 1)];
-      s[k] = 0.03 + 0.97 * Math.pow(Math.min(1, v), 2);
+      s[k] = fl + (1 - fl) * Math.pow(Math.min(1, v * gn), 1.5);
     }
     return s;
   }
@@ -260,12 +269,13 @@
     var ctx = ctxOf(target), b = box(ctx, o), style = opt(o, "style", "bars");
     var cols = opt(o, "colors", ["#8ad8ff", "#b48cff"]), c1 = cols[0], c2 = cols[1] || cols[0];
     var sm = opt(o, "smoothing", 0.8), glow = opt(o, "glow", 1), mirror = opt(o, "mirror", true);
+    var gn = opt(o, "gain", 1), fl = opt(o, "floor", 0.03);
     var lv = level(t), p = Math.exp(-5 * beatPhase(t)), U = b.u;
     ctx.save();
     ctx.shadowColor = c1;
     ctx.shadowBlur = glow * U * (1.2 + 2.2 * lv);
     if (style === "ring") {
-      var nr = opt(o, "bands", 120), half = Math.ceil(nr / 2), v = bands(t, mirror ? half : nr, sm);
+      var nr = opt(o, "bands", 120), half = Math.ceil(nr / 2), v = bands(t, mirror ? half : nr, sm, gn, fl);
       var s = Math.min(b.w, b.h), r0 = opt(o, "radius", s * 0.2) * (1 + 0.04 * p);
       var reach = Math.max(U * 4, Math.min(s / 2 - r0 - U * 2, s * 0.2));
       var cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -292,7 +302,7 @@
       ctx.arc(cx, cy, r0 * 0.92, 0, TAU);
       ctx.fill();
     } else if (style === "wave") {
-      var nw = opt(o, "bands", 64), vw = bands(t, nw, sm), mid = b.y + b.h / 2;
+      var nw = opt(o, "bands", 64), vw = bands(t, nw, sm, gn, fl), mid = b.y + b.h / 2;
       var amp = b.h * 0.46 * (0.85 + 0.25 * p), steps = Math.max(120, Math.round(b.w / 6));
       var layers = [
         [1, 0, 1, c1],
@@ -315,7 +325,7 @@
         }
       }
     } else {
-      var n = opt(o, "bands", 56), vb = bands(t, n, sm), bw = b.w / n;
+      var n = opt(o, "bands", 56), vb = bands(t, n, sm, gn, fl), bw = b.w / n;
       var base = mirror ? b.y + b.h * 0.76 : b.y + b.h, mh = mirror ? b.h * 0.74 : b.h;
       var gr = stops(ctx.createLinearGradient(0, base - mh, 0, base), 0, c1, 1, c2);
       ctx.fillStyle = gr;
@@ -358,7 +368,9 @@
       var cyc = 2 * Math.pow(1.24, j), ph = t * TAU * (0.04 + 0.05 * j) + j * 1.7;
       s += (v[j] / (1 + Math.abs(j - 4) * 0.3)) * Math.sin(TAU * cyc * x + ph);
     }
-    return Math.tanh(s * k);
+    // The bands now read as a meter does (near half on a typical frame), so the sum is scaled
+    // back to keep loud passages a rounded trace rather than a clipped square.
+    return Math.tanh(s * k * 0.3);
   }
 
   function oscilloscope(target, t, o) {

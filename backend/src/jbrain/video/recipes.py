@@ -1339,12 +1339,13 @@ _SPECTRUM_JS = """const cv=document.getElementById('cv'),cx=cv.getContext('2d'),
 ST='$style',C1=$c1,C2=$c2,NB=$bars,bgp=document.getElementById('bgp');
 function bands(t){const o=new Array(16).fill(0);if(!A)return o;
 for(let k=0;k<9;k++){const b=A.bandsAt(t-k/30),d=Math.pow(.8,k);
-for(let j=0;j<16;j++){const v=b[j]*d;if(v>o[j])o[j]=v;}}return o;}
+for(let j=0;j<16;j++){const v=db(b[j])*d;if(v>o[j])o[j]=v;}}return o;}
+function db(v){return Math.min(1,Math.max(0,1+20*Math.log10(Math.max(v,1e-6))/36));}
 function bars(t,n){const b=bands(t),r=new Array(n);for(let i=0;i<n;i++){
 const x=i/(n-1)*15,a=Math.floor(x),c=Math.min(15,a+1),m=(1-Math.cos((x-a)*Math.PI))/2;
 r[i]=b[a]*(1-m)+b[c]*m;}const s=r.slice();for(let i=0;i<n;i++){
 s[i]=.25*r[Math.max(0,i-1)]+.5*r[i]+.25*r[Math.min(n-1,i+1)];
-s[i]=.03+.97*Math.pow(Math.min(1,s[i]),2);}return s;}
+s[i]=.03+.97*Math.pow(Math.min(1,s[i]),1.5);}return s;}
 function grad(y0,y1){const g=cx.createLinearGradient(0,y0,0,y1);
 g.addColorStop(0,C1);g.addColorStop(1,C2);return g;}
 function draw(t){const lv=A?A.rmsAt(t):0,p=A&&A.beats.length?Math.exp(-5*A.beatPhase(t)):0;

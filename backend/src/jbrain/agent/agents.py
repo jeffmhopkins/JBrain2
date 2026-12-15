@@ -182,16 +182,6 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # first-class chat image analyze_image/compare_images can read by id
         # (VIDEO_IMAGE_TOOLS_PLAN.md) — the "screenshot the video at this moment" step.
         "grab_frame",
-        # Render a breakdown jerv assembled (from the web, a count it tallied) as a data plot:
-        # `render_bars` for the categorical `bar_chart` view ("how many X by Y", "compare X
-        # across Y"), `render_chart` for the dated `chart` view (a value trending over time).
-        # The KB-grounded chart tools (`chart_measurements`) stay out of jerv's KB-blind set;
-        # these two plot ONLY numbers jerv passes — their handlers never touch the session — so
-        # they need no notes (DESIGN.md "bar_chart tool-view"). They ship as a pair: bars alone
-        # left jerv steered by its own description toward a `render_chart` it did not hold, and
-        # with no way at all to plot a time series.
-        "render_bars",
-        "render_chart",
         # Fetch a web image's bytes so jerv can actually SEE it (web_fetch is text-only) —
         # persisted as a chat image analyze_image/compare_images read by id.
         "fetch_image",

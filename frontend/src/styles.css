@@ -16301,8 +16301,19 @@ button.small {
   min-width: 0;
   color: var(--text);
 }
+/* A counted phase gives the bar the row's spare width, so a long render's progress reads
+   at a glance; the label then keeps only the width its words need. */
+.fb-shell .fb-toolstatus.is-counted .fb-toolstatus-label {
+  flex: 0 1 auto;
+}
+.fb-shell .fb-toolstatus-count {
+  flex: 0 0 auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
 .fb-shell .fb-toolstatus-bar {
-  flex: 0 0 64px;
+  flex: 1 1 auto;
+  min-width: calc(64px * var(--font-scale));
   height: calc(4px * var(--font-scale));
   border-radius: var(--r-pill);
   background: var(--surface-2);
@@ -39366,6 +39377,10 @@ button.plan-task-head {
 }
 .tv-music-live .tv-task-fill {
   background: var(--mu);
+}
+/* Stop sits bottom right, where the composer's own stop is (owner, 2026-12-15). */
+.tv-music-live .tv-music-acts {
+  justify-content: flex-end;
 }
 .tv-music-title {
   font-size: var(--fs-body);

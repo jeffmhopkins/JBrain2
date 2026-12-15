@@ -82,8 +82,9 @@ its owner; a later flowchart, comparison-table, or report-card tool renders thro
 same service.
 
 **What we are NOT building** (§9 carries the full list): a plotting op set —
-`render_chart`/`render_bars` already draw a real interactive chart and would compete
-for the same trigger words; generative edit of the photo — `edit_image` recreates the
+`render_chart`/`render_bars` drew a real interactive chart and would have competed
+for the same trigger words (both were retired on 2026-12-15, when charts became `canvas`
+pages drawn in HTML and SVG rather than plot ops); generative edit of the photo — `edit_image` recreates the
 image rather than compositing, so the source pixels must never round-trip through it.
 
 ---
@@ -107,9 +108,9 @@ a pure `agent/grounding.py` (coordinate conversion, keyed on the served model).
 
 ## 3. The rendering backend — PyMuPDF, and why it isn't Pillow
 
-**There is no server-side renderer in this codebase to extend.** `agent/charttools.py`
-rasterizes nothing — it emits a data-only `ViewPayload(view="chart")` and the React
-component draws it. `image_gen/render.py` is the ComfyUI diffusion driver. So the
+**There is no server-side renderer in this codebase to extend.** The chart tools of the
+time (`agent/charttools.py`, retired 2026-12-15) rasterized nothing — they emitted a data-only
+`ViewPayload(view="chart")` and the React component drew it. `image_gen/render.py` is the ComfyUI diffusion driver. So the
 question was only *which already-pinned dependency to repurpose*, and the answer is
 not the obvious one.
 
@@ -668,9 +669,10 @@ per wave, exactly one PR per wave, CI green before merge.
 
 ## 9. Explicitly not now
 
-- **Plotting ops** (`axes`, `plot_series`) — `render_chart`/`render_bars` draw a real
-  interactive Chart/Table/Stats card and already claim the "plot"/"graph"/"chart"
-  trigger words in bold. A canvas plot op would be a strictly worse duplicate. If
+- **Plotting ops** (`axes`, `plot_series`) — when this was written, `render_chart`/`render_bars`
+  drew an interactive Chart/Table/Stats card and a plot op would have duplicated them. Since
+  their retirement (2026-12-15) a chart is a `canvas` page drawn in HTML and inline SVG, which
+  still needs no plot op. If
   *annotating* a chart ever comes up, the answer is a `from_chart` source, not a plot op.
 - **Images inside tool results** (the model seeing its own render in-context) — a real
   adapter/loop gap; the `agent.vision` detour is the answer here (§6.2).

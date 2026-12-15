@@ -72,8 +72,9 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "remember": "memory",
     "prefs_read": "memory",
     "prefs_write": "memory",
-    # Its chart is tagged `health` only when every point is, and finance or mixed readings
-    # read as `general` with no sources, so the domain can't be told from the step.
+    # Retired, but its steps live on in old chats: its chart was tagged `health` only when
+    # every point was, and finance or mixed readings read as `general` with no sources, so
+    # the domain can't be told from the step.
     "chart_measurements": "measurements",
     "read_labs": "health",
     "read_encounters": "health",
