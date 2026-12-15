@@ -1941,6 +1941,45 @@ describe("FullBrainSurface", () => {
     expect(trace?.textContent).toContain("now I know.");
   });
 
+  it("streams a tool call being written in the Thinking trace, not the reply", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "Let me write it. " };
+      yield {
+        type: "tool_call_delta",
+        index: 0,
+        name: "check_video",
+        text: '{"html": "<canvas>\\nvar live=1;',
+        chars: 9_500,
+      };
+      await held;
+      yield { type: "done", stop_reason: "stopped" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await waitFor(() =>
+      expect(document.querySelector(".fb-thinking-trace")?.textContent).toContain(
+        "Writing check_video",
+      ),
+    );
+    const trace = document.querySelector(".fb-thinking-trace");
+    expect(trace?.textContent).toContain("9.5k chars");
+    // The argument reads as written: the JSON escape is undone.
+    expect(trace?.querySelector(".fb-draft-tail")?.textContent).toContain("<canvas>\nvar live=1;");
+    expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    release();
+    await waitFor(() => expect(document.querySelector(".fb-draft-tail")).toBeNull());
+  });
+
   it("interleaves a reopened turn's tool by its persisted reasoning offset", async () => {
     // A persisted tool step carries reasoning_offset, so a reopened turn weaves the tool
     // into the same point in the thinking trace it streamed at.

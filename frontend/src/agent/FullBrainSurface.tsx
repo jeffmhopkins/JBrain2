@@ -1403,14 +1403,15 @@ function Bubble({
     message.text.trim() !== "" &&
     audio !== undefined &&
     (audio.autoPlay || audio.playing);
-  // The tool call the model is writing now, shown as it grows (`tool_call_delta`): a long
-  // argument is minutes of decoding that otherwise showed as nothing at all.
-  const draftBlock =
-    message.streaming && message.draftCall ? <DraftCallBlock draft={message.draftCall} /> : null;
+  // The tool call the model is writing now, shown as it grows (`tool_call_delta`) at the
+  // end of the thinking trace: a long argument is minutes of decoding that otherwise showed as
+  // nothing at all, and it is the model's working, not its reply.
+  const draft = message.streaming ? message.draftCall : undefined;
   const activityLine =
-    message.reasoning || message.tools.length > 0 || settledAnswer || streamingAudio ? (
+    message.reasoning || draft || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
         reasoning={message.reasoning}
+        draft={draft}
         thinking={message.thinking}
         streaming={message.streaming}
         answerLength={message.text.length}
@@ -1466,7 +1467,6 @@ function Bubble({
               />
               {/* The "Thinking / Worked" foot lives inside the (last) card's frame — one
                   unified component instead of a separate box below it. */}
-              {i === lastAnalysis && draftBlock}
               {i === lastAnalysis && activityLine}
             </div>
           </div>
@@ -1540,7 +1540,6 @@ function Bubble({
       {stagedAffordance}
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
-      {draftBlock}
       {activityLine}
     </>
   );
@@ -1550,11 +1549,7 @@ function Bubble({
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
-    stagedAffordance !== null ||
-    interruptedSpawn ||
-    generalKnowledge ||
-    draftBlock !== null ||
-    activityLine !== null;
+    stagedAffordance !== null || interruptedSpawn || generalKnowledge || activityLine !== null;
   if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
   return (
     <>
@@ -1594,12 +1589,13 @@ function unescapeJsonText(raw: string): string {
   );
 }
 
-// The tool call the model is writing, live: which tool, how long its arguments have grown,
-// and their last few lines. Replaced by the call's own step once it is whole.
-function DraftCallBlock({ draft }: { draft: DraftCall }): ReactNode {
+// The tool call the model is writing, live, at the end of the thinking trace: which tool, how
+// long its arguments have grown, and their last few lines. Gone once the call is whole (its
+// step joins the trace where it was called) or the turn settles.
+function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   const preview = unescapeJsonText(draft.tail.slice(-DRAFT_PREVIEW_CHARS));
   return (
-    <div className="fb-draft-call" aria-live="off">
+    <>
       <span className="fb-think-tool live">
         <span className="fb-think-mark" aria-hidden="true">
           ·
@@ -1607,8 +1603,8 @@ function DraftCallBlock({ draft }: { draft: DraftCall }): ReactNode {
         <span className="fb-think-name">Writing {draft.name || "a tool call"}</span>
         <span className="fb-think-arg">{charCount(draft.chars)}</span>
       </span>
-      <pre className="fb-draft-tail">{preview}</pre>
-    </div>
+      <span className="fb-draft-tail">{preview}</span>
+    </>
   );
 }
 
@@ -1693,6 +1689,7 @@ function ThinkTool({ step }: { step: ToolStep }): ReactNode {
 // no thinking first, opens it until the answer resumes (`nextAutoSection`).
 function ActivityLine({
   reasoning,
+  draft,
   thinking,
   streaming,
   answerLength,
@@ -1706,6 +1703,8 @@ function ActivityLine({
   onWorkShown,
 }: {
   reasoning: string;
+  /** The tool call being written now, streamed at the end of the trace. */
+  draft?: DraftCall | undefined;
   thinking: boolean;
   streaming: boolean;
   answerLength: number;
@@ -1809,12 +1808,12 @@ function ActivityLine({
   // the owner chasing the scrollbar (only while live and open). `reasoning` and the
   // tool count are the intentional triggers — a new reasoning slice OR an interleaved
   // tool re-runs the scroll-to-bottom, even though the body reads the ref's height.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reasoning + tool count drive the re-scroll
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reasoning, tool count and draft growth drive the re-scroll
   useEffect(() => {
     if (thinking && open === "think" && traceRef.current) {
       traceRef.current.scrollTop = traceRef.current.scrollHeight;
     }
-  }, [reasoning, tools.length, thinking, open]);
+  }, [reasoning, tools.length, draft?.chars, thinking, open]);
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
   // pushes the answer off screen; while live it follows the newest step.
@@ -1825,7 +1824,7 @@ function ActivityLine({
     }
   }, [tools.length, streaming, open]);
 
-  const hasReasoning = reasoning !== "";
+  const hasReasoning = reasoning !== "" || draft !== undefined;
   const steps = tools.map(toolStep);
   const sourceCount = steps.reduce((n, s) => n + s.sources.length, 0);
   // A JStream call the studio refused is a failure too, so the header agrees with a group's count.
@@ -1939,6 +1938,7 @@ function ActivityLine({
                       <ThinkTool key={i} step={it.step} />
                     ),
                   )}
+                  {draft && <DraftTrace draft={draft} />}
                 </div>
               </div>
             )}

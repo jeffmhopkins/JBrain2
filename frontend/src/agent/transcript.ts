@@ -340,8 +340,9 @@ export function applyEvent(
         chars: event.chars,
         tail: tail.length > DRAFT_TAIL_CHARS ? tail.slice(-DRAFT_TAIL_CHARS) : tail,
       };
-      // Writing a call is not thinking: the trace closes as it would for answer text.
-      next.thinking = false;
+      // Writing a call is the model's working, not its reply: it streams in the thinking
+      // trace, which stays open and live until answer text arrives.
+      next.thinking = true;
       break;
     }
     case "tool_call":
