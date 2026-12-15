@@ -29,7 +29,7 @@ export type Artifact =
       attachmentId?: string;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
-  // (its own player), a research report, a video analysis, a set of crops.
+  // (its own player), a rendered video, a research report, a video analysis, a set of crops.
   | { key: string; kind: ArtifactKind; origin: "made"; title: string; view: ViewPayload }
   // An owner upload the browser plays or opens natively.
   | {
@@ -92,6 +92,17 @@ function fromView(v: ViewPayload): Artifact | null {
         kind: "audio",
         origin: "made",
         title: firstLine(str(d.prompt)) || "Music track",
+        view: v,
+      };
+    }
+    case "generated_video": {
+      const id = str(d.video_id);
+      if (!id) return null;
+      return {
+        key: `genvideo:${id}`,
+        kind: "video",
+        origin: "made",
+        title: firstLine(str(d.title)) || "Video",
         view: v,
       };
     }
