@@ -2,9 +2,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRequest } from "../agent/types";
 import type { FullBrainDeps } from "../agent/useFullBrain";
+import { api } from "../api/client";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
-import { api } from "../api/client";
 import { HomeScreen } from "./HomeScreen";
 
 // useReadAloud reads the read-aloud setting + the box's piper voices from the live client;
