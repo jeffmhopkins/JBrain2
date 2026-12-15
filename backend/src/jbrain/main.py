@@ -1513,6 +1513,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 assets=video_assets_repo,
                 settings_store=settings_store,
                 tts_url=settings.brain_tts_url,
+                drafts=VideoDraftRepo(),
+                videos=app.state.generated_video_repo,
             )
             video_handlers |= build_video_make_handlers(
                 service=app.state.video_render,

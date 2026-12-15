@@ -154,6 +154,18 @@ class GeneratedVideoRepo:
         )
         return list(rows.scalars().all())
 
+    async def in_chat(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, *, limit: int
+    ) -> list[GeneratedVideo]:
+        """The chat's videos, newest first."""
+        rows = await session.execute(
+            select(GeneratedVideo)
+            .where(GeneratedVideo.agent_session_id == agent_session_id)
+            .order_by(GeneratedVideo.created_at.desc(), GeneratedVideo.id.desc())
+            .limit(limit)
+        )
+        return list(rows.scalars().all())
+
     async def rendering(self, session: AsyncSession) -> list[GeneratedVideo]:
         rows = await session.execute(
             select(GeneratedVideo)
@@ -296,6 +308,18 @@ class VideoDraftRepo:
         if row is not None:
             await session.refresh(row)
         return row
+
+    async def in_chat(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, *, limit: int
+    ) -> list[VideoDraft]:
+        """The chat's pages, the one last checked or revised first."""
+        rows = await session.execute(
+            select(VideoDraft)
+            .where(VideoDraft.agent_session_id == agent_session_id)
+            .order_by(VideoDraft.updated_at.desc(), VideoDraft.id.desc())
+            .limit(limit)
+        )
+        return list(rows.scalars().all())
 
     async def count_recent(
         self, session: AsyncSession, agent_session_id: uuid.UUID, *, since: datetime

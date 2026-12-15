@@ -1566,11 +1566,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "2ce2189949ad74bca517c49c956363284a9b24b15c8f690abd51d8719f51789e",
         ),
-        # HTML video (HTML_VIDEO_PLAN.md §5).
+        # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
+        # the chat's pages, videos and narration words, for a turn that cannot see their ids.
         "video_assets.tool": (
             "video_assets",
-            1,
-            "f2a7e334783b73e0668f2cdeae77e2a1da6a746475e0670d2d66a2847da71d9f",
+            2,
+            "11437890c8805e79825d1a2f27bf51d7038b467b9308c867a432972c65475665",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan").
         "make_video.tool": (

@@ -257,7 +257,11 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
      when the lines one after another cannot fit: a line is never dropped or trimmed.
    - at most 64 assets in all, the render's limit, checked before any speech is made
 
-   The manifest is stored per chat (`app.video_assets`).
+   The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
+   the chat's last three pages (`draft_id`, revisions left), its last three videos
+   (`video_id`, title, status, length) and each narration line's words. A plan's continuation
+   turn starts from the plan alone, without the chat, so this is how it finds the page an
+   earlier turn checked instead of asking the owner for the id.
 2. **`make_video`**: two ways in.
    - **A recipe**, which is the common path and needs no HTML:
      `recipe="slideshow"` with `params` (the order, `transition` crossfade/cut/push,

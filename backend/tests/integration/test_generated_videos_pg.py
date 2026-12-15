@@ -223,6 +223,32 @@ async def test_drafts_are_owner_only_and_count_their_rounds(maker: async_session
             await s.execute(text("UPDATE app.video_drafts SET agent_session_id = NULL"))
 
 
+async def test_a_chats_pages_and_videos_list_newest_first_and_only_its_own(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat, other = await _chat(maker, owner), await _chat(maker, owner)
+    drafts = VideoDraftRepo()
+    async with scoped_session(maker, owner) as s:
+        first = await drafts.create(s, agent_session_id=chat, html_sha256="a" * 64)
+    async with scoped_session(maker, owner) as s:
+        second = await drafts.create(s, agent_session_id=chat, html_sha256="b" * 64)
+        await drafts.create(s, agent_session_id=other, html_sha256="c" * 64)
+    # A revision makes the older page the one last worked on.
+    async with scoped_session(maker, owner) as s:
+        await drafts.revise(s, first.id, agent_session_id=chat, html_sha256="d" * 64)
+    older, newer = await _video(maker, owner, chat), await _video(maker, owner, chat)
+    await _video(maker, owner, other)
+    async with scoped_session(maker, owner) as s:
+        assert [d.id for d in await drafts.in_chat(s, chat, limit=5)] == [first.id, second.id]
+        assert [d.id for d in await drafts.in_chat(s, chat, limit=1)] == [first.id]
+        made = await GeneratedVideoRepo().in_chat(s, chat, limit=5)
+        assert [str(v.id) for v in made] == [newer, older]
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert await drafts.in_chat(s, chat, limit=5) == []
+        assert await GeneratedVideoRepo().in_chat(s, chat, limit=5) == []
+
+
 async def test_drafts_are_counted_per_chat_since_a_time(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
     chat, other_chat = await _chat(maker, owner), await _chat(maker, owner)

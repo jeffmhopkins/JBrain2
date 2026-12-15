@@ -1,6 +1,6 @@
 ---
 name: video_assets
-version: 1
+version: 2
 permission: web
 side_effecting: true
 cost_class: standard
@@ -49,7 +49,11 @@ and each narration line's length with a suggested start on the music.
 
 By default a call adds to the chat's current assets (names stay the same; a file already there
 is not added twice), so a second call can add a track or a line. `keep: false` starts over.
-Called with nothing, it reports the chat's current assets.
+Called with nothing, it reports the chat's current assets with each narration line's words,
+and the chat's pages (their `draft_id`s, with revisions left) and videos (their `video_id`s,
+title, status and length), newest first. When a draft or video id from an earlier turn is not in
+front of you (a plan's continuation starts from the plan alone), call it this way to find it,
+and check whether the render you are about to do already happened. Never ask the owner for one.
 
 Then: `make_video` with `recipe: "slideshow"` for photos plus a track (it cuts on the bar by
 itself), another recipe, or `check_video` with your own page using these names.
