@@ -186,7 +186,10 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 place=str(scene.get("look") or ""),
                 people=people,
                 faces=faces,
-                scene_from=scene_start(transcript, len(transcript) - 1),
+                # Words the owner typed may be somewhere else: not painted as this scene's place.
+                scene_from=None
+                if body.what.strip()
+                else scene_start(transcript, len(transcript) - 1),
                 hidden=taken_back(transcript),
             )
         except PictureBusyError as exc:

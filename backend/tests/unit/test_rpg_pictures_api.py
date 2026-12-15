@@ -203,6 +203,8 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
+    # Words the owner typed may be another place: never painted as this scene's.
+    assert painter.asked[1]["scene_from"] is None
     # Words the GM took back are not what the table sees now.
     store.row = game(
         [

@@ -271,6 +271,8 @@ PICTURES_MAX: Final = 500
 # A scene's own pictures read to pick one to paint against: past its first few, all taken
 # back is the only way none is usable.
 SCENE_PICTURES_MAX: Final = 50
+# A picture's prompt as kept: past it, a reference prompt's plain tail is only more words.
+PICTURE_PROMPT_MAX: Final = 2000
 
 
 def _picture(r: Any) -> PictureRow:
@@ -1234,7 +1236,12 @@ class SqlRpg:
                         " SELECT id, :at, :source, :prompt FROM app.rpg_games WHERE id = :g"
                         " RETURNING id"
                     ),
-                    {"g": game, "at": max(0, at), "source": source, "prompt": prompt[:2000]},
+                    {
+                        "g": game,
+                        "at": max(0, at),
+                        "source": source,
+                        "prompt": prompt[:PICTURE_PROMPT_MAX],
+                    },
                 )
                 made = got.scalar_one_or_none()
                 return None if made is None else int(made)
@@ -1249,20 +1256,24 @@ class SqlRpg:
         *,
         image_key: str | None,
         reason: str | None = None,
+        prompt: str | None = None,
     ) -> bool:
         """Mark a painting picture ready (with its blob) or failed (with why). False when the
-        row is gone, so the caller can let go of a blob nobody will show."""
+        row is gone, so the caller can let go of a blob nobody will show. `prompt` replaces the
+        one asked for when another was painted (a reference gone: the plain one)."""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
                     "UPDATE app.rpg_pictures SET status = :status, image_key = :key,"
-                    " reason = :reason, updated_at = now() WHERE id = :id"
+                    " reason = :reason, prompt = COALESCE(:prompt, prompt), updated_at = now()"
+                    " WHERE id = :id"
                 ),
                 {
                     "id": number,
                     "status": "ready" if image_key else "failed",
                     "key": image_key,
                     "reason": None if reason is None else reason[:500],
+                    "prompt": None if prompt is None else prompt[:PICTURE_PROMPT_MAX],
                 },
             )
             return bool(getattr(got, "rowcount", 0))
@@ -1281,12 +1292,15 @@ class SqlRpg:
     async def scene_pictures(
         self, ctx: SessionContext, game: int, *, start: int, at: int
     ) -> list[PictureRow]:
-        """A scene's painted pictures, earliest first: those under lines `start` to `at`."""
+        """A scene's painted pictures of the GM's own words, earliest first: those under lines
+        `start` to `at`. An owner's ask is left out: its words may be somewhere else, and it
+        is anchored to the newest line, not the narration it shows."""
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
                     f"SELECT {_PICTURE_COLS} FROM app.rpg_pictures WHERE game_id = :g"
                     " AND status = 'ready' AND image_key IS NOT NULL"
+                    " AND source IN ('scene', 'moment')"
                     " AND at BETWEEN :start AND :at ORDER BY at, id LIMIT :limit"
                 ),
                 {"g": game, "start": start, "at": at, "limit": SCENE_PICTURES_MAX},

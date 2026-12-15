@@ -347,7 +347,8 @@ class ScenePainter:
             plain = picture_prompt(words, place=place, people=people)
             # Matched against the words the prompt keeps, so a face is never sent for someone
             # only the cut-off end of a narration names.
-            seen = f"{place} {_cut(' '.join(str(words).split()), WORDS_MAX)}"
+            kept_place = _cut(" ".join(str(place).split()), PLACE_MAX)
+            seen = f"{kept_place} {_cut(' '.join(str(words).split()), WORDS_MAX)}"
             refs = await self._refs(ctx, game, at, seen, faces, scene_from, hidden)
             prompt = (
                 plain
@@ -466,25 +467,28 @@ class ScenePainter:
 
     async def _paint(
         self, render: Any, game: int, prompt: str, plain: str, refs: _Refs | None
-    ) -> bytes:
+    ) -> tuple[bytes, bool]:
+        """The picture, and whether it is the plain one painted instead of the edit asked."""
         if refs is not None:
             try:
                 images = await self._edit_images(refs)
-            except Exception:  # noqa: BLE001 — a reference gone or damaged since the ask
-                # The plain picture still paints.
-                log.info("rpg.picture_refs_gone", game=game, exc_info=True)
-            else:
                 png, _spec = await render.render_edit(
                     prompt=prompt,
                     source_bytes=images[0],
                     extra_sources=images[1:],
                     resolution=EDIT_RESOLUTION,
                 )
-                return cast(bytes, png)
+                return cast(bytes, png), False
+            except ModelNotInstalledError:
+                log.info("rpg.picture_edit_model_gone", game=game)
+            except (ImageGenError, NoRoomError, RenderValidationError, asyncio.CancelledError):
+                raise
+            except Exception:  # noqa: BLE001 — a reference gone or damaged since the ask
+                log.info("rpg.picture_refs_gone", game=game, exc_info=True)
         png, _spec, _stats = await render.render_generate(
             prompt=plain, aspect=ASPECT, resolution=RESOLUTION
         )
-        return cast(bytes, png)
+        return cast(bytes, png), refs is not None
 
     async def _work(
         self,
@@ -497,11 +501,14 @@ class ScenePainter:
     ) -> None:
         key: str | None = None
         reason: str | None = None
+        # The row keeps the prompt actually painted, which a reference gone since changes.
+        painted: str | None = None
         try:
             render = self._render()
             if render is None:
                 raise PicturesUnavailableError("Image generation is not set up on this box.")
-            png = await self._paint(render, game, prompt, plain, refs)
+            png, fell_back = await self._paint(render, game, prompt, plain, refs)
+            painted = plain if fell_back else None
             key = await self._blobs.put(await asyncio.to_thread(_webp, png))
         except asyncio.CancelledError:
             reason = self._stop_reason
@@ -510,13 +517,20 @@ class ScenePainter:
             reason = _reason(exc)
             log.warning("rpg.picture_failed", game=game, picture=number, why=reason)
         finally:
-            await self._settle(ctx, number, key, reason)
+            await self._settle(ctx, number, key, reason, painted)
 
     async def _settle(
-        self, ctx: SessionContext, number: int, key: str | None, reason: str | None
+        self,
+        ctx: SessionContext,
+        number: int,
+        key: str | None,
+        reason: str | None,
+        prompt: str | None = None,
     ) -> None:
         try:
-            kept = await self._store.finish_picture(ctx, number, image_key=key, reason=reason)
+            kept = await self._store.finish_picture(
+                ctx, number, image_key=key, reason=reason, prompt=prompt
+            )
         except Exception:  # noqa: BLE001 — the boot sweep marks it failed instead
             log.warning("rpg.picture_unsaved", picture=number, exc_info=True)
             kept = False

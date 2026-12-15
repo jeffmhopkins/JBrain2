@@ -73,7 +73,11 @@ class FakeStore:
     async def scene_pictures(
         self, ctx: SessionContext, game: int, *, start: int, at: int
     ) -> list[Any]:
-        kept = [p for p in self.painted if p.status == "ready" and start <= p.at <= at]
+        kept = [
+            p
+            for p in self.painted
+            if p.status == "ready" and p.source != "asked" and start <= p.at <= at
+        ]
         return sorted(kept, key=lambda p: p.at)
 
     async def game_pictures_on(self, ctx: SessionContext, game: int) -> bool:
@@ -90,12 +94,20 @@ class FakeStore:
         return n
 
     async def finish_picture(
-        self, ctx: SessionContext, number: int, *, image_key: str | None, reason: str | None = None
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        image_key: str | None,
+        reason: str | None = None,
+        prompt: str | None = None,
     ) -> bool:
         row = self.rows.get(number)
         if row is None:
             return False
         row.update(status="ready" if image_key else "failed", key=image_key, reason=reason)
+        if prompt is not None:
+            row["prompt"] = prompt
         return True
 
 
@@ -367,6 +379,7 @@ class Shown:
     at: int
     status: str
     image_key: str | None
+    source: str = "moment"
 
 
 def face(blobs: FakeBlobs, color: tuple[int, int, int]) -> str:
@@ -477,9 +490,13 @@ async def test_a_picture_paints_plain_when_it_has_nothing_to_paint_against(case:
 
         store.scene_pictures = broken  # type: ignore[method-assign]
     p = painter(render, store, blobs, None if case == "no portraits" else faces)
-    words = "The hold is empty." if case in ("nobody", "store fault") else "Gort waits."
+    words = "The hold is empty." if case == "nobody" else "Gort waits."
     number = await p.paint(CTX, 1, at=3, source="moment", words=words, faces=book, scene_from=0)
     await drain(p)
+    if case == "store fault":
+        # The room unread, the face named still goes, over a blank canvas.
+        assert render.asked == [] and len(render.edits[0]["extra_sources"]) == 1
+        return
     assert render.edits == [] and len(render.asked) == 1
     assert store.rows[number]["prompt"] == render.asked[0]["prompt"]
 
@@ -510,7 +527,24 @@ async def test_a_portrait_gone_or_damaged_since_the_ask_paints_the_plain_picture
     number = await p.paint(CTX, 1, at=0, source="scene", words=words, faces=book)
     await drain(p)
     assert render.edits == [] and render.asked[0]["prompt"].startswith(STYLE)
+    # The row keeps what was painted, not the edit it was asked as.
     assert store.rows[number]["status"] == "ready"
+    assert store.rows[number]["prompt"] == render.asked[0]["prompt"]
+
+
+async def test_an_edit_model_gone_since_the_ask_paints_the_plain_picture() -> None:
+    render = FakeRender(edit_installed=True)
+    store, blobs, faces = FakeStore(), FakeBlobs(), FakeBlobs()
+
+    async def gone(**kw: Any) -> tuple[bytes, Any]:
+        raise ModelNotInstalledError("Download it.")
+
+    render.render_edit = gone  # type: ignore[method-assign]
+    p = painter(render, store, blobs, faces)
+    book = {"Gort": face(faces, (1, 1, 1))}
+    number = await p.paint(CTX, 1, at=0, source="scene", words="Gort waits.", faces=book)
+    await drain(p)
+    assert len(render.asked) == 1 and store.rows[number]["status"] == "ready"
 
 
 async def test_a_failed_edit_says_why_on_the_picture() -> None:
@@ -535,9 +569,13 @@ async def test_a_face_is_sent_only_for_who_the_prompt_still_names() -> None:
     )
     p = painter(render, store, blobs, faces)
     words = "The hold. " * (WORDS_MAX // 10) + "Gort waits."
-    await p.paint(CTX, 1, at=0, source="scene", words=words, faces={"Gort": face(faces, (1, 1, 1))})
+    gort = {"Gort": face(faces, (1, 1, 1))}
+    await p.paint(CTX, 1, at=0, source="scene", words=words, faces=gort)
     await drain(p)
-    assert render.edits == [] and len(render.asked) == 1
+    place = "A long dock. " * (pictures.PLACE_MAX // 13) + "Gort stands here."
+    await p.paint(CTX, 1, at=1, source="moment", words="Dust.", place=place, faces=gort)
+    await drain(p)
+    assert render.edits == [] and len(render.asked) == 2
 
 
 async def test_the_face_book_holds_each_seated_character_s_portrait() -> None:

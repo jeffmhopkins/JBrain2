@@ -308,7 +308,7 @@ showed the right place and people (2026-12-14).
 Faces and rooms stay the same from picture to picture (owner, 2026-12-15). A picture with a crew
 member named in it, or a later picture in a scene already painted, is an edit with klein's edit
 model rather than a plain picture. Image 1 is the scene's first ready picture still standing
-(not one under words the GM took back), which it is told to show again from a fitting angle, or
+(not one under words the GM took back, and never an owner's ask, whose words may be elsewhere), which it is told to show again from a fitting angle, or
 a blank wide canvas for a new place. The first, not the newest: each edit of the one before would
 carry its drift on through a long scene. Then come the
 portraits of the crew named (`face_book`: each seated character's portrait), up to three; the
