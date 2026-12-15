@@ -307,6 +307,21 @@ describe("ImageScreen HD and the language-model unload", () => {
     await waitFor(() => expect(screen.getByText(/flux2-klein-9b/)).toBeInTheDocument());
   });
 
+  it("the unload resends the render that was refused, not the form as it is now", async () => {
+    const bodies = stubRender([noRoom(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByText(/20.0 GB free/));
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    fireEvent.click(screen.getByRole("button", { name: "unload the language model and render" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "unload and render" }));
+    });
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ model: "flux2-klein-9b", freeLlm: true });
+  });
+
   it("a failure that isn't about room offers no unload", async () => {
     stubRender([new Response(JSON.stringify({ detail: "ComfyUI is down" }), { status: 502 })]);
     render(<ImageScreen onClose={noop} />);

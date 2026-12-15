@@ -279,6 +279,9 @@ class _ImageRender(_Render):
         super().__init__()
         self.models: list[str | None] = []
 
+    def image_model(self, kind: str, model: str | None) -> object:
+        return object()
+
     async def generate(self, *_: object, model: str | None = None, **__: object) -> object:
         self.calls.append("generate")
         self.models.append(model)
@@ -334,3 +337,26 @@ def test_the_image_requests_take_the_wire_names() -> None:
     )
     assert gen.free_llm and gen.model == "flux2-klein-9b"
     assert edit.free_llm and edit.model == "flux2-klein-9b-edit"
+
+
+async def test_a_bad_lent_image_request_is_refused_before_anything_unloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A yes to unloading must not cost the language model for a render bound to 400."""
+    from fastapi import HTTPException
+
+    from jbrain.image_gen.render import RenderValidationError
+
+    class _Picky(_ImageRender):
+        def image_model(self, kind: str, model: str | None) -> object:
+            raise RenderValidationError(f"model {model!r} isn't an image {kind} model.")
+
+    render, store, gw = _Picky(), FakeSettingsStore(), FakeLocalGateway(running={"qwen"})
+    request = _request(gw, store, render)
+    monkeypatch.setattr(images_render, "_render", lambda _r: render)
+    monkeypatch.setattr(images_render, "ctx_for", lambda _o: None)
+    body = images_render.GenerateImageRequest(prompt="a fox", model="nope", free_llm=True)
+    with pytest.raises(HTTPException) as exc:
+        await images_render.generate_image(body, object(), request)  # type: ignore[arg-type]
+    assert exc.value.status_code == 400
+    assert gw.unloaded == [] and render.calls == []

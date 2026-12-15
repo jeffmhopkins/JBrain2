@@ -101,7 +101,14 @@ type RenderState =
   | { phase: "idle" }
   | { phase: "queued" | "rendering"; step: number; freed: boolean }
   | { phase: "done"; result: GeneratedImageOut; beforeSrc: string | null }
-  | { phase: "error"; message: string; noroom: boolean; freed: boolean };
+  | {
+      phase: "error";
+      message: string;
+      noroom: boolean;
+      freed: boolean;
+      // What was refused, so "unload and render" sends that render even if the form changed.
+      cfg: GenConfig | EditConfig;
+    };
 
 function genDims(c: GenConfig): [number, number] {
   const [fw, fh] = ASPECT[c.aspect].frac;
@@ -164,6 +171,11 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         if (stale) return;
         const hd = s.models.find((m) => m.id === IMAGE_HD_MODEL_ID);
         setHdReady(hd ? hd.enabled : null);
+        if (hd && !hd.enabled) {
+          // Picked before the answer came: a disabled HD must not stay selected.
+          setGenCfg((c) => ({ ...c, hd: false }));
+          setEditCfg((c) => ({ ...c, hd: false }));
+        }
       })
       .catch(() => {});
     return () => {
@@ -249,8 +261,14 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   // reduced motion), await the render, then reveal. The await resolves quickly in
   // mock mode; the phase text is the truthful "what's happening", not a bar.
   // `freeLlm` is the owner's yes, given on the refusal, for this one render only.
-  async function runRender(mode: "generate" | "edit", freeLlm = false): Promise<void> {
+  async function runRender(
+    mode: "generate" | "edit",
+    freeLlm = false,
+    refused?: GenConfig | EditConfig,
+  ): Promise<void> {
     const setRender = mode === "generate" ? setGenRender : setEditRender;
+    const gen: GenConfig = refused && "aspect" in refused ? refused : genCfg;
+    const edit: EditConfig = refused && !("aspect" in refused) ? refused : editCfg;
     const reduce = reducedMotion();
     setRender({ phase: "queued", step: 0, freed: freeLlm });
 
@@ -259,10 +277,10 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     if (mode === "generate") {
       const req: GenerateImageRequest = {
         prompt: genPrompt,
-        aspect: genCfg.aspect,
-        resolution: genCfg.resolution,
-        seed: parseSeed(genCfg.seed),
-        model: genCfg.hd ? IMAGE_HD_MODEL_ID : null,
+        aspect: gen.aspect,
+        resolution: gen.resolution,
+        seed: parseSeed(gen.seed),
+        model: gen.hd ? IMAGE_HD_MODEL_ID : null,
         freeLlm,
       };
       request = api.generateImage(req);
@@ -271,10 +289,10 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       beforeSrc = editSource.previewUrl;
       const req: EditImageRequest = {
         prompt: editPrompt,
-        resolution: editCfg.resolution,
-        seed: parseSeed(editCfg.seed),
+        resolution: edit.resolution,
+        seed: parseSeed(edit.seed),
         sourceImageId: editSource.id,
-        model: editCfg.hd ? IMAGE_HD_EDIT_MODEL_ID : null,
+        model: edit.hd ? IMAGE_HD_EDIT_MODEL_ID : null,
         freeLlm,
       };
       const files = refs.filter((r): r is File => r !== null);
@@ -299,6 +317,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         message: renderErrorMessage(err),
         noroom: isNoRoom(err),
         freed: freeLlm,
+        cfg: mode === "generate" ? gen : edit,
       });
     }
   }
@@ -436,7 +455,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               onUseAsSource={useRenderAsSource}
               onCopySeed={copySeed}
               onZoom={setZoom}
-              onRetry={(freeLlm) => void runRender("generate", freeLlm)}
+              onRetry={(freeLlm, cfg) => void runRender("generate", freeLlm, cfg)}
               seedCopied={seedCopied}
             />
           </section>
@@ -568,7 +587,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               onUseAsSource={useRenderAsSource}
               onCopySeed={copySeed}
               onZoom={setZoom}
-              onRetry={(freeLlm) => void runRender("edit", freeLlm)}
+              onRetry={(freeLlm, cfg) => void runRender("edit", freeLlm, cfg)}
               seedCopied={seedCopied}
             />
           </section>
@@ -772,7 +791,8 @@ function RenderResult({
   onUseAsSource: (g: GeneratedImageOut) => void;
   onCopySeed: (seed: number | null) => void;
   onZoom: (src: string) => void;
-  onRetry: (freeLlm: boolean) => void;
+  // A plain retry reads the form; the unload resends the refused render (`cfg`).
+  onRetry: (freeLlm: boolean, cfg?: GenConfig | EditConfig) => void;
   seedCopied: boolean;
 }): ReactNode {
   const [asking, setAsking] = useState(false);
@@ -801,7 +821,7 @@ function RenderResult({
                   className="imgchip"
                   onClick={() => {
                     setAsking(false);
-                    onRetry(true);
+                    onRetry(true, state.cfg);
                   }}
                 >
                   unload and render

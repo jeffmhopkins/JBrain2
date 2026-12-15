@@ -133,7 +133,8 @@ def _render(request: Request) -> ImageRenderService:
 
 
 def _lent(request: Request, free_llm: bool) -> AbstractAsyncContextManager[object]:
-    """The language model's memory for this render when the owner said yes, else nothing."""
+    """The language model's memory for this render when the owner said yes, else nothing. The
+    caller checks the model first: a request bound to fail must not unload anything."""
     if not free_llm:
         return contextlib.nullcontext()
     return app_lender(request.app.state).lend()
@@ -172,6 +173,8 @@ async def generate_image(
     if not prompt:
         raise HTTPException(status_code=400, detail="prompt is required")
     try:
+        if body.free_llm:
+            _render(request).image_model("generate", body.model)
         async with _lent(request, body.free_llm):
             row = await _render(request).generate(
                 ctx_for(owner),
@@ -264,6 +267,8 @@ async def edit_image(
     extra_sources = [await _upload_bytes(r) for r in ref_uploads]
 
     try:
+        if body.free_llm:
+            _render(request).image_model("edit", body.model)
         async with _lent(request, body.free_llm):
             row = await _render(request).edit(
                 ctx_for(owner),

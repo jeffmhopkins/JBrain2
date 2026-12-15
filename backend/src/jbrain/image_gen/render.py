@@ -459,10 +459,7 @@ class ImageRenderService:
         """The render without the store: the debug probe measures through this, so what it
         measures is exactly what the owner's renders do. `model` is a generate catalog id;
         blank is the standard 4B."""
-        model_id = model or GEN_MODEL
-        if model_id not in GEN_MODELS:
-            raise RenderValidationError(f"model {model_id!r} isn't an image generate model.")
-        entry = self._require(model_id)
+        entry = self.image_model("generate", model)
         width, height = self._resolve_dims(aspect, resolution)
         spec = GenSpec(
             prompt=prompt,
@@ -491,10 +488,7 @@ class ImageRenderService:
         """The edit without the store, for a caller that keeps the picture elsewhere (an RPG
         portrait lives in its own namespace, not the owner's image gallery). `model` is an edit
         catalog id; blank is the standard 4B."""
-        model_id = model or EDIT_MODEL
-        if model_id not in EDIT_MODELS:
-            raise RenderValidationError(f"model {model_id!r} isn't an image edit model.")
-        entry = self._require(model_id)
+        entry = self.image_model("edit", model)
         if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
             raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         spec = EditSpec(
@@ -639,6 +633,18 @@ class ImageRenderService:
                 in_library=in_library,
                 title=title,
             )
+
+    def image_model(self, kind: str, model: str | None) -> ImageModel:
+        """The installed catalog entry a generate or edit request names (blank is the 4B), or the
+        typed refusal. Public so a caller about to lend the language model can refuse a bad
+        request before unloading anything for it."""
+        default, allowed = (
+            (GEN_MODEL, GEN_MODELS) if kind == "generate" else (EDIT_MODEL, EDIT_MODELS)
+        )
+        model_id = model or default
+        if model_id not in allowed:
+            raise RenderValidationError(f"model {model_id!r} isn't an image {kind} model.")
+        return self._require(model_id)
 
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)
