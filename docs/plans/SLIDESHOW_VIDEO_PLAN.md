@@ -1,6 +1,6 @@
-# Slideshow videos: stills, slow pans, music and narration, on the box
+# Jerv makes videos: stills, slow pans, music and narration, on the box
 
-> **Status:** Scheduled · **Last verified:** 2026-12-14 · **Waves:** S0◻️ S1◻️ S2◻️ S3◻️ S4◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-14 · **Waves:** S0◻️ S1◻️ S2◻️ S3◻️
 
 The owner wants short videos made on the box from still pictures (2026-12-14). A video can
 have one picture or many, slideshow style. Each picture gets a slight, slow pan or zoom, with
@@ -8,6 +8,15 @@ music under it. Each still can be timed on its own, so a run of pictures made fo
 changes with the music: "if we wanted to generate a bunch of images to a scene or something
 that changed to music, we could do it easily." Kokoro narration can be spoken over it too
 ("maybe we should also allow text-to-speech via kokoro narration as well").
+
+**Jerv directs, not the owner** (2026-12-14): "I don't really want control from the user. I
+[want] control from the agent. With minimal prompting from me. Maybe including what images
+if I want, but the goal is to basically have a tool that I tell jerv to make the video
+with." So there is no launcher and no timeline editor. The owner says "make a video of our
+beach week with chill music" or "a one-minute narrated scene of a derelict ship", optionally
+with pictures attached, and Jerv decides the shots, the motion, the music, the narration and
+the timing. A change is asked for in words ("slower", "drop the narration", "use the third
+photo first"), and Jerv renders again from the stored spec.
 
 Generative video was looked at first and set aside. On this box, a 5 s 480p clip from Wan 2.2
 or LTX-2.3 takes about 6 to 13 minutes and needs 40 to 60 GB beside the language model. The
@@ -21,35 +30,35 @@ owner judged that "not good enough" for now. Nothing in this plan needs the GPU:
 
 Reviewed cold on 2026-12-14 by two independent agents, one checking codebase accuracy and one
 red-teaming. Their findings are folded in below. The largest changes: renders run on their own
-worker lane, the bar grid is measured instead of trusted, taps snap to the beat, frames are
+worker lane, the bar grid is measured instead of trusted, frames are
 drawn in one ordered pool instead of chunk-and-concat, and color is tagged BT.709.
 
 ## 1. What the owner gets
 
-- **A Slideshow launcher**, the sibling of Images and Music. You pick pictures, put them in
-  order, add a track and narration, preview, and render. Each still has its own length,
-  motion, focus point and narration line. Renders run in the background and land in a
-  library with Play, Download, Share (JShare) and Delete.
-- **Timing that follows the music.** A still's length is set in bars (so changes land on the
-  bar) or in seconds. You can also tap along while the track plays, and the taps snap to the
-  beat. **Spread evenly** splits the track's bars across the stills. **Make music to fit**
-  hands the slideshow's length to the Music launcher.
-- **Narration.** A still can carry a line, which Kokoro speaks in a chosen voice as the still
-  appears. The still holds at least as long as its line, rounded up to whole bars when timed
-  to music. The music dips under the voice while it speaks.
-- **A fast draft.** A 540p draft renders in seconds to a minute, to check on the phone. The
-  final render reruns the same stored spec at full quality.
-- **Jerv's `make_slideshow`** makes the same video from chat, shown as a `generated_video`
-  card. Together with `generate_image` and `generate_music`, jerv can build a whole scene from
-  a description (S4).
+- **One ask in chat, one video back.** Jerv's `make_video` tool takes a brief Jerv writes from
+  the owner's words. The brief lists the shots, the music and the narration, and the tool fills
+  in whatever is missing:
+  - Shots without a picture are painted with klein, in one look.
+  - With no track named, music is composed with ACE-Step to the video's length in bars.
+  - Narration lines are spoken by Kokoro.
+  - The cuts land on the bar.
+- **The owner's own pictures, if he wants.** Photos attached in the chat, or named from
+  earlier in it, become the shots in the order Jerv picks, unless the owner gives an order.
+- **The `generated_video` card** in the chat: the player with its poster, the length, the
+  shot count and the track, plus Download and Share (a JShare link). The full spec sits
+  behind a details toggle, for the curious and for Jerv's next edit. The video also shows in
+  the chat's Artifacts panel, beside the pictures and music.
+- **Edits by asking.** "Make it 30 seconds", "more motion", "a different voice": Jerv
+  rewrites the stored spec and renders again. Pictures and music already made are reused, so a
+  re-time takes about a minute, not a repaint.
 
-Out of scope: motion inside a picture (people moving, water flowing), lip sync, text over the
-video, and depth parallax (§8 keeps that as a later option).
+Out of scope: a launcher or timeline editor (owner, 2026-12-14); motion inside a picture,
+lip sync, and text over the video; depth parallax (§8).
 
 ## 2. The timeline: one spec, used everywhere
 
-The launcher, jerv and the renderer all share one JSON spec. It is stored with every video,
-so **Reuse** rebuilds it exactly. The server checks it with pydantic, and every limit sits
+Jerv's tool and the renderer share one JSON spec. It is stored with every video,
+so Jerv's next edit starts from exactly what was rendered. The server checks it with pydantic, and every limit sits
 beside the field it bounds.
 
 ```json
@@ -89,9 +98,7 @@ beside the field it bounds.
 - **timing** is `bars` or `seconds`. Either way, each still may give its own `bars` or
   `seconds`, which overrides `default_bars` / `default_seconds`. There is no separate
   "even" or "cues" mode:
-  - **Spread evenly** is a launcher button (and a jerv argument) that writes per-still
-    lengths.
-  - Tap-along writes per-still lengths from snapped taps (§5).
+  - `spread_evenly` is a tool argument that writes per-still lengths over the track.
 
   A stored spec is always explicit, one length per still.
 - **The bar grid is measured, not trusted.** `generated_music.bpm` is the tempo that was
@@ -102,7 +109,7 @@ beside the field it bounds.
   new dependency. It stores `measured_bpm`, `downbeat_s` and `beat_confidence`
   on the track (a new `generated_music` migration, with a column grant). `plan_timeline` uses
   the measured grid and falls back to the requested BPM only when confidence is low, saying
-  so in the launcher. The same pass makes `bars` work on an uploaded track. S0 checks two
+  so in the result. The same pass makes `bars` work on an uploaded track. S0 checks two
   things on real ACE-Step output: that the tempo holds across a whole track, and which unit
   the BPM counts in for 6/8 (eighths or dotted quarters). The answer is written beside
   `MUSIC_METRES`.
@@ -110,12 +117,12 @@ beside the field it bounds.
   `rpg/voice.py` already lists): each line is spoken through the same `tts-stt` call the
   read-aloud and panel notices use (`panel_agent.tts_params`). It starts 0.3 s after its
   still's change. A still's hold is at least its line's length plus 0.6 s. In bars mode the
-  hold rounds up to whole bars, and the launcher shows when a line stretched a still.
+  hold rounds up to whole bars, and the result tells Jerv when a line stretched a still.
   Rendered lines are cached as blobs by a hash of (text, voice), so re-timing never
   re-synthesizes. While a line plays, the music is ducked 10 dB with 150 ms ramps. This is
   a volume envelope built from the known spans, not a compressor, so it is exact and
   testable. `POST /api/slideshow/narration` synthesizes one line and returns its length,
-  so the launcher can show holds before any render.
+  so Jerv can check holds before a render.
 - **motion** per still: `push_in`, `pull_out`, `pan_left`, `pan_right`, `pan_up`,
   `pan_down`, `still`, or `auto`. `auto`, the default, alternates push and pull. **focus** is
   the point the zoom closes on or opens from, on the norm1000 scale `crop_regions` accepts
@@ -217,10 +224,10 @@ narration as files) and returns an MP4. It holds no DB session and calls no mode
   covers the narrowed owner-scoped context the worker uses). The columns are `id`,
   `blob_sha256` (null until ready), `poster_sha256`, `spec` (jsonb, resolved), `music_id`
   (nullable, `ON DELETE SET NULL`), `width`, `height`, `fps`, `duration_s`, `size_bytes`,
-  `draft`, `status`, `progress`, `error`, `title`, `in_library` and `created_at`.
+  `draft`, `status`, `progress`, `error`, `title`, `agent_session_id` and `created_at`.
   INSERT, SELECT and DELETE are granted. A **new** column-level UPDATE grant covers only
   the render's outcome (`status`, `progress`, `error`, `blob_sha256`, `poster_sha256`,
-  `duration_s`, `size_bytes`) and the owner's filing (`title`, `in_library`).
+  `duration_s`, `size_bytes`) and `title`.
   `generated_music` writes its row only when a track is done. This table differs because
   its job lives in the DB.
 - **Narration blobs** go in `app.slideshow_narration`, keyed by (text hash, voice), with
@@ -228,72 +235,60 @@ narration as files) and returns an MP4. It holds no DB session and calls no mode
 - **Blobs.** `blob_sha256`, `poster_sha256` and the narration sha are added to
   `BLOB_REFERENCES` in the same PR. The schema test fails CI otherwise. DELETE unlinks a
   blob only once `blob_referenced` is clear. The source shas copied into a spec keep those
-  pictures alive while the video exists, and only Delete frees them. The library shows each
-  video's size and the library's total.
+  pictures alive while the video exists, and only Delete frees them. The card shows each
+  video's size.
 - **Routes** (`api/slideshow.py`): `jobs` (create), `{id}` (status), `{id}/video` and
-  `{id}/poster`, `generated` (library), `PATCH {id}` (title, library), `DELETE {id}`,
-  `{id}/share`, `narration` (one line's synthesis), and `uploads` (§5). The video is served
+  `{id}/poster`, `DELETE {id}`,
+  `{id}/share` and `narration` (one line's synthesis). The video is served
   as `FileResponse(blobs.path_for(sha), media_type="video/mp4")`, as music and SDR
   recordings are. Starlette answers Range requests, so iOS can seek. Share publishes the
   MP4 as a JShare `video` item (`jshare/content.py` already maps `video/mp4`), with the same
   one-link advisory lock music's share uses.
 
-## 5. The launcher (S2, mocks first)
+## 5. No launcher
 
-`DESIGN.md` has a new surface start from mocks the owner picks. Two are drawn in
-`../mocks/slideshow-launcher/`, phone-first:
+There is no Slideshow screen (owner, 2026-12-14). The mocks drawn earlier that day were
+withdrawn. Everything the owner sees is the chat card (§6). Owner photos reach the tool as
+chat attachments, so no separate upload route is needed.
 
-- **A. Strip over the music.** A filmstrip of stills over the track's waveform, with bar
-  lines and each still's span drawn on it. A tap on a still opens its sheet: length (bars or
-  seconds), motion, amount, focus (tap the picture), narration line, and the transition in.
-- **C. Music first.** Pick the track, then tap along while it plays to lay down the changes,
-  then refine as in A.
+## 6. Jerv: `make_video` (S2) and the director rules (S3)
 
-Common to both:
+- **`make_video`** (`agent/videomaketools.py`, jerv-only, `web`-class like the other making
+  tools) takes the §2 spec. In place of an image id, a still may carry a `paint` prompt, and
+  in place of a `music_id` the audio may carry a `compose` style. The tool works in four steps:
+  1. **Gathers.** Resolves the owner's pictures. Paints each `paint` shot through
+     `ImageRenderService` at the 16:9 preset, with one seed family so the set shares a look.
+     Composes the track sized to the total bars (`generate_music`'s render path, the
+     refusal-not-eviction rule intact). The GPU steps hold the render lock one at a time, as
+     today, and each made picture and the track are stored as ordinary chat rows, so an edit
+     reuses them.
+  2. **Measures.** Takes the track's beat grid and the narration lengths, then fits the
+     holds: whole bars, at least each line, `spread_evenly` when asked.
+  3. **Renders.** Enqueues the §4 job, waits up to 3 minutes and reports progress as a tool
+     step (painting 3 of 8, composing, drawing frames). A longer render returns the card
+     running, and it finishes on its own.
+  4. **Answers.** Returns the card and a short text result: the length, shots, bar grid
+     (measured or not), any still a line stretched, and the spec id for edits.
 
-- **Tabs.** Generate | Library, as on the Music screen. The render card shows frames drawn
-  and elapsed time, with **Draft** and **Render** side by side.
-- **Tap-along.** Each tap snaps to the nearest beat, bar or 4-bar phrase (the owner picks
-  which), because a raw tap lands 50–150 ms late, and 150–250 ms more on Bluetooth audio.
-  A one-time latency check (tap along to a click) sets the offset, stored per device.
-- **Preview.** Plays the timeline in the browser before any render: CSS transforms over
-  1280 px renditions, with only the current and next pictures decoded, plus the real track
-  and the cached narration lines. That way timing is fixed by ear for free. The render is
-  the source of truth, because the browser's easing won't match it frame for frame.
-- **Pictures** come from the Images gallery, a chat, or the phone. Phone photos go through a
-  new `POST /api/slideshow/uploads`. It runs the `chat_images` checks and stores each photo
-  as a `generated_images` row with `provenance='upload'`, so the gallery's
-  `provenance IS NULL` filter keeps uploads out of the gallery, and image tools resolve
-  them by id. The migration adds the value wherever `provenance` is validated.
-- **Music** comes from the Music library, a chat upload, or **Make music to fit**. That
-  opens the Music launcher with the custom length set to the slideshow's length, then
-  comes back with the new track selected.
-- **Voice** is a picker of the Kokoro voices, with a sample line.
-
-## 6. Jerv (S3 and S4)
-
-- **`make_slideshow`** (S3, `agent/slideshowtools.py`, jerv-only, `web`-class like the other
-  making tools) takes the §2 spec, plus `spread_evenly` and `draft`. It enqueues the
-  render and waits up to 3 minutes, reporting progress as a tool step. A longer render
-  returns the card in its running state, and the card finishes on its own. The result is the
-  `generated_video` card: the player with its poster, length, still count and track, plus
-  Download, Add to library and Share, with the spec behind a details toggle. The tool's
-  description tells jerv four things:
-  - Take ids from the results that made them.
-  - Use `bars` with a `generate_music` track.
-  - Keep narration lines short, since each one sets its still's minimum hold.
-  - The tool draws no text.
-- **Scene flow** (S4) needs only a prompt and description change, no new engine. Given "a
-  one-minute piece about a derelict ship, eight shots, narrated", jerv:
-  1. Writes a shot list with lines.
-  2. Paints each shot with `generate_image`, in one look.
-  3. Composes the track with `generate_music`.
-  4. Times the shots from the track's measured bar count, not from `bars_for_seconds`,
-     which rounds to whole 4-bar phrases.
-  5. Calls `make_slideshow`.
-
-  Eight klein stills and a track take several minutes of GPU time, so the turn runs it as a
-  `plan` the owner approves.
+  `source_video_id` plus changes renders an edit from a stored spec.
+- **Director rules** (S3, in the tool's description and Jerv's prompt, `agent-jerv-vNN`):
+  how Jerv turns a short ask into a good spec without asking questions back.
+  - **Shots.** About one shot per 4 bars at 80–120 BPM. More shots for an upbeat
+    piece, fewer and longer for a calm one. Eight shots for a minute is the default.
+  - **Motion.** `auto` alternation, `slight`, with `focus` on the subject when Jerv can
+    see the picture.
+  - **Pictures.** The owner's photos keep their order unless the brief says otherwise.
+    Painted shots share a style line, so they look like one film.
+  - **Music.** A style that suits the subject, instrumental. Used as given when the owner
+    named a track.
+  - **Narration.** Only when asked or when the brief is a story. One short line per shot
+    at most, with the default voice.
+  - **Length.** 60 s when unsaid, and never over 3 minutes without the owner saying so.
+  - **Cost.** Say up front when painting and composing will take several minutes of GPU
+    time. Never ask a question back that a sensible default answers.
+- **Model.** Jerv's chat model writes the spec. A text-only route works, because the tool
+  takes ids and prompts, not pixels. On a seeing model, Jerv looks at the owner's photos to
+  choose order and focus.
 
 ## 7. Security and the non-negotiables
 
@@ -307,7 +302,7 @@ Common to both:
   can't name another principal's picture. A chat attachment is resolved only under its own
   chat's read context. The worker runs on the job's narrowed stamp, never `SYSTEM_CTX`.
 - **Untrusted input:**
-  - Uploads pass the `chat_images` checks (type sniff, 40 MP bomb guard).
+  - Owner photos arrive as chat attachments and pass the `chat_images` checks (type sniff, 40 MP bomb guard).
   - An uploaded track is decoded to WAV once, with the `INPUT_PROTOCOLS` guard
     `media.py` uses.
   - Narration text is sent to Kokoro as a query value and never reaches a shell or
@@ -315,7 +310,7 @@ Common to both:
 - **Resources:** 10 minutes, 200 stills, 40 MP and a 256 KB spec per render. The lane is
   capped at 8 CPUs and 6 GB, and a per-frame timeout bounds each render.
 - **Rule 10 (no terminal):** no host step, no `.env` flag and no model download. It ships
-  with Ops → Update. A failed render shows its reason in the library. The debug API can
+  with Ops → Update. A failed render shows its reason on the card. The debug API can
   read the job (`GET /api/debug/jobs/{job_id}`), and a new
   `POST /api/debug/slideshow/probe` renders a fixed fixture and reports frame time, encode
   fps and the measured beat grid, following the image probe (`api/debug_image.py`).
@@ -334,9 +329,7 @@ Common to both:
 
 ## 9. Open questions for the owner
 
-1. **Mock pick** for the launcher (S2): A (strip over the music) or C (music first), drawn
-   in `../mocks/slideshow-launcher/`.
-2. **Narration voice default**: Vesper's narrator voice (`kokoro-bf_emma`), or the voice
+1. **Narration voice default**: Vesper's narrator voice (`kokoro-bf_emma`), or the voice
    read-aloud uses?
 
 ## 10. Waves
@@ -344,10 +337,8 @@ Common to both:
 | Wave | What lands | Done when |
 |---|---|---|
 | **S0** spike | drawing and encoding on a fixed fixture; the beat-grid measurement; `POST /api/debug/slideshow/probe`. Measured on the box: ms per frame (Pillow box resize vs OpenCV), encode fps, pool scaling inside a container, tempo drift across whole ACE-Step tracks, the 6/8 unit, one Kokoro line's latency from the worker | a 60 s, 12-still, bar-timed 1080p video with two narrated stills plays on the owner's phone with no shake on `slight` and changes on the bar; a 10-minute render finishes inside its timeout; numbers recorded here |
-| **S1** render path | the spec model, `plan_timeline`, the ordered pool, the audio mix and ducking, narration cache, `generated_videos` + `slideshow_narration` + RLS tests, the grid columns on `generated_music`, the `video-worker` lane and kind filter, routes, JShare | coverage gates met; a render requested through the API on the box lands in the library and seeks on iOS |
-| **S2** launcher | two mocks, the owner's pick, the Slideshow screen with Preview, snapped tap-along, the uploads route, Make music to fit, voice picker | the owner makes a narrated slideshow end to end from the PWA |
-| **S3** jerv tool | `make_slideshow`, the `generated_video` card, `ASSISTANT.md` and `DESIGN.md` entries | jerv makes a video from chat pictures and a chat track |
-| **S4** scene flow | prompt and description guidance for shot lists timed to a generated track, run as a plan | "make a one-minute narrated scene of X" yields eight shots changing on the bar |
+| **S1** render path | the spec model, `plan_timeline`, the ordered pool, the audio mix and ducking, narration cache, `generated_videos` + `slideshow_narration` + RLS tests, the grid columns on `generated_music`, the `video-worker` lane and kind filter, routes, JShare | coverage gates met; a render requested through the API on the box seeks on iOS |
+| **S2** `make_video` | the tool's gather/measure/render/answer path, painting and composing missing parts, edits from a stored spec, the `generated_video` card and its Artifacts-panel tile, `ASSISTANT.md` and `DESIGN.md` entries | "make a video of these photos with chill music" in chat yields a card with a video that changes on the bar |
+| **S3** director rules | the description and prompt rules of §6, tuned on a handful of real asks through the debug console's agent turn | "make a one-minute narrated scene of a derelict ship" yields eight consistent shots, a fitting track and narration, with no question back |
 
-S1 depends on S0's numbers (the drawing path, pool size, grid confidence threshold). S2 and
-S3 can run in parallel once S1 lands. S4 needs S3.
+S1 depends on S0's numbers. S2 needs S1. S3 needs S2.
