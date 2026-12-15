@@ -56,7 +56,8 @@ timers, no Math.random, no network, no http links. Fonts by installed name ("Not
 from video_assets. The chat's track plays only from an `<audio>` in the page, inside the root:
 `<audio id="track" src="assets/<track name>" data-start="0" data-duration="S"
 data-volume="0.9"></audio>`. A page with no audio at all gets exactly that added, so a song
-video is never silent; write your own to start it later or mix it.
+video is not silent by mistake; write your own to start it later or mix it, or give it
+`data-volume="0"` for a silent video.
 
 Numbers come from a tool, not your thinking. Before you write the page or a revision, make one
 `run_python` call for every number it needs (positions, sizes, path points, timings, easing keyframes) and

@@ -337,3 +337,42 @@ async def test_no_track_or_no_root_adds_nothing() -> None:
     assert with_track(SILENT, await _manifest(blobs, track=False)) == (SILENT, False)
     assert with_track(SILENT, None) == (SILENT, False)
     assert with_track(PAGE, await _manifest(blobs)) == (PAGE, False)
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "<template><div data-composition-id='s' data-duration='3'></div></template>",
+        "<!-- <div data-composition-id='old' data-duration='3'> -->",
+    ],
+)
+async def test_the_track_lands_in_the_shown_root_not_a_template_or_comment(head: str) -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["track"]["duration_s"] = 75.0
+    page, added = with_track(SILENT.replace("<head>", "<head>" + head), manifest)
+    assert added
+    assert page.index('<audio id="track"') > page.index("data-height='1080'>")
+    assert 'data-duration="70"' in page
+
+
+@pytest.mark.parametrize(("attr", "plays"), [('" 60 "', "60"), ('".5"', "0.5")])
+async def test_a_loosely_written_root_length_still_bounds_the_track(attr: str, plays: str) -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["track"]["duration_s"] = 80.0
+    root = SILENT.replace("data-duration='70'", f"data-duration={attr}").replace("'", '"')
+    page, added = with_track(root, manifest)
+    assert added and f'data-duration="{plays}" data-volume="0.9"' in page
+
+
+async def test_injection_is_idempotent_and_needs_some_length() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["track"]["duration_s"] = 75.0
+    once, _ = with_track(SILENT, manifest)
+    assert with_track(once, manifest) == (once, False)
+    # No track length and no root length: nothing sensible to play, so nothing is added.
+    del manifest["track"]["duration_s"]
+    bare = SILENT.replace(" data-duration='70'", "")
+    assert with_track(bare, manifest) == (bare, False)

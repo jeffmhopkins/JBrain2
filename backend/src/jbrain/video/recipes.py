@@ -505,7 +505,9 @@ def _audio(
 
 
 _ROOT_OPEN = re.compile(r"<[a-zA-Z][^>]*\bdata-composition-id\b[^>]*>")
-_ROOT_SECONDS = re.compile(r"\bdata-duration\s*=\s*[\"']?([0-9]+(?:\.[0-9]+)?)")
+_ROOT_SECONDS = re.compile(r"\bdata-duration\s*=\s*[\"']?\s*([0-9]*\.?[0-9]+)")
+# Markup the browser never shows: a root found inside one would hide the track with it.
+_INERT = re.compile(r"<!--.*?-->|<template\b.*?</template\s*>", re.IGNORECASE | re.DOTALL)
 
 
 def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
@@ -521,7 +523,9 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
     name = track["name"]
     if re.search(r"<audio\b", page, re.IGNORECASE) or f"assets/{name}" in page:
         return page, False
-    root = _ROOT_OPEN.search(page)
+    # Blanked to spaces, not removed, so the match's offsets still index the real page.
+    visible = _INERT.sub(lambda m: " " * len(m.group(0)), page)
+    root = _ROOT_OPEN.search(visible)
     if root is None:
         return page, False
     track_s = _track_s(track)

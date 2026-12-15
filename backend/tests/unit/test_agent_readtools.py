@@ -1593,7 +1593,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "check_video.tool": (
             "check_video",
             5,
-            "88cf39ad938d8f98141b0600398816d8431ce91c860f08955fd33909a06e4223",
+            "003474c3ed2ec4aea5439ac3f9640a8395fd3fa9da0fd384d7fe84ca65a43e81",
         ),
         "read_video.tool": (
             "read_video",
