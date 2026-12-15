@@ -4,15 +4,23 @@
 // attached. Per conversation by construction: it is folded from the open chat's own
 // transcript (`collectArtifacts`). A tap opens or plays the thing where it stands: a still
 // in the full-screen viewer, a track or report on its own card here in the panel, an
-// uploaded recording in the browser's player, any other file in a new tab.
+// uploaded recording in the browser's player, any other file in a new tab. A video's tile
+// is a still from it under a play badge (owner, 2026-12-15), not a glyph card.
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { chatAttachmentUrl, generatedImageUrl } from "../api/client";
+import {
+  api,
+  chatAttachmentThumbUrl,
+  chatAttachmentUrl,
+  generatedImageUrl,
+  generatedVideoPosterUrl,
+} from "../api/client";
 import {
   FileIcon,
   ImageIcon,
   MusicIcon,
   NoteIcon,
+  PlaySolidIcon,
   SpeakerIcon,
   VideoIcon,
 } from "../components/icons";
@@ -34,6 +42,50 @@ function stillSrc(a: Artifact): string | null {
   if (a.kind !== "image" || "view" in a) return null;
   if (a.imageId) return generatedImageUrl(a.imageId);
   if (a.attachmentId) return chatAttachmentUrl(a.attachmentId);
+  return null;
+}
+
+// A video's length as the payload states it, in seconds: a render's once it finished (a
+// card stored while it was still rendering has none), an analysis's always.
+function knownDuration(a: Artifact): number {
+  if (a.kind !== "video" || !("view" in a)) return 0;
+  const { duration_s: s, duration_ms: ms } = a.view.data;
+  if (typeof s === "number" && s > 0) return s;
+  return typeof ms === "number" && ms > 0 ? ms / 1000 : 0;
+}
+
+// The player's way of writing a length: 0:07, 4:32, 1:02:09.
+export function fmtLength(seconds: number): string {
+  const t = Math.max(0, Math.round(seconds));
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const ss = String(t % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+// A video tile's picture: a rendered video's poster, an analysis's first sampled frame, or
+// for a bare upload (which has no served still) the clip itself, paused on an early frame.
+type VideoThumb = { img: string } | { clip: string };
+
+function videoThumb(a: Artifact): VideoThumb | null {
+  if (a.kind !== "video") return null;
+  if (!("view" in a)) return { clip: `${chatAttachmentUrl(a.attachmentId)}#t=0.1` };
+  const d = a.view.data;
+  if (a.view.view === "generated_video" && typeof d.video_id === "string")
+    return { img: generatedVideoPosterUrl(d.video_id) };
+  if (a.view.view === "video_analysis" && Array.isArray(d.frames)) {
+    const attachmentId = typeof d.attachment_id === "string" ? d.attachment_id : "";
+    for (const f of d.frames) {
+      if (typeof f !== "object" || f === null) continue;
+      const o = f as Record<string, unknown>;
+      // A stream's frames carry their own small inline still; only a chat attachment's
+      // stored frames have a served route (a note attachment's have none).
+      if (typeof o.thumb_data_uri === "string" && o.thumb_data_uri)
+        return { img: o.thumb_data_uri };
+      if (d.source === "chat" && attachmentId && typeof o.thumb_id === "string")
+        return { img: chatAttachmentThumbUrl(attachmentId, o.thumb_id) };
+    }
+  }
   return null;
 }
 
@@ -163,6 +215,10 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
 // A still's width over its height, when the payload says it; an upload's is learned
 // when its picture loads. Everything that isn't a picture is a square.
 function knownRatio(a: Artifact): number {
+  if (a.kind === "video" && "view" in a && a.view.view === "generated_video") {
+    const { width: w, height: h } = a.view.data;
+    return typeof w === "number" && typeof h === "number" && w > 0 && h > 0 ? w / h : 1;
+  }
   if (a.kind !== "image" || "view" in a) return 1;
   return "width" in a && a.width && a.height ? a.width / a.height : 1;
 }
@@ -179,16 +235,79 @@ function ArtifactTile({
   onRatio: (ratio: number) => void;
 }): ReactNode {
   const src = stillSrc(a);
+  // A still that won't load (a poster not written yet, an old frame pruned) falls back to
+  // the glyph card rather than an empty box.
+  const [broken, setBroken] = useState(false);
+  const thumb = broken ? null : videoThumb(a);
+  // Its length: the payload's, or an upload's read from its clip's header as it loads.
+  const [seconds, setSeconds] = useState(() => knownDuration(a));
+  const readLength = (d: number) => {
+    if (Number.isFinite(d) && d > 0) setSeconds(d);
+  };
+  // A render's card is stored when the render starts, before its length is known: ask the
+  // video's status once (a JSON read; iOS won't preload an MP4's header to learn it).
+  const renderId =
+    "view" in a && a.view.view === "generated_video" ? String(a.view.data.video_id ?? "") : "";
+  const ask = !!thumb && seconds === 0 && renderId !== "";
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    api
+      .getGeneratedVideo(renderId)
+      .then((v) => {
+        if (live && v.duration_s) setSeconds(v.duration_s);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [ask, renderId]);
   const made = "made" in a && a.made ? a.made : "";
   const tag = a.origin === "upload" ? "yours" : made;
   // A card's kind is visible text the label would otherwise hide from a screen reader.
   const kind = src ? made : KIND_LABEL[a.kind];
-  const label = `${a.title} · ${kind ? `${kind} · ` : ""}${origin(a)}`;
+  const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
+  const label = `${a.title} · ${kind ? `${kind} · ` : ""}${origin(a)}${length}`;
   // Justified rows: a tile grows in proportion to its shape, so every tile in a row
   // shares one height and each keeps its own aspect ratio, uncropped.
   // The basis carries the 2px border too, so every picture's height comes out equal.
   const style = { flexGrow: ratio, flexBasis: `calc(${ratio} * var(--art-row-h) + 2px)` };
-  const inner = src ? (
+  const learn = (w: number, h: number) => {
+    if (w > 0 && h > 0) onRatio(w / h);
+  };
+  const inner = thumb ? (
+    <span className="art-video-thumb">
+      {"img" in thumb ? (
+        <img
+          src={thumb.img}
+          alt=""
+          loading="lazy"
+          style={{ aspectRatio: `${ratio}` }}
+          onLoad={(e) => learn(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <video
+          src={thumb.clip}
+          muted
+          playsInline
+          preload="metadata"
+          tabIndex={-1}
+          style={{ aspectRatio: `${ratio}` }}
+          onLoadedMetadata={(e) => {
+            learn(e.currentTarget.videoWidth, e.currentTarget.videoHeight);
+            readLength(e.currentTarget.duration);
+          }}
+          onError={() => setBroken(true)}
+        />
+      )}
+      <span className="art-video-play" aria-hidden="true">
+        <PlaySolidIcon size={16} />
+      </span>
+      {seconds > 0 && <span className="art-video-length">{fmtLength(seconds)}</span>}
+      <span className="art-video-title">{a.title}</span>
+    </span>
+  ) : src ? (
     <img
       src={src}
       alt=""

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ArtifactsPanel } from "./ArtifactsPanel";
+import { api } from "../api/client";
+import { ArtifactsPanel, fmtLength } from "./ArtifactsPanel";
 import { streamingAssistant, userMessage } from "./transcript";
 
 const messages = [
@@ -168,6 +169,92 @@ describe("ArtifactsPanel", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     fireEvent.click(screen.getByText("memo.m4a"));
     expect(document.querySelector("audio")).toHaveAttribute("src", "/api/chat-attachments/a3");
+  });
+
+  it("writes a length the way a player does", () => {
+    expect(fmtLength(7.4)).toBe("0:07");
+    expect(fmtLength(272)).toBe("4:32");
+    expect(fmtLength(3729)).toBe("1:02:09");
+  });
+
+  it("shows each video as a still from it under a play badge, with its length", async () => {
+    // The render's card was stored while it rendered: its length comes from its status.
+    const status = vi
+      .spyOn(api, "getGeneratedVideo")
+      .mockResolvedValue({ duration_s: 42 } as Awaited<ReturnType<typeof api.getGeneratedVideo>>);
+    const videos = [
+      userMessage("clip", [
+        { id: "v1", filename: "walk.mp4", media_type: "video/mp4", size_bytes: 10 },
+      ]),
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "generated_video",
+            surface: "inline" as const,
+            data: { video_id: "gv1", title: "Signal and Noise", width: 1920, height: 1080 },
+            refs: [],
+          },
+          {
+            view: "video_analysis",
+            surface: "inline" as const,
+            data: {
+              attachment_id: "v2",
+              source: "chat",
+              filename: "dog.mov",
+              duration_ms: 75000,
+              frames: [{ t_ms: 0, caption: "a dog", thumb_id: "f0" }],
+            },
+            refs: [],
+          },
+          {
+            view: "video_analysis",
+            surface: "inline" as const,
+            data: {
+              source: "stream",
+              stream_url: "https://example.test/live",
+              filename: "Live",
+              frames: [{ t_ms: 0, caption: "x", thumb_data_uri: "data:image/jpeg;base64,AA" }],
+            },
+            refs: [],
+          },
+        ],
+      },
+    ];
+    render(<ArtifactsPanel messages={videos} onClose={vi.fn()} />);
+    const tile = (name: string) => screen.getByRole("button", { name }) as HTMLElement;
+    const made = await waitFor(() => tile("Signal and Noise · video · made in this chat · 0:42"));
+    expect(status).toHaveBeenCalledWith("gv1");
+    expect(made.querySelector(".art-video-length")?.textContent).toBe("0:42");
+    expect(made.querySelector("img")).toHaveAttribute("src", "/api/videos/gv1/poster");
+    // The render's own shape holds the tile before its poster loads.
+    expect(made.style.flexGrow).toBe(String(1920 / 1080));
+    expect(made.querySelector(".art-video-play")).not.toBeNull();
+    expect(made.querySelector(".art-video-title")?.textContent).toBe("Signal and Noise");
+    expect(tile("dog.mov · video · made in this chat · 1:15").querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/chat-attachments/v2/thumb/f0",
+    );
+    expect(tile("Live · video · made in this chat").querySelector("img")).toHaveAttribute(
+      "src",
+      "data:image/jpeg;base64,AA",
+    );
+    // A bare upload has no served still: the clip itself, paused early, learns its shape.
+    const upload = tile("walk.mp4 · video · you attached");
+    expect(upload.querySelector(".art-video-length")).toBeNull();
+    const clip = upload.querySelector("video") as HTMLVideoElement;
+    expect(clip).toHaveAttribute("src", "/api/chat-attachments/v1#t=0.1");
+    Object.defineProperty(clip, "videoWidth", { value: 720 });
+    Object.defineProperty(clip, "videoHeight", { value: 1280 });
+    Object.defineProperty(clip, "duration", { value: 9.6 });
+    fireEvent.loadedMetadata(clip);
+    expect(upload.style.flexGrow).toBe(String(720 / 1280));
+    expect(upload.querySelector(".art-video-length")?.textContent).toBe("0:10");
+    // A poster that won't load falls back to the glyph card.
+    fireEvent.error(made.querySelector("img") as HTMLImageElement);
+    expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
+    status.mockRestore();
   });
 
   it("closes back to the chat", () => {
