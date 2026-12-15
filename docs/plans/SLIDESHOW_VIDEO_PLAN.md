@@ -42,8 +42,12 @@ drawn in one ordered pool instead of chunk-and-concat, and color is tagged BT.70
   - With no track named, music is composed with ACE-Step to the video's length in bars.
   - Narration lines are spoken by Kokoro.
   - The cuts land on the bar.
-- **The owner's own pictures, if he wants.** Photos attached in the chat, or named from
-  earlier in it, become the shots in the order Jerv picks, unless the owner gives an order.
+- **The owner's own pictures and audio, if he wants.** Photos attached in the chat, or named
+  from earlier in it, become the shots in the order Jerv picks, unless the owner gives an
+  order. An audio file attached in the same message (MP3, M4A, WAV, FLAC, Ogg; the types
+  chat attachments already take, up to 100 MB) becomes the soundtrack: "here are these
+  images and this MP3, make the video" is one turn. Its length and beat are measured like a
+  generated track's (§2), so the shots fit it the same way.
 - **The `generated_video` card** in the chat: the player with its poster, the length, the
   shot count and the track, plus Download and Share (a JShare link). The full spec sits
   behind a details toggle, for the curious and for Jerv's next edit. The video also shows in
@@ -343,7 +347,9 @@ chat attachments, so no separate upload route is needed.
 - Jerv directs, with no launcher (2026-12-14).
 - Several photos arrive in one turn. The composer's picker takes several files, and a turn
   carries up to `MAX_ATTACHMENTS_PER_TURN` (10, `agent/attachment_content.py`) attachments,
-  so four photos in one message work today (checked 2026-12-14).
+  so four photos in one message work today (checked 2026-12-14). An attached audio file
+  (`audio/mpeg`, `audio/mp4`, `audio/wav`, `audio/flac`, `audio/ogg` and more) rides the
+  same turn and is the soundtrack (owner, 2026-12-14).
 
 ## 10. Waves
 
