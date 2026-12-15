@@ -586,22 +586,50 @@ function asDim(value: unknown): number {
 // result. Just the slider now — the Compare/Edited mode switch lives in EditView.
 // Exported so the image-launcher screen reuses the same swipe-compare rather than
 // duplicating it (the .tv-genimg-* classes work in either scope, see styles.css).
+// The sampler's live preview is a small latent approximation, not the decoded image:
+// sharper than this its pixels and colour noise show. The live card stops sharpening at
+// it and a result's placeholder holds the same frame at the same blur, so the hand-off
+// from the live card to the final view doesn't jump.
+export const PREVIEW_BLUR_FLOOR = 3;
+
+// How long the finished edit shows whole before the wipe slides in to its middle.
+const EDIT_REVEAL_DELAY_MS = 700;
+
 export function EditCompare({
   beforeSrc,
   afterSrc,
   width,
   height,
   alt,
+  placeholder = "",
 }: {
   beforeSrc: string;
   afterSrc: string;
   width: number;
   height: number;
   alt: string;
+  /** The live render's last frame: shown over the compare until both pictures load. */
+  placeholder?: string;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState(50); // wipe position, 0–100 (% from the left)
+  // Fresh off a live render the edit opens wiped fully to AFTER, continuing the picture the
+  // owner just watched form, then slides to the middle; reopened, it starts in the middle.
+  const [pos, setPos] = useState(placeholder ? 0 : 50); // wipe position, 0–100 (% from left)
+  const [loaded, setLoaded] = useState({ before: false, after: false });
+  const ready = loaded.before && loaded.after;
+  const [revealing, setRevealing] = useState(false);
   const dragging = useRef(false);
+  const touched = useRef(false);
+
+  useEffect(() => {
+    if (!placeholder || !ready) return;
+    const id = setTimeout(() => {
+      if (touched.current) return;
+      setRevealing(true);
+      setPos(50);
+    }, EDIT_REVEAL_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [placeholder, ready]);
 
   function moveTo(clientX: number): void {
     const el = ref.current;
@@ -614,10 +642,12 @@ export function EditCompare({
   return (
     <div
       ref={ref}
-      className="tv-genimg-cmp"
+      className={`tv-genimg-cmp${revealing ? " revealing" : ""}`}
       style={{ aspectRatio: `${width} / ${height}`, ["--pos" as string]: `${pos}%` }}
       onPointerDown={(e) => {
         dragging.current = true;
+        touched.current = true;
+        setRevealing(false);
         e.currentTarget.setPointerCapture(e.pointerId);
         moveTo(e.clientX);
       }}
@@ -637,6 +667,7 @@ export function EditCompare({
         alt={`Before: ${alt}`}
         width={width}
         height={height}
+        onLoad={() => setLoaded((l) => ({ ...l, before: true }))}
       />
       <div className="tv-genimg-after">
         <img
@@ -645,8 +676,18 @@ export function EditCompare({
           alt={`After: ${alt}`}
           width={width}
           height={height}
+          onLoad={() => setLoaded((l) => ({ ...l, after: true }))}
         />
       </div>
+      {placeholder && (
+        <img
+          className={`tv-genimg-ph${ready ? " gone" : ""}`}
+          src={placeholder}
+          alt=""
+          aria-hidden="true"
+          style={{ filter: `blur(${PREVIEW_BLUR_FLOOR}px)` }}
+        />
+      )}
       <span className="tv-genimg-lbl b">BEFORE</span>
       <span className="tv-genimg-lbl a">AFTER</span>
       <div className="tv-genimg-handle" aria-hidden="true" />
@@ -673,6 +714,9 @@ export function ImageFrame({
   placeholder?: string;
 }): ReactNode {
   const [loaded, setLoaded] = useState(false);
+  // The placeholder stays beneath until the image has finished fading in over it, so the
+  // fade runs from the preview to the picture rather than through an empty frame.
+  const [settled, setSettled] = useState(false);
   const [zoom, setZoom] = useState(false);
   return (
     <>
@@ -683,9 +727,15 @@ export function ImageFrame({
         onClick={() => setZoom(true)}
         aria-label="Expand image to full screen"
       >
-        {!loaded &&
+        {!settled &&
           (placeholder ? (
-            <img className="tv-genimg-ph" src={placeholder} alt="" aria-hidden="true" />
+            <img
+              className="tv-genimg-ph"
+              src={placeholder}
+              alt=""
+              aria-hidden="true"
+              style={{ filter: `blur(${PREVIEW_BLUR_FLOOR}px)` }}
+            />
           ) : (
             <div className="tv-genimg-skeleton" />
           ))}
@@ -696,6 +746,7 @@ export function ImageFrame({
           width={width}
           height={height}
           onLoad={() => setLoaded(true)}
+          onTransitionEnd={() => setSettled(true)}
           style={{ opacity: loaded ? 1 : 0 }}
         />
         <span className="tv-genimg-expand" aria-hidden="true">
@@ -751,6 +802,7 @@ function GeneratedImage({ data }: ViewProps): ReactNode {
         height={height}
         alt={alt}
         meta={meta}
+        placeholder={typeof data.placeholder_data_uri === "string" ? data.placeholder_data_uri : ""}
       />
     );
   }
@@ -967,6 +1019,7 @@ function EditView({
   height,
   alt,
   meta,
+  placeholder,
 }: {
   beforeSrc: string;
   afterSrc: string;
@@ -974,6 +1027,7 @@ function EditView({
   height: number;
   alt: string;
   meta: string;
+  placeholder: string;
 }): ReactNode {
   const [mode, setMode] = useState<"compare" | "edited">("compare");
   return (
@@ -985,6 +1039,7 @@ function EditView({
           width={width}
           height={height}
           alt={alt}
+          placeholder={placeholder}
         />
       ) : (
         <ImageFrame src={afterSrc} alt={alt} width={width} height={height} />

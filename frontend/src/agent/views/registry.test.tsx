@@ -897,9 +897,65 @@ describe("ToolView registry", () => {
     );
     const ph = container.querySelector(".tv-genimg-ph") as HTMLImageElement;
     expect(ph.getAttribute("src")).toBe("data:image/jpeg;base64,AAA");
-    // Once the full image decodes, the placeholder is dropped.
-    fireEvent.load(container.querySelector(".tv-genimg-img") as HTMLImageElement);
+    // Once the full image decodes it fades in OVER the placeholder, which is dropped only
+    // when that fade ends (so the fade never runs through an empty frame).
+    const img = container.querySelector(".tv-genimg-img") as HTMLImageElement;
+    fireEvent.load(img);
+    expect(container.querySelector(".tv-genimg-ph")).not.toBeNull();
+    fireEvent.transitionEnd(img);
     expect(container.querySelector(".tv-genimg-ph")).toBeNull();
+  });
+
+  it("opens a fresh edit on its live frame, then the whole result, then slides the wipe in", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <ToolView
+          payload={payload({
+            view: "generated_image",
+            data: {
+              image_id: "img_9c30",
+              kind: "edit",
+              width: 768,
+              height: 1024,
+              placeholder_data_uri: "data:image/jpeg;base64,AAA",
+            },
+          })}
+        />,
+      );
+      const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+      const ph = cmp.querySelector(".tv-genimg-ph") as HTMLImageElement;
+      expect(ph.getAttribute("src")).toBe("data:image/jpeg;base64,AAA");
+      // Wiped fully to AFTER: the edit continues the picture the live card was forming.
+      expect(cmp.style.getPropertyValue("--pos")).toBe("0%");
+      const [before, after] = [...cmp.querySelectorAll(".tv-genimg-img")] as HTMLImageElement[];
+      fireEvent.load(after as HTMLImageElement);
+      // Both pictures must be in before the placeholder lifts.
+      expect(ph.classList.contains("gone")).toBe(false);
+      fireEvent.load(before as HTMLImageElement);
+      expect(ph.classList.contains("gone")).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(cmp.style.getPropertyValue("--pos")).toBe("50%");
+      expect(cmp.classList.contains("revealing")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a reopened edit (no live frame) opens mid-wipe with no placeholder", () => {
+    const { container } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_9c30", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+    expect(cmp.style.getPropertyValue("--pos")).toBe("50%");
+    expect(cmp.querySelector(".tv-genimg-ph")).toBeNull();
   });
 
   it("renders an edit generated_image as a before/after compare with the source src", () => {
