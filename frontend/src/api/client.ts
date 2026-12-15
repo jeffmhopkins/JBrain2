@@ -10114,6 +10114,11 @@ export const api = {
     return (await response.json()) as GeneratedMusicOut;
   },
 
+  async fetchChatAttachment(id: string): Promise<Blob> {
+    const response = await request(chatAttachmentUrl(id));
+    return response.blob();
+  },
+
   async fetchMusicAudio(id: string): Promise<Blob> {
     const response = await request(`/api/music/generated/${encodeURIComponent(id)}/audio`);
     return response.blob();
