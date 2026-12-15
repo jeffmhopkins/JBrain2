@@ -240,8 +240,10 @@ the length it is given and drops the rest without a word. Two halves:
   skipped, the rest changed. The doubtful lines (and sung ones heard unsurely) go to the
   `music.lyrics` one-shot, which follows `agent.turn` in the small slot, with the numbered heard
   words around each; it settles each as sung, changed or skipped and names the heard words
-  that are the line. Its answer is checked against the words it was shown, and a failure keeps
-  the alignment's verdicts. The result (each line's status, times, confidence and heard words,
+  that are the line. Its answer is kept only inside the window of words each line was shown,
+  in order, with no two lines sharing a word, and a failure keeps the alignment's verdicts. One
+  check runs at a time (they share the one whisper), and the alignment is banded, so 4000
+  characters of Japanese aligned character by character take about a second. The result (each line's status, times, confidence and heard words,
   the heard words themselves, and the share of lines sung) is stored in
   `generated_music.lyric_check` (migration 0313, in the column-level UPDATE grant). The library
   carries a summary without the heard words; `GET /api/music/generated/{id}/lyrics` has it all,

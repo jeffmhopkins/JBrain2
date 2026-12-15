@@ -59,7 +59,7 @@ from jbrain.music import loop_store, lyric_check
 from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
-from jbrain.music.lyric_checker import RUNNING, LyricChecker
+from jbrain.music.lyric_checker import LyricChecker, running_state
 from jbrain.music.title import suggest_title
 from jbrain.rpg.portrait import (
     MAX_UPLOAD_BYTES,
@@ -175,7 +175,7 @@ def _checked(request: Request, row: GeneratedMusic) -> GeneratedMusicOut:
     out = _summary(row)
     checker = _checker(request)
     if checker is not None and checker.running(str(row.id)):
-        out.lyric_check = RUNNING
+        out.lyric_check = running_state()
     return out
 
 
@@ -262,8 +262,8 @@ async def get_music_lyrics(music_id: str, owner: OwnerDep, request: Request) -> 
     track never checked answers `state: none`; one being checked, `running`."""
     row = await _track(request, owner, music_id)
     checker = _checker(request)
-    if checker is not None and checker.running(music_id):
-        return RUNNING
+    if checker is not None and checker.running(str(row.id)):
+        return running_state()
     return row.lyric_check or {"version": lyric_check.VERSION, "state": "none"}
 
 
@@ -279,8 +279,8 @@ async def check_music_lyrics(music_id: str, owner: OwnerDep, request: Request) -
         )
     if not checker.wants(row):
         raise HTTPException(status_code=400, detail="this track has no lyrics to check")
-    checker.start(ctx_for(owner), music_id)
-    return RUNNING
+    checker.start(ctx_for(owner), str(row.id))
+    return running_state()
 
 
 TITLE_MAX = 120

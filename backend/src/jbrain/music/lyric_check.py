@@ -64,8 +64,12 @@ _LOW_CONFIDENCE = 0.45
 _WORD_MATCH = 0.6
 # Heard words shown either side of a doubtful line's window, so the model sees its neighbours.
 _CONTEXT_WORDS = 6
-# Past this many heard words the window is cut, so one wild transcript cannot fill the prompt.
+# Past this many heard words a line's window is cut, so one wild transcript cannot fill the
+# prompt; past this many doubtful lines the rest keep the alignment's verdict.
 _WINDOW_CAP = 80
+_DOUBTFUL_CAP = 40
+# Half the alignment band, in tokens: how far a lyric token may sit from its share of the song.
+_BAND = 400
 
 
 @dataclass(frozen=True)
@@ -175,43 +179,66 @@ def _alike(a: str, b: str) -> bool:
 def align(lyric_tokens: list[str], heard_tokens: list[str]) -> list[int | None]:
     """For each lyric token, the heard token it pairs with, or None. Needleman-Wunsch with a
     fuzzy match: whisper's words come in the song's order, so a global alignment keeps a
-    repeated chorus paired with the right pass instead of the first one it resembles."""
+    repeated chorus paired with the right pass instead of the first one it resembles.
+
+    Banded: lyrics and transcript move through the song together, so each lyric token is only
+    compared with heard tokens near its share of the way through. Without the band, 4000
+    characters of Japanese against their transcript, aligned character by character, are 16
+    million cells of pure Python."""
     n, m = len(lyric_tokens), len(heard_tokens)
+    if n == 0 or m == 0:
+        return [None] * n
     match, gap = 2, -1
-    # score[i][j]: the best alignment of the first i lyric and j heard tokens.
-    score = [[0] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        score[i][0] = i * gap
-    for j in range(1, m + 1):
-        score[0][j] = j * gap
+    # Wide enough that a run of dropped lines or a stretch of invented words still fits, and
+    # that neighbouring rows always overlap however unequal the two lengths are.
+    band = max(_BAND, abs(n - m) // 4 + _BAND, m // n + 2)
+    lo = [max(0, i * m // n - band) for i in range(n + 1)]
+    hi = [min(m, i * m // n + band) for i in range(n + 1)]
+    lo[0], hi[n] = 0, m
+    neg = -(10**9)
     # A song repeats a small vocabulary, so the fuzzy comparison runs once per distinct pair.
     seen: dict[tuple[str, str], bool] = {}
 
-    def pair(a: str, b: str) -> bool:
-        key = (a, b)
+    def alike(i: int, j: int) -> bool:
+        key = (lyric_tokens[i], heard_tokens[j])
         if key not in seen:
-            seen[key] = _alike(a, b)
+            seen[key] = _alike(*key)
         return seen[key]
 
-    alike = [[pair(lyric_tokens[i], heard_tokens[j]) for j in range(m)] for i in range(n)]
+    # rows[i][j - lo[i]] is the best score of the first i lyric and j heard tokens; moves[i]
+    # the step that reached it: 0 a pair, 1 a lyric token unheard, 2 a heard token unmatched.
+    rows: list[list[int]] = [[j * gap for j in range(hi[0] + 1)]]
+    moves: list[bytearray] = [bytearray([2] * (hi[0] + 1))]
     for i in range(1, n + 1):
-        row, prev = score[i], score[i - 1]
-        for j in range(1, m + 1):
-            diag = prev[j - 1] + (match if alike[i - 1][j - 1] else gap)
-            row[j] = max(diag, prev[j] + gap, row[j - 1] + gap)
+        prev, plo, phi = rows[i - 1], lo[i - 1], hi[i - 1]
+        row: list[int] = []
+        move = bytearray()
+        for j in range(lo[i], hi[i] + 1):
+            best, step = neg, 1
+            if plo <= j <= phi:
+                best = prev[j - plo] + gap
+            if j > lo[i] and row[-1] + gap > best:
+                best, step = row[-1] + gap, 2
+            if j > 0 and plo <= j - 1 <= phi:
+                diag = prev[j - 1 - plo] + (match if alike(i - 1, j - 1) else gap)
+                if diag >= best:
+                    best, step = diag, 0
+            row.append(best)
+            move.append(step)
+        rows.append(row)
+        moves.append(move)
     pairs: list[int | None] = [None] * n
     i, j = n, m
     while i > 0 and j > 0:
-        here = score[i][j]
-        if alike[i - 1][j - 1] and here == score[i - 1][j - 1] + match:
-            pairs[i - 1] = j - 1
+        step = moves[i][j - lo[i]]
+        if step == 0:
+            if alike(i - 1, j - 1):
+                pairs[i - 1] = j - 1
             i, j = i - 1, j - 1
-        elif here == score[i - 1][j] + gap:
+        elif step == 1:
             i -= 1
-        elif here == score[i][j - 1] + gap:
-            j -= 1
         else:
-            i, j = i - 1, j - 1
+            j -= 1
     return pairs
 
 
@@ -272,52 +299,67 @@ def _doubtful(v: _Verdict) -> bool:
     return v.status != "sung" or v.confidence < _LOW_CONFIDENCE
 
 
-def _window(verdicts: list[_Verdict], at: int, words: list[HeardWord]) -> tuple[int, int]:
-    """The heard words a doubtful line could be: between the nearest sure lines either side."""
-    lo = 0
-    for v in reversed(verdicts[:at]):
+def _window(verdicts: list[_Verdict], at: int, n_words: int) -> tuple[int, int]:
+    """The heard words a doubtful line could be: those between the nearest sure lines either
+    side, with a few more for context, cut to `_WINDOW_CAP` around where the line should sit:
+    its own partial hits when it has some, else its share of the way through its run of
+    doubtful lines. Without that centring, every line of a long doubtful run at the start of a
+    song would be shown only the run's first words."""
+    lo, run_start = 0, 0
+    for k in range(at - 1, -1, -1):
+        v = verdicts[k]
         if not _doubtful(v) and v.last is not None:
-            lo = v.last + 1
+            lo, run_start = v.last + 1, k + 1
             break
-    hi = len(words) - 1
-    for v in verdicts[at + 1 :]:
+    hi, run_end = n_words - 1, len(verdicts) - 1
+    for k in range(at + 1, len(verdicts)):
+        v = verdicts[k]
         if not _doubtful(v) and v.first is not None:
-            hi = v.first - 1
+            hi, run_end = v.first - 1, k - 1
             break
-    return lo, hi
+    lo, hi = max(0, lo - _CONTEXT_WORDS), min(n_words - 1, hi + _CONTEXT_WORDS)
+    if hi - lo + 1 <= _WINDOW_CAP:
+        return lo, hi
+    here = verdicts[at]
+    if here.first is not None and here.last is not None:
+        centre = (here.first + here.last) // 2
+    else:
+        share = (at - run_start + 0.5) / (run_end - run_start + 1)
+        centre = lo + int((hi - lo) * share)
+    start = min(max(lo, centre - _WINDOW_CAP // 2), hi - _WINDOW_CAP + 1)
+    return start, start + _WINDOW_CAP - 1
 
 
-def _prompt_text(verdicts: list[_Verdict], words: list[HeardWord]) -> tuple[str, set[int]]:
+def _prompt_text(
+    verdicts: list[_Verdict], words: list[HeardWord]
+) -> tuple[str, dict[int, tuple[int, int]]]:
     """The model's input: every lyric line with the alignment's verdict, and for each doubtful
-    one the numbered heard words it could be. Returns the text and the doubtful lines' numbers."""
+    one (the first `_DOUBTFUL_CAP` of them) the numbered heard words it could be. Returns the
+    text and each doubtful line's window, which its answer must stay inside."""
     parts = ["Lyrics, with the alignment's first verdict on each line:"]
     for v in verdicts:
         mark = f"{v.status}, {round(v.share * 100)}% of words heard"
         if v.first is not None:
             mark += f", heard {v.first}-{v.last}, confidence {v.confidence:.2f}"
         parts.append(f"L{v.line.n} [{v.line.section or 'Song'}] {v.line.text}  ({mark})")
-    doubtful: set[int] = set()
+    windows: dict[int, tuple[int, int]] = {}
     parts.append("\nDoubtful lines, each with the numbered heard words where it would be:")
     for at, v in enumerate(verdicts):
-        if not _doubtful(v):
+        if not _doubtful(v) or len(windows) >= _DOUBTFUL_CAP:
             continue
-        doubtful.add(v.line.n)
-        lo, hi = _window(verdicts, at, words)
-        lo, hi = max(0, lo - _CONTEXT_WORDS), min(len(words) - 1, hi + _CONTEXT_WORDS)
-        hi = min(hi, lo + _WINDOW_CAP - 1)
-        heard = (
-            " ".join(f"{i}:{words[i].t}({words[i].c:.2f})" for i in range(lo, hi + 1))
-            or "(nothing heard here)"
-        )
-        parts.append(f"L{v.line.n}: {heard}")
-    return "\n".join(parts), doubtful
+        lo, hi = _window(verdicts, at, len(words))
+        windows[v.line.n] = (lo, hi)
+        heard = " ".join(f"{i}:{words[i].t}({words[i].c:.2f})" for i in range(lo, hi + 1))
+        parts.append(f"L{v.line.n}: {heard or '(nothing heard here)'}")
+    return "\n".join(parts), windows
 
 
-def _parse(
-    raw: str, doubtful: set[int], n_words: int
-) -> dict[int, tuple[Status, int | None, int | None]]:
+_Settled = dict[int, tuple[Status, int | None, int | None]]
+
+
+def _parse(raw: str, windows: dict[int, tuple[int, int]]) -> _Settled:
     """The model's verdicts, kept only where they are well formed: a doubtful line's number, a
-    known status, and a heard-word span inside the transcript (none for a skipped line)."""
+    known status, and a heard-word span inside the window it was shown (none for skipped)."""
     text = raw.strip()
     start, end = text.find("["), text.rfind("]")
     if start < 0 or end <= start:
@@ -326,23 +368,45 @@ def _parse(
         items = json.loads(text[start : end + 1])
     except ValueError:
         return {}
-    out: dict[int, tuple[Status, int | None, int | None]] = {}
+    out: _Settled = {}
     if not isinstance(items, list):
         return out
     for item in items:
         if not isinstance(item, dict):
             continue
         n, status = item.get("line"), item.get("status")
-        if not isinstance(n, int) or n not in doubtful or status not in _STATUSES:
+        if not isinstance(n, int) or n not in windows or status not in _STATUSES:
             continue
-        first, last = item.get("from"), item.get("to")
         if status == "skipped":
             out[n] = ("skipped", None, None)
             continue
-        if not (isinstance(first, int) and isinstance(last, int) and 0 <= first <= last < n_words):
+        first, last = item.get("from"), item.get("to")
+        lo, hi = windows[n]
+        if not (isinstance(first, int) and isinstance(last, int) and lo <= first <= last <= hi):
             continue
         out[n] = (status, first, last)  # type: ignore[assignment]
     return out
+
+
+def _in_order(verdicts: list[_Verdict], settled: _Settled) -> _Settled:
+    """Drop a settled span that overlaps, or comes before, the line sung before it: lines are
+    sung in order and no two share heard words, whatever the model answered."""
+    kept: _Settled = {}
+    last_end = -1
+    for v in verdicts:
+        found = settled.get(v.line.n)
+        first, end = (found[1], found[2]) if found is not None else (v.first, v.last)
+        if found is not None and found[0] == "skipped":
+            kept[v.line.n] = found
+            continue
+        if first is None or end is None:
+            continue
+        if found is not None:
+            if first <= last_end:
+                continue
+            kept[v.line.n] = found
+        last_end = max(last_end, end)
+    return kept
 
 
 async def reconcile(
@@ -352,7 +416,7 @@ async def reconcile(
     (verdicts untouched) when it failed or there was nothing to settle."""
     if not any(_doubtful(v) for v in verdicts):
         return False
-    user_text, doubtful = _prompt_text(verdicts, words)
+    user_text, windows = _prompt_text(verdicts, words)
     try:
         with model_calls.about(
             activity=model_calls.JOBS, kind="Song", ref=ref, purpose="Checking a song's lyrics"
@@ -363,7 +427,7 @@ async def reconcile(
     except Exception:  # noqa: BLE001 — the alignment stands; the check never fails on the model
         log.warning("music.lyrics.reconcile_failed", ref=ref, exc_info=True)
         return False
-    settled = _parse(result.text or "", doubtful, len(words))
+    settled = _in_order(verdicts, _parse(result.text or "", windows))
     for v in verdicts:
         found = settled.get(v.line.n)
         if found is None:

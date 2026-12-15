@@ -20,7 +20,7 @@ from jbrain.db.session import SessionContext
 from jbrain.models.music import GeneratedMusic
 from jbrain.music import lyric_check, lyric_checker
 from jbrain.music.lyric_check import TASK, judge, sung_lines
-from jbrain.music.lyric_checker import RUNNING, LyricChecker
+from jbrain.music.lyric_checker import LyricChecker, running_state
 from jbrain.transcribe import Transcript, Word
 from tests.unit.test_make_loop_tool import SOURCE
 from tests.unit.test_music_library_api import _row
@@ -433,10 +433,10 @@ async def test_the_lyrics_route_says_none_then_running() -> None:
     checker, repo = _checker({str(SOURCE): _sung_row()}, whisper)
     req = _request(repo, checker)
     assert (await music_render.get_music_lyrics(str(SOURCE), OWNER, req))["state"] == "none"
-    assert await music_render.check_music_lyrics(str(SOURCE), OWNER, req) == RUNNING
+    assert await music_render.check_music_lyrics(str(SOURCE), OWNER, req) == running_state()
     assert (await music_render.get_music_lyrics(str(SOURCE), OWNER, req))["state"] == "running"
     summary = await music_render.get_generated_music(str(SOURCE), OWNER, req)
-    assert summary.lyric_check == RUNNING
+    assert summary.lyric_check == running_state()
     whisper.gate.set()
     await checker.wait(str(SOURCE), 5)
 
@@ -474,3 +474,84 @@ async def test_generate_music_starts_the_check_and_tells_the_model() -> None:
     assert checker.running(str(SOURCE))
     whisper.gate.set()
     await checker.wait(str(SOURCE), 5)
+
+
+# ---------- review findings ----------
+
+
+async def test_a_span_outside_the_lines_window_is_refused() -> None:
+    words_in = _heard(
+        "the kettle sings the morning slow",
+        "stay a while don't go",
+        "stray awhile dont though",
+        "light is falling on the floor",
+    )
+    # Words 0-3 belong to line 0, which was sure: far outside line 2's window.
+    router = _Router(json.dumps([{"line": 2, "status": "sung", "from": 0, "to": 3}]))
+    found = await lyric_check.check(router, SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.by == "alignment"
+
+
+async def test_two_lines_never_share_heard_words() -> None:
+    song = "[Verse]\nalpha beta gamma\ndelta epsilon zeta\neta theta iota"
+    words_in = _heard("alpha beta gamma", "mumble mumble", "eta theta iota")
+    # Line 1 is doubtful; the model gives it words that line 0 already sang.
+    router = _Router(json.dumps([{"line": 1, "status": "sung", "from": 1, "to": 4}]))
+    found = await lyric_check.check(router, song, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.lines[1].status != "sung"
+
+
+def test_a_long_doubtful_run_shows_each_line_its_own_stretch() -> None:
+    song = "[Verse]\n" + "\n".join(f"line number {k} goes here" for k in range(30))
+    # Nothing matches: the whole song is one doubtful run over 300 heard words.
+    words = _words(_heard(*[f"noise{k} " * 10 for k in range(30)]))
+    verdicts = judge(sung_lines(song), words, "en")
+    _, windows = lyric_check._prompt_text(verdicts, words)
+    assert windows[0][0] == 0 and windows[29][1] == len(words) - 1
+    assert windows[15][0] > 100
+    assert all(hi - lo + 1 <= 80 for lo, hi in windows.values())
+
+
+def test_the_alignment_stays_quick_and_banded_on_long_unspaced_lyrics() -> None:
+    import time
+
+    tokens = [chr(0x3042 + (k * 7) % 40) for k in range(4000)]
+    started = time.monotonic()
+    pairs = lyric_check.align(tokens, tokens)
+    assert time.monotonic() - started < 10
+    assert pairs[:5] == [0, 1, 2, 3, 4] and pairs[-1] == 3999
+
+
+async def test_a_database_failure_is_logged_not_lost() -> None:
+    class _Broken(_Repo):
+        async def get(self, session: object, music_id: str) -> GeneratedMusic | None:
+            raise RuntimeError("db down")
+
+    checker = LyricChecker(
+        _Whisper(), cast(Any, _Blobs()), cast(Any, _Broken({})), cast(Any, None), None
+    )
+    assert await checker.start(CTX, str(SOURCE)) is None
+
+
+async def test_checks_take_turns_on_the_one_whisper() -> None:
+    whisper = _Whisper(_heard("the kettle"))
+    whisper.gate = asyncio.Event()
+    rows = {"a": _sung_row(), "b": _sung_row()}
+    checker, _ = _checker(rows, whisper)
+    first, second = checker.start(CTX, "a"), checker.start(CTX, "b")
+    await asyncio.sleep(0.01)
+    assert len(whisper.calls) == 1
+    whisper.gate.set()
+    await asyncio.gather(first, second)
+    assert len(whisper.calls) == 2
+
+
+def test_the_heard_words_listing_is_capped() -> None:
+    many = {
+        "state": "done",
+        "coverage": 1,
+        "lines": [],
+        "words": [{"t": "la", "s": 0, "e": 1, "c": 1}] * 3000,
+    }
+    out = lyrics_report(many, words=True)
+    assert "(the first 2500 of 3000 words)" in out

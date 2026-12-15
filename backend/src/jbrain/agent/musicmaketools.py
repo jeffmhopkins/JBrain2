@@ -247,6 +247,8 @@ def build_music_make_handlers(
 
 # A tool call holds the turn; past this the model is told to ask again.
 _LYRICS_WAIT_S = 90.0
+# An 8 min song is a couple of thousand words; more than this is a transcript gone wild.
+_WORDS_CAP = 2500
 
 
 def _clock(ms: int | None) -> str:
@@ -289,11 +291,14 @@ def lyrics_report(found: dict | None, *, words: bool = False) -> str:
             f" {heard if heard != ln.get('text') else '(as written)'}"
         )
     if words:
+        heard = found.get("words") or []
         rows += ["", "Heard words (start-end, confidence):"]
         rows += [
             f"{_clock(w.get('s'))}-{_clock(w.get('e'))} {w.get('t')} ({float(w.get('c') or 0):.2f})"
-            for w in found.get("words") or []
+            for w in heard[:_WORDS_CAP]
         ]
+        if len(heard) > _WORDS_CAP:
+            rows.append(f"(the first {_WORDS_CAP} of {len(heard)} words)")
     return "\n".join(rows)
 
 

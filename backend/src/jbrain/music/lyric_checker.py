@@ -28,7 +28,11 @@ from jbrain.transcribe import Transcript
 
 log = structlog.get_logger()
 
-RUNNING: dict[str, Any] = {"version": lyric_check.VERSION, "state": "running"}
+
+def running_state() -> dict[str, Any]:
+    """What a route answers for a track being checked; a fresh dict each time, since it lands
+    on response models."""
+    return {"version": lyric_check.VERSION, "state": "running"}
 
 
 class Transcriber(Protocol):
@@ -60,6 +64,9 @@ class LyricChecker:
         self._router = router
         self._on_done = on_done
         self._tasks: dict[str, asyncio.Task[dict[str, Any] | None]] = {}
+        # One check hears a track at a time: they share the box's one whisper, and several
+        # renders finishing together would otherwise each send it a whole track at once.
+        self._one_at_a_time = asyncio.Semaphore(1)
 
     @staticmethod
     def wants(row: GeneratedMusic) -> bool:
@@ -92,6 +99,16 @@ class LyricChecker:
         return bool(done)
 
     async def _run(self, ctx: SessionContext, music_id: str) -> dict[str, Any] | None:
+        try:
+            async with self._one_at_a_time:
+                return await self._run_one(ctx, music_id)
+        except Exception:
+            # Nothing awaits a background check: a failure here would vanish as an unretrieved
+            # task exception, so it is logged instead.
+            log.exception("music.lyrics.run_failed", music_id=music_id)
+            return None
+
+    async def _run_one(self, ctx: SessionContext, music_id: str) -> dict[str, Any] | None:
         async with scoped_session(self._maker, ctx) as session:
             row = await self._repo.get(session, music_id)
         if row is None or not self.wants(row):
@@ -141,4 +158,6 @@ def _reason(exc: BaseException) -> str:
         return "Transcribing the track took too long."
     if "Connect" in name or "HTTP" in name:
         return "The box's speech recognizer couldn't be reached."
-    return "The track couldn't be transcribed."
+    if isinstance(exc, FileNotFoundError):
+        return "The track's audio is missing from the box."
+    return "The track couldn't be checked."
