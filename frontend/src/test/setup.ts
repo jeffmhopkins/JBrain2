@@ -8,11 +8,14 @@ import { afterEach } from "vitest";
 class MockResizeObserver {
   static instances: MockResizeObserver[] = [];
   readonly cb: ResizeObserverCallback;
+  readonly observed: Element[] = [];
   constructor(cb: ResizeObserverCallback) {
     this.cb = cb;
     MockResizeObserver.instances.push(this);
   }
-  observe(): void {}
+  observe(el: Element): void {
+    this.observed.push(el);
+  }
   unobserve(): void {}
   disconnect(): void {}
   /** Test hook: simulate the box resizing. */

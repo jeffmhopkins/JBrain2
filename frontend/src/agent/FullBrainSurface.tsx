@@ -321,16 +321,26 @@ export function AgentTranscript({
     chatResizeRo.current = null;
     chatMutations.current?.disconnect();
     chatMutations.current = null;
+    // Each turn is observed too, not just the box: a Thought or Worked body opens by
+    // transitioning its height, an image swaps its placeholder for the picture, and a
+    // retried render re-lays its card. None of that is a DOM mutation past the first
+    // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
+    let ro: ResizeObserver | null = null;
     if (el && typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => {
+      ro = new ResizeObserver(() => {
         if (stickRef.current) snapToFoot(el, lastTopRef);
       });
       ro.observe(el);
+      for (const child of el.children) ro.observe(child);
       chatResizeRo.current = ro;
     }
     if (el && typeof MutationObserver !== "undefined") {
       let queued = false;
-      const mo = new MutationObserver(() => {
+      const mo = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.target !== el) continue;
+          for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
+        }
         if (queued || !stickRef.current) return;
         queued = true;
         requestAnimationFrame(() => {
