@@ -19,6 +19,7 @@ import time
 import types
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -48,6 +49,11 @@ if cmd == "render":
         time.sleep(60)
     if "NOISY" in page:
         sys.stdout.write("bar\\r" * 50_000)
+    if "COPY" in page:
+        import shutil
+        shutil.copyfile(Path(os.environ["VR_TEST_OUT"], "source.mp4"), out)
+        print("@hf-progress " + json.dumps({"code": "capture", "done": 3, "total": 3}))
+        sys.exit(0)
     for done in range(1, 4):
         print("@hf-progress " + json.dumps({"code": "capture", "done": done, "total": 3}))
         print("  ████░░ 40%  Capturing", flush=True)
@@ -585,3 +591,305 @@ def test_the_image_runs_as_a_non_root_user_with_telemetry_off() -> None:
     assert "\nUSER videorender" in dockerfile
     server = _SERVER.read_text()
     assert '"PRODUCER_RESTRICT_PAGE_NETWORK": "true"' in server
+
+
+# --- The delivery pass ----------------------------------------------------------
+
+needs_ffmpeg = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg not installed",
+)
+
+
+def _clip(path: Path, *, noisy: bool, faststart: bool) -> None:
+    """A real 2 s, 320x180 MP4 with AAC sound: noise at CRF 0 is far over the scaled cap
+    (about 390 kbps at this size), a test card at CRF 35 far under it."""
+    import subprocess
+
+    noise = "nullsrc=s=320x180:r=30,geq=random(1)*255:128:128"
+    source = noise if noisy else "testsrc=s=320x180:r=30"
+    cmd = ["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", source]
+    cmd += ["-f", "lavfi", "-i", "sine=f=440:sample_rate=48000", "-t", "2"]
+    cmd += ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "0" if noisy else "35"]
+    cmd += ["-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]
+    cmd += ["-movflags", "+faststart"] if faststart else []
+    subprocess.run([*cmd, str(path)], check=True)
+
+
+@pytest.fixture(scope="module")
+def clips(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg not installed")
+    root = tmp_path_factory.mktemp("clips")
+    made = {}
+    for name, noisy, faststart in (
+        ("heavy", True, True),
+        ("light", False, True),
+        ("light_moov_last", False, False),
+    ):
+        made[name] = root / f"{name}.mp4"
+        _clip(made[name], noisy=noisy, faststart=faststart)
+    return made
+
+
+def _render(client: TestClient, server: types.ModuleType, clip: Path) -> tuple[dict, bytes]:
+    shutil.copyfile(clip, server.SCRATCH.parent / "source.mp4")
+    job = _wait(client, client.post("/jobs", content=_project("COPY")).json()["id"])
+    return job, client.get(f"/jobs/{job['id']}/output").content
+
+
+def _probe(server: types.ModuleType, data: bytes, tmp_path: Path) -> Any:
+    import asyncio
+
+    path = tmp_path / "probe.mp4"
+    path.write_bytes(data)
+    return asyncio.run(server.probe_media(path))
+
+
+@needs_ffmpeg
+def test_a_render_too_heavy_to_stream_is_re_encoded_in_place(
+    client: TestClient, server: types.ModuleType, clips: dict[str, Path], tmp_path: Path
+) -> None:
+    """The kaleidoscope's 65 Mbps would not play on the owner's phone. The render's own file
+    stays beside it, for the download."""
+    before = server.moov_first(clips["heavy"]), clips["heavy"].stat().st_size
+    job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done" and job["stage"] == "done"
+    assert job["source_bytes"] == before[1] and job["has_source"] is True
+    original = client.get(f"/jobs/{job['id']}/source")
+    assert original.status_code == 200
+    assert original.content == clips["heavy"].read_bytes()
+    assert job["size_bytes"] == len(video) < before[1] // 4
+    info = _probe(server, video, tmp_path)
+    assert info is not None
+    assert (info.video_codec, info.audio_codec, info.width) == ("h264", "aac", 320)
+    assert info.faststart
+    assert not (server.SCRATCH / job["id"] / "deliver.mp4").exists()
+    assert (server.SCRATCH / job["id"] / "poster.jpg").is_file()
+    # The api's delete, once it has stored both, takes both.
+    assert client.delete(f"/jobs/{job['id']}").status_code == 200
+    assert not (server.SCRATCH / job["id"]).exists()
+
+
+@needs_ffmpeg
+def test_a_streamable_render_is_left_alone(
+    client: TestClient, server: types.ModuleType, clips: dict[str, Path]
+) -> None:
+    job, video = _render(client, server, clips["light"])
+    assert job["state"] == "done"
+    assert video == clips["light"].read_bytes()
+    assert job["source_bytes"] is None and job["has_source"] is False
+    assert client.get(f"/jobs/{job['id']}/source").status_code == 404
+
+
+@needs_ffmpeg
+def test_a_light_render_with_its_index_last_is_only_remuxed(
+    client: TestClient, server: types.ModuleType, clips: dict[str, Path], tmp_path: Path
+) -> None:
+    assert not server.moov_first(clips["light_moov_last"])
+    job, video = _render(client, server, clips["light_moov_last"])
+    assert job["state"] == "done" and job["source_bytes"] is None
+    # A remux is the same picture: the one file is the stream and the download.
+    assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
+    out = tmp_path / "out.mp4"
+    out.write_bytes(video)
+    assert server.moov_first(out)
+    # Copied streams, not re-encoded: the same size give or take the container.
+    assert abs(len(video) - clips["light_moov_last"].stat().st_size) < 4096
+
+
+def _fake_ffmpeg(tmp_path: Path, body: str) -> str:
+    stub = tmp_path / "fake-ffmpeg"
+    stub.write_text(f"#!{sys.executable}\nimport os, sys, time\n{body}")
+    stub.chmod(0o755)
+    return str(stub)
+
+
+def _dead(pid: int) -> bool:
+    for _ in range(100):
+        stat = Path(f"/proc/{pid}/stat")
+        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_probe_that_hangs_is_killed_with_its_children(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ffprobe in its own group, so the timeout's kill reaches it and anything it started,
+    and as the job's process, so a cancel reaches it too."""
+    import asyncio
+
+    pids = tmp_path / "pids"
+    body = (
+        "import subprocess\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pids)!r}, 'w').write(f'{{os.getpid()}} {{child.pid}}')\n"
+        "time.sleep(60)\n"
+    )
+    monkeypatch.setattr(server, "FFPROBE", _fake_ffmpeg(tmp_path, body))
+    monkeypatch.setattr(server, "PROBE_TIMEOUT_S", 1.0)
+    video = tmp_path / "job" / "out.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"not a video")
+    job = types.SimpleNamespace(dir=video.parent, proc=None, state="running")
+    started = time.monotonic()
+    assert asyncio.run(server.probe_media(video, job)) is None
+    assert time.monotonic() - started < 15
+    probe, child = (int(p) for p in pids.read_text().split())
+    assert job.proc is not None and job.proc.pid == probe
+    assert _dead(probe) and _dead(child), "the probe outlived its timeout"
+
+
+@needs_ffmpeg
+def test_a_failed_delivery_pass_keeps_the_render_and_says_why(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A working video beats none."""
+    body = 'print("Error: encoder exploded", file=sys.stderr)\nsys.exit(1)\n'
+    monkeypatch.setattr(server, "FFMPEG", _fake_ffmpeg(tmp_path, body))
+    with caplog.at_level("WARNING", logger="videorender"):
+        job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done" and job["error"] == ""
+    assert video == clips["heavy"].read_bytes()
+    assert job["source_bytes"] is None
+    assert "encoder exploded" in caplog.text
+    assert sorted(p.name for p in (server.SCRATCH / job["id"]).iterdir()) == [
+        "out.mp4",
+        "poster.jpg",
+    ]
+
+
+@needs_ffmpeg
+def test_a_delivery_pass_that_runs_out_of_time_keeps_the_render(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(server, "FFMPEG", _fake_ffmpeg(tmp_path, "time.sleep(60)\n"))
+    monkeypatch.setattr(server, "DELIVERY_MIN_S", 0.5)
+    monkeypatch.setattr(server, "DELIVERY_GRACE_S", -10_000.0)
+    job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done"
+    assert video == clips["heavy"].read_bytes()
+
+
+@needs_ffmpeg
+def test_cancelling_during_the_delivery_pass_kills_it(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+
+    pid_file = tmp_path / "ffmpeg.pid"
+    body = f"open({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n"
+    monkeypatch.setattr(server, "FFMPEG", _fake_ffmpeg(tmp_path, body))
+    shutil.copyfile(clips["heavy"], server.SCRATCH.parent / "source.mp4")
+    job = client.post("/jobs", content=_project("COPY")).json()
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text():
+            break
+        time.sleep(0.05)
+    assert client.get(f"/jobs/{job['id']}").json()["stage"] == "deliver"
+    pid = int(pid_file.read_text())
+    assert client.delete(f"/jobs/{job['id']}").json()["state"] == "cancelled"
+    for _ in range(100):
+        stat = Path(f"/proc/{pid}/stat")
+        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the delivery pass outlived its job")
+    assert not (server.SCRATCH / job["id"]).exists()
+
+
+@needs_ffmpeg
+def test_the_disk_guard_stops_a_delivery_pass_but_keeps_the_render(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_deliver = server._deliver
+
+    async def deliver_on_a_full_disk(job: object, **kwargs: object) -> None:
+        monkeypatch.setattr(server, "MIN_FREE_BYTES", 1 << 62)
+        await real_deliver(job, **kwargs)
+
+    monkeypatch.setattr(server, "FFMPEG", _fake_ffmpeg(tmp_path, "time.sleep(60)\n"))
+    monkeypatch.setattr(server, "_deliver", deliver_on_a_full_disk)
+    job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done" and job["error"] == ""
+    assert video == clips["heavy"].read_bytes()
+
+
+@needs_ffmpeg
+def test_a_delivery_file_that_cannot_take_its_place_puts_the_render_back(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_replace = server.os.replace
+
+    def replace(src: object, dst: object) -> None:
+        if Path(str(src)).name == "deliver.mp4":
+            raise OSError("no space left on device")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(server.os, "replace", replace)
+    job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done" and job["has_source"] is False
+    assert video == clips["heavy"].read_bytes()
+    assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
+
+
+def test_the_delivery_cap_scales_with_the_frame(server: types.ModuleType) -> None:
+    def info(bitrate: int, width: int, height: int, **kw: object) -> object:
+        fields = {"video_codec": "h264", "audio_codec": "aac", "faststart": True, **kw}
+        return server.MediaInfo(bitrate=bitrate, width=width, height=height, **fields)
+
+    src, dst = Path("in.mp4"), Path("out.mp4")
+    assert server.delivery_command(info(13_000_000, 1920, 1080), src, dst) is None
+    heavy = server.delivery_command(info(15_000_000, 1920, 1080), src, dst)
+    assert heavy[heavy.index("-maxrate") + 1] == "12000000"
+    assert heavy[heavy.index("-c:a") + 1] == "copy"
+    # 720p has 4/9 of the pixels, so 8 Mbps is over its cap of about 6.2.
+    small = server.delivery_command(info(8_000_000, 1280, 720, audio_codec="opus"), src, dst)
+    assert small[small.index("-maxrate") + 1] == str(int(12_000_000 * 4 / 9))
+    assert small[small.index("-c:a") + 1 : small.index("-c:a") + 4] == ["aac", "-b:a", "192k"]
+    remux = server.delivery_command(info(1_000_000, 1920, 1080, faststart=False), src, dst)
+    assert "libx264" not in remux and "+faststart" in remux
+
+
+def test_the_index_position_is_read_from_the_top_level_boxes(
+    server: types.ModuleType, tmp_path: Path
+) -> None:
+    def box(kind: bytes, body: bytes = b"") -> bytes:
+        return (8 + len(body)).to_bytes(4, "big") + kind + body
+
+    def big_box(kind: bytes, body: bytes) -> bytes:
+        return (1).to_bytes(4, "big") + kind + (16 + len(body)).to_bytes(8, "big") + body
+
+    cases = {
+        "front": box(b"ftyp", b"isom") + box(b"moov") + box(b"mdat", b"x" * 64),
+        "back": box(b"ftyp", b"isom") + box(b"mdat", b"x" * 64) + box(b"moov"),
+        "after_big_free": box(b"ftyp") + big_box(b"free", b"y" * 32) + box(b"moov"),
+        "truncated": box(b"ftyp")[:6],
+    }
+    found = {}
+    for name, data in cases.items():
+        (tmp_path / name).write_bytes(data)
+        found[name] = server.moov_first(tmp_path / name)
+    assert found == {"front": True, "back": False, "after_big_free": True, "truncated": False}

@@ -517,10 +517,17 @@ def image_count(messages: Sequence[LlmMessage]) -> int:
 
 
 def message_video_tokens(messages: Sequence[LlmMessage]) -> int:
-    """The charge for every clip riding the conversation (jerv's inline videos)."""
+    """The charge for every clip riding the conversation: jerv's inline videos and the clips
+    `watch_video` returned."""
     return sum(
         video_tokens_charge(v.seconds)
         for m in messages
         if isinstance(m, UserMessage)
         for v in m.videos
+    ) + sum(
+        video_tokens_charge(v.seconds)
+        for m in messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+        for v in r.videos
     )

@@ -1566,11 +1566,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "2ce2189949ad74bca517c49c956363284a9b24b15c8f690abd51d8719f51789e",
         ),
-        # HTML video (HTML_VIDEO_PLAN.md §5).
+        # HTML video (HTML_VIDEO_PLAN.md §5). video_assets v2: called with nothing, it also lists
+        # the chat's pages, videos and narration words, for a turn that cannot see their ids.
         "video_assets.tool": (
             "video_assets",
-            1,
-            "f2a7e334783b73e0668f2cdeae77e2a1da6a746475e0670d2d66a2847da71d9f",
+            2,
+            "11437890c8805e79825d1a2f27bf51d7038b467b9308c867a432972c65475665",
         ),
         # v3: spectrum takes two colors to blend ("purple and cyan").
         "make_video.tool": (
@@ -1578,16 +1579,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v6: spectrum's gain and floor; the track plays only from an <audio> in the page.
+        # v9: a filter the page tweens itself goes on a wrapper (JBFX's replace it per frame).
         "check_video.tool": (
             "check_video",
-            6,
-            "46c106a4e19c0c55619915b01262d41abeb201d6a5c3c16e10c80d466f781646",
+            9,
+            "bc4b03ff5beedb3d7fa974120df7a12a34a22bbd5105c0e7d98beff03d2ff489",
         ),
         "read_video.tool": (
             "read_video",
             1,
             "d6c71f487ffb9703645e3815dacbcf2ca6e2e8f772171365ef4376f73f1cfd1d",
+        ),
+        # Watch a render or an attached video, a span at a time.
+        "watch_video.tool": (
+            "watch_video",
+            1,
+            "167b7ade189ff870cff78caeb7b642c941faff903558db03d3bf6f26f6bf1902",
         ),
         "analyze_stream.tool": (
             "analyze_stream",

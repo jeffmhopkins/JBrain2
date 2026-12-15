@@ -171,7 +171,9 @@ receives owner images", and V0 corrects them. The network fence is why this is a
 - `POST /jobs` takes a project tarball (at most 1 GB) and options (fps, `draft` or
   `standard`, size). It answers `{job_id}`, or 409 while a job runs.
 - `GET /jobs/{id}` returns state, frames done and total, and any error.
-- `GET /jobs/{id}/output` and `GET /jobs/{id}/poster` return the files.
+- `GET /jobs/{id}/output` and `GET /jobs/{id}/poster` return the files, and
+  `GET /jobs/{id}/source` the render's own file when the delivery pass re-encoded it
+  (`has_source` in the job).
 - `DELETE /jobs/{id}` stops a job and wipes it.
 - `POST /lint` and `POST /snapshots` answer in one call each.
 
@@ -255,7 +257,11 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
      when the lines one after another cannot fit: a line is never dropped or trimmed.
    - at most 64 assets in all, the render's limit, checked before any speech is made
 
-   The manifest is stored per chat (`app.video_assets`).
+   The manifest is stored per chat (`app.video_assets`). Called with nothing, it also lists
+   the chat's last three pages (`draft_id`, revisions left), its last three videos
+   (`video_id`, title, status, length) and each narration line's words. A plan's continuation
+   turn starts from the plan alone, without the chat, so this is how it finds the page an
+   earlier turn checked instead of asking the owner for the id.
 2. **`make_video`**: two ways in.
    - **A recipe**, which is the common path and needs no HTML:
      `recipe="slideshow"` with `params` (the order, `transition` crossfade/cut/push,
@@ -313,19 +319,37 @@ refuses on these bounds: it renders whatever draft exists.
 - a draft first when a free-form page is new and long
 - say up front when it will take more than a couple of minutes
 
+**Watching a video** (owner, 2026-12-15: "watch the whole video, find a cut that is a little
+funky and then zoom in for 3 seconds at full resolution"). `watch_video`
+(`agent/videowatchtools.py`) puts a span of a render or of an attached video in Jerv's own
+context as a clip, on the result's new `ToolOutput.videos` / `ToolResult.videos`, which the
+adapter sends as an `input_video` part beside the tool messages, as it already does for a
+tool's pictures. It is offered only on a loop whose model takes video natively
+(`toolregistry.VIDEO_ONLY`). The engine samples every clip at 1 fps and scales each frame
+pair up to its image token floor, so neither a rate nor a smaller size can be asked of it:
+ffmpeg makes both in the clip. It samples the span at 1 to 8 fps, tiles consecutive frames
+into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `medium` 4 of
+960 px; `full` one of up to 1920 px) and stretches each picture to one second
+(`setpts=N/TB`, `-r 1`, no audio), so the engine lands on each. The charge stays
+`video_tokens_charge` on the clip's own length, 4,096 per pair; a call may use 64k, a turn
+two calls' worth and a chat 8 calls an hour. At 4 fps that is about 120 s at low, 30 s at
+medium and 7 s at full (3.7 s at 8 fps). A span over the budget is refused with what fits,
+and the result says how a frame (and a grid cell) maps back to the video's time.
+
 ## 6. Storage, the card, and sharing
 
 **Tables**
 - **`app.generated_videos`** (owner-only RLS with an isolation test). The columns are
   `id`, `agent_session_id`, `title`, `html_sha256`, `manifest_id`, `recipe`, `blob_sha256`,
-  `poster_sha256`, `width`, `height`, `fps`, `duration_s`, `size_bytes`, `quality`,
+  `poster_sha256`, `source_sha256` and `source_size_bytes` (the full-quality original, when
+  the stream is a re-encode), `width`, `height`, `fps`, `duration_s`, `size_bytes`, `quality`,
   `status` (`rendering`, `ready`, `failed`), `progress`, `error`, `sidecar_job_id` and
   `created_at`. A column-level UPDATE grant covers the render outcome and `title`.
 - **`app.video_assets`** (manifests) and **`app.video_drafts`** (`draft_id` → page blob),
   both owner-only with RLS tests.
 
 **Blob references.** `BLOB_REFERENCES` gains:
-- `generated_videos`: `blob_sha256 OR poster_sha256 OR html_sha256`
+- `generated_videos`: `blob_sha256 OR source_sha256 OR poster_sha256 OR html_sha256`
 - `video_drafts`: its page blob
 - `video_assets`: a jsonpath clause over the manifest's picture, clip, track, narration and
   audio-data shas, as the frames entries do
@@ -348,8 +372,11 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
 - `GET /api/videos/{id}` returns status.
 - `/video` is served as a `FileResponse`, so Starlette answers Range requests and iOS can
   seek.
-- `/poster`, `DELETE`, and `POST …/share` (a JShare video item, with JShare's generic
-  advisory lock).
+- `/download` is the same file as an attachment named from the title, or the full-quality
+  original when the stream is a re-encode of it.
+- `/poster`, `DELETE` (the row, its JShare link, and its stream, original and poster blobs
+  unless something else holds the bytes), and `POST …/share` (a JShare video item, with
+  JShare's generic advisory lock).
 
 **Debug** (`api/debug_video.py`):
 - `POST /api/debug/video/probe/start` (202 plus an id) and `GET …/probe/{id}`, since a 60 s
@@ -478,6 +505,23 @@ about two minutes end to end, from `generate_music`, `video_assets` and `make_vi
   as loud as the next), so the slideshow cut evenly, off the beat. Recipes now cut on the bar
   grid whatever the confidence, since every bar line falls on a beat; only narration still
   waits for trusted bars.
+- The delivery bitrate is now capped. HyperFrames' `looks` quality is CRF 16 with no ceiling,
+  so a kaleidoscope page came out 371 MB for 48 s of 1080p (~65 Mbps) and the owner's phone
+  could not stream it. After a render the sidecar probes the MP4 and, over 14 Mbps (scaled by
+  pixel count from 1080p), re-encodes it in place with x264 `veryfast` at CRF 20 under a
+  12 Mbps peak (`-maxrate 12M -bufsize 24M`, scaled the same way), with `+faststart` and the
+  AAC sound copied. That takes 0.5-0.9 s per second of noisy 1080p30 on 4 cores. A lighter
+  file whose index is at the back is only remuxed, though HyperFrames already writes
+  `+faststart`. The job shows the stage `deliver` while this runs and reports the render's own
+  size as `source_bytes`. A pass that fails, runs out of time or meets the disk guard keeps the
+  render's own file.
+- A capped video keeps its original too (the owner: "a streaming quality and a download
+  quality"). The sidecar keeps the render as `source.mp4` beside the re-encoded `out.mp4`; the
+  api stores both blobs, recording the original as `generated_videos.source_sha256` and
+  `source_size_bytes`. The player streams the lighter file, and the card's Download fetches
+  `/download`, labelled *Download original · 371 MB* when there is an original. Under the cap
+  there is one file and the download is the stream. Deleting a video now unlinks its blobs
+  once nothing else references them (`blob_refs`), since an original can be hundreds of MB.
 
 **V4 helper library (2026-12-15).** Jerv was hand-writing canvas drawing, layout math and text
 effects in every free-form page (one podcast intro took ~97k characters of reasoning), so every
@@ -500,3 +544,15 @@ and `check_video` says so. The owner's first JBFX video showed spectrum bands at
 are linear amplitudes and were squared, so a -20 dB band drew at 4%. JBFX and the spectrum
 recipe now read them in decibels over 36 dB, and `JBFX.spectrum` takes a documented `gain` and
 `floor` (Jerv had guessed both before they existed, then hand-rolled a drawer).
+Jerv's next pages still re-derived Ken Burns per shot, caption fades, title cards, scene cut
+times, lerp/ease/fbm and its own scope and beat pulse, so JBFX v2 adds scenes (`cutTimes` on
+the bar grid, `slides` with drift and crossfade, push, wipe, zoom or flash cuts, `fadeOut`),
+text (`captions`, `titleCard`, `lowerThird`, `countUp`, `scramble`), looks (`particles`,
+`synthGrid`, `beams`, `noiseWash`, `hueCycle`, and `spin` scaled by `coverScale` so a turned
+layer never shows its edges) and the maths (`lerp`, `ease`, `mix`, `fbm`, `clamp`), and
+`check_video` adds a hint, never an error, when a page redefines one of them. `fadeOut` fades
+the picture only: the renderer reads `<audio>` fades from the page's HTML before scripts run. JBFX v3 aims at production finish: SVG-filter grades (`grade` looks), `bloom`, `filmLook`,
+`lightLeak`, `beatFlash`, `chromatic` and `letterbox`; camera `shake`, `parallax` and `focusPull`;
+whip, glitch, dissolve and iris cuts in `slides` (or a list taking turns); `react` binding a
+property to a band of the track; and `kinetic` and `karaoke` text, where per-frame filters and
+moves on one element compose instead of overwriting each other.

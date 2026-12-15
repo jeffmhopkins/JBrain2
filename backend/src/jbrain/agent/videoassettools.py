@@ -35,6 +35,7 @@ from jbrain.agent.chat_images import (
     sniff_image_media_type,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.videomaketools import MAX_REVISIONS
 from jbrain.db.session import scoped_session
 from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
 from jbrain.video import audio_data, narration
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
     from jbrain.models.images import GeneratedImageRepo
     from jbrain.models.music import GeneratedMusicRepo
-    from jbrain.models.video import VideoAssetsRepo
+    from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
     from jbrain.settings_store import SqlSettingsStore
     from jbrain.storage import BlobStore
     from jbrain.video.narration import TtsFetch
@@ -81,6 +82,8 @@ _AUDIO_EXT = {
     "audio/flac": "flac",
 }
 _SHA_LIKE = re.compile(r"(sha256:)?[0-9a-f]{40,64}")
+# Enough to find the page being worked on and what came of it; older ones are history.
+_WORK_SHOWN = 3
 _NEXT = (
     'Next: make_video with recipe="slideshow" (or another recipe), or check_video with your own'
     " page using these names under assets/."
@@ -104,6 +107,8 @@ def build_video_asset_handlers(
     tts_fetch: TtsFetch | None = None,
     analyze: Analyze | None = None,
     probe_clip: ProbeClip | None = None,
+    drafts: VideoDraftRepo | None = None,
+    videos: GeneratedVideoRepo | None = None,
 ) -> dict[str, ToolHandler]:
     """`{"video_assets": handler}`. `tts_url` is `settings.brain_tts_url` (blank: narration is
     refused with a sentence); `tts_fetch` replaces the HTTP call to it. Two seams for tests and
@@ -250,6 +255,25 @@ def build_video_asset_handlers(
             raise _Refused("The audio file is over 100 MB, too large for a video.")
         return data, sha, media_type, hint
 
+    async def _chat_work(session: AsyncSession, chat: uuid.UUID) -> list[str]:
+        """The chat's pages and videos, newest first, as lines: what a later turn, which may
+        not see the turn that made them (a plan's continuation starts from the plan alone),
+        needs to revise or render them again."""
+        pages = await drafts.in_chat(session, chat, limit=_WORK_SHOWN) if drafts else []
+        made = await videos.in_chat(session, chat, limit=_WORK_SHOWN) if videos else []
+        out: list[str] = []
+        if pages:
+            shown = "; ".join(
+                f"draft_id {d.id} ({'from read_video' if d.origin == 'read' else 'checked'},"
+                f" {max(0, MAX_REVISIONS - d.rounds)} revision(s) left)"
+                for d in pages
+            )
+            out.append(f"Pages in this chat, last worked on first: {shown}.")
+        if made:
+            shown = "; ".join(_video_line(v) for v in made)
+            out.append(f"Videos made in this chat, newest first: {shown}.")
+        return out
+
     async def video_assets_tool(arguments: dict, ctx: ToolContext) -> str:
         sid = ctx.agent_session_id
         if sid is None or not _is_uuid(sid):
@@ -264,19 +288,24 @@ def build_video_asset_handlers(
         except _Refused as exc:
             return str(exc)
 
+        asked = bool(picture_ids or clip_ids or audio_id or lines)
         base: dict[str, Any] = _empty()
-        if keep:
+        latest, work = None, []
+        if keep or not asked:
             async with scoped_session(maker, ctx.session) as session:
-                latest = await assets.latest(session, chat)
+                latest = await assets.latest(session, chat) if keep else None
+                work = await _chat_work(session, chat) if not asked else []
             if latest is not None:
                 base = _copy(latest.manifest)
-                if not (picture_ids or clip_ids or audio_id or lines):
-                    return _summary(str(latest.id), base, saved=False)
-        if not (picture_ids or clip_ids or audio_id or lines):
-            return (
+                if not asked:
+                    summary = _summary(str(latest.id), base, saved=False, script=True)
+                    return _with_work(summary, work)
+        if not asked:
+            ask = (
                 "Give video_assets something to gather: `pictures` (image or attachment ids),"
                 " `clips`, `audio` or `narration` lines."
             )
+            return "\n".join([ask, *work])
 
         try:
             new_pictures = [await picture(raw, ctx) for raw in picture_ids]
@@ -538,7 +567,21 @@ def _track_line(track: dict[str, Any]) -> str:
     )
 
 
-def _summary(manifest_id: str, manifest: dict[str, Any], *, saved: bool) -> ToolOutput:
+def _video_line(video: Any) -> str:
+    length = f", {_clock(video.duration_s)}" if video.duration_s else ""
+    title = f" \u201c{video.title}\u201d" if video.title else ""
+    return f"video_id {video.id}{title} ({video.status}{length})"
+
+
+def _with_work(summary: ToolOutput, work: list[str]) -> ToolOutput:
+    if not work:
+        return summary
+    return ToolOutput("\n".join([str(summary), *work]), result_brief=summary.result_brief)
+
+
+def _summary(
+    manifest_id: str, manifest: dict[str, Any], *, saved: bool, script: bool = False
+) -> ToolOutput:
     pictures, clips = manifest["pictures"], manifest["clips"]
     track, lines = manifest["track"], manifest["narration"]
     out = [
@@ -564,6 +607,7 @@ def _summary(manifest_id: str, manifest: dict[str, Any], *, saved: bool) -> Tool
         shown = "; ".join(
             f"{n['name']} {float(n['duration_s']):.1f} s suggested start"
             f" {float(n['suggested_start_s']):.2f} s"
+            + (f' "{n["text"]}"' if script and n.get("text") else "")
             for n in lines
         )
         out.append(f"Narration ({len(lines)}): {shown}.")

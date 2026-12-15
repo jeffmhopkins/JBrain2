@@ -1,4 +1,4 @@
-"""HTML video ORM + repos (migrations 0309 and 0310, docs/plans/HTML_VIDEO_PLAN.md §6).
+"""HTML video ORM + repos (migrations 0309, 0310 and 0314, docs/plans/HTML_VIDEO_PLAN.md §6).
 
 - `GeneratedVideo`: one render, written while it runs so a restart can find it. What was asked
   for is fixed; only the render outcome and the title take an UPDATE (a column-level grant).
@@ -56,6 +56,9 @@ class GeneratedVideo(Base):
     recipe: Mapped[str | None] = mapped_column(Text, nullable=True)
     blob_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     poster_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The render's own file when the sidecar re-encoded `blob_sha256` to stream: the download.
+    source_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
     fps: Mapped[int] = mapped_column(Integer)
@@ -148,6 +151,18 @@ class GeneratedVideoRepo:
     async def recent(self, session: AsyncSession, *, limit: int) -> list[GeneratedVideo]:
         rows = await session.execute(
             select(GeneratedVideo).order_by(GeneratedVideo.created_at.desc()).limit(limit)
+        )
+        return list(rows.scalars().all())
+
+    async def in_chat(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, *, limit: int
+    ) -> list[GeneratedVideo]:
+        """The chat's videos, newest first."""
+        rows = await session.execute(
+            select(GeneratedVideo)
+            .where(GeneratedVideo.agent_session_id == agent_session_id)
+            .order_by(GeneratedVideo.created_at.desc(), GeneratedVideo.id.desc())
+            .limit(limit)
         )
         return list(rows.scalars().all())
 
@@ -293,6 +308,18 @@ class VideoDraftRepo:
         if row is not None:
             await session.refresh(row)
         return row
+
+    async def in_chat(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, *, limit: int
+    ) -> list[VideoDraft]:
+        """The chat's pages, the one last checked or revised first."""
+        rows = await session.execute(
+            select(VideoDraft)
+            .where(VideoDraft.agent_session_id == agent_session_id)
+            .order_by(VideoDraft.updated_at.desc(), VideoDraft.id.desc())
+            .limit(limit)
+        )
+        return list(rows.scalars().all())
 
     async def count_recent(
         self, session: AsyncSession, agent_session_id: uuid.UUID, *, since: datetime

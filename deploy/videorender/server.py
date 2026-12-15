@@ -25,6 +25,7 @@ import base64
 import codecs
 import contextlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -86,6 +87,30 @@ GSAP_PLUGINS = (
     "ScrambleTextPlugin",
 )
 D3_PATH = "vendor/d3.min.js"
+# The delivery pass (`_deliver`). HyperFrames' `looks` quality is CRF 16 with no bitrate
+# ceiling: a kaleidoscope page, every pixel moving, came out 371 MB for 48 s of 1080p
+# (~65 Mbps) and the owner's phone could not stream it, while a still-heavy video was ~4
+# Mbps. A file over 14 Mbps at 1080p is re-encoded under a 12 Mbps peak, which phones stream
+# on wifi or good LTE; CRF 20 keeps the quality where the content is easy and the peak only
+# bites where it is not. Other frame sizes scale by pixel count.
+DELIVERY_PIXELS = 1920 * 1080
+DELIVERY_CAP_BPS = 14_000_000
+DELIVERY_CRF = 20
+DELIVERY_MAXRATE_BPS = 12_000_000
+DELIVERY_BUFSIZE_BPS = 24_000_000
+# veryfast measured 0.5-0.9 s per second of noisy 1080p30 on 4 cores (faster 0.8-1.3, medium
+# 1.2-1.9) at the same size, because the peak, not the preset, sets it.
+DELIVERY_PRESET = "veryfast"
+# The pass may run past the render's own timeout by this much. The api follows a job for
+# that timeout plus 300 s (jbrain.video.render FOLLOW_MARGIN_S), and the poster takes up to
+# 60 s of the rest. A pass cut short keeps the render's own file.
+DELIVERY_GRACE_S = 180.0
+DELIVERY_MIN_S = 120.0
+PROBE_TIMEOUT_S = 30.0
+# How long a killed process group gets to be reaped before cleanup moves on without it.
+KILL_WAIT_S = 10.0
+FFMPEG = "ffmpeg"
+FFPROBE = "ffprobe"
 _GSAP_OWN = "gsap/dist/gsap.min.js"
 _GSAP_GLOB = "hyperframes/dist/vendor/npm/gsap@*/dist/gsap.min.js"
 _D3_OWN = "d3/dist/d3.min.js"
@@ -179,6 +204,12 @@ class Job:
         return self.dir / "out.mp4"
 
     @property
+    def source(self) -> Path:
+        """The render's own file, kept when the delivery pass re-encoded `output` for
+        streaming: the download is the full quality the owner asked for."""
+        return self.dir / "source.mp4"
+
+    @property
     def poster(self) -> Path:
         return self.dir / "poster.jpg"
 
@@ -192,8 +223,12 @@ class JobOut(BaseModel):
     error: str
     elapsed_s: float
     size_bytes: int | None = None
+    # Set only when a full-quality original sits beside the streaming file.
+    source_bytes: int | None = None
+    has_source: bool = False
 
 
+log = logging.getLogger("videorender")
 _jobs: dict[str, Job] = {}
 _lock = asyncio.Lock()
 _one_shots = 0
@@ -230,8 +265,9 @@ async def _kill_group(proc: asyncio.subprocess.Process | None) -> None:
     # Even when node has exited: a Chrome or ffmpeg it started may still hold the group.
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
+    # Bounded: a child stuck in the kernel (a dead mount) must not hang the job's cleanup.
     with contextlib.suppress(Exception):
-        await proc.wait()
+        await asyncio.wait_for(proc.wait(), timeout=KILL_WAIT_S)
 
 
 def _wipe(path: Path) -> None:
@@ -393,6 +429,9 @@ async def _run_job(job: Job) -> None:
             job.state = "failed"
             job.error = _brief("\n".join(job.log_tail[-12:])) or f"render exited {code}"
             return
+        await _deliver(job, deadline=job.started + timeout + DELIVERY_GRACE_S)
+        if job.state == "cancelled":
+            return
         # The poster is a nicety; a video without one is still the video.
         with contextlib.suppress(OSError, TimeoutError):
             await asyncio.wait_for(_make_poster(job), timeout=60)
@@ -472,6 +511,169 @@ async def _kill(job: Job) -> None:
     await _kill_group(job.proc)
 
 
+@dataclass(frozen=True)
+class MediaInfo:
+    bitrate: int
+    video_codec: str
+    audio_codec: str | None
+    width: int
+    height: int
+    faststart: bool
+
+
+def moov_first(path: Path) -> bool:
+    """Whether the index (`moov`) comes before the media (`mdat`) among the file's top-level
+    boxes: a player can only start a stream before the download ends if it does."""
+    with path.open("rb") as f:
+        while header := f.read(8):
+            if len(header) < 8:
+                return False
+            size, kind = int.from_bytes(header[:4], "big"), header[4:]
+            if kind == b"moov":
+                return True
+            if kind == b"mdat":
+                return False
+            if size == 1:  # a 64-bit size follows the type
+                size = int.from_bytes(f.read(8), "big")
+                f.seek(size - 16, os.SEEK_CUR)
+            elif size >= 8:
+                f.seek(size - 8, os.SEEK_CUR)
+            else:  # 0 runs to the end of the file; below 8 is corrupt
+                return False
+    return False
+
+
+async def probe_media(path: Path, job: Job | None = None) -> MediaInfo | None:
+    """The overall bitrate and codecs of an MP4, or None when ffprobe cannot read it. In its
+    own process group, as every child here is, so the timeout's kill reaches it; and as the
+    job's current process, so a cancel does too."""
+    cmd = [
+        FFPROBE, "-v", "error", "-of", "json",
+        "-show_entries", "format=bit_rate,duration:stream=codec_type,codec_name,width,height",
+        str(path),
+    ]  # fmt: skip
+    proc = await _spawn(
+        cmd,
+        job.dir if job is not None else path.parent,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    if job is not None:
+        job.proc = proc
+        if job.state == "cancelled":  # deleted while it was starting: _kill had no process
+            await _kill_group(proc)
+            return None
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=PROBE_TIMEOUT_S)
+    except TimeoutError:
+        await _kill_group(proc)
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        data = json.loads(out)
+        streams = data.get("streams", [])
+        video = next(s for s in streams if s.get("codec_type") == "video")
+        audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+        fmt = data.get("format", {})
+        bitrate = int(fmt.get("bit_rate") or 0)
+        if not bitrate:
+            bitrate = int(path.stat().st_size * 8 / float(fmt["duration"]))
+        return MediaInfo(
+            bitrate=bitrate,
+            video_codec=str(video.get("codec_name", "")),
+            audio_codec=str(audio["codec_name"]) if audio else None,
+            width=int(video["width"]),
+            height=int(video["height"]),
+            faststart=moov_first(path),
+        )
+    except (ValueError, KeyError, TypeError, StopIteration, ZeroDivisionError, OSError):
+        return None
+
+
+def delivery_command(info: MediaInfo, source: Path, target: Path) -> list[str] | None:
+    """The ffmpeg command that makes `source` streamable, or None when it already is."""
+    scale = info.width * info.height / DELIVERY_PIXELS
+    if info.bitrate <= DELIVERY_CAP_BPS * scale and info.video_codec == "h264":
+        if info.faststart:
+            return None
+        # Only the index moves to the front: the same bytes, a quick copy.
+        codecs_args = ["-c", "copy"]
+    else:
+        audio = ["-c:a", "copy"] if info.audio_codec == "aac" else ["-c:a", "aac", "-b:a", "192k"]
+        codecs_args = [
+            "-c:v", "libx264", "-preset", DELIVERY_PRESET, "-crf", str(DELIVERY_CRF),
+            "-maxrate", str(int(DELIVERY_MAXRATE_BPS * scale)),
+            "-bufsize", str(int(DELIVERY_BUFSIZE_BPS * scale)),
+            "-pix_fmt", "yuv420p", *audio,
+        ]  # fmt: skip
+    return [
+        "nice", "-n", "10", FFMPEG, "-nostdin", "-loglevel", "error", "-y", "-i", str(source),
+        "-map", "0:v:0", "-map", "0:a:0?", *codecs_args, "-movflags", "+faststart",
+        str(target),
+    ]  # fmt: skip
+
+
+async def _deliver(job: Job, *, deadline: float) -> None:
+    """Re-encode a render too heavy to stream, keeping its own file as `source` for the
+    download, or move a light one's index to the front in place. Any failure keeps the
+    render's own file as the only one: a working video beats none."""
+    info = await probe_media(job.output, job)
+    if job.state == "cancelled":
+        return
+    if info is None:
+        log.warning("videorender.deliver_unprobed job=%s", job.id)
+        return
+    target = job.dir / "deliver.mp4"
+    cmd = delivery_command(info, job.output, target)
+    if cmd is None:
+        return
+    job.stage = "deliver"
+    watchdog: asyncio.Task[None] | None = None
+    why = ""
+    try:
+        job.proc = await _spawn(
+            cmd, job.dir, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+        )
+        if job.state == "cancelled":
+            await _kill(job)
+            return
+        watchdog = asyncio.create_task(_watch_disk(job))
+        limit = max(DELIVERY_MIN_S, deadline - time.monotonic())
+        try:
+            _, err = await asyncio.wait_for(job.proc.communicate(), timeout=limit)
+        except TimeoutError:
+            why = f"took over {int(limit)} s"
+            return
+        if job.state == "cancelled":
+            return
+        if job.error:  # the disk watchdog stopped it
+            why, job.error = job.error, ""
+            return
+        if job.proc.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+            why = _brief(err.decode(errors="replace")) or f"ffmpeg exited {job.proc.returncode}"
+            return
+        if "-c:v" in cmd:
+            os.replace(job.output, job.source)
+        try:
+            os.replace(target, job.output)
+        except OSError:
+            if job.source.is_file():
+                os.replace(job.source, job.output)
+            raise
+    except Exception as exc:  # noqa: BLE001 - the render's file still stands
+        if job.state != "cancelled":
+            why = repr(exc)
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
+        await _kill(job)
+        target.unlink(missing_ok=True)
+        if why:
+            log.warning("videorender.deliver_failed job=%s: %s", job.id, why)
+            job.log_tail.append(f"delivery pass skipped: {why}")
+
+
 async def _make_poster(job: Job) -> None:
     """A still a third of the way in: past any fade from black, before any fade out."""
     probe = await asyncio.create_subprocess_exec(
@@ -493,6 +695,7 @@ async def _make_poster(job: Job) -> None:
 def _out(job: Job) -> JobOut:
     end = job.finished or time.monotonic()
     size = job.output.stat().st_size if job.state == "done" and job.output.is_file() else None
+    source = job.source.stat().st_size if size is not None and job.source.is_file() else None
     return JobOut(
         id=job.id,
         state=job.state,
@@ -502,6 +705,8 @@ def _out(job: Job) -> JobOut:
         error=job.error,
         elapsed_s=round(end - job.started, 1),
         size_bytes=size,
+        source_bytes=source,
+        has_source=source is not None,
     )
 
 
@@ -566,6 +771,16 @@ async def job_output(job_id: str) -> FileResponse:
     if job.state != "done":
         raise HTTPException(409, f"job is {job.state}")
     return FileResponse(job.output, media_type="video/mp4")
+
+
+@app.get("/jobs/{job_id}/source")
+async def job_source(job_id: str) -> FileResponse:
+    job = _job(job_id)
+    if job.state != "done":
+        raise HTTPException(409, f"job is {job.state}")
+    if not job.source.is_file():
+        raise HTTPException(404, "no original: the output is the render's own file")
+    return FileResponse(job.source, media_type="video/mp4")
 
 
 @app.get("/jobs/{job_id}/poster")

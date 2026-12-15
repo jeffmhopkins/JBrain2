@@ -1,8 +1,9 @@
-"""Migrations 0309 and 0310 against real Postgres: `generated_videos`, `video_assets` and
+"""Migrations 0309, 0310 and 0314 against real Postgres: `generated_videos`, `video_assets` and
 `video_drafts` are owner-only (the mandatory RLS isolation test for each, rule 3), their grants
 hold (only a video's render outcome and title, and a draft's page and round, take an UPDATE),
-the repos round-trip, a chat's deletion takes its assets and drafts but leaves its videos, and
-`blob_referenced` finds a digest held only inside a manifest."""
+the repos round-trip, a video's full-quality original is an outcome column kept whole and owner
+only, a chat's deletion takes its assets and drafts but leaves its videos, and
+`blob_referenced` finds a digest held only inside a manifest or as a video's original."""
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -222,6 +223,32 @@ async def test_drafts_are_owner_only_and_count_their_rounds(maker: async_session
             await s.execute(text("UPDATE app.video_drafts SET agent_session_id = NULL"))
 
 
+async def test_a_chats_pages_and_videos_list_newest_first_and_only_its_own(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat, other = await _chat(maker, owner), await _chat(maker, owner)
+    drafts = VideoDraftRepo()
+    async with scoped_session(maker, owner) as s:
+        first = await drafts.create(s, agent_session_id=chat, html_sha256="a" * 64)
+    async with scoped_session(maker, owner) as s:
+        second = await drafts.create(s, agent_session_id=chat, html_sha256="b" * 64)
+        await drafts.create(s, agent_session_id=other, html_sha256="c" * 64)
+    # A revision makes the older page the one last worked on.
+    async with scoped_session(maker, owner) as s:
+        await drafts.revise(s, first.id, agent_session_id=chat, html_sha256="d" * 64)
+    older, newer = await _video(maker, owner, chat), await _video(maker, owner, chat)
+    await _video(maker, owner, other)
+    async with scoped_session(maker, owner) as s:
+        assert [d.id for d in await drafts.in_chat(s, chat, limit=5)] == [first.id, second.id]
+        assert [d.id for d in await drafts.in_chat(s, chat, limit=1)] == [first.id]
+        made = await GeneratedVideoRepo().in_chat(s, chat, limit=5)
+        assert [str(v.id) for v in made] == [newer, older]
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert await drafts.in_chat(s, chat, limit=5) == []
+        assert await GeneratedVideoRepo().in_chat(s, chat, limit=5) == []
+
+
 async def test_drafts_are_counted_per_chat_since_a_time(maker: async_sessionmaker) -> None:
     owner = await _owner(maker)
     chat, other_chat = await _chat(maker, owner), await _chat(maker, owner)
@@ -280,3 +307,43 @@ async def test_a_digest_held_only_inside_a_manifest_is_in_use(maker: async_sessi
     await _video(maker, owner, chat)
     async with scoped_session(maker, owner) as s:
         assert await blob_referenced(s, "a" * 64) is True  # the page a video was made from
+
+
+async def test_a_videos_original_is_an_owner_only_outcome_and_holds_its_blob(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    video_id = await _video(maker, owner, await _chat(maker, owner))
+    repo = GeneratedVideoRepo()
+    source = "d" * 64
+    async with scoped_session(maker, owner) as s:
+        assert await blob_referenced(s, source) is False
+        done = await repo.update_outcome(
+            s,
+            video_id,
+            status="ready",
+            blob_sha256="b" * 64,
+            size_bytes=1234,
+            source_sha256=source,
+            source_size_bytes=371_000_000,
+        )
+        assert done is not None
+        assert (done.source_sha256, done.source_size_bytes) == (source, 371_000_000)
+    async with scoped_session(maker, owner) as s:
+        assert await blob_referenced(s, source) is True
+    # The original and its size come together or not at all.
+    with pytest.raises(IntegrityError):
+        async with scoped_session(maker, owner) as s:
+            await repo.update_outcome(s, video_id, source_size_bytes=None)
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert await repo.update_outcome(s, video_id, source_sha256="f" * 64) is None
+        hidden = await s.execute(
+            text("SELECT count(*) FROM app.generated_videos WHERE source_sha256 IS NOT NULL")
+        )
+        assert hidden.scalar() == 0
+    async with scoped_session(maker, owner) as s:
+        row = await repo.get(s, video_id)
+        assert row is not None and row.source_sha256 == source
+        assert await repo.delete(s, video_id) is True
+    async with scoped_session(maker, owner) as s:
+        assert await blob_referenced(s, source) is False

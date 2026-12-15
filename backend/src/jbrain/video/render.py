@@ -31,14 +31,15 @@ import contextlib
 import re
 import time
 import uuid
-from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import blob_refs
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.video import (
     GeneratedVideo,
@@ -720,26 +721,79 @@ class VideoRenderService:
             job = await self._status(job.id)
         return None if live.cancelled else job
 
-    async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+    async def _store(self, chunks: AsyncIterator[bytes]) -> tuple[str, int]:
         size = 0
 
         async def counted() -> AsyncIterator[bytes]:
             nonlocal size
-            async for chunk in self._client.stream_output(job.id):
+            async for chunk in chunks:
                 size += len(chunk)
                 yield chunk
 
-        blob = await self._blobs.put_stream(counted())
+        return await self._blobs.put_stream(counted()), size
+
+    async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+        blob, size = await self._store(self._client.stream_output(job.id))
+        # The sidecar re-encoded a render too heavy to stream; its own file is the download.
+        # Losing it costs the download its full quality, not the video: the stream plays.
+        source: tuple[str, int] | tuple[None, None] = (None, None)
+        if job.source_bytes is not None:
+            try:
+                source = await self._store(self._client.stream_source(job.id))
+            except VideoRenderError as exc:
+                log.warning("video.no_original", video_id=str(video_id), error=str(exc))
         poster: str | None = None
         try:
             poster = await self._blobs.put(await self._client.poster(job.id))
         except VideoRenderError:
             log.info("video.no_poster", video_id=str(video_id))
+        stored = (blob, source[0], poster)
         if live.cancelled:
+            await self._release(live.ctx, stored)
             raise _Stopped(CANCELLED, "deleted while its output was fetched")
+        try:
+            gone = await self._commit(live, video_id, job, size, blob, source, poster, stored)
+        except BaseException:
+            # The row was never pointed at these bytes (a cancel landed during a refetch, or
+            # the refetch came back different), so they are this render's alone to free.
+            with contextlib.suppress(Exception):
+                await self._release(live.ctx, stored)
+            raise
+        if gone:
+            await self._release(live.ctx, stored)
+            raise _Stopped(CANCELLED, "deleted while its output was fetched")
+        # The video is in the BlobStore now; the sidecar's copy only takes its scratch disk.
+        with contextlib.suppress(VideoRenderError):
+            await self._client.delete(job.id)
+        await self._ended(video_id, live, ok=True)
+
+    async def _commit(
+        self,
+        live: _Live,
+        video_id: uuid.UUID,
+        job: RenderJob,
+        size: int,
+        blob: str,
+        source: tuple[str | None, int | None],
+        poster: str | None,
+        stored: tuple[str | None, ...],
+    ) -> bool:
+        """Point the row at the stored blobs; True when the video was deleted under the fetch,
+        so nothing will name these bytes and the caller frees them."""
         async with scoped_session(self._maker, live.ctx) as session:
+            # Each blob's lock from here through the commit: a delete freeing identical bytes
+            # either finished before (so the file is checked for, and fetched again) or waits
+            # and then finds this row holding them.
+            await blob_refs.lock_blobs(session, stored)
             row = await self._videos.get(session, video_id)
-            fps = row.fps if row is not None else 30
+            if row is None or live.cancelled:
+                return True
+            blob = await self._refetch(blob, lambda: self._client.stream_output(job.id))
+            if source[0] is not None:
+                again = await self._refetch(source[0], lambda: self._client.stream_source(job.id))
+                source = (again, source[1])
+            if poster is not None and not await self._blobs.exists(poster):
+                poster = None
             await self._videos.update_outcome(
                 session,
                 video_id,
@@ -747,18 +801,34 @@ class VideoRenderService:
                 blob_sha256=blob,
                 poster_sha256=poster,
                 size_bytes=size,
+                source_sha256=source[0],
+                source_size_bytes=source[1],
                 # Frames over frame rate is the rendered length exactly; no ffprobe needed.
-                duration_s=round(job.total / fps, 3) if job.total else None,
+                duration_s=round(job.total / row.fps, 3) if job.total else None,
                 frames_done=job.total,
                 frames_total=job.total,
                 progress=1.0,
                 error=None,
                 finished_at=datetime.now(UTC),
             )
-        # The video is in the BlobStore now; the sidecar's copy only takes its scratch disk.
-        with contextlib.suppress(VideoRenderError):
-            await self._client.delete(job.id)
-        await self._ended(video_id, live, ok=True)
+        return False
+
+    async def _refetch(self, sha: str, fetch: Callable[[], AsyncIterator[bytes]]) -> str:
+        """`sha` as stored, fetched again if a delete freed it between the put and the lock.
+        The sidecar still holds the job, so the same bytes come back under the same digest."""
+        if await self._blobs.exists(sha):
+            return sha
+        again, _ = await self._store(fetch())
+        if again != sha:
+            raise _Stopped(FAILED, "the output changed when it was fetched again")
+        return again
+
+    async def _release(self, ctx: SessionContext, shas: tuple[str | None, ...]) -> None:
+        """Unlink what a cancelled render stored, unless something else holds the bytes. The
+        check runs owner-wide, not under the chat's narrowed scope: that scope would hide a
+        health or finance attachment holding identical bytes (blob_refs.blob_referenced)."""
+        async with scoped_session(self._maker, replace(ctx, owner_scoped=False)) as session:
+            await blob_refs.free_unreferenced(session, self._blobs, shas)
 
     async def _failed(self, live: _Live, video_id: uuid.UUID, exc: BaseException) -> None:
         """End a render that raised: the row gets its kind of failure, the log the detail. A

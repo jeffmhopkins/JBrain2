@@ -15,9 +15,10 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain.blob_refs import blob_referenced
+from jbrain.blob_refs import blob_referenced, lock_blobs
 from jbrain.db.session import SessionContext, jshare_context, scoped_session
 from jbrain.queue import SYSTEM_CTX
+from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
@@ -25,6 +26,10 @@ _FIELDS = (
     "id, slug, title, kind, filename, media_type, size_bytes, blob_sha256, site_root,"
     " created_at, last_viewed_at, view_count"
 )
+
+
+class BlobGoneError(LookupError):
+    """The bytes to share were freed before the link could hold them."""
 
 
 @dataclass(frozen=True)
@@ -132,16 +137,25 @@ async def find_or_add(
     media_type: str,
     size_bytes: int,
     blob_sha256: str,
+    blobs: BlobStore | None = None,
 ) -> ShareItem:
     """The owner's oldest live item of this kind holding these bytes, or a new one. Sharing the
     same thing twice hands back the link already out; the advisory lock makes the look and the
     insert one step, so two shares at once (a double tap, StrictMode) can't mint two links. An
-    item the owner uploaded with the same bytes counts as that link too."""
+    item the owner uploaded with the same bytes counts as that link too.
+
+    With `blobs`, the item is added under the blob's own lock too, and only while the file is
+    there: a delete freeing those bytes at the same moment either unlinks first (BlobGoneError)
+    or waits and finds the link holding them."""
     async with scoped_session(maker, ctx) as session:
         await session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
             {"key": f"jshare:{kind}:{blob_sha256}"},
         )
+        if blobs is not None:
+            await lock_blobs(session, [blob_sha256])
+            if not await blobs.exists(blob_sha256):
+                raise BlobGoneError(blob_sha256)
         row = (
             await session.execute(
                 text(

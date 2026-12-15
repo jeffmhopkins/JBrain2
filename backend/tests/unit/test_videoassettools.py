@@ -16,6 +16,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
@@ -156,6 +157,16 @@ class _Saved:
     manifest: dict[str, Any]
 
 
+class _InChat:
+    """`VideoDraftRepo` / `GeneratedVideoRepo`'s `in_chat`: rows given newest first, per chat."""
+
+    def __init__(self) -> None:
+        self.rows: list[tuple[uuid.UUID, Any]] = []
+
+    async def in_chat(self, _session: object, chat: uuid.UUID, *, limit: int) -> list[Any]:
+        return [r for c, r in self.rows if c == chat][:limit]
+
+
 class _Assets:
     def __init__(self) -> None:
         self.saved: list[tuple[uuid.UUID, _Saved]] = []
@@ -201,6 +212,8 @@ class _Env:
     analysis: Any = None
     probe: tuple[float | None, int | None, int | None] = (12.4, 1920, 1080)
     tts_url: str = "http://tts"
+    drafts: _InChat = field(default_factory=_InChat)
+    videos: _InChat = field(default_factory=_InChat)
 
     def tool(self):
         async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
@@ -228,6 +241,8 @@ class _Env:
             tts_fetch=fetch,
             analyze=analyze,
             probe_clip=probe,
+            drafts=cast(Any, self.drafts),
+            videos=cast(Any, self.videos),
         )["video_assets"]
 
     async def call(self, chat: str | None = CHAT, **arguments: Any) -> ToolOutput:
@@ -478,6 +493,34 @@ async def test_nothing_given_reports_the_current_assets_or_asks(env: _Env) -> No
     out = await env.call()
     assert out.startswith("This chat has video assets") and "p1.jpg" in out
     assert len(env.assets.saved) == 1
+
+
+async def test_nothing_given_lists_the_chats_pages_videos_and_script(env: _Env) -> None:
+    """A plan's continuation starts from the plan alone, so the ids an earlier turn was handed
+    are gone; asked with nothing, the tool names them, and the lines' words, again."""
+    chat = uuid.UUID(CHAT)
+    page = uuid.uuid4()
+    video = uuid.uuid4()
+    env.drafts.rows.append((chat, SimpleNamespace(id=page, origin="check", rounds=2)))
+    env.drafts.rows.append(
+        (uuid.uuid4(), SimpleNamespace(id=uuid.uuid4(), origin="check", rounds=0))
+    )
+    env.videos.rows.append(
+        (chat, SimpleNamespace(id=video, title="Daily Briefing", status="ready", duration_s=128.0))
+    )
+    out = await env.call()
+    assert out.startswith("Give video_assets something to gather")
+    assert f"draft_id {page} (checked, 1 revision(s) left)" in out
+    assert f"video_id {video} \u201cDaily Briefing\u201d (ready, 2:08)" in out
+    assert out.count("draft_id") == 1
+
+    await env.call(narration=["Good evening."])
+    out = await env.call()
+    assert out.startswith("This chat has video assets")
+    assert '"Good evening."' in out and f"draft_id {page}" in out
+    # A call that gathers something answers about what it saved, not the chat's history.
+    out = await env.call(narration=["And finally."])
+    assert "draft_id" not in out and '"And finally."' not in out
 
 
 async def test_keep_past_the_cap_is_refused(env: _Env) -> None:

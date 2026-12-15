@@ -1,7 +1,8 @@
 // generated_video — jerv's generate_video card (docs/plans/HTML_VIDEO_PLAN.md §6): a player
 // card in generated_music's mould, with no mock gate (owner: no UI design work here). The
 // player with its poster, then the title, length, size and quality, and Download, Share and,
-// on a draft, Render full quality. A render still running shows a progress bar that polls the
+// on a draft, Render full quality. A render too heavy to stream plays a lighter re-encode; then
+// the meta line marks its size as the stream's and Download names the original's. A render still running shows a progress bar that polls the
 // status route until it lands, then swaps the player in. Data-only slots, the V1 contract's
 // status dict: the MP4 and poster come from the owner-only routes by id (invariant #9).
 
@@ -10,6 +11,7 @@ import {
   ApiError,
   type GeneratedVideoStatus,
   api,
+  generatedVideoDownloadUrl,
   generatedVideoPosterUrl,
   generatedVideoUrl,
   shareLink,
@@ -42,6 +44,7 @@ function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
     height: num(data.height),
     fps: num(data.fps),
     size_bytes: opt(data.size_bytes),
+    source_size_bytes: opt(data.source_size_bytes),
     quality: data.quality === "draft" ? "draft" : "standard",
     recipe: str(data.recipe),
     error: str(data.error),
@@ -50,7 +53,11 @@ function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
 
 function fmtSize(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  // A tenth of a megabyte is noise past a hundred: "371 MB", not "371.0 MB".
+  if (bytes >= 1024 * 1024) {
+    const mb = bytes / 1024 ** 2;
+    return `${mb >= 100 ? mb.toFixed(0) : mb.toFixed(1)} MB`;
+  }
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
@@ -160,7 +167,9 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
   const meta = [
     video.duration_s != null && video.duration_s > 0 ? fmtTime(video.duration_s) : "",
     video.width && video.height ? `${video.width}×${video.height}` : "",
-    video.size_bytes ? fmtSize(video.size_bytes) : "",
+    video.size_bytes
+      ? `${fmtSize(video.size_bytes)}${video.source_size_bytes ? " stream" : ""}`
+      : "",
     video.quality === "draft" ? "draft" : "full quality",
   ].filter(Boolean);
 
@@ -217,10 +226,13 @@ export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }):
         <div className="tv-video-acts">
           <a
             className="tv-music-chip"
-            href={generatedVideoUrl(video.video_id)}
+            href={generatedVideoDownloadUrl(video.video_id)}
             download={`${fileStem(video.title)}.mp4`}
           >
-            <DownloadIcon size={16} /> Download
+            <DownloadIcon size={16} />{" "}
+            {video.source_size_bytes
+              ? `Download original · ${fmtSize(video.source_size_bytes)}`
+              : "Download"}
           </a>
           <button
             type="button"

@@ -155,6 +155,7 @@ _AUTHORS_BRIEF = {
     "check_video",
     "make_video",
     "read_video",
+    "watch_video",
     "video_assets",
     "archivist_memory_read",
     "archivist_memory_write",

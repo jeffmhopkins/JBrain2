@@ -188,6 +188,9 @@ class ToolResult:
     # Pictures the tool returned for the model to look at itself (a JControl screenshot),
     # sent only to a vision route. Never persisted: a later turn's replay carries the text.
     images: Sequence[LlmImage] = ()
+    # A clip the tool returned for the model to watch (`watch_video`), sent only to a route
+    # that takes video natively; never persisted, like `images`.
+    videos: Sequence[LlmVideo] = ()
 
 
 @dataclass(frozen=True)

@@ -237,6 +237,70 @@ def _findings(report: dict[str, object]) -> tuple[int, int, list[str]]:
     return len(errors), len(warnings), lines
 
 
+# Helpers pages keep redefining though every project ships vendor/jb-fx.js: the page's own
+# name for one, and the JBFX helper that already does it.
+_JBFX_SAME = {
+    "lerp": "lerp",
+    "mix": "mix",
+    "clamp": "clamp",
+    "ease": "ease",
+    "easeOut": "ease",
+    "easeIn": "ease",
+    "easeInOut": "ease",
+    "smoothstep": "ease",
+    "fbm": "fbm",
+    "noise": "noise2",
+    "vnoise": "noise1",
+    "noise1": "noise1",
+    "noise2": "noise2",
+    "hash1": "hash",
+    "graticule": "graticule",
+    "oscilloscope": "oscilloscope",
+    "scope": "oscilloscope",
+    "scopeTrace": "oscilloscope",
+    "kenBurns": "slides",
+    "beatPulse": "pulse",
+    "shake": "shake",
+    "screenShake": "shake",
+    "cameraShake": "shake",
+    "rgbSplit": "chromatic",
+    "chromaticAberration": "chromatic",
+    "glitch": "chromatic",
+    "lightLeak": "lightLeak",
+    "filmGrain": "filmLook",
+    "letterbox": "letterbox",
+    "parallax": "parallax",
+    "colorGrade": "grade",
+    "splitText": "kinetic",
+    "splitChars": "kinetic",
+    "splitWords": "kinetic",
+    "karaoke": "karaoke",
+}
+_OWN_FUNCTION = re.compile(
+    r"(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
+    r"(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))"
+)
+
+
+def jbfx_hint(page: str) -> str | None:
+    """A gentle line, never an error, for a page that rebuilds what JBFX already has: its own
+    lerp, ease, noise, scope or Ken Burns, or spectrum bars drawn from `bandsAt` by hand."""
+    found: dict[str, None] = {}
+    for match in _OWN_FUNCTION.finditer(page):
+        helper = _JBFX_SAME.get(match.group(1) or match.group(2))
+        if helper:
+            found[helper] = None
+    if "bandsAt(" in page and "JBFX.spectrum" not in page and re.search(r"fillRect|\.rect\(", page):
+        found["spectrum"] = None
+    if not found:
+        return None
+    names = ", ".join(f"JBFX.{name}" for name in found)
+    return (
+        f"Hint (not an error): JBFX already has {', '.join(found)}; use {names} from"
+        " vendor/jb-fx.js rather than redefining them."
+    )
+
+
 def _names(manifest: dict[str, Any] | None) -> list[str]:
     manifest = manifest or {}
     names = []
@@ -263,16 +327,21 @@ def _scene(scene: dict[str, object]) -> str:
     return line
 
 
-def _rendered(row: GeneratedVideo) -> ToolOutput:
+def _rendered(row: GeneratedVideo, *, can_watch: bool = False) -> ToolOutput:
     size = f"{row.width}x{row.height}"
     if row.status == "ready":
         text = (
             f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
             f" {row.quality}). The owner can play, download and share it from the card"
             + ("; a draft-quality card also offers Full quality" if row.quality == "draft" else "")
-            + ". You cannot watch it: describe it from what you asked for, and do not paste a"
-            " link. To change it, read_video gives a draft to edit, or make_video again with"
-            " other params."
+            + (
+                ". You can watch it with watch_video to check how it came out; do not paste a link."
+                if can_watch
+                else ". You cannot watch it: describe it from what you asked for, and do not"
+                " paste a link."
+            )
+            + " To change it, read_video gives a draft to edit, or make_video again with other"
+            " params."
         )
         brief = f"{_clock(row.duration_s)} · {size}"
     elif row.status == "rendering":
@@ -436,7 +505,7 @@ def build_video_make_handlers(
             return _start_failed(exc)
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "frames")
-        return _rendered(await follow(ctx, row))
+        return _rendered(await follow(ctx, row), can_watch="watch_video" in ctx.agent_tools)
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -556,6 +625,8 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
+        if hint := jbfx_hint(page):
+            parts.append(hint)
         images: list = []
         if errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
@@ -607,7 +678,7 @@ def build_video_make_handlers(
         if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
             return "video_id must be a video id from this chat, or its first 8+ characters."
         async with scoped_session(maker, ctx.session) as session:
-            row = await _find_video(session, videos, wanted, chat)
+            row = await find_chat_video(session, videos, wanted, chat)
             if isinstance(row, str):
                 return row
             found = await assets.get(session, row.manifest_id) if row.manifest_id else None
@@ -664,7 +735,7 @@ async def _page(blobs: BlobStore, sha: str) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-async def _find_video(
+async def find_chat_video(
     session: AsyncSession, videos: GeneratedVideoRepo, wanted: str, chat: uuid.UUID
 ) -> GeneratedVideo | str:
     """The chat's video by full id or prefix. RLS makes every row the owner's; the chat check

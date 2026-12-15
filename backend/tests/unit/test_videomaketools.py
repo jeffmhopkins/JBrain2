@@ -28,6 +28,7 @@ from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
     declared_duration,
+    jbfx_hint,
     snapshot_times,
 )
 from jbrain.db.session import SessionContext
@@ -40,11 +41,12 @@ from tests.unit.test_video_project import MemBlobs
 from tests.unit.test_video_render_service import (
     CHAT,
     OWNER,
+    BlobLocks,
     FakeAssets,
     FakeDrafts,
-    FakeSession,
     FakeSidecar,
     FakeVideos,
+    fake_scoped,
 )
 
 OTHER_CHAT = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -144,12 +146,9 @@ def _b64(data: bytes) -> str:
 
 @pytest.fixture(autouse=True)
 def _scoped(monkeypatch: pytest.MonkeyPatch) -> None:
-    @asynccontextmanager
-    async def _s(_maker: object, ctx: SessionContext):
-        yield FakeSession(ctx)
-
-    monkeypatch.setattr(render, "scoped_session", _s)
-    monkeypatch.setattr(videomaketools, "scoped_session", _s)
+    monkeypatch.setattr(render, "scoped_session", fake_scoped)
+    monkeypatch.setattr(videomaketools, "scoped_session", fake_scoped)
+    BlobLocks().install(monkeypatch)
 
 
 @dataclass
@@ -772,3 +771,36 @@ async def test_a_page_that_forgot_the_track_is_told_it_plays_anyway() -> None:
     page = PAGE.replace("</div></body>", '<audio src="assets/song.mp3"></audio></div></body>')
     out = await rig.call("check_video", {"html": page})
     assert "played no audio" not in out
+
+
+def test_a_page_that_rebuilds_jbfx_gets_a_hint_never_an_error() -> None:
+    own = (
+        "<script>function lerp(a,b,u){return a+(b-a)*u}\n"
+        "const ease = (v) => v*v*(3-2*v); var fbm = function (x) { return x; };\n"
+        "function graticule(a){}\nlet kenBurns = (el) => el;\n"
+        "const b = JBAudio.bandsAt(t); for (const v of b) ctx.fillRect(0, 0, 4, v);</script>"
+    )
+    hint = jbfx_hint(own)
+    assert hint is not None and hint.startswith("Hint (not an error): JBFX already has")
+    for name in ("lerp", "ease", "fbm", "graticule", "slides", "spectrum"):
+        assert f"JBFX.{name}" in hint
+    v3 = jbfx_hint(
+        "<script>function screenShake(el){}\nconst splitChars = (el) => [];\n"
+        "function rgbSplit(){}\nlet letterbox = () => 0;</script>"
+    )
+    assert v3 is not None
+    for name in ("shake", "kinetic", "chromatic", "letterbox"):
+        assert f"JBFX.{name}" in v3
+    # Using JBFX, or naming something else, says nothing.
+    assert jbfx_hint("<script>JBFX.drawLoop(tl, (t) => JBFX.spectrum(ctx, t));</script>") is None
+    assert jbfx_hint("<script>function drawCity(){} const lerpish = 1;</script>") is None
+
+
+async def test_check_video_passes_the_hint_on_with_a_clean_lint() -> None:
+    rig = _rig()
+    out = await rig.call(
+        "check_video",
+        {"html": PAGE.replace("</body>", "<script>function fbm(x){}</script></body>")},
+    )
+    assert "Lint is clean." in out and "JBFX already has fbm; use JBFX.fbm" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "lint clean · 4 stills"
