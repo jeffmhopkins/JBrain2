@@ -24,7 +24,7 @@ import {
   SpeakerIcon,
   VideoIcon,
 } from "../components/icons";
-import { type Artifact, collectArtifacts } from "./artifacts";
+import { type Artifact, collectArtifacts, isMine } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
 import { ToolView } from "./views/registry";
@@ -98,7 +98,7 @@ function videoThumb(a: Artifact, ready: boolean): VideoThumb | null {
 }
 
 function origin(a: Artifact): string {
-  return a.origin === "made" ? "made in this chat" : "you attached";
+  return isMine(a) ? "you attached" : "made in this chat";
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {
@@ -290,7 +290,8 @@ function ArtifactTile({
     if (Number.isFinite(d) && d > 0) setLearned(d);
   };
   const made = "made" in a && a.made ? a.made : "";
-  const tag = a.origin === "upload" ? "yours" : made;
+  const mine = isMine(a);
+  const tag = mine ? "yours" : made;
   // A card's kind is visible text the label would otherwise hide from a screen reader.
   const kind = src ? made : KIND_LABEL[a.kind];
   const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
@@ -354,13 +355,18 @@ function ArtifactTile({
       <span className="art-card-kind">{KIND_LABEL[a.kind]}</span>
     </span>
   );
-  // Pictures only: on a card the pill would sit over its glyph, and the label says it.
-  const tagEl = src && tag ? <span className="art-tile-tag">{tag}</span> : null;
+  // What the owner sent wears "yours" on every kind (owner, 2026-12-15: "with a different
+  // border or with a little tag that says it was mine"). A glyph card's pill sits top-right,
+  // clear of its glyph; a picture's and a video's top-left, clear of a caption or length.
+  const tagEl = tag ? (
+    <span className={`art-tile-tag${!src && !thumb ? " art-tile-tag-end" : ""}`}>{tag}</span>
+  ) : null;
+  const cls = `art-tile${mine ? " art-tile-mine" : ""}`;
   // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
   if (a.kind === "file" && !("view" in a)) {
     return (
       <a
-        className="art-tile"
+        className={cls}
         style={style}
         aria-label={label}
         href={chatAttachmentUrl(a.attachmentId)}
@@ -373,13 +379,7 @@ function ArtifactTile({
     );
   }
   return (
-    <button
-      type="button"
-      className="art-tile"
-      style={style}
-      aria-label={label}
-      onClick={() => onTap(a)}
-    >
+    <button type="button" className={cls} style={style} aria-label={label} onClick={() => onTap(a)}>
       {inner}
       {tagEl}
     </button>

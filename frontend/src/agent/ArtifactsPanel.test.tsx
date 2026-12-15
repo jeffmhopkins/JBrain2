@@ -68,12 +68,22 @@ describe("ArtifactsPanel", () => {
       "lab.pdf · file · you attached",
       "dog.jpg · you attached",
     ]);
-    // What isn't a picture is a square card saying what it is, with no tag over its glyph.
+    // What isn't a picture is a square card saying what it is; the owner's own wears
+    // "yours" clear of its glyph, top-right, and the owner's edge.
     const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
     expect(memo.querySelector(".art-card-kind")?.textContent).toBe("audio");
-    expect(memo.querySelector(".art-tile-tag")).toBeNull();
+    expect(memo.querySelector(".art-tile-tag.art-tile-tag-end")?.textContent).toBe("yours");
+    expect(memo).toHaveClass("art-tile-mine");
     const dog = screen.getByRole("button", { name: "dog.jpg · you attached" });
-    expect(dog.querySelector(".art-tile-tag")?.textContent).toBe("yours");
+    const dogTag = dog.querySelector(".art-tile-tag");
+    expect(dogTag?.textContent).toBe("yours");
+    expect(dogTag).not.toHaveClass("art-tile-tag-end");
+    expect(dog).toHaveClass("art-tile-mine");
+    expect(screen.getByText("lab.pdf").closest("a")).toHaveClass("art-tile-mine");
+    // What jerv made has neither.
+    const report = screen.getByRole("button", { name: "Why foxes? · report · made in this chat" });
+    expect(report).not.toHaveClass("art-tile-mine");
+    expect(report.querySelector(".art-tile-tag")).toBeNull();
     // A file the panel can't show opens in a new tab, like its chat chip.
     const pdf = screen.getByText("lab.pdf").closest("a");
     expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");
@@ -260,6 +270,11 @@ describe("ArtifactsPanel", () => {
     // A bare upload has no served still: the clip itself, paused early, learns its shape.
     const upload = tile("walk.mp4 · video · you attached");
     expect(upload.querySelector(".art-video-length")).toBeNull();
+    // The owner's clip wears "yours" top-left, clear of its length top-right.
+    expect(upload).toHaveClass("art-tile-mine");
+    expect(upload.querySelector(".art-tile-tag")?.textContent).toBe("yours");
+    expect(upload.querySelector(".art-tile-tag-end")).toBeNull();
+    expect(made).not.toHaveClass("art-tile-mine");
     const clip = upload.querySelector("video") as HTMLVideoElement;
     expect(clip).toHaveAttribute("src", "/api/chat-attachments/v1#t=0.1");
     Object.defineProperty(clip, "videoWidth", { value: 720 });
