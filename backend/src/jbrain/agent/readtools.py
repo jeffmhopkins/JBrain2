@@ -1409,8 +1409,8 @@ def build_registry(
             **build_jmolt_observe_handlers(maker),
             # jerv's per-conversation planning tools (`web`-gated, jerv-only) over the
             # owner-only `agent_session_plans` table — always wired (the table always
-            # exists); curator never sees them (the opt-in web class). read_plan/plan/task_note
-            # let jerv draft a plan the owner approves, then execute against it
+            # exists); curator never sees them (the opt-in web class). read_plan, plan,
+            # update_task and task_note let jerv draft a plan the owner approves, then work it
             # (docs/archive/JERV_PLANNING_TOOL_PLAN.md).
             **build_plan_handlers(maker),
             # `save_report`, a research plan's last task: files jerv's own report in the

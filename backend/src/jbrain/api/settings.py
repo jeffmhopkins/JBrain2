@@ -56,6 +56,7 @@ from jbrain.settings_store import (
     MINECRAFT_GAMERTAG_KEY,
     OWNER_CALLSIGN_KEY,
     OWNER_TIMEZONE_KEY,
+    PLANS_AUTO_APPROVE_KEY,
     SqlSettingsStore,
     is_valid_timezone,
 )
@@ -96,6 +97,8 @@ class SettingsOut(BaseModel):
     brain_llm_stream: bool = False
     # A talking GrowBot creature pauses the worker's background model work (GROWBOT_PRIORITY_KEY).
     growbot_priority: bool = True
+    # Jerv's plans approve themselves as they are saved (PLANS_AUTO_APPROVE_KEY).
+    plans_auto_approve: bool = False
     # Read the streamed wall-display turns aloud (piper TTS on the box). OFF by
     # default — the runtime companion to brain_llm_stream (BRAIN_READ_ALOUD_KEY),
     # same localhost-bound / box-monitor-only caveat.
@@ -178,6 +181,7 @@ class SettingsPatch(BaseModel):
     minecraft_gamertag: str | None = None
     brain_llm_stream: bool | None = None
     growbot_priority: bool | None = None
+    plans_auto_approve: bool | None = None
     brain_read_aloud: bool | None = None
     # A voice id from the live installed picker; bounded so a junk value can't bloat the
     # row. Empty/blank is rejected below rather than stored (it would read as the default).
@@ -241,6 +245,7 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         minecraft_gamertag=await store.minecraft_gamertag(ctx),
         brain_llm_stream=await store.brain_llm_stream(ctx),
         growbot_priority=await store.growbot_priority(ctx),
+        plans_auto_approve=await store.plans_auto_approve(ctx),
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
@@ -298,6 +303,8 @@ async def update_settings(
         await store.upsert(ctx, BRAIN_LLM_STREAM_KEY, body.brain_llm_stream)
     if body.growbot_priority is not None:
         await store.upsert(ctx, GROWBOT_PRIORITY_KEY, body.growbot_priority)
+    if body.plans_auto_approve is not None:
+        await store.upsert(ctx, PLANS_AUTO_APPROVE_KEY, body.plans_auto_approve)
     if body.browse_loop is not None:
         await store.upsert(ctx, BROWSE_LOOP_KEY, body.browse_loop)
     if body.brain_read_aloud is not None:

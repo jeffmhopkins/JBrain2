@@ -922,6 +922,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # owner-only agent_session_plans table, never offered to the curator wildcard.
         "read_plan",
         "plan",
+        "update_task",
         "task_note",
         "save_report",
         "news_briefing",
@@ -1767,8 +1768,15 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "plan.tool": (
             "plan",
-            4,
-            "71781f6fe8f7028e41faaf879e1a2f0b94857dc9daf36df53f1fa6c54cbf7c84",
+            6,
+            "5120b4b5a730b715625fea94717685b493f99094248ab6abdc22f7be768f620b",
+        ),
+        # v1: one task moved without resending the list — status, a progress line, sub-tasks
+        # (owner, 2026-12-15: sub-tasks and statuses need no approval).
+        "update_task.tool": (
+            "update_task",
+            1,
+            "49907e2b3db7362e90570906b396e9d112a2d7253919dddbeaaeb264908c31fa",
         ),
         "task_note.tool": (
             "task_note",

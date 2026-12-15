@@ -210,6 +210,7 @@ function stubSettingsFetch(
         image_analysis_mode?: "full" | "ocr";
         brain_llm_stream?: boolean;
         growbot_priority?: boolean;
+        plans_auto_approve?: boolean;
         browse_loop?: "fast" | "b1";
         brain_read_aloud?: boolean;
         brain_answer_voice?: string;
@@ -377,6 +378,20 @@ describe("SettingsScreen GrowBot priority toggle", () => {
     );
     fireEvent.click(group.getByRole("button", { name: "Off" }));
     await waitFor(() => expect(puts).toContainEqual({ growbot_priority: false }));
+  });
+});
+
+describe("SettingsScreen auto-approve plans toggle", () => {
+  it("defaults to Off and turns on on tap (PUTs plans_auto_approve: true)", async () => {
+    const { puts } = stubSettingsFetch();
+    setup("Web");
+    const group = within(screen.getByLabelText("Auto-approve plans"));
+    // The stub server omits the field, as an older box would: the switch shows Off.
+    await waitFor(() =>
+      expect(group.getByRole("button", { name: "Off" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    fireEvent.click(group.getByRole("button", { name: "On" }));
+    await waitFor(() => expect(puts).toContainEqual({ plans_auto_approve: true }));
   });
 });
 

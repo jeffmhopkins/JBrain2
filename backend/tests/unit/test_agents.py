@@ -154,6 +154,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "panel_notify",
             "read_plan",
             "plan",
+            "update_task",
             "task_note",
             "save_report",
             "news_briefing",
@@ -795,8 +796,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v82",
-            "9a09ab8d42998182a7b53b4f78a317b41300a7e17da1e81124adcfeb9c113cb2",
+            "agent-jerv-v84",
+            "f9c08927deebb2d71dfabb021fc0803c8320480e04f3bfda4dea0ebf43e40925",
         ),
         "archivist": (
             "agent-archivist-v16",

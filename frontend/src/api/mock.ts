@@ -1529,6 +1529,7 @@ const SETTINGS: AppSettings = {
   minecraft_gamertag: null,
   brain_llm_stream: false,
   growbot_priority: true,
+  plans_auto_approve: false,
   brain_read_aloud: false,
   brain_answer_voice: "kokoro-af_heart",
   // The opaque "on-box" engine marker (Kokoro on the box, native fallback).
@@ -6959,6 +6960,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
           return json({ detail: "that is not a gamertag" }, 422);
         }
         SETTINGS.minecraft_gamertag = tag || null;
+      } else if (key === "plans_auto_approve") {
+        if (typeof value !== "boolean") return json({ detail: "bad plans_auto_approve" }, 422);
+        SETTINGS.plans_auto_approve = value;
       } else if (key === "growbot_priority") {
         if (typeof value !== "boolean") return json({ detail: "bad growbot_priority" }, 422);
         SETTINGS.growbot_priority = value;

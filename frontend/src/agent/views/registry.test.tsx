@@ -1613,6 +1613,35 @@ describe("ToolView registry", () => {
     expect(getByText("Cotopaxi, Peak Design")).toBeInTheDocument();
   });
 
+  it("shows a running task's latest progress lines and folds the rest behind its tap", async () => {
+    const progress = ["staged frames", "laid out clips", "checked corners", "muxed audio"].map(
+      (text) => ({ text, at: "2026-12-15T20:00:00Z" }),
+    );
+    const tasks = [
+      { id: "t1", title: "Paint", status: "done" as const, progress: progress.slice(0, 1) },
+      { id: "t2", title: "Build the page", status: "active" as const, progress },
+    ];
+    vi.spyOn(api, "getPlan").mockResolvedValue(
+      planOut({ status: "not_approved", title: "Video", tasks, results: [] }),
+    );
+    const { getByText, getByRole, queryByText, getAllByText } = render(
+      <ToolView
+        payload={payload({
+          view: "plan_card",
+          data: { plan_id: "p1", session_id: "s1", body: "", title: "Video", tasks, results: [] },
+        })}
+      />,
+    );
+    // The running task shows its latest three; the oldest folds away, as does a done task's.
+    expect(getByText("muxed audio")).toBeInTheDocument();
+    expect(getByText("laid out clips")).toBeInTheDocument();
+    expect(queryByText("staged frames")).not.toBeInTheDocument();
+    fireEvent.click(getByRole("button", { name: /Build the page/ }));
+    expect(getByText("staged frames")).toBeInTheDocument();
+    fireEvent.click(getByRole("button", { name: /Paint/ }));
+    expect(getAllByText("staged frames")).toHaveLength(2);
+  });
+
   it("edits then approves a plan_card draft in place", async () => {
     vi.spyOn(api, "getPlan").mockResolvedValue(
       planOut({ status: "not_approved", body: PLAN_BODY }),
