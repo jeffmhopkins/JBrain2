@@ -49,6 +49,9 @@ DOWNBEAT_TRUST = 0.5
 # Where T2's project builder puts the two files (docs: v1 contract, "Project layout").
 AUDIO_DATA_PATH = "audio/audio-data.js"
 JB_AUDIO_PATH = "vendor/jb-audio.js"
+# The V4 helper library: shipped in every project, track or not, since its drawers fall back to
+# a synthetic motion without one. The page loads it itself; nothing injects its script tag.
+JB_FX_PATH = "vendor/jb-fx.js"
 
 _DECODE_TIMEOUT_S = 180.0
 _ONSET_HOP = 441  # 10 ms: beat times need finer steps than a 33 ms video frame
@@ -475,3 +478,8 @@ def to_js(analysis: AudioAnalysis) -> bytes:
 def jb_audio_js() -> bytes:
     """The vendored browser helper the api ships to the sidecar as `JB_AUDIO_PATH`."""
     return (Path(__file__).parent / "jb_audio.js").read_bytes()
+
+
+def jb_fx_js() -> bytes:
+    """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`."""
+    return (Path(__file__).parent / "jb_fx.js").read_bytes()

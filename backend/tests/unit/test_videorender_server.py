@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tarfile
 import time
@@ -88,9 +89,18 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     modules = tmp_path / "node_modules"
     cli = modules / ".bin" / "hyperframes"
     cli.parent.mkdir(parents=True)
-    gsap = modules / "hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js"
-    gsap.parent.mkdir(parents=True)
-    gsap.write_text("/* gsap */")
+    vendored = modules / "hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js"
+    vendored.parent.mkdir(parents=True)
+    vendored.write_text("/* hyperframes' gsap */")
+    # Our own pins: GSAP with two of its plugins, and d3.
+    for package, version, files in (
+        ("gsap", "3.14.2", ("gsap", "SplitText", "CustomEase")),
+        ("d3", "7.9.2", ("d3",)),
+    ):
+        (modules / package / "dist").mkdir(parents=True)
+        (modules / package / "package.json").write_text(json.dumps({"version": version}))
+        for name in files:
+            (modules / package / "dist" / f"{name}.min.js").write_text(f"/* {name} */")
     cli.write_text(f"#!{sys.executable}\n{_FAKE_CLI}")
     cli.chmod(0o755)
     monkeypatch.setattr(module, "SCRATCH", tmp_path / "scratch")
@@ -414,20 +424,61 @@ def test_an_oversize_upload_is_refused_while_streaming(
     assert client.post("/jobs", content=b"").status_code == 400
 
 
-def test_every_project_gets_the_bundled_gsap(server: types.ModuleType, tmp_path: Path) -> None:
-    """Pages load GSAP from a fixed path; the copy is the CLI's own, replacing any file a
-    project put there."""
+def test_every_project_gets_the_bundled_libraries(server: types.ModuleType, tmp_path: Path) -> None:
+    """Pages load GSAP, its plugins and d3 from fixed paths; the copies are the image's own
+    pins, replacing any file a project put there."""
     tar_path = tmp_path / "p.tar"
-    tar_path.write_bytes(_tar({"index.html": _PAGE.format(""), "vendor/gsap.min.js": "evil"}))
+    tar_path.write_bytes(
+        _tar(
+            {
+                "index.html": _PAGE.format(""),
+                "vendor/gsap.min.js": "evil",
+                "vendor/gsap/SplitText.min.js": "evil",
+                "vendor/d3.min.js": "evil",
+            }
+        )
+    )
     server.unpack(tar_path, tmp_path / "out")
-    assert (tmp_path / "out" / "vendor" / "gsap.min.js").read_text() == "/* gsap */"
+    vendor = tmp_path / "out" / "vendor"
+    assert (vendor / "gsap.min.js").read_text() == "/* gsap */"
+    assert (vendor / "gsap" / "SplitText.min.js").read_text() == "/* SplitText */"
+    assert (vendor / "gsap" / "CustomEase.min.js").read_text() == "/* CustomEase */"
+    assert (vendor / "d3.min.js").read_text() == "/* d3 */"
+    # Only plugins the image has; none is made up.
+    assert sorted(p.name for p in (vendor / "gsap").iterdir()) == [
+        "CustomEase.min.js",
+        "SplitText.min.js",
+    ]
 
 
-def test_health_reports_the_cli_and_gsap(client: TestClient) -> None:
+def test_a_project_that_blocks_the_plugin_directory_is_refused(
+    server: types.ModuleType, tmp_path: Path
+) -> None:
+    body = _tar({"index.html": _PAGE.format(""), "vendor/gsap": "a file where plugins go"})
+    assert "vendor/gsap/" in _unpack_error(server, tmp_path, body)
+
+
+def test_without_our_gsap_the_clis_vendored_copy_is_used(
+    server: types.ModuleType, tmp_path: Path
+) -> None:
+    """A fallback, and core and plugins never mix versions: plugins come from beside the
+    core that was found, and HyperFrames' copy here has none."""
+    shutil.rmtree(Path(server.CLI).parent.parent / "gsap")
+    tar_path = tmp_path / "p.tar"
+    tar_path.write_bytes(_tar({"index.html": _PAGE.format("")}))
+    server.unpack(tar_path, tmp_path / "out")
+    vendor = tmp_path / "out" / "vendor"
+    assert (vendor / "gsap.min.js").read_text() == "/* hyperframes' gsap */"
+    assert not (vendor / "gsap").exists()
+    assert server.bundled_libs() == {"gsap": "3.15.0", "d3": "7.9.2", "plugins": []}
+
+
+def test_health_reports_the_cli_and_the_bundled_libraries(client: TestClient) -> None:
     assert client.get("/healthz").json() == {
         "ok": True,
         "cli": True,
         "gsap": True,
+        "libs": {"gsap": "3.14.2", "d3": "7.9.2", "plugins": ["SplitText", "CustomEase"]},
         "busy": False,
         "busy_job": None,
     }

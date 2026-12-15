@@ -478,3 +478,20 @@ about two minutes end to end, from `generate_music`, `video_assets` and `make_vi
   as loud as the next), so the slideshow cut evenly, off the beat. Recipes now cut on the bar
   grid whatever the confidence, since every bar line falls on a beat; only narration still
   waits for trusted bars.
+
+**V4 helper library (2026-12-15).** Jerv was hand-writing canvas drawing, layout math and text
+effects in every free-form page (one podcast intro took ~97k characters of reasoning), so every
+project now ships `vendor/jb-fx.js` (`jbrain/video/jb_fx.js`, plain ES2017, `window.JBFX`) next
+to the sidecar's GSAP plugins and d3. It lifts the spectrum recipe's look (stateless peak-hold
+smoothing, cosine-resampled bars, ring and wave) and adds a phosphor-glow oscilloscope (wave or
+lissajous, rebuilt from the 16 bands since no raw samples reach the page), a scrolling
+waveform, a VU meter, film grain, scanlines, vignette, a graticule, Ken Burns, beat and bar
+placement, a pulse, `fitText` and a typewriter. Every drawer is a pure function of t, since
+HyperFrames seeks frames in parallel and in any order: afterglow samples the track at
+t - k/fps rather than keeping state, grain is seeded per frame, and canvas work runs through
+`JBFX.drawLoop`, which composes with the timeline's own `onUpdate`. Without a track the drawers
+move gently from t on a 120 BPM grid. The page loads the file itself; nothing injects it.
+`check_video` lists the libraries with a short example page, and Jerv's prompt says to reach
+for them before hand-writing effects. The prompt also has Jerv paint a video's set of pictures
+from its first one (`edit_image` with the first as source, keeping characters and style), the
+way RPG scenes keep their faces, since separate `generate_image` calls drew different girls.

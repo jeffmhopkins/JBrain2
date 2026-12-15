@@ -1,6 +1,7 @@
 """`jbrain.video.render.build_project`: the page and its manifest laid out as the v1 contract
 fixes, every asset fetched through the BlobStore, the audio scripts first in the head when
-there is a track, and a page that reaches for the internet refused before any sidecar."""
+there is a track, the jb-fx library always, and a page that reaches for the internet refused
+before any sidecar."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from jbrain.video import audio_data, render
 from jbrain.video.render import (
     AUDIO_DATA_PATH,
     JB_AUDIO_PATH,
+    JB_FX_PATH,
     VideoProjectError,
     build_project,
     inject_audio_scripts,
@@ -88,7 +90,9 @@ PAGE += "</head><body></body></html>"
 
 async def test_a_project_with_a_track_has_the_contract_layout() -> None:
     blobs = MemBlobs()
-    files = await build_project(PAGE, await _manifest(blobs), blobs, jb_audio=b"// jb")
+    files = await build_project(
+        PAGE, await _manifest(blobs), blobs, jb_audio=b"// jb", jb_fx=b"// fx"
+    )
     assert sorted(files) == sorted(
         [
             "index.html",
@@ -98,11 +102,12 @@ async def test_a_project_with_a_track_has_the_contract_layout() -> None:
             "assets/track.mp3",
             AUDIO_DATA_PATH,
             JB_AUDIO_PATH,
+            JB_FX_PATH,
         ]
     )
     assert files["assets/p1.jpg"] == b"jpeg" and files["assets/track.mp3"] == b"mp3"
     assert files[AUDIO_DATA_PATH] == b"window.__audio={}"
-    assert files[JB_AUDIO_PATH] == b"// jb"
+    assert files[JB_AUDIO_PATH] == b"// jb" and files[JB_FX_PATH] == b"// fx"
     page = files["index.html"].decode()
     # First in the head, before the page's own GSAP script.
     assert page.index(SCRIPTS) == page.index("<head>") + len("<head>")
@@ -118,8 +123,28 @@ async def test_no_track_means_no_audio_scripts() -> None:
     assert files["index.html"].decode() == PAGE
 
 
-async def test_no_manifest_is_a_page_alone() -> None:
-    assert await build_project(PAGE, None, MemBlobs()) == {"index.html": PAGE.encode()}
+async def test_no_manifest_is_a_page_and_the_fx_library() -> None:
+    files = await build_project(PAGE, None, MemBlobs())
+    assert files == {"index.html": PAGE.encode(), JB_FX_PATH: audio_data.jb_fx_js()}
+
+
+async def test_the_fx_library_ships_without_a_track_and_is_never_injected() -> None:
+    blobs = MemBlobs()
+    files = await build_project(PAGE, await _manifest(blobs, track=False), blobs, jb_fx=b"// fx")
+    assert files[JB_FX_PATH] == b"// fx"
+    # A page loads it with its own script tag, after GSAP, when it wants it.
+    assert "jb-fx" not in files["index.html"].decode()
+
+
+async def test_the_packaged_fx_library_is_refused_cleanly_when_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _missing() -> bytes:
+        raise FileNotFoundError("jb_fx.js")
+
+    monkeypatch.setattr(render, "jb_fx_js", _missing)
+    with pytest.raises(VideoProjectError, match="jb-fx helper library"):
+        await build_project(PAGE, None, MemBlobs())
 
 
 async def test_a_remote_reference_is_refused() -> None:
@@ -211,6 +236,8 @@ def test_the_helper_and_its_paths_are_audio_datas_own() -> None:
     assert render.jb_audio_js is audio_data.jb_audio_js
     assert AUDIO_DATA_PATH is audio_data.AUDIO_DATA_PATH
     assert JB_AUDIO_PATH is audio_data.JB_AUDIO_PATH
+    assert render.jb_fx_js is audio_data.jb_fx_js
+    assert JB_FX_PATH is audio_data.JB_FX_PATH
 
 
 async def test_too_many_assets_are_refused_before_any_is_read() -> None:

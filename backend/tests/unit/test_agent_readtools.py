@@ -1589,11 +1589,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v3: a page's numbers come from one run_python call; "DejaVu Serif", not "Noto Serif".
+        # v4: the Libraries paragraph (gsap plugins, d3, JBFX) and its example page.
         "check_video.tool": (
             "check_video",
-            3,
-            "fb8d8d82eba7cc60e1fcb2fee6d1b2bf06b599e1c4aeb95a08bdcaf3ca4a143a",
+            4,
+            "5b0973d2f5b8e29c68b1905d556b9b17d93f4b99e17906129dfa69153fa61417",
         ),
         "read_video.tool": (
             "read_video",
