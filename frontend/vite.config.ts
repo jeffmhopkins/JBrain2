@@ -54,6 +54,9 @@ export default defineConfig({
         // The Coder desktop viewer must always come from the network, under Caddy's sandbox
         // CSP, never as this app from the fallback.
         navigateFallbackDenylist: [/^\/s\//, /^\/api\//, /^\/coder-vnc\.html/],
+        // The main chunk crossed Workbox's 2 MiB default; past the limit it is silently left out
+        // of the precache, and the installed PWA would no longer open offline.
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
       },
       manifest: {
         name: "JBrain",
