@@ -945,6 +945,36 @@ describe("FullBrainSurface", () => {
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
   });
 
+  it("tracks a music render from the call until its card lands", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield {
+        type: "tool_call",
+        id: "m1",
+        name: "generate_music",
+        arguments: { prompt: "ambient", seconds: 60, title: "Dock Lights" },
+      };
+      await gate;
+      yield { type: "tool_result", tool_call_id: "m1", ok: true, summary: "composed" };
+      yield { type: "text_delta", text: "Here it is." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "a song" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    // No step has arrived yet (the model loads and plans first), and the tracker is up.
+    await waitFor(() => expect(screen.getByText("Getting ready to compose")).toBeInTheDocument());
+    expect(screen.getByText("Dock Lights")).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.getByText("Here it is.")).toBeInTheDocument());
+    expect(screen.queryByText("Getting ready to compose")).toBeNull();
+  });
+
   it("sets each card where its call ran, so images and cards follow the prose in order", async () => {
     const image = (id: string): ChatEvent => ({
       type: "tool_view",

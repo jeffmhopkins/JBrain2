@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-14 (cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 (a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -76,7 +76,10 @@ Then, on the owner's word the same evening:
   metre and seed, through the same `ImageRenderService.music` path and the same
   refusal-not-eviction rule, shown as the `generated_music` chat card. The card is mock A of `../mocks/music-chat-card/` (owner's
   pick, 2026-12-14): the launcher's player, the musical frame, Loop and Download, details
-  behind a toggle.
+  behind a toggle. While the tool runs, the chat shows a live tracker in the card's place
+  (`agent/MusicComposeStatus.tsx`, owner 2026-12-15, the video render's pattern): the title,
+  a bar that sweeps while the model loads and plans, fills with the sampler's steps, and
+  creeps on while the audio decodes, an elapsed clock, and Stop.
 - **The loop toolkit (M2, done)** and jerv's `make_loop` (M5, the second tool):
   `music/loop.py` cuts the best-seamed whole-bar loop from a track (bar-aligned starts past
   the intro, a one-beat crossfade, gains set by how alike the two sides are so the level holds, into what followed the loop's last bar, a

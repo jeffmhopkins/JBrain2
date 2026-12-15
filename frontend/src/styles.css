@@ -39224,6 +39224,14 @@ button.plan-task-head {
   object-fit: cover;
   border-radius: 12px;
 }
+/* The live compose tracker (agent/MusicComposeStatus.tsx): the task bar in the music accent,
+   its track tinted so the empty part reads on the bubble. */
+.tv-music-live .tv-task-bar {
+  background: var(--mu-tint);
+}
+.tv-music-live .tv-task-fill {
+  background: var(--mu);
+}
 .tv-music-title {
   font-size: var(--fs-body);
   font-weight: 600;

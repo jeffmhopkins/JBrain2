@@ -30,6 +30,7 @@ import { ComputationPopover } from "./ComputationPopover";
 import { DeepResearchProgress, DeepestRunCard } from "./DeepResearchProgress";
 import { EntityWrites } from "./EntityWrites";
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
+import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
 import type { ReportReadAloud } from "./ReportPlayer";
@@ -992,6 +993,9 @@ function Bubble({
   // sources, entities, and flags below still read the full `message.text`, so they
   // resolve correctly the moment the turn finishes.
   const shownText = usePacedText(message.text, message.streaming);
+  // Read before the early returns below, so a bubble that renders nothing while it streams
+  // and something once it settles calls the same hooks on both renders.
+  const shared = useContext(ShareModeContext);
   if (message.role === "user") {
     const attachments = message.attachments ?? [];
     // Turn 0 of a note thread is the note itself, fenced as untrusted data for the model
@@ -1074,8 +1078,14 @@ function Bubble({
   // In-flight non-image tools that stream a phase label (analyze_video): a live status
   // line shows the phase ("Extracting frames…", "Analyzing frame 12/30") until the
   // result lands and the tool's final view replaces it.
+  // A music render shows its tracker from the call on, before any step arrives (the model
+  // load and planner report none), but only while streaming: a reopened turn whose call never
+  // settled must not tick forever.
   const liveStatuses = message.tools.filter(
-    (t) => !IMAGE_TOOL_NAMES.has(t.name) && t.ok === undefined && t.progress?.label,
+    (t) =>
+      !IMAGE_TOOL_NAMES.has(t.name) &&
+      t.ok === undefined &&
+      (t.progress?.label || (MUSIC_TOOL_NAMES.has(t.name) && message.streaming)),
   );
   // A live sub-agent fan attaches to its spawn_subagent call; the bubble must stay up
   // to host it (computed here so the streaming guard below can honor it too).
@@ -1169,7 +1179,6 @@ function Bubble({
   // EVERY proposal the turn staged, not the first: on the box a turn staged two address
   // corrections, the bubble drew one card ("1 of 1"), and the second sat unseen in
   // `staged` while the agent re-staged a duplicate of it.
-  const shared = useContext(ShareModeContext);
   const staged = [
     ...new Map(
       message.tools.flatMap((t): [string, ProposalRef][] =>
@@ -1349,6 +1358,8 @@ function Bubble({
           tool={it.tool}
           fan={nestFanInDr ? fanBlocks : undefined}
         />
+      ) : MUSIC_TOOL_NAMES.has(it.tool.name) ? (
+        <MusicComposeStatus key={it.key} tool={it.tool} />
       ) : (
         <LiveToolStatus key={it.key} tool={it.tool} />
       );
