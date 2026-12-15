@@ -260,7 +260,9 @@ art:
 
 The line, at most 300 characters, follows the house style in every picture painted in a game
 on that pack. `art` holds nothing else yet: a pack with another key there is refused, so one
-written for a later wave never loads with its places silently dropped.
+written for a later wave never loads with its places silently dropped. A look without a closing stop
+gets one, so it never runs on into the scene's words. The house style it follows is science
+fiction, so a dice-pool pack's look sits on top of that.
 
 ### What each UWP code means
 

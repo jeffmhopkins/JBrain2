@@ -447,7 +447,8 @@ def _art(raw: dict[str, Any], where: str) -> str:
     look = " ".join(_free_text(art, "look", f"{where} art").split())
     if len(look) > ART_LOOK_MAX:
         raise SettingError(f"{where}: `art.look` is at most {ART_LOOK_MAX} characters")
-    return look
+    # Its own sentence: a bare "frost on steel" would run on into the scene's words.
+    return look if not look or look[-1] in ".!?" else f"{look}."
 
 
 def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:

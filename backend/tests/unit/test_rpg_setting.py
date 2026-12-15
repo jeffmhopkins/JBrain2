@@ -101,6 +101,9 @@ def test_a_pack_s_look_is_one_line_of_its_art_block() -> None:
     assert s.parse_setting(pack()).look == ""
     got = s.parse_setting(pack(art={"look": "  Frost on steel,\n sodium-orange light. "}))
     assert got.look == "Frost on steel, sodium-orange light."
+    # Always its own sentence, so it never runs on into a scene's words.
+    assert s.parse_setting(pack(art={"look": "frost on steel"})).look == "frost on steel."
+    assert s.parse_setting(pack(art={"look": None})).look == ""
 
 
 @pytest.mark.parametrize(

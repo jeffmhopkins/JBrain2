@@ -1975,8 +1975,14 @@ async def test_a_game_s_pictures_carry_its_pack_s_look() -> None:
     await r.start(CTX, number)
     await settle(r)
     assert painter.painted[0]["look"] == "Frost on steel."
-    # A campaign whose pack can't be read paints in the house style alone.
+    # No campaign, or one the store can't read, paints in the house style alone.
     assert await r._pack_look(CTX, 404) == ""
+
+    async def broken(ctx: SessionContext, number: int) -> None:
+        raise OSError("unreadable")
+
+    store.campaign = broken  # type: ignore[method-assign]
+    assert await r._pack_look(CTX, 7) == ""
 
 
 def painted_runner(llm: FakeLlm, store: FakeStore, painter: FakePainter) -> RpgRunner:
