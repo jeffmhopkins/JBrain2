@@ -226,11 +226,15 @@ class _Runner:
     def __init__(self, refuse: Exception | None = None) -> None:
         self.refuse = refuse
         self.calls: list[tuple[str, str, str]] = []
+        self.modes: list[str | None] = []
 
-    async def start_turn(self, owner: str, session_id: str, message: str, *, max_live: int):  # noqa: ANN201
+    async def start_turn(  # noqa: ANN201
+        self, owner: str, session_id: str, message: str, *, max_live: int, mode: str | None = None
+    ):
         from jbrain.coder.runner import CoderTurn
 
         self.calls.append((owner, session_id, message))
+        self.modes.append(mode)
         if self.refuse is not None:
             raise self.refuse
         live = CoderTurn(session_id, SID)
@@ -263,6 +267,14 @@ def test_a_debug_turn_is_a_job_with_the_translated_events(
     assert result["events_total"] == 2
     assert result["reason"] is None
     assert runner.calls == [(OWNER, "11111111-1111-1111-1111-111111111111", "hi")]
+    assert runner.modes == [None]
+    r = client.post(
+        f"/api/debug/coder/sessions/{SID}/turn",
+        json={"message": "plan it", "mode": "plan"},
+        headers=_auth(key),
+    )
+    _poll(client, key, r.json()["job_id"])
+    assert runner.modes == [None, "plan"]
 
 
 def test_debug_turn_refusals(wired: tuple[TestClient, str, Sup, Any]) -> None:

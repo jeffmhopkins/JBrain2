@@ -378,9 +378,11 @@ class _FakeCoderRunner:
         *,
         max_live,  # noqa: ANN001
         attach=None,  # noqa: ANN001
+        mode=None,  # noqa: ANN001
     ):
         self.calls.append((principal_id, session_id, message, max_live))
         self.attach = attach
+        self.mode = mode
         if self.refuse is not None:
             raise self.refuse
         live = _LiveTurn(session_id)
@@ -411,6 +413,21 @@ def test_chat_hands_a_coder_turn_to_the_runner(
     assert r.status_code == 200 and r.headers["x-run-id"] == "run-c"
     assert sse_events(r.text) == [{"type": "text_delta", "text": "ok"}]
     assert [c[1:] for c in runner.calls] == [("sess-c", "fix the bug", 3)]
+    assert runner.mode is None
+
+
+def test_a_coder_turn_carries_the_owner_s_plan_build_pick(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-c", "", "active", (), (), NOW, NOW, agent="coder"))
+    runner = _FakeCoderRunner()
+    _coder_app(client, runner)
+    body = {"session_id": "sess-c", "message": "plan it", "coder_mode": "plan"}
+    assert client.post("/api/chat", json=body).status_code == 200
+    assert runner.mode == "plan"
+    body["coder_mode"] = "yolo"
+    assert client.post("/api/chat", json=body).status_code == 422
 
 
 @pytest.mark.parametrize(

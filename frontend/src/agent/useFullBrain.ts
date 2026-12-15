@@ -22,6 +22,7 @@ import type {
   ChatAttachment,
   ChatEvent,
   ChatRequest,
+  CoderMode,
   LiveRun,
   RunAnnouncement,
   SessionCreate,
@@ -415,6 +416,7 @@ export interface FullBrain {
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      coderMode?: CoderMode;
     },
   ) => Promise<boolean>;
   /** A note thread's OPEN question set — the questions its last turn ended on (§3b I6),
@@ -902,6 +904,7 @@ export function useFullBrain(
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      coderMode?: CoderMode;
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -1021,6 +1024,8 @@ export function useFullBrain(
       // A deferred tool call's finished result auto-resuming into the chat — framed
       // server-side as a data report so jerv acknowledges it (DEFERRED_TOOL_CALLS_PLAN P3).
       ...(opts?.deferredOutcome ? { deferred_outcome: true } : {}),
+      // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
+      ...(opts?.coderMode ? { coder_mode: opts.coderMode } : {}),
     };
     // Uploads succeeded and the turn is under way — `send` resolves HERE so the composer
     // clears the typed text and staged files immediately, rather than staying populated

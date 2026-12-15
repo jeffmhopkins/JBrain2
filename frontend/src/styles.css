@@ -10922,80 +10922,171 @@ button.small {
   font-size: var(--fs-micro);
 }
 
-/* A Coder turn's plan: a read-only checklist at the head of the turn (CoderPlanCard.tsx;
-   binding mock docs/mocks/coder-session/a-own-screen.html). */
-.fb-shell .coder-plan {
+/* A Coder session's plan (CoderPlanCard.tsx; binding mock
+   docs/mocks/coder-session/a-own-screen.html): a read-only checklist at the head of the turn,
+   in a tool step, and in the plan line's sheet. Not scoped to .fb-shell because that sheet
+   opens outside the transcript; sized off --font-scale all the same, since in a turn it
+   reads beside the chat's prose. */
+.coder-plan {
   display: flex;
   flex-direction: column;
-  gap: calc(6px * var(--font-scale));
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  gap: calc(8px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale))
+    calc(8px * var(--font-scale));
   margin-bottom: calc(8px * var(--font-scale));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-card);
-}
-.fb-shell .coder-plan-head {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--font-scale));
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.fb-shell .coder-plan-head b {
-  flex: 1;
   color: var(--text);
-  font-weight: 500;
+}
+/* The sheet frames it and titles it already: no card in a card. */
+.coder-plan.bare {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+}
+.fb-shell .fb-step-di .coder-plan {
+  margin: calc(4px * var(--font-scale)) 0 calc(2px * var(--font-scale));
+  background: var(--surface-2);
+}
+.coder-plan-head {
+  display: flex;
+  align-items: baseline;
+  gap: calc(8px * var(--font-scale));
+}
+.coder-plan-head b {
+  flex: 1;
+  font-weight: 600;
   font-size: var(--fs-secondary);
 }
-.fb-shell .coder-plan ul {
-  margin: 0;
+.coder-plan-count {
+  margin-left: auto;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.coder-plan.bare .coder-plan-count {
+  margin-left: 0;
+}
+.coder-plan-bar {
+  display: flex;
+  gap: 3px;
+  height: 4px;
+}
+.coder-plan-bar i {
+  flex: 1;
+  border-radius: var(--r-pill);
+  background: var(--border);
+}
+.coder-plan-bar i.completed {
+  background: var(--green);
+}
+.coder-plan-bar i.in_progress {
+  background: var(--steel);
+}
+.coder-plan ol {
+  margin: 0 calc(-6px * var(--font-scale));
   padding: 0;
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: calc(6px * var(--font-scale));
+  gap: calc(1px * var(--font-scale));
 }
-.fb-shell .coder-plan-item {
+.coder-plan-item {
   display: flex;
-  align-items: center;
-  gap: calc(9px * var(--font-scale));
+  align-items: flex-start;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(5px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 8px;
   font-size: var(--fs-secondary);
+  line-height: 1.4;
+  color: var(--text-2);
 }
-.fb-shell .coder-plan-box {
-  width: calc(14px * var(--font-scale));
-  height: calc(14px * var(--font-scale));
+/* The step being worked on is the one to read: lifted onto the info tint. */
+.coder-plan-item.in_progress {
+  background: var(--steel-tint);
+  color: var(--text);
+}
+.coder-plan-item.now .coder-plan-text {
+  color: var(--text);
+  font-weight: 500;
+}
+.coder-plan-item.completed {
+  color: var(--text-3);
+}
+.coder-plan-item.completed .coder-plan-text {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--text-3) 70%, transparent);
+}
+/* em, so the glyph tracks its own line and sits centered on the first line of a long one. */
+.coder-plan-ic {
   flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  border: 1.5px solid var(--text-3);
-  font-size: calc(9px * var(--font-scale));
-  color: var(--bg);
+  width: 1.2em;
+  height: 1.2em;
+  margin-top: 0.1em;
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-.fb-shell .coder-plan-text {
+.coder-plan-ic.pending {
+  stroke: var(--text-3);
+}
+.coder-plan-ic.completed circle {
+  fill: var(--green);
+  stroke: none;
+}
+.coder-plan-ic.completed path {
+  stroke: var(--surface);
+  stroke-width: 1.8;
+}
+.coder-plan-ic.in_progress .trk {
+  stroke: color-mix(in srgb, var(--steel) 30%, transparent);
+}
+.coder-plan-ic.in_progress .arc {
+  stroke: var(--steel);
+  stroke-width: 2;
+  transform-origin: 8px 8px;
+  animation: spin-rot 1.4s linear infinite;
+}
+.coder-plan-ic.in_progress .dot {
+  fill: var(--steel);
+  stroke: none;
+}
+.coder-plan-main {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
 }
-.fb-shell .coder-plan-st {
-  flex: none;
+.coder-plan-st {
   font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-.fb-shell .coder-plan-item.completed {
-  color: var(--text-3);
-}
-.fb-shell .coder-plan-item.completed .coder-plan-text {
-  text-decoration: line-through;
-}
-.fb-shell .coder-plan-item.completed .coder-plan-box {
-  background: var(--green);
-  border-color: var(--green);
-}
-.fb-shell .coder-plan-item.in_progress .coder-plan-box {
-  border: 1.5px dashed var(--steel);
-}
-.fb-shell .coder-plan-item.in_progress .coder-plan-st {
   color: var(--steel-text);
+}
+.coder-plan-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.coder-plan-pri {
+  flex: none;
+  margin-top: calc(2px * var(--font-scale));
+  padding: 0 calc(6px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  font-size: var(--fs-micro);
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .coder-plan-ic.in_progress .arc {
+    animation: none;
+  }
 }
 
 /* The Coder agent's question for the owner (CoderAskCard.tsx; mock

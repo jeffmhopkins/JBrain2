@@ -69,6 +69,8 @@ class Agent:
         self.new_result: dict[str, Any] | None = None
         self.boot = "boot-1"
         self.resume_hangs = False
+        self.mode: str | None = None
+        self.mode_error: dict[str, Any] | None = None
 
     # --- writing ---
 
@@ -118,6 +120,12 @@ class Agent:
             if self.load_fails:
                 self.reply(msg["id"], error={"code": 1, "message": "no such session"})
             elif not self.load_hangs:
+                self.reply(msg["id"], {})
+        elif method == "session/set_mode":
+            if self.mode_error is not None:
+                self.reply(msg["id"], error=self.mode_error)
+            else:
+                self.mode = msg["params"]["modeId"]
                 self.reply(msg["id"], {})
         elif method == "session/prompt":
             self.prompt = msg
@@ -407,6 +415,51 @@ async def test_a_second_turn_keeps_the_agent_s_session() -> None:
     await _finish(live)
     assert agent.methods().count("initialize") == 1
     assert agent.methods().count("session/prompt") == 2
+
+
+async def test_the_owner_s_mode_is_set_on_the_agent_before_every_prompt() -> None:
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "plan it", max_live=2, mode="plan")
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/new", "session/set_mode", "session/prompt"]
+    set_mode = agent.received[2]
+    assert set_mode["params"] == {"sessionId": "ses_new", "modeId": "plan"}
+    # Sent again on a known session: OpenCode keeps the mode in memory only.
+    _, live = await runner.start_turn(OWNER, CHAT, "build it", max_live=2, mode="build")
+    await _finish(live)
+    assert agent.methods()[-2:] == ["session/set_mode", "session/prompt"]
+    assert agent.mode == "build" and _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_a_refused_plan_mode_never_falls_through_to_a_building_turn() -> None:
+    agent = Agent()
+    agent.mode_error = {"code": -32602, "message": "Invalid mode"}
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "plan it", max_live=2, mode="plan")
+    await _finish(live)
+    assert "session/prompt" not in agent.methods()
+    assert _events(live)[-1] == {"type": "done", "stop_reason": "interrupted"}
+    assert live.reason is not None and "plan mode" in live.reason
+    assert runlog.runs[run_id]["status"] == "error"
+
+
+async def test_a_refused_build_mode_still_runs_the_turn() -> None:
+    agent = Agent()
+    agent.mode_error = {"code": -32602, "message": "Invalid mode"}
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "go", max_live=2, mode="build")
+    await _finish(live)
+    assert agent.methods()[-1] == "session/prompt"
+    assert _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_an_unknown_mode_is_refused_before_the_turn_opens() -> None:
+    runner = await _booted(_runner(Agent()))
+    with pytest.raises(TurnRefused) as exc:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=2, mode="yolo")
+    assert exc.value.status == 422
 
 
 async def test_a_restarted_agent_resumes_the_session_when_advertised() -> None:

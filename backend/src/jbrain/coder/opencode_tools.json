@@ -1,7 +1,7 @@
 {
   "opencode_version": "1.19.6",
   "recorded_with": {
-    "config_sha256": "2aaa5fb916176f9881e48664ff7c05a9ff6ce80646d416fb2ef32c7b5062e26c",
+    "config_sha256": "a9af710d8ef340ab1559df3d038b3a080c8f64ab2c10aff2c685b2a6a86a2096",
     "env": {
       "OPENCODE_DISABLE_AUTOUPDATE": "1",
       "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",

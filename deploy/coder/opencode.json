@@ -53,6 +53,45 @@
   },
   "instructions": ["/opt/coder/AGENTS.md"],
   "permission": "allow",
+  "agent": {
+    "plan": {
+      "permission": {
+        "edit": "deny",
+        "shell_start": "deny",
+        "shell_send": "deny",
+        "desktop_click": "deny",
+        "desktop_drag": "deny",
+        "desktop_key": "deny",
+        "desktop_type": "deny",
+        "bash": {
+          "*": "deny",
+          "ls*": "allow",
+          "pwd": "allow",
+          "cat *": "allow",
+          "head *": "allow",
+          "tail *": "allow",
+          "wc *": "allow",
+          "rg *": "allow",
+          "grep *": "allow",
+          "tree*": "allow",
+          "file *": "allow",
+          "stat *": "allow",
+          "du *": "allow",
+          "which *": "allow",
+          "git status*": "allow",
+          "git log*": "allow",
+          "git diff*": "allow",
+          "git show*": "allow",
+          "git branch": "allow",
+          "git blame *": "allow",
+          "git ls-files*": "allow",
+          "git rev-parse *": "allow",
+          "git grep *": "allow",
+          "*>*": "deny"
+        }
+      }
+    }
+  },
   "formatter": false,
   "lsp": false
 }

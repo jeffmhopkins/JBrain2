@@ -191,9 +191,9 @@ describe("CoderSessionScreen", () => {
     expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();
     // The plan line over the composer keeps it in reach once the card scrolls away.
-    const line = screen.getByRole("button", { name: /^Plan/ });
+    const line = screen.getByRole("button", { name: /^Plan: Add a test.*, 1 of 3 done$/ });
     expect(line).toHaveTextContent("Add a test");
-    expect(line).toHaveTextContent("1 of 3 done");
+    expect(line).toHaveTextContent("1/3");
     fireEvent.click(line);
     expect(await screen.findByRole("dialog", { name: "Plan" })).toBeInTheDocument();
     expect(screen.getAllByText("Run the suite")).toHaveLength(2);
@@ -350,6 +350,57 @@ describe("CoderSessionScreen", () => {
     fireEvent.click(screen.getByLabelText("Send"));
     await waitFor(() => expect(chat).toHaveBeenCalled());
     expect(chat.mock.calls[0]?.[0]).toMatchObject({ session_id: "chat-1", message: "add a test" });
+  });
+
+  it("sends Build by default, Plan once toggled, and builds a plan with one tap", async () => {
+    const chat = vi.fn(async function* (_body: ChatRequest): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "1. Add the test. 2. Fix the bug." };
+      yield { type: "done", stop_reason: "end_turn" };
+    });
+    const d = stubFullBrainDeps({ listSessions: vi.fn(async () => [CHAT]), chat });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    await screen.findByText("Tell the coder what to change.");
+    const modes = screen.getByRole("group", { name: "Agent mode" });
+    const build = within(modes).getByRole("button", { name: "Build" });
+    expect(build).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
+    expect(screen.getByText("Reads and proposes; changes nothing.")).toBeInTheDocument();
+    expect(localStorage.getItem("jbrain.coder.mode.s1")).toBe("plan");
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "fix the bug" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    await waitFor(() => expect(chat).toHaveBeenCalledTimes(1));
+    expect(chat.mock.calls[0]?.[0]).toMatchObject({ message: "fix the bug", coder_mode: "plan" });
+    fireEvent.click(await screen.findByRole("button", { name: "Build this plan" }));
+    await waitFor(() => expect(chat).toHaveBeenCalledTimes(2));
+    expect(chat.mock.calls[1]?.[0]).toMatchObject({
+      message: "The plan is approved. Go ahead and build it.",
+      coder_mode: "build",
+    });
+    expect(build).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("jbrain.coder.mode.s1")).toBeNull();
+  });
+
+  it("offers no build after a Build turn, and remembers a Plan pick on this device", async () => {
+    localStorage.setItem("jbrain.coder.mode.s1", "plan");
+    const chat = vi.fn(async function* (_body: ChatRequest): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "Done." };
+      yield { type: "done", stop_reason: "end_turn" };
+    });
+    const d = stubFullBrainDeps({ listSessions: vi.fn(async () => [CHAT]), chat });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    await screen.findByText("Tell the coder what to change.");
+    const modes = screen.getByRole("group", { name: "Agent mode" });
+    expect(within(modes).getByRole("button", { name: "Plan" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(within(modes).getByRole("button", { name: "Build" }));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByLabelText("Send"));
+    await screen.findByText("Done.");
+    expect(chat.mock.calls[0]?.[0]).toMatchObject({ coder_mode: "build" });
+    fireEvent.click(within(modes).getByRole("button", { name: "Plan" }));
+    expect(screen.queryByRole("button", { name: "Build this plan" })).toBeNull();
   });
 
   it("attaches files: uploaded into this chat, their ids riding the turn", async () => {

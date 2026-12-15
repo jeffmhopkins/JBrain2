@@ -1484,6 +1484,30 @@ OpenCode compacts. Because the base config now says the model takes images, the 
 decoder runs as `/usr/bin/python3 -I`, and each session has at most 12 new images
 re-encoded a minute, so one session cannot hold the supervisor's two decoder slots.
 
+#### Plan mode (2026-12-15)
+
+OpenCode lists its primary agents as ACP session modes: `build` (its default) and `plan`, its
+read-only agent, which OpenCode tells it is in plan mode every turn and tells again when it
+moves back to build. The chat's mode bar over the composer picks one per turn (Build by
+default, the pick kept per session on the device), and the turn carries it (`/chat`'s
+`coder_mode`, the debug turn's `mode`). The runner sends `session/set_mode` before every
+prompt, not only on a change: OpenCode keeps a session's mode in memory only and sends no
+`current_mode_update`, so after an agent restart or a reload its mode is unknown until it is
+set. A refused `plan` interrupts the turn rather than letting it build; a refused `build` is
+logged and the turn runs. Once a plan turn has answered, **Build this plan** switches to Build
+and sends the approval. OpenCode's own `plan_exit` question is CLI-only, so the approval is
+ours.
+
+The plan agent is read-only by the image's config, not by its prompt alone: OpenCode merges
+the user's `permission` over each agent's own, so the base config's `"permission": "allow"`
+was also undoing plan's `edit: deny`. `agent.plan.permission` in `deploy/coder/opencode.json`
+denies `edit` (which hides edit, write and apply_patch from the model), the background-command
+server's `shell_start` and `shell_send`, the desktop's click, drag, key and type, and every
+`bash` command but a list of reading ones (`ls`, `cat`, `rg`, `git log`/`diff`/`show`/`status`
+and the like), with any command holding a `>` denied. The tool recorder runs a plan-mode turn
+too and fails if the plan agent is sent a tool or schema the build agent is not, or any of
+the writing tools; the plan set is a subset, so the route's allowlist is unchanged.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model, and the PWA switch.*
@@ -1660,7 +1684,7 @@ types a secret into a page there, is outside what the box can fence.
 | …with diff content | `tool_view` with a **new** `diff` payload (path, old, new; capped) | the diff view |
 | …with terminal content | `tool_result` summary = the output's tail | the row's result |
 | `plan` | **new** `plan` event (entries with status) | the plan card |
-| `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` | none (consumed, logged) | — |
+| `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` (never sent by the pinned OpenCode; the runner sets the mode every turn instead, see Plan mode) | none (consumed, logged) | — |
 | `session/prompt` result `stopReason` | `done` | end of turn; `refusal`/`max_tokens` shown as the turn's note |
 | proxy usage (not ACP) | `usage` | context meter and sheet |
 
