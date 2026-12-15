@@ -35,11 +35,13 @@ class _Sidecar:
         self.polls, self.end, self.busy = polls, end, busy
         self.projects: list[bytes] = []
         self.params: list[dict[str, str]] = []
+        self.deleted = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/healthz":
-            return httpx.Response(200, json={"ok": True, "cli": True, "gsap": True})
+            busy = "j1" if self.polls > 0 and self.projects else None
+            return httpx.Response(200, json={"ok": True, "cli": True, "busy_job": busy})
         if path == "/jobs" and request.method == "POST":
             if self.busy:
                 return httpx.Response(409, json={"detail": "a render is already running"})
@@ -55,6 +57,8 @@ class _Sidecar:
         if path == "/jobs/j1/poster":
             return httpx.Response(200, content=b"jpeg")
         if path == "/jobs/j1" and request.method == "DELETE":
+            self.deleted += 1
+            self.polls = 0
             return httpx.Response(200, json=self._job("cancelled"))
         if path == "/lint":
             return httpx.Response(200, json={"ok": True, "findings": []})
@@ -290,6 +294,26 @@ def test_one_probe_at_a_time_and_unknown_ids_are_404() -> None:
         with pytest.raises(HTTPException) as missing:
             await debug_video.probe_status("nope", PRINCIPAL)
         assert missing.value.status_code == 404
+
+    asyncio.run(go())
+
+
+def test_stop_ends_a_running_probe_and_its_render() -> None:
+    sidecar = _Sidecar(polls=10_000)
+    request = _request(_client(sidecar))
+
+    async def go() -> None:
+        body = debug_video.ProbeRequest(seconds=2, width=320, height=180)
+        started = await debug_video.start_probe(body, request, PRINCIPAL)
+        for _ in range(200):
+            if (await debug_video.probe_status(started.id, PRINCIPAL)).state == "running":
+                break
+            await asyncio.sleep(0.01)
+        assert await debug_video.stop_render(request, PRINCIPAL) == {"stopped": "j1"}
+        probe = await _finish(started.id)
+        assert (probe.state, probe.error) == ("failed", "stopped")
+        assert sidecar.deleted == 1
+        assert await debug_video.stop_render(request, PRINCIPAL) == {"stopped": None}
 
     asyncio.run(go())
 

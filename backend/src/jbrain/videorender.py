@@ -20,7 +20,7 @@ import base64
 import io
 import re
 import tarfile
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 
 import httpx
@@ -151,7 +151,7 @@ class VideoRenderClient:
     async def output(self, job_id: str) -> bytes:
         return (await self._call("GET", f"/jobs/{job_id}/output")).content
 
-    async def stream_output(self, job_id: str) -> AsyncIterator[bytes]:
+    async def stream_output(self, job_id: str) -> AsyncGenerator[bytes, None]:
         """The MP4 in chunks, for passing a long video on without holding it in memory."""
         try:
             async with (

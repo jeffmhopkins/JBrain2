@@ -142,17 +142,21 @@ async def start_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
 async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -> None:
     try:
         project = await asyncio.to_thread(_project, body)
+        if probe.state != "building":  # stopped while it was being built
+            return
         probe.free_before_gb = probe.min_free_gb = _free_gb()
         started = time.monotonic()
         job = await client.start(project, fps=body.fps, quality=body.quality)
         probe.state, probe.sidecar_job = "running", job.id
-        while job.state == "running":
+        while job.state == "running" and probe.state == "running":
             await asyncio.sleep(_POLL_SECONDS)
             job = await client.status(job.id)
             probe.stage, probe.done, probe.total = job.stage, job.done, job.total
             free = _free_gb()
             if free is not None and (probe.min_free_gb is None or free < probe.min_free_gb):
                 probe.min_free_gb = free
+        if probe.state != "running":  # stopped by /stop
+            return
         elapsed = time.monotonic() - started
         probe.render_s = round(elapsed, 1)
         if job.state != "done":
@@ -162,7 +166,8 @@ async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -
         probe.realtime_factor = round(body.seconds / elapsed, 3) if elapsed > 0 else None
         probe.state = "done"
     except VideoRenderError as exc:
-        probe.state, probe.error = "failed", str(exc)
+        if probe.error != "stopped":
+            probe.state, probe.error = "failed", str(exc)
     except Exception as exc:  # noqa: BLE001 - a probe that dies must not read as running
         probe.state, probe.error = "failed", f"{type(exc).__name__}: {exc}"
 
@@ -194,11 +199,34 @@ async def probe_video(probe_id: str, request: Request, _p: DebugDep) -> Streamin
         first = b""
 
     async def body() -> AsyncIterator[bytes]:
-        yield first
-        async for chunk in chunks:
-            yield chunk
+        try:
+            yield first
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            # A viewer that hangs up must not leave the sidecar connection open.
+            await chunks.aclose()
 
     return StreamingResponse(body(), media_type="video/mp4")
+
+
+@router.post("/stop")
+async def stop_render(request: Request, _p: DebugDep) -> dict[str, object]:
+    """Stop whatever the sidecar is rendering, probe or not, found by asking it: a 15 min
+    probe would otherwise hold the renderer with no way to end it short of a restart, and
+    an api restart mid-probe leaves a render nothing here remembers."""
+    request.state.debug_detail = "video stop"
+    client = _client(request)
+    try:
+        busy = (await client.health()).get("busy_job")
+        if isinstance(busy, str) and busy:
+            await client.delete(busy)
+    except VideoRenderError as exc:
+        raise _raise(exc) from exc
+    for probe in _PROBES.values():
+        if probe.state in ("building", "running"):
+            probe.state, probe.error = "failed", "stopped"
+    return {"stopped": busy or None}
 
 
 class PageRequest(BaseModel):

@@ -27,6 +27,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import tarfile
 import time
 import uuid
@@ -51,6 +52,14 @@ BASE_TIMEOUT_S = 300.0
 LINT_TIMEOUT_S = 120.0
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
+# The page declares its own length, so the sidecar bounds it: a page saying ten hours would
+# otherwise get a ten-hour timeout and fill the scratch volume with frames.
+MAX_VIDEO_SECONDS = float(os.environ.get("VIDEORENDER_MAX_VIDEO_SECONDS", "900"))
+# Scratch shares the host's disk with the database. A render that leaves less than this free
+# is stopped rather than allowed to fill it.
+MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
+# Each lint or snapshot starts its own Chrome beside a render, under one mem_limit.
+MAX_ONE_SHOTS = 2
 QUALITIES = {"draft": "draft", "standard": "looks"}
 # GSAP ships inside the HyperFrames package (vendored, so the box needs no CDN). Every
 # project gets it at a fixed path, so a page loads `vendor/gsap.min.js` and the api never
@@ -117,6 +126,7 @@ class JobOut(BaseModel):
 
 _jobs: dict[str, Job] = {}
 _lock = asyncio.Lock()
+_one_shots = 0
 
 
 def _child_env(work: Path) -> dict[str, str]:
@@ -125,11 +135,33 @@ def _child_env(work: Path) -> dict[str, str]:
     # The root is read-only and /tmp a small tmpfs the CLI refuses to start on (it wants
     # ~1 GB free for frames), so HOME (its caches) is on scratch and TMPDIR is inside the
     # job's own directory, which goes when the job's files do.
-    home, tmp = SCRATCH / "home", work / "tmp"
+    home, tmp = work / "home", work / "tmp"
     for path in (home, tmp):
         path.mkdir(parents=True, exist_ok=True)
     env["HOME"], env["TMPDIR"] = str(home), str(tmp)
     return env
+
+
+async def _spawn(cmd: list[str], work: Path, **kwargs: object) -> asyncio.subprocess.Process:
+    """The CLI in its own process group: node starts Chrome workers and ffmpeg, and a kill
+    has to reach all of them, not leave them rendering into a deleted directory."""
+    return await asyncio.create_subprocess_exec(
+        *cmd,
+        env=_child_env(work),
+        cwd=str(work),
+        start_new_session=True,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+async def _kill_group(proc: asyncio.subprocess.Process | None) -> None:
+    if proc is None:
+        return
+    # Even when node has exited: a Chrome or ffmpeg it started may still hold the group.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(Exception):
+        await proc.wait()
 
 
 def _wipe(path: Path) -> None:
@@ -158,11 +190,14 @@ app = FastAPI(lifespan=_lifespan)
 
 @app.get("/healthz")
 async def healthz() -> dict[str, object]:
+    busy = _busy()
     return {
         "ok": True,
         "cli": Path(CLI).exists(),
         "gsap": _gsap_source() is not None,
-        "busy": _busy() is not None,
+        "busy": busy is not None,
+        # So a caller that lost track of a render (an api restart) can still stop it.
+        "busy_job": busy.id if busy else None,
     }
 
 
@@ -203,14 +238,23 @@ def unpack(tar_path: Path, dest: Path) -> None:
             tar.extractall(dest, filter="data")
     except (tarfile.TarError, OSError) as exc:
         raise HTTPException(400, f"not a readable project tarball: {exc}") from exc
-    if not (dest / "index.html").is_file():
+    index = dest / "index.html"
+    if not index.is_file():
         raise HTTPException(400, "project has no index.html")
+    seconds = video_seconds(index.read_text(errors="replace"))
+    if seconds > MAX_VIDEO_SECONDS:
+        raise HTTPException(413, f"video is {seconds:g} s; the most is {MAX_VIDEO_SECONDS:g} s")
     gsap = _gsap_source()
     if gsap is not None:
         target = dest / GSAP_PATH
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.unlink(missing_ok=True)
-        shutil.copyfile(gsap, target)
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.is_dir():
+                shutil.rmtree(target)
+            target.unlink(missing_ok=True)
+            shutil.copyfile(gsap, target)
+        except OSError as exc:
+            raise HTTPException(400, f"project's {GSAP_PATH} cannot be replaced") from exc
 
 
 def parse_progress(line: str) -> tuple[str, int, int] | None:
@@ -240,7 +284,8 @@ def video_seconds(index_html: str) -> float:
 async def _run_job(job: Job) -> None:
     project = job.dir / "project"
     html = (project / "index.html").read_text(errors="replace")
-    timeout = BASE_TIMEOUT_S + SECONDS_PER_VIDEO_SECOND * video_seconds(html)
+    seconds = min(video_seconds(html), MAX_VIDEO_SECONDS)
+    timeout = BASE_TIMEOUT_S + SECONDS_PER_VIDEO_SECOND * seconds
     cmd = [
         "nice", "-n", "10", CLI, "render", str(project),
         "-o", str(job.output),
@@ -252,24 +297,25 @@ async def _run_job(job: Job) -> None:
         "--strict",
     ]  # fmt: skip
     try:
-        job.proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            env=_child_env(job.dir),
-            cwd=str(job.dir),
+        job.proc = await _spawn(
+            cmd, job.dir, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
         await asyncio.wait_for(_follow(job), timeout=timeout)
         code = await job.proc.wait()
         if job.state == "cancelled":
+            return
+        if job.error:  # stopped by the disk watchdog
+            job.state = "failed"
             return
         if code != 0 or not job.output.is_file():
             job.state = "failed"
             job.error = _brief("\n".join(job.log_tail[-12:])) or f"render exited {code}"
             return
         # The poster is a nicety; a video without one is still the video.
-        with contextlib.suppress(OSError):
-            await _make_poster(job)
+        with contextlib.suppress(OSError, TimeoutError):
+            await asyncio.wait_for(_make_poster(job), timeout=60)
+        if job.state == "cancelled":
+            return
         job.state = "done"
         job.stage = "done"
     except TimeoutError:
@@ -282,21 +328,38 @@ async def _run_job(job: Job) -> None:
         job.error = repr(exc)
     finally:
         job.finished = time.monotonic()
-        _wipe(job.dir / "project")
-        _wipe(job.dir / "tmp")
+        for name in ("project", "tmp", "home"):
+            _wipe(job.dir / name)
+        if job.state == "cancelled":
+            # The delete wiped it already, but it raced the dying group; this runs after.
+            _wipe(job.dir)
 
 
 async def _follow(job: Job) -> None:
+    """Read the CLI's output in chunks, not lines: its progress bar redraws with `\r` and no
+    newline, and a long render's redraws would overrun asyncio's line limit."""
     assert job.proc and job.proc.stdout
-    async for raw in job.proc.stdout:
-        line = raw.decode(errors="replace").rstrip()
-        progress = parse_progress(line)
-        if progress is not None:
-            job.stage, job.done, job.total = progress
-            continue
-        if line and "█" not in line:
-            job.log_tail.append(line)
-            del job.log_tail[:-40]
+    pending = ""
+    while chunk := await job.proc.stdout.read(65536):
+        pending += chunk.decode(errors="replace")
+        *lines, pending = re.split(r"[\r\n]", pending)
+        for line in lines:
+            _take_line(job, line.rstrip())
+        pending = pending[-65536:]
+        if shutil.disk_usage(SCRATCH).free < MIN_FREE_BYTES:
+            job.error = f"stopped: under {MIN_FREE_BYTES // 1024**3} GB of disk left"
+            await _kill_group(job.proc)
+            return
+    _take_line(job, pending.rstrip())
+
+
+def _take_line(job: Job, line: str) -> None:
+    progress = parse_progress(line)
+    if progress is not None:
+        job.stage, job.done, job.total = progress
+    elif line and "█" not in line:
+        job.log_tail.append(line)
+        del job.log_tail[:-40]
 
 
 def _brief(text: str) -> str:
@@ -305,11 +368,7 @@ def _brief(text: str) -> str:
 
 
 async def _kill(job: Job) -> None:
-    if job.proc and job.proc.returncode is None:
-        with contextlib.suppress(ProcessLookupError):
-            job.proc.kill()
-        with contextlib.suppress(Exception):
-            await job.proc.wait()
+    await _kill_group(job.proc)
 
 
 async def _make_poster(job: Job) -> None:
@@ -370,7 +429,8 @@ async def start_job(
         try:
             await _receive(request, job.dir / "project.tar")
             unpack(job.dir / "project.tar", job.dir / "project")
-        except HTTPException:
+        except BaseException:
+            # A refusal, a dropped upload or a full disk: none may leave the files behind.
             _wipe(job.dir)
             raise
         (job.dir / "project.tar").unlink(missing_ok=True)
@@ -426,21 +486,24 @@ async def delete_job(job_id: str) -> JobOut:
 
 async def _one_shot(request: Request, cmd_tail: list[str], timeout: float) -> tuple[Path, str]:
     """Unpack a project into its own scratch dir and run one short CLI command over it. Lint
-    and snapshots run beside a render, so they never wait for one."""
+    and snapshots run beside a render, so they never wait for one; at most MAX_ONE_SHOTS at
+    once, because each is its own Chrome under the render's memory limit."""
+    global _one_shots
+    if _one_shots >= MAX_ONE_SHOTS:
+        raise HTTPException(409, "too many checks running; try again in a moment")
+    _one_shots += 1
     work = SCRATCH / f"q-{uuid.uuid4().hex}"
+    proc: asyncio.subprocess.Process | None = None
     try:
         await _receive(request, work / "project.tar")
         unpack(work / "project.tar", work / "project")
-        proc = await asyncio.create_subprocess_exec(
-            "nice", "-n", "10", CLI, *cmd_tail[:1], str(work / "project"), *cmd_tail[1:],
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=_child_env(work), cwd=str(work),
-        )  # fmt: skip
+        cmd = ["nice", "-n", "10", CLI, cmd_tail[0], str(work / "project"), *cmd_tail[1:]]
+        proc = await _spawn(
+            cmd, work, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
         try:
             out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:
-            with contextlib.suppress(ProcessLookupError):
-                proc.kill()
             raise HTTPException(504, f"took over {int(timeout)} s") from None
         if proc.returncode not in (0, 1):
             raise HTTPException(502, _brief(err.decode(errors="replace")) or "CLI failed")
@@ -448,6 +511,10 @@ async def _one_shot(request: Request, cmd_tail: list[str], timeout: float) -> tu
     except BaseException:
         _wipe(work)
         raise
+    finally:
+        # Timeout, refusal or a caller that hung up: the Chrome it started goes with it.
+        await _kill_group(proc)
+        _one_shots -= 1
 
 
 @app.post("/lint")
@@ -477,7 +544,7 @@ async def snapshots(request: Request, at: str = Query(min_length=1)) -> dict[str
     shots = "shots"
     work, _ = await _one_shot(
         request,
-        ["snapshot", "--at", ",".join(str(t) for t in times), "--no-end", "--keep", "-o", shots],
+        ["snapshot", "--at", ",".join(f"{t:g}" for t in times), "--no-end", "--keep", "-o", shots],
         SNAPSHOT_TIMEOUT_S,
     )
     try:

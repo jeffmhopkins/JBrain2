@@ -40,13 +40,20 @@ if cmd == "render":
     if "BROKEN" in page:
         print("Error: composition has zero duration", flush=True)
         sys.exit(1)
+    if "ORPHAN" in page:
+        import subprocess
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        Path(os.environ["VR_TEST_OUT"], "child.pid").write_text(str(child.pid))
+        time.sleep(60)
+    if "NOISY" in page:
+        sys.stdout.write("bar\\r" * 50_000)
     for done in range(1, 4):
         print("@hf-progress " + json.dumps({"code": "capture", "done": done, "total": 3}))
         print("  ████░░ 40%  Capturing", flush=True)
         if "SLOW" in page:
             time.sleep(0.5)
     out.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42fake-video")
-    Path(os.environ["HOME"], "env.json").write_text(json.dumps(dict(os.environ)))
+    Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
 elif cmd == "lint":
     print(json.dumps({
         "ok": True, "errorCount": 0, "warningCount": 1,
@@ -85,6 +92,8 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
     cli.chmod(0o755)
     monkeypatch.setattr(module, "SCRATCH", tmp_path / "scratch")
     monkeypatch.setattr(module, "CLI", str(cli))
+    monkeypatch.setattr(module, "_CHILD_ENV_KEEP", (*module._CHILD_ENV_KEEP, "VR_TEST_OUT"))
+    monkeypatch.setenv("VR_TEST_OUT", str(tmp_path))
     return module
 
 
@@ -205,12 +214,83 @@ def test_the_child_sees_only_the_environment_it_needs(
     monkeypatch.setenv("JBRAIN_DATABASE_URL", "postgresql://secret")
     monkeypatch.setenv("PRODUCER_RESTRICT_PAGE_NETWORK", "false")
     _wait(client, client.post("/jobs", content=_project()).json()["id"])
-    env = json.loads((server.SCRATCH / "home" / "env.json").read_text())
+    env = json.loads((server.SCRATCH.parent / "env.json").read_text())
     assert "JBRAIN_DATABASE_URL" not in env
     assert env["PRODUCER_RESTRICT_PAGE_NETWORK"] == "true"
     assert env["HYPERFRAMES_NO_TELEMETRY"] == "1"
     assert env["DO_NOT_TRACK"] == "1"
     assert env["TMPDIR"].startswith(str(server.SCRATCH))
+
+
+def test_cancelling_kills_the_whole_process_group(
+    client: TestClient, server: types.ModuleType
+) -> None:
+    """The CLI starts Chrome workers and ffmpeg; killing only node would leave them running
+    into a deleted directory."""
+    import os
+
+    job = client.post("/jobs", content=_project("ORPHAN")).json()
+    pid_file = server.SCRATCH.parent / "child.pid"
+    for _ in range(200):
+        if pid_file.exists() and pid_file.read_text():
+            break
+        time.sleep(0.05)
+    child = int(pid_file.read_text())
+    client.delete(f"/jobs/{job['id']}")
+    for _ in range(100):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        # A killed child stays a zombie until reaped; its state says it is dead.
+        stat = Path(f"/proc/{child}/stat")
+        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the grandchild outlived its job")
+
+
+def test_carriage_return_progress_does_not_break_a_render(client: TestClient) -> None:
+    job = _wait(client, client.post("/jobs", content=_project("NOISY")).json()["id"])
+    assert job["state"] == "done"
+
+
+def test_a_render_that_would_fill_the_disk_is_stopped(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "MIN_FREE_BYTES", 1 << 62)
+    job = _wait(client, client.post("/jobs", content=_project()).json()["id"])
+    assert job["state"] == "failed" and "disk" in job["error"]
+
+
+def test_a_dropped_upload_leaves_nothing_behind(server: types.ModuleType) -> None:
+    async def broken() -> None:
+        class _Request:
+            async def stream(self):  # type: ignore[no-untyped-def]
+                yield b"partial"
+                raise ConnectionResetError("client went away")
+
+        with pytest.raises(ConnectionResetError):
+            await server.start_job(_Request(), fps=30, quality="draft")  # type: ignore[arg-type]
+
+    import asyncio
+
+    asyncio.run(broken())
+    assert [p for p in server.SCRATCH.iterdir() if p.name not in ("home",)] == []
+
+
+def test_checks_beside_a_render_are_capped(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "_one_shots", server.MAX_ONE_SHOTS)
+    assert client.post("/lint", content=_project()).status_code == 409
+
+
+def test_health_names_the_busy_job(client: TestClient) -> None:
+    job = client.post("/jobs", content=_project("SLOW")).json()
+    assert client.get("/healthz").json()["busy_job"] == job["id"]
+    _wait(client, job["id"])
 
 
 # --- Unpacking an untrusted project ---------------------------------------------
@@ -249,6 +329,19 @@ def test_a_path_out_of_the_project_is_refused(server: types.ModuleType, tmp_path
     assert not (tmp_path / "escape.txt").exists()
 
 
+def test_an_overlong_video_is_refused(server: types.ModuleType, tmp_path: Path) -> None:
+    """The page declares its own length, and the timeout and disk use follow it."""
+    page = '<div data-composition-id="v" data-start="0" data-duration="36000"></div>'
+    assert "most" in _unpack_error(server, tmp_path, _tar({"index.html": page}))
+
+
+def test_a_project_that_blocks_the_gsap_path_is_refused(
+    server: types.ModuleType, tmp_path: Path
+) -> None:
+    body = _tar({"index.html": _PAGE.format(""), "vendor": "a file where a directory goes"})
+    assert "cannot be replaced" in _unpack_error(server, tmp_path, body)
+
+
 def test_too_many_files_are_refused(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -279,7 +372,13 @@ def test_every_project_gets_the_bundled_gsap(server: types.ModuleType, tmp_path:
 
 
 def test_health_reports_the_cli_and_gsap(client: TestClient) -> None:
-    assert client.get("/healthz").json() == {"ok": True, "cli": True, "gsap": True, "busy": False}
+    assert client.get("/healthz").json() == {
+        "ok": True,
+        "cli": True,
+        "gsap": True,
+        "busy": False,
+        "busy_job": None,
+    }
 
 
 # --- Lint and snapshots ---------------------------------------------------------

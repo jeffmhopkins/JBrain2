@@ -131,25 +131,35 @@ no terminal step.
   `internal: true`, and only `api` and `videorender` join it. The api's `networks:` list and
   its comment gain it. Everything below is a second layer, because the api is on that same
   network:
-  - `PRODUCER_RESTRICT_PAGE_NETWORK` blocks only private addresses, so it is not a fence by
-    itself.
-  - Chrome runs with `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE <its page server>"`.
+  - `PRODUCER_RESTRICT_PAGE_NETWORK` (always on in the child environment) refuses loopback,
+    link-local, private addresses, bare service names such as `api`, and `.internal`. Read
+    in HyperFrames 0.10.44's capture proxy and tried from a page in V0.
   - The api refuses any `http:`, `https:` or `//` reference in the HTML or CSS before it
-    builds a project. HyperFrames' compiler would otherwise try to download them.
-  - The FastAPI server requires a shared token from the api (`VIDEORENDER_TOKEN`, generated
-    on first boot like the other internal secrets).
-- **Container hardening.** Root filesystem `read_only`, `cap_drop: ALL`,
-  `no-new-privileges`, a non-root user, `pids_limit`, `shm_size: 2gb`, `logging: *logbound`,
-  and env-overridable limits (`${VIDEORENDER_MEM_LIMIT:-10g}`).
-- **Leaving the language model room.** A `cpuset` that excludes the cores llama.cpp and
-  Kokoro are pinned to, a low `cpu_shares`, `nice` 10, capped FFmpeg `-threads`, and
-  `PRODUCER_MAX_WORKERS` set explicitly (4 until V0 says otherwise).
-- **Scratch.** Each job works on a size-capped disk volume (`videorender-scratch`, 40 GB),
-  wiped when the job ends and on boot. Capture streams straight to the encoder
-  (`PRODUCER_ENABLE_STREAMING_ENCODE=true`, JPEG frames), so a 10-minute 1080p render never
-  holds raw frames (about 16 GB a minute as RGBA). The scratch is not tmpfs, because tmpfs
-  counts against the memory limit.
-- **It holds nothing.** No database URL, no blob volume, no secrets but its own token.
+    builds a project. HyperFrames' compiler would otherwise try to download them. This is a
+    lint: a URL a script assembles is caught by the two layers above, not by it.
+  - *Changed in V0:* no `VIDEORENDER_TOKEN` and no `--host-resolver-rules`. The page cannot
+    reach the sidecar's port (the restriction above) and nothing else shares the network, so
+    a token would only guard against code already running as the sidecar's own user, which
+    can read the token from the server's environment anyway. HyperFrames launches Chrome
+    itself and takes no extra flags. Revisit both if Chrome's own sandbox can be turned on
+    here, because that is what would make a token mean something.
+- **Container hardening.** Root filesystem `read_only`, `init: true` (uvicorn reaps
+  nothing), `cap_drop: ALL`, `no-new-privileges`, a non-root user, `pids_limit`,
+  `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-10g}`.
+  The CLI runs in its own process group, and a cancel or timeout kills the whole group
+  (Chrome workers and ffmpeg included). At most two lint or snapshot runs beside a render.
+- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) for V0. No
+  `cpus` cap: Docker refuses one above the host's core count. A `cpuset` away from
+  llama.cpp's and Kokoro's cores is decided from V0's tokens-per-second measurement.
+- **Scratch.** A named volume (`videorender_scratch`); each job's project, temp files and
+  HOME are inside its own directory and wiped when the job ends, everything at boot. A
+  named volume cannot be size-capped, so instead a page may declare at most 900 s
+  (`VIDEORENDER_MAX_VIDEO_SECONDS`), and a render that leaves under 8 GB free
+  (`VIDEORENDER_MIN_FREE_GB`) is stopped. Capture already streams to the encoder ("encode
+  during capture" in the CLI's own report). The scratch is not tmpfs, because tmpfs counts
+  against the memory limit, and the CLI refuses to start with under about 1 GB free in its
+  temp dir.
+- **It holds nothing.** No database URL, no blob volume, no secrets.
 
 **Owner pictures and sound reach it.** This is the posture `render_html` already takes:
 `agent/htmltools.py`'s `inline_image_refs` inlines chat images and attachments into
