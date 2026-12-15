@@ -677,7 +677,7 @@ export function useRetryingImage(src: string): {
 
 function ImageLoadFailed({ onRetry }: { onRetry: () => void }): ReactNode {
   return (
-    <div className="tv-genimg-fail" role="status">
+    <output className="tv-genimg-fail">
       <span>Picture didn't load</span>
       <button
         type="button"
@@ -689,7 +689,7 @@ function ImageLoadFailed({ onRetry }: { onRetry: () => void }): ReactNode {
       >
         Retry
       </button>
-    </div>
+    </output>
   );
 }
 
