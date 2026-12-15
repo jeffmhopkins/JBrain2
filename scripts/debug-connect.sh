@@ -68,6 +68,7 @@
 #   scripts/debug-connect.sh image-service start|stop  # the comfyui service
 #   scripts/debug-connect.sh image-provision [status]  # download the image model, start comfyui
 #   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] "prompt"
+#   scripts/debug-connect.sh edit-probe --out out.png "prompt" first.png [ref.png [ref.png]]
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
 #   scripts/debug-connect.sh slots <model_id>          # per-slot state; is speculation drafting?
@@ -794,6 +795,36 @@ if os.environ["ASPECT"]: b["aspect"] = os.environ["ASPECT"]
 if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
 print(json.dumps(b))')"
     _call POST /api/debug/image/probe "$body" | _pp
+    ;;
+
+  edit-probe) # [--resolution tiny|small|medium|large] [--seed N] --out out.png "prompt" first.png [ref.png [ref.png]] — one edit, nothing stored
+    # The first image is the one edited (the output keeps its aspect); the rest are references.
+    RES="small" SEED="" OUT=""
+    while [ "${1:-}" != "" ]; do
+      case "$1" in
+        --resolution) RES="$2"; shift 2 ;;
+        --seed) SEED="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        --) shift; break ;;
+        -*) echo "unknown flag: $1" >&2; exit 2 ;;
+        *) break ;;
+      esac
+    done
+    [ -n "$OUT" ] && [ $# -ge 2 ] || { echo "usage: debug-connect.sh edit-probe --out out.png \"prompt\" first.png [ref.png ...]" >&2; exit 2; }
+    req="$(mktemp)"; res="$(mktemp)"
+    RES="$RES" SEED="$SEED" python3 -c '
+import base64, json, os, sys
+b = {"prompt": sys.argv[1], "resolution": os.environ["RES"],
+     "images_base64": [base64.b64encode(open(p, "rb").read()).decode() for p in sys.argv[2:]]}
+if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+print(json.dumps(b))' "$@" > "$req"
+    _call POST /api/debug/image/edit-probe "" "$req" > "$res" || { cat "$res"; rm -f "$req" "$res"; exit 1; }
+    python3 -c '
+import base64, json, sys
+out = json.load(open(sys.argv[1]))
+open(sys.argv[2], "wb").write(base64.b64decode(out.pop("png_base64") or ""))
+print(json.dumps(out))' "$res" "$OUT"
+    rm -f "$req" "$res"
     ;;
 
   drop-cache) # [<id,id>] — release the page-cache copy of model weights (all models if omitted)

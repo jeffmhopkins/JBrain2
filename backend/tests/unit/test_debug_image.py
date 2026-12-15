@@ -5,6 +5,7 @@ nothing, and reports what the render cost."""
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -53,9 +54,10 @@ def _no_cache_drop(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _provision(root: Path) -> str:
-    for f in catalog.get("flux2-klein-4b").files:  # type: ignore[union-attr]
-        (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
-        (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
+    for model in ("flux2-klein-4b", "flux2-klein-4b-edit"):
+        for f in catalog.get(model).files:  # type: ignore[union-attr]
+            (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
+            (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
     return str(root)
 
 
@@ -191,3 +193,58 @@ async def test_provision_from_a_token_proxies_the_oneshot() -> None:
     assert out == {"oneshot": "jbrain-image-provision-1"}
     await debug_image.image_provision_state(request, SETTINGS, PRINCIPAL)  # type: ignore[arg-type]
     assert seen == ["/image-provision", "/image-provision/status"]
+
+
+PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 32).decode()
+
+
+async def test_edit_probe_paints_against_references_without_storing(tmp_path: Path) -> None:
+    gen = FakeImageGen()
+    request, repo, blobs = _request(tmp_path, imagegen=gen)
+    body = debug_image.EditProbeRequest(prompt="her, on the bridge", images_base64=[PNG] * 3)
+    out = await debug_image.image_edit_probe(body, request, PRINCIPAL)
+    assert out.model == "flux2-klein-4b-edit" and out.png_base64
+    # The first is the picture edited, the rest ride as references.
+    assert len(gen.last_sources) == 3
+    assert repo.inserted == 0 and blobs.puts == 0, "a probe leaves nothing in the gallery"
+
+
+@pytest.mark.parametrize(
+    ("image", "why"),
+    [("not base64!", "not valid base64"), (base64.b64encode(b"hello").decode(), "not a PNG")],
+)
+async def test_edit_probe_refuses_what_is_not_an_image(
+    tmp_path: Path, image: str, why: str
+) -> None:
+    request, _, _ = _request(tmp_path)
+    body = debug_image.EditProbeRequest(prompt="x", images_base64=[image])
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(body, request, PRINCIPAL)
+    assert exc.value.status_code == 400 and why in str(exc.value.detail)
+
+
+def test_edit_probe_takes_at_most_the_edit_graphs_images() -> None:
+    with pytest.raises(ValueError, match="at most 3"):
+        debug_image.EditProbeRequest(prompt="x", images_base64=[PNG] * 4)
+
+
+async def test_edit_probe_maps_failures(tmp_path: Path) -> None:
+    class _Broken(FakeImageGen):
+        async def edit(self, *_a: object, **_kw: object) -> bytes:
+            raise ImageGenError("boom")
+
+    broken, _, _ = _request(tmp_path, imagegen=_Broken())
+    body = debug_image.EditProbeRequest(prompt="x", images_base64=[PNG])
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(body, broken, PRINCIPAL)
+    assert exc.value.status_code == 502
+    request, _, _ = _request(tmp_path, free_gb=12.0)
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(body, request, PRINCIPAL)
+    assert exc.value.status_code == 503
+    off: Any = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace()), state=SimpleNamespace()
+    )
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(body, off, PRINCIPAL)
+    assert exc.value.status_code == 409
