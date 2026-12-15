@@ -11,7 +11,12 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.agent.session import AgentSessionRepo, read_context
-from jbrain.agent.tool_artifacts import ToolArtifactRepo, artifact_domain, artifact_scopes
+from jbrain.agent.tool_artifacts import (
+    CANVAS_KIND,
+    ToolArtifactRepo,
+    artifact_domain,
+    artifact_scopes,
+)
 from jbrain.db.session import SessionContext
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
@@ -163,3 +168,38 @@ async def test_remember_upserts_the_same_url(
     refreshed = await repo.get(general, first.id)
     assert refreshed is not None and refreshed.last_offset == 0
     assert len(await repo.list_for_session(general, session_id, limit=10)) == 1
+
+
+async def test_figures_never_push_pages_out_of_the_remembered_list(
+    repo: ToolArtifactRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """FIGURE_TOOL_PLAN §6: every card is a `canvas` row now, so the remembered-pages
+    block filters kinds IN the query, before the limit; and `find_by_source` reaches an
+    old figure however many rows came after it, but never one across the firewall."""
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    health = read_context(pid, ("health",))
+    general = read_context(pid, ("general",))
+    session_id = await _session(sessions, owner, ("health",))
+    page = await _remember(repo, health, session_id, url="https://x/page", domain="health")
+    first = await _remember(
+        repo, health, session_id, url="canvas://cv0001", domain="health", kind=CANVAS_KIND
+    )
+    for n in range(2, 6):
+        await _remember(
+            repo, health, session_id, url=f"canvas://cv000{n}", domain="health", kind=CANVAS_KIND
+        )
+
+    remembered = await repo.list_for_session(
+        health, session_id, limit=2, exclude_kinds=(CANVAS_KIND,)
+    )
+    assert [a.id for a in remembered] == [page.id]
+    figures = await repo.list_for_session(health, session_id, limit=10, kinds=(CANVAS_KIND,))
+    assert len(figures) == 5 and page.id not in {a.id for a in figures}
+
+    found = await repo.find_by_source(health, session_id, "canvas://cv0001")
+    assert found is not None and found.id == first.id
+    assert await repo.find_by_source(general, session_id, "canvas://cv0001") is None
+    assert await repo.list_for_session(general, session_id, limit=10, kinds=(CANVAS_KIND,)) == []

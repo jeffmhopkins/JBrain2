@@ -7,8 +7,8 @@ here talks to ComfyUI or decides memory; a render that will not fit beside the l
 language model comes back as a refusal the model relays, never an eviction.
 
 The result is a first-class chat image (the `generated_image` card, live preview while it
-samples) that `analyze_image`, `edit_image` and `render_html` resolve by id later in the
-chat — `render_html` inlines one when the markup names it `jbrain-image:<image_id>`, which
+samples) that `analyze_image`, `edit_image` and `canvas` resolve by id later in the
+chat — a canvas page inlines one when its markup names it `jbrain-image:<image_id>`, which
 is how jerv puts a picture under precise HTML text (klein cannot draw exact text or charts).
 
 Sources resolve through `chat_images.resolve_source` (RLS-scoped: a generated image under
@@ -69,7 +69,7 @@ MAX_SOURCE_BYTES = 10 * 1024 * 1024
 _USE_IT = (
     " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
     " edit_image with source_image_id={id}, analyze_image with source_image_id={id}, or in"
-    ' render_html as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
+    ' a canvas page as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
     " (for a background with exact text laid over it in HTML). As a source_image_id its first"
     " 8 characters, {short}, work too; jbrain-image: needs the full id."
 )

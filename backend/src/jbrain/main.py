@@ -30,7 +30,6 @@ from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
-from jbrain.agent.htmltools import build_html_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.imagegentools import build_image_handlers
 from jbrain.agent.imagemaketools import build_image_make_handlers
@@ -1538,22 +1537,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ocr_handlers = build_ocr_handlers(
             app.state.rapidocr, app.state.blob_store, app.state.turn_attachments
         )
-        # jerv's standalone HTML render (AGENT_CANVAS_PLAN §3b): model-authored markup
-        # rasterized by the same egress-free sidecar the canvas `html` op uses, shown as
-        # an image card. Wired only when the sidecar is configured, so a box without one
-        # drops the tool from the registry rather than offering a render it cannot do.
-        html_handlers = (
-            build_html_handlers(
-                maker,
-                app.state.blob_store,
-                app.state.generated_image_repo,
-                app.state.llm_router,
-                app.state.htmlrender,
-                app.state.turn_attachments,
-            )
-            if app.state.htmlrender.configured
-            else None
-        )
         # The `run_python` sandbox tool. Wired only when the sidecar is configured, so a box
         # without one drops the sidecar from the registry and no persona is offered a tool
         # that would only ever report itself unavailable.
@@ -1612,10 +1595,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if jcontrol_sidecar.configured
             else None
         )
-        # jerv's canvas (docs/plans/AGENT_CANVAS_PLAN.md): mark up the owner's photo,
-        # or sketch on a blank sheet, through a retained scene the model edits by id.
-        # The `html` op renders through the egress-free htmlrender sidecar; with no
-        # sidecar configured the shape ops still work and the block reports why.
+        # jerv's one figure tool (docs/plans/FIGURE_TOOL_PLAN.md): a page rendered by the
+        # egress-free htmlrender sidecar, or marks over the owner's photo composited here,
+        # through a retained scene the model edits by id. With no sidecar configured a
+        # page is refused and photo markup still works.
         canvas_handlers = build_canvas_handlers(
             maker,
             app.state.blob_store,
@@ -1626,7 +1609,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.htmlrender,
         )
         # jerv's crop lane (AGENT_CANVAS_PLAN W4): cut N regions out of one image and
-        # return them as one image_set card. Model-gated with the canvas pair — it
+        # return them as one image_set card. Model-gated in the tool list — it
         # grounds regions with the vision model, so an unqualified coordinate base
         # would cut confidently wrong crops.
         crop_handlers = build_crop_handlers(
@@ -1697,7 +1680,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fetch_image_handlers=fetch_image_handlers,
             compare_handlers=compare_handlers,
             ocr_handlers=ocr_handlers,
-            html_handlers=html_handlers,
             python_handlers=python_handlers,
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,

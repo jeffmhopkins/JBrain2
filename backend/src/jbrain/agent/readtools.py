@@ -142,12 +142,6 @@ OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image"})
 # jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when no vision router
 # is configured. Router-gated, NOT ComfyUI-gated — a vision read needs no image-gen.
 OPTIONAL_COMPARE_TOOL = frozenset({"compare_images"})
-# The standalone HTML render (AGENT_CANVAS_PLAN §3b): dropped when no htmlrender sidecar
-# is configured, since without it the tool has nothing to rasterize with. Deliberately NOT
-# in the model-gated set below — the canvas gate exists for GROUNDING coordinates, and a
-# render with no photograph under it has no coordinates to place wrong, so any model that
-# can write HTML may call this one.
-OPTIONAL_HTML_TOOL = frozenset({"render_html"})
 # The Python sandbox tool (docs/archive/EXACT_MATH_TOOLS_PLAN.md): dropped when no pysandbox
 # sidecar is configured. The degrade matters more here than elsewhere — the tool's whole
 # value is that the model can TRUST the number it returns, so a box without a sandbox should
@@ -163,19 +157,21 @@ OPTIONAL_JSTREAM_TOOL = frozenset({"jstream"})
 # jerv's look at the owner's PCs through JControl, wired in main.py when the jcontrol
 # sidecar is configured; dropped otherwise, like jstream.
 OPTIONAL_JCONTROL_TOOL = frozenset({"jcontrol"})
-# The canvas pair (AGENT_CANVAS_PLAN.md): optional because the handlers are only wired
-# when the image/attachment stores exist, and because a box with no htmlrender sidecar
-# still gets the shape ops — the `html` op degrades with a note rather than vanishing.
-OPTIONAL_CANVAS_TOOLS = frozenset({"canvas", "show_canvas"})
-# The crop lane (AGENT_CANVAS_PLAN W4). Model-gated with the canvas pair: it grounds
-# regions with the vision model, so an unmeasured coordinate base would cut confidently
-# wrong crops — the same silent failure the canvas gate exists to prevent.
+# The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
+# `show_canvas`: optional because its handler is only wired when the image/attachment
+# stores exist. It is offered alike to every model; what a model may do with it is gated
+# in the handler (`drawtools`), so the tool list stays a function of the box alone.
+OPTIONAL_CANVAS_TOOLS = frozenset({"canvas"})
+# The crop lane (AGENT_CANVAS_PLAN W4). Model-gated: it grounds regions with the vision
+# model, so an unmeasured coordinate base would cut confidently wrong crops. It is the
+# one figure-side tool still hidden from a model by the tool list.
 OPTIONAL_CROP_TOOLS = frozenset({"crop_regions"})
-# The SERVED models qualified to hold the canvas (AGENT_CANVAS_PLAN §7, owner decision
-# §10.3). Deliberately an allowlist rather than a bare `supports_vision` check: a
-# vision-capable model with a DIFFERENT grounding coordinate base would not fail loudly,
-# it would silently place every box wrong. Each entry earns its place by passing the
-# `POST /api/debug/grounding` probe, and `agent/grounding.py` refuses anything not here.
+# The SERVED models qualified for photo figures, shape marks and crops (AGENT_CANVAS_PLAN
+# §7, owner decision §10.3; FIGURE_TOOL_PLAN §4). Deliberately an allowlist rather than a
+# bare `supports_vision` check: a vision-capable model with a DIFFERENT grounding
+# coordinate base would not fail loudly, it would silently place every box wrong. Each
+# entry earns its place by passing the `POST /api/debug/grounding` probe, and
+# `agent/grounding.py` refuses anything not here.
 # The two Qwen3.8 twins share weights, repo and projector, so one probe qualifies both.
 # Flash-Next is the one entry admitted WITHOUT its own probe, by owner decision
 # (2026-10-04): it is the box's sole engine while it serves, so leaving it out meant
@@ -190,15 +186,14 @@ CANVAS_MODELS = frozenset({"qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b
 def canvas_hidden_for_model(
     served_model: str | None, profile_tools: frozenset[str]
 ) -> frozenset[str]:
-    """The canvas names to withhold for a known served model. Pure — no router.
+    """The model-gated figure names to withhold for a known served model: `crop_regions`
+    alone since FIGURE_TOOL_PLAN, whose `canvas` gates photo figures and marks in its
+    handler instead. Pure — no router.
 
-    Two failure modes this prevents, both silent. A text-only pick (e.g. the MTP twin,
-    which cannot run beside the vision projector) would leave the model drawing blind:
-    it could neither aim at a photo nor check what it drew, and `api.agent` drops image
-    bytes for it anyway. An unmeasured VISION model is worse — it answers confidently in
-    whatever coordinate base it was trained on, so every box lands wrong with no error.
-    An unknown model therefore hides the pair rather than betting on it."""
-    gated = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
+    An unmeasured VISION model answers confidently in whatever coordinate base it was
+    trained on, so every crop lands wrong with no error, and a text-only pick cannot
+    see what it cut. An unknown model therefore loses the tool rather than betting on it."""
+    gated = OPTIONAL_CROP_TOOLS
     if not (profile_tools & gated):
         return frozenset()
     return frozenset() if served_model in CANVAS_MODELS else gated
@@ -208,7 +203,7 @@ async def canvas_hidden_tools(
     router: "LlmRouter | None", model_override: str | None, profile_tools: frozenset[str]
 ) -> frozenset[str]:
     """`canvas_hidden_for_model` for a turn whose model still has to be resolved."""
-    gated = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
+    gated = OPTIONAL_CROP_TOOLS
     if not (profile_tools & gated):
         return frozenset()
     if router is None:
@@ -225,7 +220,7 @@ def compose_hidden_tools(
     extra: frozenset[str],
 ) -> "Callable[[], Awaitable[Collection[str]]] | None":
     """One per-turn hidden-tools provider from a static hidden set (the model-gated
-    canvas pair today).
+    crop lane today; `canvas` gates itself in its handler).
 
     The loop computes the tool array ONCE per turn, before the step loop, so everything
     that hides a tool has to be folded in here rather than armed later. Returns None when
@@ -1221,7 +1216,6 @@ def build_registry(
     fetch_image_handlers: dict[str, ToolHandler] | None = None,
     compare_handlers: dict[str, ToolHandler] | None = None,
     ocr_handlers: dict[str, ToolHandler] | None = None,
-    html_handlers: dict[str, ToolHandler] | None = None,
     python_handlers: dict[str, ToolHandler] | None = None,
     browse_handlers: dict[str, ToolHandler] | None = None,
     jstream_handlers: dict[str, ToolHandler] | None = None,
@@ -1329,10 +1323,6 @@ def build_registry(
             # hallucination-free counterpart to analyze_image. Present only when the sidecar
             # is configured; otherwise dropped below (docs/plans/RAPIDOCR_PLAN.md).
             **(ocr_handlers or {}),
-            # jerv's standalone HTML render (`web`-gated, on-box): model-authored markup
-            # rasterized to an image card. Present only when the htmlrender sidecar is
-            # configured; otherwise its sidecar is dropped below.
-            **(html_handlers or {}),
             # The `run_python` sandbox tool (`web`-gated): the snippet is POSTed to the
             # egress-free `pysandbox` container, never executed here. Present only when
             # that sidecar is configured; otherwise its sidecar is dropped below.
@@ -1444,7 +1434,6 @@ def build_registry(
             | OPTIONAL_FETCH_IMAGE_TOOL
             | OPTIONAL_COMPARE_TOOL
             | OPTIONAL_OCR_TOOL
-            | OPTIONAL_HTML_TOOL
             | OPTIONAL_PYTHON_TOOL
             | OPTIONAL_BROWSE_TOOL
             | OPTIONAL_JSTREAM_TOOL
