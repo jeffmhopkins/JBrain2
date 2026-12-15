@@ -121,6 +121,7 @@ from jbrain.api import (
     growbot_upstream,
     health,
     home_network,
+    image_assist,
     images,
     images_render,
     install,
@@ -2399,6 +2400,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # generate/edit render endpoints mount only when image hosting is configured —
     # an unconfigured box 404s them (graceful degrade, mirroring the tool omission).
     app.include_router(images_render.list_router, prefix="/api")
+    # The prompt help needs only a model, so it mounts with or without ComfyUI.
+    app.include_router(image_assist.router, prefix="/api")
     if settings.comfyui_url:
         app.include_router(images_render.router, prefix="/api")
     # The Music launcher: the library always, the render only where ComfyUI is configured.

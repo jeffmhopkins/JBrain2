@@ -25,6 +25,7 @@ import {
   generatedImageUrl,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { WriteHelp, type WriteHelpMode } from "../components/WriteHelp";
 import { ChevronLeftIcon, ImageIcon, PlusIcon, XIcon } from "../components/icons";
 import { useArmed } from "../review/useArmed";
 
@@ -210,6 +211,19 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   // The honest sequence: flip queued → rendering on a timer (or instantly under
   // reduced motion), await the render, then reveal. The await resolves quickly in
   // mock mode; the phase text is the truthful "what's happening", not a bar.
+  // The writing help under each tab's text: the prompt composes for the chosen frame, and the
+  // edit instruction gives each attached reference a role.
+  function assist(field: "prompt" | "instruction", mode: WriteHelpMode, change: string) {
+    return api.assistImage({
+      field,
+      mode,
+      text: field === "prompt" ? genPrompt : editPrompt,
+      change,
+      aspect: genCfg.aspect,
+      references: refs.filter((r) => r !== null).length,
+    });
+  }
+
   async function runRender(mode: "generate" | "edit"): Promise<void> {
     const setRender = mode === "generate" ? setGenRender : setEditRender;
     const reduce = reducedMotion();
@@ -333,6 +347,13 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                 value={genPrompt}
                 onChange={(e) => setGenPrompt(e.target.value)}
                 placeholder="describe the image — a calm subject, a setting, a light…"
+              />
+              <WriteHelp
+                label="prompt"
+                changeHint="What to change: make it night, a red coat, shot from below"
+                value={genPrompt}
+                onSet={setGenPrompt}
+                ask={(mode, change) => assist("prompt", mode, change)}
               />
             </div>
 
@@ -461,6 +482,13 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                 value={editPrompt}
                 onChange={(e) => setEditPrompt(e.target.value)}
                 placeholder='what to change — "make the background a warm sunset"'
+              />
+              <WriteHelp
+                label="edit instruction"
+                changeHint="What to change: keep her face, only the sky, warmer light"
+                value={editPrompt}
+                onSet={setEditPrompt}
+                ask={(mode, change) => assist("instruction", mode, change)}
               />
             </div>
 

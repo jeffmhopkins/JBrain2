@@ -26440,27 +26440,6 @@ button.task-band:active {
 .mutabs .mucnt {
   margin-left: 4px;
 }
-/* The writing help under the style and the lyrics: a row of compact actions, and the
-   Change box that opens under it. */
-.muhelp {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
-}
-.muhelp-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.muhelp-row .muact {
-  flex: 0 1 auto;
-}
-.muhelp-change {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 .mucustom {
   display: flex;
   align-items: center;
@@ -26480,9 +26459,6 @@ button.task-band:active {
 }
 .muframe .muact {
   flex: 0 1 auto;
-}
-.muhelp-err {
-  color: var(--rose);
 }
 .murend-step {
   margin-left: auto;
@@ -39186,4 +39162,54 @@ button.plan-task-head {
   font: inherit;
   font-weight: 400;
   resize: vertical;
+}
+
+/* The writing help under a launcher's text field (components/WriteHelp.tsx; Music's style and
+   lyrics, Image's prompt and edit instruction): a row of compact actions, and the Change box
+   that opens under it. */
+.writehelp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+.writehelp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.writehelp-change {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.writehelp-act {
+  flex: 0 1 auto;
+  font: inherit;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  border-radius: var(--r-input);
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+}
+.writehelp-act:hover {
+  color: var(--text);
+}
+.writehelp-act.on {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+.writehelp-err {
+  font-size: var(--fs-micro);
+  line-height: 1.5;
+  margin: 0;
+  color: var(--rose);
 }

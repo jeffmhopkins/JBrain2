@@ -41,12 +41,26 @@ function stubFetch(initial: GeneratedImageOut[], rendered?: GeneratedImageOut) {
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (path.endsWith("/api/images/assist") && method === "POST") {
+      const body = JSON.parse(String(init?.body)) as {
+        mode: string;
+        text: string;
+        change?: string;
+      };
+      const text =
+        body.mode === "edit" ? `${body.text}, ${body.change}` : `${body.mode}: ${body.text}`;
+      return new Response(JSON.stringify({ text }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (/\/api\/images\/generated\/[^/]+$/.test(path) && method === "DELETE") {
       return new Response(null, { status: 204 });
     }
     throw new Error(`Unexpected fetch: ${method} ${path}`);
   });
   vi.stubGlobal("fetch", m);
+  return m;
 }
 
 describe("ImageScreen", () => {
@@ -66,6 +80,54 @@ describe("ImageScreen", () => {
     // The edit panel leads with the source dropzone + the edit-instruction field.
     expect(screen.getByLabelText("edit instruction")).toBeInTheDocument();
     expect(screen.getByText("upload an image, or pick from the gallery")).toBeInTheDocument();
+  });
+
+  it("the writing help expands the prompt for its frame and changes it by direction", async () => {
+    const m = stubFetch([]);
+    render(<ImageScreen onClose={noop} />);
+    const prompt = screen.getByLabelText("prompt") as HTMLTextAreaElement;
+    // Expand and Change need words to work on.
+    expect(screen.getByRole("button", { name: "Expand my prompt" })).toBeDisabled();
+    fireEvent.change(prompt, { target: { value: "a fox" } });
+    fireEvent.click(screen.getByRole("button", { name: "16:9" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expand my prompt" }));
+    await waitFor(() => expect(prompt.value).toBe("expand: a fox"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Change my prompt" }));
+    fireEvent.change(screen.getByLabelText("What to change in the prompt"), {
+      target: { value: "at night" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Change the prompt" }));
+    await waitFor(() => expect(prompt.value).toBe("expand: a fox, at night"));
+    const sent = m.mock.calls
+      .filter(([u]) => String(u).endsWith("/api/images/assist"))
+      .map(([, i]) => JSON.parse(String(i?.body)));
+    expect(sent[0]).toMatchObject({ field: "prompt", mode: "expand", aspect: "wide" });
+    expect(sent[1]).toMatchObject({ mode: "edit", text: "expand: a fox", change: "at night" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo the prompt draft" }));
+    expect(prompt.value).toBe("expand: a fox");
+  });
+
+  it("the edit tab's help drafts an instruction that knows its references", async () => {
+    const m = stubFetch([]);
+    // The reference slot previews its file by object URL, which jsdom lacks.
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:ref"), revokeObjectURL: vi.fn() });
+    const { container } = render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    const refInput = container.querySelector(".imgrefslot input[type=file]") as HTMLInputElement;
+    fireEvent.change(refInput, {
+      target: { files: [new File(["x"], "ref.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Random edit instruction" }));
+    const instruction = screen.getByLabelText("edit instruction") as HTMLTextAreaElement;
+    await waitFor(() => expect(instruction.value).toBe("random: "));
+    const post = m.mock.calls.find(([u]) => String(u).endsWith("/api/images/assist"));
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+      field: "instruction",
+      mode: "random",
+      references: 1,
+    });
   });
 
   it("offers only aspect, resolution and seed — no speed, steps or negative prompt", async () => {
