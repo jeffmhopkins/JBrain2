@@ -68,7 +68,7 @@ describe("collectArtifacts", () => {
       assistant(view("video_analysis", { attachment_id: "v", filename: "clip.mp4" })),
     ]);
     expect(got.map((a) => [a.key, a.origin])).toEqual([["video:v", "made"]]);
-    // It stands for the owner's own clip, so it keeps the upload's "yours" mark.
+    // It stands for the owner's own clip, so it keeps the upload's mark.
     expect(got.map(isMine)).toEqual([true]);
   });
 

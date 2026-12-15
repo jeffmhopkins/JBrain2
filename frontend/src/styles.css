@@ -17012,6 +17012,20 @@ button.small {
   line-height: 1.35;
   color: var(--text);
 }
+/* With a waveform under it the title keeps two lines, so the wave has room. */
+.fb-shell .art-card-title.art-card-title-short {
+  -webkit-line-clamp: 2;
+}
+.fb-shell .art-card-wave {
+  display: block;
+  width: 100%;
+  height: calc(22px * var(--font-scale));
+  flex: none;
+  fill: var(--text-3);
+}
+.fb-shell .art-audio .art-card-wave {
+  fill: var(--violet);
+}
 .fb-shell .art-card-kind {
   font-size: calc(10px * var(--font-scale));
   letter-spacing: 0.06em;
@@ -17095,7 +17109,7 @@ button.small {
   left: auto;
   right: calc(5px * var(--font-scale));
 }
-/* What the owner sent: a 2px steel edge (the Full Brain hue) and a filled tag, so their
+/* What the owner sent: a 2px steel edge (the Full Brain hue) and a person mark, so their
    own photos and recordings read apart from what jerv made. The border stays 1px for the
    row math (flex-basis + 2px); the second pixel is a ring over the picture's edge, since
    an inset shadow on the tile itself would paint under the picture. */
@@ -17111,10 +17125,18 @@ button.small {
   pointer-events: none;
 }
 /* Fixed dark ink, as on every steel fill: the light theme's --bg would wash out. */
-.fb-shell .art-tile-mine .art-tile-tag {
+.fb-shell .art-tile-mark {
+  display: grid;
+  place-items: center;
+  width: calc(20px * var(--font-scale));
+  height: calc(20px * var(--font-scale));
+  padding: 0;
   background: var(--steel);
   color: #0e0f11;
-  font-weight: 600;
+}
+.fb-shell .art-tile-mark svg {
+  width: 60%;
+  height: 60%;
 }
 .fb-shell .art-viewer audio,
 .fb-shell .art-viewer video {
