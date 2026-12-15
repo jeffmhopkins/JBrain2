@@ -1508,7 +1508,8 @@ agent's permissions, which are build's, so plan could otherwise delegate the edi
 background-command server's `shell_start` and `shell_send`, the desktop's click, drag, key and
 type, and every `bash` command but a list of reading ones (`ls`, `cat`, `rg`, `git
 log`/`diff`/`show`/`status` and the like), with any command holding a `>` and the writing or
-program-running flags of those (`--output`, `rg --pre`, `git grep -O`, `tree -o`) denied. The
+program-running flags of those (`--output`, `rg --pre`) denied (`git grep`, `tree` and `file`
+are left out: their writing flags can be spelled past a pattern). The
 bash list is best-effort: OpenCode matches each simple command, so a redirect on a compound
 command (`{ cat a; } > f`) is not seen. Plan still has `read`, `grep`, `glob`, `todowrite`,
 `skill`, `webfetch`, the jbrain tools and `shell_read`/`shell_list`/`shell_stop`. The tool

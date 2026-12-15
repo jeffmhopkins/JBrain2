@@ -74,8 +74,6 @@
           "wc *": "allow",
           "rg *": "allow",
           "grep *": "allow",
-          "tree*": "allow",
-          "file *": "allow",
           "stat *": "allow",
           "du *": "allow",
           "which *": "allow",
@@ -87,13 +85,9 @@
           "git blame *": "allow",
           "git ls-files*": "allow",
           "git rev-parse *": "allow",
-          "git grep *": "allow",
           "*>*": "deny",
           "rg *--pre*": "deny",
-          "git *--output*": "deny",
-          "git grep *-O*": "deny",
-          "git grep *--open-files-in-pager*": "deny",
-          "tree *-o*": "deny"
+          "git *--output*": "deny"
         }
       }
     }

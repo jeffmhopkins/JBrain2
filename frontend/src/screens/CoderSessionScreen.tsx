@@ -113,7 +113,8 @@ export function CoderSessionScreen({
   // Every send carries the pick, an ask card's answer included.
   const fb = useFullBrain("coder", fbDeps, false, mode);
   // The mode the chat's last turn was sent in: "Build this plan" offers itself only after a
-  // plan turn. A reopened chat starts from the remembered pick.
+  // plan turn. A best guess, kept on this device: a reopened chat starts from the remembered
+  // pick, and an ask card's answer (sent in the current mode) leaves it as it was.
   const [sentMode, setSentMode] = useState(mode);
   const { requestOpen } = fb;
   const sessionId = row.session_id;

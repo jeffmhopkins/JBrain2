@@ -295,7 +295,7 @@ class ChatRequest(BaseModel):
     # the cloud path keeps its own replay budget.
     compact: bool = False
     # A Coder chat's Plan/Build toggle: the OpenCode agent (ACP session mode) this turn runs
-    # as. Plan is OpenCode's read-only agent; None leaves the agent in whatever mode it holds.
+    # as. Plan is OpenCode's no-edit agent; None leaves the agent in whatever mode it holds.
     # Coder chats only; every other chat ignores it.
     coder_mode: Literal["build", "plan"] | None = None
     # The owner SPOKE this turn at his desk panel (`panel_agent`), which shows a few lines and
