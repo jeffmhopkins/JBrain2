@@ -25,6 +25,8 @@ import yaml
 
 _DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
 _PIN = _DEPLOY / "chrome" / "chrome-for-testing.json"
+# videorender runs the Chrome its HyperFrames release is tested against, pinned on its own.
+_VIDEORENDER_PIN = _DEPLOY / "chrome" / "chrome-for-testing-videorender.json"
 _FETCH = _DEPLOY / "chrome" / "fetch.py"
 _SIDECARS = {
     "htmlrender": ("Dockerfile.htmlrender", "chrome-headless-shell"),
@@ -73,6 +75,41 @@ def test_each_sidecar_installs_the_pinned_chrome_and_drops_its_own(service: str)
     spec = _compose()["services"][service]
     assert spec["build"]["dockerfile"] == f"deploy/{dockerfile}"
     assert spec["image"] == f"jbrain2-{service}:local"
+
+
+def test_videorender_installs_its_own_pinned_headless_shell() -> None:
+    pin = json.loads(_VIDEORENDER_PIN.read_text())
+    assert re.fullmatch(r"\d+\.0\.\d+\.\d+", pin["version"])
+    assert set(pin["sha256"]) == {
+        "chrome-headless-shell-linux64",
+        "chrome-headless-shell-linux-arm64",
+    }
+    assert all(re.fullmatch(r"[0-9a-f]{64}", h) for h in pin["sha256"].values())
+    text = (_DEPLOY / "Dockerfile.videorender").read_text()
+    assert f"fetch.py chrome-headless-shell /opt/chrome {_VIDEORENDER_PIN.name}" in text
+    assert "COPY --from=chrome /opt/chrome /opt/chrome" in text
+    assert "rm -rf /ms-playwright/chromium*" in text
+    assert "ENV HYPERFRAMES_BROWSER_PATH=/opt/chrome/chrome-headless-shell" in text
+
+
+def test_fetch_reads_a_named_pin_and_refuses_a_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    module, urls = _fetcher(monkeypatch, tmp_path, "0" * 64)
+    other = tmp_path / "other.json"
+    digest = hashlib.sha256(_archive()).hexdigest()
+    other.write_text(json.dumps({"version": "2.0.0.2", "sha256": {"chrome-linux64": digest}}))
+    module.main("chrome", tmp_path / "opt", other)
+    assert "/2.0.0.2/" in urls[0]
+    import subprocess
+
+    refused = subprocess.run(
+        [sys.executable, "-I", str(_FETCH), "chrome", str(tmp_path / "x"), "../evil.json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode != 0 and "bare name" in refused.stderr
 
 
 @pytest.mark.parametrize(

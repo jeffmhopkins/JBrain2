@@ -310,6 +310,11 @@ class Settings(BaseSettings):
     # the tool entirely — its sidecar is dropped from the registry and no persona is offered
     # it. The base URL is pinned here, never model-supplied.
     pysandbox_url: str = "http://pysandbox:8000"
+    # The `videorender` sidecar (deploy/videorender, docs/plans/HTML_VIDEO_PLAN.md): an
+    # animated HTML project in, an MP4 out. Egress-free by compose topology like the two
+    # above, and sent owner pictures and audio only because of it. Stock stack, so this
+    # points at the running service; empty disables video rendering. Never model-supplied.
+    videorender_url: str = "http://videorender:8000"
     # The fenced headless browser (deploy/docker-compose.yml `browser`, playwright-mcp) the
     # `browse` sub-agent drives over MCP's streamable HTTP transport (docs/plans/
     # BROWSER_AGENT_PLAN.md). Stock stack, so this points at the running service (the

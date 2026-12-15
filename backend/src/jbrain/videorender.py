@@ -1,0 +1,185 @@
+"""Client for the on-box `videorender` sidecar: an HTML project in, an MP4 out.
+
+Mirrors `jbrain.pysandbox.PySandboxClient`: a pinned base URL from config (never
+model-supplied) and an injectable httpx transport so tests run with no network.
+
+A project is `index.html` plus the files it references (pictures, audio), sent as one
+tarball. The sidecar adds GSAP at `vendor/gsap.min.js` itself. It runs one render at a time
+and answers 409 while busy; lint and snapshots run beside a render.
+
+**What the sidecar may be sent.** Owner pictures and audio, because a video of them is the
+point (docs/plans/HTML_VIDEO_PLAN.md). That is acceptable only because the container sits on
+an `internal: true` network shared with the api alone, refuses loopback and link-local from
+the page, and wipes every job. Callers must still never put an http(s) reference in a page:
+the compiler would try to fetch it, and there is no reason for a page to need the internet.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import re
+import tarfile
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+
+import httpx
+
+# Lint and snapshots answer in seconds; their sidecar ceilings are 120 s and 240 s.
+_TIMEOUT = httpx.Timeout(30.0, read=260.0)
+# A project's pictures and audio, as uploaded. Mirrors the sidecar's own cap.
+MAX_PROJECT_BYTES = 1024 * 1024 * 1024
+MAX_SNAPSHOTS = 8
+QUALITIES = frozenset({"draft", "standard"})
+
+# An absolute http(s) URL anywhere, or a protocol-relative one in src/href/url().
+_REMOTE = re.compile(
+    r"""(?i)\bhttps?://[^\s"'()<>]+|(?:src|href)\s*=\s*["']?//[^\s"'>]+|url\(\s*["']?//[^)]+"""
+)
+
+_NAMESPACE = re.compile(r"(?i)https?://www\.w3\.org/")
+
+
+class VideoRenderError(RuntimeError):
+    """The sidecar is unconfigured, unreachable, busy, or refused the project. The message
+    is fit to hand back to the caller as is."""
+
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class RenderJob:
+    id: str
+    state: str  # running | done | failed | cancelled
+    stage: str
+    done: int
+    total: int
+    error: str
+    elapsed_s: float
+    size_bytes: int | None
+
+
+def remote_references(html: str) -> list[str]:
+    """Every http(s) or protocol-relative reference in a page. A project is self-contained by
+    rule; the sidecar has no route out, so a remote reference is a broken picture at best."""
+    # SVG and XHTML namespace names are URLs that nothing ever fetches.
+    return sorted({m for m in _REMOTE.findall(html) if not _NAMESPACE.match(m)})
+
+
+def pack_project(files: dict[str, bytes]) -> bytes:
+    """A tarball of `files` (relative path -> bytes). `index.html` is required."""
+    if "index.html" not in files:
+        raise VideoRenderError("a video project needs an index.html")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in sorted(files):
+            if name.startswith("/") or ".." in name.split("/"):
+                raise VideoRenderError(f"project path {name!r} leaves the project")
+            data = files[name]
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(data))
+    packed = buf.getvalue()
+    if len(packed) > MAX_PROJECT_BYTES:
+        raise VideoRenderError("the project is over 1 GB")
+    return packed
+
+
+def _job(data: dict[str, object]) -> RenderJob:
+    size = data.get("size_bytes")
+    return RenderJob(
+        id=str(data["id"]),
+        state=str(data["state"]),
+        stage=str(data.get("stage", "")),
+        done=int(str(data.get("done", 0))),
+        total=int(str(data.get("total", 0))),
+        error=str(data.get("error", "")),
+        elapsed_s=float(str(data.get("elapsed_s", 0.0))),
+        size_bytes=int(str(size)) if size is not None else None,
+    )
+
+
+class VideoRenderClient:
+    def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None):
+        self._base = base_url.rstrip("/")
+        self._transport = transport
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self._base)
+
+    def _client(self) -> httpx.AsyncClient:
+        if not self._base:
+            raise VideoRenderError("video rendering is not configured")
+        return httpx.AsyncClient(base_url=self._base, timeout=_TIMEOUT, transport=self._transport)
+
+    async def _call(self, method: str, path: str, **kwargs: object) -> httpx.Response:
+        try:
+            async with self._client() as client:
+                resp = await client.request(method, path, **kwargs)  # type: ignore[arg-type]
+        except httpx.HTTPError as exc:
+            raise VideoRenderError(f"the video renderer is unreachable: {exc}") from exc
+        if resp.status_code >= 400:
+            try:
+                detail = str(resp.json().get("detail", resp.text))
+            except ValueError:
+                detail = resp.text
+            raise VideoRenderError(detail[:500] or "video renderer error", status=resp.status_code)
+        return resp
+
+    async def health(self) -> dict[str, object]:
+        return (await self._call("GET", "/healthz")).json()
+
+    async def start(self, project: bytes, *, fps: int = 30, quality: str = "standard") -> RenderJob:
+        if quality not in QUALITIES:
+            raise VideoRenderError(f"quality must be one of {sorted(QUALITIES)}")
+        resp = await self._call(
+            "POST",
+            "/jobs",
+            params={"fps": fps, "quality": quality},
+            content=project,
+            headers={"content-type": "application/x-tar"},
+        )
+        return _job(resp.json())
+
+    async def status(self, job_id: str) -> RenderJob:
+        return _job((await self._call("GET", f"/jobs/{job_id}")).json())
+
+    async def output(self, job_id: str) -> bytes:
+        return (await self._call("GET", f"/jobs/{job_id}/output")).content
+
+    async def stream_output(self, job_id: str) -> AsyncGenerator[bytes, None]:
+        """The MP4 in chunks, for passing a long video on without holding it in memory."""
+        try:
+            async with (
+                self._client() as client,
+                client.stream("GET", f"/jobs/{job_id}/output") as resp,
+            ):
+                if resp.status_code >= 400:
+                    await resp.aread()
+                    raise VideoRenderError(resp.text[:500], status=resp.status_code)
+                async for chunk in resp.aiter_bytes():
+                    yield chunk
+        except httpx.HTTPError as exc:
+            raise VideoRenderError(f"the video renderer is unreachable: {exc}") from exc
+
+    async def poster(self, job_id: str) -> bytes:
+        return (await self._call("GET", f"/jobs/{job_id}/poster")).content
+
+    async def delete(self, job_id: str) -> None:
+        await self._call("DELETE", f"/jobs/{job_id}")
+
+    async def lint(self, project: bytes) -> dict[str, object]:
+        return (await self._call("POST", "/lint", content=project)).json()
+
+    async def snapshots(self, project: bytes, at: list[float]) -> list[tuple[float, bytes]]:
+        if not 1 <= len(at) <= MAX_SNAPSHOTS:
+            raise VideoRenderError(f"1 to {MAX_SNAPSHOTS} snapshot times")
+        resp = await self._call(
+            "POST", "/snapshots", params={"at": ",".join(f"{t:g}" for t in at)}, content=project
+        )
+        stills = resp.json().get("stills", [])
+        return [(float(s["t"]), base64.b64decode(s["png_base64"])) for s in stills]

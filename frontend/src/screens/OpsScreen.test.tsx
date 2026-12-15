@@ -556,6 +556,7 @@ describe("OpsScreen", () => {
       container("byparr"),
       container("browser"),
       container("pysandbox"),
+      container("videorender"),
       container("wall"),
       container("endpoint"),
       container("cast"),
@@ -568,7 +569,7 @@ describe("OpsScreen", () => {
     const expected: Record<string, string[]> = {
       Core: ["proxy"],
       Models: ["flash-next", "rapidocr"],
-      "Assistant tools": ["byparr", "browser", "pysandbox"],
+      "Assistant tools": ["byparr", "browser", "pysandbox", "videorender"],
       Devices: ["wall", "endpoint", "cast"],
       Apps: ["minecraft", "jlaunch"],
     };

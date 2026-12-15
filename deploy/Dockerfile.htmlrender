@@ -5,8 +5,8 @@
 # model-authored markup to the PWA, which DESIGN.md's closed view registry forbids.
 #
 # Internal-only AND egress-free: compose puts it on a network declared `internal: true`,
-# so the container has no route off the box. It never receives owner images — callers
-# render a transparent overlay and composite it themselves, inside the firewall.
+# so the container has no route off the box. Owner images the `render_html` tool inlines as
+# data: URIs therefore have nowhere to go.
 #
 # The official Playwright image is the base rather than `python:*-slim` because Chromium's
 # runtime library set (~80 apt packages) is exactly what that image exists to pin;
