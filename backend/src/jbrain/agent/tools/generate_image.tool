@@ -1,11 +1,11 @@
 ---
 name: generate_image
-version: 1
+version: 2
 permission: web
 side_effecting: true
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
-# render_html.tool). Allowed values live in the descriptions; the handler validates them.
+# canvas.tool). Allowed values live in the descriptions; the handler validates them.
 params:
   type: object
   properties:
@@ -40,7 +40,7 @@ geography, UI mockups, exact text or numbers (signs, labels, captions, logos com
 gibberish), precise counts or layouts, or a specific real person's likeness. For anything
 that needs exact text, numbers or structure, generate only the picture part (a background,
 an illustration, a texture — say "no text" in the prompt) and then lay the precise content
-over it with `render_html`, referencing this image as `jbrain-image:<image_id>`. For a data
+over it on a `canvas` page, referencing this image as `jbrain-image:<image_id>`. For a data
 chart use `render_bars` / `render_chart` instead.
 
 **Always pick `resolution`.** tiny for portraits, avatars, tokens and fast scene art (resize
@@ -53,4 +53,4 @@ you want, and add "no text" when the image must stay clean for an overlay.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
 tell the owner, and offer a smaller resolution. The result's `image_id` works for the rest of
-the chat with `edit_image`, `analyze_image` and `render_html`.
+the chat with `edit_image`, `analyze_image` and `canvas`.

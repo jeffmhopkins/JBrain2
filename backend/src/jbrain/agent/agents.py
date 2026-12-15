@@ -194,20 +194,15 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Compare two or more chat images (grabbed frames, fetched web images, attachments)
         # and show the owner a side-by-side (VIDEO_IMAGE_TOOLS_PLAN.md).
         "compare_images",
-        # Write a page in HTML+CSS and show it as an image card (AGENT_CANVAS_PLAN §3b) —
-        # a comparison table, a spec sheet, a step card: the shapes prose is bad at. NOT
-        # model-gated like the canvas pair: there is no photograph under it, so there are
-        # no grounding coordinates to place wrong. Dropped when no htmlrender sidecar.
-        "render_html",
-        # Mark up an image or sketch a figure: a retained scene the model edits by id,
-        # rendered server-side (AGENT_CANVAS_PLAN.md). HIDDEN unless the turn's model is
-        # a qualified vision model — see CANVAS_MODELS in readtools; on a text-only pick
-        # the model can neither aim nor check, so the pair is withheld rather than
-        # offered as blind drawing.
+        # The one figure tool (FIGURE_TOOL_PLAN.md): a page in HTML+CSS shown as an image
+        # card (a comparison table, a spec sheet, text over a picture), or marks over the
+        # owner's photo, as a retained scene edited by id and shown with `show: true`.
+        # Offered to every model; photo figures and shape marks are gated in the handler
+        # to the measured vision models (CANVAS_MODELS in readtools).
         "canvas",
-        "show_canvas",
         # Cut regions out of one image and return each as its own saveable picture
-        # (AGENT_CANVAS_PLAN W4). Gated with the canvas pair — same grounding path.
+        # (AGENT_CANVAS_PLAN W4). Hidden unless the model is in CANVAS_MODELS — it
+        # grounds regions with the vision model.
         "crop_regions",
         # Deterministic, verbatim OCR of an attached image/PDF via the on-box RapidOCR
         # sidecar — the hallucination-free counterpart to analyze_image, preferred for

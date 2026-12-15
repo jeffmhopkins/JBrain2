@@ -5,7 +5,7 @@ permission: web
 side_effecting: true
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
-# render_html.tool). Allowed values live in the descriptions; the handler validates them.
+# canvas.tool). Allowed values live in the descriptions; the handler validates them.
 params:
   type: object
   properties:

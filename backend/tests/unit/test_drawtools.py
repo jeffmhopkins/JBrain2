@@ -24,7 +24,13 @@ from jbrain.agent.drawtools import (
     build_canvas_handlers,
 )
 from jbrain.agent.htmltools import InlinedHtml
-from jbrain.agent.loop import ToolCallBudget, ToolContext, ToolOutput
+from jbrain.agent.loop import (
+    CANVAS_SHOW_BUDGET,
+    FigureGate,
+    ToolCallBudget,
+    ToolContext,
+    ToolOutput,
+)
 from jbrain.db.session import SessionContext
 
 # --- fakes ------------------------------------------------------------------
@@ -60,8 +66,12 @@ class _Artifacts:
     async def session_context(self, ctx, session_id):
         return SessionContext(principal_id="owner", principal_kind="owner"), "general"
 
-    async def list_for_session(self, ctx, session_id, *, limit):
-        return list(reversed(self.rows))
+    async def list_for_session(self, ctx, session_id, *, limit, kinds=None, exclude_kinds=None):
+        rows = [r for r in reversed(self.rows) if kinds is None or r.kind in kinds]
+        return [r for r in rows if not exclude_kinds or r.kind not in exclude_kinds]
+
+    async def find_by_source(self, ctx, session_id, source_url):
+        return next((r for r in self.rows if r.source_url == source_url), None)
 
     async def remember(self, ctx, session_id, **kw):
         self.writes += 1
@@ -143,6 +153,8 @@ class _Ctx:
     model_override: str | None = None
     canvas_call_budget: ToolCallBudget | None = None
     canvas_look_budget: ToolCallBudget | None = None
+    canvas_show_budget: ToolCallBudget | None = None
+    figure_gate: FigureGate = field(default_factory=FigureGate)
     can_see_images: bool = False
 
 
@@ -156,9 +168,11 @@ def _build(
     monkeypatch: pytest.MonkeyPatch,
     *,
     source: bytes | str | None = None,
+    model: str = "qwen3.8-flash-next",
     router=None,
     html=None,
 ):
+    source = _photo(1024, 768) if source is None else source
     blobs, artifacts, images = _Blobs(), _Artifacts(), _Images()
     persisted: list[dict] = []
 
@@ -181,7 +195,7 @@ def _build(
     handlers = build_canvas_handlers(
         *cast(
             Any,
-            (None, blobs, artifacts, images, None, router or _Router(), html or _Html()),
+            (None, blobs, artifacts, images, None, router or _Router(model=model), html or _Html()),
         )
     )
     return handlers, blobs, artifacts, persisted
@@ -203,7 +217,10 @@ async def test_blank_canvas_states_the_coordinate_system(monkeypatch) -> None:
     # The first result IS the usage guide — delivered on a call the model was making
     # anyway, rather than costing a tool slot.
     handlers, _b, _a, _p = _build(monkeypatch)
-    out = await handlers["canvas"]({"ops": [{"op": "text", "x": 5, "y": 20, "text": "hi"}]}, _ctx())
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": [{"op": "text", "x": 5, "y": 20, "text": "hi"}]},
+        _ctx(),
+    )
     assert "TOP-LEFT" in out and "1024x768" in out
 
 
@@ -242,7 +259,9 @@ async def test_an_unresolvable_source_is_a_clean_error(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_the_scene_upserts_one_row_per_canvas(monkeypatch) -> None:
     handlers, blobs, artifacts, _p = _build(monkeypatch)
-    first = await handlers["canvas"]({"ops": [{"op": "text", "x": 1, "y": 9, "text": "a"}]}, _ctx())
+    first = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": [{"op": "text", "x": 1, "y": 9, "text": "a"}]}, _ctx()
+    )
     canvas_id = first.split()[1]
     await handlers["canvas"](
         {"canvas_id": canvas_id, "ops": [{"op": "text", "x": 2, "y": 9, "text": "b"}]}, _ctx()
@@ -255,7 +274,9 @@ async def test_the_scene_upserts_one_row_per_canvas(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_an_unknown_canvas_id_lists_what_exists(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
-    first = await handlers["canvas"]({"ops": [{"op": "text", "x": 1, "y": 9, "text": "a"}]}, _ctx())
+    first = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": [{"op": "text", "x": 1, "y": 9, "text": "a"}]}, _ctx()
+    )
     canvas_id = first.split()[1]
     out = await handlers["canvas"]({"canvas_id": "cvnope"}, _ctx())
     assert "No canvas 'cvnope'" in out and canvas_id in out
@@ -264,7 +285,9 @@ async def test_an_unknown_canvas_id_lists_what_exists(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_no_chat_session_is_a_clean_refusal(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
-    out = await handlers["canvas"]({"ops": []}, _ctx(agent_session_id=None))
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": []}, _ctx(agent_session_id=None)
+    )
     assert "only exists inside a chat" in out
 
 
@@ -276,10 +299,11 @@ async def test_partial_apply_is_reported_with_the_marks(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
     out = await handlers["canvas"](
         {
+            "on_attachment_id": "att-1",
             "ops": [
                 {"op": "rect", "x": 10, "y": 10, "w": 50, "h": 50},
                 {"op": "arrow", "x": 1, "y": 1},  # no endpoint
-            ]
+            ],
         },
         _ctx(),
     )
@@ -289,18 +313,20 @@ async def test_partial_apply_is_reported_with_the_marks(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_every_result_nudges_toward_show_canvas(monkeypatch) -> None:
+async def test_every_unshown_result_nudges_toward_show(monkeypatch) -> None:
     # Without this the model draws a perfect figure and never shows the owner.
     handlers, _b, _a, _p = _build(monkeypatch)
-    out = await handlers["canvas"]({"ops": []}, _ctx())
+    out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, _ctx())
     assert "Nothing has been shown to the owner yet" in out
-    assert "show_canvas" in out
+    assert "show: true" in out
 
 
 @pytest.mark.asyncio
 async def test_ops_must_be_a_list(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
-    assert "must be a list" in await handlers["canvas"]({"ops": {"op": "text"}}, _ctx())
+    assert "must be a list" in await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": {"op": "text"}}, _ctx()
+    )
 
 
 # --- look -------------------------------------------------------------------
@@ -311,7 +337,11 @@ async def test_look_runs_a_separate_vision_call_and_returns_prose(monkeypatch) -
     router = _Router("the red box is around the heater")
     handlers, _b, _a, _p = _build(monkeypatch, router=router)
     out = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "is the box on it?"},
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}],
+            "look": "is the box on it?",
+        },
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "the red box is around the heater" in out
@@ -326,7 +356,7 @@ async def test_look_is_capped_and_says_how_many_are_left(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch, router=router)
     budget = ToolCallBudget(limit=2)
     ctx = _ctx(canvas_look_budget=budget)
-    first = await handlers["canvas"]({"ops": [], "look": "q"}, ctx)
+    first = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [], "look": "q"}, ctx)
     assert "(1 look(s) left)" in first
     canvas_id = first.split()[1]
     await handlers["canvas"]({"canvas_id": canvas_id, "look": "q"}, ctx)
@@ -345,7 +375,11 @@ async def test_a_vision_failure_does_not_lose_the_drawing(monkeypatch) -> None:
 
     handlers, blobs, artifacts, _p = _build(monkeypatch, router=_Boom())
     out = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "q"},
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}],
+            "look": "q",
+        },
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "Couldn't look at the canvas" in out
@@ -361,61 +395,70 @@ async def test_the_call_budget_is_enforced_by_the_engine(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
     budget = ToolCallBudget(limit=2)
     ctx = _ctx(canvas_call_budget=budget)
-    await handlers["canvas"]({"ops": []}, ctx)
-    await handlers["canvas"]({"ops": []}, ctx)
-    out = await handlers["canvas"]({"ops": []}, ctx)
-    assert "that is the cap" in out and "show_canvas" in out
+    await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
+    await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
+    out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
+    assert "that is the cap" in out and "show: true" in out
 
 
-def test_the_shipped_ceilings_match_the_ratified_decision() -> None:
-    assert (CALL_BUDGET, LOOK_BUDGET) == (10, 3)
+def test_the_shipped_ceilings_match_the_plan() -> None:
+    # FIGURE_TOOL_PLAN: one tool now carries what render_html and show_canvas did.
+    assert (CALL_BUDGET, LOOK_BUDGET, CANVAS_SHOW_BUDGET) == (12, 6, 6)
 
 
-# --- show_canvas ------------------------------------------------------------
+# --- show -------------------------------------------------------------------
+
+_RECT = {"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}
 
 
 @pytest.mark.asyncio
-async def test_show_canvas_persists_with_the_canvas_provenance(monkeypatch) -> None:
+async def test_show_persists_with_the_canvas_provenance(monkeypatch) -> None:
     handlers, _b, _a, persisted = _build(monkeypatch)
-    first = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}]}, _ctx()
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "ops": [_RECT], "show": True, "caption": "the thing"},
+        _ctx(),
     )
-    canvas_id = first.split()[1]
-    out = await handlers["show_canvas"]({"canvas_id": canvas_id, "caption": "the thing"}, _ctx())
+    assert isinstance(out, ToolOutput)
     assert persisted[0]["provenance"] == PROVENANCE_CANVAS
     assert persisted[0]["data"][:8] == b"\x89PNG\r\n\x1a\n"
     # Stamped provenance keeps canvases out of the owner's image gallery, which filters
     # on provenance IS NULL.
-    assert "image_id img1" in out
-    assert "do not paste a link" in out
+    assert "image_id img1" in out and "do not paste a link" in out
+    assert "Nothing has been shown" not in out
 
 
 @pytest.mark.asyncio
-async def test_show_canvas_refuses_an_empty_canvas(monkeypatch) -> None:
-    handlers, _b, _a, persisted = _build(monkeypatch)
-    first = await handlers["canvas"]({"ops": []}, _ctx())
-    canvas_id = first.split()[1]
-    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
-    assert "no marks on it yet" in out
-    assert persisted == []
+async def test_show_refuses_an_empty_figure_but_keeps_the_call(monkeypatch) -> None:
+    handlers, _b, artifacts, persisted = _build(monkeypatch)
+    out = await handlers["canvas"]({"on_attachment_id": "att-1", "show": True}, _ctx())
+    assert "Not shown: the figure is empty" in out
+    assert persisted == [] and len(artifacts.rows) == 1
 
 
 @pytest.mark.asyncio
-async def test_show_canvas_needs_an_id(monkeypatch) -> None:
-    handlers, _b, _a, _p = _build(monkeypatch)
-    assert "needs the canvas_id" in await handlers["show_canvas"]({}, _ctx())
-
-
-@pytest.mark.asyncio
-async def test_show_canvas_says_the_canvas_stays_editable(monkeypatch) -> None:
+async def test_show_says_the_figure_stays_editable(monkeypatch) -> None:
     # The correction loop depends on the model knowing it can keep drawing after showing.
     handlers, _b, _a, _p = _build(monkeypatch)
-    first = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}]}, _ctx()
-    )
-    canvas_id = first.split()[1]
-    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
-    assert "stays editable" in out and canvas_id in out
+    out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [_RECT]}, _ctx())
+    canvas_id = out.split()[1]
+    shown = await handlers["canvas"]({"canvas_id": canvas_id, "show": True}, _ctx())
+    assert "stays editable" in shown and canvas_id in shown
+
+
+@pytest.mark.asyncio
+async def test_shows_are_capped_per_turn(monkeypatch) -> None:
+    handlers, _b, _a, persisted = _build(monkeypatch)
+    ctx = _ctx(canvas_show_budget=ToolCallBudget(limit=1))
+    await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [_RECT], "show": True}, ctx)
+    out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [_RECT], "show": True}, ctx)
+    assert "Not shown: you have shown 1 figures" in out and len(persisted) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_string_false_show_does_not_show(monkeypatch) -> None:
+    handlers, _b, _a, persisted = _build(monkeypatch)
+    await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [_RECT], "show": "false"}, _ctx())
+    assert persisted == []
 
 
 # --- look must answer in THIS canvas's pixels -------------------------------
@@ -436,7 +479,7 @@ async def test_look_restates_boxes_in_canvas_pixels(monkeypatch) -> None:
         {"on_attachment_id": "att-1", "look": "where is the water bottle?"},
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
-    assert "In THIS canvas's pixels (4080x3072)" in out
+    assert "In THIS figure's coordinates (4080x3072)" in out
     # 508/1000*4080 = 2072.6 -> 2073 ; 222/1000*3072 = 682 ; the box is 453x713 px.
     assert "bottle x=2073 y=682 w=453 h=713" in out
     assert "Use these numbers directly in your ops" in out
@@ -453,7 +496,7 @@ async def test_a_look_with_no_boxes_just_answers(monkeypatch) -> None:
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "Yes, the red box contains" in out
-    assert "In THIS canvas's pixels" not in out
+    assert "In THIS figure's coordinates" not in out
 
 
 @pytest.mark.asyncio
@@ -461,14 +504,19 @@ async def test_an_unqualified_vision_model_says_so_instead_of_passing_raw_number
     monkeypatch,
 ) -> None:
     # Passing unconverted numbers off as pixels is exactly the failure being fixed.
-    router = _Router('[{"bbox_2d": [100, 100, 300, 300], "label": "x"}]', model="unmeasured-vl")
+    class _Unmeasured(_Router):
+        async def effective_spec(self, task, strength=None, spec_override=None):
+            served = "unmeasured-vl" if task == "agent.vision" else self.model
+            return "local", served
+
+    router = _Unmeasured('[{"bbox_2d": [100, 100, 300, 300], "label": "x"}]')
     handlers, _b, _a, _p = _build(monkeypatch, source=_photo(), router=router)
     out = await handlers["canvas"](
         {"on_attachment_id": "att-1", "look": "where is it?"},
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "could not convert those coordinates to pixels" in out
-    assert "In THIS canvas's pixels" not in out
+    assert "In THIS figure's coordinates" not in out
 
 
 # --- chat pictures inside html blocks -----------------------------------------
@@ -516,10 +564,14 @@ async def test_an_html_block_places_a_chat_picture(monkeypatch) -> None:
     _fake_inliner(monkeypatch, kwargs=calls)
     block = f'<img src="jbrain-image:{_PIC}" style="width:100%">'
     first = await handlers["canvas"](
-        {"ops": [{"op": "html", "x": 10, "y": 10, "w": 200, "h": 150, "html": block}]}, _ctx()
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "html", "x": 10, "y": 10, "w": 200, "h": 150, "html": block}],
+        },
+        _ctx(),
     )
     canvas_id = first.split()[1]
-    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
+    out = await handlers["canvas"]({"canvas_id": canvas_id, "show": True}, _ctx())
     assert "image_id img1" in out and persisted
     assert renderer.markup == ['<img src="data:image/jpeg;base64,AA==" style="width:100%">']
     # The chat's attachments ride along, so an owner's photo resolves in a block too.
@@ -535,15 +587,16 @@ async def test_an_unresolvable_picture_drops_only_its_block(monkeypatch) -> None
     block = f'<img src="jbrain-image:{_PIC}">'
     first = await handlers["canvas"](
         {
+            "on_attachment_id": "att-1",
             "ops": [
                 {"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40},
                 {"op": "html", "x": 60, "y": 10, "w": 200, "h": 150, "html": block},
-            ]
+            ],
         },
         _ctx(),
     )
     canvas_id = first.split()[1]
-    out = await handlers["show_canvas"]({"canvas_id": canvas_id}, _ctx())
+    out = await handlers["canvas"]({"canvas_id": canvas_id, "show": True}, _ctx())
     # The rest of the figure still draws; the note names the block and the reason.
     assert persisted and renderer.markup == []
     assert "(html) did not render: No image" in out
@@ -556,7 +609,11 @@ async def test_a_look_has_room_for_a_thinking_model(monkeypatch) -> None:
     router = _Router("they are at the top")
     handlers, _b, _a, _p = _build(monkeypatch, router=router)
     await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}],
+            "look": "where?",
+        },
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert router.calls[0]["max_tokens"] == VISION_READ_MAX_TOKENS
@@ -566,7 +623,11 @@ async def test_a_look_has_room_for_a_thinking_model(monkeypatch) -> None:
 async def test_an_empty_look_says_so_instead_of_reading_as_nothing_there(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch, router=_Router(""))
     out = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "where?"},
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}],
+            "look": "where?",
+        },
         _ctx(canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert "came back empty" in out and "fewer things at once" in out
@@ -581,7 +642,11 @@ async def test_a_seeing_model_gets_the_canvas_itself_and_no_second_model(monkeyp
     router = _Router("should not be asked")
     handlers, _b, _a, _p = _build(monkeypatch, router=router)
     out = await handlers["canvas"](
-        {"ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}], "look": "is it there?"},
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 5, "y": 5, "w": 40, "h": 40}],
+            "look": "is it there?",
+        },
         _ctx(can_see_images=True, canvas_look_budget=ToolCallBudget(limit=LOOK_BUDGET)),
     )
     assert isinstance(out, ToolOutput) and len(out.images) == 1
@@ -608,7 +673,9 @@ async def test_norm1000_ops_land_in_canvas_pixels(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_an_unknown_unit_is_refused(monkeypatch) -> None:
     handlers, _b, _a, _p = _build(monkeypatch)
-    out = await handlers["canvas"]({"units": "inches", "ops": []}, _ctx())
+    out = await handlers["canvas"](
+        {"on_attachment_id": "att-1", "units": "inches", "ops": []}, _ctx()
+    )
     assert "norm1000" in out
 
 

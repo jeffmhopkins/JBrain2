@@ -4,8 +4,8 @@ Mirrors `jbrain.vision.rapidocr.RapidOcrClient`: a pinned base URL from config (
 model-supplied) and an injectable httpx transport so tests run with no network
 (DEVELOPMENT.md "no network in tests").
 
-**This is a general service, not a canvas detail.** The canvas `html` op and the
-standalone `render_html` tool are its callers; a later flowchart or report-card tool
+**This is a general service, not a canvas detail.** The canvas's pages (one whole
+document each) and its photo html blocks are its callers; a later flowchart tool
 should render through here too rather than inventing its own rasterizer or — the thing
 `docs/reference/DESIGN.md` forbids — shipping model-authored markup to the PWA, whose
 view registry is closed and whose invariants bar model-authored markup, URLs and
@@ -14,9 +14,11 @@ browser receives an image, and an image cannot execute.
 
 **Two properties callers must not undo.** The sidecar is egress-free by compose
 topology (its network is declared `internal: true`) and aborts every non-`data:`
-request itself, because the markup it renders is untrusted. And it must never be sent
-owner images: render a TRANSPARENT overlay and composite it over the photograph on
-this side, inside the domain firewall.
+request itself, because the markup it renders is untrusted. And the photograph a canvas
+is DRAWN ON is never sent: render a TRANSPARENT overlay and composite it over the photo
+on this side. A picture the model PLACES in a page (`jbrain-image:<id>`, a chat image or
+a photo attached to the chat) is sent, inlined as a data: URI after an RLS-scoped read
+under the chat's own scopes, to this network-less renderer only.
 
 **Sizing has two modes.** Pass `height` when you are compositing into a rect you
 already sized (the canvas). Omit it for a standalone card and the page is measured and
@@ -46,7 +48,7 @@ _TIMEOUT = httpx.Timeout(45.0)
 MAX_SIDE = 4096
 MAX_PIXELS = 8_000_000
 # The model-written markup is capped at MAX_MARKUP_BYTES; the request may be larger by the
-# chat images render_html inlines as data: URIs (`jbrain-image:<id>`, a few bounded JPEGs).
+# chat images a page inlines as data: URIs (`jbrain-image:<id>`, a few bounded JPEGs).
 MAX_MARKUP_BYTES = 512_000
 MAX_HTML_BYTES = 6_000_000
 

@@ -141,8 +141,8 @@ class _Registry:
     def schemas_for(self, scopes, allow=None, extra=(), hidden=()) -> list[LlmTool]:
         # Fewer tools when something is hidden, so a flip is observable via schemas_for.
         base = [LlmTool(name="web_search", description="d", input_schema={})]
-        if "canvas" not in hidden:
-            base.append(LlmTool(name="canvas", description="d", input_schema={}))
+        if "crop_regions" not in hidden:
+            base.append(LlmTool(name="crop_regions", description="d", input_schema={}))
         return base
 
 
@@ -214,10 +214,10 @@ async def test_no_reprime_once_primed_with_the_same_tool_set() -> None:
 
 
 async def test_reprimes_when_the_hidden_tool_set_flips() -> None:
-    # The hidden set is model-gated (the canvas pair): a route change from an unqualified
+    # The hidden set is model-gated (the crop lane): a route change from an unqualified
     # model to a canvas-qualified one flips it, so the earlier prime no longer matches a
     # live turn and the keeper re-primes with the new tool set.
-    r = _FakeRouter("gpt-oss-120b")  # unqualified: the canvas pair is hidden
+    r = _FakeRouter("gpt-oss-120b")  # unqualified: the crop lane is hidden
     gw = _FakeGateway(running={"gpt-oss-120b", "qwen3.8-flash-next"})
     keeper = _keeper(router=r, gateway=gw)
     assert await keeper.reconcile_once() is True
