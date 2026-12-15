@@ -87,7 +87,8 @@ GRACE_TOMBSTONE_S: Final = 24 * 3600.0
 LOAD_TIMEOUT_S: Final = 60.0
 RPC_TIMEOUT_S: Final = 60.0
 # The OpenCode primary agents a turn may run as (its ACP session modes): build is its default,
-# plan its read-only agent (held read-only by `deploy/coder/opencode.json`'s `agent.plan`).
+# plan its no-edit agent (`deploy/coder/opencode.json`'s `agent.plan`: a guardrail against an
+# early edit, not a boundary; the sandbox is that).
 MODES: Final = frozenset({"build", "plan"})
 CANCEL_WAIT_S: Final = 30.0
 TICK_S: Final = 1.0
@@ -798,6 +799,8 @@ class CoderRunner:
                 {"sessionId": turn.acp_id, "modeId": turn.mode},
                 wait_s=RPC_TIMEOUT_S,
             )
+        except AgentGone:
+            raise
         except (AcpError, TimeoutError) as exc:
             if turn.mode == "plan":
                 # Never fall through to a turn that builds when the owner asked for a plan.

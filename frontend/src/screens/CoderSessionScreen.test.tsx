@@ -320,6 +320,8 @@ describe("CoderSessionScreen", () => {
       getTranscript: vi.fn(async () => turns),
       chat,
     });
+    // In Plan mode, so the answer must carry it: the agent may have restarted into Build.
+    localStorage.setItem("jbrain.coder.mode.s1", "plan");
     render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
     const card = await screen.findByRole("region", { name: "Question" });
     expect(card).toHaveTextContent("Which storage?");
@@ -328,7 +330,11 @@ describe("CoderSessionScreen", () => {
     expect(pick).toHaveTextContent("Recommended");
     fireEvent.click(pick);
     await waitFor(() => expect(chat).toHaveBeenCalled());
-    expect(chat.mock.calls[0]?.[0]).toMatchObject({ session_id: "chat-1", message: "Postgres" });
+    expect(chat.mock.calls[0]?.[0]).toMatchObject({
+      session_id: "chat-1",
+      message: "Postgres",
+      coder_mode: "plan",
+    });
     // Answered: the card reads back the answer and takes no second tap.
     await waitFor(() => expect(card).toHaveTextContent("You answered: Postgres"));
     expect(screen.getByRole("button", { name: /SQLite/ })).toBeDisabled();

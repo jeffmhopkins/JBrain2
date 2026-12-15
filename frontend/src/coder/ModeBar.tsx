@@ -1,4 +1,4 @@
-// The Coder chat's Plan/Build toggle, over the composer. Plan runs OpenCode's read-only plan
+// The Coder chat's Plan/Build toggle, over the composer. Plan runs OpenCode's no-edit plan
 // agent, so the coder reads and proposes before it changes anything; when a plan turn has
 // answered, "Build this plan" switches back to Build and tells the agent to go ahead.
 //

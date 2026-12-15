@@ -57,6 +57,7 @@
     "plan": {
       "permission": {
         "edit": "deny",
+        "task": "deny",
         "shell_start": "deny",
         "shell_send": "deny",
         "desktop_click": "deny",
@@ -87,7 +88,12 @@
           "git ls-files*": "allow",
           "git rev-parse *": "allow",
           "git grep *": "allow",
-          "*>*": "deny"
+          "*>*": "deny",
+          "rg *--pre*": "deny",
+          "git *--output*": "deny",
+          "git grep *-O*": "deny",
+          "git grep *--open-files-in-pager*": "deny",
+          "tree *-o*": "deny"
         }
       }
     }

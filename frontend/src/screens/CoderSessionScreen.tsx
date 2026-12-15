@@ -109,8 +109,9 @@ export function CoderSessionScreen({
   const [acting, setActing] = useState(false);
   useBackLayer(onClose);
 
-  const fb = useFullBrain("coder", fbDeps);
   const [mode, setMode] = useCoderMode(initial.sid);
+  // Every send carries the pick, an ask card's answer included.
+  const fb = useFullBrain("coder", fbDeps, false, mode);
   // The mode the chat's last turn was sent in: "Build this plan" offers itself only after a
   // plan turn. A reopened chat starts from the remembered pick.
   const [sentMode, setSentMode] = useState(mode);
@@ -334,11 +335,14 @@ export function CoderSessionScreen({
               onMode={setMode}
               canBuild={sentMode === "plan" && planReady(fb.messages)}
               busy={fb.busy}
-              onBuild={() => {
+              onBuild={async () => {
                 if (!fb.active) return;
-                setMode("build");
-                setSentMode("build");
-                void fb.send(BUILD_PROMPT, { coderMode: "build" });
+                // Only a turn that starts moves the toggle: a refused send keeps the plan
+                // and its Build button where they were.
+                if (await fb.send(BUILD_PROMPT, { coderMode: "build" })) {
+                  setMode("build");
+                  setSentMode("build");
+                }
               }}
             >
               {planLine}
@@ -356,10 +360,12 @@ export function CoderSessionScreen({
               placeholder={mode === "plan" ? "Ask the coder for a plan…" : "Tell the coder…"}
               // Attached files go into the sandbox's ~/uploads, and the agent is told
               // where they are; any type, up to 25 MB each.
-              onConversation={(body, files) => {
-                if (!fb.active) return Promise.resolve(false);
-                setSentMode(mode);
-                return fb.send(body, { files, coderMode: mode });
+              onConversation={async (body, files) => {
+                if (!fb.active) return false;
+                const sent = mode;
+                const ok = await fb.send(body, { files, coderMode: sent });
+                if (ok) setSentMode(sent);
+                return ok;
               }}
               busy={fb.busy}
               onStop={fb.stop}

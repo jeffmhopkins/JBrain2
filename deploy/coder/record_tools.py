@@ -47,9 +47,10 @@ DESKTOP_OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_desktop_
 # apply_patch on a model id containing "gpt-" (tool/registry.ts), so a box model named
 # that way would need its own recording.
 RECORD_MODEL = "qwen3.8-flash-next"
-# What the plan agent (the Plan toggle) must not be sent: the tools that write a file or start
-# a command (`agent.plan` in opencode.json denies them, which hides them from the model).
-PLAN_HIDDEN = frozenset({"edit", "write", "apply_patch", "shell_start", "shell_send"})
+# What the plan agent (the Plan toggle) must not be sent: the tools that write a file, start a
+# command, or hand the work to a subagent (whose own permissions are build's) — `agent.plan` in
+# opencode.json denies them, which hides them from the model.
+PLAN_HIDDEN = frozenset({"edit", "write", "apply_patch", "shell_start", "shell_send", "task"})
 
 
 def _load(name: str) -> ModuleType:

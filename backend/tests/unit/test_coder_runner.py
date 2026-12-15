@@ -71,6 +71,7 @@ class Agent:
         self.resume_hangs = False
         self.mode: str | None = None
         self.mode_error: dict[str, Any] | None = None
+        self.mode_exits = False
 
     # --- writing ---
 
@@ -122,7 +123,9 @@ class Agent:
             elif not self.load_hangs:
                 self.reply(msg["id"], {})
         elif method == "session/set_mode":
-            if self.mode_error is not None:
+            if self.mode_exits:
+                self.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+            elif self.mode_error is not None:
                 self.reply(msg["id"], error=self.mode_error)
             else:
                 self.mode = msg["params"]["modeId"]
@@ -453,6 +456,16 @@ async def test_a_refused_build_mode_still_runs_the_turn() -> None:
     await _finish(live)
     assert agent.methods()[-1] == "session/prompt"
     assert _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_an_agent_gone_at_set_mode_interrupts_even_a_build_turn() -> None:
+    agent = Agent()
+    agent.mode_exits = True
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "go", max_live=2, mode="build")
+    await _finish(live)
+    assert "session/prompt" not in agent.methods()
+    assert _events(live)[-1]["stop_reason"] == "interrupted"
 
 
 async def test_an_unknown_mode_is_refused_before_the_turn_opens() -> None:

@@ -1487,7 +1487,7 @@ re-encoded a minute, so one session cannot hold the supervisor's two decoder slo
 #### Plan mode (2026-12-15)
 
 OpenCode lists its primary agents as ACP session modes: `build` (its default) and `plan`, its
-read-only agent, which OpenCode tells it is in plan mode every turn and tells again when it
+no-edit agent, which OpenCode tells it is in plan mode every turn and tells again when it
 moves back to build. The chat's mode bar over the composer picks one per turn (Build by
 default, the pick kept per session on the device), and the turn carries it (`/chat`'s
 `coder_mode`, the debug turn's `mode`). The runner sends `session/set_mode` before every
@@ -1498,15 +1498,23 @@ logged and the turn runs. Once a plan turn has answered, **Build this plan** swi
 and sends the approval. OpenCode's own `plan_exit` question is CLI-only, so the approval is
 ours.
 
-The plan agent is read-only by the image's config, not by its prompt alone: OpenCode merges
-the user's `permission` over each agent's own, so the base config's `"permission": "allow"`
-was also undoing plan's `edit: deny`. `agent.plan.permission` in `deploy/coder/opencode.json`
-denies `edit` (which hides edit, write and apply_patch from the model), the background-command
-server's `shell_start` and `shell_send`, the desktop's click, drag, key and type, and every
-`bash` command but a list of reading ones (`ls`, `cat`, `rg`, `git log`/`diff`/`show`/`status`
-and the like), with any command holding a `>` denied. The tool recorder runs a plan-mode turn
-too and fails if the plan agent is sent a tool or schema the build agent is not, or any of
-the writing tools; the plan set is a subset, so the route's allowlist is unchanged.
+The plan agent's limits are in the image's config, not only its prompt, and they are a
+guardrail against an early edit, not a security boundary (the gVisor sandbox, the egress
+fence and the model route's allowlist are that). OpenCode merges the user's `permission` over
+each agent's own, so the base config's `"permission": "allow"` was undoing plan's `edit: deny`
+and its `task` limit. `agent.plan.permission` in `deploy/coder/opencode.json` denies `edit`
+(which hides edit, write and apply_patch from the model), `task` (a subagent takes its own
+agent's permissions, which are build's, so plan could otherwise delegate the edit), the
+background-command server's `shell_start` and `shell_send`, the desktop's click, drag, key and
+type, and every `bash` command but a list of reading ones (`ls`, `cat`, `rg`, `git
+log`/`diff`/`show`/`status` and the like), with any command holding a `>` and the writing or
+program-running flags of those (`--output`, `rg --pre`, `git grep -O`, `tree -o`) denied. The
+bash list is best-effort: OpenCode matches each simple command, so a redirect on a compound
+command (`{ cat a; } > f`) is not seen. Plan still has `read`, `grep`, `glob`, `todowrite`,
+`skill`, `webfetch`, the jbrain tools and `shell_read`/`shell_list`/`shell_stop`. The tool
+recorder runs a plan-mode turn too and fails if the plan agent is sent a tool or schema the
+build agent is not, or any of the hidden ones; the plan set is a subset, so the route's
+allowlist is unchanged.
 
 #### C6b — progress
 
