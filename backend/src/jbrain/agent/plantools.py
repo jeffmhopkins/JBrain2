@@ -709,7 +709,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             current = await repo.get_active(session, ctx.agent_session_id)
             if current is None:
                 return "There's no plan to note on. Write one first with `plan`."
-            if current.status == "not_approved" and not await _auto_approve(ctx):
+            if current.status == "not_approved":
                 return _DRAFT_REFUSAL
             if len(current.results or []) >= MAX_NOTES:
                 return f"This plan already holds {MAX_NOTES} notes. Finish it or start a new one."
