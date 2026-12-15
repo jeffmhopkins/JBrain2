@@ -38,7 +38,7 @@ from jbrain.image_gen.comfyui import (
     ImageGenUnsupported,
     OnProgress,
 )
-from jbrain.image_gen.llm_lend import LlmLender
+from jbrain.image_gen.llm_lend import LlmLender, app_lender
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
@@ -54,14 +54,12 @@ from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
 from jbrain.music.title import suggest_title
-from jbrain.queue import SYSTEM_CTX
 from jbrain.rpg.portrait import (
     MAX_UPLOAD_BYTES,
     PictureTooLarge,
     PortraitError,
     shrink_picture,
 )
-from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
 
 # Bounded so the response never grows without limit; the screen pages nothing yet.
@@ -467,24 +465,7 @@ async def _render_row(
 
 
 def _lender(request: Request) -> LlmLender:
-    # Made on first use, like the jobs: the services it reaches are read per lend.
-    state = request.app.state
-    lender = getattr(state, "music_lender", None)
-    if lender is None:
-        store = cast("SqlSettingsStore", state.settings_store)
-
-        async def set_hold(until: float | None) -> None:
-            await store.set_render_hold(SYSTEM_CTX, until)
-
-        lender = LlmLender(
-            gateway=lambda: getattr(state, "local_gateway", None),
-            set_hold=set_hold,
-            free_renderer=lambda: cast(ImageRenderService, state.image_render).free_now(),
-            residency=lambda: getattr(state, "residency", None),
-            keeper=lambda: getattr(state, "warm_keeper", None),
-        )
-        state.music_lender = lender
-    return cast(LlmLender, lender)
+    return app_lender(request.app.state)
 
 
 async def _render_one(

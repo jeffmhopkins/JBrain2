@@ -1,6 +1,6 @@
 ---
 name: generate_image
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -18,6 +18,9 @@ params:
     aspect:
       type: string
       description: "square (default), portrait (3:4), landscape (4:3), tall (9:16, phone wallpaper) or wide (16:9, a banner or scene backdrop)."
+    model:
+      type: string
+      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier; only when the owner asks for high-def or best quality)."
     seed:
       type: integer
       description: Reuse a seed from an earlier image to keep its look while changing the prompt (optional; omitted = random).
@@ -27,7 +30,7 @@ examples:
   - {prompt: "portrait of a grizzled asteroid miner, scar across the cheek, helmet under arm, gritty sci-fi concept art, head and shoulders", resolution: "tiny", aspect: "portrait"}
   - {prompt: "a quiet starport at dusk, cargo haulers on the pad, amber lights, cinematic matte painting, no text", resolution: "small", aspect: "wide"}
 ---
-Paint a picture on the owner's own box with FLUX.2 [klein] 4B and show it in the chat. It
+Paint a picture on the owner's own box with FLUX.2 [klein] (4B, or 9B with `model: hd`) and show it in the chat. It
 renders beside the language model in a few seconds once warm (the first one loads the model,
 ~15-30 s). The owner sees a live preview while it samples, then the image card.
 
@@ -52,5 +55,5 @@ crashing waves, oil painting", not "make me a picture of…"). No negative promp
 you want, and add "no text" when the image must stay clean for an overlay.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner, and offer a smaller resolution. The result's `image_id` works for the rest of
+tell the owner, and offer a smaller resolution (or the standard model after hd). The result's `image_id` works for the rest of
 the chat with `edit_image`, `analyze_image` and `canvas`.

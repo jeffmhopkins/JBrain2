@@ -67,7 +67,7 @@
 #   scripts/debug-connect.sh image                     # image gen: installed, reachable, room
 #   scripts/debug-connect.sh image-service start|stop  # the comfyui service
 #   scripts/debug-connect.sh image-provision [status]  # download the image model, start comfyui
-#   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] "prompt"
+#   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] [--model ID] "prompt"
 #   scripts/debug-connect.sh edit-probe --out out.png "prompt" first.png [ref.png [ref.png]]
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
@@ -774,36 +774,39 @@ except Exception: print("")')
     esac
     ;;
 
-  image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] "prompt" — one render, nothing stored
+  image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] [--model ID] "prompt" — one render, nothing stored
     # The progressive co-load test's instrument: run it tiny → small → medium → large and read each
     # result's free_before_gb / min_free_gb / peak_gb before trusting the catalog's coload_gb.
-    RES="tiny" ASPECT="" SEED=""
+    RES="tiny" ASPECT="" SEED="" MODEL=""
     while [ "${1:-}" != "" ]; do
       case "$1" in
         --resolution) RES="$2"; shift 2 ;;
         --aspect) ASPECT="$2"; shift 2 ;;
         --seed) SEED="$2"; shift 2 ;;
+        --model) MODEL="$2"; shift 2 ;;
         --) shift; break ;;
         -*) echo "unknown flag: $1" >&2; exit 2 ;;
         *) break ;;
       esac
     done
-    body="$(RES="$RES" ASPECT="$ASPECT" SEED="$SEED" PROMPT="$*" python3 -c '
+    body="$(RES="$RES" ASPECT="$ASPECT" SEED="$SEED" MODEL="$MODEL" PROMPT="$*" python3 -c '
 import json, os
 b = {"prompt": os.environ["PROMPT"] or "a red flower on a white table", "resolution": os.environ["RES"]}
 if os.environ["ASPECT"]: b["aspect"] = os.environ["ASPECT"]
 if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+if os.environ["MODEL"]: b["model"] = os.environ["MODEL"]
 print(json.dumps(b))')"
     _call POST /api/debug/image/probe "$body" | _pp
     ;;
 
-  edit-probe) # [--resolution tiny|small|medium|large] [--seed N] --out out.png "prompt" first.png [ref.png [ref.png]] — one edit, nothing stored
+  edit-probe) # [--resolution tiny|small|medium|large] [--seed N] [--model ID] --out out.png "prompt" first.png [ref.png [ref.png]] — one edit, nothing stored
     # The first image is the one edited (the output keeps its aspect); the rest are references.
-    RES="small" SEED="" OUT=""
+    RES="small" SEED="" OUT="" MODEL=""
     while [ "${1:-}" != "" ]; do
       case "$1" in
         --resolution) RES="$2"; shift 2 ;;
         --seed) SEED="$2"; shift 2 ;;
+        --model) MODEL="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
         --) shift; break ;;
         -*) echo "unknown flag: $1" >&2; exit 2 ;;
@@ -814,11 +817,12 @@ print(json.dumps(b))')"
     req="$(mktemp)"; res="$(mktemp)"
     # The request holds copies of the images: gone however this ends.
     trap 'rm -f "$req" "$res"' EXIT
-    RES="$RES" SEED="$SEED" python3 -c '
+    RES="$RES" SEED="$SEED" MODEL="$MODEL" python3 -c '
 import base64, json, os, sys
 b = {"prompt": sys.argv[1], "resolution": os.environ["RES"],
      "images_base64": [base64.b64encode(open(p, "rb").read()).decode() for p in sys.argv[2:]]}
 if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+if os.environ["MODEL"]: b["model"] = os.environ["MODEL"]
 print(json.dumps(b))' "$@" > "$req"
     _call POST /api/debug/image/edit-probe "" "$req" > "$res" || { cat "$res"; exit 1; }
     python3 -c '

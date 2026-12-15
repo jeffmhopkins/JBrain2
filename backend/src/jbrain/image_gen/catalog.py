@@ -15,6 +15,13 @@ encoder 8.05 + VAE 0.34) against the ~28 GB the box has free above its floor wit
 35B-A3B resident. The earlier Qwen-Image (~58 GB) and DreamShaper XL entries are gone; the
 setup script's prune reclaims their weights on the next sync.
 
+FLUX.2 [klein] 9B is the owner's switchable high-def step up (2026-12-15), the way ACE-Step XL
+is for music. Its bf16 set is ~35 GB (an 18 GB diffusion model and a 16 GB Qwen3-8B encoder), which
+cannot co-load, so it ships as GGUF Q6_K: ComfyUI-GGUF (bundled in the box's ComfyUI image)
+keeps the quantized weights resident and dequantizes each layer as it runs, so the whole set is
+~15 GB, smaller than the 4B's bf16 set. A render that still won't fit is offered the same
+owner-approved language-model unload as a long track (`llm_lend`).
+
 bf16, not fp8: gfx1151 has no fp8 compute and ComfyUI upcast the old fp8 Qwen build to bf16 at
 load (same resident size as bf16, measured on-box), so an fp8 file only adds quantization loss.
 
@@ -105,6 +112,30 @@ _KLEIN_RESIDENT_GB = 16.5
 # 21.8 GB at 512 and 23.0 GB at 1280, free never under 28 GB. Peak plus 2 GB headroom.
 _KLEIN_COLOAD_GB = 25.0
 _KLEIN_STEPS = 4
+
+# FLUX.2 [klein] 9B (Black Forest Labs, FLUX Non-Commercial License: fine for the owner's own
+# box, never for a paid service). BFL's own repo is gated behind a click-through and Comfy-Org's
+# carries no diffusion file, so the weights come from unsloth's ungated GGUF conversions, made
+# with ComfyUI-GGUF's own tooling. Q6_K on both: near-lossless for a diffusion model, and the
+# encoder runs once per render, so its quantization costs no speed. The VAE is the 4B's file.
+_KLEIN_9B_FILES = (
+    ImageFile(
+        hf_repo="unsloth/FLUX.2-klein-9B-GGUF",
+        repo_path="flux-2-klein-9b-Q6_K.gguf",
+        dest_subdir="diffusion_models",
+    ),
+    ImageFile(
+        hf_repo="unsloth/Qwen3-8B-GGUF",
+        repo_path="Qwen3-8B-Q6_K.gguf",
+        dest_subdir="text_encoders",
+    ),
+    _KLEIN_FILES[2],
+)
+_KLEIN_9B_SIZE_GB = 14.9
+_KLEIN_9B_RESIDENT_GB = 15.5
+# An ESTIMATE until the debug image probe measures it: the 4B's measured activations (peak less
+# weights, ~6.5 GB at 1280) scaled by the 9B's wider transformer, plus the 4B's 2 GB headroom.
+_KLEIN_9B_COLOAD_GB = 26.0
 
 
 # ACE-Step 1.5 turbo (ACE Studio + StepFun, MIT), Comfy-Org's split: the 8-step distilled DiT,
@@ -204,6 +235,37 @@ CATALOG: tuple[ImageModel, ...] = (
         recommended=True,
         note="The same klein weights driven through the reference-latent edit graph (up to two "
         "extra reference images), so edit adds no download.",
+    ),
+    # Recommended, like ACE-Step XL, so Ops → Update fetches it and the Image screen's HD
+    # switch works with no terminal step (owner, 2026-12-15).
+    ImageModel(
+        id="flux2-klein-9b",
+        label="FLUX.2 klein 9B · generate",
+        kind="generate",
+        workflow="flux2_klein_9b.json",
+        files=_KLEIN_9B_FILES,
+        size_gb=_KLEIN_9B_SIZE_GB,
+        vram_gb=_KLEIN_9B_RESIDENT_GB,
+        coload_gb=_KLEIN_9B_COLOAD_GB,
+        steps=_KLEIN_STEPS,
+        recommended=True,
+        note="The high-def klein: a 9B transformer and a Qwen3-8B encoder for finer detail, "
+        "faces and prompt following, the same 4 steps, ~15 GB as GGUF Q6_K. Non-commercial "
+        "license.",
+    ),
+    ImageModel(
+        id="flux2-klein-9b-edit",
+        label="FLUX.2 klein 9B · edit",
+        kind="edit",
+        workflow="flux2_klein_9b_edit.json",
+        files=_KLEIN_9B_FILES,
+        size_gb=_KLEIN_9B_SIZE_GB,
+        vram_gb=_KLEIN_9B_RESIDENT_GB,
+        coload_gb=_KLEIN_9B_COLOAD_GB,
+        steps=_KLEIN_STEPS,
+        recommended=True,
+        note="The 9B weights through the same reference-latent edit graph, so HD edit adds no "
+        "download.",
     ),
     ImageModel(
         id="ace-step-1.5-turbo",

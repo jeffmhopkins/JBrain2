@@ -139,7 +139,9 @@ async def test_status_reports_models_and_the_room_above_the_floor(tmp_path: Path
     assert {m.id: m.installed for m in out.models} == {
         "flux2-klein-4b": True,
         "flux2-klein-4b-edit": True,
-        # The helper provisions klein's files only.
+        # The helper provisions the 4B's files only.
+        "flux2-klein-9b": False,
+        "flux2-klein-9b-edit": False,
         "ace-step-1.5-turbo": False,
         "ace-step-1.5-xl-turbo": False,
     }
@@ -208,6 +210,11 @@ async def test_edit_probe_paints_against_references_without_storing(tmp_path: Pa
     # The first is the picture edited, the rest ride as references.
     assert len(gen.last_sources) == 3
     assert repo.inserted == 0 and blobs.puts == 0, "a probe leaves nothing in the gallery"
+    # A model that is not an edit model is the caller's mistake.
+    wrong = debug_image.EditProbeRequest(prompt="x", images_base64=[PNG], model="flux2-klein-4b")
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(wrong, request, PRINCIPAL)
+    assert exc.value.status_code == 400
 
 
 @pytest.mark.parametrize(

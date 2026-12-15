@@ -3,7 +3,10 @@
 `GET /images/generated` lists the owner's gallery; `POST /images/generate` and
 `POST /images/edit` drive ONE render through `app.state.image_render` (the shared
 `ImageRenderService`, Wave L2) so the screen renders WITHOUT waking jerv, beside whatever
-language model is resident — never by unloading it (docs/archive/IMAGE_LAUNCHER_PLAN.md).
+language model is resident, never by unloading it on its own (docs/archive/IMAGE_LAUNCHER_PLAN.md).
+A request may name the high-def klein (`model`), and, once a render was refused for room, carry
+the owner's yes to unloading the language model for it (`free_llm`, the Music launcher's
+`llm_lend`).
 Every route is `OwnerDep` + RLS-scoped: the
 `generated_images` table is owner-only (a non-owner principal sees zero rows, can't insert),
 so the surface is unreachable by a scoped/capability token.
@@ -18,10 +21,12 @@ session (rule 3). A render failure maps to a clean HTTP detail — never a leake
 
 from __future__ import annotations
 
+import contextlib
+from contextlib import AbstractAsyncContextManager
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Form, HTTPException, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -30,6 +35,7 @@ from jbrain.api.images import MAX_IMAGE_BYTES, sniff_image_type
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.llm_lend import app_lender
 from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
@@ -92,12 +98,19 @@ class GenerateImageRequest(_CamelModel):
     aspect: str = "square"
     resolution: str = "medium"
     seed: int | None = None
+    # A generate catalog id; blank is the standard 4B (`render.GEN_MODELS`).
+    model: str | None = Field(default=None, max_length=64)
+    # The owner said yes to unloading the language model for this render (`llm_lend`).
+    free_llm: bool = False
 
 
 class EditImageRequest(_CamelModel):
     prompt: str
     resolution: str = "medium"
     seed: int | None = None
+    # An edit catalog id; blank is the standard 4B (`render.EDIT_MODELS`).
+    model: str | None = Field(default=None, max_length=64)
+    free_llm: bool = False
     # A prior render to edit, when the source isn't an uploaded file part.
     source_image_id: str | None = None
 
@@ -117,6 +130,14 @@ def _blobs(request: Request) -> BlobStore:
 def _render(request: Request) -> ImageRenderService:
     # Present whenever this router is mounted (main.py wires both on the comfyui_url gate).
     return cast(ImageRenderService, request.app.state.image_render)
+
+
+def _lent(request: Request, free_llm: bool) -> AbstractAsyncContextManager[object]:
+    """The language model's memory for this render when the owner said yes, else nothing. The
+    caller checks the model first: a request bound to fail must not unload anything."""
+    if not free_llm:
+        return contextlib.nullcontext()
+    return app_lender(request.app.state).lend()
 
 
 @list_router.get("/generated")
@@ -152,13 +173,17 @@ async def generate_image(
     if not prompt:
         raise HTTPException(status_code=400, detail="prompt is required")
     try:
-        row = await _render(request).generate(
-            ctx_for(owner),
-            prompt=prompt,
-            aspect=body.aspect,
-            resolution=body.resolution,
-            seed=body.seed,
-        )
+        if body.free_llm:
+            _render(request).image_model("generate", body.model)
+        async with _lent(request, body.free_llm):
+            row = await _render(request).generate(
+                ctx_for(owner),
+                prompt=prompt,
+                aspect=body.aspect,
+                resolution=body.resolution,
+                seed=body.seed,
+                model=body.model,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
@@ -242,15 +267,19 @@ async def edit_image(
     extra_sources = [await _upload_bytes(r) for r in ref_uploads]
 
     try:
-        row = await _render(request).edit(
-            ctx_for(owner),
-            prompt=prompt,
-            source_bytes=source_bytes,
-            source_sha=source_sha,
-            resolution=body.resolution,
-            extra_sources=extra_sources,
-            seed=body.seed,
-        )
+        if body.free_llm:
+            _render(request).image_model("edit", body.model)
+        async with _lent(request, body.free_llm):
+            row = await _render(request).edit(
+                ctx_for(owner),
+                prompt=prompt,
+                source_bytes=source_bytes,
+                source_sha=source_sha,
+                resolution=body.resolution,
+                extra_sources=extra_sources,
+                seed=body.seed,
+                model=body.model,
+            )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoRoomError as exc:
