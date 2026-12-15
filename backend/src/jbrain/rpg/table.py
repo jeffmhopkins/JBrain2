@@ -66,6 +66,52 @@ _PLANNING: Final = re.compile(
     r"[^.!?\n]*(?:[.!?]+\s*|$)",
     re.IGNORECASE,
 )
+# A whole paragraph of the referee talking to itself about its book, with no one's words in
+# it: "That's a map. The room detail is elsewhere — let me pull the section that describes
+# the ring's rooms." reached the table in the first all-AI Death Station game (2026-12-14).
+_PLANNING_PARA: Final = re.compile(
+    r"\b(?:let me|I'll|I will|I need to|I should|now I)\s+(?:\w+\s+){0,2}?"
+    r"(?:read|check|look up|consult|review|pull|find|open)\b[^\n]{0,200}?"
+    r"\b(?:adventure|section|sections|book|rulebook|notes|pages?)\b",
+    re.IGNORECASE,
+)
+_SPOKEN: Final = re.compile(r'["“”]')
+# An ask that opens by speaking to someone ("Haris, the spot's yours"), and the words that
+# open a line that way without naming anyone.
+_VOCATIVE: Final = re.compile(
+    r"^(?:(?:and|now|so|okay|right),?\s+)?([A-Z][\w'-]+)(?:\s+[A-Z][\w'-]+)?\s*[,:\u2014]"
+)
+_NOT_ADDRESSED: Final = frozenset(
+    {
+        "okay",
+        "ok",
+        "so",
+        "right",
+        "well",
+        "now",
+        "then",
+        "alright",
+        "meanwhile",
+        "quick",
+        "fine",
+        "good",
+        "yes",
+        "no",
+        "first",
+        "next",
+        "finally",
+        "everyone",
+        "all",
+        "crew",
+        "travellers",
+        "team",
+        "folks",
+        "guys",
+        "listen",
+        "look",
+        "careful",
+    }
+)
 SIDES: Final = 6
 GOAL_MIN: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
@@ -108,6 +154,17 @@ def _last_word(word: str, text: str) -> re.Match[str] | None:
 
 def _new_id() -> str:
     return secrets.token_hex(6)
+
+
+def _past_planning(paragraph: str) -> str:
+    """A paragraph from past the referee's note to itself about its book: the sentence with
+    the note goes, and what led up to it ("That's a map."), and the narration after stays. A
+    paragraph with anyone's quoted words is left whole: the note may be theirs."""
+    found = _PLANNING_PARA.search(paragraph)
+    if found is None or _SPOKEN.search(paragraph):
+        return paragraph
+    end = re.search(r"[.!?]+(?:\s+|$)", paragraph[found.end() :])
+    return paragraph[found.end() + end.end() :].strip() if end else ""
 
 
 def tidy(text: Any, limit: int) -> str:
@@ -269,7 +326,7 @@ class Table:
         framing and the turn's own words read as two GM messages in a row otherwise. Returns
         the words that reached the table, or None when nothing did."""
         kept = [
-            _PLANNING.sub("", p.strip())
+            _PLANNING.sub("", _past_planning(p.strip()))
             for p in str(text).split("\n")
             if not _PLACEHOLDER.match(p.strip())
         ]
@@ -354,6 +411,7 @@ class Table:
             raise TableError(f"{character.name} is out of play and cannot take the spotlight.")
         if not unpaid:
             self._unpaid_cost()
+            self._ask_to_crew(ask, character.name)
         if not self._handed_off(character.name):
             self.narrate(ask)
         self._close_roll()
@@ -365,6 +423,25 @@ class Table:
         if not rnd:
             self._t["round"] = [s["seat"] for s in self.in_play() if s["seat"] != seat]
         return f"The spotlight is on {found['sheet']['name']} ({seat}). Wait for their move."
+
+    def _ask_to_crew(self, ask: str, name: str) -> None:
+        """Refuses an ask that hands the moment to someone who is not a Traveller: the first
+        all-AI Death Station game asked "Lycur, you're first in: charge one of them. Who?" of
+        a creature, and "Haris, the spot's yours" of the man the crew was bargaining with, and
+        no one at the table could answer either (2026-12-14)."""
+        lead = _VOCATIVE.match(ask.strip())
+        if lead is None or not name.split():
+            return
+        who = lead.group(1)
+        crew = {w.casefold() for s in self.crew() for w in str(s["sheet"].get("name", "")).split()}
+        if who.casefold() in crew or who.casefold() in _NOT_ADDRESSED:
+            return
+        if _last_word(name.split()[0], ask) is not None:
+            return
+        raise TableError(
+            f"The ask hands the moment to {who}, who is not a Traveller: an NPC answers in your"
+            f" narration. Hand off to {name} by name."
+        )
 
     def _handed_off(self, name: str) -> bool:
         """Whether the GM's last line already handed off to this crew member, so the spotlight's

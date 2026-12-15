@@ -738,8 +738,23 @@ def test_narration_keeps_the_model_s_own_notes_and_repeats_off_the_table() -> No
     t.sealed = len(t.transcript)
     t.narrate("I'll check the rules for zero-G. Nova pushes off the bulkhead.")
     assert t.transcript[-1]["text"] == "Nova pushes off the bulkhead."
+    # A note to itself about the book goes with what led up to it.
+    t.sealed = len(t.transcript)
+    t.narrate(
+        "That's a map. The room detail is elsewhere — let me pull the section that describes"
+        " the ring's rooms.\n\nNova's eye finds nothing but black glass."
+    )
+    assert t.transcript[-1]["text"] == "Nova's eye finds nothing but black glass."
+    t.sealed = len(t.transcript)
+    t.narrate("Now I check the book's notes on her. Nova shrugs.")
+    assert t.transcript[-1]["text"] == "Nova shrugs."
+    t.sealed = len(t.transcript)
+    said = 'Tate says, "Let me read the book of lading first."'
+    t.narrate(said)
+    assert t.transcript[-1]["text"] == said, "someone's quoted words stay whole"
+    n = len(t.transcript)
     t.narrate("placeholder")
-    assert len(t.transcript) == 2
+    assert len(t.transcript) == n
     log = "The power log lists this terminal, the bridge boards and the main laboratory's computer."
     t.sealed = len(t.transcript)
     t.narrate(log)

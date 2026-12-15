@@ -1311,3 +1311,39 @@ async def test_a_personality_is_not_saved_over_a_character_changed_meanwhile() -
     assert "personality" not in store.characters_[1].story
     assert llm.sheets and "a quiet berth" not in llm.sheets[0]
     assert store.games_[number]["state"]["table"]["personalities_tried"]
+
+
+async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Dock", text="Rain."),
+                call("npc_add", name="Gul", faction="The Hive", wants="eat", known="A beast."),
+                call("npc_add", name="Haris Slocombe", wants="out", known="Unmet.", met=True),
+                call("npc_add", name="Dara Voss", wants="pay", known="A pilot.", met=False),
+                call("npc_update", npc="dara-voss", known="She hails the crew by radio."),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    table = {
+        n.body["npc"]: n.body for n in store.notes_ if n.kind == "npc" and n.visibility == "table"
+    }
+    hidden = {
+        n.body["npc"]: n.body for n in store.notes_ if n.kind == "npc" and n.visibility == "gm"
+    }
+    # The faction is the referee's alone; the crew learns it through known.
+    assert "faction" not in table["gul"] and hidden["gul"]["faction"] == "The Hive"
+    # Someone not yet met, by known or by met, is not on the crew's roster at all...
+    assert "haris-slocombe" not in table and "haris-slocombe" in hidden
+    # ...until what the crew learns puts them there.
+    assert table["dara-voss"]["known"] == "She hails the crew by radio."
+    out = [x for batch in llm.results for x in batch]
+    assert any("hidden from the crew until npc_update" in text for text, _ in out)

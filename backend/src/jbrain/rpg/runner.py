@@ -187,6 +187,11 @@ DOWN_TURNS_MAX: Final = 4
 TABLE_TALK_EVERY: Final = 3
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
+# A `known` that says the crew has not met someone: no row for the crew at all.
+_UNMET: Final = re.compile(
+    r"\b(?:unmet|not (?:yet )?met|never met|(?:has|have)(?:n't| not) (?:yet )?met|nothing yet)\b",
+    re.I,
+)
 
 
 def _spoken(text: str, *, as_turn: bool) -> str:
@@ -1375,6 +1380,8 @@ class RpgRunner:
                 brief=info.brief,
             )
         story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+        if ref:
+            sheet += referee.pacing(table.state, table.transcript)
         sheet += _asides(await self._store.game_notes(ctx, game, "aside", limit=ASIDES_SHOWN))
         ask = self._referee_opening(table, info) if ref else self._opening(table, info)
         last = next((e for e in reversed(table.transcript) if e.get("t") != "thought"), None)
@@ -2340,6 +2347,12 @@ class RpgRunner:
         faction = str(a.get("faction") or "").strip()[:120]
         common = _guest_tagged({"npc": key, "name": name, "faction": faction}, guest)
         hidden: dict[str, Any] = {**common, "wants": str(a.get("wants", "")).strip()[:1000]}
+        ref = isinstance(table, TravellerTable)
+        if ref:
+            # The faction stays the GM's, as a pack cast member's does: the first all-AI Death
+            # Station game's creatures carried their hidden roles there, on the crew's roster
+            # (2026-12-14). What the crew knows of it goes in `known`.
+            common = {k: v for k, v in common.items() if k != "faction"}
         # Which pool of voices reads them when the table is read aloud (rpg/voice.py).
         if a.get("voice") in ("female", "male"):
             hidden["voice"] = a["voice"]
@@ -2352,6 +2365,15 @@ class RpgRunner:
             body=hidden,
             game=game,
         )
+        known = str(a.get("known", "")).strip()[:1000]
+        if a.get("met") is False or not known or _UNMET.search(known):
+            # Someone the crew has not met stays off their roster, name and all, until
+            # npc_update gives what they learn (the same path a pack's cast takes): that run
+            # put "Haris Slocombe, unmet" in front of every seat (2026-12-14).
+            return (
+                f"{name} is on the roster as [{key}], hidden from the crew until npc_update"
+                " gives what they know of them."
+            )
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -2359,7 +2381,7 @@ class RpgRunner:
             visibility="table",
             body={
                 **common,
-                "known": str(a.get("known", "")).strip()[:1000],
+                "known": known,
                 **({"look": look} if (look := str(a.get("look") or "").strip()[:600]) else {}),
             },
             game=game,

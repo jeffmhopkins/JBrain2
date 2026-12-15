@@ -213,6 +213,72 @@ def _off_book(state: dict[str, Any]) -> str:
     )
 
 
+# Crew moves with no check, past which the sheet asks for one. The real table rolled about
+# thirty checks in an episode, about one every two or three moves in a tense scene; the first
+# all-AI Death Station game rolled nine in 67 crew moves, five of them unskilled Recon
+# (2026-12-14).
+CHECK_GAP: Final = 4
+# How many of the referee's own last turns the pacing notes read.
+PACE_TURNS: Final = 3
+_EITHER_OR: Final = re.compile(r"\bor\b[^.!?]*\?\s*$", re.I)
+
+
+def pacing(state: dict[str, Any], transcript: Sequence[dict[str, Any]]) -> str:
+    """Notes on the referee's own pacing, from the transcript: too long with no check, the
+    same skill or no skill every time, and every turn ending on an either-or. Each is a line
+    the prompt already asks for, which play drifted from; outside a fight only, where the
+    rounds pace it."""
+    if state["scene"].get("number", 0) == 0 or state.get("combat") or state.get("space"):
+        return ""
+    crew = {s["seat"] for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"}
+    at = [i for i, e in enumerate(transcript) if e.get("t") == "roll" and e.get("roll") == "check"]
+    checks = [transcript[i] for i in at]
+    last = at[-1] if at else -1
+    moves = sum(
+        1
+        for e in transcript[last + 1 :]
+        if e.get("t") == "speech"
+        and e.get("seat") in crew
+        and not e.get("reply_to")
+        and not e.get("said")
+    )
+    out: list[str] = []
+    if moves >= CHECK_GAP and state.get("pending") is None:
+        out.append(
+            f"No check in the crew's last {moves} moves. The next move that could fail where"
+            " failing matters calls for one, with the skill the Traveller is really using:"
+            " Persuade, Deception or Streetwise to talk someone round or read them, Education"
+            " or a Science to know a name, a place or a piece of tech, Electronics, Mechanic or"
+            " Engineer for gear, Stealth or Athletics under strain. A failure turns the story."
+        )
+    recent = [c for c in checks if c.get("seat") in crew][-PACE_TURNS:]
+    if len(recent) == PACE_TURNS:
+        skills = {str(c.get("skill") or "") for c in recent}
+        if len(skills) == 1:
+            out.append(
+                f"Your last {PACE_TURNS} checks were all {safe(skills.pop())}: reach for"
+                " another skill next."
+            )
+        if all(_unskilled(c) for c in recent):
+            out.append(
+                f"None of the last {PACE_TURNS} checks used a skill its Traveller has. Their"
+                " sheets show what each is good at: offer a way through by that skill, or a"
+                ' choice of two ("Electronics or Recon, your pick").'
+            )
+    said = [e for e in transcript if e.get("t") == "narration" and e.get("seat") == "gm"]
+    ends = [str(e.get("text") or "").strip() for e in said[-PACE_TURNS:]]
+    if len(ends) == PACE_TURNS and all(_EITHER_OR.search(t) for t in ends):
+        out.append(
+            f"Your last {PACE_TURNS} turns each ended on an either-or choice. End this one open:"
+            ' an NPC\'s words, something happening, or a plain "What do you do?".'
+        )
+    return "".join(f"\nPacing: {line}" for line in out)
+
+
+def _unskilled(check: Mapping[str, Any]) -> bool:
+    return any("unskilled" in str(d.get("source") or "") for d in check.get("dms") or ())
+
+
 def _all_down(state: dict[str, Any]) -> bool:
     crew = [s for s in state["seats"] if s["seat"] != "gm" and s["kind"] != "empty"]
     return bool(crew) and all(

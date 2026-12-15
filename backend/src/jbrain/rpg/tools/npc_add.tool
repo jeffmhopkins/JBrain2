@@ -1,6 +1,6 @@
 ---
 name: npc_add
-version: 4
+version: 5
 permission: read
 params:
   type: object
@@ -10,7 +10,8 @@ params:
       description: Their name.
     faction:
       type: string
-      description: Who they belong to, if anyone.
+      description: 'Who they belong to, if anyone. On a Traveller table it stays hidden:
+        put what the crew knows of it in known.'
     voice:
       type: string
       enum:
@@ -23,6 +24,10 @@ params:
     known:
       type: string
       description: What the crew knows of them right now.
+    met:
+      type: boolean
+      description: 'False for someone the crew has not met or heard of yet: they stay off the
+        crew''s roster, name and all, until npc_update gives what the crew learns.'
     look:
       type: string
       description: 'How they look, as the crew would see them, in one or two plain

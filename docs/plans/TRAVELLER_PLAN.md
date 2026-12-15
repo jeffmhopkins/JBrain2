@@ -295,6 +295,23 @@ adventure. Readings taken:
   The Traveller seat prompt (v5) lets a seat say up to two lines in 40 words, talk to a
   crewmate by name and invent small things about its own Traveller. A crewmate who is spoken
   to answers before the referee goes on (see `SCIFI_RPG_PLAN.md` §4).
+- A referee that calls checks like the real one (2026-12-15), after the first all-AI Death
+  Station run rolled nine checks in 67 crew moves, five of them unskilled Recon, and ended
+  41 of its 72 turns on an either-or choice:
+  - the referee prompt (v18) lists the calls the real referee makes that are easy to miss:
+    Education (or a Science, or Streetwise) to know a new name, place or piece of tech,
+    Persuade or Deception before someone gives what they don't want to, a check per step of
+    a theft or escape, a choice of two skills, and the skill the Traveller has;
+  - `referee.pacing` adds Pacing lines to the referee's sheet outside a fight: no check in
+    the crew's last four moves (`CHECK_GAP`), the last three checks all one skill or all
+    unskilled, the last three turns all ending on an either-or;
+  - a spotlight ask that opens by speaking to someone outside the crew ("Haris, the spot's
+    yours") without naming the Traveller is refused;
+  - the referee's note to itself about its book is cut from the narration with what led up
+    to it, unless the paragraph quotes someone;
+  - on a Traveller table an NPC's `faction` stays on the referee's row, and someone added
+    with `met` false, or with a `known` that says the crew hasn't met them, gets no crew row
+    until `npc_update` gives what the crew learns (`npc_add` v5).
 - An AI crew that plays like players (2026-12-15), after the first all-AI Death Station run
   read as tactics alone (34 of 67 crew lines about guns, cover or position; no jokes):
   - an AI-played Traveller with no saved personality gets one drafted before play
