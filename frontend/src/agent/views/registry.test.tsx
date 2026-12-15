@@ -923,8 +923,10 @@ describe("ToolView registry", () => {
     // Before = the source bytes resolved by id; after = the result, both by id.
     expect(srcs).toContain("/api/images/generated/img_9c30/source");
     expect(srcs).toContain("/api/images/generated/img_9c30");
-    expect(getByText("BEFORE")).toBeInTheDocument();
-    expect(getByText("AFTER")).toBeInTheDocument();
+    // Labelled on the picture and at the scrub bar's two ends.
+    expect(container.querySelector(".tv-genimg-lbl.b")).toHaveTextContent("BEFORE");
+    expect(container.querySelector(".tv-genimg-lbl.a")).toHaveTextContent("AFTER");
+    expect(container.querySelector(".tv-genimg-end.b")).toHaveTextContent("BEFORE");
     expect(getByText("768 × 1024 · qwen-image-edit")).toBeInTheDocument();
     // No corner kind pill — the BEFORE/AFTER labels already say it's an edit.
     expect(container.querySelector(".tv-genimg-kind")).toBeNull();
@@ -959,8 +961,8 @@ describe("ToolView registry", () => {
     expect(container.querySelector(".tv-genimg-cmp")).not.toBeNull();
   });
 
-  it("dragging the compare moves the wipe (pointer events)", () => {
-    const { container } = render(
+  it("the picture is not a drag surface; the scrub bar under it moves the wipe", () => {
+    const { container, getByRole } = render(
       <ToolView
         payload={payload({
           view: "generated_image",
@@ -968,23 +970,118 @@ describe("ToolView registry", () => {
         })}
       />,
     );
+    const wrap = container.querySelector(".tv-genimg-cmpwrap") as HTMLElement;
     const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
-    // jsdom has no layout, so stub the measured rect the drag handler reads.
+    const bar = getByRole("slider", { name: "Before/after position" });
+    // jsdom has no layout, so stub the picture's rect the bar measures against.
     cmp.getBoundingClientRect = () =>
       ({ left: 0, width: 200, top: 0, height: 200, right: 200, bottom: 200 }) as DOMRect;
-    cmp.setPointerCapture = () => {};
     // jsdom's synthetic PointerEvent drops clientX from the init dict, so build
     // each event and define the coordinate the drag handler reads on it.
-    function pointer(make: (el: Element) => Event, clientX: number): void {
-      const ev = make(cmp);
+    function pointer(
+      el: Element,
+      make: (el: Element) => Event,
+      clientX: number,
+      clientY = 0,
+    ): void {
+      const ev = make(el);
       Object.defineProperty(ev, "clientX", { value: clientX });
-      fireEvent(cmp, ev);
+      Object.defineProperty(ev, "clientY", { value: clientY });
+      fireEvent(el, ev);
     }
-    pointer((el) => createEvent.pointerDown(el, { pointerId: 1 }), 50);
-    // 50 / 200 → 25%.
-    expect(cmp.style.getPropertyValue("--pos")).toBe("25%");
-    pointer((el) => createEvent.pointerMove(el, { pointerId: 1 }), 150);
-    expect(cmp.style.getPropertyValue("--pos")).toBe("75%");
+    const pos = () => wrap.style.getPropertyValue("--pos");
+
+    // A finger on the picture leaves the wipe alone, so the page can scroll.
+    pointer(cmp, (el) => createEvent.pointerDown(el, { pointerId: 1 }), 20);
+    pointer(cmp, (el) => createEvent.pointerMove(el, { pointerId: 1 }), 180);
+    expect(pos()).toBe("50%");
+
+    // A sideways drag on the bar moves it: 50 / 200 → 25%, 150 / 200 → 75%.
+    pointer(bar, (el) => createEvent.pointerDown(el, { pointerId: 2 }), 100);
+    pointer(bar, (el) => createEvent.pointerMove(el, { pointerId: 2 }), 50);
+    expect(pos()).toBe("25%");
+    pointer(bar, (el) => createEvent.pointerMove(el, { pointerId: 2 }), 150);
+    expect(pos()).toBe("75%");
+    pointer(bar, (el) => createEvent.pointerUp(el, { pointerId: 2 }), 150);
+    expect(bar).toHaveAttribute("aria-valuenow", "75");
+
+    // A vertical swipe on the bar is a scroll: the moves inside the browser's touch slop
+    // and its pointercancel leave the line alone.
+    pointer(bar, (el) => createEvent.pointerDown(el, { pointerId: 3 }), 10, 0);
+    pointer(bar, (el) => createEvent.pointerMove(el, { pointerId: 3 }), 13, 12);
+    fireEvent.pointerCancel(bar, { pointerId: 3 });
+    expect(pos()).toBe("75%");
+    // …and one that ends without a cancel isn't taken as a tap either.
+    pointer(bar, (el) => createEvent.pointerDown(el, { pointerId: 5 }), 10, 0);
+    pointer(bar, (el) => createEvent.pointerUp(el, { pointerId: 5 }), 12, 40);
+    expect(pos()).toBe("75%");
+    // A jitter under the sideways threshold doesn't start a drag.
+    pointer(bar, (el) => createEvent.pointerDown(el, { pointerId: 6 }), 100, 0);
+    pointer(bar, (el) => createEvent.pointerMove(el, { pointerId: 6 }), 104, 0);
+    expect(pos()).toBe("75%");
+    fireEvent.pointerCancel(bar, { pointerId: 6 });
+
+    // A tap jumps to where it landed.
+    pointer(bar, (el) => createEvent.pointerDown(el, { pointerId: 4 }), 20);
+    pointer(bar, (el) => createEvent.pointerUp(el, { pointerId: 4 }), 20);
+    expect(pos()).toBe("10%");
+  });
+
+  it("a mouse drags the bar at any angle, and a right-click is ignored", () => {
+    const { container, getByRole } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_9c30", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    const wrap = container.querySelector(".tv-genimg-cmpwrap") as HTMLElement;
+    const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+    const bar = getByRole("slider", { name: "Before/after position" });
+    cmp.getBoundingClientRect = () =>
+      ({ left: 0, width: 200, top: 0, height: 200, right: 200, bottom: 200 }) as DOMRect;
+    function pointer(make: (el: Element) => Event, x: number, y: number): void {
+      const ev = make(bar);
+      Object.defineProperty(ev, "clientX", { value: x });
+      Object.defineProperty(ev, "clientY", { value: y });
+      Object.defineProperty(ev, "pointerType", { value: "mouse" });
+      fireEvent(bar, ev);
+    }
+    pointer((el) => createEvent.pointerDown(el, { pointerId: 1, button: 2 }), 20, 0);
+    pointer((el) => createEvent.pointerUp(el, { pointerId: 1, button: 2 }), 20, 0);
+    expect(wrap.style.getPropertyValue("--pos")).toBe("50%");
+    pointer((el) => createEvent.pointerDown(el, { pointerId: 1, button: 0 }), 100, 0);
+    pointer((el) => createEvent.pointerMove(el, { pointerId: 1 }), 140, 30);
+    expect(wrap.style.getPropertyValue("--pos")).toBe("70%");
+  });
+
+  it("the scrub bar is keyboard-operable and clamps to 0–100", () => {
+    const { container, getByRole } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_9c30", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    const wrap = container.querySelector(".tv-genimg-cmpwrap") as HTMLElement;
+    const bar = getByRole("slider", { name: "Before/after position" });
+    fireEvent.keyDown(bar, { key: "ArrowRight" });
+    expect(wrap.style.getPropertyValue("--pos")).toBe("52%");
+    fireEvent.keyDown(bar, { key: "ArrowLeft", shiftKey: true });
+    expect(wrap.style.getPropertyValue("--pos")).toBe("42%");
+    fireEvent.keyDown(bar, { key: "End" });
+    fireEvent.keyDown(bar, { key: "ArrowRight" });
+    expect(bar).toHaveAttribute("aria-valuenow", "100");
+    // The end label under the thumb fades out.
+    expect(container.querySelector(".tv-genimg-end.a")).toHaveClass("hide");
+    fireEvent.keyDown(bar, { key: "Home" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
+    expect(container.querySelector(".tv-genimg-end.b")).toHaveClass("hide");
+    // Other keys pass through.
+    fireEvent.keyDown(bar, { key: "a" });
+    expect(bar).toHaveAttribute("aria-valuenow", "0");
   });
 
   it("renders a server_metrics view as a labeled sparkline stack", () => {
