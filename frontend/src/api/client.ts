@@ -4180,7 +4180,16 @@ export interface GenerateImageRequest {
   aspect: ImageAspect;
   resolution: ImageResolution;
   seed: number | null;
+  /** A generate catalog id; absent is the standard 4B. */
+  model?: string | null;
+  /** The owner said yes to unloading the language model for this render; it reloads after. */
+  freeLlm?: boolean;
 }
+
+/** The high-def klein (FLUX.2 klein 9B), a per-render switch on the Image screen like Music's
+ * XL (owner, 2026-12-15). Generate and edit are separate catalog rows over the same weights. */
+export const IMAGE_HD_MODEL_ID = "flux2-klein-9b";
+export const IMAGE_HD_EDIT_MODEL_ID = "flux2-klein-9b-edit";
 
 /** The edit form's config. The source is a prior render (by id) or an uploaded
  * file (passed alongside, not on this object); aspect is inherited from the
@@ -4191,6 +4200,9 @@ export interface EditImageRequest {
   seed: number | null;
   /** A prior render to edit, when the source isn't an uploaded file. */
   sourceImageId: string | null;
+  /** An edit catalog id; absent is the standard 4B. */
+  model?: string | null;
+  freeLlm?: boolean;
 }
 
 // --- Music launcher: the standalone on-box ACE-Step screen, the image launcher's

@@ -65,6 +65,8 @@ class ProbeRequest(BaseModel):
     aspect: str = "square"
     resolution: str = "medium"
     seed: int | None = None
+    # A generate catalog id: `flux2-klein-9b` measures the HD klein. Blank is the 4B.
+    model: str | None = Field(default=None, max_length=64)
     # The PNG is ~1-2 MB as base64; leave it out when only the numbers matter.
     include_png: bool = False
 
@@ -154,13 +156,19 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
     400 for a bad preset or missing weights; 503 when the budget refuses it (the message has
     the numbers); 502 when ComfyUI fails. A cold render reads ~16 GB first, so allow for it
     against the tunnel's ~100 s edge limit."""
-    request.state.debug_detail = f"image probe {body.resolution} {body.aspect}"
+    request.state.debug_detail = (
+        f"image probe {body.model or 'standard'} {body.resolution} {body.aspect}"
+    )
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
     try:
         png, spec, stats = await render.render_generate(
-            prompt=body.prompt, aspect=body.aspect, resolution=body.resolution, seed=body.seed
+            prompt=body.prompt,
+            aspect=body.aspect,
+            resolution=body.resolution,
+            seed=body.seed,
+            model=body.model,
         )
     except (RenderValidationError, ModelNotInstalledError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

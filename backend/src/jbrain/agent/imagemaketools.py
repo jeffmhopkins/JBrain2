@@ -40,6 +40,8 @@ from jbrain.image_gen.comfyui import (
     OnProgress,
 )
 from jbrain.image_gen.render import (
+    EDIT_HD_MODEL,
+    GEN_HD_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -105,6 +107,7 @@ def build_image_make_handlers(
             resolution = _choice(arguments, "resolution", RESOLUTIONS)
             aspect = _choice(arguments, "aspect", ASPECTS, default="square")
             seed = _seed(arguments)
+            model = _model(arguments, GEN_HD_MODEL)
         except _Invalid as exc:
             return str(exc)
         try:
@@ -114,6 +117,7 @@ def build_image_make_handlers(
                 aspect=aspect,
                 resolution=resolution,
                 seed=seed,
+                model=model,
                 on_progress=_progress(ctx),
             )
         except _RENDER_ERRORS as exc:
@@ -126,6 +130,7 @@ def build_image_make_handlers(
             resolution = _choice(arguments, "resolution", RESOLUTIONS)
             refs = _reference_ids(arguments.get("reference_image_ids"))
             seed = _seed(arguments)
+            model = _model(arguments, EDIT_HD_MODEL)
         except _Invalid as exc:
             return str(exc)
         image_id = str(arguments.get("source_image_id") or "").strip()
@@ -160,6 +165,7 @@ def build_image_make_handlers(
                 resolution=resolution,
                 extra_sources=extra,
                 seed=seed,
+                model=model,
                 on_progress=_progress(ctx),
             )
         except _RENDER_ERRORS as exc:
@@ -171,6 +177,16 @@ def build_image_make_handlers(
 
 class _Invalid(ValueError):
     """A bad argument; its message is the sentence the model gets back."""
+
+
+def _model(arguments: dict, hd: str) -> str | None:
+    """`model`: standard (blank, the 4B) or hd (the 9B for this graph, `hd`)."""
+    value = str(arguments.get("model") or "").strip().lower()
+    if value in ("", "standard"):
+        return None
+    if value != "hd":
+        raise _Invalid("`model` must be standard or hd.")
+    return hd
 
 
 # Every failure the render core is documented to raise; anything else is a bug and

@@ -144,6 +144,7 @@ async def test_generate_defaults_to_square(monkeypatch) -> None:
         ({"prompt": "x", "resolution": "tiny", "seed": 2**63}, "`seed` must be between"),
         ({"prompt": "x", "resolution": "tiny", "seed": "lucky"}, "`seed` must be a whole"),
         ({"prompt": "x", "resolution": "tiny", "seed": True}, "`seed` must be a whole"),
+        ({"prompt": "x", "resolution": "tiny", "model": "xl"}, "`model` must be standard or hd"),
     ],
 )
 async def test_generate_refuses_bad_arguments_without_rendering(monkeypatch, args, said) -> None:
@@ -362,3 +363,26 @@ async def test_a_seeing_model_sees_what_it_made(monkeypatch) -> None:
     assert isinstance(out, ToolOutput) and len(out.images) == 1 and "attached" in out
     blind = await handlers["generate_image"]({"prompt": "night sky", "resolution": "tiny"}, _ctx())
     assert isinstance(blind, ToolOutput) and blind.images == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arg", "gen", "edit"),
+    [
+        (None, None, None),
+        ("standard", None, None),
+        ("HD", "flux2-klein-9b", "flux2-klein-9b-edit"),
+    ],
+)
+async def test_the_model_argument_picks_the_klein_for_each_graph(
+    monkeypatch, arg, gen, edit
+) -> None:
+    render = _Render()
+    generate, edit_tool, _ = _build(monkeypatch, render, attached={ATT: PHOTO})
+    extra = {} if arg is None else {"model": arg}
+    await generate({"prompt": "a fox", "resolution": "tiny", **extra}, _ctx())
+    await edit_tool(
+        {"prompt": "add a hat", "resolution": "tiny", "source_attachment_id": ATT, **extra},
+        _ctx(),
+    )
+    assert [kw["model"] for _, kw in render.calls] == [gen, edit]

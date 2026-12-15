@@ -62,6 +62,12 @@ log = structlog.get_logger()
 
 GEN_MODEL = "flux2-klein-4b"
 EDIT_MODEL = "flux2-klein-4b-edit"
+# The high-def klein, a per-render switch like ACE-Step XL (owner, 2026-12-15).
+GEN_HD_MODEL = "flux2-klein-9b"
+EDIT_HD_MODEL = "flux2-klein-9b-edit"
+# The image models a request may name, per graph; blank is the standard 4B.
+GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL})
+EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL})
 MUSIC_MODEL = "ace-step-1.5-turbo"
 # The music models a request may name; blank is the standard one.
 MUSIC_MODELS: frozenset[str] = frozenset({MUSIC_MODEL, "ace-step-1.5-xl-turbo"})
@@ -413,12 +419,18 @@ class ImageRenderService:
         aspect: str | None,
         resolution: str | None,
         seed: object = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> GeneratedImage:
         """Text→image within the co-load budget, stored as one immutable row under the
         caller's RLS scope. Returns the inserted row (or raises the typed errors)."""
         png, spec, _stats = await self.render_generate(
-            prompt=prompt, aspect=aspect, resolution=resolution, seed=seed, on_progress=on_progress
+            prompt=prompt,
+            aspect=aspect,
+            resolution=resolution,
+            seed=seed,
+            model=model,
+            on_progress=on_progress,
         )
         out_w, out_h = _png_dims(png) or (spec.width, spec.height)
         return await self._store(
@@ -441,22 +453,27 @@ class ImageRenderService:
         aspect: str | None,
         resolution: str | None,
         seed: object = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> tuple[bytes, GenSpec, RenderStats]:
         """The render without the store: the debug probe measures through this, so what it
-        measures is exactly what the owner's renders do."""
-        model = self._require(GEN_MODEL)
+        measures is exactly what the owner's renders do. `model` is a generate catalog id;
+        blank is the standard 4B."""
+        model_id = model or GEN_MODEL
+        if model_id not in GEN_MODELS:
+            raise RenderValidationError(f"model {model_id!r} isn't an image generate model.")
+        entry = self._require(model_id)
         width, height = self._resolve_dims(aspect, resolution)
         spec = GenSpec(
             prompt=prompt,
             width=width,
             height=height,
-            steps=model.steps,
+            steps=entry.steps,
             seed=_resolve_seed(seed),
-            model=model.id,
+            model=entry.id,
         )
         detail = f"{width}×{height}, {spec.steps} steps"
-        async with self._budgeted(model, detail) as stats:
+        async with self._budgeted(entry, detail) as stats:
             png = await self._imagegen.generate(spec, on_progress)
         return png, spec, stats
 
@@ -468,21 +485,26 @@ class ImageRenderService:
         resolution: str | None,
         extra_sources: Sequence[bytes] = (),
         seed: object = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> tuple[bytes, EditSpec]:
         """The edit without the store, for a caller that keeps the picture elsewhere (an RPG
-        portrait lives in its own namespace, not the owner's image gallery)."""
-        model = self._require(EDIT_MODEL)
+        portrait lives in its own namespace, not the owner's image gallery). `model` is an edit
+        catalog id; blank is the standard 4B."""
+        model_id = model or EDIT_MODEL
+        if model_id not in EDIT_MODELS:
+            raise RenderValidationError(f"model {model_id!r} isn't an image edit model.")
+        entry = self._require(model_id)
         if (resolution or _DEFAULT_RESOLUTION) not in _RESOLUTIONS:
             raise RenderValidationError("resolution must be one of: tiny, small, medium, large.")
         spec = EditSpec(
             prompt=prompt,
-            steps=model.steps,
+            steps=entry.steps,
             seed=_resolve_seed(seed),
-            model=model.id,
+            model=entry.id,
             megapixels=_megapixels(resolution),
         )
-        async with self._budgeted(model, f"edit · {spec.steps} steps"):
+        async with self._budgeted(entry, f"edit · {spec.steps} steps"):
             png = await self._imagegen.edit(
                 spec, source_bytes, on_progress, extra_sources=list(extra_sources)
             )
@@ -498,6 +520,7 @@ class ImageRenderService:
         resolution: str | None,
         extra_sources: Sequence[bytes] = (),
         seed: object = None,
+        model: str | None = None,
         on_progress: OnProgress | None = None,
     ) -> GeneratedImage:
         """Image→image: the primary source bytes (+sha) and any extra references are ALREADY
@@ -509,6 +532,7 @@ class ImageRenderService:
             resolution=resolution,
             extra_sources=extra_sources,
             seed=seed,
+            model=model,
             on_progress=on_progress,
         )
         # The edit keeps the source's aspect at the megapixel budget, so the output dims are
@@ -626,9 +650,11 @@ class ImageRenderService:
                     "Ops → Update, or Download image model in Settings: it fetches it "
                     f"(~{model.size_gb:.0f} GB)."
                 )
+            name = model.label.split(" · ")[0] if model is not None else "FLUX.2 klein"
+            size = f" (~{model.size_gb:.0f} GB)" if model is not None else ""
             raise ModelNotInstalledError(
-                "The image model (FLUX.2 klein 4B) isn't downloaded on this box yet. Run "
-                "Ops → Update: it downloads the image models (~16 GB)."
+                f"The image model ({name}) isn't downloaded on this box yet. Run "
+                f"Ops → Update: it downloads the image models{size}."
             )
         return model
 

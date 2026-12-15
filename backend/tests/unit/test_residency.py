@@ -1705,5 +1705,5 @@ async def test_a_render_hold_refuses_even_code_modes_reserved_model(
     coord = _coord(
         FakeLocalGateway(running=set()), monkeypatch, total=160.0, used=10.0, hold_loader=_held
     )
-    with pytest.raises(ResidencyError, match="music render you approved"):
+    with pytest.raises(ResidencyError, match="render you approved"):
         await coord.ensure_room("gpt-oss-120b")

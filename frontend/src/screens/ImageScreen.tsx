@@ -1,9 +1,11 @@
 // The image launcher (docs/archive/IMAGE_LAUNCHER_PLAN.md "Wave L1", reference mock
 // docs/mocks/image-launcher/launcher-b-gallery.html). A card-launcher destination
-// that drives on-box renders DIRECTLY with FLUX.2 [klein] 4B, beside the loaded
-// language model (nothing is unloaded to make room; a render that won't fit is
-// refused with the reason). Not a chat surface: only a one-line "ask jerv in chat"
-// note, never a chat affordance. Violet image accent.
+// that drives on-box renders DIRECTLY with FLUX.2 [klein] 4B, or the 9B behind the
+// HD switch, beside the loaded language model (nothing is unloaded on its own; a
+// render that won't fit is refused with the reason, and the owner may then say yes
+// to unloading the language model for that one render, as on the Music screen).
+// Not a chat surface: only a one-line "ask jerv in chat" note, never a chat
+// affordance. Violet image accent.
 //
 // Renders go through api.generateImage/editImage — the L3 direct-render API in
 // production, api/mock.ts fixtures under dev:mock. The by-id <img> srcs come from
@@ -19,6 +21,8 @@ import {
   type EditImageRequest,
   type GenerateImageRequest,
   type GeneratedImageOut,
+  IMAGE_HD_EDIT_MODEL_ID,
+  IMAGE_HD_MODEL_ID,
   type ImageAspect,
   type ImageResolution,
   api,
@@ -45,11 +49,18 @@ interface GenConfig {
   aspect: ImageAspect;
   resolution: ImageResolution;
   seed: string;
+  hd: boolean;
 }
 interface EditConfig {
   resolution: ImageResolution;
   seed: string;
+  hd: boolean;
 }
+
+const QUALITIES: Array<{ value: "standard" | "hd"; label: string }> = [
+  { value: "standard", label: "Standard" },
+  { value: "hd", label: "HD" },
+];
 
 // The chosen edit source: a prior render (id known, dims/model carried for the
 // summary) or an uploaded file (objectURL for the before-preview).
@@ -68,6 +79,7 @@ interface EditSource {
 // queued → rendering, then the reveal — an honest phased sequence (no fake
 // progress bar). reduced-motion shows the same text without the shimmer/spinner.
 const PHASES = ["queued — ComfyUI is free, starting…", "rendering… beside the language model"];
+const PHASES_FREED = ["unloading the language model…", "rendering… language model unloaded"];
 const PHASE_MS = 700;
 
 // The owner-facing reason a render failed. The API carries an actionable detail
@@ -79,11 +91,17 @@ function renderErrorMessage(err: unknown): string {
   return "the render didn't complete — is ComfyUI running?";
 }
 
+// A 503 is the co-load refusal (its detail carries the numbers): the one failure an
+// unload of the language model can fix.
+function isNoRoom(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503;
+}
+
 type RenderState =
   | { phase: "idle" }
-  | { phase: "queued" | "rendering"; step: number }
+  | { phase: "queued" | "rendering"; step: number; freed: boolean }
   | { phase: "done"; result: GeneratedImageOut; beforeSrc: string | null }
-  | { phase: "error"; message: string };
+  | { phase: "error"; message: string; noroom: boolean; freed: boolean };
 
 function genDims(c: GenConfig): [number, number] {
   const [fw, fh] = ASPECT[c.aspect].frac;
@@ -117,11 +135,16 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     aspect: "square",
     resolution: "medium",
     seed: "",
+    hd: false,
   });
   const [editCfg, setEditCfg] = useState<EditConfig>({
     resolution: "medium",
     seed: "",
+    hd: false,
   });
+  // Whether the 9B's weights are on the box; null until the settings answer (or an older
+  // backend), which leaves HD selectable and lets the render's own 400 say what's missing.
+  const [hdReady, setHdReady] = useState<boolean | null>(null);
   const [genCardOpen, setGenCardOpen] = useState(true);
   const [editCardOpen, setEditCardOpen] = useState(true);
   const [genPrompt, setGenPrompt] = useState("");
@@ -132,6 +155,21 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   const [genRender, setGenRender] = useState<RenderState>({ phase: "idle" });
   const [editRender, setEditRender] = useState<RenderState>({ phase: "idle" });
   const [seedCopied, setSeedCopied] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    api
+      .getImageSettings()
+      .then((s) => {
+        if (stale) return;
+        const hd = s.models.find((m) => m.id === IMAGE_HD_MODEL_ID);
+        setHdReady(hd ? hd.enabled : null);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, []);
 
   useEffect(() => {
     let stale = false;
@@ -210,10 +248,11 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   // The honest sequence: flip queued → rendering on a timer (or instantly under
   // reduced motion), await the render, then reveal. The await resolves quickly in
   // mock mode; the phase text is the truthful "what's happening", not a bar.
-  async function runRender(mode: "generate" | "edit"): Promise<void> {
+  // `freeLlm` is the owner's yes, given on the refusal, for this one render only.
+  async function runRender(mode: "generate" | "edit", freeLlm = false): Promise<void> {
     const setRender = mode === "generate" ? setGenRender : setEditRender;
     const reduce = reducedMotion();
-    setRender({ phase: "queued", step: 0 });
+    setRender({ phase: "queued", step: 0, freed: freeLlm });
 
     let request: Promise<GeneratedImageOut>;
     let beforeSrc: string | null = null;
@@ -223,6 +262,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         aspect: genCfg.aspect,
         resolution: genCfg.resolution,
         seed: parseSeed(genCfg.seed),
+        model: genCfg.hd ? IMAGE_HD_MODEL_ID : null,
+        freeLlm,
       };
       request = api.generateImage(req);
     } else {
@@ -233,6 +274,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         resolution: editCfg.resolution,
         seed: parseSeed(editCfg.seed),
         sourceImageId: editSource.id,
+        model: editCfg.hd ? IMAGE_HD_EDIT_MODEL_ID : null,
+        freeLlm,
       };
       const files = refs.filter((r): r is File => r !== null);
       request = api.editImage(req, editSource.file, files);
@@ -240,7 +283,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
 
     if (!reduce) {
       await new Promise((r) => setTimeout(r, PHASE_MS));
-      setRender({ phase: "rendering", step: 1 });
+      setRender({ phase: "rendering", step: 1, freed: freeLlm });
       await new Promise((r) => setTimeout(r, PHASE_MS));
     }
     try {
@@ -251,7 +294,12 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       // A swallowed rejection would leave the spinner up forever (e.g. an
       // model not installed → 400, no room → 503, ComfyUI down → 502). Surface the
       // backend's message and let the owner retry.
-      setRender({ phase: "error", message: renderErrorMessage(err) });
+      setRender({
+        phase: "error",
+        message: renderErrorMessage(err),
+        noroom: isNoRoom(err),
+        freed: freeLlm,
+      });
     }
   }
 
@@ -299,7 +347,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       <div className="screen-body imgscreen-body">
         <div className="imgscreen-residency">
           <span>
-            <b>renders on-box</b> · FLUX.2 klein, beside the language model
+            <b>renders on-box</b> · FLUX.2 klein (4B, or 9B for HD), beside the language model
           </span>
         </div>
 
@@ -339,8 +387,13 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={genCardOpen}
               onToggle={() => setGenCardOpen((v) => !v)}
-              summary={`${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · seed ${seedLabel(genCfg.seed)}`}
+              summary={`${genCfg.hd ? "HD · " : ""}${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · seed ${seedLabel(genCfg.seed)}`}
             >
+              <QualityKnob
+                hd={genCfg.hd}
+                hdReady={hdReady}
+                onChange={(hd) => setGenCfg((c) => ({ ...c, hd }))}
+              />
               <Knob label="aspect" hint="ratio of the frame">
                 <MiniSeg
                   five
@@ -383,7 +436,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               onUseAsSource={useRenderAsSource}
               onCopySeed={copySeed}
               onZoom={setZoom}
-              onRetry={() => void runRender("generate")}
+              onRetry={(freeLlm) => void runRender("generate", freeLlm)}
               seedCopied={seedCopied}
             />
           </section>
@@ -467,8 +520,13 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={editCardOpen}
               onToggle={() => setEditCardOpen((v) => !v)}
-              summary={`${editCfg.resolution} · seed ${seedLabel(editCfg.seed)}`}
+              summary={`${editCfg.hd ? "HD · " : ""}${editCfg.resolution} · seed ${seedLabel(editCfg.seed)}`}
             >
+              <QualityKnob
+                hd={editCfg.hd}
+                hdReady={hdReady}
+                onChange={(hd) => setEditCfg((c) => ({ ...c, hd }))}
+              />
               <Knob label="aspect" hint="inherited from source">
                 <div className="imgmseg">
                   <button type="button" className="on" disabled>
@@ -510,7 +568,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               onUseAsSource={useRenderAsSource}
               onCopySeed={copySeed}
               onZoom={setZoom}
-              onRetry={() => void runRender("edit")}
+              onRetry={(freeLlm) => void runRender("edit", freeLlm)}
               seedCopied={seedCopied}
             />
           </section>
@@ -588,6 +646,47 @@ function Knob({
       </div>
       {children}
     </div>
+  );
+}
+
+// Standard is the 4B, HD the 9B: a per-render switch like Music's XL. HD stays
+// selectable until the settings say its weights are missing.
+function QualityKnob({
+  hd,
+  hdReady,
+  onChange,
+}: {
+  hd: boolean;
+  hdReady: boolean | null;
+  onChange: (hd: boolean) => void;
+}): ReactNode {
+  return (
+    <Knob
+      label="model"
+      hint={
+        hdReady === false
+          ? "HD isn't downloaded yet: Ops → Update fetches it"
+          : "HD is the 9B: finer detail, slower"
+      }
+    >
+      <div className="imgmseg">
+        {QUALITIES.map((q) => {
+          const on = (q.value === "hd") === hd;
+          return (
+            <button
+              key={q.value}
+              type="button"
+              className={on ? "on" : ""}
+              aria-pressed={on}
+              disabled={q.value === "hd" && hdReady === false}
+              onClick={() => onChange(q.value === "hd")}
+            >
+              {q.label}
+            </button>
+          );
+        })}
+      </div>
+    </Knob>
   );
 }
 
@@ -673,19 +772,58 @@ function RenderResult({
   onUseAsSource: (g: GeneratedImageOut) => void;
   onCopySeed: (seed: number | null) => void;
   onZoom: (src: string) => void;
-  onRetry: () => void;
+  onRetry: (freeLlm: boolean) => void;
   seedCopied: boolean;
 }): ReactNode {
+  const [asking, setAsking] = useState(false);
+  // A new render, or a new result, closes a confirm left open on the one before.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: closing on any new state is the point
+  useEffect(() => setAsking(false), [state]);
   if (state.phase === "idle") return null;
 
   if (state.phase === "error") {
+    const offer = state.noroom && !state.freed;
     return (
       <div className="imgresult" aria-live="polite">
         <div className="imgstage imgstage-error">
           <p className="imgerror">{state.message}</p>
-          <button type="button" className="imgchip" onClick={onRetry}>
-            try again
-          </button>
+          {asking && offer ? (
+            <fieldset className="imglend">
+              <legend>Unload the language model?</legend>
+              <p>
+                It unloads for this one picture. Until it ends, jerv and chat can't answer and
+                background jobs wait. It reloads on its own when the render finishes, fails or is
+                stopped.
+              </p>
+              <div className="imgactions">
+                <button
+                  type="button"
+                  className="imgchip"
+                  onClick={() => {
+                    setAsking(false);
+                    onRetry(true);
+                  }}
+                >
+                  unload and render
+                </button>
+                <button type="button" className="imgchip" onClick={() => setAsking(false)}>
+                  cancel
+                </button>
+              </div>
+            </fieldset>
+          ) : (
+            <div className="imgactions">
+              {/* A yes covers one render: trying again asks again. */}
+              <button type="button" className="imgchip" onClick={() => onRetry(false)}>
+                try again
+              </button>
+              {offer ? (
+                <button type="button" className="imgchip" onClick={() => setAsking(true)}>
+                  unload the language model and render
+                </button>
+              ) : null}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -696,7 +834,7 @@ function RenderResult({
       <div className="imgresult" aria-live="polite">
         <div className="imgstage imgstage-pending">
           <span className="imgspin" aria-hidden="true" />
-          <span className="imgphase">{PHASES[state.step]}</span>
+          <span className="imgphase">{(state.freed ? PHASES_FREED : PHASES)[state.step]}</span>
         </div>
       </div>
     );
