@@ -486,6 +486,12 @@
 .coder-bar .coder-vitals {
   margin-left: auto;
 }
+/* The strip's negative margins are sized for the main top bar's 16px padding; here they
+   would push its hit area over the network chip and ⋯. */
+.coder-vitals button.vitals {
+  margin: 0;
+  padding: 0 4px;
+}
 .coder-ib {
   min-width: 40px;
   min-height: 40px;

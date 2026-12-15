@@ -11898,7 +11898,6 @@ button.small {
      Taller than the trace's 200px because an expanded step needs room to read. */
   max-height: calc(320px * var(--font-scale));
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 /* Sub-agent fan — the in-chat accordion below jerv's bubble (docs/reference/DESIGN.md
