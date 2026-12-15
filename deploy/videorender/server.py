@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import codecs
 import contextlib
 import json
 import os
@@ -53,13 +54,16 @@ LINT_TIMEOUT_S = 120.0
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
 # The page declares its own length, so the sidecar bounds it: a page saying ten hours would
-# otherwise get a ten-hour timeout and fill the scratch volume with frames.
+# otherwise get a ten-hour timeout and fill the scratch volume with frames. A length this
+# cannot read (none, or set from script) counts as a minute; the disk watchdog and the
+# timeout still bound that page.
 MAX_VIDEO_SECONDS = float(os.environ.get("VIDEORENDER_MAX_VIDEO_SECONDS", "900"))
 # Scratch shares the host's disk with the database. A render that leaves less than this free
 # is stopped rather than allowed to fill it.
 MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
 # Each lint or snapshot starts its own Chrome beside a render, under one mem_limit.
 MAX_ONE_SHOTS = 2
+DISK_CHECK_SECONDS = 2.0
 QUALITIES = {"draft": "draft", "standard": "looks"}
 # GSAP ships inside the HyperFrames package (vendored, so the box needs no CDN). Every
 # project gets it at a fixed path, so a page loads `vendor/gsap.min.js` and the api never
@@ -296,10 +300,15 @@ async def _run_job(job: Job) -> None:
         # A lint error fails the job in a second instead of a render that cannot succeed.
         "--strict",
     ]  # fmt: skip
+    watchdog: asyncio.Task[None] | None = None
     try:
         job.proc = await _spawn(
             cmd, job.dir, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT
         )
+        if job.state == "cancelled":  # deleted while it was starting: _kill had no process
+            await _kill(job)
+            return
+        watchdog = asyncio.create_task(_watch_disk(job))
         await asyncio.wait_for(_follow(job), timeout=timeout)
         code = await job.proc.wait()
         if job.state == "cancelled":
@@ -320,13 +329,17 @@ async def _run_job(job: Job) -> None:
         job.stage = "done"
     except TimeoutError:
         await _kill(job)
-        job.state = "failed"
-        job.error = f"render took over {int(timeout)} s and was stopped"
+        if job.state != "cancelled":
+            job.state = "failed"
+            job.error = f"render took over {int(timeout)} s and was stopped"
     except Exception as exc:  # noqa: BLE001 - a job's failure is reported, never the server's
         await _kill(job)
-        job.state = "failed"
-        job.error = repr(exc)
+        if job.state != "cancelled":
+            job.state = "failed"
+            job.error = repr(exc)
     finally:
+        if watchdog is not None:
+            watchdog.cancel()
         job.finished = time.monotonic()
         for name in ("project", "tmp", "home"):
             _wipe(job.dir / name)
@@ -339,18 +352,25 @@ async def _follow(job: Job) -> None:
     """Read the CLI's output in chunks, not lines: its progress bar redraws with `\r` and no
     newline, and a long render's redraws would overrun asyncio's line limit."""
     assert job.proc and job.proc.stdout
+    decode = codecs.getincrementaldecoder("utf-8")(errors="replace").decode
     pending = ""
     while chunk := await job.proc.stdout.read(65536):
-        pending += chunk.decode(errors="replace")
+        pending += decode(chunk)
         *lines, pending = re.split(r"[\r\n]", pending)
         for line in lines:
             _take_line(job, line.rstrip())
         pending = pending[-65536:]
+    _take_line(job, pending.rstrip())
+
+
+async def _watch_disk(job: Job) -> None:
+    """On a clock, not on output: ffmpeg's encode and a quiet Chrome write without printing."""
+    while job.proc is not None and job.proc.returncode is None:
         if shutil.disk_usage(SCRATCH).free < MIN_FREE_BYTES:
             job.error = f"stopped: under {MIN_FREE_BYTES // 1024**3} GB of disk left"
             await _kill_group(job.proc)
             return
-    _take_line(job, pending.rstrip())
+        await asyncio.sleep(DISK_CHECK_SECONDS)
 
 
 def _take_line(job: Job, line: str) -> None:
@@ -505,15 +525,17 @@ async def _one_shot(request: Request, cmd_tail: list[str], timeout: float) -> tu
             out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:
             raise HTTPException(504, f"took over {int(timeout)} s") from None
+        await _kill_group(proc)  # any Chrome the CLI left behind
         if proc.returncode not in (0, 1):
             raise HTTPException(502, _brief(err.decode(errors="replace")) or "CLI failed")
         return work, out.decode(errors="replace")
     except BaseException:
+        # Timeout, refusal or a caller that hung up: the Chrome it started goes first, so
+        # nothing writes back into the directory after it is wiped.
+        await _kill_group(proc)
         _wipe(work)
         raise
     finally:
-        # Timeout, refusal or a caller that hung up: the Chrome it started goes with it.
-        await _kill_group(proc)
         _one_shots -= 1
 
 

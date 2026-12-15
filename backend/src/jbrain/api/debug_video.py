@@ -147,6 +147,9 @@ async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -
         probe.free_before_gb = probe.min_free_gb = _free_gb()
         started = time.monotonic()
         job = await client.start(project, fps=body.fps, quality=body.quality)
+        if probe.state != "building":  # /stop came while the upload was in flight
+            await client.delete(job.id)
+            return
         probe.state, probe.sidecar_job = "running", job.id
         while job.state == "running" and probe.state == "running":
             await asyncio.sleep(_POLL_SECONDS)

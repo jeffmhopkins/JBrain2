@@ -54,6 +54,8 @@ if cmd == "render":
             time.sleep(0.5)
     out.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42fake-video")
     Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
+elif cmd == "lint" and "HANG" in page:
+    time.sleep(60)
 elif cmd == "lint":
     print(json.dumps({
         "ok": True, "errorCount": 0, "warningCount": 1,
@@ -285,6 +287,44 @@ def test_checks_beside_a_render_are_capped(
 ) -> None:
     monkeypatch.setattr(server, "_one_shots", server.MAX_ONE_SHOTS)
     assert client.post("/lint", content=_project()).status_code == 409
+
+
+def test_the_check_counter_comes_back_after_refusals_and_timeouts(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client.post("/lint", content=b"not a tar").status_code == 400
+    monkeypatch.setattr(server, "LINT_TIMEOUT_S", 0.5)
+    assert client.post("/lint", content=_project("HANG")).status_code == 504
+    assert server._one_shots == 0
+    assert [p.name for p in server.SCRATCH.iterdir() if p.name.startswith("q-")] == []
+    monkeypatch.setattr(server, "LINT_TIMEOUT_S", 120.0)
+    assert client.post("/lint", content=_project()).status_code == 200
+
+
+def test_a_cancel_while_the_cli_starts_still_stops_it(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Deleted between the job being registered and its process existing: the process
+    found afterwards is killed rather than left rendering unwatched."""
+    import asyncio
+
+    real_spawn = server._spawn
+
+    async def spawn_then_cancel(*args: object, **kwargs: object) -> object:
+        proc = await real_spawn(*args, **kwargs)
+        job.state = "cancelled"
+        return proc
+
+    monkeypatch.setattr(server, "_spawn", spawn_then_cancel)
+    job = server.Job(id="j", dir=server.SCRATCH / "j", fps=30, quality="draft")
+    tar_path = tmp_path / "p.tar"
+    tar_path.write_bytes(_project("SLOW"))
+    server.unpack(tar_path, job.dir / "project")
+    asyncio.run(server._run_job(job))
+    assert job.state == "cancelled"
+    assert job.proc is not None and job.proc.returncode is not None
+    assert not job.output.exists()
+    assert not job.dir.exists()
 
 
 def test_health_names_the_busy_job(client: TestClient) -> None:

@@ -318,6 +318,28 @@ def test_stop_ends_a_running_probe_and_its_render() -> None:
     asyncio.run(go())
 
 
+def test_a_stop_during_the_upload_deletes_the_job_it_started() -> None:
+    sidecar = _Sidecar(polls=10_000)
+    client = _client(sidecar)
+    request = _request(client)
+    real_start = client.start
+
+    async def start_then_stop(*args: Any, **kwargs: Any) -> Any:
+        job = await real_start(*args, **kwargs)
+        await debug_video.stop_render(request, PRINCIPAL)
+        return job
+
+    client.start = start_then_stop  # type: ignore[method-assign]
+
+    async def go() -> None:
+        body = debug_video.ProbeRequest(seconds=2, width=320, height=180)
+        probe = await _finish((await debug_video.start_probe(body, request, PRINCIPAL)).id)
+        assert (probe.state, probe.error) == ("failed", "stopped")
+        assert sidecar.deleted >= 1
+
+    asyncio.run(go())
+
+
 def test_the_sidecar_refusing_a_job_fails_the_probe() -> None:
     request = _request(_client(_Sidecar(busy=True)))
 
