@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 6
+version: 7
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -68,28 +68,47 @@ Libraries (offline, pinned; load only what you use, after gsap): `vendor/gsap/<P
 for SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, CustomEase, CustomWiggle
 (after CustomEase), Physics2DPlugin, TextPlugin, ScrambleTextPlugin (then
 `gsap.registerPlugin(...)`); `vendor/d3.min.js` for scales, shapes and layouts; and
-`vendor/jb-fx.js`, our helpers, every drawer a pure function of t: `JBFX.drawLoop(tl, fn)` (the
-one way to drive a canvas), `JBFX.canvas(el)`, `JBFX.clear(ctx)`, `JBFX.spectrum(ctx, t,
-{style: "bars"|"ring"|"wave", colors: [c1, c2], x, y, w, h, gain, floor})` (gain 1 reads
-the track as a meter would, up to about 1.5 for taller bars; floor, 0.03 by default, is the
-level no band drops below), `oscilloscope` (mode "wave" or
-"lissajous"), `waveform`, `meter`, `graticule`, `glow`, `grain(ctx, t)`, `scanlines`,
-`vignette`, `kenBurns(el, tl, {...})`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return
-`gsap.to`, never `tl.to`),
-`pulse(el, tl, {on: "beat"})`, `fitText(el)`, `typewriter(el, tl, {start, cps})`, `rng(seed)`
-and `noise1`/`noise2`. They follow the track when there is one and move gently when not.
-Reach for these before hand-writing canvas drawing or text effects:
+`vendor/jb-fx.js` (`JBFX`), our helpers, every one a pure function of t that follows the track
+when there is one and moves gently when not. Use JBFX for spectrum, scope, graticule, beat
+pulse, Ken Burns, captions, transitions and cuts; never redefine lerp, ease or noise, and never
+redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w, h, ...})` inside
+`JBFX.drawLoop(tl, (t) => ...)` (the one way to drive a canvas), on `JBFX.canvas(el)`:
+- scenes: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
+  `slides(tl, shots, {transition: "crossfade"|"push"|"wipe"|"zoom"|"flash", duration})` (shots
+  are elements or {el, start, dur}; times from cutTimes when left out; each drifts, Ken Burns
+  by turns), `fadeOut(tl, {duration, color})` (the picture only: give the `<audio>` its own
+  `data-fade-out`), `kenBurns(el, tl, {...})`, `spin(el, tl, {turns, zoom})` and
+  `coverScale(w, h, angle, zoom)` (a turned layer that never shows its edges),
+  `hueCycle(el, tl, {period})`;
+- text: `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
+  for you), `titleCard(tl, el, {start, dur, style: "rise"|"fade"|"zoom"|"track"})`,
+  `lowerThird(tl, el, {start, dur})`, `countUp(tl, el, {from, to, start, dur, decimals,
+  prefix})`, `scramble(tl, el, {start, dur})`, `typewriter(el, tl, {start, cps})`, `fitText(el)`;
+- audio: `spectrum(ctx, t, {style: "bars"|"ring"|"wave", colors, gain, floor})`,
+  `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`, `graticule`,
+  `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return `gsap.to`, never `tl.to`),
+  `pulse(el, tl, {on: "beat"})`, `bands(t, n)`, `level(t)`;
+- looks: `particles(ctx, t, {kind: "embers"|"snow"|"stars"|"bokeh"|"dust"})`,
+  `synthGrid(ctx, t)`, `beams(ctx, t)`, `noiseWash(ctx, t, {colors})`, `glow`, `grain(ctx, t)`,
+  `scanlines`, `vignette`, `clear(ctx)`;
+- maths: `lerp`, `clamp`, `ease(x, "out"|"inOut"|"smooth"|"backOut"|...)`, `mix(c1, c2, u)`,
+  `palette(colors, u)`, `fbm(x, y, seed)`, `noise1`/`noise2`, `hash`, `rng(seed)`.
 
-    <script src="vendor/gsap.min.js"></script><script src="vendor/gsap/SplitText.min.js"></script>
-    <script src="vendor/jb-fx.js"></script> ... <div id="viz" class="clip" data-start="0"
-    data-duration="30"></div><h1 id="title" class="clip" data-start="0" data-duration="30">Night Drive</h1>
-    <script>gsap.registerPlugin(SplitText);
-    const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
+    <script src="vendor/gsap.min.js"></script><script src="vendor/jb-fx.js"></script>
+    ... <div class="shot" id="s1"><img src="assets/a.png"></div> (s2, s3 the same)
+    <div id="fx"></div>
+    <audio id="track" src="assets/song.mp3" data-start="0" data-duration="30"
+    data-volume="0.9" data-fade-out="2"></audio>
+    <script>const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
     tl.to({}, {duration: 30}, 0);
-    const ctx = JBFX.canvas("#viz");
-    JBFX.drawLoop(tl, (t) => { JBFX.clear(ctx); JBFX.spectrum(ctx, t, {style: "ring"});
-      JBFX.vignette(ctx); JBFX.grain(ctx, t); });
-    tl.from(new SplitText("#title", {type: "chars"}).chars, {opacity: 0, y: 40, stagger: 0.04}, 0.5);</script>
+    const cuts = JBFX.cutTimes(3, {to: 30});
+    JBFX.slides(tl, ["#s1", "#s2", "#s3"], {transition: "crossfade"});
+    JBFX.captions(tl, [{text: "Six a.m.", start: cuts[0] + 0.5, dur: 4},
+      {text: "She runs the house", start: cuts[1] + 0.5, dur: 4}]);
+    JBFX.fadeOut(tl, {duration: 2});
+    const fx = JBFX.canvas("#fx");
+    JBFX.drawLoop(tl, (t) => { JBFX.clear(fx); JBFX.particles(fx, t, {kind: "dust"});
+      JBFX.vignette(fx); });</script>
 
 The loop is bounded: a draft takes 3 revisions (two lint fixes and one after the stills), and
 a chat starts at most 6 drafts and takes at most 3 rounds of stills an hour. Past either,

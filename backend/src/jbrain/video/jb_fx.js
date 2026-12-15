@@ -737,8 +737,582 @@
     return text.length / cps;
   }
 
+  // ---- utilities pages kept re-deriving
+
+  function lerp(a, b, u) {
+    return a + (b - a) * u;
+  }
+
+  function wrap(x) {
+    return x - Math.floor(x);
+  }
+
+  var EASES = {
+    linear: function (x) { return x; },
+    in: function (x) { return x * x * x; },
+    out: function (x) { return 1 - Math.pow(1 - x, 3); },
+    inOut: function (x) { return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; },
+    sine: function (x) { return (1 - Math.cos(Math.PI * x)) / 2; },
+    smooth: function (x) { return x * x * (3 - 2 * x); },
+    expoOut: function (x) { return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x); },
+    backOut: function (x) { var c = 1.70158, y = x - 1; return 1 + (c + 1) * y * y * y + c * y * y; },
+  };
+
+  // ease(x, name) clamps x to [0, 1]; each curve is also JBFX.ease.<name>.
+  function ease(x, name) {
+    return (EASES[name] || EASES.inOut)(clamp(x, 0, 1));
+  }
+  for (var en in EASES) ease[en] = EASES[en];
+
+  // Fractal noise in about [-1, 1]: octaves of noise2, each offset so they never line up.
+  function fbm(x, y, seed, octaves) {
+    var s = 0, a = 0.5, f = 1, norm = 0, n = octaves || 4;
+    for (var k = 0; k < n; k++) {
+      s += a * noise2(x * f + k * 17.31, (y || 0) * f + k * 31.7, (seed || 0) + k);
+      norm += a;
+      a *= 0.5;
+      f *= 2.03;
+    }
+    return s / norm;
+  }
+
+  function rgbOf(c) {
+    if (Array.isArray(c)) return [c[0], c[1], c[2], c[3] === undefined ? 1 : c[3]];
+    var s = String(c).trim(), m;
+    if (s[0] === "#") {
+      var h = s.slice(1);
+      if (h.length < 6) h = h.replace(/./g, "$&$&");
+      var v = parseInt(h.slice(0, 6), 16);
+      var al = h.length >= 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      return [(v >> 16) & 255, (v >> 8) & 255, v & 255, al];
+    }
+    if ((m = s.match(/rgba?\(([^)]+)\)/))) {
+      var p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+      return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]];
+    }
+    return [255, 255, 255, 1];
+  }
+
+  function rgba(c, alpha) {
+    var r = rgbOf(c), a = (alpha === undefined ? 1 : alpha) * r[3];
+    return "rgba(" + Math.round(r[0]) + "," + Math.round(r[1]) + "," + Math.round(r[2]) + "," +
+      +clamp(a, 0, 1).toFixed(4) + ")";
+  }
+
+  // Two colours (#hex, rgb() or [r, g, b]) mixed u of the way, as an rgba() string.
+  function mix(a, b, u) {
+    var p = rgbOf(a), q = rgbOf(b);
+    return rgba([lerp(p[0], q[0], u), lerp(p[1], q[1], u), lerp(p[2], q[2], u), lerp(p[3], q[3], u)]);
+  }
+
+  // Along a palette of colours, u in [0, 1].
+  function palette(cols, u) {
+    var x = clamp(u, 0, 1) * (cols.length - 1), i = Math.min(cols.length - 2, Math.floor(x));
+    return cols.length < 2 ? rgba(cols[0]) : mix(cols[i], cols[i + 1], x - i);
+  }
+
+  // ---- backgrounds and looks
+
+  var KINDS = {
+    embers: { n: 70, v: -0.09, size: [0.15, 0.5], cols: ["#ffb347", "#ff6a3d", "#ffd27a"], add: 1 },
+    snow: { n: 160, v: 0.06, size: [0.15, 0.6], cols: ["#ffffff"] },
+    stars: { n: 220, v: 0, size: [0.06, 0.26], cols: ["#ffffff", "#cfe3ff", "#ffe9c4"], add: 1 },
+    bokeh: { n: 26, v: -0.012, size: [2.2, 7], cols: ["#ff9ec7", "#8ad8ff", "#ffd27a", "#b48cff"],
+      add: 1 },
+    dust: { n: 120, v: -0.008, size: [0.05, 0.2], cols: ["#fff4dc"] },
+  };
+
+  // Every particle's place is a function of its index, the seed and t: it wraps around the
+  // box rather than being moved along frame by frame.
+  function particles(target, t, o) {
+    var ctx = ctxOf(target), b = box(ctx, o), kind = KINDS[opt(o, "kind", "dust")] || KINDS.dust;
+    var n = opt(o, "count", kind.n), seed = opt(o, "seed", 1), drift = opt(o, "drift", 1);
+    var cols = opt(o, "colors", kind.cols), react = opt(o, "react", 0), U = b.u;
+    var K = opt(o, "kind", "dust");
+    var kick = 1 + react * (0.5 * Math.exp(-5 * beatPhase(t)) + level(t) - 0.4);
+    ctx.save();
+    if (kind.add) ctx.globalCompositeOperation = "lighter";
+    for (var i = 0; i < n; i++) {
+      var u0 = hash(i, 1, seed), v0 = hash(i, 2, seed), z = hash(i, 3, seed);
+      var ph = hash(i, 4, seed) * TAU;
+      var sway = noise1(t * 0.25 * drift + i * 1.37, seed), r = U * lerp(kind.size[0], kind.size[1], z);
+      var wind = K === "snow" ? 0.01 : K === "stars" ? -0.003 : 0;
+      var x = wrap(u0 + 0.02 * sway + wind * drift * t);
+      var y = wrap(v0 + kind.v * (0.4 + 0.6 * z) * drift * t);
+      var a = 0.35 + 0.55 * z;
+      if (K === "dust") {
+        x = wrap(u0 + 0.04 * noise1(t * 0.12 * drift + i * 3.1, seed + 1));
+        y = wrap(v0 + 0.04 * noise1(t * 0.12 * drift + i * 7.3, seed + 2) + kind.v * drift * t);
+        a *= 0.3 + 0.7 * Math.max(0, noise1(t * 0.4 + i, seed + 3));
+      } else if (K === "stars") {
+        a = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(t * (0.8 + 2.5 * hash(i, 5, seed)) + ph)) * z;
+      } else if (K === "embers") {
+        a *= (0.6 + 0.4 * noise1(t * 3 + i, seed)) * clamp(y * 1.4, 0, 1);
+      } else if (K === "bokeh") {
+        a = 0.07 + 0.16 * z;
+      }
+      var px = b.x - r * 2 + x * (b.w + r * 4), py = b.y - r * 2 + y * (b.h + r * 4);
+      var c = cols[i % cols.length];
+      r *= K === "bokeh" ? 1 : kick;
+      a = clamp(a * (K === "bokeh" ? kick : 1), 0, 1);
+      if (K === "embers" || K === "bokeh") {
+        var gr = ctx.createRadialGradient(px, py, 0, px, py, K === "embers" ? r * 4 : r);
+        if (K === "embers") stops(gr, 0, rgba("#ffffff", a), 0.18, rgba(c, a), 1, rgba(c, 0));
+        else stops(gr, 0, rgba(c, a * 0.75), 0.8, rgba(c, a), 1, rgba(c, 0));
+        ctx.fillStyle = gr;
+        ctx.beginPath();
+        ctx.arc(px, py, K === "embers" ? r * 4 : r, 0, TAU);
+      } else {
+        ctx.fillStyle = rgba(c, a);
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, TAU);
+        if (K === "stars" && z > 0.93) {
+          ctx.fill();
+          ctx.fillStyle = rgba(c, a * 0.5);
+          ctx.fillRect(px - r * 6, py - r * 0.25, r * 12, r * 0.5);
+          ctx.fillRect(px - r * 0.25, py - r * 6, r * 0.5, r * 12);
+          continue;
+        }
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+    return ctx;
+  }
+
+  // An 80s perspective floor: rows scroll toward the viewer with t, columns meet at the
+  // horizon, a striped sun sits on it, and the lines flare on the beat.
+  function synthGrid(target, t, o) {
+    var ctx = ctxOf(target), b = box(ctx, o), U = b.u, hor = b.y + b.h * opt(o, "horizon", 0.58);
+    var color = opt(o, "color", "#ff3df0"), sky = opt(o, "sky", ["#0b0221", "#2a0845", "#ff5e9c"]);
+    var sun = opt(o, "sun", ["#ffe66d", "#ff3d9a"]), floor = opt(o, "floor", "#0d0018");
+    var p = opt(o, "pulse", true) ? Math.exp(-5 * beatPhase(t)) : 0, cx = b.x + b.w / 2;
+    var speed = opt(o, "speed", 1.2), rows = opt(o, "rows", 16), cols = opt(o, "lines", 26);
+    ctx.save();
+    if (sky) {
+      var sg = ctx.createLinearGradient(0, b.y, 0, hor);
+      for (var si = 0; si < sky.length; si++) {
+        sg.addColorStop(si / Math.max(1, sky.length - 1), sky[si]);
+      }
+      ctx.fillStyle = sg;
+      ctx.fillRect(b.x, b.y, b.w, hor - b.y);
+    }
+    if (sun) {
+      var R = b.h * opt(o, "sunSize", 0.24), cy = hor - R * 0.45;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(b.x, b.y, b.w, cy + R * 0.05 - b.y);
+      // Gaps widen toward the bottom and drift down slowly, the classic cut sun.
+      for (var k = 0; k < 7; k++) {
+        var f = (k + wrap(t * 0.25)) / 7, gy = cy + R * 0.05 + f * R, gh = R * (0.02 + 0.09 * f);
+        ctx.rect(b.x, gy + gh, b.w, R / 7 - gh);
+      }
+      ctx.clip();
+      var sgr = ctx.createLinearGradient(0, cy - R, 0, cy + R);
+      stops(sgr, 0, sun[0], 1, sun[1] || sun[0]);
+      set(ctx, { fillStyle: sgr, shadowColor: sun[1] || sun[0], shadowBlur: U * 6 });
+      ctx.beginPath();
+      ctx.arc(cx, cy, R, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+    var fg = ctx.createLinearGradient(0, hor, 0, b.y + b.h);
+    stops(fg, 0, mix(floor, color, 0.18), 0.25, floor, 1, floor);
+    ctx.fillStyle = fg;
+    ctx.fillRect(b.x, hor, b.w, b.y + b.h - hor);
+    var lg = ctx.createLinearGradient(0, hor, 0, hor + (b.y + b.h - hor) * 0.4);
+    stops(lg, 0, rgba(color, 0), 1, rgba(color, 0.65 + 0.35 * p));
+    set(ctx, { strokeStyle: lg, lineWidth: U * (0.16 + 0.14 * p), shadowColor: color,
+      shadowBlur: U * (1 + 1.5 * p) * opt(o, "glow", 1) });
+    ctx.beginPath();
+    var depth = b.y + b.h - hor, fr = wrap(t * speed);
+    for (var r = 0; r < rows; r++) {
+      var y = hor + depth / (r + 1 - fr + 0.0001);
+      if (y > b.y + b.h + 1) continue;
+      ctx.moveTo(b.x, y);
+      ctx.lineTo(b.x + b.w, y);
+    }
+    var sp = (b.w * 1.6) / cols;
+    for (var c = -cols; c <= cols; c++) {
+      ctx.moveTo(cx, hor);
+      ctx.lineTo(cx + c * sp * 2, b.y + b.h + depth);
+    }
+    ctx.stroke();
+    set(ctx, { strokeStyle: rgba(color, 0.9), lineWidth: U * 0.25, shadowBlur: U * 3 });
+    ctx.beginPath();
+    ctx.moveTo(b.x, hor);
+    ctx.lineTo(b.x + b.w, hor);
+    ctx.stroke();
+    ctx.restore();
+    return ctx;
+  }
+
+  // Light rays from a point (fractions of the box, above the top by default), each a soft
+  // wedge whose angle and brightness wander with seeded noise.
+  function beams(target, t, o) {
+    var ctx = ctxOf(target), b = box(ctx, o), n = opt(o, "count", 6), seed = opt(o, "seed", 3);
+    var color = opt(o, "color", "#fff2c4"), spread = opt(o, "spread", 1.1), sp = opt(o, "speed", 1);
+    var ox = b.x + b.w * opt(o, "x", 0.5), oy = b.y + b.h * opt(o, "y", -0.08);
+    var dir = opt(o, "angle", Math.PI / 2), L = Math.sqrt(b.w * b.w + b.h * b.h) * 1.2;
+    var lv = opt(o, "react", 0) * level(t), A = opt(o, "alpha", 0.3);
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (var i = 0; i < n; i++) {
+      var a = dir + (n > 1 ? (i / (n - 1) - 0.5) * spread : 0);
+      a += 0.07 * noise1(t * 0.12 * sp + i * 3.1, seed);
+      var w = 0.03 + 0.06 * hash(i, 9, seed);
+      var al = A * (0.72 + 0.28 * noise1(t * 0.35 * sp + i * 1.7, seed + 1));
+      al = clamp(al * (1 + lv), 0, 1);
+      // Nested wedges, each narrower and adding a little light, give the ray a soft edge.
+      for (var pass = 0; pass < 4; pass++) {
+        var ww = w * (1 - pass * 0.24), aa = al * 0.3;
+        var ex = ox + Math.cos(a) * L, ey = oy + Math.sin(a) * L;
+        var g = ctx.createLinearGradient(ox, oy, ex, ey);
+        stops(g, 0, rgba(color, aa), 0.45, rgba(color, aa * 0.3), 1, rgba(color, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + Math.cos(a - ww) * L, oy + Math.sin(a - ww) * L);
+        ctx.lineTo(ox + Math.cos(a + ww) * L, oy + Math.sin(a + ww) * L);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    var halo = ctx.createRadialGradient(ox, oy, 0, ox, oy, b.u * 30);
+    stops(halo, 0, rgba(color, A), 1, rgba(color, 0));
+    ctx.fillStyle = halo;
+    ctx.fillRect(ox - b.u * 30, oy - b.u * 30, b.u * 60, b.u * 60);
+    ctx.restore();
+    return ctx;
+  }
+
+  // A slow domain-warped fbm field through a palette, worked out on a small grid and scaled
+  // up smoothly: cheap enough every frame, and a full-frame field would cost seconds.
+  function noiseWash(target, t, o) {
+    var ctx = ctxOf(target), b = box(ctx, o);
+    var cols = opt(o, "colors", ["#0b1d3a", "#3a1c71", "#d76d77", "#ffaf7b"]);
+    var sc = opt(o, "scale", 2.2), sp = opt(o, "speed", 0.06), seed = opt(o, "seed", 7);
+    var gw = opt(o, "res", 96), gh = Math.max(2, Math.round((gw * b.h) / b.w));
+    var off = ctx.canvas.__jbfxWash;
+    if (!off || off.width !== gw || off.height !== gh) {
+      off = root.document.createElement("canvas");
+      off.width = gw;
+      off.height = gh;
+      ctx.canvas.__jbfxWash = off;
+    }
+    var oc = off.getContext("2d"), img = oc.createImageData(gw, gh), rgbs = cols.map(rgbOf);
+    for (var j = 0; j < gh; j++) {
+      for (var i = 0; i < gw; i++) {
+        var x = (i / gw) * sc * (b.w / b.h), y = (j / gh) * sc;
+        var q = fbm(x + t * sp, y - t * sp * 0.6, seed, 3);
+        var v = clamp(0.5 + 0.75 * fbm(x + 1.8 * q, y + 1.3 * q + t * sp * 0.4, seed + 5, 4), 0, 1);
+        var fx = v * (rgbs.length - 1), k = Math.min(rgbs.length - 2, Math.floor(fx)), u = fx - k;
+        var c0 = rgbs[Math.max(0, k)], c1 = rgbs[Math.min(rgbs.length - 1, k + 1)];
+        var d = (j * gw + i) * 4;
+        img.data[d] = lerp(c0[0], c1[0], u);
+        img.data[d + 1] = lerp(c0[1], c1[1], u);
+        img.data[d + 2] = lerp(c0[2], c1[2], u);
+        img.data[d + 3] = 255;
+      }
+    }
+    oc.putImageData(img, 0, 0);
+    ctx.save();
+    set(ctx, { imageSmoothingEnabled: true, imageSmoothingQuality: "high",
+      globalAlpha: opt(o, "alpha", 1) });
+    ctx.drawImage(off, b.x, b.y, b.w, b.h);
+    ctx.restore();
+    return ctx;
+  }
+
+  // The scale a w x h layer needs, turned by angle, to still cover a w x h frame: at least
+  // zoom, never less than the rotated rectangle's own cover.
+  function coverScale(w, h, angle, zoom) {
+    var c = Math.abs(Math.cos(angle || 0)), s = Math.abs(Math.sin(angle || 0));
+    return Math.max(zoom === undefined ? 1 : zoom, c + (h / w) * s, (w / h) * s + c);
+  }
+
+  function place(e, rot, sc) {
+    if (root.gsap) root.gsap.set(e, { rotation: rot, scale: sc, transformOrigin: "50% 50%" });
+    else e.style.transform = "rotate(" + rot + "deg) scale(" + sc + ")";
+  }
+
+  // Turns a full-frame layer, scaled every frame by coverScale so its edges never show.
+  function spin(target, tl, o) {
+    var e = el(target), turns = opt(o, "turns", 1), start = opt(o, "start", 0), fs = frameSize();
+    var dur = opt(o, "duration", Math.max(1, span(tl) - start)), zoom = opt(o, "zoom", 1);
+    var name = opt(o, "ease", "linear");
+    return drawLoop(tl, function (t) {
+      var a = turns * TAU * ease((t - start) / dur, name);
+      var z = typeof zoom === "function" ? zoom(t) : zoom;
+      place(e, +((a * 180) / Math.PI).toFixed(3), +coverScale(fs[0], fs[1], a, z).toFixed(4));
+    });
+  }
+
+  function hueCycle(target, tl, o) {
+    var start = opt(o, "start", 0), dur = opt(o, "duration", Math.max(1, span(tl) - start));
+    var deg = (360 * dur) / opt(o, "period", 10), sat = " saturate(" + opt(o, "saturate", 1) + ")";
+    return tl.fromTo(el(target), { filter: "hue-rotate(0deg)" + sat },
+      { filter: "hue-rotate(" + +deg.toFixed(2) + "deg)" + sat, duration: dur, ease: "none" }, start);
+  }
+
+  // ---- scenes and cuts
+
+  // n scene start times from `from` to `to`, each snapped to the nearest bar (or beat) of the
+  // track when there is one, so cuts land on the music; an even spread without a track.
+  function cutTimes(n, o) {
+    var from = opt(o, "from", 0), to = opt(o, "to", span(null) || n * 4), step = (to - from) / n;
+    var out = [], g = track() ? grid(opt(o, "on", "bar"), 1, from, to, null) : [];
+    for (var i = 0; i < n; i++) {
+      var ideal = +(from + i * step).toFixed(3), best = ideal, prev = i ? out[i - 1] : -Infinity;
+      if (i) {
+        var bd = step / 2;
+        for (var k = 0; k < g.length; k++) {
+          if (g[k] > prev + step * 0.25 && Math.abs(g[k] - ideal) <= bd) {
+            bd = Math.abs(g[k] - ideal);
+            best = g[k];
+          }
+        }
+      }
+      out.push(best);
+    }
+    return out;
+  }
+
+  function rootEl() {
+    var d = root.document;
+    return (d.querySelector && d.querySelector("[data-composition-id]")) || d.body;
+  }
+
+  // A full-frame layer of one colour above everything, for fades and flashes.
+  function overlay(color, z) {
+    var d = root.document, ov = d.createElement("div"), host = rootEl();
+    ov.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;" +
+      "opacity:0;z-index:" + z + ";background:" + color;
+    if (host) host.appendChild(ov);
+    return ov;
+  }
+
+  // Each item an element, a selector or {el, start, dur}; missing times come from cutTimes.
+  function shots(items, o, tl) {
+    var list = items.map(function (it) {
+      var given = it && typeof it === "object" && "el" in it;
+      return given ? { el: el(it.el), start: it.start, dur: it.dur } : { el: el(it) };
+    });
+    var end = opt(o, "to", span(tl)), times = null;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].start === undefined) {
+        var co = { on: opt(o, "on", "bar"), from: opt(o, "from", 0), to: end };
+        times = times || cutTimes(list.length, co);
+        list[i].start = times[i];
+      }
+    }
+    for (var j = 0; j < list.length; j++) {
+      var next = j + 1 < list.length ? list[j + 1].start : end;
+      if (list[j].dur === undefined) list[j].dur = next - list[j].start;
+    }
+    return list;
+  }
+
+  var FROM0 = { autoAlpha: 0 }, TO1 = { autoAlpha: 1 };
+
+  function tw(tl, e, a, b, dur, at, ez, ir) {
+    var to = {};
+    for (var k in b) to[k] = b[k];
+    to.duration = dur;
+    to.ease = ez || "none";
+    if (ir === false) to.immediateRender = false;
+    tl.fromTo(e, a, to, at);
+  }
+
+  // A slideshow: every shot drifts (push-in and pull-back by turns), and each cut is a
+  // transition that starts on the cut. Ken Burns moves the shot's picture (its first img,
+  // video or canvas) and the transition moves the shot, so the two never fight over a
+  // property; a bare picture gets a blurred zoom instead.
+  function slides(tl, items, o) {
+    var list = shots(items, o, tl), kind = opt(o, "transition", "crossfade"), W = frameSize()[0];
+    var drift = opt(o, "drift", 0.08), seed = opt(o, "seed", 1), flash = null;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i], e = s.el, prev = i ? list[i - 1] : null;
+      var want = opt(o, "duration", kind === "flash" ? 0.5 : 0.8);
+      var d = Math.min(want, s.dur * 0.45, prev ? prev.dur * 0.45 : 9);
+      var pic = (e.querySelector && e.querySelector("img,video,canvas")) || e;
+      s.transition = d;
+      if (opt(o, "kenBurns", true)) {
+        var r = rng(seed * 977 + i), px = (r() - 0.5) * 3, py = (r() - 0.5) * 2;
+        var lo = { scale: 1.04, x: 0, y: 0 };
+        var hi = { scale: 1.04 + drift, x: +px.toFixed(2), y: +py.toFixed(2) };
+        var nxt = list[i + 1] ? Math.min(opt(o, "duration", 0.8), list[i + 1].dur * 0.45) : 0;
+        kenBurns(pic, tl, { from: i % 2 ? hi : lo, to: i % 2 ? lo : hi, start: s.start,
+          duration: s.dur + nxt, ease: "none" });
+      }
+      if (!prev) continue;
+      var c = s.start, a = prev.el, quick = 0.001;
+      if (kind === "crossfade") {
+        tw(tl, e, FROM0, TO1, d, c, "power1.out");
+        tw(tl, a, TO1, FROM0, d, c, "power2.in", false);
+        continue;
+      }
+      tw(tl, e, FROM0, TO1, quick, c);
+      if (kind === "push") {
+        tw(tl, e, { x: W }, { x: 0 }, d, c, "power3.inOut");
+        tw(tl, a, { x: 0 }, { x: -W }, d, c, "power3.inOut", false);
+      } else if (kind === "wipe") {
+        tw(tl, e, { clipPath: "inset(0% 0% 0% 100%)" }, { clipPath: "inset(0% 0% 0% 0%)" }, d, c,
+          "power2.inOut");
+      } else if (kind === "zoom") {
+        var same = pic === e, z1 = same ? { filter: "blur(0px)" } : { scale: 1 };
+        var zin = same ? { filter: "blur(18px)" } : { scale: 0.85 };
+        var zout = same ? { filter: "blur(18px)" } : { scale: 1.35 };
+        tw(tl, e, Object.assign({ autoAlpha: 0 }, zin), Object.assign({ autoAlpha: 1 }, z1), d, c,
+          "power2.out");
+        tw(tl, a, Object.assign({ autoAlpha: 1 }, z1), Object.assign({ autoAlpha: 0 }, zout), d, c,
+          "power2.in", false);
+        continue;
+      } else if (kind === "flash") {
+        flash = flash || overlay(opt(o, "color", "#ffffff"), 8000);
+        var rise = Math.min(0.08, d / 3);
+        tw(tl, flash, { opacity: 0 }, { opacity: 0.92 }, rise, c - rise, "none", false);
+        tw(tl, flash, { opacity: 0.92 }, { opacity: 0 }, d, c, "power2.out", false);
+        tw(tl, a, TO1, FROM0, quick, c, "none", false);
+        continue;
+      }
+      tw(tl, a, TO1, FROM0, quick, c + d, "none", false);
+    }
+    return list;
+  }
+
+  // Fades a full-frame layer in over the last `duration` s (and out of `in` s at the start).
+  // The track's own fade cannot be set from here: the renderer reads `<audio>` attributes from
+  // the page's HTML before any script runs, so write data-fade-out on the <audio> itself.
+  function fadeOut(tl, o) {
+    var dur = opt(o, "duration", 1.2), color = opt(o, "color", "#000000"), ov = overlay(color, 9000);
+    var end = rootDuration() || span(tl), fin = opt(o, "in", 0);
+    if (fin > 0) {
+      ov.style.opacity = "1";
+      tw(tl, ov, { opacity: 1 }, { opacity: 0 }, fin, 0, "power1.out");
+    }
+    tw(tl, ov, { opacity: 0 }, { opacity: 1 }, dur, Math.max(0, end - dur), "power1.in", false);
+    return ov;
+  }
+
+  // ---- text on the timeline
+
+  function inOut(tl, e, start, dur, inn, out, tin, tout) {
+    var ti = Math.min(tin, dur * 0.4), to = Math.min(tout, dur * 0.4);
+    tw(tl, e, inn[0], inn[1], ti, start, inn[2]);
+    if (out) tw(tl, e, out[0], out[1], to, start + dur - to, out[2], false);
+  }
+
+  var CAPTION = {
+    box: "background:rgba(0,0,0,0.55);padding:0.3em 0.75em;border-radius:0.35em;" +
+      "text-shadow:0 2px 8px rgba(0,0,0,0.5)",
+    shadow: "text-shadow:0 2px 4px rgba(0,0,0,0.9),0 0 24px rgba(0,0,0,0.8)",
+  };
+
+  // Captions bottom-centred with a readable backing, each fading up in and out. Lines are
+  // {text, start, dur} (built here) or elements (or {el, start, dur}) the page made itself.
+  function captions(tl, lines, o) {
+    var d = root.document, fs = frameSize(), host = rootEl(), style = opt(o, "style", "box");
+    var made = lines.map(function (ln) {
+      if (!ln || ln.text === undefined) return ln;
+      var wrap0 = d.createElement("div"), span0 = d.createElement("span");
+      wrap0.style.cssText = "position:absolute;left:0;right:0;bottom:" + opt(o, "bottom", "8%") +
+        ";display:flex;justify-content:center;pointer-events:none;z-index:" + opt(o, "z", 60);
+      span0.style.cssText = "max-width:78%;text-align:center;line-height:1.25;font-weight:600;color:" +
+        opt(o, "color", "#ffffff") + ";font-size:" + opt(o, "size", Math.round(fs[1] * 0.044)) + "px;" +
+        (CAPTION[style] || "") + ";" + opt(o, "css", "");
+      span0.textContent = ln.text;
+      wrap0.appendChild(span0);
+      if (host) host.appendChild(wrap0);
+      return { el: wrap0, start: ln.start, dur: ln.dur };
+    });
+    var list = shots(made, o, tl), gap = opt(o, "gap", 0.2);
+    for (var i = 0; i < list.length; i++) {
+      var L = list[i], dur = L.dur - (lines[i] && lines[i].dur !== undefined ? 0 : gap);
+      // A line gives way to the next rather than stacking under it.
+      if (list[i + 1]) dur = Math.min(dur, list[i + 1].start - L.start);
+      inOut(tl, L.el, L.start, dur, [{ autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0 }, "power3.out"],
+        [{ autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -12 }, "power2.in"], 0.4, 0.3);
+    }
+    return list;
+  }
+
+  var TITLE = {
+    rise: [{ autoAlpha: 0, y: 50, filter: "blur(12px)" }, { autoAlpha: 1, y: 0, filter: "blur(0px)" },
+      "power3.out", 1],
+    fade: [{ autoAlpha: 0 }, { autoAlpha: 1 }, "power1.out", 1],
+    zoom: [{ autoAlpha: 0, scale: 1.18 }, { autoAlpha: 1, scale: 1 }, "expo.out", 1.3],
+    track: [{ autoAlpha: 0, letterSpacing: "0.6em" }, { autoAlpha: 1, letterSpacing: "0.04em" },
+      "power3.out", 1.4],
+  };
+
+  // A title (its children in a stagger when it has several), held until dur ends if given.
+  function titleCard(tl, target, o) {
+    var e = el(target), st = TITLE[opt(o, "style", "rise")] || TITLE.rise, start = opt(o, "start", 0);
+    var kids = e.children && e.children.length > 1 ? Array.prototype.slice.call(e.children) : e;
+    var to = Object.assign({ duration: st[3], ease: st[2], stagger: 0.15 }, st[1]);
+    tl.fromTo(kids, st[0], to, start);
+    var dur = opt(o, "dur", 0);
+    if (dur > 0) {
+      tw(tl, e, { autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -30 }, 0.6, start + dur - 0.6, "power2.in",
+        false);
+    }
+    return e;
+  }
+
+  // A name strap wiped on from the left, and off to the right when dur ends.
+  function lowerThird(tl, target, o) {
+    var e = el(target), start = opt(o, "start", 0), dur = opt(o, "dur", 5);
+    inOut(tl, e, start, dur, [{ clipPath: "inset(0% 100% 0% 0%)", x: -30 },
+      { clipPath: "inset(0% 0% 0% 0%)", x: 0 }, "power3.out"],
+    [{ clipPath: "inset(0% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 100%)" }, "power2.in"], 0.7, 0.5);
+    return e;
+  }
+
+  function digits(v, dec, sep) {
+    var s = Math.abs(v).toFixed(dec), p = s.split(".");
+    p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+    return (v < 0 ? "-" : "") + p.join(".");
+  }
+
+  // A number counting from `from` to `to`, its text worked out from t every frame.
+  function countUp(tl, target, o) {
+    var e = el(target), a = opt(o, "from", 0), b = opt(o, "to", 100), start = opt(o, "start", 0);
+    var dur = Math.max(0.001, opt(o, "dur", 2)), dec = opt(o, "decimals", 0);
+    var sep = opt(o, "separator", ",");
+    var pre = opt(o, "prefix", ""), suf = opt(o, "suffix", ""), name = opt(o, "ease", "out");
+    return drawLoop(tl, function (t) {
+      e.textContent = pre + digits(lerp(a, b, ease((t - start) / dur, name)), dec, sep) + suf;
+    });
+  }
+
+  // Letters settle left to right out of noise. GSAP's ScrambleTextPlugin when the page loaded
+  // it; otherwise a fallback whose noise is hashed from the frame, so any seek shows the same.
+  function scramble(tl, target, o) {
+    var e = el(target), text = opt(o, "text", e.textContent), start = opt(o, "start", 0);
+    var dur = opt(o, "dur", 1.5), seed = opt(o, "seed", 1);
+    var chars = opt(o, "chars", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*");
+    if (root.ScrambleTextPlugin && root.gsap) {
+      root.gsap.registerPlugin(root.ScrambleTextPlugin);
+      e.textContent = "";
+      var st = { text: text, chars: chars };
+      return tl.to(e, { duration: dur, ease: "none", scrambleText: st }, start);
+    }
+    var f = fps();
+    return drawLoop(tl, function (t) {
+      var p = (t - start) / dur, fr = Math.round(t * f), out = "";
+      for (var i = 0; i < text.length; i++) {
+        var at = i / Math.max(1, text.length);
+        if (p < at * 0.5 || text[i] === " ") out += p < at * 0.5 ? "" : " ";
+        else if (p >= 0.3 + 0.7 * at) out += text[i];
+        else out += chars[Math.floor(hash(i, fr, seed) * chars.length)];
+      }
+      e.textContent = out;
+    });
+  }
+
   root.JBFX = {
-    version: 1,
+    version: 2,
     rng: rng,
     noise1: noise1,
     noise2: noise2,
@@ -762,5 +1336,29 @@
     fitText: fitText,
     typewriter: typewriter,
     drawLoop: drawLoop,
+    lerp: lerp,
+    clamp: function (x, lo, hi) {
+      return clamp(x, lo === undefined ? 0 : lo, hi === undefined ? 1 : hi);
+    },
+    ease: ease,
+    mix: mix,
+    palette: palette,
+    hash: hash,
+    fbm: fbm,
+    particles: particles,
+    synthGrid: synthGrid,
+    beams: beams,
+    noiseWash: noiseWash,
+    coverScale: coverScale,
+    spin: spin,
+    hueCycle: hueCycle,
+    cutTimes: cutTimes,
+    slides: slides,
+    fadeOut: fadeOut,
+    captions: captions,
+    titleCard: titleCard,
+    lowerThird: lowerThird,
+    countUp: countUp,
+    scramble: scramble,
   };
 })(typeof window !== "undefined" ? window : this);

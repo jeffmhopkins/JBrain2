@@ -28,6 +28,7 @@ from jbrain.agent.videomaketools import (
     apply_edits,
     build_video_make_handlers,
     declared_duration,
+    jbfx_hint,
     snapshot_times,
 )
 from jbrain.db.session import SessionContext
@@ -772,3 +773,29 @@ async def test_a_page_that_forgot_the_track_is_told_it_plays_anyway() -> None:
     page = PAGE.replace("</div></body>", '<audio src="assets/song.mp3"></audio></div></body>')
     out = await rig.call("check_video", {"html": page})
     assert "played no audio" not in out
+
+
+def test_a_page_that_rebuilds_jbfx_gets_a_hint_never_an_error() -> None:
+    own = (
+        "<script>function lerp(a,b,u){return a+(b-a)*u}\n"
+        "const ease = (v) => v*v*(3-2*v); var fbm = function (x) { return x; };\n"
+        "function graticule(a){}\nlet kenBurns = (el) => el;\n"
+        "const b = JBAudio.bandsAt(t); for (const v of b) ctx.fillRect(0, 0, 4, v);</script>"
+    )
+    hint = jbfx_hint(own)
+    assert hint is not None and hint.startswith("Hint (not an error): JBFX already has")
+    for name in ("lerp", "ease", "fbm", "graticule", "slides", "spectrum"):
+        assert f"JBFX.{name}" in hint
+    # Using JBFX, or naming something else, says nothing.
+    assert jbfx_hint("<script>JBFX.drawLoop(tl, (t) => JBFX.spectrum(ctx, t));</script>") is None
+    assert jbfx_hint("<script>function drawCity(){} const lerpish = 1;</script>") is None
+
+
+async def test_check_video_passes_the_hint_on_with_a_clean_lint() -> None:
+    rig = _rig()
+    out = await rig.call(
+        "check_video",
+        {"html": PAGE.replace("</body>", "<script>function fbm(x){}</script></body>")},
+    )
+    assert "Lint is clean." in out and "JBFX already has fbm; use JBFX.fbm" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "lint clean · 4 stills"
