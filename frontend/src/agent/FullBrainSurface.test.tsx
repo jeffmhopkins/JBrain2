@@ -673,6 +673,44 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("Troutdale News")).toBeInTheDocument();
   });
 
+  it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
+    // A Coder child is an OpenCode session in the sandbox: no roster card or session of its
+    // own takes over, so its fan must stay where the owner can read what it did.
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "t1", name: "coder.think", arguments: { title: "task" } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        persona: "explore",
+        label: "Find the slot map",
+        depth: 1,
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        ok: true,
+        stop_reason: "done",
+        summary: "In slot_map.py.",
+        tree_spent: 0,
+        tree_budget: 0,
+      };
+      yield { type: "tool_result", tool_call_id: "t1", ok: true, summary: "found" };
+      yield { type: "text_delta", text: "Found it." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "where" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(screen.getByText("Found it.")).toBeInTheDocument());
+    expect(container.querySelector(".fb-sa")).not.toBeNull();
+    expect(screen.getByText("Find the slot map")).toBeInTheDocument();
+    // Nothing to open: the child is not a jerv session.
+    expect(screen.queryByText(/Open sub-agent session/)).toBeNull();
+  });
+
   it("shows the live fan mid-stream even with no answer or reasoning yet (non-reasoning model)", async () => {
     // A non-reasoning model streams neither prose nor a thinking trace during the spawn,
     // so the only thing the turn has to show is the fan. The bubble must not be held back

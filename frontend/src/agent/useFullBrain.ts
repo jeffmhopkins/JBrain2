@@ -318,6 +318,32 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
           : tool.view && STEP_VIEWS.has(tool.view.view)
             ? { view: tool.view }
             : {}),
+      ...(tool.fan?.children?.length
+        ? {
+            fan: {
+              treeSpent: 0,
+              treeBudget: 0,
+              children: tool.fan.children.map((c) => {
+                // A running child on a settled step was cut with it; on a step still in
+                // flight (a live turn's snapshot, on reattach) it is still working.
+                const cut = c.status === "running" && tool.ok !== null;
+                const running = c.status === "running" && !cut;
+                return {
+                  childId: c.child_id,
+                  persona: c.persona ?? "subagent",
+                  label: c.label ?? "subagent",
+                  depth: c.depth ?? 1,
+                  status: cut ? ("failed" as const) : c.status,
+                  phase: running ? "working" : c.status === "done" ? "done" : "stopped",
+                  ...(c.step ? { step: c.step } : {}),
+                  ...(c.trace?.length ? { liveTrace: c.trace } : {}),
+                  ...(c.summary ? { summary: c.summary } : {}),
+                  ...(running && c.answer ? { liveText: c.answer } : {}),
+                };
+              }),
+            },
+          }
+        : {}),
       ...(tool.text_offset !== undefined ? { textOffset: tool.text_offset } : {}),
       ...(tool.reasoning_offset !== undefined ? { reasoningOffset: tool.reasoning_offset } : {}),
     })),

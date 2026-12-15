@@ -199,6 +199,79 @@ describe("Coder turns from storage", () => {
   });
 });
 
+describe("A Coder task call's subagents from storage", () => {
+  it("rebuilds the fan, and a child stored mid-turn reads as stopped", () => {
+    const m = fromTurn({
+      role: "assistant",
+      content: "ok",
+      tools: [
+        {
+          id: "t1",
+          name: "coder.think",
+          ok: true,
+          sources: [],
+          fan: {
+            children: [
+              {
+                child_id: "ses_a",
+                persona: "explore",
+                label: "Look",
+                depth: 1,
+                status: "done",
+                step: 2,
+                trace: [{ kind: "tool", name: "read", arg: "a.py", ok: true }],
+                summary: "found",
+              },
+              { child_id: "ses_b", persona: "general", label: "Fix", depth: 1, status: "running" },
+            ],
+          },
+        },
+        { id: "t2", name: "coder.read", ok: true, sources: [] },
+      ],
+    } as TranscriptTurn);
+    const [done, cut] = m.tools[0]?.fan?.children ?? [];
+    expect(done).toMatchObject({ childId: "ses_a", status: "done", step: 2, summary: "found" });
+    expect(done?.liveTrace).toEqual([{ kind: "tool", name: "read", arg: "a.py", ok: true }]);
+    expect(cut).toMatchObject({ childId: "ses_b", status: "failed", phase: "stopped" });
+    expect(cut?.liveTrace).toBeUndefined();
+    expect(m.tools[1]?.fan).toBeUndefined();
+  });
+
+  it("keeps a child working when its step is still in flight (a live turn's snapshot)", () => {
+    const m = fromTurn({
+      role: "assistant",
+      content: "",
+      tools: [
+        {
+          id: "t1",
+          name: "coder.think",
+          ok: null,
+          sources: [],
+          fan: {
+            children: [
+              {
+                child_id: "ses_a",
+                persona: "explore",
+                label: "Look",
+                depth: 1,
+                status: "running",
+                answer: "so far",
+              },
+            ],
+          },
+        },
+        { id: "t2", name: "coder.read", ok: true, sources: [], fan: {} },
+      ],
+    } as TranscriptTurn);
+    expect(m.tools[0]?.fan?.children[0]).toMatchObject({
+      status: "running",
+      phase: "working",
+      liveText: "so far",
+    });
+    expect(m.tools[1]?.fan).toBeUndefined();
+  });
+});
+
 describe("Coder step labels", () => {
   it("names each ACP kind, counting files for the file kinds", () => {
     expect(stepLabel("coder.execute")).toBe("Ran a command");

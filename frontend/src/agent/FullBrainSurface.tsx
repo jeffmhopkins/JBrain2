@@ -1232,20 +1232,24 @@ function Bubble({
   // The live sub-agent fan blocks (one per spawn step), shown only while streaming —
   // computed once so BOTH the normal and the image-split render paths show them (an
   // image+research turn used to drop the fan when it took the image-split early return).
-  const fanBlocks = (liveFanActive ? message.tools.filter((t) => t.fan) : []).map(
-    (t) =>
-      t.fan && (
-        <SubagentFan
-          key={t.id}
-          fan={t.fan}
-          running={message.streaming}
-          onStop={onStop}
-          // A Coder task call's children are OpenCode sessions inside the sandbox, not
-          // jerv sessions: there is nothing here to open.
-          onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
-        />
-      ),
-  );
+  // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
+  // sessions in the sandbox, so no roster card or session of their own replaces it.
+  const fanBlocks = message.tools
+    .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
+    .map(
+      (t) =>
+        t.fan && (
+          <SubagentFan
+            key={t.id}
+            fan={t.fan}
+            running={message.streaming}
+            onStop={onStop}
+            // A Coder task call's children are OpenCode sessions inside the sandbox, not
+            // jerv sessions: there is nothing here to open.
+            onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
+          />
+        ),
+    );
   // A deep_research turn owns BOTH the phase checklist and the fan it spawns: nest the fan
   // inside the active stage's slot (DeepResearchProgress) instead of dropping it below the
   // bubble, so the roster reads as part of the stage that's spending the budget. Other spawn

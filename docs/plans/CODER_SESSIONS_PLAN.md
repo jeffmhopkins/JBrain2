@@ -1713,8 +1713,12 @@ text, reasoning and finished tool steps into the same replay buffer as
 hands them to the translator apart from `session/update` (an agent's update can never pass
 as one), and the translator accepts a child only under a call this turn announced, at most
 64 a turn. They become the `subagent_*` events jerv's fan already renders (the "open
-session" link is left off: the child is an OpenCode session, not a jerv one); like jerv's
-they are live only, and the stored turn keeps the `task` call and its result.
+session" link is left off: the child is an OpenCode session, not a jerv one). Unlike jerv's,
+whose children are sessions of their own and give way to a roster card, a Coder fan stays in
+the chat after the turn and on reopen (owner, 2026-12-15: "I don't want to be hiding what the
+sub agent is doing"): `TranscriptAccumulator` stores each child on its `task` step (its
+label, status, step count, trace of thinking and tool steps, and answer), bounded per child
+at 400 trace items, 32 KiB of thinking and the answer's last 16 KiB.
 
 Each model call names its OpenCode session (`x-opencode-session-id`, and a child's parent in
 `x-opencode-parent-session-id`; the gateway forwards both). The route places the session's
