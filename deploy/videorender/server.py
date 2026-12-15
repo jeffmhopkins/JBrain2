@@ -266,6 +266,11 @@ def unpack(tar_path: Path, dest: Path) -> None:
             raise HTTPException(400, f"project's {GSAP_PATH} cannot be replaced") from exc
 
 
+# The CLI's progress stages that count video frames (hyperframes 0.10.44: capture and encode;
+# extract_video counts a source clip's frames and assemble seconds of audio).
+FRAME_STAGES = frozenset({"capture", "encode"})
+
+
 def parse_progress(line: str) -> tuple[str, int, int] | None:
     """The CLI prints `@hf-progress {"code": ..., "done": n, "total": n}` as it goes; that is a
     machine contract, unlike the bar it draws beside it."""
@@ -385,7 +390,11 @@ async def _watch_disk(job: Job) -> None:
 def _take_line(job: Job, line: str) -> None:
     progress = parse_progress(line)
     if progress is not None:
-        job.stage, job.done, job.total = progress
+        job.stage = progress[0]
+        # The api reads done and total as frames and the video's length from them; the last
+        # stage, "assemble", counts seconds of audio instead, which made a 40 s video 40 frames.
+        if progress[0] in FRAME_STAGES:
+            job.done, job.total = progress[1], progress[2]
     elif line and "█" not in line:
         job.log_tail.append(line)
         del job.log_tail[:-40]

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2✅ V3🔄
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -466,3 +466,15 @@ building it:
 - The check loop is bounded per chat as well as per draft: 6 new drafts and 3 stills rounds an
   hour, counting only `check_video`'s drafts (`video_drafts.origin`).
 - The delivery bitrate for long videos was not changed in V2 and moves to V3 tuning.
+
+**V3 progress (2026-12-15).** The first real ask through the debug console's agent turn (four
+photos, "compose a short upbeat synthwave track and make a video of these with it") rendered in
+about two minutes end to end, from `generate_music`, `video_assets` and `make_video`. Two misses:
+
+- The row read 40 frames and 1.3 s for a 40 s video: the CLI's last progress stage,
+  `assemble`, counts seconds of audio, and the sidecar kept whatever stage spoke last. It now
+  keeps the frame counts of `capture` and `encode` only.
+- ACE-Step's own 122 BPM four-on-the-floor track scored downbeat confidence 0.2 (every beat is
+  as loud as the next), so the slideshow cut evenly, off the beat. Recipes now cut on the bar
+  grid whatever the confidence, since every bar line falls on a beat; only narration still
+  waits for trusted bars.

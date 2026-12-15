@@ -465,6 +465,15 @@ def test_progress_is_read_from_the_machine_lines_only(server: types.ModuleType) 
     assert server.parse_progress("@hf-progress {broken") is None
 
 
+def test_the_job_counts_frames_not_the_assemble_stages_seconds(server: types.ModuleType) -> None:
+    # On the box a 40 s render ended "assemble 40/40" and its row read 40 frames, 1.3 s long.
+    job = server.Job(id="j", dir=server.SCRATCH / "j", fps=30, quality="draft")
+    for code, done, total in (("capture", 600, 1200), ("encode", 1200, 1200), ("assemble", 40, 40)):
+        line = f'@hf-progress {{"code":"{code}","done":{done},"total":{total},"pct":95}}'
+        server._take_line(job, line)
+    assert (job.stage, job.done, job.total) == ("assemble", 1200, 1200)
+
+
 def test_the_timeout_follows_the_declared_length(server: types.ModuleType) -> None:
     assert server.video_seconds('<div data-composition-id="v" data-duration="42.5">') == 42.5
     assert server.video_seconds('<div data-duration="12" data-composition-id="v">') == 12.0
