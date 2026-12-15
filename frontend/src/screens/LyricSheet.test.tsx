@@ -238,7 +238,12 @@ describe("lyric check panel", () => {
     let finish: (v: LyricCheck) => void = () => undefined;
     vi.spyOn(api, "getMusicLyrics")
       .mockResolvedValueOnce({ version: 1, state: "failed", error: "x" })
-      .mockImplementation(() => new Promise<LyricCheck>((r) => (finish = r)));
+      .mockImplementation(
+        () =>
+          new Promise<LyricCheck>((r) => {
+            finish = r;
+          }),
+      );
     vi.spyOn(api, "checkMusicLyrics").mockResolvedValue({ version: 1, state: "running" });
     render(<LyricCheckPanel track={TRACK} player={player().p} />);
     fireEvent.click(await screen.findByRole("button", { name: /Check again/ }));
