@@ -52,7 +52,9 @@ def upgrade() -> None:
             agent_session_id uuid NOT NULL
                 REFERENCES app.agent_sessions(id) ON DELETE CASCADE,
             manifest jsonb NOT NULL,
-            created_at timestamptz NOT NULL DEFAULT now()
+            -- clock_timestamp, not now(): two saves in one transaction must still order,
+            -- because the newest row is the chat's current manifest.
+            created_at timestamptz NOT NULL DEFAULT clock_timestamp()
         )
         """
     )
