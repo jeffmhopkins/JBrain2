@@ -4062,6 +4062,16 @@ export function sdrRecordingUrl(id: string): string {
   return `/api/sdr/recordings/${encodeURIComponent(id)}/audio`;
 }
 
+/** A rendered video's MP4, played straight from the route (it answers Range, so iOS can seek)
+ *  rather than through a Blob as a track is: a video is too large to hold in memory whole. */
+export function generatedVideoUrl(id: string): string {
+  return `/api/videos/${encodeURIComponent(id)}/video`;
+}
+
+export function generatedVideoPosterUrl(id: string): string {
+  return `/api/videos/${encodeURIComponent(id)}/poster`;
+}
+
 // Offline stand-ins for the generated-image bytes: an `<img src>` never flows
 // through `request()`/`mockFetch`, so in mock dev the by-id URLs would 404. The
 // url helpers below swap in these inline-SVG data: URIs when MOCK_MODE is on,
@@ -4231,6 +4241,25 @@ export const MUSIC_XL_MODEL_ID = "ace-step-1.5-xl-turbo";
 
 /** Time signature as the API spells it: the beats per bar ("6" is 6/8). */
 export type MusicTimeSignature = "2" | "3" | "4" | "6";
+
+/** A `generate_video` render's status, as `GET /api/videos/{id}` and the `generated_video`
+ *  view both carry it (HTML video plan V1 contract). */
+export interface GeneratedVideoStatus {
+  video_id: string;
+  title: string;
+  status: "rendering" | "ready" | "failed";
+  progress: number;
+  frames_done: number;
+  frames_total: number;
+  duration_s: number | null;
+  width: number;
+  height: number;
+  fps: number;
+  size_bytes: number | null;
+  quality: "draft" | "standard";
+  recipe: string | null;
+  error: string | null;
+}
 
 /** One rendered track — the library row, the result, and what Reuse reads back.
  * Every knob is the resolved value (the server's default when the form left it blank). */
@@ -9976,6 +10005,29 @@ export const api = {
   async shareGeneratedMusic(id: string): Promise<ShareItem> {
     const response = await request(
       `/api/music/generated/${encodeURIComponent(id)}/share`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as ShareItem;
+  },
+
+  async getGeneratedVideo(id: string): Promise<GeneratedVideoStatus> {
+    const response = await request(`/api/videos/${encodeURIComponent(id)}`);
+    return (await response.json()) as GeneratedVideoStatus;
+  },
+
+  /** Re-render a draft at standard quality; answers with the NEW video's status. */
+  async renderVideoFullQuality(id: string): Promise<GeneratedVideoStatus> {
+    const response = await request(
+      `/api/videos/${encodeURIComponent(id)}/full-quality`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as GeneratedVideoStatus;
+  },
+
+  /** Publish a video at its own JShare link, as a track is shared. */
+  async shareGeneratedVideo(id: string): Promise<ShareItem> {
+    const response = await request(
+      `/api/videos/${encodeURIComponent(id)}/share`,
       jsonInit("POST", {}),
     );
     return (await response.json()) as ShareItem;
