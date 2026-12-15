@@ -436,13 +436,13 @@ async def test_show_refuses_an_empty_figure_but_keeps_the_call(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_show_says_the_figure_stays_editable(monkeypatch) -> None:
-    # The correction loop depends on the model knowing it can keep drawing after showing.
+async def test_a_show_says_another_show_is_another_card(monkeypatch) -> None:
+    # Live, "show it again" read as an invitation: six cards of one figure in one turn.
     handlers, _b, _a, _p = _build(monkeypatch)
     out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": [_RECT]}, _ctx())
     canvas_id = out.split()[1]
     shown = await handlers["canvas"]({"canvas_id": canvas_id, "show": True}, _ctx())
-    assert "stays editable" in shown and canvas_id in shown
+    assert "Each show posts a new card" in shown and "do not show it again" in shown
 
 
 @pytest.mark.asyncio
