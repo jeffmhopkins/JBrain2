@@ -1,0 +1,376 @@
+# HTML video: Jerv writes the video as an animated page, the box renders it to MP4
+
+> **Status:** Scheduled · **Last verified:** 2026-12-14 · **Waves:** V0◻️ V1◻️ V2◻️ V3◻️
+
+The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
+control and the owner prompts as little as possible: "here are these images and this MP3,
+make the video". The first idea was a slideshow of still pictures with slow pans, music and
+Kokoro narration. Then the owner widened it:
+
+> "We should have a video HTML renderer. And then we can just have the agent draw it in
+> HTML/svg including the animation. And then when we export we use the HTML renderer to do
+> frame by frame … and record the video that way. This enables it to do all sorts of really
+> cool things since it has HTML and image embedding ability."
+
+And then: "route audio as an HTML source so that we can do cool visualizations based on
+spectrum and audio reactivity."
+
+The slideshow is now one recipe among several: titles, captions, lyric videos, charts,
+layered parallax and spectrum visualizers. Nothing here needs the GPU. Generative video
+(Wan 2.2, LTX-2.3) was looked at first and set aside, because a 5 s clip takes about 6 to 13
+minutes on this box (owner: "not good enough").
+
+Two independent agents reviewed this plan cold on 2026-12-14, one checking codebase accuracy
+and one red-teaming. Their findings are folded in below. The largest changes they drove:
+
+- The common ask writes no HTML at all. Parameterised recipes cover it (§5).
+- Drafts are stored by id and edited by find-and-replace, so the model never writes a page
+  twice.
+- The network fence rests on `internal: true`, with HyperFrames' own flags as a second layer
+  only.
+- Fonts and GSAP are baked in offline.
+- Scratch lives on a capped disk volume, not tmpfs.
+- The audio analysis parameters were corrected.
+
+## 1. Decisions already made with the owner
+
+- **Jerv directs.** There is no launcher, mock or timeline editor. The owner sees a chat card
+  and asks for edits in words.
+- **16:9 by default**, at 1920×1080 and 30 fps. 9:16 and 1:1 are available when asked
+  ("for my phone", "square").
+- **Narration in the owner's read-aloud voice.** That is the whole voice from
+  `panel_agent.owner_voice` (Kokoro voice, speed, pitch, effects, pronunciation lexicon),
+  spoken through `tts_params` as panel notices already are. A per-line override changes only
+  the voice name.
+- **The owner's attachments are the raw material.** One message can carry photos, audio files
+  (MP3, M4A, WAV, FLAC, Ogg, up to 100 MB each) and short video clips. A turn takes up to 10
+  attachments (`MAX_ATTACHMENTS_PER_TURN`, `agent/attachment_content.py`), so four photos and a
+  track in one message already works.
+- **Fit to the music.** When there is a track, Jerv knows its exact length and beat times
+  before it places a single cue. Cuts land on the beat or bar, and the video ends with the
+  music.
+- **Audio is data the page can read**, frame by frame, for audio-reactive visuals (§4).
+
+## 2. Adopt, don't build: HyperFrames
+
+[HyperFrames](https://github.com/heygen-com/hyperframes) (HeyGen, Apache 2.0) is an
+HTML-to-MP4 renderer built for agents, and it is the owner's idea already built. Its first
+release was in March 2026. It is at v0.10.44 as of 2026-12-14 and ships about one release a
+day.
+
+- **It never plays the page.** For each frame it sets a virtual clock and seeks every
+  animation to that exact time:
+  - GSAP timelines, CSS animations, Web Animations, Lottie and Anime.js have seek adapters.
+  - Three.js and canvas redraw from a time event.
+  - On Linux it captures through Chrome's `HeadlessExperimental.beginFrame`.
+
+  FFmpeg encodes the frames.
+- **Media is declared, not played.**
+  - Audio and video elements carry `data-start`, `data-duration`, `data-media-start`,
+    `data-volume` and fades.
+  - HyperFrames mixes every audio track into one soundtrack with FFmpeg, and pre-extracts
+    video frames.
+  - Voiceover ducking is native: `data-audio-group="voiceover"` on narration and
+    `data-fx-carve` on the music bed.
+- **Parallel.** Each worker is its own Chrome. An outside analysis measured 6 s of 1080p30 in
+  8.7 s with 1 worker and 3.6 s with 4, on an Apple M5 Pro. Our estimate for this box is
+  0.5 to 1.5 minutes per minute of video. V0 measures it, along with tokens per second for
+  Jerv while a render runs.
+- **It checks itself.** `hyperframes lint --json` reports structural mistakes.
+  `hyperframes check --snapshots --at …` renders chosen moments as stills.
+- **Limits we design around:**
+  - Timers and `Math.random` aren't virtualized, so the authoring rules forbid them and
+    lint flags them.
+  - The worker count changes a few pixels between renders, so it is fixed per box.
+  - Seek cost grows with the number of tweens on long compositions, so V0 measures a
+    10-minute page before that cap stands.
+- **Pinning.** One exact npm version with its lockfile, and the Chrome for Testing
+  headless-shell build that version pins. The current pin is 158; `htmlrender` is on 156, so
+  `videorender` gets its own entry in `deploy/chrome/`. Updates are deliberate, never
+  automatic: about monthly, gated on the V0 probe passing on the box.
+- **GSAP's licence.** HyperFrames' timelines use GSAP, which is under GreenSock's Standard
+  "No Charge" licence. That is free, including commercially, but it isn't open source, and it
+  forbids building a no-code visual animation tool that competes with Webflow. Making our own
+  videos, and sharing them through JShare, is fine. JBrain2 must not expose a general visual
+  animation builder. The exact GSAP version the CLI pins is vendored together with its licence
+  file.
+
+The alternatives:
+- **Remotion** is React-first and charges companies.
+- **Our own seek-and-screenshot loop** on the `htmlrender` sidecar would re-implement the
+  adapters, media mixing and worker pool.
+
+**V0 is the gate.** If HyperFrames can't run fenced and offline on this box, the fallback is
+that own loop on Playwright, with CSS, WAAPI and SVG seeking only. Everything after §3 stays
+the same.
+
+## 3. The `videorender` sidecar
+
+A new stock compose service, `deploy/Dockerfile.videorender` plus
+`deploy/videorender/server.py`. It has no profile, so Ops → Update builds and starts it with
+no terminal step.
+
+**What the image contains**
+- **Base.** The same Playwright Noble base `htmlrender` uses, for Chrome's roughly 80 runtime
+  libraries. Bundled engines are removed, as there.
+- **Tools.** Node 22.19 or later, the pinned CLI via `npm ci` with Puppeteer's browser
+  download disabled, FFmpeg, and the pinned headless shell (`HYPERFRAMES_BROWSER_PATH`).
+- **Offline by construction.**
+  - A font set (Noto Sans, Serif, Mono and a few display faces) is installed.
+  - HyperFrames' font cache is seeded at build time into a read-only directory baked into
+    the image (`HYPERFRAMES_FONT_CACHE_DIR`), so no Google Fonts fetch is ever attempted.
+  - GSAP is served from a loopback mirror inside the container
+    (`HYPERFRAMES_GSAP_BASE_URL`).
+  - `HYPERFRAMES_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`, `HYPERFRAMES_NO_UPDATE_CHECK=1`,
+    `HYPERFRAMES_SKIP_SKILLS=1`, `HYPERFRAMES_NO_OPTIONAL_INSTALL=1` and
+    `HYPERFRAMES_NO_CAPTURE_DOTENV=1`.
+- **Health.** A Dockerfile `HEALTHCHECK` on `/healthz`.
+
+**The fence**
+- **The boundary is the network.** `videorender` sits on its own network, declared
+  `internal: true`, and only `api` and `videorender` join it. The api's `networks:` list and
+  its comment gain it. Everything below is a second layer, because the api is on that same
+  network:
+  - `PRODUCER_RESTRICT_PAGE_NETWORK` blocks only private addresses, so it is not a fence by
+    itself.
+  - Chrome runs with `--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE <its page server>"`.
+  - The api refuses any `http:`, `https:` or `//` reference in the HTML or CSS before it
+    builds a project. HyperFrames' compiler would otherwise try to download them.
+  - The FastAPI server requires a shared token from the api (`VIDEORENDER_TOKEN`, generated
+    on first boot like the other internal secrets).
+- **Container hardening.** Root filesystem `read_only`, `cap_drop: ALL`,
+  `no-new-privileges`, a non-root user, `pids_limit`, `shm_size: 2gb`, `logging: *logbound`,
+  and env-overridable limits (`${VIDEORENDER_MEM_LIMIT:-10g}`).
+- **Leaving the language model room.** A `cpuset` that excludes the cores llama.cpp and
+  Kokoro are pinned to, a low `cpu_shares`, `nice` 10, capped FFmpeg `-threads`, and
+  `PRODUCER_MAX_WORKERS` set explicitly (4 until V0 says otherwise).
+- **Scratch.** Each job works on a size-capped disk volume (`videorender-scratch`, 40 GB),
+  wiped when the job ends and on boot. Capture streams straight to the encoder
+  (`PRODUCER_ENABLE_STREAMING_ENCODE=true`, JPEG frames), so a 10-minute 1080p render never
+  holds raw frames (about 16 GB a minute as RGBA). The scratch is not tmpfs, because tmpfs
+  counts against the memory limit.
+- **It holds nothing.** No database URL, no blob volume, no secrets but its own token.
+
+**Owner pictures and sound reach it.** This is the posture `render_html` already takes:
+`agent/htmltools.py`'s `inline_image_refs` inlines chat images and attachments into
+`htmlrender`. The comments in compose and `Dockerfile.htmlrender` still say htmlrender "never
+receives owner images", and V0 corrects them. The network fence is why this is acceptable.
+
+**Its API.** One job at a time:
+- `POST /jobs` takes a project tarball (at most 1 GB) and options (fps, `draft` or
+  `standard`, size). It answers `{job_id}`, or 409 while a job runs.
+- `GET /jobs/{id}` returns state, frames done and total, and any error.
+- `GET /jobs/{id}/output` and `GET /jobs/{id}/poster` return the files.
+- `DELETE /jobs/{id}` stops a job and wipes it.
+- `POST /lint` and `POST /snapshots` answer in one call each.
+
+**Output encoding.** H.264 High, yuv420p, BT.709 tags, AAC 192k and `+faststart`, so iOS
+plays it and can seek.
+
+**CI and tests (rule 11).** The backend suite owns the sidecar's Python, as it does for
+`htmlrender` and `pysandbox`:
+- `backend/tests/unit/test_videorender_server.py` loads the server by path, with the CLI
+  faked.
+- A compose-topology test asserts the network is `internal: true` with members exactly
+  `{api, videorender}`, no profile, and `read_only`, `cap_drop` and `pids_limit` set. It is
+  modelled on `test_pysandbox_server.py`.
+- `deploy/videorender/**` and the Dockerfile join the backend `changes` filter.
+- A PR-gate `docker build` smoke-runs `hyperframes --version` and one two-second render.
+  Otherwise the first check of a broken Dockerfile would be the owner's Ops → Update.
+- Nothing typechecks `deploy/videorender/` beyond the backend's own tests unless this PR adds
+  it, and this one does: it goes into the backend's pyright `include`.
+
+The Ops screen gains `videorender` under "Assistant tools", with a `SERVICE_WHAT` line.
+
+## 4. Audio as a source the page can read
+
+Nothing plays during a render, so the page can't analyze sound live. Instead the api
+analyzes each audio track once, beforehand, and gives the page the results. This is new
+code in `jbrain/video/audio_data.py`, using numpy only.
+
+**The analysis**
+- **Decode.** To mono 44.1 kHz through ffmpeg, with the `media.INPUT_PROTOCOLS` guard.
+- **Bands.** An STFT with a 4096-sample window and a 1470-sample hop (one frame at 30 fps),
+  pooled into 16 log-spaced bands up to 16 kHz. Each band is normalized to its 98th
+  percentile, so one transient can't flatten the whole track. `rms` and an onset envelope
+  are computed per frame.
+- **Beats.** Beat times come from the onset envelope: tempo from autocorrelation, folded
+  into 70–180 BPM, then beat tracking. The output is beat times, not a constant BPM.
+  Downbeats are chosen by testing the bar phase against `music/loop.py`'s `beat_levels` and
+  are reported with a `downbeat_confidence`. When confidence is low, cuts fall back to beats
+  rather than bars.
+- **BPM hint.** A `generated_music` row's requested BPM seeds the search but never overrides
+  it. ACE-Step treats the requested BPM as a soft condition, and 1% off is 1.8 s of drift by
+  minute 3.
+- **Validation.** V1 checks the analysis against several ACE-Step tracks whose BPM is
+  known.
+
+**How the page reads it**
+- **The data file.** The api writes `audio/audio-data.js`, which sets `window.__audio`,
+  and injects it as a synchronous script before the timeline. It is never inlined into the
+  HTML (10 minutes is about 3 MB as JSON) and never shown to the model. Values are stored as
+  quantized Uint8 columns (about 320 KB for 10 minutes).
+- **The helper.** A vendored `jb-audio.js` rebuilds HyperFrames' own audio-reactive shape,
+  `{duration, fps, totalFrames, frames[].{time, rms, bands}}`, so its examples work
+  unchanged. It also adds `bandsAt(t)`, `rmsAt(t)`, `beats`, `downbeats` and
+  `beatPhase(t)`.
+
+**Mixing**
+- The track goes in as an `<audio>` element at `data-start="0"`.
+- Narration lines go in as `<audio data-audio-group="voiceover">` elements at their cues,
+  with `data-fx-carve` on the music. V0 confirms that carving works in a CLI render, not only
+  in Studio.
+
+## 5. Jerv's tools
+
+They are wired at startup when `videorender_url` is set (default
+`http://videorender:8000`), as the `OPTIONAL_VIDEO_TOOLS` set in `agent/readtools.py`, and added
+to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
+
+1. **`video_assets`**: gathers the material. It takes:
+   - pictures: chat image ids, attachment ids, or 8-character prefixes
+   - video clips: attachment ids
+   - audio: an attachment or a `generated_music` id
+   - narration lines
+
+   It returns a manifest of short names the page uses:
+   - each picture's file name and size
+   - the track's length, beat times, bar times and confidence
+   - each line's spoken length and a **suggested start** (on the beat or bar nearest an even
+     spread over the shots)
+
+   The manifest is stored per chat (`app.video_assets`).
+2. **`make_video`**: two ways in.
+   - **A recipe**, which is the common path and needs no HTML:
+     `recipe="slideshow"` with `params` (the order, `transition` crossfade/cut/push,
+     `cut_on` beat/bar/4 bars, motion amount, captions, narration on or off, `aspect`). The
+     api fills the template from the manifest, so "here are four photos and this MP3" is
+     one `video_assets` call and one `make_video` call. The recipes:
+     - `slideshow`
+     - `title_card`
+     - `lyrics`: owner-supplied lyrics placed on the beats, since word timing from whisper
+       is later work (§8)
+     - `spectrum`: bars, a ring or a waveform, over a still or a color
+     - `parallax`
+     - `chart_story`
+   - **Free-form HTML** for richer asks. It references a `draft_id` that `check_video`
+     made, never the whole page again.
+
+   It also takes `quality` (`draft` 540p or `standard` 1080p) and a title. It reports
+   `frames n of N` as a tool step and waits up to 4 minutes. A longer render returns the
+   card while it is still running.
+3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
+   lint findings, and 3–8 snapshot stills at chosen times. The stills go to the model as
+   pictures on a seeing model, or are described on a text-only one. An edit is
+   `{draft_id, find, replace}` (one or more pairs), so a fix never regenerates the page.
+   Recipe output can be turned into a draft too, so a recipe video can be hand-tuned.
+4. **`read_video`**: returns a stored video's outline (scenes, times, assets) and a fresh
+   `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
+   back into context.
+
+**The loop is bounded.** At most 2 lint-fix rounds and 1 snapshot round on a free-form
+page. After that, `make_video` refuses with a pointer to the nearest recipe, and Jerv says
+so to the owner rather than looping.
+
+**Authoring rules** (tool files and `agent/prompts/jerv.prompt`, version bumped):
+- the HyperFrames schema
+- one paused GSAP timeline registered on `window.__timelines`, or CSS animations
+- no timers, `Math.random` or network
+- fonts by installed name
+- assets only by manifest names
+
+**Director defaults**, so Jerv doesn't ask back:
+- the slideshow recipe for photos plus a track
+- the track's length when there is one, else 60 s, never over 3 minutes unless asked
+- cuts on the bar when confidence is good
+- the owner's photos in the order given
+- narration only for stories or when asked
+- a draft first when a free-form page is new and long
+- say up front when it will take more than a couple of minutes
+
+## 6. Storage, the card, and sharing
+
+**Tables**
+- **`app.generated_videos`** (owner-only RLS with an isolation test). The columns are
+  `id`, `agent_session_id`, `title`, `html_sha256`, `manifest_id`, `recipe`, `blob_sha256`,
+  `poster_sha256`, `width`, `height`, `fps`, `duration_s`, `size_bytes`, `quality`,
+  `status` (`rendering`, `ready`, `failed`), `progress`, `error`, `sidecar_job_id` and
+  `created_at`. A column-level UPDATE grant covers the render outcome and `title`.
+- **`app.video_assets`** (manifests) and **`app.video_drafts`** (`draft_id` → page blob),
+  both owner-only with RLS tests.
+
+**Blob references.** `BLOB_REFERENCES` gains:
+- `generated_videos`: `blob_sha256 OR poster_sha256 OR html_sha256`
+- `video_drafts`: its page blob
+- `video_assets`: a jsonpath clause over the manifest's picture, clip, track, narration and
+  audio-data shas, as the frames entries do
+
+**Render jobs** are an api background task: the CPU work is in the sidecar, and the api only
+polls it. Music's jobs are forgotten on a restart; these are not, and that part is new.
+- The row records the sidecar's job id.
+- A boot sweep runs on the owner's RLS context. It re-attaches a `rendering` row if the
+  sidecar still knows the job, and otherwise marks it `failed` with "the box restarted
+  mid-render". Ops → Update recreates the sidecar too, so that case is the common one.
+- One render runs at a time. A second ask waits up to 10 minutes, then is refused with a
+  reason.
+- When a render that outlived the tool's wait finishes, a push notification says so, through
+  `jbrain/push`.
+
+**Routes** (`api/videos.py`):
+- `GET /api/videos/{id}` returns status.
+- `/video` is served as a `FileResponse`, so Starlette answers Range requests and iOS can
+  seek.
+- `/poster`, `DELETE`, and `POST …/share` (a JShare video item, with JShare's generic
+  advisory lock).
+
+**Debug** (`api/debug_video.py`):
+- `POST /api/debug/video/probe/start` (202 plus an id) and `GET …/probe/{id}`, since a 60 s
+  render outlasts the tunnel's roughly 100 s edge. The pattern is music's `/music-probe/start`.
+- `GET /api/debug/video/renders` lists recent rows with their sidecar state.
+
+**The `generated_video` card** (`agent/views/videoCard.tsx`, `DESIGN.md` entry):
+- the player with its poster, then the title, length, size and quality
+- a progress bar that polls `GET /api/videos/{id}` while rendering
+- **Download**, **Share**, and **Render full quality** on a draft
+
+The frontend touchpoints are `views/registry.tsx`, the `agent/artifacts.ts` switch (so the
+Artifacts panel lists videos) and `agent/shareMode.ts` (the shared-chat exclusion for
+owner-only media). There is no mock gate: it is a player card in `generated_music`'s mould,
+and the owner asked for no UI design work here.
+
+## 7. Security and the non-negotiables
+
+- **Rule 1:** no new LLM call. Jerv's turn writes any HTML, and Kokoro goes through the
+  existing TTS path.
+- **Rule 2:** pictures, clips, tracks, narration, pages and outputs all go through the
+  BlobStore. Tarballs live only in an api temp directory and the sidecar's scratch.
+- **Rule 3:** every new table is owner-only with an isolation test. Ids are resolved on the
+  owner's session, and an attachment only under its own chat's read context.
+- **Untrusted markup** runs only in the fenced sidecar (§3). The owner's browser receives an
+  MP4, never markup.
+- **Caps:**
+  - 10 minutes of video, pending V0's long-page measurement
+  - 1 GB per project and 2 MB of HTML
+  - 40 MP per picture (the `chat_images` guard) and 100 MB per audio or video file
+  - container limits and a per-frame timeout
+- **Rule 8:** the image carries its own toolchain. The backend tests fake the sidecar's HTTP
+  API, so `scripts/dev-setup.sh` changes only if a test needs Node.
+- **Rule 10:** no host step, no `.env` edit and no model download. Failures show on the card
+  and on `GET /api/debug/video/renders`.
+
+## 8. Later, not now
+
+- Word-timed lyrics and captions from whisper.
+- Living stills from a generative model, if one gets a clip under about a minute here.
+- Depth parallax layers from Depth Anything V2 for the `parallax` recipe.
+
+## 9. Waves
+
+| Wave | What lands | Done when |
+|---|---|---|
+| **V0** spike | the `videorender` image and fenced service, its job API, compose and Ops wiring, the CI build gate and topology test, the probe routes, corrected htmlrender comments. A fixture with a GSAP timeline, CSS Ken Burns, a track, a carved narration line and spectrum bars. Measured on the box: minutes per minute of 1080p30 at 4 and 8 workers, peak RSS per worker, Jerv's tokens per second during a render, lint and snapshot latency, a 10-minute page. The egress test: the page and the compiler both fail to reach `api`, the sidecar's own port, `169.254.169.254`, a public IP, Google Fonts, npm and posthog | the fixture renders on the box and plays on the owner's phone, with the numbers recorded here; or §2's fallback is chosen and recorded |
+| **V1** api plumbing | `audio_data.py` with its ACE-Step validation, narration in the owner's voice, the three tables with RLS tests and blob references, project assembly with the URL refusal, the render job with boot re-attach and push on finish, routes, JShare, the card and Artifacts tile | coverage gates met; a project posted through the debug API lands as a card that seeks on iOS |
+| **V2** Jerv's tools | `video_assets`, `make_video` with the six recipes, `check_video` with drafts and find/replace, `read_video`, the bounded loop, rules and defaults in the prompt, `ASSISTANT.md` and `DESIGN.md` entries | "here are four photos and this MP3, make the video" yields a video cut on the bar from two tool calls, with no question back |
+| **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one within the bounded loop |
+
+V1 needs V0's go. V2 needs V1. V3 needs V2.
