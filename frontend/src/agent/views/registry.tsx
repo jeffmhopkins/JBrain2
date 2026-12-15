@@ -19,6 +19,7 @@ import {
   ApiError,
   type MetricPoint,
   type PlanOut,
+  type PlanProgress,
   type PlanResult,
   type PlanTask,
   api,
@@ -3975,8 +3976,14 @@ export function usePlanState(
 
 export type PlanStateHook = ReturnType<typeof usePlanState>;
 
+// How many progress lines a running task shows without a tap: enough to read what it is
+// doing now, few enough that the plan stays a list.
+const LIVE_PROGRESS = 3;
+
 // One task row of a structured plan, the Overview look: its status box, title, one-line
-// result and time, its sub-tasks beneath, and its notes folded in place behind a tap.
+// result and time, its sub-tasks beneath, and its notes folded in place behind a tap. A
+// running task shows its latest progress lines under the title; the rest of its progress,
+// and a finished task's, fold behind the same tap as its notes.
 function PlanTaskRow({
   task,
   notes,
@@ -3990,6 +3997,10 @@ function PlanTaskRow({
 }): ReactNode {
   const [open, setOpen] = useState(false);
   const secs = taskSecs(task, nowMs);
+  const progress = task.progress ?? [];
+  const live = task.status === "active" ? progress.slice(-LIVE_PROGRESS) : [];
+  const folded = progress.slice(0, progress.length - live.length);
+  const foldable = notes.length > 0 || folded.length > 0;
   const head = (
     <>
       <span className="plan-box" aria-hidden="true">
@@ -4014,9 +4025,10 @@ function PlanTaskRow({
           <Markdown text={task.title} />
         </span>
         {task.result && <span className="plan-task-res">{task.result}</span>}
+        {live.length > 0 && <ProgressLines lines={live} />}
       </span>
       {secs != null && <span className="plan-result-time">{formatDuration(secs)}</span>}
-      {notes.length > 0 && (
+      {foldable && (
         <svg
           className={`plan-results-chevron${open ? " open" : ""}`}
           viewBox="0 0 24 24"
@@ -4035,7 +4047,7 @@ function PlanTaskRow({
   const cls = `plan-step plan-task ${task.status === "skipped" ? "done skipped" : task.status}${sub ? " sub" : ""}`;
   return (
     <li className={cls}>
-      {notes.length > 0 ? (
+      {foldable ? (
         <button
           type="button"
           className="plan-task-head"
@@ -4047,6 +4059,11 @@ function PlanTaskRow({
       ) : (
         <div className="plan-task-head">{head}</div>
       )}
+      {open && folded.length > 0 && (
+        <div className="plan-task-note">
+          <ProgressLines lines={folded} />
+        </div>
+      )}
       {open &&
         notes.map((n, i) => (
           // Notes are append-only and index-ordered; the position is the stable key.
@@ -4056,6 +4073,18 @@ function PlanTaskRow({
           </div>
         ))}
     </li>
+  );
+}
+
+function ProgressLines({ lines }: { lines: PlanProgress[] }): ReactNode {
+  return (
+    <ul className="plan-task-progress">
+      {lines.map((p, i) => (
+        // Progress is append-only and position-ordered; the index is the stable key.
+        // biome-ignore lint/suspicious/noArrayIndexKey: append-only ordered progress
+        <li key={i}>{p.text}</li>
+      ))}
+    </ul>
   );
 }
 

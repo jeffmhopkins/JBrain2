@@ -300,6 +300,7 @@ _AUTHORS_BRIEF = {
     "where_is",
     "where_was_i",
     "plan",
+    "update_task",
     "task_note",
     "save_report",
     "news_briefing",

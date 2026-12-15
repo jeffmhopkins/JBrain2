@@ -25,6 +25,7 @@ from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.plan import PlanRepo, normalize_tasks
+from jbrain.settings_store import PLANS_AUTO_APPROVE_KEY, SqlSettingsStore
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -264,6 +265,84 @@ async def test_the_owners_edit_of_an_approved_plan_is_what_they_approve(
     assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a, but cheaper"}}
     out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a, but cheaper"}]}, ctx)
     assert "back to awaiting" not in out
+
+
+async def test_update_task_moves_one_task_and_breaks_it_down_without_reapproval(
+    maker: async_sessionmaker,
+) -> None:
+    """The owner's rule (2026-12-15): sub-tasks and statuses need no approval. `update_task`
+    moves one task, adds progress lines and sub-tasks, and an approved plan stays approved;
+    the added sub-task is re-fed as jerv's own, not the owner's instruction."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Render"}, {"title": "Ship"}]}, ctx)
+    await _approve(maker, owner, sid)
+
+    out = await handlers["update_task"](
+        {"task_id": "t1", "status": "active", "progress": "Staged 12 frames"}, ctx
+    )
+    assert "Updated t1" in out
+    out = await handlers["update_task"](
+        {"task_id": "t1", "add_subtasks": ["Lay out the clips", "Mux the audio"]}, ctx
+    )
+    assert "back to awaiting" not in out
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "in_work"
+    assert plan.tasks is not None
+    assert [st["id"] for st in plan.tasks[0]["subtasks"]] == ["t1.1", "t1.2"]
+    assert plan.tasks[0]["progress"][0]["text"] == "Staged 12 frames"
+    await handlers["update_task"]({"task_id": "t1.1", "status": "done", "result": "48 s"}, ctx)
+    plan = await _active(maker, owner, sid)
+    assert plan.tasks is not None and plan.tasks[0]["subtasks"][0]["status"] == "done"
+    assert plan.tasks[0]["subtasks"][0]["result"] == "48 s"
+    assert "Mux the audio (your own sub-task" in await handlers["read_plan"]({}, ctx)
+
+    # A whole-list rewrite with `plan` keeps the progress lines.
+    await handlers["plan"]({"tasks": plan.tasks}, ctx)
+    plan = await _active(maker, owner, sid)
+    assert plan.tasks is not None and plan.tasks[0]["progress"][0]["text"] == "Staged 12 frames"
+
+    assert "No task 't9'" in await handlers["update_task"]({"task_id": "t9", "status": "done"}, ctx)
+    out = await handlers["update_task"]({"task_id": "t1.1", "add_subtasks": ["x"]}, ctx)
+    assert "top-level task" in out
+
+
+async def test_auto_approve_runs_plans_without_the_tap(maker: async_sessionmaker) -> None:
+    """With the owner's auto-approve on, a new plan is saved approved and a change to its work
+    is approved again as written; off (the default), the tap stays the gate."""
+    owner = await _owner(maker)
+    sid = await _new_chat(maker, owner)
+    handlers = build_plan_handlers(maker)
+    ctx = _ctx(owner, sid)
+    store = SqlSettingsStore(maker)
+    await store.upsert(owner, PLANS_AUTO_APPROVE_KEY, True)
+
+    out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}]}, ctx)
+    assert "auto-approve" in out
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "approved"
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a"}}
+
+    out = await handlers["plan"](
+        {"tasks": [{"id": "t1", "title": "a", "status": "done"}, {"id": "t2", "title": "b"}]}, ctx
+    )
+    assert "tell them what changed" in out
+    plan = await _active(maker, owner, sid)
+    assert plan.status == "in_work"
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
+
+    await store.upsert(owner, PLANS_AUTO_APPROVE_KEY, False)
+    out = await handlers["plan"](
+        {"tasks": [{"id": "t1", "title": "a", "status": "done"}, {"id": "t2", "title": "c"}]}, ctx
+    )
+    assert "back to awaiting their approval" in out
+    assert (await _active(maker, owner, sid)).status == "not_approved"
+    # Turning it on again approves the waiting draft on its next write.
+    await store.upsert(owner, PLANS_AUTO_APPROVE_KEY, True)
+    await handlers["update_task"]({"task_id": "t2", "status": "active"}, ctx)
+    assert (await _active(maker, owner, sid)).status == "in_work"
 
 
 async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> None:

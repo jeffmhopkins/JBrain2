@@ -516,8 +516,10 @@ def _continuation_conversation(plan: AgentSessionPlan) -> list[UserMessage]:
     seed = (
         "(System event — not owner input. You are auto-continuing your approved plan, so do NOT"
         " ask the owner for permission. Do the ONE next open task now: mark it active with"
-        " `plan`, do the real work, record its findings with `task_note(task_id=…)`, then mark it"
-        " done with a one-line result with `plan`. Your visible reply for a non-final task is ONE"
+        " `update_task`, do the real work (a `progress` line at each milestone, and"
+        " `add_subtasks` if it breaks into steps; neither needs approval), record its findings"
+        " with `task_note(task_id=…)`, then mark it done with a one-line result. Use `plan` only"
+        " to change the top-level tasks. Your visible reply for a non-final task is ONE"
         " short sentence naming what that task produced, then END YOUR TURN so the owner gets a"
         " moment between tasks. When it is the plan's FINAL task (typically writing the"
         " guide/report/answer), write that deliverable IN FULL as your visible reply this turn,"

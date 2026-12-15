@@ -57,6 +57,7 @@ def test_get_settings_defaults_to_full_analysis(
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -89,6 +90,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -116,6 +118,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -143,6 +146,7 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -177,6 +181,7 @@ def test_put_settings_round_trips_the_timezone(
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -403,6 +408,7 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "minecraft_gamertag": None,
         "brain_llm_stream": False,
         "growbot_priority": True,
+        "plans_auto_approve": False,
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -606,3 +612,14 @@ def test_the_compaction_levels_take_a_level_or_0_and_nothing_between(
         resp = c.put("/api/settings", json={"llm_compact_suggest_tokens": junk})
         assert resp.status_code == 422
     assert store.values.get("llm_compact_suggest_tokens") is None
+
+
+def test_plans_auto_approve_defaults_off_and_round_trips(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    assert c.get("/api/settings").json()["plans_auto_approve"] is False
+    resp = c.put("/api/settings", json={"plans_auto_approve": True})
+    assert resp.status_code == 200 and resp.json()["plans_auto_approve"] is True
+    assert store.values["plans_auto_approve"] is True
+    assert c.put("/api/settings", json={"plans_auto_approve": "banana"}).status_code == 422

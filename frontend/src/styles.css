@@ -39240,6 +39240,20 @@ button.plan-task-head {
 .plan-task-note {
   padding-left: 33px;
 }
+/* A task's progress lines (`update_task`): small bullets under the title, what it is doing. */
+.plan-task-progress {
+  margin: 3px 0 0;
+  padding: 0 0 0 12px;
+  list-style: disc;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.plan-task-progress li {
+  margin: 1px 0;
+}
+.plan-task-note .plan-task-progress {
+  margin: 0 0 4px;
+}
 /* The option the agent recommends on its question card. */
 .fb-shell .fb-q-rec {
   font-weight: 500;

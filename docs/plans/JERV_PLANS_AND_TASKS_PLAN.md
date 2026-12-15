@@ -1,6 +1,6 @@
 # Jerv plans and tasks — one plan tool, research as a plan
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** P1✅ P2🟡 P3🟡 P4✅
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** P1✅ P2🟡 P3🟡 P4✅
 
 Replace Jerv's plan, sub-agent and research machinery with **one structured plan of tasks
 and sub-tasks**, worked in Jerv's own context, shown by **one card**, and kept moving by
@@ -129,6 +129,12 @@ line's time, and lets a zoomed-open task show its own searches, fetches and tool
 - **`plan(title, tasks)`** writes the whole task list, each task with its status and
   one-line result. Small models handle whole-list writes reliably, and the tool has no
   parameter that applies to only one operation (the `scratch_write` lesson of 2026-08-28).
+- **`update_task(task_id, status?, result?, progress?, add_subtasks?)`** (added 2026-12-15)
+  moves one task without resending the list: a status, a one-line result, a short progress
+  line the card shows under a running task (the latest 12 kept), or new sub-tasks. Sub-tasks,
+  statuses and progress need no approval, even on an approved plan (owner, 2026-12-15); only a
+  new top-level task, a reworded task or a renamed plan goes back. The owner's Settings switch
+  `plans_auto_approve` (off by default) approves a plan as it is saved.
 - **`task_note(task_id, note)`** appends substance to one task: cited findings, a
   comparison, a draft. It is a separate tool so that a plan rewrite never re-sends long text.
 - **`ask_owner`, extended rather than duplicated.** It already ends the turn, is held by

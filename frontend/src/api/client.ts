@@ -1570,6 +1570,8 @@ export interface AppSettings {
   // A talking GrowBot creature pauses the box's background model work. ON by default; an
   // older server omits it.
   growbot_priority?: boolean;
+  /** Jerv's plans approve themselves as they are saved. */
+  plans_auto_approve?: boolean;
   // Read the streamed wall-display turns aloud (Kokoro TTS on the box). OFF by
   // default — the runtime companion to brain_llm_stream, same localhost-only caveat.
   brain_read_aloud: boolean;
@@ -2900,6 +2902,12 @@ export interface PlanResult {
 
 export type PlanTaskStatus = "todo" | "active" | "done" | "blocked" | "skipped";
 
+/** One short progress line jerv wrote on a task while working it (`update_task`). */
+export interface PlanProgress {
+  text: string;
+  at?: string;
+}
+
 /** One task of a structured plan, with one level of sub-tasks. Times are the server's. */
 export interface PlanTask {
   id: string;
@@ -2908,6 +2916,8 @@ export interface PlanTask {
   result?: string;
   started_at?: string;
   finished_at?: string;
+  /** The latest progress lines, oldest first; the server keeps a dozen. */
+  progress?: PlanProgress[];
   subtasks?: PlanTask[];
 }
 

@@ -18,8 +18,11 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.db.session import SessionContext
 from jbrain.models.plan import (
+    MAX_PROGRESS,
+    MAX_PROGRESS_CHARS,
     AgentSessionPlan,
     TaskError,
+    add_progress,
     approval_snapshot,
     first_open_task,
     has_open_checklist_item,
@@ -37,7 +40,7 @@ from jbrain.models.plan import (
 
 # A None sessionmaker is safe for the branches that return before any DB access.
 _HANDLERS = build_plan_handlers(None)  # type: ignore[arg-type]
-_PLAN_TOOLS = ("read_plan", "plan", "task_note")
+_PLAN_TOOLS = ("read_plan", "plan", "update_task", "task_note")
 
 
 def _ctx(session_id: str | None) -> ToolContext:
@@ -138,14 +141,75 @@ def test_reapproval_is_needed_only_when_the_approved_work_changes() -> None:
         [{"id": "t1", "title": "a", "status": "done", "result": "r"}, {"id": "t2", "title": "b"}]
     )
     assert not changed(worked)
-    # A new task, a new sub-task, any task reworded, or the plan renamed all change it.
-    assert changed([*worked, {"id": "t3", "title": "c", "status": "todo"}])
+    # Breaking an approved task into sub-tasks of its own is working it too (owner, 2026-12-15).
     with_sub = normalize_tasks(
         [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b", "subtasks": ["new"]}]
     )
-    assert changed(with_sub)
+    assert not changed(with_sub)
+    # A new task, any approved task reworded, or the plan renamed all change it.
+    assert changed([*worked, {"id": "t3", "title": "c", "status": "todo"}])
     assert changed(normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "X"}]))
     assert changed(worked, title="Email everyone")
+    # A new task's sub-tasks ride on the new task, which already sends it back.
+    assert changed([*worked, *normalize_tasks([{"id": "t3", "title": "c", "subtasks": ["d"]}])])
+
+
+def test_an_approved_subtask_still_cannot_be_reworded() -> None:
+    approved_tasks = normalize_tasks([{"id": "t1", "title": "a", "subtasks": ["x"]}])
+    snap = approval_snapshot("T", approved_tasks)
+    reworded = normalize_tasks([{"id": "t1", "title": "a", "subtasks": ["send the notes"]}])
+    assert needs_reapproval(snap, approved_tasks, "T", "T", reworded)
+    # An approved top-level id reused as a sub-task under a new title is a rewording too.
+    two = normalize_tasks([{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}])
+    moved = normalize_tasks(
+        [{"id": "t1", "title": "a", "subtasks": [{"id": "t2", "title": "email X"}]}]
+    )
+    assert needs_reapproval(approval_snapshot("T", two), two, "T", "T", moved)
+
+
+def test_progress_rides_the_id_and_keeps_only_the_latest() -> None:
+    tasks = normalize_tasks([{"id": "t1", "title": "a"}])
+    for i in range(MAX_PROGRESS + 3):
+        add_progress(tasks[0], f"step {i}")
+    assert len(tasks[0]["progress"]) == MAX_PROGRESS
+    assert tasks[0]["progress"][-1]["text"] == f"step {MAX_PROGRESS + 2}"
+    add_progress(tasks[0], "x" * 500)
+    assert len(tasks[0]["progress"][-1]["text"]) == MAX_PROGRESS_CHARS
+    # A whole-list rewrite keeps it, and the model's own `progress` field is ignored.
+    again = normalize_tasks(
+        [{"id": "t1", "title": "a", "progress": [{"text": "forged"}]}], prior=tasks
+    )
+    assert again[0]["progress"] == tasks[0]["progress"]
+    assert "progress" not in normalize_tasks([{"id": "t1", "title": "a", "progress": ["x"]}])[0]
+
+
+def test_the_refed_plan_marks_jervs_own_subtasks_and_shows_progress() -> None:
+    approved = normalize_tasks([{"id": "t1", "title": "Render", "subtasks": ["Frames"]}])
+    snap = approval_snapshot("T", approved)
+    tasks = normalize_tasks(
+        [{"id": "t1", "title": "Render", "subtasks": ["Frames", "Mux the audio"]}], approved
+    )
+    add_progress(tasks[0], "6 of 12 frames")
+    plan = AgentSessionPlan(
+        title="T", body="", tasks=tasks, status="in_work", approved_snapshot=snap, results=[]
+    )
+    text = plan_text(plan)
+    own = [ln for ln in text.splitlines() if "added after approval" in ln]
+    assert len(own) == 1 and "Mux the audio" in own[0]
+    assert "6 of 12 frames" in text
+    # A draft has no approval to be outside of, so nothing is marked.
+    plan.status = "not_approved"
+    assert "added after approval" not in plan_text(plan)
+
+
+async def test_update_task_needs_a_task_and_a_change() -> None:
+    assert "needs the `task_id`" in await _HANDLERS["update_task"]({}, _ctx("sess-1"))
+    out = await _HANDLERS["update_task"]({"task_id": "t1"}, _ctx("sess-1"))
+    assert "give a `status`" in out
+    out = await _HANDLERS["update_task"]({"task_id": "t1", "status": "finished"}, _ctx("sess-1"))
+    assert "status must be one of" in out
+    out = await _HANDLERS["update_task"]({"task_id": "t1", "add_subtasks": "a"}, _ctx("sess-1"))
+    assert "list of short titles" in out
 
 
 def test_a_closed_task_cannot_be_retitled_and_reopened_past_the_owner() -> None:

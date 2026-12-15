@@ -270,13 +270,15 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # owner's own panel, and the panel's own switches and night hours can refuse it.
         "panel_notify",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
-        # whole task list (sub-tasks, statuses, one-line results), `task_note` appends a task's
+        # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
+        # (status, a progress line, new sub-tasks), `task_note` appends a task's
         # findings, `read_plan` reads it back. Jerv may never approve a plan (the owner's alone),
         # and a rewrite that changes an approved plan's work sends it back for approval. The
         # approved plan and its notes are re-injected each turn, the notes as untrusted data.
         # `save_report` files a research plan's report once its citations check out (P3).
         "read_plan",
         "plan",
+        "update_task",
         "task_note",
         "save_report",
         # The question card: one set of questions, the turn ends on it, and the plan waits for
