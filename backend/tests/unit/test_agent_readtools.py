@@ -1596,11 +1596,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v6: spectrum's gain and floor; the track plays only from an <audio> in the page.
+        # v8: JBFX v3's grades, film looks, camera, glitch/whip/dissolve/iris cuts, react and
+        # kinetic text, grouped by what they are for.
         "check_video.tool": (
             "check_video",
-            6,
-            "46c106a4e19c0c55619915b01262d41abeb201d6a5c3c16e10c80d466f781646",
+            8,
+            "b5bc5051a13a9552e85ad9abde0350d591bf9d10c37bd44b7b2ad8c345c17669",
         ),
         "read_video.tool": (
             "read_video",

@@ -237,6 +237,70 @@ def _findings(report: dict[str, object]) -> tuple[int, int, list[str]]:
     return len(errors), len(warnings), lines
 
 
+# Helpers pages keep redefining though every project ships vendor/jb-fx.js: the page's own
+# name for one, and the JBFX helper that already does it.
+_JBFX_SAME = {
+    "lerp": "lerp",
+    "mix": "mix",
+    "clamp": "clamp",
+    "ease": "ease",
+    "easeOut": "ease",
+    "easeIn": "ease",
+    "easeInOut": "ease",
+    "smoothstep": "ease",
+    "fbm": "fbm",
+    "noise": "noise2",
+    "vnoise": "noise1",
+    "noise1": "noise1",
+    "noise2": "noise2",
+    "hash1": "hash",
+    "graticule": "graticule",
+    "oscilloscope": "oscilloscope",
+    "scope": "oscilloscope",
+    "scopeTrace": "oscilloscope",
+    "kenBurns": "slides",
+    "beatPulse": "pulse",
+    "shake": "shake",
+    "screenShake": "shake",
+    "cameraShake": "shake",
+    "rgbSplit": "chromatic",
+    "chromaticAberration": "chromatic",
+    "glitch": "chromatic",
+    "lightLeak": "lightLeak",
+    "filmGrain": "filmLook",
+    "letterbox": "letterbox",
+    "parallax": "parallax",
+    "colorGrade": "grade",
+    "splitText": "kinetic",
+    "splitChars": "kinetic",
+    "splitWords": "kinetic",
+    "karaoke": "karaoke",
+}
+_OWN_FUNCTION = re.compile(
+    r"(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*"
+    r"(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>))"
+)
+
+
+def jbfx_hint(page: str) -> str | None:
+    """A gentle line, never an error, for a page that rebuilds what JBFX already has: its own
+    lerp, ease, noise, scope or Ken Burns, or spectrum bars drawn from `bandsAt` by hand."""
+    found: dict[str, None] = {}
+    for match in _OWN_FUNCTION.finditer(page):
+        helper = _JBFX_SAME.get(match.group(1) or match.group(2))
+        if helper:
+            found[helper] = None
+    if "bandsAt(" in page and "JBFX.spectrum" not in page and re.search(r"fillRect|\.rect\(", page):
+        found["spectrum"] = None
+    if not found:
+        return None
+    names = ", ".join(f"JBFX.{name}" for name in found)
+    return (
+        f"Hint (not an error): JBFX already has {', '.join(found)}; use {names} from"
+        " vendor/jb-fx.js rather than redefining them."
+    )
+
+
 def _names(manifest: dict[str, Any] | None) -> list[str]:
     manifest = manifest or {}
     names = []
@@ -556,6 +620,8 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
+        if hint := jbfx_hint(page):
+            parts.append(hint)
         images: list = []
         if errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
