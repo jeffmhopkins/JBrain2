@@ -2653,7 +2653,11 @@ function StepRow({
             <CoderPlanCard entries={step.todos} />
           </div>
         ) : step.name === "coder.execute" && !grouped ? (
-          <CoderTerminal steps={[step]} />
+          // In the clip like every other rung: the closed row is a zero-height grid track,
+          // and the terminal's own padding and border would show through it as a sliver.
+          <div className="fb-step-di">
+            <CoderTerminal steps={[step]} />
+          </div>
         ) : (
           <div className="fb-step-di">
             {/* The tool's OWN view, above the fixed cascade — the one rung a tool can fill
