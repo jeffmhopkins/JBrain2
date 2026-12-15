@@ -51,6 +51,18 @@ async def test_a_game_s_pictures_paint_finish_and_go_with_it(maker: async_sessio
     assert await rpg.picture(OWNER, game + 1, first) is None
     assert await rpg.picture_keys(OWNER, game) == ["a" * 64]
 
+    # A scene's painted pictures, earliest first, only those under its own lines.
+    later = await rpg.add_picture(OWNER, game, at=6, source="moment", prompt="Later.")
+    early = await rpg.add_picture(OWNER, game, at=2, source="moment", prompt="Early.")
+    gone = await rpg.add_picture(OWNER, game, at=3, source="moment", prompt="Failed.")
+    assert later is not None and early is not None and gone is not None
+    assert await rpg.finish_picture(OWNER, later, image_key="b" * 64)
+    assert await rpg.finish_picture(OWNER, early, image_key="c" * 64)
+    assert await rpg.finish_picture(OWNER, gone, image_key=None, reason="No room.")
+    scene = await rpg.scene_pictures(OWNER, game, start=3, at=6)
+    assert [(p.at, p.image_key) for p in scene] == [(4, "a" * 64), (6, "b" * 64)]
+    assert await rpg.scene_pictures(OWNER, game + 1, start=0, at=9) == []
+
     # A restart sweeps what was left painting.
     third = await rpg.add_picture(OWNER, game, at=5, source="moment", prompt="A wreck.")
     assert third is not None
@@ -75,6 +87,7 @@ async def test_no_one_but_the_owner_reaches_a_game_s_pictures(
         assert await rpg.pictures(ctx, game) == [], ctx
         assert await rpg.picture(ctx, game, made) is None, ctx
         assert await rpg.picture_keys(ctx, game) == [], ctx
+        assert await rpg.scene_pictures(ctx, game, start=0, at=9) == [], ctx
         assert await rpg.add_picture(ctx, game, at=0, source="asked", prompt="x") is None, ctx
         assert not await rpg.finish_picture(ctx, made, image_key=None, reason="x"), ctx
         assert await rpg.fail_painting(ctx, "x") == 0, ctx

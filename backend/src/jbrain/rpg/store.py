@@ -268,6 +268,9 @@ _PICTURE_COLS = "id, game_id, at, source, status, prompt, image_key, reason, cre
 PICTURE_SOURCES: Final = ("scene", "moment", "asked")
 # A game's pictures as one list: a long campaign session paints a few dozen at most.
 PICTURES_MAX: Final = 500
+# A scene's own pictures read to pick one to paint against: past its first few, all taken
+# back is the only way none is usable.
+SCENE_PICTURES_MAX: Final = 50
 
 
 def _picture(r: Any) -> PictureRow:
@@ -1272,6 +1275,21 @@ class SqlRpg:
                     " ORDER BY id LIMIT :limit"
                 ),
                 {"g": game, "limit": PICTURES_MAX},
+            )
+            return [_picture(r) for r in got.mappings()]
+
+    async def scene_pictures(
+        self, ctx: SessionContext, game: int, *, start: int, at: int
+    ) -> list[PictureRow]:
+        """A scene's painted pictures, earliest first: those under lines `start` to `at`."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    f"SELECT {_PICTURE_COLS} FROM app.rpg_pictures WHERE game_id = :g"
+                    " AND status = 'ready' AND image_key IS NOT NULL"
+                    " AND at BETWEEN :start AND :at ORDER BY at, id LIMIT :limit"
+                ),
+                {"g": game, "start": start, "at": at, "limit": SCENE_PICTURES_MAX},
             )
             return [_picture(r) for r in got.mappings()]
 

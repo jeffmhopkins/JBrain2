@@ -70,8 +70,11 @@ class FakeStore:
     gone: bool = False
     painted: list[Any] = field(default_factory=list)
 
-    async def pictures(self, ctx: SessionContext, game: int) -> list[Any]:
-        return self.painted
+    async def scene_pictures(
+        self, ctx: SessionContext, game: int, *, start: int, at: int
+    ) -> list[Any]:
+        kept = [p for p in self.painted if p.status == "ready" and start <= p.at <= at]
+        return sorted(kept, key=lambda p: p.at)
 
     async def game_pictures_on(self, ctx: SessionContext, game: int) -> bool:
         return self.on
@@ -394,7 +397,11 @@ async def test_the_crew_in_view_are_painted_against_their_portraits_on_a_blank_p
     assert edit["resolution"] == "tiny" and len(edit["extra_sources"]) == 2
     with Image.open(io.BytesIO(edit["source_bytes"])) as canvas:
         assert canvas.size == pictures.CANVAS
-    assert edit["extra_sources"] == [faces.kept[gort], faces.kept[nova]]
+    colors = []
+    for data in edit["extra_sources"]:
+        with Image.open(io.BytesIO(data)) as one:
+            colors.append(one.getpixel((5, 5)))
+    assert colors == [(200, 0, 0), (0, 200, 0)]
     prompt = store.rows[number]["prompt"]
     assert prompt.startswith("Replace image 1 entirely with a new picture.")
     assert "Gort Sullivan is the person in image 2." in prompt
@@ -413,23 +420,33 @@ async def test_a_moment_shows_its_place_again_and_three_faces_share_two_images()
     old = await blobs.put(png(10, 10))
     store.painted = [
         Shown(2, "ready", old),  # before this scene began
-        Shown(5, "ready", room),
-        Shown(6, "failed", None),
+        Shown(4, "ready", await blobs.put(png(20, 20))),  # under words since taken back
+        Shown(5, "ready", room),  # the scene's first picture still standing
+        Shown(6, "ready", await blobs.put(png(30, 30))),  # a later one: drift would build on it
         Shown(9, "ready", await blobs.put(png())),  # after the line painted
     ]
     book = {n: face(faces, (i * 60, 0, 0)) for i, n in enumerate(["Ana", "Bo", "Cy"])}
     p = painter(render, store, blobs, faces)
     number = await p.paint(
-        CTX, 1, at=7, source="moment", words="Ana, Bo and Cy argue.", faces=book, scene_from=4
+        CTX,
+        1,
+        at=7,
+        source="moment",
+        words="Ana, Bo and Cy argue.",
+        faces=book,
+        scene_from=4,
+        hidden={4},
     )
     await drain(p)
     edit = render.edits[0]
-    assert edit["source_bytes"] == blobs.kept[room]
+    with Image.open(io.BytesIO(edit["source_bytes"])) as shown:
+        assert shown.size == (96, 56)
     pair, single = edit["extra_sources"]
     with Image.open(io.BytesIO(pair)) as sheet:
         assert sheet.size == (2 * pictures.FACE_SIDE, pictures.FACE_SIDE)
         assert sheet.getpixel((10, 10)) == (0, 0, 0) and sheet.getpixel((400, 10)) == (60, 0, 0)
-    assert single == faces.kept[book["Cy"]]
+    with Image.open(io.BytesIO(single)) as cy:
+        assert cy.getpixel((5, 5)) == (120, 0, 0)
     prompt = store.rows[number]["prompt"]
     assert prompt.startswith("Image 1 shows the place: paint a new picture of the same place")
     assert "Ana is on the left in image 2, Bo on the right." in prompt
@@ -443,7 +460,8 @@ async def test_a_place_already_painted_is_shown_again_with_nobody_named() -> Non
     p = painter(render, store, blobs)
     await p.paint(CTX, 1, at=3, source="asked", words="The hold.", scene_from=0)
     await drain(p)
-    assert render.edits[0]["source_bytes"] == blobs.kept[room]
+    with Image.open(io.BytesIO(render.edits[0]["source_bytes"])) as shown:
+        assert shown.size == (96, 56)
     assert render.edits[0]["extra_sources"] == []
 
 
@@ -454,10 +472,10 @@ async def test_a_picture_paints_plain_when_it_has_nothing_to_paint_against(case:
     book = {"Gort": face(faces, (1, 2, 3))}
     if case == "store fault":
 
-        async def broken(ctx: SessionContext, game: int) -> list[Any]:
+        async def broken(ctx: SessionContext, game: int, **_: Any) -> list[Any]:
             raise RuntimeError("db")
 
-        store.pictures = broken  # type: ignore[method-assign]
+        store.scene_pictures = broken  # type: ignore[method-assign]
     p = painter(render, store, blobs, None if case == "no portraits" else faces)
     words = "The hold is empty." if case in ("nobody", "store fault") else "Gort waits."
     number = await p.paint(CTX, 1, at=3, source="moment", words=words, faces=book, scene_from=0)
@@ -466,7 +484,10 @@ async def test_a_picture_paints_plain_when_it_has_nothing_to_paint_against(case:
     assert store.rows[number]["prompt"] == render.asked[0]["prompt"]
 
 
-async def test_a_portrait_gone_since_the_ask_paints_the_plain_picture() -> None:
+@pytest.mark.parametrize("fault", ["gone", "store", "damaged", "damaged pair"])
+async def test_a_portrait_gone_or_damaged_since_the_ask_paints_the_plain_picture(
+    fault: str,
+) -> None:
     render, store, blobs, faces = (
         FakeRender(edit_installed=True),
         FakeStore(),
@@ -474,16 +495,49 @@ async def test_a_portrait_gone_since_the_ask_paints_the_plain_picture() -> None:
         FakeBlobs(),
     )
     p = painter(render, store, blobs, faces)
-    missing = {"Gort": "f" * 64}
+    book = {"Gort": face(faces, (1, 2, 3)), "Nova": face(faces, (4, 5, 6)), "Tate": "f" * 64}
+    faces.kept["f" * 64] = b"not a picture"
+    if fault in ("gone", "store"):
+        error = FileNotFoundError("x") if fault == "gone" else KeyError("x")
 
-    async def gone(sha256: str) -> bytes:
-        raise FileNotFoundError(sha256)
+        async def broken(sha256: str) -> bytes:
+            raise error
 
-    faces.get = gone  # type: ignore[attr-defined]
-    number = await p.paint(CTX, 1, at=0, source="scene", words="Gort waits.", faces=missing)
+        faces.get = broken  # type: ignore[method-assign]
+    words = "Gort, Nova and Tate wait." if fault == "damaged pair" else "Tate waits."
+    if fault == "damaged pair":
+        book = {"Tate": "f" * 64, "Gort": book["Gort"], "Nova": book["Nova"]}
+    number = await p.paint(CTX, 1, at=0, source="scene", words=words, faces=book)
     await drain(p)
     assert render.edits == [] and render.asked[0]["prompt"].startswith(STYLE)
     assert store.rows[number]["status"] == "ready"
+
+
+async def test_a_failed_edit_says_why_on_the_picture() -> None:
+    render = FakeRender(edit_installed=True, error=ImageGenError("dead"))
+    store, blobs, faces = FakeStore(), FakeBlobs(), FakeBlobs()
+    p = painter(render, store, blobs, faces)
+    number = await p.paint(
+        CTX, 1, at=0, source="scene", words="Gort waits.", faces={"Gort": face(faces, (1, 1, 1))}
+    )
+    await drain(p)
+    assert len(render.edits) == 1 and render.asked == []
+    assert store.rows[number]["status"] == "failed"
+    assert store.rows[number]["reason"] == "The image model did not respond."
+
+
+async def test_a_face_is_sent_only_for_who_the_prompt_still_names() -> None:
+    render, store, blobs, faces = (
+        FakeRender(edit_installed=True),
+        FakeStore(),
+        FakeBlobs(),
+        FakeBlobs(),
+    )
+    p = painter(render, store, blobs, faces)
+    words = "The hold. " * (WORDS_MAX // 10) + "Gort waits."
+    await p.paint(CTX, 1, at=0, source="scene", words=words, faces={"Gort": face(faces, (1, 1, 1))})
+    await drain(p)
+    assert render.edits == [] and len(render.asked) == 1
 
 
 async def test_the_face_book_holds_each_seated_character_s_portrait() -> None:
@@ -498,13 +552,14 @@ async def test_the_face_book_holds_each_seated_character_s_portrait() -> None:
         async def character(self, ctx: SessionContext, number: int) -> Char | None:
             return self.chars.get(number)
 
-    store = Faces({21: Char("a" * 64), 22: Char(None)})
+    store = Faces({21: Char("a" * 64), 22: Char(None), 23: Char("../../etc/passwd")})
     state = {
         "seats": [
             {"seat": "gm"},
             {"seat": "s1", "character_id": 21, "sheet": {"name": "Gort"}},
             {"seat": "s2", "character_id": 22, "sheet": {"name": "Nova"}},
             {"seat": "s3", "character_id": 99, "sheet": {"name": "Gone"}},
+            {"seat": "s4", "character_id": 23, "sheet": {"name": "Odd"}},
         ]
     }
     assert await pictures.face_book(store, CTX, state) == {"Gort": "a" * 64}  # type: ignore[arg-type]

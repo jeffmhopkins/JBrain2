@@ -199,6 +199,7 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
         "people": {"Sela": "Gray braid."},
         "faces": {},
         "scene_from": None,
+        "hidden": set(),
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
@@ -212,6 +213,8 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
     )
     client.post("/api/rpg/games/3/pictures", json={})
     assert painter.asked[2]["words"] == "Old."
+    # Nor is a picture under them a place to paint against.
+    assert painter.asked[2]["hidden"] == {1}
     # The runner's own notice and a line of pure talk show nothing: the line before is painted
     # (the budget notice came out as flowers on the box, 2026-12-14).
     store.row = game(

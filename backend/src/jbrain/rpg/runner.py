@@ -1814,10 +1814,15 @@ class RpgRunner:
             return
         try:
             people = await pictures.look_book(self._store, ctx, campaign_id, table.state)
-            faces = await pictures.face_book(self._store, ctx, table.state)
         except Exception:  # noqa: BLE001 — a picture paints without looks rather than not at all
             log.warning("rpg.look_book_failed", game=game, exc_info=True)
-            people, faces = {}, {}
+            people = {}
+        try:
+            faces = await pictures.face_book(self._store, ctx, table.state)
+        except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
+            log.warning("rpg.face_book_failed", game=game, exc_info=True)
+            faces = {}
+        hidden = taken_back(transcript)
         scene = table.state.get("scene") or {}
         for request in requests:
             at = request["at"] if request["at"] >= 0 else _newest_narration(transcript)
@@ -1843,6 +1848,7 @@ class RpgRunner:
                 scene_from=None
                 if request["source"] == "scene"
                 else pictures.scene_start(transcript, at),
+                hidden=hidden,
             )
             if number is not None:
                 self._painted_at[game] = at

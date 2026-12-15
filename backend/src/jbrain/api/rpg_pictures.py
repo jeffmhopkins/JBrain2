@@ -170,9 +170,12 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         scene = row.state.get("scene") or {}
         try:
             people = await look_book(store, ctx, row.campaign_id, row.state)
-            faces = await face_book(store, ctx, row.state)
         except Exception:  # noqa: BLE001 — a picture paints without looks rather than not at all
-            people, faces = {}, {}
+            people = {}
+        try:
+            faces = await face_book(store, ctx, row.state)
+        except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
+            faces = {}
         try:
             number = await painter.paint(
                 ctx,
@@ -184,6 +187,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 people=people,
                 faces=faces,
                 scene_from=scene_start(transcript, len(transcript) - 1),
+                hidden=taken_back(transcript),
             )
         except PictureBusyError as exc:
             raise HTTPException(409, str(exc)) from None

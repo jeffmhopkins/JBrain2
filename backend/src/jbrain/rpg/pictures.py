@@ -28,7 +28,7 @@ import asyncio
 import contextlib
 import io
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, cast
 
@@ -86,6 +86,8 @@ _NOT_NAMES: Final = frozenset(
     {"The", "Captain", "Doctor", "Commander", "Chief", "Mister", "Station", "Agent", "Unmet"}
 )
 _NOTICE = re.compile(r"^\s*\([^()]*\)\s*$")
+# A blob key as the stores make it: anything else never reaches a blob store's path.
+_DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True)
@@ -211,8 +213,9 @@ async def face_book(store: SqlRpg, ctx: SessionContext, state: Mapping[str, Any]
         if not sheet.get("name") or not isinstance(number, int):
             continue
         found = await store.character(ctx, number)
-        if found is not None and found.portrait_key:
-            book[str(sheet["name"])] = found.portrait_key
+        key = found.portrait_key if found is not None else None
+        if key and _DIGEST.fullmatch(key):
+            book[str(sheet["name"])] = key
     return book
 
 
@@ -228,6 +231,15 @@ def _canvas() -> bytes:
     out = io.BytesIO()
     Image.new("RGB", CANVAS, (40, 40, 44)).save(out, format="PNG")
     return out.getvalue()
+
+
+def _png(data: bytes) -> bytes:
+    """A reference re-read and written as a PNG, so a damaged file fails here, where the plain
+    picture can still paint, and never inside the image model."""
+    with Image.open(io.BytesIO(data)) as img:
+        out = io.BytesIO()
+        img.convert("RGB").save(out, format="PNG")
+        return out.getvalue()
 
 
 def _side_by_side(portraits: Sequence[bytes]) -> bytes:
@@ -314,11 +326,13 @@ class ScenePainter:
         people: Mapping[str, str] | None = None,
         faces: Mapping[str, str] | None = None,
         scene_from: int | None = None,
+        hidden: Collection[int] = (),
     ) -> int:
         """Start a picture under transcript line `at` and return its id at once; the render
         runs in the background. Refuses when the box can't paint or one is still painting.
         `faces` (name to portrait key) and `scene_from` (where the scene began, None for a new
-        place) let it paint against the crew's portraits and the place's earlier picture."""
+        place) let it paint against the crew's portraits and the place's earlier picture;
+        `hidden` are lines taken back, whose pictures are not the story any more."""
         if self._render() is None:
             raise PicturesUnavailableError("Image generation is not set up on this box.")
         if not self.available():
@@ -331,7 +345,10 @@ class ScenePainter:
         self._starting.add(game)
         try:
             plain = picture_prompt(words, place=place, people=people)
-            refs = await self._refs(ctx, game, at, f"{place} {words}", faces, scene_from)
+            # Matched against the words the prompt keeps, so a face is never sent for someone
+            # only the cut-off end of a narration names.
+            seen = f"{place} {_cut(' '.join(str(words).split()), WORDS_MAX)}"
+            refs = await self._refs(ctx, game, at, seen, faces, scene_from, hidden)
             prompt = (
                 plain
                 if refs is None
@@ -363,6 +380,7 @@ class ScenePainter:
         people: Mapping[str, str] | None = None,
         faces: Mapping[str, str] | None = None,
         scene_from: int | None = None,
+        hidden: Collection[int] = (),
     ) -> int | None:
         """`paint` for the GM's own triggers: a box that can't paint, or a picture still
         painting, is no fault of the game's, so it is skipped and logged rather than raised."""
@@ -377,6 +395,7 @@ class ScenePainter:
                 people=people,
                 faces=faces,
                 scene_from=scene_from,
+                hidden=hidden,
             )
         except (PictureBusyError, PicturesUnavailableError, LookupError) as exc:
             log.info("rpg.picture_skipped", game=game, source=source, why=str(exc))
@@ -393,6 +412,7 @@ class ScenePainter:
         seen: str,
         faces: Mapping[str, str] | None,
         scene_from: int | None,
+        hidden: Collection[int],
     ) -> _Refs | None:
         """What this picture is painted against, or None to paint it plain: the edit model is
         not here, or nobody with a portrait is in view and the place has no picture yet."""
@@ -407,17 +427,18 @@ class ScenePainter:
         room: str | None = None
         if scene_from is not None:
             try:
-                painted = await self._store.pictures(ctx, game)
+                painted = await self._store.scene_pictures(ctx, game, start=scene_from, at=at)
             except Exception:  # noqa: BLE001 — a picture paints without its room, not at all
                 log.warning("rpg.picture_room_unread", game=game, exc_info=True)
                 painted = []
-            # The place's newest picture, so a room that changed is shown as it is now.
+            # The scene's first picture, not its newest: each edit of the one before would
+            # carry its drift and flaws on through a long scene.
             here = [
-                p
+                p.image_key
                 for p in painted
-                if p.status == "ready" and p.image_key and scene_from <= p.at <= at
+                if p.image_key and _DIGEST.fullmatch(p.image_key) and p.at not in hidden
             ]
-            room = max(here, key=lambda p: p.at).image_key if here else None
+            room = here[0] if here else None
         if not named and room is None:
             return None
         # Three images in all: the place, then one face an image, two side by side for three.
@@ -430,13 +451,17 @@ class ScenePainter:
         """The edit's images, read and laid out; raises when a picture or portrait is gone."""
         portraits = self._portraits
         assert portraits is not None or not refs.faces
-        room = await self._blobs.get(refs.room) if refs.room else await asyncio.to_thread(_canvas)
+        if refs.room:
+            room = await asyncio.to_thread(_png, await self._blobs.get(refs.room))
+        else:
+            room = await asyncio.to_thread(_canvas)
         images = [room]
         for group in refs.faces:
             read = [await portraits.get(key) for _, key in group]  # type: ignore[union-attr]
-            images.append(
-                read[0] if len(read) == 1 else await asyncio.to_thread(_side_by_side, read)
-            )
+            if len(read) == 1:
+                images.append(await asyncio.to_thread(_png, read[0]))
+            else:
+                images.append(await asyncio.to_thread(_side_by_side, read))
         return images
 
     async def _paint(
@@ -445,9 +470,9 @@ class ScenePainter:
         if refs is not None:
             try:
                 images = await self._edit_images(refs)
-            except (FileNotFoundError, OSError, ValueError):
-                # A portrait replaced or a picture deleted since: the plain picture still paints.
-                log.info("rpg.picture_refs_gone", game=game)
+            except Exception:  # noqa: BLE001 — a reference gone or damaged since the ask
+                # The plain picture still paints.
+                log.info("rpg.picture_refs_gone", game=game, exc_info=True)
             else:
                 png, _spec = await render.render_edit(
                     prompt=prompt,
