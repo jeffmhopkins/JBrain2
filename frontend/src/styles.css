@@ -16313,7 +16313,7 @@ button.small {
 }
 .fb-shell .fb-toolstatus-bar {
   flex: 1 1 auto;
-  min-width: 64px;
+  min-width: calc(64px * var(--font-scale));
   height: calc(4px * var(--font-scale));
   border-radius: var(--r-pill);
   background: var(--surface-2);

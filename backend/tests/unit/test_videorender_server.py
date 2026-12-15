@@ -266,9 +266,13 @@ def test_cancelling_kills_the_whole_process_group(
             os.kill(child, 0)
         except ProcessLookupError:
             break
-        # A killed child stays a zombie until reaped; its state says it is dead.
-        stat = Path(f"/proc/{child}/stat")
-        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+        # A killed child stays a zombie until reaped; its state says it is dead. It can be
+        # reaped between the check and the read, which /proc reports as ESRCH (CI saw it).
+        try:
+            state = Path(f"/proc/{child}/stat").read_text().split(")")[1].split()[0]
+        except (FileNotFoundError, ProcessLookupError):
+            break
+        if state == "Z":
             break
         time.sleep(0.05)
     else:
