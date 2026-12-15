@@ -607,7 +607,7 @@ class _LoadProbe:
 
 
 async def _load_in_flight(request: Request) -> dict[str, object] | None:
-    """The load or prefill happening right now — `{model, at_ms, percent, kind}` — or None.
+    """The load or prefill happening right now — `{model, at_ms, percent, kind, tps}` — or None.
     See `_LoadProbe`."""
     probe = cast("_LoadProbe | None", getattr(request.app.state, "load_probe", None))
     if probe is None:
@@ -672,6 +672,10 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         # Only for a prefill — a load's detail is its REASON ("making room for …"), which is
         # a different sentence and belongs to a different line.
         "reading": row["detail"] if row["kind"] == box_events.PREFILL else None,
+        # The prefill's speed in tokens/sec, measured off llama-server's exact counter
+        # (`llm.prefill._PrefillRate`) — the top bar's prefill trace. Null until it has moved
+        # twice, and through a load's weights read, which is not a prefill.
+        "tps": row.get("prefill_tps"),
     }
 
 

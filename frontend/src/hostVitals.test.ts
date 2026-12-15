@@ -370,6 +370,7 @@ describe("useModelLoad", () => {
       percent: 0.43,
       kind: "model_load",
       reading: null,
+      tps: null,
     });
   });
 
@@ -394,6 +395,7 @@ describe("useModelLoad", () => {
       percent: null,
       kind: "model_load",
       reading: null,
+      tps: null,
     });
 
     line.unmount();
@@ -419,6 +421,7 @@ describe("useModelLoad", () => {
         percent: 0.1,
         kind: "model_load",
         reading: null,
+        tps: null,
       }),
     );
   });
@@ -439,6 +442,7 @@ describe("useModelLoad", () => {
       percent: null,
       kind: "model_load",
       reading: null,
+      tps: null,
     });
   });
 
@@ -470,6 +474,24 @@ describe("useModelLoad", () => {
       reading: "",
     });
     expect(line.result.current?.reading).toBeNull();
+  });
+
+  it("carries the prefill speed, and drops a reading that is no speed at all", async () => {
+    const { useModelLoad, vitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    const line = renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    FakeSource.open[0]?.send(94, { model: "m", at_ms: 1000, kind: "prefill", tps: 850 });
+    expect(line.result.current?.tps).toBe(850);
+    // The ring carries it too, which is what the top bar's violet trace is drawn from.
+    expect(vitalsHistory(60).at(-1)?.prefill).toBe(850);
+
+    for (const bad of [0, -3, "fast", Number.NaN]) {
+      FakeSource.open[0]?.send(94, { model: "m", at_ms: 1000, kind: "prefill", tps: bad });
+      expect(line.result.current?.tps).toBeNull();
+    }
   });
 
   it("ignores a frame from a box too old to send the field, or one half-populated", async () => {
@@ -621,7 +643,7 @@ describe("where a sample lands on the graph's grid", () => {
 
     source.send(77);
 
-    expect(module.vitalsHistory(60)).toEqual([{ at: start, gpu: 77, tps: null }]);
+    expect(module.vitalsHistory(60)).toEqual([{ at: start, gpu: 77, tps: null, prefill: null }]);
   });
 
   it("does not record the same second twice when a stream reconnects", async () => {

@@ -109,6 +109,10 @@ export interface ModelLoad {
    *  later round's prompt is cached except for the result that just came back. Absent on an
    *  older box, which reads as the prompt. */
   reading?: string | null;
+  /** The prefill's speed in tokens/sec, off llama-server's exact counter — the top bar's
+   *  prefill trace. Null until the counter has moved twice, and through a weights read. Absent
+   *  on an older box. */
+  tps?: number | null;
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every

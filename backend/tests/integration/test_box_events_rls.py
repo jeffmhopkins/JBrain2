@@ -447,3 +447,39 @@ async def test_progress_outside_a_span_is_a_no_op(wired: async_sessionmaker) -> 
     owner = await _owner(wired)
     await box_events.progress(0.5)
     assert await box_events.recent(wired, owner, seconds=60) == []
+
+
+async def test_a_prefill_publishes_its_speed_and_keeps_it_between_readings(
+    wired: async_sessionmaker,
+) -> None:
+    """The top bar's prefill trace reads `prefill_tps` off the open row. A publish before the
+    counter has moved twice carries no rate, and must not blank one already showing; a slower
+    reading replaces a faster one, because a speed is not a progress bar."""
+    owner = await _owner(wired)
+
+    async with box_events.lazy_span(box_events.PREFILL, "qwen3.8-27b") as (publish, _finish):
+        await publish(0.1)
+        first = await box_events.in_flight(wired, owner)
+        assert first is not None
+        assert first["prefill_tps"] is None
+
+        await publish(0.3, 850.0)
+        await publish(0.4, None)
+        held = await box_events.in_flight(wired, owner)
+        assert held is not None
+        assert held["prefill_tps"] == pytest.approx(850.0)
+
+        await publish(0.5, 610.0)
+        slower = await box_events.in_flight(wired, owner)
+        assert slower is not None
+        assert slower["prefill_tps"] == pytest.approx(610.0)
+
+
+async def test_a_load_without_a_prefill_reports_no_speed(wired: async_sessionmaker) -> None:
+    owner = await _owner(wired)
+    async with box_events.span(box_events.MODEL_LOAD, "gpt-oss-120b"):
+        await box_events.progress(0.3)
+        await box_events.progress(0.6, 0.0)  # a zero is no reading, never "stalled at 0 t/s"
+        row = await box_events.in_flight(wired, owner)
+        assert row is not None
+        assert row["prefill_tps"] is None

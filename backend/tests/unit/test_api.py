@@ -497,6 +497,7 @@ async def test_the_load_probe_answers_repeat_readers_from_one_read(
         # A load's detail is its REASON ("making room for …"), a different sentence for a
         # different line — only a prefill names what it is reading.
         "reading": None,
+        "tps": None,
     }
     assert len(reads) == 1
 
@@ -517,6 +518,7 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
             "progress": 0.45,
             "kind": "prefill",
             "detail": "what web_fetch returned",
+            "prefill_tps": 640.0,
         },
     )
 
@@ -526,6 +528,8 @@ async def test_a_prefill_carries_what_it_is_reading(monkeypatch: pytest.MonkeyPa
         "percent": 0.45,
         "kind": "prefill",
         "reading": "what web_fetch returned",
+        # The speed rides the same row too: the top bar's prefill trace.
+        "tps": 640.0,
     }
 
 
@@ -570,6 +574,7 @@ async def test_a_load_with_no_measurement_still_reports_itself(
         "percent": None,
         "kind": "model_load",
         "reading": None,
+        "tps": None,
     }
 
 
