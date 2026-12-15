@@ -297,12 +297,14 @@ filled — the "empty bars after coming back to the PWA" symptom.
 - **Prefill tokens/sec** is a `--violet` trace on the same axis, drawn while the box is
   reading a prompt and nothing streams yet [owner, 2026-12-15]. It covers EVERYTHING the
   engine prefills, whatever route or process sent it (a chat turn, an uploaded image, a
-  background job, a load's warm-up): the api reads every ready model's `/slots` once a second
-  (`llm.prefill_meter`), times each prefilling slot's exact prompt counter
+  background job, a load's warm-up): while the PWA watches, the api reads every ready model's
+  `/slots` in the background about once a second (`llm.prefill_meter`; the frame never waits
+  on the engine), times each prefilling slot's exact prompt counter
   (`llm.prefill.PrefillRate`), sums them, and sends the figure as `prefill_tps` on every
   vitals frame. It scales to itself like the decode trace. The t/s readout takes it in violet
   while no words stream, reading `1.5` `k/s` past a thousand so the slot keeps three digits;
-  once words stream, the steel decode rate takes the readout back.
+  once words stream, the steel decode rate takes the readout back. A stalled stream drops the
+  readout rather than freezing on the last figure.
 - **Sync is the chart's baseline rule**, and **a healthy connection is silent**
   [decided]: synced draws a neutral `--text-3` rule with no word at all. Only
   `pending` / `unreachable` color the rule (`--warn` / `--danger`) and show the

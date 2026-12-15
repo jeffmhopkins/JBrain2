@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Mapping
+
 import pytest
 
 from jbrain.llm import prefill_meter
@@ -30,7 +33,8 @@ class _Box:
     async def running_states(self) -> dict[str, str] | None:
         return self.states
 
-    async def read(self, model: str) -> list[dict[str, object]]:
+    async def read(self, model: str, states: Mapping[str, str]) -> list[dict[str, object]]:
+        assert states.get(model) == "ready"
         self.reads.append(model)
         if model not in self.slots:
             raise RuntimeError("not resident")
@@ -41,7 +45,7 @@ class _Box:
 
     async def tick(self, meter: PrefillMeter, seconds: float = 1.0) -> float | None:
         self.now += seconds
-        return await meter.reading()
+        return await meter.sample()
 
 
 async def test_a_prefill_seen_from_zero_is_timed_from_that_read() -> None:
@@ -53,9 +57,9 @@ async def test_a_prefill_seen_from_zero_is_timed_from_that_read() -> None:
     assert await box.tick(meter) == pytest.approx(2048.0)
 
 
-async def test_a_prefill_met_midway_is_timed_from_the_previous_poll() -> None:
+async def test_a_prefill_met_midway_is_timed_from_the_models_previous_read() -> None:
     # An image turn can be a batch in by the first read (owner, 2026-12-15). The slot was idle
-    # a poll ago, so the task began after it: timing from there can only understate.
+    # a read ago, so the task began after it: timing from there can only understate.
     box = _Box()
     meter = box.meter()
     assert await box.tick(meter) is None
@@ -63,13 +67,25 @@ async def test_a_prefill_met_midway_is_timed_from_the_previous_poll() -> None:
     assert await box.tick(meter) == pytest.approx(1500.0)
 
 
-async def test_a_prefill_met_midway_with_no_earlier_poll_waits_for_a_move() -> None:
+async def test_a_prefill_met_midway_with_no_earlier_read_waits_for_a_move() -> None:
     box = _Box()
     meter = box.meter()
     box.slots["qwen"] = [_slot(0, 7, 4096)]
     assert await box.tick(meter) is None
     box.slots["qwen"] = [_slot(0, 7, 6144)]
     assert await box.tick(meter, 2.0) == pytest.approx(1024.0)
+
+
+async def test_a_failed_read_breaks_that_models_continuity() -> None:
+    # A read that failed saw nothing, so it cannot vouch that a prefill began after it —
+    # timing from it would overstate.
+    box = _Box()
+    meter = box.meter()
+    await box.tick(meter)
+    del box.slots["qwen"]
+    await box.tick(meter)
+    box.slots["qwen"] = [_slot(0, 7, 4096)]
+    assert await box.tick(meter) is None
 
 
 async def test_answering_slots_do_not_count_and_prefilling_ones_add_up() -> None:
@@ -97,45 +113,58 @@ async def test_a_new_task_in_the_same_slot_is_timed_afresh() -> None:
     assert await box.tick(meter) == pytest.approx(100.0)
 
 
-async def test_a_model_that_is_not_ready_is_never_read() -> None:
-    # Reaching a starting model through the gateway would block on, or trigger, its load.
+async def test_only_ready_models_are_read() -> None:
+    # Reaching a starting or stopping model through the gateway would block on, or relaunch,
+    # its process outside the residency budget.
     box = _Box()
-    box.states = {"qwen": "starting"}
+    box.states = {"qwen": "starting", "oss": "stopping", "old": ""}
     meter = box.meter()
     assert await box.tick(meter) is None
     assert box.reads == []
 
 
-async def test_one_unreadable_model_is_skipped_and_a_dead_gateway_reads_none() -> None:
+async def test_a_dead_gateway_reads_none() -> None:
     box = _Box()
-    box.states = {"gone": "ready", "qwen": "ready"}
-    meter = box.meter()
-    box.slots["qwen"] = [_slot(0, 1, 0)]
-    await box.tick(meter)
-    box.slots["qwen"] = [_slot(0, 1, 800)]
-    assert await box.tick(meter) == pytest.approx(800.0)
-
     box.states = None
+    meter = box.meter()
     assert await box.tick(meter) is None
 
 
-async def test_one_read_a_second_however_many_streams_ask() -> None:
-    box = _Box()
-    meter = box.meter()
-    box.now = 1.0
-    for _ in range(4):
-        await meter.reading()
-    assert box.reads == ["qwen"]
-
-
-async def test_a_stale_previous_poll_does_not_time_a_prefill(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Nobody watching means nobody polling: a poll from a minute ago would time this prefill
-    # from a minute ago.
-    monkeypatch.setattr(prefill_meter, "_CONTINUOUS_S", 2.5)
+async def test_a_stale_previous_read_does_not_time_a_prefill() -> None:
     box = _Box()
     meter = box.meter()
     await box.tick(meter)
     box.slots["qwen"] = [_slot(0, 7, 4096)]
     assert await box.tick(meter, 60.0) is None
+
+
+async def test_the_frame_never_waits_and_the_sampler_stops_when_nobody_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(prefill_meter, "_PERIOD_S", 0.001)
+    box = _Box()
+    meter = box.meter()
+    box.slots["qwen"] = [_slot(0, 7, 0)]
+
+    assert meter.reading() is None  # starts the sampler; nothing measured yet
+    await asyncio.sleep(0.01)
+    box.slots["qwen"] = [_slot(0, 7, 3000)]
+    box.now = 1.0
+    await asyncio.sleep(0.01)
+    assert meter.reading() == pytest.approx(3000.0)
+
+    # Nobody has asked for longer than the idle window: the sampler winds down and forgets.
+    box.now = 100.0
+    await asyncio.sleep(0.01)
+    assert meter._task is not None and meter._task.done()
+    assert meter._value is None
+    await meter.aclose()
+
+
+async def test_a_reading_from_a_stuck_sampler_is_no_reading() -> None:
+    box = _Box()
+    meter = box.meter()
+    meter._value, meter._value_at = 900.0, 0.0
+    box.now = 60.0
+    assert meter.reading() is None
+    await meter.aclose()

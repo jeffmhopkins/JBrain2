@@ -682,11 +682,12 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
 
 
 async def _prefill_tps(request: Request) -> float | None:
-    """The box-wide prefill speed, or None — including on a box with no local gateway."""
+    """The box-wide prefill speed, or None — including on a box with no local gateway. Never
+    waits on the engine: the meter samples in the background (`llm.prefill_meter`)."""
     meter = cast("PrefillMeter | None", getattr(request.app.state, "prefill_meter", None))
     if meter is None:
         return None
-    reading = await meter.reading()
+    reading = meter.reading()
     return None if reading is None else round(reading, 1)
 
 

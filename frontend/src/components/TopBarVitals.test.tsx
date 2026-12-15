@@ -283,7 +283,20 @@ describe("TopBarVitals", () => {
     expect(container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d")).toBe("");
   });
 
+  it("drops the prefill readout when the stream stalls rather than freezing on it", () => {
+    gpu.value = { percent: 96, state: "reading" };
+    const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: 850 });
+    ticks(1);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "prefill");
+
+    gpu.value = { percent: null, state: "unknown" };
+    rerender(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "idle");
+  });
+
   it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
+    gpu.value = { percent: 90, state: "reading" };
     const { container } = render(<TopBarVitals syncStatus="synced" />);
     ring.samples.push({ at: Date.now(), gpu: 90, tps: null, prefill: 1540 });
     ticks(1);

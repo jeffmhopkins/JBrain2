@@ -74,7 +74,9 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const live = tps !== null;
   // Decode wins the readout when both are live (a sub-agent streaming while another turn
   // prefills): it is the rate the owner is reading words at. The trace still draws both.
-  const reading = !live && prefill !== null;
+  // Not on a stalled stream: the ring freezes at its newest second, and a frozen prefill
+  // figure would claim the box is still reading when we have stopped being told.
+  const reading = !live && prefill !== null && gauge !== "unknown";
   // Three states, not two. "no gpu" is a claim about the BOX, so it is reserved for
   // the box actually saying so; a stream that is merely down says nothing at all
   // rather than accusing the hardware of being absent.

@@ -830,7 +830,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The top bar's prefill trace: whatever the engine is reading this second, from every
         # process and route, read off `/slots` at the bottom of the stack.
         app.state.prefill_meter = PrefillMeter(
-            app.state.local_gateway.running_states, app.state.local_gateway.slots
+            app.state.local_gateway.running_states, app.state.local_gateway.slots_if_ready
         )
         # One per process: the router and the jcode proxy both pin slots on a pooled model, so
         # they must share its lock and its record of calls placed but not yet running.
@@ -2252,6 +2252,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
+        meter = getattr(app.state, "prefill_meter", None)
+        if meter is not None:
+            await meter.aclose()
         jpet_loop_task.cancel()
         growbot_upstream_task.cancel()
         # Stop any chat turns still running detached from a (now-gone) SSE response, so

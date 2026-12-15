@@ -285,6 +285,16 @@ async def test_the_prefill_speed_is_null_without_a_meter() -> None:
     assert await ops._prefill_tps(request) is None  # type: ignore[arg-type]
 
 
+async def test_the_prefill_speed_is_the_meters_latest_rounded() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.api import ops
+
+    meter = SimpleNamespace(reading=lambda: 812.4567)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(prefill_meter=meter)))
+    assert await ops._prefill_tps(request) == 812.5  # type: ignore[arg-type]
+
+
 async def test_ops_vitals_stream_carries_the_in_flight_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
