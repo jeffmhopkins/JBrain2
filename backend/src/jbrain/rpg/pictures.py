@@ -44,6 +44,7 @@ from jbrain.image_gen.render import (
     NoRoomError,
     RenderValidationError,
 )
+from jbrain.rpg.setting import ART_LOOK_MAX
 from jbrain.rpg.store import SqlRpg
 from jbrain.storage import BlobStore
 
@@ -140,8 +141,15 @@ def _named(name: str, text: str) -> bool:
     return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text) for n in names if n)
 
 
-def picture_prompt(words: str, *, place: str = "", people: Mapping[str, str] | None = None) -> str:
-    """What the image model is asked for: the house style, where they are, what is seen (cut
+def picture_prompt(
+    words: str,
+    *,
+    place: str = "",
+    people: Mapping[str, str] | None = None,
+    look: str = "",
+) -> str:
+    """What the image model is asked for: the house style and the pack's own look beside it
+    (both lead, so a long scene doesn't drift off them), where they are, what is seen (cut
     at a sentence inside `WORDS_MAX`), then how each person named in it looks. Never the
     scene's title: "The Silent Calendula" was painted as flowers (2026-12-14)."""
     text = _cut(" ".join(str(words).split()), WORDS_MAX)
@@ -153,7 +161,8 @@ def picture_prompt(words: str, *, place: str = "", people: Mapping[str, str] | N
         for name, look in (people or {}).items()
         if str(look).strip() and _named(name, seen)
     ][:PEOPLE_MAX]
-    parts = [STYLE, head, f"How they look. {' '.join(who)}" if who else "", NO_TEXT]
+    look = _cut(" ".join(str(look).split()), ART_LOOK_MAX)
+    parts = [STYLE, look, head, f"How they look. {' '.join(who)}" if who else "", NO_TEXT]
     return " ".join(p for p in parts if p)
 
 
@@ -327,12 +336,14 @@ class ScenePainter:
         faces: Mapping[str, str] | None = None,
         scene_from: int | None = None,
         hidden: Collection[int] = (),
+        look: str = "",
     ) -> int:
         """Start a picture under transcript line `at` and return its id at once; the render
         runs in the background. Refuses when the box can't paint or one is still painting.
         `faces` (name to portrait key) and `scene_from` (where the scene began, None for a new
         place) let it paint against the crew's portraits and the place's earlier picture;
-        `hidden` are lines taken back, whose pictures are not the story any more."""
+        `hidden` are lines taken back, whose pictures are not the story any more; `look` is
+        the game's pack's own style line."""
         if self._render() is None:
             raise PicturesUnavailableError("Image generation is not set up on this box.")
         if not self.available():
@@ -344,7 +355,7 @@ class ScenePainter:
             raise PictureBusyError("A picture is still being painted; wait for it to land.")
         self._starting.add(game)
         try:
-            plain = picture_prompt(words, place=place, people=people)
+            plain = picture_prompt(words, place=place, people=people, look=look)
             # Matched against the words the prompt keeps, so a face is never sent for someone
             # only the cut-off end of a narration names.
             kept_place = _cut(" ".join(str(place).split()), PLACE_MAX)
@@ -382,6 +393,7 @@ class ScenePainter:
         faces: Mapping[str, str] | None = None,
         scene_from: int | None = None,
         hidden: Collection[int] = (),
+        look: str = "",
     ) -> int | None:
         """`paint` for the GM's own triggers: a box that can't paint, or a picture still
         painting, is no fault of the game's, so it is skipped and logged rather than raised."""
@@ -397,6 +409,7 @@ class ScenePainter:
                 faces=faces,
                 scene_from=scene_from,
                 hidden=hidden,
+                look=look,
             )
         except (PictureBusyError, PicturesUnavailableError, LookupError) as exc:
             log.info("rpg.picture_skipped", game=game, source=source, why=str(exc))

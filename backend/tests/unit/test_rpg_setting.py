@@ -97,6 +97,27 @@ def test_a_bad_pack_is_refused_with_a_reason(text: str, match: str) -> None:
         s.parse_setting(text)
 
 
+def test_a_pack_s_look_is_one_line_of_its_art_block() -> None:
+    assert s.parse_setting(pack()).look == ""
+    got = s.parse_setting(pack(art={"look": "  Frost on steel,\n sodium-orange light. "}))
+    assert got.look == "Frost on steel, sodium-orange light."
+
+
+@pytest.mark.parametrize(
+    ("art", "match"),
+    [
+        ("cold", "`art` must be a mapping"),
+        ({"look": 3}, "`look` must be text"),
+        ({"look": "x" * (s.ART_LOOK_MAX + 1)}, "at most"),
+        # A pack written for a later wave fails loudly here rather than losing its places.
+        ({"look": "x", "places": []}, "not `places`"),
+    ],
+)
+def test_a_bad_art_block_is_refused(art: object, match: str) -> None:
+    with pytest.raises(s.SettingError, match=match):
+        s.parse_setting(pack(art=art))
+
+
 def test_pack_ids_must_match_their_files(tmp_path: Path) -> None:
     (tmp_path / "other.yaml").write_text(pack(), encoding="utf-8")
     with pytest.raises(s.SettingError, match="file name"):

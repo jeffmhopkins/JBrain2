@@ -157,6 +157,12 @@ def test_the_prompt_is_the_style_the_place_and_what_is_seen_cut_at_a_sentence() 
     )
 
 
+def test_a_pack_s_look_follows_the_house_style() -> None:
+    got = picture_prompt("The hatch.", look=" Frost on\n steel. ")
+    assert got == f"{STYLE} Frost on steel. The hatch. {NO_TEXT}"
+    assert picture_prompt("The hatch.", look="  ") == f"{STYLE} The hatch. {NO_TEXT}"
+
+
 def test_the_people_named_are_painted_from_their_looks() -> None:
     looks = {
         "Morgan Tanner": "Fifty, long blonde hair, a parrot on her shoulder.",

@@ -31,6 +31,7 @@ from jbrain.rpg.runner import (
     RpgRunner,
     _asides,
 )
+from jbrain.rpg.setting import load_settings
 from jbrain.rpg.store import (
     KINDS_BY_STAGE,
     CampaignRow,
@@ -1949,6 +1950,33 @@ class FakePainter:
 
     async def shutdown(self) -> None:
         self.stopped = True
+
+
+async def test_a_game_s_pictures_carry_its_pack_s_look() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    llm = FakeLlm(
+        [
+            [call("frame_scene", title="Dock", text="The airlock hisses open.")],
+            [call("end_game", summary="done")],
+        ]
+    )
+    built = load_settings()["kestrel_reach"]
+    r = RpgRunner(
+        router=llm,
+        store=store,  # type: ignore[arg-type]
+        campaigns=lambda: None,
+        pictures=lambda: painter,
+        now=lambda: AT,
+        settings={"kestrel_reach": replace(built, look="Frost on steel.")},
+    )
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    assert painter.painted[0]["look"] == "Frost on steel."
+    # A campaign whose pack can't be read paints in the house style alone.
+    assert await r._pack_look(CTX, 404) == ""
 
 
 def painted_runner(llm: FakeLlm, store: FakeStore, painter: FakePainter) -> RpgRunner:
