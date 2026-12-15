@@ -55,6 +55,8 @@ log = structlog.get_logger()
 
 NAMESPACE: Final = "rpg-pictures"
 ART_NAMESPACE: Final = "rpg-art"
+# How many times a game's turns paint a failing piece again before only a forced load does.
+ART_TRIES: Final = 3
 # Wide at the 768 preset (768x448): a phone's chat column at 2x, a few seconds warm.
 ASPECT: Final = "wide"
 RESOLUTION: Final = "small"
@@ -211,10 +213,17 @@ def art_pieces(setting: Setting) -> list[tuple[str, str, str]]:
     ]
 
 
-def place_token(piece: str) -> str:
+def place_token(pack: str, piece: str, prompt: str) -> str:
     """What the game's state keeps of the pack place a scene is set at: never its id, which is
-    the book's own words, since the state reaches the play screen and guests (plan §1)."""
-    return hashlib.sha256(f"rpg-place:{piece}".encode()).hexdigest()[:16]
+    the book's own words, since the state reaches the play screen and guests (plan §1). Keyed
+    on the place's whole prompt, so a short id ("hub") can't be guessed back from it."""
+    return hashlib.sha256(f"rpg-place\0{pack}\0{piece}\0{prompt}".encode()).hexdigest()[:16]
+
+
+def scene_place(setting: Setting, piece: str) -> str:
+    """`place_token` of one of the pack's places, from its parsed words."""
+    prompts = {(k, p): prompt for k, p, prompt in art_pieces(setting)}
+    return place_token(setting.id, piece, prompts[("place", piece)])
 
 
 def art_places(setting: Setting, chapter: str) -> list[ArtPiece]:
@@ -342,6 +351,9 @@ class ScenePainter:
         # Each pack's art as last synced in this process, so a game's turn doesn't re-sync it.
         self._art_synced: dict[str, str] = {}
         self._art_stopped = False
+        # Each piece's failures in this process, by its prompt: retried by a game's turn only
+        # `ART_TRIES` times, so a piece that always fails can't take a render every turn.
+        self._art_failures: dict[tuple[str, str, str, str], int] = {}
         self._tasks: dict[int, asyncio.Task[None]] = {}
         # Games whose picture is past the busy check but not yet a task: held from the check to
         # the task's start, so a GM trigger and the owner's ask can't both get through.
@@ -368,6 +380,8 @@ class ScenePainter:
         digest = hashlib.sha256(json.dumps(pieces).encode()).hexdigest()
         if not force and self._art_synced.get(setting.id) == digest:
             return
+        if force:
+            self._art_failures = {k: n for k, n in self._art_failures.items() if k[0] != setting.id}
         # Without a model there is nothing to paint: not synced, so the first load once it is
         # here does it, and no turn before then pays for a sync.
         if self._art is None or self._art_stopped or (pieces and not self.available()):
@@ -377,7 +391,7 @@ class ScenePainter:
             with contextlib.suppress(Exception):
                 await self._art.delete(key)
         self._art_synced[setting.id] = digest
-        if pieces:
+        if pieces and not self._art_stopped:
             self._art_waiting[setting.id] = ctx
             if self._art_task is None or self._art_task.done():
                 self._art_task = asyncio.create_task(self._paint_art())
@@ -414,8 +428,11 @@ class ScenePainter:
                     break
                 done.add((row.kind, row.piece))
                 if not await self._paint_piece(ctx, row):
-                    # Synced again by the next load (a game's turn), which sets it waiting.
-                    self._art_synced.pop(pack, None)
+                    tried = (row.pack, row.kind, row.piece, row.prompt)
+                    self._art_failures[tried] = self._art_failures.get(tried, 0) + 1
+                    if self._art_failures[tried] < ART_TRIES:
+                        # Synced again by the next load (a game's turn), which sets it waiting.
+                        self._art_synced.pop(pack, None)
 
     async def _paint_piece(self, ctx: SessionContext, row: ArtRow) -> bool:
         """Paint one piece; whether it was painted."""
@@ -446,7 +463,11 @@ class ScenePainter:
             raise
         except Exception as exc:  # noqa: BLE001 — every failure is kept on the piece
             reason = _reason(exc)
-            log.warning("rpg.pack_art_failed", pack=row.pack, piece=row.piece, why=reason)
+            # A place by its token: its id is the book's own words.
+            piece = (
+                place_token(row.pack, row.piece, row.prompt) if row.kind == "place" else row.piece
+            )
+            log.warning("rpg.pack_art_failed", pack=row.pack, piece=piece, why=reason)
         try:
             kept = await self._store.finish_art(
                 ctx,
@@ -463,7 +484,7 @@ class ScenePainter:
         if key is not None and not kept:
             with contextlib.suppress(Exception):
                 await art.delete(key)
-        return key is not None
+        return key is not None and kept
 
     async def drop_art(self, ctx: SessionContext, pack: str) -> None:
         """Let go of a removed pack's art: its rows and pictures."""
@@ -627,14 +648,16 @@ class ScenePainter:
                 if p.image_key and _DIGEST.fullmatch(p.image_key) and p.at not in hidden
             ]
             room = here[0] if here else None
-        art = await self._ready_art(ctx, pack) if pack else {}
+        art = await self._ready_art(ctx, pack) if pack else []
         # A scene at a pack place with nothing painted of it yet starts from the place's own
         # picture; once the scene has one, that is the room, as for any other place.
         place_key = next(
             (
-                key
-                for (kind, piece), key in art.items()
-                if kind == "place" and art_place and place_token(piece) == art_place
+                r.image_key
+                for r in art
+                if r.kind == "place"
+                and art_place
+                and place_token(pack, r.piece, r.prompt) == art_place
             ),
             None,
         )
@@ -647,26 +670,26 @@ class ScenePainter:
             groups = [named[:1], named[1:]]
         groups = [g for g in groups if g]
         # The first by id, so repainting a mood never swaps which one the scenes follow.
-        moods = [key for (kind, _), key in sorted(art.items()) if kind == "mood"]
+        moods = [r.image_key for r in sorted(art, key=lambda r: r.piece) if r.kind == "mood"]
         mood = moods[0] if moods and len(groups) < 2 else None
         if not named and room is None and mood is None:
             return None
         return _Refs(room, tuple(tuple(g) for g in groups), room_art=room_art, mood=mood)
 
-    async def _ready_art(self, ctx: SessionContext, pack: str) -> dict[tuple[str, str], str]:
-        """A pack's painted art by (kind, piece), or none when it can't be read."""
+    async def _ready_art(self, ctx: SessionContext, pack: str) -> list[ArtRow]:
+        """A pack's painted art, or none when it can't be read."""
         if self._art is None:
-            return {}
+            return []
         try:
             rows = await self._store.pack_art(ctx, pack)
         except Exception:  # noqa: BLE001 — a picture paints without its pack's art
             log.warning("rpg.pack_art_unread", pack=pack, exc_info=True)
-            return {}
-        return {
-            (r.kind, r.piece): r.image_key
+            return []
+        return [
+            r
             for r in rows
             if r.status == "ready" and r.image_key and _DIGEST.fullmatch(r.image_key)
-        }
+        ]
 
     async def _edit_images(self, refs: _Refs) -> list[bytes]:
         """The edit's images, read and laid out; raises when a picture or portrait is gone."""

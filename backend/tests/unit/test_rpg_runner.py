@@ -1996,9 +1996,11 @@ async def test_a_game_s_pictures_carry_its_pack_s_look() -> None:
     first, second = painter.painted
     assert first["look"] == "Frost on steel." and first["pack"] == "kestrel_reach"
     # A scene set at a pack place starts from its picture; an id the pack lacks is dropped.
-    assert first["art_place"] == pictures.place_token("dock") and second["art_place"] == ""
+    token = pictures.scene_place(replace(built, art=art), "dock")
+    assert first["art_place"] == token and second["art_place"] == ""
     # The state, which the play screen and guests read, keeps a token, never the place's id.
-    assert "dock" not in json.dumps(store.games_[number]["state"])
+    state = store.games_[number]["state"]
+    assert "place" not in state["scene"] and "dock" not in json.dumps(state)
     assert [s.id for s in painter.loaded] == ["kestrel_reach"]
     # The GM is told the places, by id, in its setting.
     gm = next(c for c in llm.calls if "game master" in c["system"])

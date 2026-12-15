@@ -327,7 +327,12 @@ def test_a_pack_s_art_progress_and_repaint_are_debug_only_and_never_its_words(
     assert got.status_code == 200
     # A place by its token, never its id: the id is the book's own words.
     assert got.json() == [
-        {"kind": "place", "piece": place_token("hub"), "status": "ready", "reason": None}
+        {
+            "kind": "place",
+            "piece": place_token("death_station", "hub", "The hub's words."),
+            "status": "ready",
+            "reason": None,
+        }
     ]
     assert client.post("/api/debug/rpg/settings/death_station/art/paint").status_code == 202
     assert painter.loaded == [("death_station", True)]
@@ -336,6 +341,9 @@ def test_a_pack_s_art_progress_and_repaint_are_debug_only_and_never_its_words(
     assert client.get("/api/debug/rpg/settings/Bad-Id/art").status_code == 422
     app.state.rpg_campaigns = SimpleNamespace(library=Library(missing=True))
     assert client.post("/api/debug/rpg/settings/gone/art/paint").status_code == 404
+    painter.can = False
+    assert client.post("/api/debug/rpg/settings/death_station/art/paint").status_code == 503
+    painter.can = True
     del app.state.rpg_campaigns
     assert client.post("/api/debug/rpg/settings/gone/art/paint").status_code == 503
     denied = TestClient(app_with(Store(), painter, debug=False))

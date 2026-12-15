@@ -57,7 +57,8 @@ Uploading a pack, and a game's first turn on it after a restart, sync its rows a
 waits in the background, one at a time on the shared render core. That core's lock is first
 come, first served, so a scene picture asked while a piece paints waits for that one piece. A
 box without the image model syncs nothing until it has one. A piece that fails is synced again,
-and so painted again, by the next game turn; the 9B without room beside the language model
+and so painted again, by the next game turn, up to three tries in a process (after that only
+the debug repaint tries it); the 9B without room beside the language model
 falls back to the 4B. Removing a pack drops its rows and pictures. The debug routes
 `GET /api/debug/rpg/settings/{pack}/art` (each piece's kind, status and reason, a place by an
 opaque token rather than its id, never its words or picture) and `POST …/art/paint` (sync
@@ -68,7 +69,8 @@ again and paint, failed pieces included) report and drive it.
 - **Image 1 for a scene.** `frame_scene` gains an optional `place` (one of the current chapter's
   place ids, listed by id and name in the GM's setting block, inside a private pack's fence; an
   id not offered is dropped). The game's state, which the play screen and seat-link guests
-  read, keeps only an opaque token of the place, never its id. A scene framed at a pack place is painted as
+  read, keeps only an opaque token of the place, never its id: a hash of the pack,
+the id and the place's whole prompt, so a short id can't be guessed back from it. A scene framed at a pack place is painted as
   an edit of that place's picture instead of a blank canvas, and later pictures in the scene
   follow the scene's first picture as now.
 - **The mood.** With a free image slot (fewer than two crew named), a mood picture rides as the

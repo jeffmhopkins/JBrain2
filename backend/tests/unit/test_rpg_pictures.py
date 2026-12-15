@@ -835,7 +835,7 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
         words="Gort waits.",
         faces=gort,
         pack="station",
-        art_place=pictures.place_token("hub"),
+        art_place=pictures.place_token("station", "hub", "x"),
     )
     await drain(p)
     edit = render.edits[0]
@@ -856,7 +856,7 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
         words="Ann, Bo and Cy.",
         faces=three,
         pack="station",
-        art_place=pictures.place_token("dock"),
+        art_place=pictures.place_token("station", "dock", "x"),
     )
     await drain(p)
     second = render.edits[1]["prompt"]
@@ -875,3 +875,26 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
 def test_the_reference_prompt_names_the_mood_image_after_the_faces() -> None:
     got = reference_prompt("P.", room=True, faces=[["A"]], mood=True)
     assert "mood of image 3" in got and "A is the person in image 2." in got
+
+
+async def test_a_piece_that_always_fails_stops_being_retried_by_turns() -> None:
+    render, store = FakeRender(error=ImageGenError("down")), FakeStore()
+    p = painter(render, store, FakeBlobs(), art=FakeBlobs())
+    feel = packed(mood=(ArtPiece("feel", "Cold."),))
+    for _ in range(pictures.ART_TRIES + 2):
+        await p.load_art(CTX, feel)
+        if p._art_task is not None:
+            await p._art_task
+    assert len(render.asked) == pictures.ART_TRIES
+    # Only a forced load (the debug repaint) tries it again.
+    await p.load_art(CTX, feel, force=True)
+    await p._art_task  # type: ignore[misc]
+    assert len(render.asked) == pictures.ART_TRIES + 1
+
+
+async def test_no_art_is_painted_once_the_box_is_stopping() -> None:
+    render, store = FakeRender(), FakeStore()
+    p = painter(render, store, FakeBlobs(), art=FakeBlobs())
+    await p.shutdown()
+    await p.load_art(CTX, STATION)
+    assert p._art_task is None and render.asked == []

@@ -1685,8 +1685,8 @@ class RpgRunner:
                         if info.setting
                         else set()
                     )
-                    if place in offered:
-                        table.state["scene"]["place"] = pictures.place_token(place)
+                    if place in offered and info.setting is not None:
+                        table.state["scene"]["place"] = pictures.scene_place(info.setting, place)
                     else:
                         table.state["scene"].pop("place", None)
                     await self._scene_picture(ctx, game, table, a)

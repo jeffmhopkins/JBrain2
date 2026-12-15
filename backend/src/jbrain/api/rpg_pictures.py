@@ -33,7 +33,7 @@ from jbrain.rpg.pictures import (
     visible,
 )
 from jbrain.rpg.setting import Setting
-from jbrain.rpg.store import PictureRow, SqlRpg
+from jbrain.rpg.store import ArtRow, PictureRow, SqlRpg
 from jbrain.rpg.table import taken_back
 
 log = structlog.get_logger()
@@ -282,22 +282,25 @@ class ArtPieceOut(BaseModel):
 PackId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
 
 
-@debug_router.get("/settings/{pack}/art")
-async def pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
-    """How far a pack's art is painted. Never its words, names or pictures: a pack's places
-    are the GM's, and the owner plays these adventures (RPG_PACK_ART_PLAN.md §1)."""
-    request.state.debug_detail = f"rpg pack art {pack}"
-    rows = await _painter(request).art_progress(_DEBUG_OWNER, pack)
+def _progress(rows: list[ArtRow]) -> list[ArtPieceOut]:
     # A place by its token, never its id: the id is the book's own words.
     return [
         ArtPieceOut(
             kind=r.kind,
-            piece=place_token(r.piece) if r.kind == "place" else r.piece,
+            piece=place_token(r.pack, r.piece, r.prompt) if r.kind == "place" else r.piece,
             status=r.status,
             reason=r.reason,
         )
         for r in rows
     ]
+
+
+@debug_router.get("/settings/{pack}/art")
+async def pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
+    """How far a pack's art is painted. Never its words, names or pictures: a pack's places
+    are the GM's, and the owner plays these adventures (RPG_PACK_ART_PLAN.md §1)."""
+    request.state.debug_detail = f"rpg pack art {pack}"
+    return _progress(await _painter(request).art_progress(_DEBUG_OWNER, pack))
 
 
 @debug_router.post("/settings/{pack}/art/paint", status_code=202)
@@ -307,9 +310,11 @@ async def paint_pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[A
     painter, library = _painter(request), _library(request)
     if library is None:
         raise HTTPException(503, "The game isn't available on this box.")
+    if not painter.available():
+        raise HTTPException(503, "The image model isn't on this box; nothing can paint.")
     try:
         setting = await library.get(_DEBUG_OWNER, pack)
     except NotFoundError:
         raise HTTPException(404, "There is no such setting.") from None
     await painter.load_art(_DEBUG_OWNER, setting, force=True)
-    return await pack_art(request, _p, pack)
+    return _progress(await painter.art_progress(_DEBUG_OWNER, pack))
