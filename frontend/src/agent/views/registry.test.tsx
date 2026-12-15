@@ -6,10 +6,12 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ListOut, type PlanOut, api } from "../../api/client";
 import type { ViewPayload } from "../types";
+import { resetEditViewMode } from "./editViewMode";
 import { resetLiveLists } from "./liveList";
 import { STEP_VIEWS, ToolView, isKnownView, usePlanState } from "./registry";
 
@@ -59,6 +61,7 @@ const PLAN_BODY = [
 // Keep the shared live-list store (and api spies) from leaking across cases.
 afterEach(() => {
   resetLiveLists();
+  resetEditViewMode();
   huMapSpy.mockClear();
   vi.restoreAllMocks();
 });
@@ -906,7 +909,7 @@ describe("ToolView registry", () => {
     expect(container.querySelector(".tv-genimg-ph")).toBeNull();
   });
 
-  it("opens a fresh edit on its live frame, then the whole result, then slides the wipe in", () => {
+  it("opens a fresh edit on its live frame, then the whole before, then wipes to the after", () => {
     vi.useFakeTimers();
     try {
       const { container } = render(
@@ -927,8 +930,8 @@ describe("ToolView registry", () => {
       const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
       const ph = cmp.querySelector(".tv-genimg-ph") as HTMLImageElement;
       expect(ph.getAttribute("src")).toBe("data:image/jpeg;base64,AAA");
-      // Wiped fully to AFTER: the edit continues the picture the live card was forming.
-      expect(wrap.style.getPropertyValue("--pos")).toBe("0%");
+      // The whole BEFORE first, so the slide reveals the edit rather than stopping half way.
+      expect(wrap.style.getPropertyValue("--pos")).toBe("100%");
       const [before, after] = [...cmp.querySelectorAll(".tv-genimg-img")] as HTMLImageElement[];
       fireEvent.load(after as HTMLImageElement);
       // Both pictures must be in before the placeholder lifts.
@@ -938,15 +941,164 @@ describe("ToolView registry", () => {
       act(() => {
         vi.advanceTimersByTime(1000);
       });
-      expect(wrap.style.getPropertyValue("--pos")).toBe("50%");
+      expect(wrap.style.getPropertyValue("--pos")).toBe("0%");
       expect(wrap.classList.contains("revealing")).toBe(true);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("a failed source picture still lifts the live frame off the edit", () => {
+  // Fails the compare's BEFORE picture every time it is fetched, letting each retry fire.
+  function failBeforeEveryTime(container: HTMLElement, times: number): void {
+    for (let i = 0; i < times; i++) {
+      const img = container.querySelector(".tv-genimg-cmp > .tv-genimg-img") as HTMLImageElement;
+      fireEvent.error(img);
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+    }
+  }
+
+  const freshEdit = payload({
+    view: "generated_image",
+    data: {
+      image_id: "img_9c30",
+      kind: "edit",
+      width: 768,
+      height: 1024,
+      placeholder_data_uri: "data:image/jpeg;base64,AAA",
+    },
+  });
+
+  it("retries a picture that failed to load, without ever showing its alt text", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ToolView payload={freshEdit} />);
+      const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+      const before = cmp.querySelector(":scope > .tv-genimg-img") as HTMLImageElement;
+      expect(before.getAttribute("src")).toBe("/api/images/generated/img_9c30/source");
+      fireEvent.error(before);
+      // Hidden while the retry waits: a broken <img> would lay out the whole instruction.
+      expect(cmp.querySelector(":scope > .tv-genimg-img")).toBeNull();
+      // The live frame holds while it retries.
+      expect(cmp.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      const again = cmp.querySelector(":scope > .tv-genimg-img") as HTMLImageElement;
+      expect(again.getAttribute("src")).toBe("/api/images/generated/img_9c30/source?retry=1");
+      fireEvent.load(again);
+      fireEvent.load(cmp.querySelector(".tv-genimg-after .tv-genimg-img") as HTMLImageElement);
+      expect(cmp.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
+      expect(cmp.querySelector(".tv-genimg-fail")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up after its retries to a Retry notice and lifts the live frame", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, getByRole } = render(<ToolView payload={freshEdit} />);
+      fireEvent.load(
+        container.querySelector(".tv-genimg-after .tv-genimg-img") as HTMLImageElement,
+      );
+      failBeforeEveryTime(container, 4);
+      expect(container.querySelector(".tv-genimg-cmp > .tv-genimg-img")).toBeNull();
+      expect(getByRole("alert")).toHaveTextContent("Picture didn't load");
+      expect(container.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
+      fireEvent.click(getByRole("button", { name: "Retry" }));
+      const back = container.querySelector(".tv-genimg-cmp > .tv-genimg-img") as HTMLImageElement;
+      expect(back.getAttribute("src")).toBe("/api/images/generated/img_9c30/source?retry=4");
+      expect(container.querySelector(".tv-genimg-fail")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries a failed picture again when the network comes back", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ToolView payload={freshEdit} />);
+      failBeforeEveryTime(container, 4);
+      expect(container.querySelector(".tv-genimg-fail")).not.toBeNull();
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(container.querySelector(".tv-genimg-fail")).toBeNull();
+      expect(container.querySelector(".tv-genimg-cmp > .tv-genimg-img")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a generated picture that keeps failing shows the Retry notice, not a blank frame", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, getByRole } = render(
+        <ToolView
+          payload={payload({
+            view: "generated_image",
+            data: { image_id: "img_7fa1", kind: "generate", width: 768, height: 768 },
+          })}
+        />,
+      );
+      for (let i = 0; i < 4; i++) {
+        fireEvent.error(container.querySelector(".tv-genimg-img") as HTMLImageElement);
+        act(() => {
+          vi.advanceTimersByTime(15000);
+        });
+      }
+      expect(getByRole("alert")).toHaveTextContent("Picture didn't load");
+      // Not inside the zoom button: a button can't hold a button.
+      expect(container.querySelector("button.tv-genimg-frame")).toBeNull();
+      fireEvent.click(getByRole("button", { name: "Retry" }));
+      expect(container.querySelector("button.tv-genimg-frame .tv-genimg-img")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Edited on one edit card shows every edit edited-only, and stays until Compare", () => {
+    const edit = (id: string) =>
+      payload({
+        view: "generated_image",
+        data: { image_id: id, kind: "edit", width: 768, height: 1024 },
+      });
+    const first = render(<ToolView payload={edit("img_a")} />);
+    const second = render(<ToolView payload={edit("img_b")} />);
+    fireEvent.click(within(first.container).getByLabelText("Edited"));
+    for (const card of [first, second]) {
+      expect(card.container.querySelector(".tv-genimg-cmp")).toBeNull();
+      expect(card.container.querySelector(".tv-genimg-frame")).not.toBeNull();
+      expect(within(card.container).getByLabelText("Edited")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+    expect(localStorage.getItem("jbrain.editViewMode")).toBe("edited");
+    // A card that arrives later (a new edit, another chat) opens edited-only too.
+    const later = render(<ToolView payload={edit("img_c")} />);
+    expect(later.container.querySelector(".tv-genimg-cmp")).toBeNull();
+    // Compare on any one of them turns it back for all.
+    fireEvent.click(within(second.container).getByLabelText("Compare"));
+    for (const card of [first, second, later]) {
+      expect(card.container.querySelector(".tv-genimg-cmp")).not.toBeNull();
+    }
+    expect(localStorage.getItem("jbrain.editViewMode")).toBe("compare");
+  });
+
+  it("a fresh edit while Edited is set hands the live frame straight to the result", () => {
     const { container } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_z", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    fireEvent.click(within(container).getByLabelText("Edited"));
+    const fresh = render(
       <ToolView
         payload={payload({
           view: "generated_image",
@@ -960,10 +1112,13 @@ describe("ToolView registry", () => {
         })}
       />,
     );
-    const [before, after] = [...container.querySelectorAll(".tv-genimg-cmp .tv-genimg-img")];
-    fireEvent.error(before as HTMLImageElement);
-    fireEvent.load(after as HTMLImageElement);
-    expect(container.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
+    expect(container.querySelector(".tv-genimg-cmp")).toBeNull();
+    const ph = fresh.container.querySelector(".tv-genimg-frame .tv-genimg-ph") as HTMLImageElement;
+    expect(ph.getAttribute("src")).toBe("data:image/jpeg;base64,AAA");
+    // Back on Compare it opens mid-wipe: the hand-off already played.
+    fireEvent.click(within(fresh.container).getByLabelText("Compare"));
+    const wrap = fresh.container.querySelector(".tv-genimg-cmpwrap") as HTMLElement;
+    expect(wrap.style.getPropertyValue("--pos")).toBe("50%");
   });
 
   it("plays the edit's hand-off once: back on Compare it opens mid-wipe", () => {
