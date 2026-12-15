@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-15 (a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 (jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -220,6 +220,23 @@ it lands in the field, and Undo puts back what was there.
 **Suggest tempo & key** (`POST /api/music/assist/frame`, `frame.prompt`) reads the style and
 lyrics and answers a BPM and key in the launcher's ranges (40 to 200, the 34 spellings),
 leaning to the common keys the model holds best.
+
+### Lyric check (owner, 2026-12-15)
+
+The owner noticed a sung track does not always sing all its lyrics. ACE-Step sings what fits in
+the length it is given and drops the rest without a word. Two halves:
+
+- **Before rendering (built).** `music/lyric_fit.py` reckons the length lyrics need in the
+  launcher's own terms (`lyricsLengthS`: two bars a sung line, one a tag, four spare). jerv's
+  `generate_music` sizes a song with no `seconds` to its words (30 s at least), and refuses a
+  length more than a fifth too short for them with the length they need and how many lines the
+  asked length holds.
+- **After rendering (planned).** Transcribe the sung track with the on-box whisper (word times
+  and confidence), line its words up against the lyrics, let the language model settle the
+  doubtful lines (sung, changed or skipped), and store the per-line timing and a coverage score
+  on the row. The card and the launcher show the coverage and the skipped lines, and jerv reads
+  the timed lyrics through a tool. Vocal separation before whisper is measured on the box first
+  and added only if whisper on the full mix is not good enough.
 
 ## 1. Model choice
 

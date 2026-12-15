@@ -253,3 +253,49 @@ async def test_each_render_failure_is_a_sentence(error: Exception, needle: str) 
     assert needle in out
     assert not isinstance(out, ToolOutput)
     assert "<html>" not in out
+
+
+_SIXTEEN_LINES = "[Verse]\n" + "\n".join(["walking down the road tonight"] * 16)
+
+
+@pytest.mark.asyncio
+async def test_a_song_with_no_length_is_sized_to_its_words() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "folk, male vocal", "lyrics": _SIXTEEN_LINES}, _ctx())
+    # 90 BPM in 4/4 is 8/3 s a bar; 16 sung lines, 1 tag and 4 spare bars are 37 bars.
+    assert render.calls[0]["duration_s"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_a_short_song_still_gets_the_launchers_shortest_auto_length() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "x", "lyrics": "[Chorus]\nla la"}, _ctx())
+    assert render.calls[0]["duration_s"] == 30.0
+
+
+@pytest.mark.asyncio
+async def test_a_length_too_short_for_the_lyrics_is_refused_with_the_fix() -> None:
+    render = _Render()
+    out = await _tool(render)(
+        {"prompt": "x", "lyrics": _SIXTEEN_LINES, "seconds": 30, "bpm": 90}, _ctx()
+    )
+    assert render.calls == []
+    assert "16 sung lines need about 99 seconds" in out
+    assert "ask for 100 seconds" in out
+    assert "trim the lyrics to 4 lines" in out
+
+
+@pytest.mark.asyncio
+async def test_a_length_a_little_short_still_renders() -> None:
+    render = _Render()
+    await _tool(render)({"prompt": "x", "lyrics": _SIXTEEN_LINES, "seconds": 90}, _ctx())
+    assert render.calls[0]["duration_s"] == 90.0
+
+
+@pytest.mark.asyncio
+async def test_lyrics_past_the_longest_track_say_to_cut_them() -> None:
+    render = _Render()
+    words = "[Verse]\n" + "\n".join(["la"] * 120)
+    out = await _tool(render)({"prompt": "x", "lyrics": words, "seconds": 480}, _ctx())
+    assert render.calls == []
+    assert "the most a track holds is 480 seconds, so cut the lyrics" in out

@@ -51,7 +51,7 @@ from jbrain.image_gen.render import (
 )
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop as looper
-from jbrain.music import loop_store
+from jbrain.music import loop_store, lyric_fit
 from jbrain.music.title import clean_title
 from jbrain.storage import BlobStore
 
@@ -65,6 +65,8 @@ log = structlog.get_logger()
 _PROMPT_MAX_CHARS = 2000
 _LYRICS_MAX_CHARS = 4000
 _DEFAULT_SECONDS = 60.0
+# The launcher's shortest "auto" length for a song.
+_SONG_MIN_S = 30.0
 # The tool's plain words for the two catalog sizes; the ids stay the render core's.
 _MODELS = {"standard": MUSIC_MODEL, "xl": "ace-step-1.5-xl-turbo"}
 # "6" is compound 6/8 everywhere a person reads it (the launcher, the card).
@@ -91,10 +93,10 @@ def build_music_make_handlers(
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
             prompt = _prompt(arguments)
-            seconds = _seconds(arguments)
             bpm = _bpm(arguments)
             seed = _seed(arguments)
             lyrics = _lyrics(arguments)
+            seconds = _sung_seconds(arguments, lyrics, bpm)
             language = _language(arguments)
             model = _model(arguments)
         except _Invalid as exc:
@@ -368,6 +370,35 @@ def _seconds(arguments: dict) -> float:
     if not MUSIC_MIN_S <= seconds <= MUSIC_MAX_S:
         raise _Invalid(f"`seconds` must be between {MUSIC_MIN_S:g} and {MUSIC_MAX_S:g}.")
     return seconds
+
+
+def _sung_seconds(arguments: dict, lyrics: str | None, bpm: int | None) -> float:
+    """The track's length, checked against its lyrics (`music/lyric_fit.py`): a song with no
+    `seconds` is sized to its words, and one too short for them is refused before it renders,
+    since ACE-Step would drop the lines that do not fit without a word."""
+    if not lyrics:
+        return _seconds(arguments)
+    tempo = bpm or MUSIC_DEFAULT_BPM
+    metre = _metre(arguments) or MUSIC_DEFAULT_METRE
+    beats = int(metre) if metre.isdigit() and int(metre) > 0 else int(MUSIC_DEFAULT_METRE)
+    if _number(arguments, "seconds") is None:
+        return lyric_fit.auto_seconds(lyrics, tempo, beats, _SONG_MIN_S, MUSIC_MAX_S)
+    seconds = _seconds(arguments)
+    found = lyric_fit.fit(lyrics, seconds, tempo, beats)
+    if found.fits:
+        return seconds
+    keep = lyric_fit.lines_that_fit(lyrics, seconds, tempo, beats)
+    longer = math.ceil(found.needed_s / 10) * 10
+    room = (
+        f"ask for {longer:g} seconds, or leave `seconds` out to size it to the words"
+        if longer <= MUSIC_MAX_S
+        else f"the most a track holds is {MUSIC_MAX_S:g} seconds, so cut the lyrics"
+    )
+    raise _Invalid(
+        f"These {found.sung_lines} sung lines need about {math.ceil(found.needed_s):g} seconds "
+        f"at {tempo} BPM, and {seconds:g} seconds holds about {keep}; ACE-Step drops the lines "
+        f"that do not fit. Either {room}, or trim the lyrics to {keep} lines."
+    )
 
 
 def _bpm(arguments: dict) -> int | None:
