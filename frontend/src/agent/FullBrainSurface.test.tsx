@@ -892,6 +892,9 @@ describe("FullBrainSurface", () => {
     chat.scrollTop = 0;
     ro?.trigger();
     expect(chat.scrollTop).toBe(1000);
+
+    turn.remove();
+    await waitFor(() => expect(ro?.observed).not.toContain(turn));
   });
 
   it("follows content that grows with no new message (paced reveal, a late code block)", async () => {

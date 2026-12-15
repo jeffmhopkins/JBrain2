@@ -340,6 +340,8 @@ export function AgentTranscript({
         for (const r of records) {
           if (r.target !== el) continue;
           for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
+          // An observer holds what it watches: a swapped-out turn would stay in memory.
+          for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
         }
         if (queued || !stickRef.current) return;
         queued = true;

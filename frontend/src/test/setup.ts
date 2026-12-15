@@ -16,7 +16,10 @@ class MockResizeObserver {
   observe(el: Element): void {
     this.observed.push(el);
   }
-  unobserve(): void {}
+  unobserve(el: Element): void {
+    const i = this.observed.indexOf(el);
+    if (i >= 0) this.observed.splice(i, 1);
+  }
   disconnect(): void {}
   /** Test hook: simulate the box resizing. */
   trigger(): void {
