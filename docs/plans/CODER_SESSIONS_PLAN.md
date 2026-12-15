@@ -1663,6 +1663,32 @@ types a secret into a page there, is outside what the box can fence.
 | `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` | none (consumed, logged) | — |
 | `session/prompt` result `stopReason` | `done` | end of turn; `refusal`/`max_tokens` shown as the turn's note |
 | proxy usage (not ACP) | `usage` | context meter and sheet |
+| relay `_jbrain/subagent` `subagent_started` (not ACP) | `subagent_spawned` + `subagent_progress` | a row in the live sub-agent fan under the `task` call |
+| …`agent_thought_chunk` / `agent_message_chunk` | `subagent_delta` (reasoning / answer) | the child row's trace and answer |
+| …`tool_call_update` completed/failed | `subagent_tool` + `subagent_progress` (step count) | a step in the child's trace |
+| the `task` call's own result | `subagent_done` (summary = the child's answer tail) | the row settles |
+| a subagent's proxy usage | `subagent_usage` | the child row's context meter, never the session's |
+
+**Subagents** (owner, 2026-12-15: "seems silly to not have full function here"). OpenCode's
+ACP forwards only its own sessions' events, so a `task` call's child session ran unseen. The
+relay starts `opencode acp` with `--port` on a loopback port it picks, and its
+`SubagentTap` reads the agent's own event stream (`GET /global/event`, the stream OpenCode's
+ACP side reads), maps each child to the `task` call that started it (the call's
+`metadata.sessionId`; a nested child to its root call), and writes the child's assistant
+text, reasoning and finished tool steps into the same replay buffer as
+`_jbrain/subagent` notifications, so a reconnecting api replays them. The api's ACP client
+hands them to the translator apart from `session/update` (an agent's update can never pass
+as one), and the translator accepts a child only under a call this turn announced, at most
+64 a turn. They become the `subagent_*` events jerv's fan already renders (the "open
+session" link is left off: the child is an OpenCode session, not a jerv one); like jerv's
+they are live only, and the stored turn keeps the `task` call and its result.
+
+Each model call names its OpenCode session (`x-opencode-session-id`, and a child's parent in
+`x-opencode-parent-session-id`; the gateway forwards both). The route places the session's
+own agent on `coder:<sid>`, `coder-small` on `coder:<sid>:small`, and a child on one of two
+`coder:<sid>:sub<n>` keys (least recently used reused), so a subagent or a title call no
+longer overwrites the agent's cached context, and a sandbox naming endless children still
+claims at most four conversation slots.
 
 The three new events land in both unions (`backend/src/jbrain/agent/contracts.py`,
 `frontend/src/agent/types.ts`), in `TranscriptAccumulator` and in the share renderer, in C3

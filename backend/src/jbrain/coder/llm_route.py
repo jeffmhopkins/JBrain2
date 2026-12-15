@@ -34,6 +34,10 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   vision, becomes a line of text; a busy or missing decoder is `busy`. The prompt's size
   counts each image at `VISION_MAX_IMAGE_TOKENS`, its ceiling, since the template counts
   it as a marker.
+- **Each call's slot is keyed by whose conversation it is** (`slot_key`): the session's agent
+  on `coder:<sid>`, `coder-small` and each subagent child (named by OpenCode's own session
+  headers) on keys of their own, at most four a session, so a `task` call's child or a title
+  never overwrites the agent's cached context.
 - **What goes back has `timings` and the cached-token fields stripped**: live sessions share
   one slot's prompt cache, and those numbers would let one probe another's prompts.
 """
@@ -48,6 +52,7 @@ import hashlib
 import ipaddress
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -122,6 +127,50 @@ RATE_REASON: Final = "too many new images this minute; it is sent again once the
 REFUSED_IMAGE_TEXT: Final = "[an image left out: {reason}]"
 NO_VISION_REASON: Final = "this session's model cannot see images"
 IMAGE_TEXT: Final = "[image]"
+
+
+# OpenCode names the session behind each model call, and a subagent's parent too
+# (`x-opencode-session-id`, `x-opencode-parent-session-id`; the gateway forwards both).
+SESSION_HEADER: Final = "x-opencode-session-id"
+PARENT_HEADER: Final = "x-opencode-parent-session-id"
+_OPENCODE_SID: Final = re.compile(r"ses_[A-Za-z0-9]{1,64}")
+# Slot keys a session's subagents share: each child its own while there are few, so one
+# child's calls never land on another's context, and a bounded number of them, so a
+# sandbox naming endless children can never claim more than this many slots.
+SUBAGENT_SLOTS: Final = 2
+
+
+def subagent_child(request: Request) -> str | None:
+    """The calling subagent's OpenCode session id, or None for the session's own agent. Set
+    by the sandbox, so it only ever chooses among this session's own slot keys."""
+    child = request.headers.get(SESSION_HEADER, "")
+    parent = request.headers.get(PARENT_HEADER, "")
+    if not parent or not _OPENCODE_SID.fullmatch(child) or child == parent:
+        return None
+    return child
+
+
+def slot_key(session: CoderSession, *, small: bool, child: str | None) -> str:
+    """The conversation a completion's slot is placed by. The session's agent keeps
+    `coder:<sid>`; a subagent's calls, and `coder-small`'s titles and summaries, each carry
+    another prompt entirely, and on that key would overwrite the agent's cached context, so
+    the agent's next call re-read its whole conversation."""
+    base = f"coder:{session.sid}"
+    if small:
+        return f"{base}:small"
+    if child is None:
+        return base
+    keys = session.sub_keys
+    index = keys.get(child)
+    if index is not None:
+        keys.move_to_end(child)
+    else:
+        if len(keys) >= SUBAGENT_SLOTS:
+            _, index = keys.popitem(last=False)
+        else:
+            index = len(keys)
+        keys[child] = index
+    return f"{base}:sub{index}"
 
 
 class Busy(Exception):
@@ -453,6 +502,7 @@ class CoderCompletion(Response):
         self._number = number
         self._hold_s = hold_s
         self._buffered = 0
+        self._child = subagent_child(request)
         # This completion's Box vitals row, opened as the request goes upstream.
         self._call: model_calls.Call | None = None
 
@@ -612,8 +662,9 @@ class CoderCompletion(Response):
         placer = getattr(self._state, "kv_prefix", None)
         if placer is None:
             raise Busy("the slot map is not wired")
+        key = slot_key(self._session, small=self._checked.small, child=self._child)
         try:
-            slot = await placer.place(model, JCODE_ROLE, f"coder:{self._session.sid}", wait_s=0)
+            slot = await placer.place(model, JCODE_ROLE, key, wait_s=0)
         except KvPoolBusyError as exc:
             raise Busy(str(exc)) from None
         if slot is None:
@@ -667,6 +718,8 @@ class CoderCompletion(Response):
     ) -> None:
         status = getattr(upstream, "status_code", 200)
         usage: dict[str, Any] = {"completion": self._number, "small": self._checked.small}
+        if self._child is not None:
+            usage["child"] = self._child
         if status >= 400:
             if self._call is not None:
                 self._call.failed(f"gateway HTTP {status}")

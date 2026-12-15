@@ -13,6 +13,10 @@ time, says how many lines changed (counted inline, and only when both sides toge
 32 KiB) and that it is too large to show; terminal and text output to its last 64 KiB.
 The translated size of a turn is counted here, and past its cap (8 MiB) the turn is cut
 (`TurnCapExceeded`).
+
+The relay's `_jbrain/subagent` notifications (a `task` call's child session, which OpenCode's
+ACP never forwards) become the sub-agent fan's events (`feed_subagent`): only under a call
+this turn announced, for at most `MAX_SUBAGENTS` children, and settled with that call.
 """
 
 from __future__ import annotations
@@ -22,13 +26,18 @@ import json
 import logging
 import sys
 from collections import Counter
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from jbrain.agent.contracts import (
     ChatEvent,
     PlanEntry,
     PlanEvent,
     ReasoningDelta,
+    SubagentDeltaEvent,
+    SubagentDoneEvent,
+    SubagentProgressEvent,
+    SubagentSpawnedEvent,
+    SubagentToolEvent,
     TextDelta,
     ToolCallEvent,
     ToolCallPatchEvent,
@@ -101,6 +110,27 @@ WRITE_TOOL: Final = "write"
 ASK_TOOL: Final = "jbrain_ask"
 # How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
 MAX_KEPT_INPUTS: Final = 8
+# A `task` call's child sessions, as the relay's subagent tap forwards them: at most this
+# many a turn, nested at most this deep, each keeping the tail of its answer for the row it
+# settles into.
+MAX_SUBAGENTS: Final = 64
+MAX_SUBAGENT_DEPTH: Final = 4
+MAX_PERSONA: Final = 40
+SUBAGENT_ANSWER_TAIL: Final = 16 * 1024
+SUBAGENT_PERSONA: Final = "subagent"
+# A child step's row word, by its ACP kind (the fan shows the kind, then what it touched).
+SUBAGENT_STEP: Final = {
+    "read": "read",
+    "edit": "edit",
+    "delete": "delete",
+    "move": "move",
+    "search": "search",
+    "execute": "run",
+    "think": "task",
+    "fetch": "fetch",
+    "switch_mode": "mode",
+    "other": "tool",
+}
 
 
 class TurnCapExceeded(Exception):
@@ -260,6 +290,12 @@ class Translator:
         # called since: see `_text_delta`.
         self.text_end = ""
         self.tool_since_text = False
+        # A subagent child -> the task call it answers; its steps so far, its answer's
+        # tail, and the children already settled.
+        self.children: dict[str, str] = {}
+        self.child_steps: Counter[str] = Counter()
+        self.child_answers: dict[str, str] = {}
+        self.children_done: set[str] = set()
 
     def _charge(self, events: list[ChatEvent]) -> list[ChatEvent]:
         self.size += sum(len(e.model_dump_json()) for e in events)
@@ -292,6 +328,105 @@ class Translator:
         self.skipped[label] += 1
         log.info("coder.acp_unknown_update kind=%s", label)
         return []
+
+    def feed_subagent(self, params: object) -> list[ChatEvent]:
+        """The fan events for one `_jbrain/subagent` notification: a step of a `task`
+        call's child session, which OpenCode's ACP never forwards. The relay builds these
+        from the agent's event stream, so they are checked like any update: the call must
+        be one this turn announced, and the child one it started."""
+        if not isinstance(params, dict):
+            self.skipped["subagent"] += 1
+            return []
+        call = _tool_id(params.get("toolCallId"))
+        child = _tool_id(params.get("child"))
+        update = params.get("update")
+        if call is None or child is None or call not in self.calls or not isinstance(update, dict):
+            self.skipped["subagent"] += 1
+            return []
+        kind = update.get("sessionUpdate")
+        if kind == "subagent_started":
+            return self._charge(self._subagent_started(call, child, update))
+        if self.children.get(child) != call or child in self.children_done:
+            self.skipped["subagent"] += 1
+            return []
+        if kind in ("agent_message_chunk", "agent_thought_chunk"):
+            text = _content_text(update.get("content"))
+            if not text:
+                return []
+            channel: Literal["answer", "reasoning"] = "reasoning"
+            if kind == "agent_message_chunk":
+                channel = "answer"
+                answer = self.child_answers.get(child, "") + text
+                self.child_answers[child] = answer[-SUBAGENT_ANSWER_TAIL:]
+            event = SubagentDeltaEvent(
+                tool_call_id=call, child_id=child, channel=channel, text=text
+            )
+            return self._charge([event])
+        if kind == "tool_call_update" and update.get("status") in ("completed", "failed"):
+            step = update.get("kind")
+            name = SUBAGENT_STEP.get(step, "tool") if isinstance(step, str) else "tool"
+            self.child_steps[child] += 1
+            return self._charge(
+                [
+                    SubagentToolEvent(
+                        tool_call_id=call,
+                        child_id=child,
+                        name=name,
+                        arg=_text(update.get("title"), MAX_TITLE),
+                        ok=update["status"] == "completed",
+                    ),
+                    SubagentProgressEvent(
+                        tool_call_id=call,
+                        child_id=child,
+                        phase="working",
+                        step=self.child_steps[child],
+                    ),
+                ]
+            )
+        self.skipped["subagent"] += 1
+        return []
+
+    def _subagent_started(self, call: str, child: str, update: dict[str, Any]) -> list[ChatEvent]:
+        if child in self.children or call in self.resulted:
+            return []
+        if len(self.children) >= MAX_SUBAGENTS:
+            self.skipped["subagents"] += 1
+            return []
+        depth = update.get("depth")
+        if not isinstance(depth, int) or isinstance(depth, bool):
+            depth = 1
+        self.children[child] = call
+        persona = _text(update.get("agent"), MAX_PERSONA) or SUBAGENT_PERSONA
+        label = _text(update.get("title"), MAX_TITLE) or persona
+        return [
+            SubagentSpawnedEvent(
+                tool_call_id=call,
+                child_id=child,
+                persona=persona,
+                label=label,
+                depth=min(max(depth, 1), MAX_SUBAGENT_DEPTH),
+            ),
+            SubagentProgressEvent(tool_call_id=call, child_id=child, phase="working"),
+        ]
+
+    def _children_done(self, call_id: str, ok: bool) -> list[ChatEvent]:
+        """Every child of a call that just settled, settled with it: OpenCode's task call
+        returns only once its child is done, so the call's end is the child's."""
+        events: list[ChatEvent] = []
+        for child, call in self.children.items():
+            if call != call_id or child in self.children_done:
+                continue
+            self.children_done.add(child)
+            events.append(
+                SubagentDoneEvent(
+                    tool_call_id=call,
+                    child_id=child,
+                    ok=ok,
+                    stop_reason="done" if ok else "failed",
+                    summary=self.child_answers.pop(child, ""),
+                )
+            )
+        return events
 
     def _text_delta(self, text: str) -> TextDelta:
         """OpenCode streams each stretch of prose between tool calls with no break of its
@@ -473,6 +608,7 @@ class Translator:
                 texts.append(f"(exit {exit_code})")
             summary = tail("\n".join(t for t in texts if t))
             ok = status == "completed" and not exit_code
+            events.extend(self._children_done(call_id, ok))
             events.append(ToolResultEvent(tool_call_id=call_id, ok=ok, summary=summary))
         elif status is not None and status not in _STATUSES:
             self.skipped["status"] += 1
@@ -503,6 +639,8 @@ class Translator:
         open_ids = [c for c in self.calls if c not in self.resulted]
         self.resulted.update(open_ids)
         self.inputs.clear()
-        return [
-            ToolResultEvent(tool_call_id=c, ok=False, summary="(interrupted)") for c in open_ids
-        ]
+        events: list[ChatEvent] = []
+        for c in open_ids:
+            events.extend(self._children_done(c, False))
+            events.append(ToolResultEvent(tool_call_id=c, ok=False, summary="(interrupted)"))
+        return events
