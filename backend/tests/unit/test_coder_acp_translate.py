@@ -74,6 +74,60 @@ async def test_prose_after_a_tool_call_starts_a_new_paragraph() -> None:
     assert await _said(t, " end") == " end"
 
 
+async def test_each_model_step_starts_a_new_paragraph() -> None:
+    t = Translator()
+    # The turn's first step has no paragraph to leave.
+    assert t.step(compaction=False) == []
+    assert await _said(t, "Looking.") == "Looking."
+    assert t.step(compaction=False) == []
+    assert await _said(t, "Found it.") == "\n\nFound it."
+
+
+async def test_a_compaction_is_one_row_with_the_summary_as_its_result() -> None:
+    t = Translator()
+    t.step(compaction=False)
+    assert await _said(t, "Working.") == "Working."
+    (call,) = t.step(compaction=True)
+    assert call == ToolCallEvent(id="jbrain-compaction-1", name="coder.compact", arguments={})
+    # A second compaction step while one is open opens nothing more.
+    assert t.step(compaction=True) == []
+    assert await t.feed(_text("agent_thought_chunk", "summarizing")) == []
+    assert await t.feed(_text("agent_message_chunk", "## Objective\n- fix it")) == []
+    assert await t.feed(_text("agent_message_chunk", "\n")) == []
+    (result,) = t.step(compaction=False)
+    assert result == ToolResultEvent(
+        tool_call_id="jbrain-compaction-1", ok=True, summary="## Objective\n- fix it"
+    )
+    # The reply after the summary is prose again, in a paragraph of its own.
+    assert await _said(t, "Continuing.") == "\n\nContinuing."
+    assert t.interrupted() == []
+    (again,) = t.step(compaction=True)
+    assert isinstance(again, ToolCallEvent) and again.id == "jbrain-compaction-2"
+
+
+async def test_a_turn_ending_mid_compaction() -> None:
+    t = Translator()
+    assert t.finish() == []
+    t.step(compaction=True)
+    await t.feed(_text("agent_message_chunk", "x" * (tr.OUTPUT_TAIL + 10)))
+    (result,) = t.finish()
+    assert isinstance(result, ToolResultEvent) and result.ok
+    assert result.summary == "…" + "x" * tr.OUTPUT_TAIL
+    assert t.interrupted() == []
+    # Cut instead (a stop, a crash), the row is closed as interrupted like any call.
+    t.step(compaction=True)
+    (cut,) = t.interrupted()
+    assert cut == ToolResultEvent(
+        tool_call_id="jbrain-compaction-2", ok=False, summary="(interrupted)"
+    )
+
+
+async def test_a_compaction_past_the_call_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tr, "MAX_CALLS_PER_TURN", 0)
+    with pytest.raises(TurnCapExceeded):
+        Translator().step(compaction=True)
+
+
 @pytest.mark.parametrize(
     ("raw", "ok", "summary"),
     [
@@ -631,3 +685,34 @@ async def test_an_ask_gets_its_card_with_every_input_slot_taken() -> None:
     await t.feed(_call("q1", "jbrain_ask", rawInput=ASK))
     out = await t.feed(_done("q1"))
     assert [e.view.view for e in out if isinstance(e, ToolViewEvent)] == ["coder_ask"]
+
+
+async def test_a_sandbox_cannot_take_the_compaction_row_s_id() -> None:
+    t = Translator()
+    forged = {"sessionUpdate": "tool_call", "toolCallId": "jbrain-compaction-1", "kind": "read"}
+    assert await t.feed(forged) == []
+    assert t.skipped["tool_call_id"] == 1
+
+
+async def test_folded_text_counts_toward_the_turn_cap() -> None:
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    with pytest.raises(TurnCapExceeded):
+        await t.feed(_text("agent_message_chunk", "x" * 501))
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    with pytest.raises(TurnCapExceeded):
+        await t.feed(_text("agent_thought_chunk", "x" * 501))
+
+
+async def test_a_summary_at_the_cap_still_closes_its_row() -> None:
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    await t.feed(_text("agent_message_chunk", "x" * (500 - t.size)))
+    (result,) = t.finish()
+    assert isinstance(result, ToolResultEvent) and result.ok
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    await t.feed(_text("agent_message_chunk", "x" * (500 - t.size)))
+    (closed,) = t.step(compaction=False)
+    assert isinstance(closed, ToolResultEvent)

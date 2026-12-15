@@ -279,6 +279,8 @@ const CODER_LABELS: Record<string, readonly [string, (n: number) => string]> = {
   fetch: ["Fetched a page", (n) => `Fetched ${n} pages`],
   switch_mode: ["Switched mode", (n) => `Switched mode ${n} times`],
   other: ["Took a step", (n) => `Took ${n} steps`],
+  // OpenCode compacting its context (`acp_translate.COMPACT_TOOL`), its summary the result.
+  compact: ["Summarized the conversation", (n) => `Summarized the conversation ${n} times`],
 };
 // The desktop's tools (deploy/coder/desktop) reach ACP as MCP calls of kind `other`, titled
 // with the tool's own name: read as what the agent did on screen, not as "Took a step"

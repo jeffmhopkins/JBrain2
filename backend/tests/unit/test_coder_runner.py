@@ -19,7 +19,9 @@ from typing import Any
 import pytest
 
 from jbrain.coder import acp_client
+from jbrain.coder import acp_translate as tr
 from jbrain.coder import runner as rn
+from jbrain.coder import sessions as cs
 from jbrain.coder.acp_translate import Translator
 from jbrain.coder.runner import CoderRunner, CoderTurn, TurnRefused
 from jbrain.coder.sessions import CoderRefused
@@ -786,6 +788,48 @@ async def test_an_unexpected_failure_closes_the_turn_as_an_error() -> None:
     assert live.reason == "RuntimeError: bug"
 
 
+async def test_a_compaction_step_folds_its_summary_into_one_row() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    runner.count_completion(SID, compaction=True)
+    # A title call beside it is not a step: the row stays open.
+    runner.count_completion(SID, small=True)
+    agent.notify(chunk("## Objective\n- ship it"))
+    await asyncio.sleep(0.05)
+    assert agent.prompt is not None
+    agent.reply(agent.prompt["id"], {"stopReason": "end_turn"})
+    await _finish(live)
+    events = _events(live)
+    texts = "".join(e["text"] for e in events if e["type"] == "text_delta")
+    assert "Objective" not in texts
+    calls = [e for e in events if e["type"] == "tool_call"]
+    assert calls[-1] == {
+        "type": "tool_call",
+        "id": "jbrain-compaction-1",
+        "name": "coder.compact",
+        "arguments": {},
+    }
+    results = {e["tool_call_id"]: e for e in events if e["type"] == "tool_result"}
+    folded = results["jbrain-compaction-1"]
+    assert folded["ok"] is True and folded["summary"] == "## Objective\n- ship it"
+    assert results["c1"]["summary"] == "(interrupted)"
+
+
+async def test_a_step_past_the_call_cap_truncates_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    monkeypatch.setattr(tr, "MAX_CALLS_PER_TURN", 1)
+    runner.count_completion(SID, compaction=True)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "truncated"
+
+
 # --- what the model route asks -----------------------------------------------------------
 
 
@@ -837,10 +881,10 @@ async def test_a_subagent_streams_into_its_task_call_s_fan(
 
 def test_context_window_is_the_jcode_slot_s_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     pool = SimpleNamespace(cap=lambda role: 131072)
-    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: pool)
+    monkeypatch.setattr(cs.local_catalog, "pool_of", lambda model: pool)
     assert rn.context_window("m") == 131072
-    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: None)
-    monkeypatch.setattr(rn.local_catalog, "context_window", lambda model: 32768)
+    monkeypatch.setattr(cs.local_catalog, "pool_of", lambda model: None)
+    monkeypatch.setattr(cs.local_catalog, "context_window", lambda model: 32768)
     assert rn.context_window("m") == 32768
 
 

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from supervisor.coder_docker import HelperUnavailableError
 from supervisor.coder_host import (
     CODER_BUILD_LABEL,
+    CODER_DEFAULT_CONTEXT,
     CODER_DESKTOP_IMAGE,
     CODER_DISK_RESERVE_GB,
     CODER_GID,
@@ -49,6 +50,7 @@ from supervisor.coder_host import (
     pick_subnet,
     sandbox_name,
     session_mem_gb,
+    valid_context,
     valid_sid,
 )
 from supervisor.coder_netmode import EgressModes
@@ -83,7 +85,13 @@ class SessionDocker(SmokeDocker, Protocol):
     def create_network(self, sid: str, net: SessionNet, kind: str = ...) -> None: ...
 
     def run_session_sandbox(
-        self, sid: str, model: str, net: SessionNet, build: str, desktop: bool = ...
+        self,
+        sid: str,
+        model: str,
+        net: SessionNet,
+        build: str,
+        desktop: bool = ...,
+        context: int = ...,
     ) -> None: ...
 
 
@@ -213,6 +221,7 @@ class CoderSessions:
         model_token: str,
         relay_secret: str,
         model: str,
+        context: int = CODER_DEFAULT_CONTEXT,
         desktop: bool = False,
     ) -> dict[str, Any]:
         if not valid_sid(sid):
@@ -223,9 +232,11 @@ class CoderSessions:
             raise ValueError("bad secret")
         if not MODEL_RE.fullmatch(model):
             raise ValueError("bad model name")
+        if not valid_context(context):
+            raise ValueError("bad context")
         self._locked()
         try:
-            return self._create(sid, model_token, relay_secret, model, desktop)
+            return self._create(sid, model_token, relay_secret, model, context, desktop)
         finally:
             self._lock.release()
 
@@ -270,6 +281,7 @@ class CoderSessions:
         model_token: str,
         relay_secret: str,
         model: str,
+        context: int,
         desktop: bool,
     ) -> dict[str, Any]:
         limits = self._limits
@@ -313,6 +325,7 @@ class CoderSessions:
                 net,
                 build["desktop" if desktop else "sandbox"],
                 desktop=desktop,
+                context=context,
             )
         except Exception as exc:
             detail = f"create failed ({_short(exc)})"

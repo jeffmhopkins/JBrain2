@@ -276,6 +276,8 @@ describe("Coder step labels", () => {
   it("names each ACP kind, counting files for the file kinds", () => {
     expect(stepLabel("coder.execute")).toBe("Ran a command");
     expect(stepLabel("coder.nope")).toBe("Took a step");
+    // OpenCode compacting its context is one quiet row, not the reply.
+    expect(stepLabel("coder.compact")).toBe("Summarized the conversation");
     const read = toolStep({
       id: "r",
       name: "coder.read",
