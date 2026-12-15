@@ -975,6 +975,28 @@ describe("FullBrainSurface", () => {
     expect(screen.queryByText("Getting ready to compose")).toBeNull();
   });
 
+  it("drops the music tracker once a turn ends with the render unsettled", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "m1", name: "generate_music", arguments: { prompt: "a" } };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "m1",
+        step: 3,
+        total: 8,
+        label: "Composing 60 s of music, step 3 of 8",
+      };
+      yield { type: "text_delta", text: "Cut short." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "a song" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(screen.getByText("Cut short.")).toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText(/Composing/)).toBeNull());
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
   it("sets each card where its call ran, so images and cards follow the prose in order", async () => {
     const image = (id: string): ChatEvent => ({
       type: "tool_view",

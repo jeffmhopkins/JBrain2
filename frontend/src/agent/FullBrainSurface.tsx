@@ -1079,13 +1079,13 @@ function Bubble({
   // line shows the phase ("Extracting frames…", "Analyzing frame 12/30") until the
   // result lands and the tool's final view replaces it.
   // A music render shows its tracker from the call on, before any step arrives (the model
-  // load and planner report none), but only while streaming: a reopened turn whose call never
-  // settled must not tick forever.
+  // load and planner report none), but only while streaming: a stopped or reopened turn whose
+  // call never settled keeps its last progress, and must not tick or offer Stop forever.
   const liveStatuses = message.tools.filter(
     (t) =>
       !IMAGE_TOOL_NAMES.has(t.name) &&
       t.ok === undefined &&
-      (t.progress?.label || (MUSIC_TOOL_NAMES.has(t.name) && message.streaming)),
+      (MUSIC_TOOL_NAMES.has(t.name) ? message.streaming : Boolean(t.progress?.label)),
   );
   // A live sub-agent fan attaches to its spawn_subagent call; the bubble must stay up
   // to host it (computed here so the streaming guard below can honor it too).
