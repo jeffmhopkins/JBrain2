@@ -1535,10 +1535,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "e5bf0cfb7019958bc3088639943a0e5d024c5b64f5674930c783966374bbe538",
         ),
+        # v2: text over the picture goes on a canvas page, not render_html (FIGURE_TOOL_PLAN F2).
         "generate_image.tool": (
             "generate_image",
-            1,
-            "dad1993ac0eec0b18d00afc1aadbc21000a6c41d89af71e8243c45f11af5185f",
+            2,
+            "ba2cb42a4b2b4de87b8ad75ec21d9cbb57d40794a2f8d342b18019b2ab2da76f",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1558,10 +1559,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "0c4aad9b5c6953b39ebcf41cedc6da5500cd961a478530f8a4d6682d7bdf8701",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
+        # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
         "edit_image.tool": (
             "edit_image",
-            2,
-            "68f560a2ff9da9642c5e4c8b92cefb15638819758206f65236b318e508a7d1a3",
+            3,
+            "559b697b461f5e0d089c65c9ccedbc5693138f0d23cffc9802145063a2e408e7",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1747,34 +1749,18 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
-        # v5: an overlay on a picture is laid out in percent on a page of the picture's
-        # shape, and the markup is written once in the call (the pelican stat card spent
-        # its longest round converting pixels between three frames and drafting the page
-        # in its thinking before writing it again). A model that sees the render is told
-        # to check it itself and leave `look`, a blind model's second vision call, out, and to
-        # draft a layout and look rather than settle placement in its thinking. An owner's
-        # attached photo goes in a page by its id too (the owner, 2026-12-14).
-        "render_html.tool": (
-            "render_html",
-            5,
-            "de3e17be10601ed0a44835f9a901f56769c706ad260bdd6bfc23c9fabe9839e2",
-        ),
-        # v10: an uncertain placement is drafted, looked at and moved by id, not
-        # settled in the model's thinking (the owner, 2026-12-14, after a 7-minute figure).
+        # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
+        # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
+        # with set/resize/edit to change a component without rewriting the figure.
         "canvas.tool": (
             "canvas",
-            10,
-            "9470afb45cc857f1101111fd33dae0a04fe53326fcb4b984f5ae7abdf77bef93",
+            11,
+            "a3fb9847aeee7ba5b2ae7e17b376c0d69f906f0d646b896a25eb9afe7bf29035",
         ),
         "crop_regions.tool": (
             "crop_regions",
             4,
             "3aff9c10737b5192ab4e5938bf52031d4ab66ffc7022ff46d0a15af3fe311288",
-        ),
-        "show_canvas.tool": (
-            "show_canvas",
-            1,
-            "e1c2de7c69dcc6538b13df6832345525282ae3b2cec08351525a1581bf40cd81",
         ),
         "name_session.tool": (
             "name_session",

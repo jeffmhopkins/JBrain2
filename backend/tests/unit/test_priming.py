@@ -11,13 +11,14 @@ from typing import Any, cast
 
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
-from jbrain.agent.readtools import CANVAS_MODELS, OPTIONAL_CANVAS_TOOLS, OPTIONAL_CROP_TOOLS
+from jbrain.agent.readtools import CANVAS_MODELS, OPTIONAL_CROP_TOOLS
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
 # Both canvas tools and the crop tool ride the same model gate.
-GATED = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
+# `canvas` is the same tool for every model since FIGURE_TOOL_PLAN F2; crop stays gated.
+GATED = OPTIONAL_CROP_TOOLS
 
 
 class _RecordingRegistry:

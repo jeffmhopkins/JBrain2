@@ -177,12 +177,13 @@ STEPS_BY_EFFORT: dict[str, int] = {"high": 60, "medium": 50}
 # in `drawtools`, because that module imports this one — and applied on EVERY path
 # rather than per-persona, since the reason they exist (a supervised turn has no
 # effective step cap) is true wherever the tool can be called.
-CANVAS_CALL_BUDGET = 10
-CANVAS_LOOK_BUDGET = 3
-# `render_html`'s ceiling, for the same reason and on the same paths. One number covers
-# both costs because a look only ever happens INSIDE a render call: each unit is one
-# Chromium page on a memory-bound box, plus at most one vision round.
-HTML_RENDER_BUDGET = 6
+# FIGURE_TOOL_PLAN §5 sized them for the one figure tool: 12 calls (the old canvas and
+# render caps were 10 and 6, and no chat since October used more than 6), 6 looks for a
+# blind model (render_html allowed one per render, up to 6), and 6 shows, the cards a turn
+# may post, which `show_canvas` never capped.
+CANVAS_CALL_BUDGET = 12
+CANVAS_LOOK_BUDGET = 6
+CANVAS_SHOW_BUDGET = 6
 
 SUPERVISED_MAX_STEPS = 500
 SUPERVISED_MAX_COST_TOKENS = 2_000_000
@@ -270,7 +271,7 @@ class ToolCallBudget:
     The tool handler counts each call against `used`, refuses the call once `used >= limit`,
     and annotates every result with what's left, so the contract holds no matter the model
     or reasoning effort. Not frozen — `used` is incremented in place; one instance is built
-    per `run`, so the scope is exactly this agent's turn. The canvas, html and graph-write
+    per `run`, so the scope is exactly this agent's turn. The canvas and graph-write
     tools carry their own."""
 
     limit: int
@@ -283,6 +284,14 @@ class ToolCallBudget:
     @property
     def exhausted(self) -> bool:
         return self.used >= self.limit
+
+
+@dataclass
+class FigureGate:
+    """The canvas handler's per-turn answer to "is this model qualified for photo figures
+    and shape marks?". None until the first canvas call of the turn resolves it."""
+
+    qualified: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -384,9 +393,12 @@ class ToolContext:
     # otherwise iterate until the step cap, paying a full vision round each look.
     canvas_call_budget: "ToolCallBudget | None" = None
     canvas_look_budget: "ToolCallBudget | None" = None
-    # `render_html`'s ceiling — same reasoning as the canvas pair above, one counter for
-    # the render and the optional look it may carry.
-    html_render_budget: "ToolCallBudget | None" = None
+    canvas_show_budget: "ToolCallBudget | None" = None
+    # Whether this turn's served model may draw shape marks and open photo figures
+    # (FIGURE_TOOL_PLAN §4), resolved once by the canvas handler and kept for the turn.
+    # The gate lives in the handler, not the tool list, so `canvas` is offered alike to
+    # every model and priming, spawn and the task runner keep one warmed prefix.
+    figure_gate: "FigureGate" = field(default_factory=lambda: FigureGate())
     # Whether this turn's computations are CITED: only an owner-facing root turn of a
     # persona whose prompt defines the `[=n]` marker (`agents.CITES_COMPUTATIONS`). A child,
     # a task run or any other persona gets no marker note — the instruction would mean
@@ -1076,7 +1088,7 @@ class AgentLoop:
             run_id=run_id,
             canvas_call_budget=ToolCallBudget(limit=CANVAS_CALL_BUDGET),
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
-            html_render_budget=ToolCallBudget(limit=HTML_RENDER_BUDGET),
+            canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
         )
         # A caller can swap the system prompt (the wiki Editor uses its own persona); existing
@@ -1380,7 +1392,7 @@ class AgentLoop:
             emit_event=live_q.put_nowait,
             canvas_call_budget=ToolCallBudget(limit=CANVAS_CALL_BUDGET),
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
-            html_render_budget=ToolCallBudget(limit=HTML_RENDER_BUDGET),
+            canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
         )
@@ -1922,7 +1934,7 @@ class AgentLoop:
             run_id=run_id,
             canvas_call_budget=ToolCallBudget(limit=CANVAS_CALL_BUDGET),
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
-            html_render_budget=ToolCallBudget(limit=HTML_RENDER_BUDGET),
+            canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
         )

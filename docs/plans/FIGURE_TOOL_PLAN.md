@@ -1,6 +1,6 @@
 # One figure tool: `canvas` absorbs `render_html` and `show_canvas`
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** F0◻️ F1✅ F2◻️ F3◻️ F4◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** F0⏭️ F1✅ F2✅ F3✅ F4◻️
 
 On 2026-12-14 the owner decided to merge Jerv's two figure tools into one that does what
 both do now: "best of all the worlds". A figure is made of components, each with an id,
@@ -275,7 +275,12 @@ Per turn, enforced by the engine (a `/chat` turn is supervised with a 500-step c
 
 ## 7. Waves
 
-### F0 — Baseline on the current build (read-only)
+### F0 — Baseline on the current build (read-only) ⏭️
+
+**Skipped.** On 2026-12-14 the owner chose to make the merged tool the standard without a
+baseline ("if we do have a problem, we can always revert"). The debug route built for it
+(`POST /api/debug/agent/turn`, #2232) remains, so F4 can still measure the new tool against
+the definitions below; the before/after token comparison in F4 has no F0 median to beat.
 
 Run the four reference prompts (F4) **three times each** on the #2223 build, at quiet
 times (no other generation in `model_calls`). Per run, record:
@@ -343,7 +348,23 @@ reading and rendering unchanged, the flowing-page refusals, and every mark refus
 `marks_allowed=False`: drawing a new mark, and `move`, `resize` or `set` on an existing
 one, while `delete` still works.
 
-### F2 — Page renderer, tool surface, retirement
+### F2 — Page renderer, tool surface, retirement ✅
+
+**Shipped.** `draw/page.py` writes a page as one document (a shadow root per component, an
+inline SVG per mark) and `drawtools` renders it through `htmlrender` at 2x; `canvas.tool` v11
+carries `show`, `caption`, `theme` and `pad`; the handler resolves the served model once per
+turn (`ToolContext.figure_gate`, closed on failure), refuses photo figures and marks for an
+unqualified model for free, and loads figures by `source_url`. `render_html` and
+`show_canvas` are gone from Jerv (`jerv.prompt` v77); the remembered-pages block excludes
+`canvas` rows in the query. The merged tool's wire size is 11,361 bytes, against about 20 KB
+for the three it replaced (pinned below 17 KB). The Chromium measurement check ran once in the
+dev container rather than as a CI test (CI stubs Playwright): one card's markup measured
+identically wrapped and unwrapped (342/322/302 px at 400/900/1400 wide), and two stacked
+components matched the plain markup too (378/358/338), so margins collapse across components
+as they would in one document. The on-box check stays in F4. Tests: `test_canvas_pages.py`
+(the ported `render_html` behaviors, the gate, the replay refusal, the wire bound),
+`test_drawtools.py`, and the real-Postgres filter-and-RLS case in
+`test_turn_tool_artifacts_rls.py`.
 
 - **Page renderer:**
   - The scene becomes one document: shadow-root components and per-mark SVGs, emitted
@@ -399,9 +420,16 @@ one, while `delete` still works.
 - **Review:** a code review and a security review (the gate and the attachment path),
   per CLAUDE.md 12.
 
-### F3 — Labels and docs
+### F3 — Labels and docs ✅
 
-- **Labels.** A canvas call that showed reads "Made a figure" with its caption, and a
+**Shipped, simpler than planned.** `stepLabel` takes only a tool name, so instead of
+teaching both label maps to read arguments, a `canvas` step reads "Worked on a figure" and
+the collapsed row shows its `caption` (the tool asks for one on the call that shows the
+card), so a
+shown figure reads "Worked on a figure · the caption". `panel_labels.py` matches. The docs
+listed below are updated.
+
+- **Labels** (as planned; not built, see the note above). A canvas call that showed reads "Made a figure" with its caption, and a
   draft reads "Drew on a canvas". `stepLabel` (`toolSummary.ts`) and
   `api/panel_labels.py` both learn to read `show` and `caption`, `canvas` leaves
   toolSummary's no-argument list, and the label parity test changes from a name map to

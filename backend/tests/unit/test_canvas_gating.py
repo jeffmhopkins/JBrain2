@@ -1,6 +1,9 @@
-"""Model gating for the canvas pair (AGENT_CANVAS_PLAN §7).
+"""Model gating for the figure tools (AGENT_CANVAS_PLAN §7, FIGURE_TOOL_PLAN §4).
 
-The gate exists because BOTH ungated failure modes are silent. A text-only model draws
+Since FIGURE_TOOL_PLAN F2 `canvas` itself stays in every model's tool list (pages work
+for any model) and its handler refuses photo figures and shape marks for an unqualified
+one (tests/unit/test_canvas_pages.py); the tool list still hides `crop_regions`. The gate
+exists because BOTH ungated failure modes are silent. A text-only model draws
 blind — it can neither aim at a photo nor check what it drew. An unmeasured *vision*
 model is worse: it answers confidently in whatever coordinate base it was trained on,
 so every box lands wrong with no error anywhere.
@@ -21,9 +24,9 @@ from jbrain.agent.readtools import (
     compose_hidden_tools,
 )
 
-# The crop tool grounds regions with the same vision path, so it rides the same gate.
-GATED = OPTIONAL_CANVAS_TOOLS | OPTIONAL_CROP_TOOLS
-JERV_LIKE = GATED | {"web_search", "analyze_image"}
+# Only the crop lane is hidden by the list now; `canvas` is the same tool for every model.
+GATED = OPTIONAL_CROP_TOOLS
+JERV_LIKE = OPTIONAL_CANVAS_TOOLS | GATED | {"web_search", "analyze_image"}
 
 
 class _Router:

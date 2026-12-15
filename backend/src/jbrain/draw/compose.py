@@ -7,8 +7,9 @@ services). This module is the seam where the htmlrender sidecar plugs in.
 **The background never leaves the firewall.** Each `html` block is rendered TRANSPARENT
 and at its own size, then composited over the background here, so the sidecar never
 receives the photo a canvas is drawn on. A block may still name a chat picture
-(`jbrain-image:<id>`, inlined by the canvas handler), exactly as `render_html` may: those
-are the owner's own `generated_images`, sent only to the box's network-less renderer.
+(`jbrain-image:<id>`, inlined by the canvas handler), exactly as a page may: those are
+the owner's own chat images and attached photos, read under the chat's scopes and sent
+only to the box's network-less renderer.
 """
 
 from __future__ import annotations
