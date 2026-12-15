@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from jbrain.llm.types import UserMessage
 from jbrain.rpg.traveller import adventure as adv
 from tests.unit.test_rpg_runner import CTX, call, settle
 from tests.unit.test_rpg_traveller_runner import SEATS, Books, Referee, TStore, make, world
@@ -50,8 +51,11 @@ async def _play(
 
 
 def _referee_texts(llm: Referee) -> list[str]:
+    # Each call's newest user message: a kept chat puts the sheet as it stands last.
     return [
-        c["messages"][0].text for c in llm.calls if "referee of a Traveller game" in c["system"]
+        [m for m in c["messages"] if isinstance(m, UserMessage)][-1].text
+        for c in llm.calls
+        if "referee of a Traveller game" in c["system"]
     ]
 
 
@@ -89,8 +93,8 @@ async def test_a_section_read_is_recorded_and_done_moves_the_chapter_on() -> Non
     # No player sees a section's name or the record, on a seat's sheet or in the game state.
     for c in llm.calls:
         if "playing one Traveller" in c["system"]:
-            assert "Arrival" not in c["messages"][0].text
-            assert "beacon" not in c["messages"][0].text
+            assert "Arrival" not in str(c["messages"])
+            assert "beacon" not in str(c["messages"])
     assert "Arrival" not in str(store.games_[number]["state"])
 
 
