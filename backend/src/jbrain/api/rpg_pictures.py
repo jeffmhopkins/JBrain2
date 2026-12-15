@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, StrictBool
@@ -31,6 +32,8 @@ from jbrain.rpg.pictures import (
 )
 from jbrain.rpg.store import PictureRow, SqlRpg
 from jbrain.rpg.table import taken_back
+
+log = structlog.get_logger()
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
 debug_router = APIRouter(prefix="/debug/rpg")
@@ -82,6 +85,21 @@ def _store(request: Request) -> SqlRpg:
     if store is None:
         raise HTTPException(503, "The game isn't available on this box.")
     return cast(SqlRpg, store)
+
+
+async def _pack_look(request: Request, ctx: SessionContext, store: SqlRpg, campaign_id: int) -> str:
+    """The game's pack's own picture look (RPG_PACK_ART_PLAN.md A1), or none: a picture
+    paints in the house style alone rather than not at all."""
+    library = getattr(getattr(request.app.state, "rpg_campaigns", None), "library", None)
+    if library is None:
+        return ""
+    try:
+        campaign = await store.campaign(ctx, campaign_id)
+        setting = None if campaign is None else await library.get(ctx, campaign.setting)
+    except Exception:  # noqa: BLE001 — a picture paints without its pack's look
+        log.warning("rpg.pack_look_failed", campaign=campaign_id, exc_info=True)
+        return ""
+    return str(getattr(setting, "look", "") or "")
 
 
 def picture_url(game: int, p: PictureRow) -> str | None:
@@ -176,6 +194,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             faces = await face_book(store, ctx, row.state)
         except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
             faces = {}
+        look = await _pack_look(request, ctx, store, row.campaign_id)
         try:
             number = await painter.paint(
                 ctx,
@@ -191,6 +210,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 if body.what.strip()
                 else scene_start(transcript, len(transcript) - 1),
                 hidden=taken_back(transcript),
+                look=look,
             )
         except PictureBusyError as exc:
             raise HTTPException(409, str(exc)) from None

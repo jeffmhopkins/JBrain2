@@ -1,6 +1,6 @@
 # RPG pack art: a pack's own look and its places, painted once
 
-> **Status:** Scheduled · **Last verified:** 2026-12-15 · **Waves:** A1◻️ A2◻️ A3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** A1✅ A2◻️ A3◻️
 
 The owner asked (2026-12-15) for reference pictures in the adventure packs, "for individual
 scenes or locations, or even just overall aesthetics", so a game's pictures carry the
@@ -21,7 +21,7 @@ whoever writes the pack (Claude, from the book), never shown to the owner for re
 
 ## 2. The pack format
 
-A setting pack's `pack.json` gains an optional `art` block:
+A setting pack (`rpg/setting.py`, YAML or JSON) gains an optional `art` block:
 
 ```json
 "art": {
@@ -33,7 +33,9 @@ A setting pack's `pack.json` gains an optional `art` block:
 }
 ```
 
-- `look` is appended to the house `STYLE` in every picture of a game on that pack.
+- `look` (at most 300 characters) follows the house `STYLE` in every picture of a game on that
+  pack. Shipped in A1; until A2 lands, any other key in `art` is refused, so a pack written
+  for it never loads with its places silently dropped.
 - `mood` and each place hold **words**, not image files. The box paints them itself on load,
   the same model that paints the scenes, so a pack carries no images and its art matches the
   house style by construction.
@@ -63,8 +65,8 @@ reloaded with changed words repaints only what changed.
 
 | Wave | Delivers |
 |---|---|
-| **A1** | The `art.look` line: loaded with the pack, appended to the style of its games' pictures. Mood pictures painted on load and used as the free-slot reference. |
-| **A2** | Places: the table, the paint-on-load queue, `frame_scene` `place`, and the painter using a place picture as image 1. |
+| **A1** ✅ | The `art.look` line: parsed with the pack (`Setting.look`), and put after the house style in its games' pictures, from the GM's triggers and *Picture this* alike. |
+| **A2** | Mood pictures and places: the table, the paint-on-load queue, a mood picture as the free-slot reference, `frame_scene` `place`, and the painter using a place picture as image 1. Mood moved here from A1 because a painted picture needs the table to live in. |
 | **A3** | Death Station's kit, written from the book: its look, mood and places, loaded on the box and checked with the edit probe before a game uses it. |
 
 ## 6. Open questions

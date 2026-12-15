@@ -75,6 +75,9 @@ class Store:
     async def notes(self, ctx: SessionContext, campaign: int, kind: str | None = None) -> Any:
         return [SimpleNamespace(visibility="table", body={"name": "Sela", "look": "Gray braid."})]
 
+    async def campaign(self, ctx: SessionContext, number: int) -> Any:
+        return SimpleNamespace(setting="death_station") if number == 7 else None
+
     async def set_game_pictures(self, ctx: SessionContext, number: int, *, on: bool) -> bool:
         self.seen.append(("switch", ctx))
         self.switched.append(on)
@@ -200,6 +203,7 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
         "faces": {},
         "scene_from": None,
         "hidden": set(),
+        "look": "",
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
@@ -272,3 +276,26 @@ def test_a_picture_is_served_only_once_painted_and_cached_by_its_own_url(tmp_pat
     assert stale.headers["cache-control"] == "private, no-cache"
     assert client.get("/api/rpg/games/3/pictures/2/image").status_code == 404  # painting
     assert client.get("/api/rpg/games/3/pictures/9/image").status_code == 404
+
+
+class Library:
+    def __init__(self, broken: bool = False) -> None:
+        self.broken = broken
+
+    async def get(self, ctx: SessionContext, setting_id: str) -> Any:
+        if self.broken:
+            raise OSError("unreadable")
+        return SimpleNamespace(look="Frost on steel." if setting_id == "death_station" else "")
+
+
+def test_picture_this_carries_the_game_s_pack_look(tmp_path: Path) -> None:
+    store, painter = Store(), Painter(tmp_path)
+    app = app_with(store, painter)
+    app.state.rpg_campaigns = SimpleNamespace(library=Library())
+    client = TestClient(app)
+    assert client.post("/api/rpg/games/3/pictures", json={"what": ""}).status_code == 202
+    assert painter.asked[0]["look"] == "Frost on steel."
+    # A pack that won't load paints in the house style alone, never not at all.
+    app.state.rpg_campaigns = SimpleNamespace(library=Library(broken=True))
+    assert client.post("/api/rpg/games/3/pictures", json={"what": ""}).status_code == 202
+    assert painter.asked[1]["look"] == ""

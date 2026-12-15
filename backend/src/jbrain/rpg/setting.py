@@ -44,6 +44,8 @@ CAST_MAX: Final = 200
 CAST_NAME_MAX: Final = 120
 NAMES_MAX: Final = 40
 SECTION_NAME_MAX: Final = 300
+# A pack's look rides in every picture prompt beside the scene's own words, so it stays a line.
+ART_LOOK_MAX: Final = 300
 
 
 RULESETS: Final = ("fitd", "traveller")
@@ -188,6 +190,9 @@ class Setting:
     books: tuple[str, ...] = ()
     # A Traveller ship's name, class and the stats the setting gives (traveller/ship.py).
     ship_spec: dict[str, Any] = field(default_factory=dict)
+    # The adventure's own look (RPG_PACK_ART_PLAN.md A1): a style line added to the house
+    # style of every picture painted in a game on this pack.
+    look: str = ""
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -428,6 +433,24 @@ def _optional_list(raw: dict[str, Any], key: str, where: str) -> list[dict[str, 
     return _list(raw, key, where) if raw.get(key) else []
 
 
+def _art(raw: dict[str, Any], where: str) -> str:
+    """The pack's `art` block, today only its `look`. Any other key is refused rather than
+    ignored, so a pack written for a later wave fails loudly on a box that can't use it."""
+    art = raw.get("art")
+    if art is None:
+        return ""
+    if not isinstance(art, dict):
+        raise SettingError(f"{where}: `art` must be a mapping")
+    extra = sorted(str(k) for k in art if k != "look")
+    if extra:
+        raise SettingError(f"{where}: `art` holds only `look` on this box, not `{extra[0]}`")
+    look = " ".join(_free_text(art, "look", f"{where} art").split())
+    if len(look) > ART_LOOK_MAX:
+        raise SettingError(f"{where}: `art.look` is at most {ART_LOOK_MAX} characters")
+    # Its own sentence: a bare "frost on steel" would run on into the scene's words.
+    return look if not look or look[-1] in ".!?" else f"{look}."
+
+
 def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:
     raw = read_yaml(text, where, MAX_PACK_CHARS)
     ruleset = raw.get("ruleset", DEFAULT_RULESET)
@@ -502,6 +525,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         rules_pack=rules_pack,
         books=books,
         ship_spec=ship_spec,
+        look=_art(raw, where),
     )
 
 

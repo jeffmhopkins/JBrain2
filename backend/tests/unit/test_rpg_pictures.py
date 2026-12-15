@@ -25,6 +25,7 @@ from jbrain.rpg.pictures import (
     ScenePainter,
     picture_prompt,
 )
+from jbrain.rpg.setting import ART_LOOK_MAX
 
 CTX = SessionContext(principal_id="o1", principal_kind="owner")
 
@@ -155,6 +156,12 @@ def test_the_prompt_is_the_style_the_place_and_what_is_seen_cut_at_a_sentence() 
     assert picture_prompt("Bay two is dark.", place="Bay two") == (
         f"{STYLE} Bay two is dark. {NO_TEXT}"
     )
+
+
+def test_a_pack_s_look_follows_the_house_style() -> None:
+    got = picture_prompt("The hatch.", look=" Frost on\n steel. ")
+    assert got == f"{STYLE} Frost on steel. The hatch. {NO_TEXT}"
+    assert picture_prompt("The hatch.", look="  ") == f"{STYLE} The hatch. {NO_TEXT}"
 
 
 def test_the_people_named_are_painted_from_their_looks() -> None:
@@ -576,6 +583,20 @@ async def test_a_face_is_sent_only_for_who_the_prompt_still_names() -> None:
     await p.paint(CTX, 1, at=1, source="moment", words="Dust.", place=place, faces=gort)
     await drain(p)
     assert render.edits == [] and len(render.asked) == 2
+
+
+async def test_the_pack_s_look_is_in_the_prompt_painted_and_stored() -> None:
+    render, store = FakeRender(), FakeStore()
+    p = painter(render, store, FakeBlobs(), FakeBlobs())
+    await p.paint(CTX, 1, at=0, source="scene", words="The hold.", look="Frost on steel.")
+    await drain(p)
+    want = f"{STYLE} Frost on steel. The hold. {NO_TEXT}"
+    assert render.asked[0]["prompt"] == want
+    assert list(store.rows.values())[0]["prompt"] == want
+    # A look past its cap (a caller that skipped the pack's parse) is still cut.
+    assert len(picture_prompt("", look="x" * 900)) == len(STYLE) + 1 + ART_LOOK_MAX + 1 + len(
+        NO_TEXT
+    )
 
 
 async def test_the_face_book_holds_each_seated_character_s_portrait() -> None:

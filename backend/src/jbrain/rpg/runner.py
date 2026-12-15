@@ -1822,6 +1822,7 @@ class RpgRunner:
         except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
             log.warning("rpg.face_book_failed", game=game, exc_info=True)
             faces = {}
+        look = await self._pack_look(ctx, campaign_id)
         hidden = taken_back(transcript)
         scene = table.state.get("scene") or {}
         for request in requests:
@@ -1849,9 +1850,21 @@ class RpgRunner:
                 if request["source"] == "scene"
                 else pictures.scene_start(transcript, at),
                 hidden=hidden,
+                look=look,
             )
             if number is not None:
                 self._painted_at[game] = at
+
+    async def _pack_look(self, ctx: SessionContext, campaign_id: int) -> str:
+        """The campaign's pack's own picture look, or none: a picture paints in the house
+        style alone rather than not at all."""
+        try:
+            campaign = await self._store.campaign(ctx, campaign_id)
+            setting = None if campaign is None else await self._setting(ctx, campaign.setting)
+        except Exception:  # noqa: BLE001 — a picture paints without its pack's look
+            log.warning("rpg.pack_look_failed", campaign=campaign_id, exc_info=True)
+            return ""
+        return setting.look if setting is not None else ""
 
     async def _referee_call(
         self,
