@@ -290,8 +290,8 @@ chat attachments, so no separate upload route is needed.
   - **Music.** A style that suits the subject, instrumental. Used as given when the owner
     named a track.
   - **Narration.** Only when asked or when the brief is a story. One short line per shot
-    at most, with the default voice.
-  - **Length.** 60 s when unsaid, and never over 3 minutes without the owner saying so.
+    at most, in the owner's read-aloud voice.
+  - **Length.** The track's length when one is named, else 60 s, and never over 3 minutes without the owner saying so.
   - **Cost.** Say up front when painting and composing will take several minutes of GPU
     time. Never ask a question back that a sensible default answers.
 - **Model.** Jerv's chat model writes the spec. A text-only route works, because the tool
