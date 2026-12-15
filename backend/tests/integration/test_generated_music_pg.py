@@ -365,6 +365,7 @@ def test_generate_list_serve_and_delete(
         "language",
         "mediaType",
         "loopBars",
+        "lyricCheck",
         "title",
         "starred",
         "tags",
@@ -377,7 +378,7 @@ def test_generate_list_serve_and_delete(
         [],
         True,
     )
-    assert (track["lyrics"], track["language"]) == ("", "en")
+    assert (track["lyrics"], track["language"], track["lyricCheck"]) == ("", "en", None)
     assert (track["mediaType"], track["loopBars"]) == ("audio/mpeg", None)
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
     assert fake.last_music is not None and fake.last_music.duration_s == 30.0
