@@ -14,7 +14,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -67,6 +67,8 @@ class BlobLocks:
         self.locks: dict[str, asyncio.Lock] = {}
         self.videos = videos
         self.held: set[str] = set()
+        # Each reference check's owner_scoped: a narrowed one would hide firewalled rows.
+        self.narrowed: list[bool] = []
 
     async def lock(self, session: FakeSession, shas: Any) -> list[str]:
         keys = sorted({s for s in shas if s is not None})
@@ -78,7 +80,8 @@ class BlobLocks:
             session.held.append(lock)
         return keys
 
-    async def referenced(self, _session: object, sha: str, **_kw: object) -> bool:
+    async def referenced(self, session: FakeSession, sha: str, **_kw: object) -> bool:
+        self.narrowed.append(session.ctx.owner_scoped)
         cols = ("blob_sha256", "source_sha256", "poster_sha256", "html_sha256")
         rows = self.videos.rows.values() if self.videos is not None else ()
         return sha in self.held or any(getattr(r, c) == sha for r in rows for c in cols)
@@ -1033,6 +1036,43 @@ async def test_a_row_deleted_mid_fetch_frees_what_it_stored() -> None:
 
     _on_poster_put(rig, _delete)
     await rig.service.wait(row.id, 5)
+    assert set(rig.blobs.data) == {rig.page}
+
+
+async def test_a_chat_scoped_render_frees_under_a_scope_that_sees_every_domain() -> None:
+    """A render started from a health-only chat checks references owner-wide: its own scope
+    would hide a health attachment holding the same bytes and report them free."""
+    rig = await _rig()
+    narrowed = replace(OWNER, domain_scopes=("health",), owner_scoped=True)
+    row = await rig.service.start_render(
+        narrowed, html=PAGE, width=1280, height=720, agent_session_id=CHAT, title="Beach day"
+    )
+
+    async def _delete() -> None:
+        del rig.videos.rows[row.id]
+
+    _on_poster_put(rig, _delete)
+    await rig.service.wait(row.id, 5)
+    assert rig.locks.narrowed and not any(rig.locks.narrowed)
+    assert set(rig.blobs.data) == {rig.page}
+
+
+async def test_a_refetch_that_fails_frees_what_the_render_stored() -> None:
+    """The stream is freed under the fetch and cannot be fetched again: the render fails,
+    and the poster it stored, which no row will name, goes with it."""
+    rig = await _rig()
+    mp4 = hashlib.sha256(MP4).hexdigest()
+    other = rig.videos.add(status="ready", blob_sha256=mp4)
+
+    async def _delete_other() -> None:
+        del rig.videos.rows[other.id]
+        await _free(rig, mp4)
+        rig.sidecar.output_status = 500
+
+    _on_poster_put(rig, _delete_other)
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert row.status == "failed"
     assert set(rig.blobs.data) == {rig.page}
 
 

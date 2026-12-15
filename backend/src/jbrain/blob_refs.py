@@ -226,6 +226,10 @@ async def lock_blobs(session: AsyncSession, shas: Iterable[str | None]) -> list[
     lock: a freer around check-plus-unlink (`free_unreferenced`), a writer from the row's
     write through its commit, re-checking under it that its file is still there. Sorted,
     so two sessions locking overlapping sets cannot deadlock.
+
+    Taken today by a video's delete, a render's finish and JShare's `find_or_add`. JShare's
+    own upload and item delete do not take it yet, so a byte-identical file shared through
+    them can still race those three; it costs a missing file only on an exact collision.
     """
     held = sorted({s for s in shas if s is not None})
     for sha in held:
