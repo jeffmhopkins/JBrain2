@@ -1628,6 +1628,14 @@ function unescapeJsonText(raw: string): string {
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   const preview = unescapeJsonText(draft.tail.slice(-DRAFT_PREVIEW_CHARS));
+  // The tail is its own four-line window inside the trace, kept on its newest line, so a
+  // long argument doesn't push the reasoning out of view (owner, 2026-12-15).
+  const tail = useRef<HTMLSpanElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin on every new chunk (the effect reads the DOM, not `preview`).
+  useLayoutEffect(() => {
+    const el = tail.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [preview]);
   return (
     <>
       <span className="fb-think-tool live">
@@ -1637,7 +1645,9 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
         <span className="fb-think-name">Writing {draft.name || "a tool call"}</span>
         <span className="fb-think-arg">{charCount(draft.chars)}</span>
       </span>
-      <span className="fb-draft-tail">{preview}</span>
+      <span ref={tail} className="fb-draft-tail">
+        {preview}
+      </span>
     </>
   );
 }
