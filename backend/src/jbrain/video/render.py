@@ -9,19 +9,29 @@ page's head. A page that reaches for the internet is refused here, before the si
 and the api only polls it. Unlike music's jobs these survive a restart in the row itself, which
 records the sidecar's job id, so the boot sweep can re-attach a render the sidecar still has
 or say plainly that the box restarted under it. One render runs at a time, the sidecar's own
-limit; a second waits up to ten minutes and is then refused with that reason on its card.
+limit, and at most one more waits behind it; a request past that is refused at once. A queued
+render holds only what names its bytes: the project is fetched and packed once it holds the
+renderer, so two queued 1 GB projects never sit in memory together.
+
+**Where the bytes come from.** This layer never takes a blob sha from its caller. A page comes
+in as a draft id, checked against the chat, or as page text the service stores itself; assets
+come in only as a manifest id, a row only V2's `video_assets` resolver writes, after resolving
+every picture, clip and track under the chat's own read context. A caller that could name a
+sha could otherwise render any blob on the box into a video it can watch. A re-render reuses
+its source row's page and manifest, which this service recorded.
+
+Errors on a row are one short sentence per kind of failure; the sidecar's own detail is logged.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib.resources
 import re
 import time
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -29,10 +39,17 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo, VideoAssetsRepo
+from jbrain.models.video import (
+    GeneratedVideo,
+    GeneratedVideoRepo,
+    VideoAssetsRepo,
+    VideoDraftRepo,
+)
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.storage import BlobStore
+from jbrain.video.audio_data import AUDIO_DATA_PATH, JB_AUDIO_PATH, jb_audio_js
 from jbrain.videorender import (
+    MAX_PROJECT_BYTES,
     QUALITIES,
     RenderJob,
     VideoRenderClient,
@@ -46,32 +63,68 @@ log = structlog.get_logger(__name__)
 MAX_HTML_BYTES = 2 * 1024 * 1024
 # Per audio or video file (plan §7); pictures are held to 40 MP where they are taken in.
 MAX_ASSET_BYTES = 100 * 1024 * 1024
+MAX_ENTRIES = 64
+# Renders this process holds at once: the one on the renderer and one waiting.
+MAX_LIVE = 2
 QUEUE_WAIT_S = 600.0
 POLL_S = 1.0
-RESTARTED = "the box restarted mid-render"
+# A status poll that fails transiently is retried this many times, backing off, before the
+# render is given up: a sidecar busy encoding can miss one answer without losing the video.
+STATUS_RETRIES = 5
+MAX_BACKOFF_S = 30.0
 NOTIFY_KIND = "video_ready"
 
-AUDIO_DATA_PATH = "audio/audio-data.js"
-JB_AUDIO_PATH = "vendor/jb-audio.js"
+# The sidecar's own render timeout (deploy/videorender/server.py `_run_job`): 300 s plus 20 s
+# per declared second of video, at most 900 s of it, a minute when the page declares none.
+# The api waits that long plus a margin for the poster and the hand-off, so a sidecar that
+# hangs without ever ending the job cannot hold the renderer for good.
+SIDECAR_BASE_S = 300.0
+SIDECAR_S_PER_VIDEO_S = 20.0
+SIDECAR_MAX_VIDEO_S = 900.0
+SIDECAR_DEFAULT_VIDEO_S = 60.0
+FOLLOW_MARGIN_S = 300.0
+MAX_FOLLOW_S = SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * SIDECAR_MAX_VIDEO_S + FOLLOW_MARGIN_S
+
+# What a row says, one sentence per kind of failure.
+RESTARTED = "the box restarted mid-render"
+FAILED = "the renderer could not make this video"
+UNREACHABLE = "the video renderer did not answer"
+BUSY = "the renderer stayed busy with something else; ask again once it is free"
+TOO_LONG = "the render ran past its time limit and was stopped"
+CANCELLED = "the render was cancelled"
+CRASHED = "the render stopped on an unexpected error"
+QUEUE_FULL = "two videos are already rendering or waiting; ask again once one is done"
+ALREADY = "a full-quality copy of this video is already rendering"
+
 _SCRIPTS = f'<script src="{AUDIO_DATA_PATH}"></script><script src="{JB_AUDIO_PATH}"></script>'
 
 # A manifest name becomes a path in the project: one plain file name, nothing that climbs.
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
 _HEAD = re.compile(r"<head(?:\s[^>]*)?>", re.IGNORECASE)
 _HTML = re.compile(r"<html(?:\s[^>]*)?>", re.IGNORECASE)
 _SCRIPT = re.compile(r"<script\b", re.IGNORECASE)
+# The same two patterns the sidecar reads a page's declared length with.
+_DURATION = (
+    re.compile(r'data-composition-id="[^"]*"[^>]*?data-duration="([\d.]+)"'),
+    re.compile(r'data-duration="([\d.]+)"[^>]*?data-composition-id='),
+)
 
 
 class VideoProjectError(ValueError):
     """The page or its assets cannot make a project. The message is fit for Jerv or the card."""
 
 
-def jb_audio_js() -> bytes:
-    """T1's vendored helper, shipped from the package (v1 contract: `video/jb_audio.js`)."""
-    try:
-        return importlib.resources.files("jbrain.video").joinpath("jb_audio.js").read_bytes()
-    except (FileNotFoundError, OSError) as exc:
-        raise VideoProjectError("the jb-audio helper is not installed in this build") from exc
+class VideoBusyError(VideoProjectError):
+    """The renderer has as much queued as it takes; the route answers 409."""
+
+
+class _Stopped(Exception):
+    """A render ended for a reason the row states in `message`; `detail` goes to the log."""
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(detail or message)
+        self.message = message
 
 
 def inject_audio_scripts(html: str) -> str:
@@ -90,6 +143,25 @@ def inject_audio_scripts(html: str) -> str:
     return html[:at] + _SCRIPTS + html[at:]
 
 
+def follow_limit_for(html: str) -> float:
+    """How long the api follows a render of `html` before giving it up."""
+    seconds = SIDECAR_DEFAULT_VIDEO_S
+    for pattern in _DURATION:
+        if (match := pattern.search(html)) is not None:
+            with contextlib.suppress(ValueError):
+                seconds = float(match.group(1))
+            break
+    seconds = min(seconds, SIDECAR_MAX_VIDEO_S)
+    return SIDECAR_BASE_S + SIDECAR_S_PER_VIDEO_S * seconds + FOLLOW_MARGIN_S
+
+
+def _helper() -> bytes:
+    try:
+        return jb_audio_js()
+    except OSError as exc:
+        raise VideoProjectError("the jb-audio helper is not installed in this build") from exc
+
+
 def _entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for key in ("pictures", "clips", "narration"):
@@ -100,19 +172,76 @@ def _entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     track = manifest.get("track")
     if track:
         entries.append(track)
+    if len(entries) > MAX_ENTRIES:
+        raise VideoProjectError(f"a video takes at most {MAX_ENTRIES} assets")
     for entry in entries:
         if not isinstance(entry, dict):
             raise VideoProjectError("a manifest entry is not an object")
     return entries
 
 
-async def _fetch(blobs: BlobStore, sha: object, what: str) -> bytes:
-    if not isinstance(sha, str) or not await blobs.exists(sha):
+async def _size(blobs: BlobStore, sha: object) -> int | None:
+    """A stored blob's size without reading it; None when it is not stored."""
+    if not isinstance(sha, str) or not _SHA.match(sha) or not await blobs.exists(sha):
+        return None
+    try:
+        return (await asyncio.to_thread(blobs.path_for(sha).stat)).st_size
+    except OSError:
+        return None
+
+
+@dataclass(frozen=True)
+class _Part:
+    path: str
+    sha256: str
+    size: int
+    what: str
+
+
+async def _part(blobs: BlobStore, path: str, sha: object, what: str) -> _Part:
+    size = await _size(blobs, sha)
+    if size is None:
         raise VideoProjectError(f"{what} is no longer stored")
-    data = await blobs.get(sha)
-    if len(data) > MAX_ASSET_BYTES:
+    if size > MAX_ASSET_BYTES:
         raise VideoProjectError(f"{what} is over 100 MB")
-    return data
+    return _Part(path, str(sha), size, what)
+
+
+def _check_page(html: str) -> None:
+    if len(html.encode()) > MAX_HTML_BYTES:
+        raise VideoProjectError("the page is over 2 MB")
+    remote = remote_references(html)
+    if remote:
+        raise VideoProjectError(
+            "the page references the internet, which the renderer cannot reach: "
+            + ", ".join(remote[:3])
+        )
+
+
+async def check_project(
+    html: str, manifest: dict[str, Any] | None, blobs: BlobStore
+) -> list[_Part]:
+    """Everything `build_project` would refuse, found without reading an asset: the files the
+    project takes from the BlobStore, each stat'd, with their total held under 1 GB."""
+    _check_page(html)
+    manifest = manifest or {}
+    parts: list[_Part] = []
+    seen: set[str] = set()
+    for entry in _entries(manifest):
+        name = entry.get("name")
+        if not isinstance(name, str) or not _NAME.match(name):
+            raise VideoProjectError(f"asset name {name!r} is not a plain file name")
+        if name in seen:
+            raise VideoProjectError(f"two assets are both named {name}")
+        seen.add(name)
+        parts.append(await _part(blobs, f"assets/{name}", entry.get("sha256"), f"asset {name}"))
+    track = manifest.get("track")
+    if track:
+        sha = track.get("audio_data_sha256")
+        parts.append(await _part(blobs, AUDIO_DATA_PATH, sha, "the track's audio data"))
+    if sum(p.size for p in parts) > MAX_PROJECT_BYTES:
+        raise VideoProjectError("the project is over 1 GB")
+    return parts
 
 
 async def build_project(
@@ -124,30 +253,21 @@ async def build_project(
 ) -> dict[str, bytes]:
     """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio`
     overrides the packaged helper, for tests and for a build that ships it elsewhere."""
-    if len(html.encode()) > MAX_HTML_BYTES:
-        raise VideoProjectError("the page is over 2 MB")
-    remote = remote_references(html)
-    if remote:
-        raise VideoProjectError(
-            "the page references the internet, which the renderer cannot reach: "
-            + ", ".join(remote[:3])
-        )
-    manifest = manifest or {}
+    parts = await check_project(html, manifest, blobs)
     files: dict[str, bytes] = {}
-    for entry in _entries(manifest):
-        name = entry.get("name")
-        if not isinstance(name, str) or not _NAME.match(name):
-            raise VideoProjectError(f"asset name {name!r} is not a plain file name")
-        path = f"assets/{name}"
-        if path in files:
-            raise VideoProjectError(f"two assets are both named {name}")
-        files[path] = await _fetch(blobs, entry.get("sha256"), f"asset {name}")
-    track = manifest.get("track")
-    if track:
-        files[AUDIO_DATA_PATH] = await _fetch(
-            blobs, track.get("audio_data_sha256"), "the track's audio data"
-        )
-        files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else jb_audio_js()
+    total = 0
+    for part in parts:
+        # Checked again as it is read: the stat above may be minutes old by now.
+        size = (await _part(blobs, part.path, part.sha256, part.what)).size
+        if total + size > MAX_PROJECT_BYTES:
+            raise VideoProjectError("the project is over 1 GB")
+        data = await blobs.get(part.sha256)
+        if len(data) > MAX_ASSET_BYTES:
+            raise VideoProjectError(f"{part.what} is over 100 MB")
+        total += len(data)
+        files[part.path] = data
+    if manifest and manifest.get("track"):
+        files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
     files["index.html"] = html.encode()
     return files
@@ -160,9 +280,38 @@ class _Live:
     done: asyncio.Event
     ctx: SessionContext
     notify: bool
+    html_sha256: str = ""
+    manifest: dict[str, Any] | None = field(default=None, repr=False)
+    fps: int = 30
+    quality: str = "draft"
     job_id: str | None = None
     queued: bool = True
     cancelled: bool = False
+
+
+def _row_message(exc: BaseException) -> str:
+    if isinstance(exc, VideoProjectError):
+        return str(exc)
+    if isinstance(exc, _Stopped):
+        return exc.message
+    if isinstance(exc, VideoRenderError):
+        if exc.status == 404:
+            return RESTARTED  # the sidecar lost the job: it was recreated under the render
+        if exc.status == 409:
+            return BUSY
+        if exc.status is None or exc.status >= 500:
+            return UNREACHABLE
+        return FAILED
+    return CRASHED
+
+
+def _check_quality(quality: str) -> None:
+    if quality not in QUALITIES:
+        raise VideoProjectError(f"quality must be one of {sorted(QUALITIES)}")
+
+
+def _transient(exc: VideoRenderError) -> bool:
+    return exc.status is None or exc.status >= 500
 
 
 class VideoRenderService:
@@ -175,8 +324,10 @@ class VideoRenderService:
         notify: NotifyBus | None = None,
         videos: GeneratedVideoRepo | None = None,
         assets: VideoAssetsRepo | None = None,
+        drafts: VideoDraftRepo | None = None,
         poll_s: float = POLL_S,
         queue_wait_s: float = QUEUE_WAIT_S,
+        follow_limit_s: float | None = None,
         jb_audio: bytes | None = None,
     ) -> None:
         self._maker = maker
@@ -185,12 +336,17 @@ class VideoRenderService:
         self._notify = notify
         self._videos = videos or GeneratedVideoRepo()
         self._assets = assets or VideoAssetsRepo()
+        self._drafts = drafts or VideoDraftRepo()
         self._poll_s = poll_s
         self._queue_wait_s = queue_wait_s
+        # Overrides the per-page limit, for tests.
+        self._follow_limit_s = follow_limit_s
         self._jb_audio = jb_audio
         # The sidecar renders one job at a time; holding this is holding the renderer.
         self._lock = asyncio.Lock()
         self._live: dict[uuid.UUID, _Live] = {}
+        # Requests between their queue check and their row: they count against the queue.
+        self._admitting = 0
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -204,61 +360,150 @@ class VideoRenderService:
             return None
         return {"queued": live.queued, "job_id": live.job_id, "notify": live.notify}
 
-    async def _project(
-        self,
-        session: AsyncSession,
-        *,
-        html_sha256: str,
-        manifest_id: uuid.UUID | None,
-        agent_session_id: uuid.UUID | None,
-    ) -> bytes:
-        manifest: dict[str, Any] | None = None
-        if manifest_id is not None:
-            found = await self._assets.get(session, manifest_id)
-            # A chat's tool may only render its own chat's assets.
-            if found is None or (
-                agent_session_id is not None and found.agent_session_id != agent_session_id
-            ):
-                raise VideoProjectError("the chat's video assets are gone")
-            manifest = found.manifest
-        if not await self._blobs.exists(html_sha256):
+    async def _manifest(
+        self, session: AsyncSession, manifest_id: uuid.UUID | None, chat: uuid.UUID | None
+    ) -> dict[str, Any] | None:
+        if manifest_id is None:
+            return None
+        found = await self._assets.get(session, manifest_id)
+        # A chat renders only its own chat's assets, and no chat matches no manifest.
+        if found is None or chat is None or found.agent_session_id != chat:
+            raise VideoProjectError("the chat's video assets are gone")
+        return found.manifest
+
+    async def _read_page(self, sha: str) -> str:
+        size = await _size(self._blobs, sha)
+        if size is None:
             raise VideoProjectError("the page is no longer stored")
-        html = (await self._blobs.get(html_sha256)).decode("utf-8", errors="replace")
-        files = await build_project(html, manifest, self._blobs, jb_audio=self._jb_audio)
-        try:
-            return await asyncio.to_thread(pack_project, files)
-        except VideoRenderError as exc:
-            raise VideoProjectError(str(exc)) from exc
+        if size > MAX_HTML_BYTES:
+            raise VideoProjectError("the page is over 2 MB")
+        return (await self._blobs.get(sha)).decode("utf-8", errors="replace")
 
     async def start_render(
         self,
         ctx: SessionContext,
         *,
-        html_sha256: str,
+        agent_session_id: uuid.UUID,
         width: int,
         height: int,
+        draft_id: uuid.UUID | None = None,
+        html: str | None = None,
+        manifest_id: uuid.UUID | None = None,
         fps: int = 30,
         quality: str = "draft",
-        agent_session_id: uuid.UUID | None = None,
-        manifest_id: uuid.UUID | None = None,
         title: str = "",
         recipe: str | None = None,
         notify_when_done: bool = False,
     ) -> GeneratedVideo:
-        """Build and pack the project, record a `rendering` row and start the render in the
-        background. A project that cannot be built raises `VideoProjectError` and records
-        nothing; everything after that lands on the row."""
-        if not self._client.enabled:
-            raise VideoProjectError("video rendering is not configured on this box")
-        if quality not in QUALITIES:
-            raise VideoProjectError(f"quality must be one of {sorted(QUALITIES)}")
-        async with scoped_session(self._maker, ctx) as session:
-            project = await self._project(
-                session,
-                html_sha256=html_sha256,
+        """Check the project, record a `rendering` row and start the render in the background.
+
+        The page is exactly one of `draft_id` (the chat's own draft, whose manifest is used
+        unless `manifest_id` names another of the chat's) or `html`, page text this stores.
+        A recipe's page is passed as `html` with `recipe` naming it. A project that cannot be
+        built raises `VideoProjectError` and records nothing; a full queue raises
+        `VideoBusyError`; everything after the row lands on the row."""
+        if (draft_id is None) == (html is None):
+            raise VideoProjectError("give the page as a draft or as page text, not both")
+        _check_quality(quality)
+        async with self._admit():
+            async with scoped_session(self._maker, ctx) as session:
+                if draft_id is not None:
+                    draft = await self._drafts.get(
+                        session, draft_id, agent_session_id=agent_session_id
+                    )
+                    if draft is None:
+                        raise VideoProjectError("the chat's video draft is gone")
+                    page_sha: str | None = draft.html_sha256
+                    manifest_id = manifest_id or draft.manifest_id
+                else:
+                    page_sha = None
+                manifest = await self._manifest(session, manifest_id, agent_session_id)
+            page = html if html is not None else await self._read_page(page_sha or "")
+            await check_project(page, manifest, self._blobs)
+            if page_sha is None:
+                page_sha = await self._blobs.put(page.encode())
+            return await self._record(
+                ctx,
+                html_sha256=page_sha,
+                manifest=manifest,
                 manifest_id=manifest_id,
                 agent_session_id=agent_session_id,
+                width=width,
+                height=height,
+                fps=fps,
+                quality=quality,
+                title=title,
+                recipe=recipe,
+                notify=notify_when_done,
             )
+
+    async def rerender(
+        self, ctx: SessionContext, video_id: str, *, quality: str = "standard"
+    ) -> GeneratedVideo | None:
+        """The same page and assets again, at `quality`, as a new video. None for an id the
+        context cannot see. The owner asked from the card and may leave it, so it notifies."""
+        _check_quality(quality)
+        async with self._admit():
+            async with scoped_session(self._maker, ctx) as session:
+                source = await self._videos.get(session, video_id)
+                if source is None:
+                    return None
+                for other in await self._videos.rendering(session):
+                    if (other.html_sha256, other.manifest_id, other.quality) == (
+                        source.html_sha256,
+                        source.manifest_id,
+                        quality,
+                    ) and other.id != source.id:
+                        raise VideoBusyError(ALREADY)
+                manifest = await self._manifest(
+                    session, source.manifest_id, source.agent_session_id
+                )
+            page = await self._read_page(source.html_sha256)
+            await check_project(page, manifest, self._blobs)
+            return await self._record(
+                ctx,
+                html_sha256=source.html_sha256,
+                manifest=manifest,
+                manifest_id=source.manifest_id,
+                agent_session_id=source.agent_session_id,
+                width=source.width,
+                height=source.height,
+                fps=source.fps,
+                quality=quality,
+                title=source.title,
+                recipe=source.recipe,
+                notify=True,
+            )
+
+    @contextlib.asynccontextmanager
+    async def _admit(self) -> AsyncIterator[None]:
+        if not self._client.enabled:
+            raise VideoProjectError("video rendering is not configured on this box")
+        if len(self._live) + self._admitting >= MAX_LIVE:
+            raise VideoBusyError(QUEUE_FULL)
+        self._admitting += 1
+        try:
+            yield
+        finally:
+            self._admitting -= 1
+
+    async def _record(
+        self,
+        ctx: SessionContext,
+        *,
+        html_sha256: str,
+        manifest: dict[str, Any] | None,
+        manifest_id: uuid.UUID | None,
+        agent_session_id: uuid.UUID | None,
+        width: int,
+        height: int,
+        fps: int,
+        quality: str,
+        title: str,
+        recipe: str | None,
+        notify: bool,
+    ) -> GeneratedVideo:
+        async with scoped_session(self._maker, ctx) as session:
             row = await self._videos.insert(
                 session,
                 html_sha256=html_sha256,
@@ -271,33 +516,18 @@ class VideoRenderService:
                 title=title,
                 recipe=recipe,
             )
-        live = _Live(done=asyncio.Event(), ctx=ctx, notify=notify_when_done)
-        self._live[row.id] = live
-        self._spawn(self._run(row.id, live, project, fps=fps, quality=quality))
-        return row
-
-    async def rerender(
-        self, ctx: SessionContext, video_id: str, *, quality: str = "standard"
-    ) -> GeneratedVideo | None:
-        """The same page and assets again, at `quality`, as a new video. None for an id the
-        context cannot see. The owner asked from the card and may leave it, so it notifies."""
-        async with scoped_session(self._maker, ctx) as session:
-            source = await self._videos.get(session, video_id)
-        if source is None:
-            return None
-        return await self.start_render(
-            ctx,
-            html_sha256=source.html_sha256,
-            width=source.width,
-            height=source.height,
-            fps=source.fps,
+        live = _Live(
+            done=asyncio.Event(),
+            ctx=ctx,
+            notify=notify,
+            html_sha256=html_sha256,
+            manifest=manifest,
+            fps=fps,
             quality=quality,
-            agent_session_id=source.agent_session_id,
-            manifest_id=source.manifest_id,
-            title=source.title,
-            recipe=source.recipe,
-            notify_when_done=True,
         )
+        self._live[row.id] = live
+        self._spawn(self._run(row.id, live))
+        return row
 
     async def wait(self, video_id: uuid.UUID | str, timeout_s: float) -> bool:
         """Wait up to `timeout_s` for a render; True once it is no longer running here. A wait
@@ -315,7 +545,8 @@ class VideoRenderService:
         return True
 
     async def cancel(self, video_id: uuid.UUID) -> None:
-        """Stop a render this process runs (its row is being deleted)."""
+        """Stop a render this process runs (its row is being deleted): nothing more is stored
+        for it."""
         live = self._live.get(video_id)
         if live is None:
             return
@@ -333,22 +564,30 @@ class VideoRenderService:
         async with scoped_session(self._maker, ctx) as session:
             await self._videos.update_outcome(session, video_id, **values)
 
-    async def _start_job(
-        self, project: bytes, *, fps: int, quality: str, deadline: float
-    ) -> RenderJob:
+    async def _start_job(self, project: bytes, live: _Live, *, deadline: float) -> RenderJob:
         """Start the sidecar job, waiting out a 409 (a debug probe holds it) until the
         deadline: the same ten minutes the queue promises."""
         while True:
             try:
-                return await self._client.start(project, fps=fps, quality=quality)
+                return await self._client.start(project, fps=live.fps, quality=live.quality)
             except VideoRenderError as exc:
                 if exc.status != 409 or time.monotonic() + self._poll_s > deadline:
                     raise
             await asyncio.sleep(self._poll_s)
 
-    async def _run(
-        self, video_id: uuid.UUID, live: _Live, project: bytes, *, fps: int, quality: str
-    ) -> None:
+    async def _pack(self, live: _Live) -> tuple[bytes, float]:
+        """The project, fetched now that this render holds the renderer, and how long to
+        follow it."""
+        html = await self._read_page(live.html_sha256)
+        files = await build_project(html, live.manifest, self._blobs, jb_audio=self._jb_audio)
+        try:
+            packed = await asyncio.to_thread(pack_project, files)
+        except VideoRenderError as exc:
+            raise VideoProjectError(str(exc)) from exc
+        limit = self._follow_limit_s if self._follow_limit_s is not None else follow_limit_for(html)
+        return packed, limit
+
+    async def _run(self, video_id: uuid.UUID, live: _Live) -> None:
         deadline = time.monotonic() + self._queue_wait_s
         try:
             try:
@@ -366,28 +605,62 @@ class VideoRenderService:
                 if live.cancelled:
                     await self._ended(video_id, live, ok=False)
                     return
-                job = await self._start_job(project, fps=fps, quality=quality, deadline=deadline)
+                project, limit_s = await self._pack(live)
+                job = await self._start_job(project, live, deadline=deadline)
                 del project
-                if live.cancelled:
-                    with contextlib.suppress(VideoRenderError):
-                        await self._client.delete(job.id)
-                    await self._ended(video_id, live, ok=False)
-                    return
                 live.job_id, live.queued = job.id, False
-                await self._set(live.ctx, video_id, sidecar_job_id=job.id)
-                await self._follow(video_id, live, job)
+                await self._drive(video_id, live, job, until=time.monotonic() + limit_s)
             finally:
                 self._lock.release()
-        except VideoRenderError as exc:
-            await self._fail(live, video_id, str(exc))
         except Exception as exc:  # noqa: BLE001 - a render that dies must not read as running
-            log.warning("video.render_crashed", video_id=str(video_id), exc_info=True)
-            await self._fail(live, video_id, f"{type(exc).__name__}: {exc}")
+            await self._failed(live, video_id, exc)
 
-    async def _follow(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
-        """Poll the sidecar until the job ends, keeping the row's progress current."""
+    async def _drive(
+        self, video_id: uuid.UUID, live: _Live, job: RenderJob, *, until: float
+    ) -> None:
+        """Follow a started job to its end. Whatever stops it short, the sidecar's job is
+        deleted: a failed job left there would hold its scratch disk, and a running one the
+        renderer."""
+        try:
+            if not live.cancelled:
+                await self._set(live.ctx, video_id, sidecar_job_id=job.id)
+                final = await self._follow(video_id, live, job, until=until)
+                if final is not None and not live.cancelled:
+                    if final.state != "done":
+                        reason = CANCELLED if final.state == "cancelled" else FAILED
+                        raise _Stopped(reason, final.error)
+                    await self._finish(video_id, live, final)
+                    return
+        except Exception:
+            with contextlib.suppress(VideoRenderError):
+                await self._client.delete(job.id)
+            raise
+        with contextlib.suppress(VideoRenderError):
+            await self._client.delete(job.id)
+        await self._ended(video_id, live, ok=False)
+
+    async def _status(self, job_id: str) -> RenderJob:
+        for attempt in range(STATUS_RETRIES + 1):
+            try:
+                return await self._client.status(job_id)
+            except VideoRenderError as exc:
+                if not _transient(exc) or attempt == STATUS_RETRIES:
+                    raise
+                log.info("video.status_retry", job_id=job_id, attempt=attempt + 1, error=str(exc))
+            await asyncio.sleep(min(MAX_BACKOFF_S, self._poll_s * 2 ** (attempt + 1)))
+        raise AssertionError("unreachable")
+
+    async def _follow(
+        self, video_id: uuid.UUID, live: _Live, job: RenderJob, *, until: float
+    ) -> RenderJob | None:
+        """Poll the sidecar until the job ends, keeping the row's progress current. None when
+        the render was cancelled under it."""
         seen = (-1, -1)
         while job.state == "running":
+            if live.cancelled:
+                return None
+            if time.monotonic() > until:
+                raise _Stopped(TOO_LONG, f"followed past the limit, at frame {job.done}")
             if (job.done, job.total) != seen:
                 seen = (job.done, job.total)
                 progress = min(0.99, job.done / job.total) if job.total else 0.0
@@ -399,11 +672,8 @@ class VideoRenderService:
                     progress=progress,
                 )
             await asyncio.sleep(self._poll_s)
-            job = await self._client.status(job.id)
-        if job.state != "done":
-            await self._fail(live, video_id, job.error or f"the render was {job.state}")
-            return
-        await self._finish(video_id, live, job)
+            job = await self._status(job.id)
+        return None if live.cancelled else job
 
     async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
         size = 0
@@ -420,6 +690,8 @@ class VideoRenderService:
             poster = await self._blobs.put(await self._client.poster(job.id))
         except VideoRenderError:
             log.info("video.no_poster", video_id=str(video_id))
+        if live.cancelled:
+            raise _Stopped(CANCELLED, "deleted while its output was fetched")
         async with scoped_session(self._maker, live.ctx) as session:
             row = await self._videos.get(session, video_id)
             fps = row.fps if row is not None else 30
@@ -442,6 +714,19 @@ class VideoRenderService:
         with contextlib.suppress(VideoRenderError):
             await self._client.delete(job.id)
         await self._ended(video_id, live, ok=True)
+
+    async def _failed(self, live: _Live, video_id: uuid.UUID, exc: BaseException) -> None:
+        """End a render that raised: the row gets its kind of failure, the log the detail. A
+        cancelled render's row is being deleted, so nothing is written for it."""
+        if live.cancelled:
+            await self._ended(video_id, live, ok=False)
+            return
+        message = _row_message(exc)
+        if message == CRASHED:
+            log.warning("video.render_crashed", video_id=str(video_id), exc_info=exc)
+        else:
+            log.info("video.render_failed", video_id=str(video_id), why=message, detail=str(exc))
+        await self._fail(live, video_id, message)
 
     async def _fail(self, live: _Live, video_id: uuid.UUID, error: str) -> None:
         with contextlib.suppress(Exception):
@@ -480,10 +765,13 @@ class VideoRenderService:
     async def boot_sweep(self, ctx: SessionContext) -> dict[str, int]:
         """Run once at api start on the owner's context: re-attach each `rendering` row whose
         sidecar job still exists, and mark the rest failed. Ops -> Update recreates the
-        sidecar too, so a fail is the usual outcome, and it says why."""
-        counts = {"reattached": 0, "failed": 0}
+        sidecar too, so a fail is the usual outcome, and it says why. A job the sidecar is busy
+        with that no row names (the api died between starting it and saving its id) is
+        deleted, or it would hold the renderer against every render after it."""
+        counts = {"reattached": 0, "failed": 0, "untracked": 0}
         async with scoped_session(self._maker, ctx) as session:
             rows = await self._videos.rendering(session)
+        tracked: set[str] = set()
         for row in rows:
             job: RenderJob | None = None
             if row.sidecar_job_id and self._client.enabled:
@@ -495,26 +783,50 @@ class VideoRenderService:
             live = _Live(done=asyncio.Event(), ctx=ctx, notify=True, job_id=None, queued=False)
             if job is None or job.state not in ("running", "done"):
                 live.notify = False
-                # A job the sidecar finished badly while the api was away keeps its own reason.
-                await self._fail(live, row.id, (job.error if job else "") or RESTARTED)
+                message = RESTARTED
+                if job is not None:
+                    message = CANCELLED if job.state == "cancelled" else FAILED
+                    log.info("video.sweep_failed", video_id=str(row.id), detail=job.error)
+                    with contextlib.suppress(VideoRenderError):
+                        await self._client.delete(job.id)
+                await self._fail(live, row.id, message)
                 counts["failed"] += 1
                 continue
             live.job_id = job.id
+            tracked.add(job.id)
             self._live[row.id] = live
             self._spawn(self._reattach(row.id, live, job))
             counts["reattached"] += 1
-        if rows:
+        counts["untracked"] = await self._drop_untracked(tracked)
+        if rows or counts["untracked"]:
             log.info("video.boot_sweep", **counts)
         return counts
 
+    async def _drop_untracked(self, tracked: set[str]) -> int:
+        if not self._client.enabled:
+            return 0
+        try:
+            busy = (await self._client.health()).get("busy_job")
+        except VideoRenderError:
+            return 0
+        if not isinstance(busy, str) or not busy or busy in tracked:
+            return 0
+        log.warning("video.untracked_job", job_id=busy)
+        with contextlib.suppress(VideoRenderError):
+            await self._client.delete(busy)
+        return 1
+
     async def _reattach(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+        # The sidecar has been at it for `elapsed_s` already; its page is not re-read, so the
+        # longest limit any page gets stands in for this one's.
+        until = time.monotonic() + max(FOLLOW_MARGIN_S, MAX_FOLLOW_S - job.elapsed_s)
+        if self._follow_limit_s is not None:
+            until = time.monotonic() + self._follow_limit_s
         try:
             async with self._lock:
-                await self._follow(video_id, live, job)
-        except VideoRenderError as exc:
-            await self._fail(live, video_id, str(exc))
+                await self._drive(video_id, live, job, until=until)
         except Exception as exc:  # noqa: BLE001 - a render that dies must not read as running
-            await self._fail(live, video_id, f"{type(exc).__name__}: {exc}")
+            await self._failed(live, video_id, exc)
 
     async def sidecar_state(self, job_id: str | None) -> str | None:
         """The sidecar's word on a job, for the debug route: its state, `gone`, or the error."""

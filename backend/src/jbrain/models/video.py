@@ -241,32 +241,32 @@ class VideoDraftRepo:
         return row
 
     async def get(
-        self,
-        session: AsyncSession,
-        draft_id: str | uuid.UUID,
-        *,
-        agent_session_id: uuid.UUID | None = None,
+        self, session: AsyncSession, draft_id: str | uuid.UUID, *, agent_session_id: uuid.UUID
     ) -> VideoDraft | None:
-        """A draft by id; with `agent_session_id`, only if it is that chat's, so one chat's
+        """A draft by id, and only if it is that chat's: the chat is required, so one chat's
         tool can never revise another chat's page by guessing its id."""
         key = _key(draft_id)
         if key is None:
             return None
-        query = select(VideoDraft).where(VideoDraft.id == key)
-        if agent_session_id is not None:
-            query = query.where(VideoDraft.agent_session_id == agent_session_id)
-        return (await session.execute(query)).scalar_one_or_none()
+        return (
+            await session.execute(
+                select(VideoDraft).where(
+                    VideoDraft.id == key, VideoDraft.agent_session_id == agent_session_id
+                )
+            )
+        ).scalar_one_or_none()
 
     async def revise(
         self,
         session: AsyncSession,
         draft_id: str | uuid.UUID,
         *,
+        agent_session_id: uuid.UUID,
         html_sha256: str,
         manifest_id: uuid.UUID | None = None,
     ) -> VideoDraft | None:
-        """Point a draft at its revised page and count the round, in one statement so two
-        revisions never count as one."""
+        """Point the chat's draft at its revised page and count the round, in one statement so
+        two revisions never count as one. None when the draft is not this chat's."""
         key = _key(draft_id)
         if key is None:
             return None
@@ -279,8 +279,11 @@ class VideoDraftRepo:
             values["manifest_id"] = manifest_id
         await session.execute(
             update(VideoDraft)
-            .where(VideoDraft.id == key)
+            .where(VideoDraft.id == key, VideoDraft.agent_session_id == agent_session_id)
             .values(**values)
             .execution_options(synchronize_session=False)
         )
-        return cast("VideoDraft | None", await _refetch(session, VideoDraft, key))
+        row = await self.get(session, key, agent_session_id=agent_session_id)
+        if row is not None:
+            await session.refresh(row)
+        return row

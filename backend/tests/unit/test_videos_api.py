@@ -291,3 +291,26 @@ def test_the_debug_route_lists_renders_with_their_sidecar_state(rig: Rig) -> Non
     assert rendering["agent_session_id"] == str(CHAT)
     ready = next(r for r in renders if r["status"] == "ready")
     assert ready["sidecar_state"] is None and ready["in_process"] is None
+
+
+def test_full_quality_is_refused_while_the_same_copy_still_renders(rig: Rig) -> None:
+    async def _page() -> str:
+        return await rig.blobs.put(PAGE.encode())
+
+    page = asyncio.run(_page())
+    draft = _ready(rig, html_sha256=page)
+    rig.videos.add(html_sha256=page, quality="standard")  # the first press, still rendering
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 409 and resp.json()["detail"] == render.ALREADY
+
+
+def test_full_quality_is_refused_when_the_queue_is_full(rig: Rig) -> None:
+    async def _page() -> str:
+        return await rig.blobs.put(PAGE.encode())
+
+    draft = _ready(rig, html_sha256=asyncio.run(_page()))
+    for _ in range(render.MAX_LIVE):
+        rig.service._live[uuid.uuid4()] = object()  # type: ignore[assignment]
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 409 and resp.json()["detail"] == render.QUEUE_FULL
+    rig.service._live.clear()

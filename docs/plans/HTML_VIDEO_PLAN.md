@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0🟡 V1◻️ V2◻️ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2◻️ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -321,11 +321,14 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
 - The row records the sidecar's job id.
 - A boot sweep runs on the owner's RLS context. It re-attaches a `rendering` row if the
   sidecar still knows the job, and otherwise marks it `failed` with "the box restarted
-  mid-render". Ops → Update recreates the sidecar too, so that case is the common one.
+  mid-render". Ops → Update recreates the sidecar too, so that case is the common one. A job
+  the sidecar is busy with that no row names is deleted, so it cannot block every render.
 - One render runs at a time. A second ask waits up to 10 minutes, then is refused with a
-  reason.
+  reason; a third is refused at once (409). A render is followed no longer than the
+  sidecar's own timeout plus a margin, and whatever stops it deletes its sidecar job.
+- A row's error is one short sentence per kind of failure; the sidecar's detail is logged.
 - When a render that outlived the tool's wait finishes, a push notification says so, through
-  `jbrain/push`.
+  `jbrain.notify` (kind `video_ready`).
 
 **Routes** (`api/videos.py`):
 - `GET /api/videos/{id}` returns status.
@@ -420,5 +423,17 @@ quality through the probe:
 - About 8 Mbit/s at `looks` makes a 10-minute video 591 MB, too much to send to a phone as
   is. V1 picks the delivery bitrate (a lower quality, or a CRF re-encode for long videos).
 
-Still to do for V0: 8 workers against 4 (the probe takes `workers` now), the
-carved-narration check, and the go.
+V0 is done (2026-12-15): the owner gave the go and skipped the 8-workers-against-4 and
+carved-narration checks; both move to V3 tuning.
+
+**V1 landed (2026-12-15).** The asset store, the analysis, narration, the render service and
+the video card. Learned building it:
+
+- `audio/audio-data.js` is about 445 KB per 10 minutes of audio (base64 Uint8 columns).
+- Audio with no pulse (silence, speech) reports `bpm` 0 with no beats or downbeats.
+- Manifests are append-only: the newest row for a chat is its current manifest.
+- A video's length is its frames over its fps, exactly; no ffprobe.
+- The "video ready" push goes through `jbrain.notify` with kind `video_ready`.
+- The render layer takes no blob sha from a caller: a page is a draft id or page text, and
+  assets only a manifest id. One render waits behind the running one at most, and nothing is
+  packed until it holds the renderer.

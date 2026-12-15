@@ -198,16 +198,21 @@ async def test_drafts_are_owner_only_and_count_their_rounds(maker: async_session
     async with scoped_session(maker, owner) as s:
         draft = await repo.create(s, agent_session_id=chat, html_sha256="a" * 64)
         assert draft.rounds == 0
-        revised = await repo.revise(s, draft.id, html_sha256="b" * 64)
-        revised = await repo.revise(s, draft.id, html_sha256="c" * 64)
+        revised = await repo.revise(s, draft.id, agent_session_id=chat, html_sha256="b" * 64)
+        revised = await repo.revise(s, draft.id, agent_session_id=chat, html_sha256="c" * 64)
         assert revised is not None and (revised.rounds, revised.html_sha256) == (2, "c" * 64)
         assert await repo.get(s, draft.id, agent_session_id=chat) is not None
     other_chat = await _chat(maker, owner)
     async with scoped_session(maker, owner) as s:
         assert await repo.get(s, draft.id, agent_session_id=other_chat) is None
+        # Another chat's revision matches nothing in SQL: no round counted, no row handed back.
+        theirs = await repo.revise(s, draft.id, agent_session_id=other_chat, html_sha256="e" * 64)
+        assert theirs is None
+        mine = await repo.get(s, draft.id, agent_session_id=chat)
+        assert mine is not None and (mine.rounds, mine.html_sha256) == (2, "c" * 64)
     async with scoped_session(maker, NON_OWNER) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.video_drafts"))).scalar() == 0
-        assert await repo.revise(s, draft.id, html_sha256="d" * 64) is None
+        assert await repo.revise(s, draft.id, agent_session_id=chat, html_sha256="d" * 64) is None
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, NON_OWNER) as s:
             await repo.create(s, agent_session_id=chat, html_sha256="a" * 64)

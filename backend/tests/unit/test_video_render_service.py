@@ -1,11 +1,15 @@
 """`VideoRenderService` against a faked sidecar (httpx MockTransport), an in-memory BlobStore
 and in-memory repos: a render runs to `ready` with its outputs stored, a failure lands on the
 row, renders run one at a time and a second is refused after its wait, a tool's wait that runs
-out turns into a notification, and the boot sweep re-attaches or fails what a restart left."""
+out turns into a notification, and the boot sweep re-attaches or fails what a restart left.
+Then the hardening: transient polls retried, a stopped render's sidecar job always dropped, a
+cancelled render storing nothing, one render queued at most and none packed while queued, the
+follow limit, and pages and manifests taken only from the chat's own rows or as text."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -17,10 +21,21 @@ import httpx
 import pytest
 
 from jbrain.db.session import SessionContext
-from jbrain.models.video import GeneratedVideo, VideoAssets
+from jbrain.models.video import GeneratedVideo, VideoAssets, VideoDraft
 from jbrain.notify import NotifyBus
 from jbrain.video import render
-from jbrain.video.render import RESTARTED, VideoProjectError, VideoRenderService
+from jbrain.video.render import (
+    BUSY,
+    CANCELLED,
+    FAILED,
+    QUEUE_FULL,
+    RESTARTED,
+    TOO_LONG,
+    UNREACHABLE,
+    VideoBusyError,
+    VideoProjectError,
+    VideoRenderService,
+)
 from jbrain.videorender import VideoRenderClient
 from tests.unit.test_video_project import PAGE, MemBlobs
 
@@ -127,6 +142,24 @@ class FakeAssets:
         return self.rows.get(manifest_id)
 
 
+class FakeDrafts:
+    def __init__(self) -> None:
+        self.rows: dict[uuid.UUID, VideoDraft] = {}
+
+    def add(self, html_sha256: str, chat: uuid.UUID = CHAT, **over: Any) -> VideoDraft:
+        row = VideoDraft(
+            id=uuid.uuid4(), agent_session_id=chat, html_sha256=html_sha256, rounds=0, **over
+        )
+        self.rows[row.id] = row
+        return row
+
+    async def get(
+        self, session: Any, draft_id: Any, *, agent_session_id: uuid.UUID
+    ) -> VideoDraft | None:
+        row = self.rows.get(draft_id)
+        return row if row is not None and row.agent_session_id == agent_session_id else None
+
+
 @dataclass
 class FakeJob:
     id: str
@@ -145,6 +178,13 @@ class FakeSidecar:
     busy_starts: int = 0
     poster: bool = True
     started: list[dict[str, str]] = field(default_factory=list)
+    # What GET /healthz names as the job it is busy with.
+    busy: str | None = None
+    # Answers given to GET /jobs/{id} before any scripted state, in turn: status codes.
+    status_errors: list[int] = field(default_factory=list)
+    output_status: int = 200
+    # Called on each job status poll, before it is answered.
+    on_status: Any = None
 
     def _out(self, job: FakeJob, step: dict[str, Any]) -> dict[str, Any]:
         base = {"id": job.id, "stage": "capture", "done": 0, "total": 0, "error": ""}
@@ -152,6 +192,8 @@ class FakeSidecar:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")
+        if parts == ["healthz"]:
+            return httpx.Response(200, json={"ok": True, "busy_job": self.busy})
         if request.method == "POST" and parts == ["jobs"]:
             if self.busy_starts:
                 self.busy_starts -= 1
@@ -171,11 +213,17 @@ class FakeSidecar:
             job.deleted = True
             return httpx.Response(200, json=self._out(job, {"state": "cancelled"}))
         if len(parts) == 3 and parts[2] == "output":
+            if self.output_status != 200:
+                return httpx.Response(self.output_status, text="disk error")
             return httpx.Response(200, content=MP4)
         if len(parts) == 3 and parts[2] == "poster":
             if not self.poster:
                 return httpx.Response(409, json={"detail": "job is done"})
             return httpx.Response(200, content=JPEG)
+        if self.on_status is not None:
+            self.on_status(job)
+        if self.status_errors:
+            return httpx.Response(self.status_errors.pop(0), json={"detail": "hiccup"})
         step = job.script.pop(0) if len(job.script) > 1 else job.script[0]
         return httpx.Response(200, json=self._out(job, step))
 
@@ -195,15 +243,21 @@ class Rig:
     sidecar: FakeSidecar
     videos: FakeVideos
     assets: FakeAssets
+    drafts: FakeDrafts
     blobs: MemBlobs
     bus: NotifyBus
     page: str
 
 
-async def _rig(*, queue_wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
+async def _rig(
+    *,
+    queue_wait_s: float = 5.0,
+    url: str = "http://videorender",
+    follow_limit_s: float | None = None,
+) -> Rig:
     sidecar = FakeSidecar()
     blobs = MemBlobs()
-    videos, assets, bus = FakeVideos(), FakeAssets(), NotifyBus()
+    videos, assets, drafts, bus = FakeVideos(), FakeAssets(), FakeDrafts(), NotifyBus()
     client = VideoRenderClient(url, transport=httpx.MockTransport(sidecar.handler))
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
@@ -212,12 +266,14 @@ async def _rig(*, queue_wait_s: float = 5.0, url: str = "http://videorender") ->
         notify=bus,
         videos=videos,  # type: ignore[arg-type]
         assets=assets,  # type: ignore[arg-type]
+        drafts=drafts,  # type: ignore[arg-type]
         poll_s=0.01,
         queue_wait_s=queue_wait_s,
+        follow_limit_s=follow_limit_s,
         jb_audio=b"// jb",
     )
     page = await blobs.put(PAGE.encode())
-    return Rig(service, sidecar, videos, assets, blobs, bus, page)
+    return Rig(service, sidecar, videos, assets, drafts, blobs, bus, page)
 
 
 def _running(done: int, total: int) -> dict[str, Any]:
@@ -226,7 +282,7 @@ def _running(done: int, total: int) -> dict[str, Any]:
 
 async def _start(rig: Rig, **kw: Any) -> GeneratedVideo:
     args: dict[str, Any] = {
-        "html_sha256": rig.page,
+        "html": PAGE,
         "width": 1280,
         "height": 720,
         "agent_session_id": CHAT,
@@ -282,8 +338,10 @@ async def test_a_sidecar_failure_lands_on_the_row() -> None:
     rig.sidecar.scripts.append([_running(1, 9), {"state": "failed", "error": "frame 3 timed out"}])
     row = await _start(rig)
     await rig.service.wait(row.id, 5)
-    assert (row.status, row.error) == ("failed", "frame 3 timed out")
+    # The sidecar's own words go to the log; the row says what kind of failure it was.
+    assert (row.status, row.error) == ("failed", FAILED)
     assert row.blob_sha256 is None
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
 
 
 async def test_a_job_with_no_error_text_still_says_what_happened() -> None:
@@ -291,7 +349,7 @@ async def test_a_job_with_no_error_text_still_says_what_happened() -> None:
     rig.sidecar.scripts.append([{"state": "cancelled"}])
     row = await _start(rig)
     await rig.service.wait(row.id, 5)
-    assert (row.status, row.error) == ("failed", "the render was cancelled")
+    assert (row.status, row.error) == ("failed", CANCELLED)
 
 
 async def test_a_missing_poster_still_makes_a_video() -> None:
@@ -315,7 +373,7 @@ async def test_a_sidecar_busy_past_the_deadline_is_refused() -> None:
     rig.sidecar.busy_starts = 1000
     row = await _start(rig)
     await rig.service.wait(row.id, 5)
-    assert row.status == "failed" and "already running" in (row.error or "")
+    assert (row.status, row.error) == ("failed", BUSY)
 
 
 async def test_renders_run_one_at_a_time() -> None:
@@ -374,11 +432,11 @@ async def test_waiting_on_a_render_this_process_does_not_run_returns_at_once() -
 
 async def test_a_project_that_cannot_be_built_records_nothing() -> None:
     rig = await _rig()
-    bad = await rig.blobs.put(b'<img src="https://example.com/x.png">')
     with pytest.raises(VideoProjectError, match="internet"):
-        await _start(rig, html_sha256=bad)
+        await _start(rig, html='<img src="https://example.com/x.png">')
+    gone = rig.drafts.add("0" * 64)
     with pytest.raises(VideoProjectError, match="no longer stored"):
-        await _start(rig, html_sha256="0" * 64)
+        await _start(rig, html=None, draft_id=gone.id)
     with pytest.raises(VideoProjectError, match="quality"):
         await _start(rig, quality="ultra")
     assert rig.videos.rows == {}
@@ -436,8 +494,10 @@ async def test_cancel_stops_a_running_render() -> None:
         await asyncio.sleep(0.01)
     await rig.service.cancel(row.id)
     await rig.service.wait(row.id, 5)
-    assert row.status == "failed"
+    # The route deletes the row; nothing more is written to it.
+    assert (row.status, row.error) == ("rendering", None)
     assert next(iter(rig.sidecar.jobs.values())).deleted
+    assert rig.service.live(row.id) is None
     await rig.service.cancel(uuid.uuid4())  # nothing to stop: a no-op
 
 
@@ -464,7 +524,7 @@ async def test_the_boot_sweep_reattaches_a_job_the_sidecar_still_has() -> None:
     )
     row = rig.videos.add(sidecar_job_id=job_id, fps=10)
     counts = await rig.service.boot_sweep(OWNER)
-    assert counts == {"reattached": 1, "failed": 0}
+    assert counts == {"reattached": 1, "failed": 0, "untracked": 0}
     await rig.service.wait(row.id, 5)
     assert row.status == "ready" and row.duration_s == 1.0
     assert render_job.deleted
@@ -481,10 +541,12 @@ async def test_the_boot_sweep_fails_what_the_sidecar_lost() -> None:
     dead = rig.videos.add(sidecar_job_id="dead")
     finished = rig.videos.add(status="ready", blob_sha256="b" * 64)
     counts = await rig.service.boot_sweep(OWNER)
-    assert counts == {"reattached": 0, "failed": 3}
+    assert counts == {"reattached": 0, "failed": 3, "untracked": 0}
     for row in (gone, never_started):
         assert (row.status, row.error) == ("failed", RESTARTED)
-    assert (dead.status, dead.error) == ("failed", "x")
+    assert (dead.status, dead.error) == ("failed", FAILED)
+    # A finished job's scratch is dropped with it.
+    assert rig.sidecar.jobs["dead"].deleted
     assert finished.status == "ready"
     assert inbox.empty()
 
@@ -494,14 +556,15 @@ async def test_the_boot_sweep_fails_everything_when_the_sidecar_is_unreachable()
     rig = await _rig()
     rig.service._client = VideoRenderClient("http://videorender", transport=sidecar_down)
     row = rig.videos.add(sidecar_job_id="anything")
-    assert await rig.service.boot_sweep(OWNER) == {"reattached": 0, "failed": 1}
+    assert await rig.service.boot_sweep(OWNER) == {"reattached": 0, "failed": 1, "untracked": 0}
     assert row.error == RESTARTED
 
 
 async def test_the_boot_sweep_sees_only_its_contexts_rows() -> None:
     rig = await _rig()
     theirs = rig.videos.add(principal="someone-else", sidecar_job_id="lost")
-    assert await rig.service.boot_sweep(OWNER) == {"reattached": 0, "failed": 0}
+    counts = await rig.service.boot_sweep(OWNER)
+    assert counts == {"reattached": 0, "failed": 0, "untracked": 0}
     assert theirs.status == "rendering"
 
 
@@ -528,3 +591,213 @@ def test_the_fake_sidecar_answers_like_the_real_one() -> None:
         "elapsed_s",
         "size_bytes",
     }
+
+
+# --- Hardening: retries, cleanup, cancellation, the queue, limits, provenance -----------
+
+
+async def _job_of(rig: Rig, row: GeneratedVideo) -> FakeJob:
+    for _ in range(300):
+        live = rig.service.live(row.id)
+        if live and live["job_id"]:
+            return rig.sidecar.jobs[str(live["job_id"])]
+        await asyncio.sleep(0.01)
+    raise AssertionError("the render never started")
+
+
+async def test_a_transient_status_error_is_retried_not_fatal() -> None:
+    rig = await _rig()
+    rig.sidecar.status_errors = [503, 502]
+    rig.sidecar.scripts.append([_running(1, 2), {"state": "done", "total": 2}])
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert row.status == "ready"
+
+
+async def test_a_sidecar_that_stays_down_fails_the_render_and_drops_its_job() -> None:
+    rig = await _rig()
+    rig.sidecar.status_errors = [503] * (render.STATUS_RETRIES + 1)
+    rig.sidecar.scripts.append([_running(1, 2)])
+    row = await _start(rig)
+    await rig.service.wait(row.id, 30)
+    assert (row.status, row.error) == ("failed", UNREACHABLE)
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+
+
+async def test_a_job_the_sidecar_lost_mid_render_reads_as_a_restart() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)])
+    row = await _start(rig)
+    (await _job_of(rig, row)).deleted = True  # the sidecar was recreated: it now 404s
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.error) == ("failed", RESTARTED)
+
+
+async def test_a_refused_status_is_not_retried_and_the_job_is_dropped() -> None:
+    rig = await _rig()
+    rig.sidecar.status_errors = [400]
+    rig.sidecar.scripts.append([_running(1, 2)])
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.error) == ("failed", FAILED)
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+
+
+async def test_a_failure_fetching_the_output_drops_the_job() -> None:
+    rig = await _rig()
+    rig.sidecar.output_status = 500
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.error) == ("failed", UNREACHABLE)
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+
+
+async def test_a_reattached_render_that_fails_drops_its_job() -> None:
+    rig = await _rig()
+    rig.sidecar.jobs["j1"] = job = FakeJob(id="j1", script=[_running(1, 2)])
+    row = rig.videos.add(sidecar_job_id="j1")
+    await rig.service.boot_sweep(OWNER)
+    rig.sidecar.status_errors = [418]
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.error) == ("failed", FAILED)
+    assert job.deleted
+
+
+async def test_the_boot_sweep_drops_a_busy_job_no_row_names() -> None:
+    rig = await _rig()
+    rig.sidecar.jobs["orphan"] = orphan = FakeJob(id="orphan", script=[_running(1, 2)])
+    rig.sidecar.busy = "orphan"
+    counts = await rig.service.boot_sweep(OWNER)
+    assert counts == {"reattached": 0, "failed": 0, "untracked": 1}
+    assert orphan.deleted
+
+
+async def test_the_boot_sweep_keeps_the_busy_job_it_reattached() -> None:
+    rig = await _rig()
+    rig.sidecar.jobs["j1"] = job = FakeJob(id="j1", script=[_running(1, 2)])
+    rig.sidecar.busy = "j1"
+    rig.videos.add(sidecar_job_id="j1")
+    counts = await rig.service.boot_sweep(OWNER)
+    assert counts == {"reattached": 1, "failed": 0, "untracked": 0}
+    assert not job.deleted
+    await rig.service.close()
+
+
+async def test_a_render_cancelled_as_it_finishes_stores_nothing() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2), {"state": "done", "total": 2}])
+    row = await _start(rig)
+    live = rig.service._live[row.id]
+
+    def _cancel_on_done(job: FakeJob) -> None:
+        if len(job.script) == 1:  # this poll answers `done`
+            live.cancelled = True
+
+    rig.sidecar.on_status = _cancel_on_done
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.blob_sha256, row.error) == ("rendering", None, None)
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+    assert rig.blobs.data.keys().isdisjoint({hashlib.sha256(MP4).hexdigest()})
+
+
+async def test_a_render_that_runs_past_its_limit_is_stopped() -> None:
+    rig = await _rig(follow_limit_s=0.05)
+    rig.sidecar.scripts.append([_running(1, 2)])  # never ends
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.error) == ("failed", TOO_LONG)
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+
+
+async def test_one_render_waits_and_a_third_is_refused() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)] * 20 + [{"state": "done", "total": 2}])
+    first = await _start(rig)
+    await _start(rig)
+    with pytest.raises(VideoBusyError, match=QUEUE_FULL):
+        await _start(rig)
+    assert len(rig.videos.rows) == 2
+    await rig.service.wait(first.id, 5)
+
+
+async def test_a_queued_render_reads_no_asset_until_it_holds_the_renderer() -> None:
+    rig = await _rig()
+    pic = await rig.blobs.put(b"jpeg-bytes")
+    mine = rig.assets.add({"pictures": [{"name": "p1.jpg", "sha256": pic}]})
+    rig.sidecar.scripts.append([_running(1, 2)] * 20 + [{"state": "done", "total": 2}])
+    first = await _start(rig)
+    await _job_of(rig, first)
+    rig.blobs.reads.clear()
+    second = await _start(rig, manifest_id=mine.id)
+    await asyncio.sleep(0.05)
+    assert rig.service.live(second.id) == {"queued": True, "job_id": None, "notify": False}
+    assert pic not in rig.blobs.reads
+    await rig.service.wait(first.id, 5)
+    await rig.service.wait(second.id, 5)
+    assert second.status == "ready" and pic in rig.blobs.reads
+
+
+async def test_page_text_is_stored_by_the_service() -> None:
+    rig = await _rig()
+    row = await _start(rig, html=PAGE + "<!-- v2 -->")
+    assert rig.blobs.data[row.html_sha256] == (PAGE + "<!-- v2 -->").encode()
+    await rig.service.wait(row.id, 5)
+
+
+async def test_a_draft_renders_with_its_own_manifest() -> None:
+    rig = await _rig()
+    pic = await rig.blobs.put(b"jpeg-bytes")
+    mine = rig.assets.add({"pictures": [{"name": "p1.jpg", "sha256": pic}]})
+    draft = rig.drafts.add(rig.page, manifest_id=mine.id)
+    row = await _start(rig, html=None, draft_id=draft.id)
+    assert (row.html_sha256, row.manifest_id) == (rig.page, mine.id)
+    await rig.service.wait(row.id, 5)
+    assert row.status == "ready"
+
+
+async def test_another_chats_draft_is_refused() -> None:
+    rig = await _rig()
+    theirs = rig.drafts.add(rig.page, chat=uuid.uuid4())
+    with pytest.raises(VideoProjectError, match="draft is gone"):
+        await _start(rig, html=None, draft_id=theirs.id)
+    assert rig.videos.rows == {}
+
+
+async def test_the_page_is_a_draft_or_text_never_both_or_neither() -> None:
+    rig = await _rig()
+    draft = rig.drafts.add(rig.page)
+    with pytest.raises(VideoProjectError, match="not both"):
+        await _start(rig, draft_id=draft.id)
+    with pytest.raises(VideoProjectError, match="not both"):
+        await _start(rig, html=None)
+
+
+async def test_a_stored_page_over_the_limit_is_refused_by_its_size() -> None:
+    rig = await _rig()
+    big = await rig.blobs.put(b"x" * (render.MAX_HTML_BYTES + 1))
+    rig.blobs.reads.clear()
+    draft = rig.drafts.add(big)
+    with pytest.raises(VideoProjectError, match="over 2 MB"):
+        await _start(rig, html=None, draft_id=draft.id)
+    assert rig.blobs.reads == []
+
+
+async def test_a_manifest_on_a_video_with_no_chat_matches_nothing() -> None:
+    rig = await _rig()
+    mine = rig.assets.add({"pictures": []})
+    orphan = rig.videos.add(
+        status="ready", html_sha256=rig.page, manifest_id=mine.id, agent_session_id=None
+    )
+    with pytest.raises(VideoProjectError, match="assets are gone"):
+        await rig.service.rerender(OWNER, str(orphan.id))
+
+
+async def test_rerender_is_refused_while_the_same_copy_still_renders() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)])
+    draft = rig.videos.add(status="ready", blob_sha256="b" * 64, html_sha256=rig.page)
+    first = await rig.service.rerender(OWNER, str(draft.id))
+    assert first is not None
+    with pytest.raises(VideoBusyError, match="already rendering"):
+        await rig.service.rerender(OWNER, str(draft.id))
+    await rig.service.close()
