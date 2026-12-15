@@ -14,7 +14,7 @@ from PIL import Image
 
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
-from jbrain.image_gen.render import GEN_MODEL, ModelNotInstalledError, NoRoomError
+from jbrain.image_gen.render import EDIT_MODEL, GEN_MODEL, ModelNotInstalledError, NoRoomError
 from jbrain.rpg import pictures
 from jbrain.rpg.pictures import (
     NO_TEXT,
@@ -41,10 +41,18 @@ class FakeRender:
     error: BaseException | None = None
     gate: asyncio.Event | None = None
     asked: list[dict[str, Any]] = field(default_factory=list)
+    edit_installed: bool = False
+    edits: list[dict[str, Any]] = field(default_factory=list)
 
     def installed(self, model_id: str) -> bool:
-        assert model_id == GEN_MODEL
-        return self.installed_
+        assert model_id in (GEN_MODEL, EDIT_MODEL)
+        return self.installed_ if model_id == GEN_MODEL else self.edit_installed
+
+    async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
+        self.edits.append(kw)
+        if self.error is not None:
+            raise self.error
+        return png(), None
 
     async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
         self.asked.append(kw)
@@ -60,6 +68,17 @@ class FakeStore:
     rows: dict[int, dict[str, Any]] = field(default_factory=dict)
     on: bool = True
     gone: bool = False
+    painted: list[Any] = field(default_factory=list)
+
+    async def scene_pictures(
+        self, ctx: SessionContext, game: int, *, start: int, at: int
+    ) -> list[Any]:
+        kept = [
+            p
+            for p in self.painted
+            if p.status == "ready" and p.source != "asked" and start <= p.at <= at
+        ]
+        return sorted(kept, key=lambda p: p.at)
 
     async def game_pictures_on(self, ctx: SessionContext, game: int) -> bool:
         return self.on
@@ -75,12 +94,20 @@ class FakeStore:
         return n
 
     async def finish_picture(
-        self, ctx: SessionContext, number: int, *, image_key: str | None, reason: str | None = None
+        self,
+        ctx: SessionContext,
+        number: int,
+        *,
+        image_key: str | None,
+        reason: str | None = None,
+        prompt: str | None = None,
     ) -> bool:
         row = self.rows.get(number)
         if row is None:
             return False
         row.update(status="ready" if image_key else "failed", key=image_key, reason=reason)
+        if prompt is not None:
+            row["prompt"] = prompt
         return True
 
 
@@ -94,13 +121,21 @@ class FakeBlobs:
         self.kept[key] = data
         return key
 
+    async def get(self, sha256: str) -> bytes:
+        return self.kept[sha256]
+
     async def delete(self, sha256: str) -> bool:
         self.deleted.append(sha256)
         return self.kept.pop(sha256, None) is not None
 
 
-def painter(render: FakeRender | None, store: FakeStore, blobs: FakeBlobs) -> ScenePainter:
-    return ScenePainter(store, blobs, render=lambda: render)  # type: ignore[arg-type]
+def painter(
+    render: FakeRender | None,
+    store: FakeStore,
+    blobs: FakeBlobs,
+    portraits: FakeBlobs | None = None,
+) -> ScenePainter:
+    return ScenePainter(store, blobs, render=lambda: render, portraits=portraits)  # type: ignore[arg-type]
 
 
 async def drain(p: ScenePainter) -> None:
@@ -337,3 +372,240 @@ async def test_two_asks_at_once_start_one_picture() -> None:
     await first
     await drain(p)
     assert len(store.rows) == 1
+
+
+@dataclass
+class Shown:
+    at: int
+    status: str
+    image_key: str | None
+    source: str = "moment"
+
+
+def face(blobs: FakeBlobs, color: tuple[int, int, int]) -> str:
+    out = io.BytesIO()
+    Image.new("RGB", (40, 40), color).save(out, format="PNG")
+    key = f"{len(blobs.kept) + 100:064x}"
+    blobs.kept[key] = out.getvalue()
+    return key
+
+
+async def test_the_crew_in_view_are_painted_against_their_portraits_on_a_blank_place() -> None:
+    render, store, blobs, faces = (
+        FakeRender(edit_installed=True),
+        FakeStore(),
+        FakeBlobs(),
+        FakeBlobs(),
+    )
+    gort, nova = face(faces, (200, 0, 0)), face(faces, (0, 200, 0))
+    book = {"Gort Sullivan": gort, "Nova Vasquez": nova, "Tate": face(faces, (0, 0, 200))}
+    p = painter(render, store, blobs, faces)
+    # A new scene: no earlier picture of the place, and only the two named are painted.
+    number = await p.paint(
+        CTX, 1, at=3, source="scene", words="Gort kneels while Nova keeps watch.", faces=book
+    )
+    await drain(p)
+    assert render.asked == [] and len(render.edits) == 1
+    edit = render.edits[0]
+    assert edit["resolution"] == "tiny" and len(edit["extra_sources"]) == 2
+    with Image.open(io.BytesIO(edit["source_bytes"])) as canvas:
+        assert canvas.size == pictures.CANVAS
+    colors = []
+    for data in edit["extra_sources"]:
+        with Image.open(io.BytesIO(data)) as one:
+            colors.append(one.getpixel((5, 5)))
+    assert colors == [(200, 0, 0), (0, 200, 0)]
+    prompt = store.rows[number]["prompt"]
+    assert prompt.startswith("Replace image 1 entirely with a new picture.")
+    assert "Gort Sullivan is the person in image 2." in prompt
+    assert "Nova Vasquez is the person in image 3." in prompt and "Tate" not in prompt
+    assert prompt.endswith(NO_TEXT) and store.rows[number]["status"] == "ready"
+
+
+async def test_a_moment_shows_its_place_again_and_three_faces_share_two_images() -> None:
+    render, store, blobs, faces = (
+        FakeRender(edit_installed=True),
+        FakeStore(),
+        FakeBlobs(),
+        FakeBlobs(),
+    )
+    room = await blobs.put(png(96, 56))
+    old = await blobs.put(png(10, 10))
+    store.painted = [
+        Shown(2, "ready", old),  # before this scene began
+        Shown(4, "ready", await blobs.put(png(20, 20))),  # under words since taken back
+        Shown(5, "ready", room),  # the scene's first picture still standing
+        Shown(6, "ready", await blobs.put(png(30, 30))),  # a later one: drift would build on it
+        Shown(9, "ready", await blobs.put(png())),  # after the line painted
+    ]
+    book = {n: face(faces, (i * 60, 0, 0)) for i, n in enumerate(["Ana", "Bo", "Cy"])}
+    p = painter(render, store, blobs, faces)
+    number = await p.paint(
+        CTX,
+        1,
+        at=7,
+        source="moment",
+        words="Ana, Bo and Cy argue.",
+        faces=book,
+        scene_from=4,
+        hidden={4},
+    )
+    await drain(p)
+    edit = render.edits[0]
+    with Image.open(io.BytesIO(edit["source_bytes"])) as shown:
+        assert shown.size == (96, 56)
+    pair, single = edit["extra_sources"]
+    with Image.open(io.BytesIO(pair)) as sheet:
+        assert sheet.size == (2 * pictures.FACE_SIDE, pictures.FACE_SIDE)
+        assert sheet.getpixel((10, 10)) == (0, 0, 0) and sheet.getpixel((400, 10)) == (60, 0, 0)
+    with Image.open(io.BytesIO(single)) as cy:
+        assert cy.getpixel((5, 5)) == (120, 0, 0)
+    prompt = store.rows[number]["prompt"]
+    assert prompt.startswith("Image 1 shows the place: paint a new picture of the same place")
+    assert "Ana is on the left in image 2, Bo on the right." in prompt
+    assert "Cy is the person in image 3." in prompt
+
+
+async def test_a_place_already_painted_is_shown_again_with_nobody_named() -> None:
+    render, store, blobs = FakeRender(edit_installed=True), FakeStore(), FakeBlobs()
+    room = await blobs.put(png(96, 56))
+    store.painted = [Shown(1, "ready", room)]
+    p = painter(render, store, blobs)
+    await p.paint(CTX, 1, at=3, source="asked", words="The hold.", scene_from=0)
+    await drain(p)
+    with Image.open(io.BytesIO(render.edits[0]["source_bytes"])) as shown:
+        assert shown.size == (96, 56)
+    assert render.edits[0]["extra_sources"] == []
+
+
+@pytest.mark.parametrize("case", ["no edit model", "no portraits", "nobody", "store fault"])
+async def test_a_picture_paints_plain_when_it_has_nothing_to_paint_against(case: str) -> None:
+    render = FakeRender(edit_installed=case != "no edit model")
+    store, blobs, faces = FakeStore(), FakeBlobs(), FakeBlobs()
+    book = {"Gort": face(faces, (1, 2, 3))}
+    if case == "store fault":
+
+        async def broken(ctx: SessionContext, game: int, **_: Any) -> list[Any]:
+            raise RuntimeError("db")
+
+        store.scene_pictures = broken  # type: ignore[method-assign]
+    p = painter(render, store, blobs, None if case == "no portraits" else faces)
+    words = "The hold is empty." if case == "nobody" else "Gort waits."
+    number = await p.paint(CTX, 1, at=3, source="moment", words=words, faces=book, scene_from=0)
+    await drain(p)
+    if case == "store fault":
+        # The room unread, the face named still goes, over a blank canvas.
+        assert render.asked == [] and len(render.edits[0]["extra_sources"]) == 1
+        return
+    assert render.edits == [] and len(render.asked) == 1
+    assert store.rows[number]["prompt"] == render.asked[0]["prompt"]
+
+
+@pytest.mark.parametrize("fault", ["gone", "store", "damaged", "damaged pair"])
+async def test_a_portrait_gone_or_damaged_since_the_ask_paints_the_plain_picture(
+    fault: str,
+) -> None:
+    render, store, blobs, faces = (
+        FakeRender(edit_installed=True),
+        FakeStore(),
+        FakeBlobs(),
+        FakeBlobs(),
+    )
+    p = painter(render, store, blobs, faces)
+    book = {"Gort": face(faces, (1, 2, 3)), "Nova": face(faces, (4, 5, 6)), "Tate": "f" * 64}
+    faces.kept["f" * 64] = b"not a picture"
+    if fault in ("gone", "store"):
+        error = FileNotFoundError("x") if fault == "gone" else KeyError("x")
+
+        async def broken(sha256: str) -> bytes:
+            raise error
+
+        faces.get = broken  # type: ignore[method-assign]
+    words = "Gort, Nova and Tate wait." if fault == "damaged pair" else "Tate waits."
+    if fault == "damaged pair":
+        book = {"Tate": "f" * 64, "Gort": book["Gort"], "Nova": book["Nova"]}
+    number = await p.paint(CTX, 1, at=0, source="scene", words=words, faces=book)
+    await drain(p)
+    assert render.edits == [] and render.asked[0]["prompt"].startswith(STYLE)
+    # The row keeps what was painted, not the edit it was asked as.
+    assert store.rows[number]["status"] == "ready"
+    assert store.rows[number]["prompt"] == render.asked[0]["prompt"]
+
+
+async def test_an_edit_model_gone_since_the_ask_paints_the_plain_picture() -> None:
+    render = FakeRender(edit_installed=True)
+    store, blobs, faces = FakeStore(), FakeBlobs(), FakeBlobs()
+
+    async def gone(**kw: Any) -> tuple[bytes, Any]:
+        raise ModelNotInstalledError("Download it.")
+
+    render.render_edit = gone  # type: ignore[method-assign]
+    p = painter(render, store, blobs, faces)
+    book = {"Gort": face(faces, (1, 1, 1))}
+    number = await p.paint(CTX, 1, at=0, source="scene", words="Gort waits.", faces=book)
+    await drain(p)
+    assert len(render.asked) == 1 and store.rows[number]["status"] == "ready"
+
+
+async def test_a_failed_edit_says_why_on_the_picture() -> None:
+    render = FakeRender(edit_installed=True, error=ImageGenError("dead"))
+    store, blobs, faces = FakeStore(), FakeBlobs(), FakeBlobs()
+    p = painter(render, store, blobs, faces)
+    number = await p.paint(
+        CTX, 1, at=0, source="scene", words="Gort waits.", faces={"Gort": face(faces, (1, 1, 1))}
+    )
+    await drain(p)
+    assert len(render.edits) == 1 and render.asked == []
+    assert store.rows[number]["status"] == "failed"
+    assert store.rows[number]["reason"] == "The image model did not respond."
+
+
+async def test_a_face_is_sent_only_for_who_the_prompt_still_names() -> None:
+    render, store, blobs, faces = (
+        FakeRender(edit_installed=True),
+        FakeStore(),
+        FakeBlobs(),
+        FakeBlobs(),
+    )
+    p = painter(render, store, blobs, faces)
+    words = "The hold. " * (WORDS_MAX // 10) + "Gort waits."
+    gort = {"Gort": face(faces, (1, 1, 1))}
+    await p.paint(CTX, 1, at=0, source="scene", words=words, faces=gort)
+    await drain(p)
+    place = "A long dock. " * (pictures.PLACE_MAX // 13) + "Gort stands here."
+    await p.paint(CTX, 1, at=1, source="moment", words="Dust.", place=place, faces=gort)
+    await drain(p)
+    assert render.edits == [] and len(render.asked) == 2
+
+
+async def test_the_face_book_holds_each_seated_character_s_portrait() -> None:
+    @dataclass
+    class Char:
+        portrait_key: str | None
+
+    @dataclass
+    class Faces:
+        chars: dict[int, Char]
+
+        async def character(self, ctx: SessionContext, number: int) -> Char | None:
+            return self.chars.get(number)
+
+    store = Faces({21: Char("a" * 64), 22: Char(None), 23: Char("../../etc/passwd")})
+    state = {
+        "seats": [
+            {"seat": "gm"},
+            {"seat": "s1", "character_id": 21, "sheet": {"name": "Gort"}},
+            {"seat": "s2", "character_id": 22, "sheet": {"name": "Nova"}},
+            {"seat": "s3", "character_id": 99, "sheet": {"name": "Gone"}},
+            {"seat": "s4", "character_id": 23, "sheet": {"name": "Odd"}},
+        ]
+    }
+    assert await pictures.face_book(store, CTX, state) == {"Gort": "a" * 64}  # type: ignore[arg-type]
+
+
+def test_a_scene_starts_at_its_framing() -> None:
+    lines = [{"t": "narration"}, {"t": "scene"}, {"t": "narration"}, {"t": "scene"}, {"t": "x"}]
+    assert pictures.scene_start(lines, 4) == 3
+    assert pictures.scene_start(lines, 2) == 1
+    assert pictures.scene_start(lines, 0) is None
+    assert pictures.scene_start([], 5) is None

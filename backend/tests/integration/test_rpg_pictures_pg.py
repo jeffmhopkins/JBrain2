@@ -24,7 +24,7 @@ pytestmark = [
 
 async def test_a_game_s_pictures_paint_finish_and_go_with_it(maker: async_sessionmaker) -> None:  # noqa: F811
     rpg = SqlRpg(maker)
-    _, _, game, _ = await seeded(rpg)
+    _, camp, game, _ = await seeded(rpg)
     row = await rpg.game(OWNER, game)
     assert row is not None and row.pictures and await rpg.game_pictures_on(OWNER, game)
     assert await rpg.set_game_pictures(OWNER, game, on=False)
@@ -51,6 +51,28 @@ async def test_a_game_s_pictures_paint_finish_and_go_with_it(maker: async_sessio
     assert await rpg.picture(OWNER, game + 1, first) is None
     assert await rpg.picture_keys(OWNER, game) == ["a" * 64]
 
+    # A scene's pictures of the GM's own words, by line not by age, both ends counted: never
+    # a failed one, one still painting, an owner's ask, or another game's.
+    later = await rpg.add_picture(OWNER, game, at=6, source="moment", prompt="Later.")
+    early = await rpg.add_picture(OWNER, game, at=2, source="moment", prompt="Early.")
+    gone = await rpg.add_picture(OWNER, game, at=3, source="moment", prompt="Failed.")
+    asked = await rpg.add_picture(OWNER, game, at=5, source="asked", prompt="Elsewhere.")
+    still = await rpg.add_picture(OWNER, game, at=5, source="moment", prompt="Painting.")
+    assert later and early and gone and asked and still
+    assert await rpg.finish_picture(OWNER, later, image_key="b" * 64)
+    # The plain picture painted in place of an edit keeps its own prompt.
+    assert await rpg.finish_picture(OWNER, early, image_key="c" * 64, prompt="Plain.")
+    assert await rpg.finish_picture(OWNER, gone, image_key=None, reason="No room.")
+    assert await rpg.finish_picture(OWNER, asked, image_key="d" * 64)
+    other = await rpg.add_game(OWNER, camp, kind="starter", title="Other", state={})
+    beside = await rpg.add_picture(OWNER, other, at=4, source="moment", prompt="Other.")
+    assert beside is not None and await rpg.finish_picture(OWNER, beside, image_key="e" * 64)
+    scene = await rpg.scene_pictures(OWNER, game, start=2, at=6)
+    assert [(p.at, p.image_key) for p in scene] == [(2, "c" * 64), (4, "a" * 64), (6, "b" * 64)]
+    assert scene[0].prompt == "Plain." and scene[2].prompt == "Later."
+    assert await rpg.scene_pictures(OWNER, game, start=3, at=5) == scene[1:2]
+    assert await rpg.finish_picture(OWNER, still, image_key=None, reason="Stopped.")
+
     # A restart sweeps what was left painting.
     third = await rpg.add_picture(OWNER, game, at=5, source="moment", prompt="A wreck.")
     assert third is not None
@@ -75,6 +97,7 @@ async def test_no_one_but_the_owner_reaches_a_game_s_pictures(
         assert await rpg.pictures(ctx, game) == [], ctx
         assert await rpg.picture(ctx, game, made) is None, ctx
         assert await rpg.picture_keys(ctx, game) == [], ctx
+        assert await rpg.scene_pictures(ctx, game, start=0, at=9) == [], ctx
         assert await rpg.add_picture(ctx, game, at=0, source="asked", prompt="x") is None, ctx
         assert not await rpg.finish_picture(ctx, made, image_key=None, reason="x"), ctx
         assert await rpg.fail_painting(ctx, "x") == 0, ctx

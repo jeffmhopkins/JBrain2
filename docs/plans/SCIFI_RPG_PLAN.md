@@ -303,8 +303,23 @@ named in it, up to three (`look_book`: each crew member's saved look, and each N
 the scene's title. In that game a title, "The Silent Calendula", was painted as calendula
 flowers, a ship in orbit as an airliner in a hangar, and a line that was all dialogue as two
 strangers in a diner; the same four, re-rendered on the box from prompts built this way, each
-showed the right place and people (2026-12-14). Keeping one room or face the same from picture
-to picture (an edit of the place's first picture with portraits as references) is not built.
+showed the right place and people (2026-12-14).
+
+Faces and rooms stay the same from picture to picture (owner, 2026-12-15). A picture with a crew
+member named in it, or a later picture in a scene already painted, is an edit with klein's edit
+model rather than a plain picture. Image 1 is the scene's first ready picture still standing
+(not one under words the GM took back, and never an owner's ask, whose words may be elsewhere), which it is told to show again from a fitting angle, or
+a blank wide canvas for a new place. The first, not the newest: each edit of the one before would
+carry its drift on through a long scene. Then come the
+portraits of the crew named (`face_book`: each seated character's portrait), up to three; the
+edit takes three images in all, so three faces share two images, two side by side. The prompt
+says which image is whom, then the plain prompt follows. It paints at the edit's `tiny` budget
+(688x400): about 9 s on the box against the plain picture's 11 s. The edit was tried on the box
+first (`POST /api/debug/image/edit-probe`): a room re-drawn from a new angle, faces held from
+head-and-shoulders portraits, and two portraits in one image both held. With no edit model, no
+one with a portrait in view and no earlier picture of the place, or a portrait or picture gone
+or damaged since the ask, the plain picture paints as before. NPCs have no portraits: they are painted from
+their looks alone. Reference pictures for an adventure pack's own places and look are next.
 
 Pictures live beside the game, never in its transcript: `app.rpg_pictures` (migration 0300,
 owner-only with FORCE RLS) holds one row per picture with the transcript line it shows under

@@ -1995,6 +1995,11 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
     assert moment["source"] == "moment" and moment["place"] == "The airlock hisses open."
     assert moment["words"].startswith("A hauler's broken spine")
     assert moment["at"] > scene["at"]
+    # A new scene is a new place; a moment in it is painted against that scene's pictures.
+    assert scene["scene_from"] is None and scene["hidden"] == set()
+    assert scene["faces"] == {} and "faces" in moment
+    assert transcript[moment["scene_from"]]["t"] == "scene"
+    assert moment["scene_from"] < scene["at"] < moment["at"]
     gm_calls = [c for c in llm.calls if "game master" in c["system"]]
     assert "show_picture" in [t.name for t in gm_calls[0]["tools"]]
 
