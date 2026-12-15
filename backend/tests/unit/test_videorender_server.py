@@ -207,9 +207,9 @@ def test_startup_wipes_whatever_the_last_container_left(
 def test_a_job_may_ask_for_its_own_worker_count(
     client: TestClient, server: types.ModuleType
 ) -> None:
-    _wait(client, client.post("/jobs?workers=8", content=_project()).json()["id"])
+    _wait(client, client.post("/jobs?workers=2", content=_project()).json()["id"])
     argv = json.loads((server.SCRATCH.parent / "argv.json").read_text())
-    assert argv[argv.index("--workers") + 1] == "8"
+    assert argv[argv.index("--workers") + 1] == "2"
     _wait(client, client.post("/jobs", content=_project()).json()["id"])
     argv = json.loads((server.SCRATCH.parent / "argv.json").read_text())
     assert argv[argv.index("--workers") + 1] == str(server.WORKERS)
