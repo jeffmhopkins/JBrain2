@@ -197,6 +197,8 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
         "words": "The airlock hisses.",
         "place": "Dock nine, cold.",
         "people": {"Sela": "Gray braid."},
+        "faces": {},
+        "scene_from": None,
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
@@ -221,6 +223,16 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
     )
     client.post("/api/rpg/games/3/pictures", json={})
     assert painter.asked[3]["words"] == "A lab door, blast-scorched."
+    # Asked inside a framed scene, it is painted against that scene's own earlier pictures.
+    store.row = game(
+        [
+            {"t": "narration", "seat": "gm", "text": "Before."},
+            {"t": "scene", "number": 1, "title": "Dock"},
+            {"t": "narration", "seat": "gm", "text": "The dock."},
+        ]
+    )
+    client.post("/api/rpg/games/3/pictures", json={})
+    assert painter.asked[4]["scene_from"] == 1
 
 
 def test_picture_this_refusals(tmp_path: Path) -> None:

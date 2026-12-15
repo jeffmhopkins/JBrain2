@@ -24,7 +24,9 @@ from jbrain.rpg.pictures import (
     PictureBusyError,
     PicturesUnavailableError,
     ScenePainter,
+    face_book,
     look_book,
+    scene_start,
     visible,
 )
 from jbrain.rpg.store import PictureRow, SqlRpg
@@ -168,8 +170,9 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
         scene = row.state.get("scene") or {}
         try:
             people = await look_book(store, ctx, row.campaign_id, row.state)
+            faces = await face_book(store, ctx, row.state)
         except Exception:  # noqa: BLE001 — a picture paints without looks rather than not at all
-            people = {}
+            people, faces = {}, {}
         try:
             number = await painter.paint(
                 ctx,
@@ -179,6 +182,8 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 words=words,
                 place=str(scene.get("look") or ""),
                 people=people,
+                faces=faces,
+                scene_from=scene_start(transcript, len(transcript) - 1),
             )
         except PictureBusyError as exc:
             raise HTTPException(409, str(exc)) from None

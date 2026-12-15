@@ -1820,6 +1820,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.rpg,
             FsBlobStore(settings.blob_dir).namespace(PICTURE_NAMESPACE),
             render=lambda: getattr(app.state, "image_render", None),
+            portraits=app.state.rpg_portraits,
         )
         try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
