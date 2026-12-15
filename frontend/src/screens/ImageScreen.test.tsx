@@ -305,6 +305,7 @@ describe("ImageScreen HD and the language-model unload", () => {
         const models = [
           { id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 },
           { id: "flux2-klein-9b-nsfw", enabled: hdEnabled, size_gb: 15.1 },
+          { id: "flux2-klein-9b-nsfw-edit", enabled: hdEnabled, size_gb: 15.1 },
         ];
         return new Response(JSON.stringify({ enabled: true, reachable: true, models }), {
           status: 200,
@@ -313,6 +314,14 @@ describe("ImageScreen HD and the language-model unload", () => {
       }
       if (path.endsWith("/api/images/generate")) {
         bodies.push(JSON.parse(String(init?.body)));
+        return replies.shift() ?? new Response("{}", { status: 500 });
+      }
+      if (path.endsWith("/api/images/edit")) {
+        const form = init?.body as FormData;
+        bodies.push({
+          ...JSON.parse(String(form.get("spec"))),
+          references: form.getAll("references").length,
+        });
         return replies.shift() ?? new Response("{}", { status: 500 });
       }
       throw new Error(`Unexpected fetch: ${path}`);
@@ -387,7 +396,7 @@ describe("ImageScreen HD and the language-model unload", () => {
     expect(bodies[1]).toMatchObject({ model: "flux2-klein-9b", freeLlm: true });
   });
 
-  it("NSFW shows only with HD, sends the LoRA model, and is never on edit", async () => {
+  it("NSFW shows only with HD and sends the LoRA model", async () => {
     const bodies = stubRender([ok(), ok()]);
     render(<ImageScreen onClose={noop} />);
     expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
@@ -402,27 +411,57 @@ describe("ImageScreen HD and the language-model unload", () => {
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]?.model).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
-    fireEvent.click(screen.getByRole("button", { name: "HD" }));
-    expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
   });
 
-  it("an NSFW render offers no edit-source chip; an HD one does", async () => {
-    const nsfw = () =>
-      new Response(JSON.stringify(img({ id: "n-1", model: "flux2-klein-9b-nsfw" })), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    stubRender([nsfw(), ok()]);
+  const json = (body: GeneratedImageOut) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  it("an NSFW render edits through the NSFW edit, with no references", async () => {
+    const nsfw = img({ id: "n-1", model: "flux2-klein-9b-nsfw" });
+    const bodies = stubRender([json(nsfw), json(img({ id: "e-1", kind: "edit" }))]);
     render(<ImageScreen onClose={noop} />);
     fireEvent.click(screen.getByRole("button", { name: "HD" }));
     fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
-    await waitFor(() => screen.getByRole("button", { name: "copy seed" }));
-    expect(screen.queryByRole("button", { name: "use as edit source" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "NSFW off" }));
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     await waitFor(() => screen.getByRole("button", { name: "use as edit source" }));
+    fireEvent.click(screen.getByRole("button", { name: "use as edit source" }));
+    // Only the NSFW edit takes an NSFW render, so it came on with the pick.
+    expect(screen.getByText(/HD · NSFW · medium/)).toBeInTheDocument();
+    expect(screen.queryByText(/up to 2, for style/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apply edit" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({
+      model: "flux2-klein-9b-nsfw-edit",
+      sourceImageId: "n-1",
+      references: 0,
+    });
+    // Switched off with the NSFW render still the source, the plain edit would be refused.
+    fireEvent.click(screen.getByRole("button", { name: "NSFW off" }));
+    expect(screen.getByRole("button", { name: "Apply edit" })).toBeDisabled();
+    expect(screen.getByText(/edited with HD and NSFW on/)).toBeInTheDocument();
+  });
+
+  it("an NSFW edit refuses an uploaded source and won't take one", async () => {
+    stubRender([]);
+    const { container } = render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    const input = container.querySelector<HTMLInputElement>('.imgdrop input[type="file"]');
+    expect(input).not.toBeNull();
+    fireEvent.change(input as HTMLInputElement, {
+      target: { files: [new File(["x"], "photo.png", { type: "image/png" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    expect(screen.getByRole("button", { name: "Apply edit" })).toBeDisabled();
+    expect(screen.getByText(/not an upload or an edit of one/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove source" }));
+    expect(screen.getByText("NSFW edits a render the box generated")).toBeInTheDocument();
+    expect(container.querySelector<HTMLInputElement>('.imgdrop input[type="file"]')?.disabled).toBe(
+      true,
+    );
   });
 
   it("a failure that isn't about room offers no unload", async () => {

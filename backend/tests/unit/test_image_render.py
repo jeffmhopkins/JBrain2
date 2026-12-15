@@ -851,11 +851,11 @@ async def test_switching_between_4b_and_9b_frees_the_other_warm_model_first(
     assert len(gateway.frees) == 1
 
 
-async def test_the_nsfw_model_keeps_a_warm_hd_klein_and_has_no_edit(
+async def test_the_nsfw_models_keep_a_warm_hd_klein_and_stay_in_their_graph(
     tmp_path: Path, drops: list[str]
 ) -> None:
-    """The LoRA is a patch on the same 9B base, so switching it on frees nothing; and the
-    edit graph never takes it."""
+    """The LoRA is a patch on the same 9B base, so switching it on frees nothing; and each
+    graph takes only its own NSFW id."""
     _provision(tmp_path, "flux2-klein-9b-nsfw")
     svc, _, _, gateway = _service(
         FakeImageGen(), str(tmp_path), idle_unload_s=300.0, sleep=_never_wakes
@@ -873,4 +873,8 @@ async def test_the_nsfw_model_keeps_a_warm_hd_klein_and_has_no_edit(
             source_sha="s",
             resolution="tiny",
             model="flux2-klein-9b-nsfw",
+        )
+    with pytest.raises(RenderValidationError):
+        await svc.generate(
+            _OWNER, prompt="x", aspect="square", resolution="tiny", model="flux2-klein-9b-nsfw-edit"
         )

@@ -272,8 +272,8 @@ CATALOG: tuple[ImageModel, ...] = (
         "faces and prompt following, the same 4 steps, ~15 GB as GGUF Q6_K. Non-commercial "
         "license.",
     ),
-    # Launcher-only and generate-only: nothing an agent or a game can reach, and no edit graph,
-    # so a photo of a real person can never be made explicit.
+    # Launcher-only: nothing an agent or a game can reach. Its edit twin below takes only the
+    # box's own renders, so a photo of a real person can never be made explicit.
     ImageModel(
         id="flux2-klein-9b-nsfw",
         label="FLUX.2 klein 9B · NSFW",
@@ -286,8 +286,22 @@ CATALOG: tuple[ImageModel, ...] = (
         steps=_KLEIN_STEPS,
         recommended=True,
         launcher_only=True,
-        note="The HD klein with an adult-nudity LoRA, for the owner's Image screen only. "
-        "Generate only: no edit, no jerv.",
+        note="The HD klein with an adult-nudity LoRA, for the owner's Image screen only. No jerv.",
+    ),
+    ImageModel(
+        id="flux2-klein-9b-nsfw-edit",
+        label="FLUX.2 klein 9B · NSFW edit",
+        kind="edit",
+        workflow="flux2_klein_9b_nsfw_edit.json",
+        files=(*_KLEIN_9B_FILES, _KLEIN_9B_NSFW_LORA),
+        size_gb=round(_KLEIN_9B_SIZE_GB + 0.2, 1),
+        vram_gb=_KLEIN_9B_RESIDENT_GB,
+        coload_gb=_KLEIN_9B_COLOAD_GB,
+        steps=_KLEIN_STEPS,
+        recommended=True,
+        launcher_only=True,
+        note="The NSFW LoRA through the 9B edit graph, for the owner's Image screen only and "
+        "only on a render the box made: never an upload, never a reference.",
     ),
     ImageModel(
         id="flux2-klein-9b-edit",

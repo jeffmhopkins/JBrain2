@@ -208,17 +208,29 @@ async def _upload_bytes(upload: UploadFile) -> bytes:
     return data
 
 
-async def _source_by_id(request: Request, owner: OwnerDep, image_id: str) -> tuple[bytes, str]:
+async def _source_by_id(
+    request: Request, owner: OwnerDep, image_id: str, *, nsfw: bool = False
+) -> tuple[bytes, str]:
     """Resolve a prior render's bytes + sha by id, RLS-scoped to the owner. A row the owner
-    can't see (or a vanished blob) is a clean 400, never a 403/oracle."""
+    can't see (or a vanished blob) is a clean 400, never a 403/oracle. An NSFW render is edited
+    only with NSFW on, and an NSFW edit only starts from a picture the box made itself."""
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         row = await _repo(request).get(session, image_id)
     if row is None:
         raise HTTPException(status_code=400, detail="source image not found")
-    if row.model in catalog.launcher_only_ids():
-        # The NSFW klein has no edit graph so that nothing explicit is composed with a photo;
-        # its own renders, with a face as a reference, would undo that.
-        raise HTTPException(status_code=400, detail="an NSFW render can't be edited")
+    hidden = catalog.launcher_only_ids()
+    if row.model in hidden and not nsfw:
+        raise HTTPException(status_code=400, detail="an NSFW render is edited with NSFW on")
+    # A plain generate is text alone, and an NSFW edit's own source passed this same check, so
+    # neither can hold a photo. A plain edit's source may have been an upload, and a
+    # provenanced row is a video frame or a fetched web image: both may show a real person.
+    box_made = row.provenance is None and (row.kind == "generate" or row.model in hidden)
+    if nsfw and not box_made:
+        raise HTTPException(
+            status_code=400,
+            detail="an NSFW edit starts from a picture the box generated, not a photo or an "
+            "edit of one",
+        )
     try:
         return await _blobs(request).get(row.blob_sha256), row.blob_sha256
     except FileNotFoundError as exc:
@@ -253,6 +265,13 @@ async def edit_image(
             status_code=400,
             detail="provide exactly one source: an uploaded file or a sourceImageId",
         )
+    nsfw = body.model in catalog.launcher_only_ids()
+    ref_uploads = [r for r in (references or []) if r.filename]
+    if nsfw and (has_upload or ref_uploads):
+        raise HTTPException(
+            status_code=400,
+            detail="an NSFW edit takes only a picture the box generated: no uploads, no references",
+        )
     if has_upload:
         assert source is not None  # narrowed by has_upload
         source_bytes = await _upload_bytes(source)
@@ -260,9 +279,8 @@ async def edit_image(
         # before/after frame fetches it by the edit's id) — content-addressed dedup.
         source_sha = await _blobs(request).put(source_bytes)
     else:
-        source_bytes, source_sha = await _source_by_id(request, owner, source_id)
+        source_bytes, source_sha = await _source_by_id(request, owner, source_id, nsfw=nsfw)
 
-    ref_uploads = [r for r in (references or []) if r.filename]
     if len(ref_uploads) > MAX_EDIT_IMAGES - 1:
         raise HTTPException(
             status_code=400,

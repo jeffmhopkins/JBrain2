@@ -1591,8 +1591,11 @@ loading `Flux Klein - NSFW v2.safetensors` (~160 MB, `loras`, from the ungated H
 no faces in its data). It is recommended, so Ops → Update fetches it, and it is the same warm
 base as HD, so switching it on reloads nothing. It is **launcher-only** (`ImageModel.launcher_only`):
 the Image screen's generate card is the one way to render it. jerv's tools have no argument for
-it, `generation_models` never names it, there is no edit graph for it (a photo is often a real
-person), and the debug probe refuses it. There is no 4B twin: a LoRA is tied to its base's layer
+it, `generation_models` never names it, and the debug probes refuse it. Its edit twin,
+`flux2-klein-9b-nsfw-edit` (the 9B edit graph with the same node 20), starts only from a render
+the box generated: `POST /api/images/edit` refuses it an uploaded source or any reference, and
+refuses a source that is a plain edit (whose own source may have been an upload) or a
+provenanced row, since a photo is often a real person. An NSFW render is edited only by it. There is no 4B twin: a LoRA is tied to its base's layer
 shapes, and nothing well made for the 4B is on Hugging Face.
 
 ✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids

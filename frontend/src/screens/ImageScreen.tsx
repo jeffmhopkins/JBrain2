@@ -23,6 +23,7 @@ import {
   type GeneratedImageOut,
   IMAGE_HD_EDIT_MODEL_ID,
   IMAGE_HD_MODEL_ID,
+  IMAGE_NSFW_EDIT_MODEL_ID,
   IMAGE_NSFW_MODEL_ID,
   type ImageAspect,
   type ImageResolution,
@@ -61,6 +62,8 @@ interface EditConfig {
   resolution: ImageResolution;
   seed: string;
   hd: boolean;
+  // As on generate; an NSFW edit takes only a render the box generated, and no references.
+  nsfw: boolean;
 }
 
 const QUALITIES: Array<{ value: "standard" | "hd"; label: string }> = [
@@ -68,10 +71,28 @@ const QUALITIES: Array<{ value: "standard" | "hd"; label: string }> = [
   { value: "hd", label: "HD" },
 ];
 
-// An NSFW render is never an edit source: the server refuses it (there is no NSFW
-// edit graph, and the plain edit would carry it into an SFW model's output).
-function editable(g: GeneratedImageOut): boolean {
-  return g.model !== IMAGE_NSFW_MODEL_ID;
+const NSFW_IDS: ReadonlySet<string | null> = new Set([
+  IMAGE_NSFW_MODEL_ID,
+  IMAGE_NSFW_EDIT_MODEL_ID,
+]);
+
+function isNsfw(g: GeneratedImageOut): boolean {
+  return NSFW_IDS.has(g.model);
+}
+
+// What the NSFW edit may start from, as the server rules it: a plain generate is text alone and
+// an NSFW render's own chain was held to this, while a plain edit may have begun as an upload.
+function boxMade(g: GeneratedImageOut): boolean {
+  return g.kind === "generate" || isNsfw(g);
+}
+
+function nsfwEdit(c: EditConfig): boolean {
+  return c.hd && c.nsfw;
+}
+
+function editModel(c: EditConfig): string | null {
+  if (!c.hd) return null;
+  return c.nsfw ? IMAGE_NSFW_EDIT_MODEL_ID : IMAGE_HD_EDIT_MODEL_ID;
 }
 
 // The chosen edit source: a prior render (id known, dims/model carried for the
@@ -86,6 +107,10 @@ interface EditSource {
   height: number;
   model: string | null;
   seed: number | null;
+  // Whether an NSFW edit may take it (`boxMade`); never an upload.
+  boxMade: boolean;
+  // An NSFW render, which only the NSFW edit may take.
+  nsfw: boolean;
 }
 
 // queued → rendering, then the reveal — an honest phased sequence (no fake
@@ -161,6 +186,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     resolution: "medium",
     seed: "",
     hd: false,
+    nsfw: false,
   });
   // Whether the 9B's weights are on the box; null until the settings answer (or an older
   // backend), which leaves HD selectable and lets the render's own 400 say what's missing.
@@ -187,7 +213,10 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         setHdReady(hd ? hd.enabled : null);
         const nsfw = s.models.find((m) => m.id === IMAGE_NSFW_MODEL_ID);
         setNsfwReady(nsfw ? nsfw.enabled : null);
-        if (nsfw && !nsfw.enabled) setGenCfg((c) => ({ ...c, nsfw: false }));
+        if (nsfw && !nsfw.enabled) {
+          setGenCfg((c) => ({ ...c, nsfw: false }));
+          setEditCfg((c) => ({ ...c, nsfw: false }));
+        }
         if (hd && !hd.enabled) {
           // Picked before the answer came: a disabled HD must not stay selected.
           setGenCfg((c) => ({ ...c, hd: false }));
@@ -232,7 +261,11 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       height: g.height,
       model: g.model,
       seed: g.seed,
+      boxMade: boxMade(g),
+      nsfw: isNsfw(g),
     });
+    // Only the NSFW edit takes an NSFW render, so picking one switches it on.
+    if (isNsfw(g)) setEditCfg((c) => ({ ...c, hd: true, nsfw: true }));
     setTab("edit");
     setGalleryOpen(false);
     setPickMode(false);
@@ -265,6 +298,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       height: 1024,
       model: null,
       seed: null,
+      boxMade: false,
+      nsfw: false,
     });
   }
 
@@ -286,6 +321,15 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
       references: refs.filter((r) => r !== null).length,
     });
   }
+
+  // The server holds both lines too; saying so here spares a render that would only be refused.
+  const editBlocked: string | null = !editSource
+    ? null
+    : nsfwEdit(editCfg) && !editSource.boxMade
+      ? "NSFW edits only a render the box generated: not an upload or an edit of one"
+      : !nsfwEdit(editCfg) && editSource.nsfw
+        ? "an NSFW render is edited with HD and NSFW on"
+        : null;
 
   // The honest sequence: flip queued → rendering on a timer (or instantly under
   // reduced motion), await the render, then reveal. The await resolves quickly in
@@ -322,10 +366,11 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         resolution: edit.resolution,
         seed: parseSeed(edit.seed),
         sourceImageId: editSource.id,
-        model: edit.hd ? IMAGE_HD_EDIT_MODEL_ID : null,
+        model: editModel(edit),
         freeLlm,
       };
-      const files = refs.filter((r): r is File => r !== null);
+      // The NSFW edit takes no references; the server refuses any it is sent.
+      const files = nsfwEdit(edit) ? [] : refs.filter((r): r is File => r !== null);
       request = api.editImage(req, editSource.file, files);
     }
 
@@ -452,30 +497,12 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                 onChange={(hd) => setGenCfg((c) => ({ ...c, hd }))}
               />
               {genCfg.hd && (
-                <Knob
-                  label="nsfw"
-                  hint={
-                    nsfwReady === false
-                      ? "the NSFW LoRA isn't downloaded yet: Ops → Update fetches it"
-                      : "adult nudity, HD only · never in chat"
-                  }
-                >
-                  <div className="imgmseg">
-                    {[false, true].map((on) => (
-                      <button
-                        key={String(on)}
-                        type="button"
-                        className={genCfg.nsfw === on ? "on" : ""}
-                        aria-pressed={genCfg.nsfw === on}
-                        aria-label={on ? "NSFW on" : "NSFW off"}
-                        disabled={on && nsfwReady === false}
-                        onClick={() => setGenCfg((c) => ({ ...c, nsfw: on }))}
-                      >
-                        {on ? "On" : "Off"}
-                      </button>
-                    ))}
-                  </div>
-                </Knob>
+                <NsfwKnob
+                  on={genCfg.nsfw}
+                  ready={nsfwReady}
+                  hint="adult nudity, HD only · never in chat"
+                  onChange={(nsfw) => setGenCfg((c) => ({ ...c, nsfw }))}
+                />
               )}
               <Knob label="aspect" hint="ratio of the frame">
                 <MiniSeg
@@ -553,11 +580,29 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               ) : (
                 <label className="imgdrop">
                   <ImageIcon size={26} />
-                  <span className="imgdrop-t">upload an image, or pick from the gallery</span>
-                  <span className="imgdrop-s">
-                    tap to load · or <b>choose a render</b> below
+                  <span className="imgdrop-t">
+                    {nsfwEdit(editCfg)
+                      ? "NSFW edits a render the box generated"
+                      : "upload an image, or pick from the gallery"}
                   </span>
-                  <input type="file" accept="image/*" onChange={onUploadSource} hidden />
+                  <span className="imgdrop-s">
+                    {nsfwEdit(editCfg) ? (
+                      <>
+                        <b>choose a render</b> below · no uploads
+                      </>
+                    ) : (
+                      <>
+                        tap to load · or <b>choose a render</b> below
+                      </>
+                    )}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={onUploadSource}
+                    disabled={nsfwEdit(editCfg)}
+                    hidden
+                  />
                 </label>
               )}
               <button
@@ -572,22 +617,24 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               </button>
             </div>
 
-            <div className="imgfield">
-              {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the two reference upload slots below */}
-              <label>
-                references <span className="imgmuted">— up to 2, for style or compositing</span>
-              </label>
-              <div className="imgrefs">
-                {[0, 1].map((slot) => (
-                  <RefSlot
-                    key={slot}
-                    file={refs[slot] ?? null}
-                    onUpload={(e) => onUploadRef(slot, e)}
-                    onClear={() => setRefs((prev) => prev.map((r, i) => (i === slot ? null : r)))}
-                  />
-                ))}
+            {!nsfwEdit(editCfg) && (
+              <div className="imgfield">
+                {/* biome-ignore lint/a11y/noLabelWithoutControl: labels the two reference upload slots below */}
+                <label>
+                  references <span className="imgmuted">— up to 2, for style or compositing</span>
+                </label>
+                <div className="imgrefs">
+                  {[0, 1].map((slot) => (
+                    <RefSlot
+                      key={slot}
+                      file={refs[slot] ?? null}
+                      onUpload={(e) => onUploadRef(slot, e)}
+                      onClear={() => setRefs((prev) => prev.map((r, i) => (i === slot ? null : r)))}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="imgfield">
               <label htmlFor="editPrompt">edit instruction</label>
@@ -611,13 +658,21 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={editCardOpen}
               onToggle={() => setEditCardOpen((v) => !v)}
-              summary={`${editCfg.hd ? "HD · " : ""}${editCfg.resolution} · seed ${seedLabel(editCfg.seed)}`}
+              summary={`${editCfg.hd ? (editCfg.nsfw ? "HD · NSFW · " : "HD · ") : ""}${editCfg.resolution} · seed ${seedLabel(editCfg.seed)}`}
             >
               <QualityKnob
                 hd={editCfg.hd}
                 hdReady={hdReady}
                 onChange={(hd) => setEditCfg((c) => ({ ...c, hd }))}
               />
+              {editCfg.hd && (
+                <NsfwKnob
+                  on={editCfg.nsfw}
+                  ready={nsfwReady}
+                  hint="only on a render the box generated · no uploads, no references"
+                  onChange={(nsfw) => setEditCfg((c) => ({ ...c, nsfw }))}
+                />
+              )}
               <Knob label="aspect" hint="inherited from source">
                 <div className="imgmseg">
                   <button type="button" className="on" disabled>
@@ -645,11 +700,12 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <button
               type="button"
               className="imgbtn"
-              disabled={!editSource || isRunning(editRender)}
+              disabled={!editSource || editBlocked !== null || isRunning(editRender)}
               onClick={() => void runRender("edit")}
             >
               Apply edit
             </button>
+            {editBlocked && <p className="imgnote">{editBlocked}</p>}
             <p className="imgnote">
               edits the source on-box · same can be asked of jerv in chat instead
             </p>
@@ -670,6 +726,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         <GalleryOverlay
           gallery={gallery}
           pickMode={pickMode}
+          pickBoxMadeOnly={nsfwEdit(editCfg)}
           onClose={() => {
             setGalleryOpen(false);
             setPickMode(false);
@@ -737,6 +794,42 @@ function Knob({
       </div>
       {children}
     </div>
+  );
+}
+
+// The NSFW LoRA's switch, shown only while HD is on (it rides the 9B alone).
+function NsfwKnob({
+  on,
+  ready,
+  hint,
+  onChange,
+}: {
+  on: boolean;
+  ready: boolean | null;
+  hint: string;
+  onChange: (on: boolean) => void;
+}): ReactNode {
+  return (
+    <Knob
+      label="nsfw"
+      hint={ready === false ? "the NSFW LoRA isn't downloaded yet: Ops → Update fetches it" : hint}
+    >
+      <div className="imgmseg">
+        {[false, true].map((v) => (
+          <button
+            key={String(v)}
+            type="button"
+            className={on === v ? "on" : ""}
+            aria-pressed={on === v}
+            aria-label={v ? "NSFW on" : "NSFW off"}
+            disabled={v && ready === false}
+            onClick={() => onChange(v)}
+          >
+            {v ? "On" : "Off"}
+          </button>
+        ))}
+      </div>
+    </Knob>
   );
 }
 
@@ -954,11 +1047,9 @@ function RenderResult({
       )}
       <div className="imgmeta">{metaLine(g)}</div>
       <div className="imgactions">
-        {editable(g) && (
-          <button type="button" className="imgchip" onClick={() => onUseAsSource(g)}>
-            use as edit source
-          </button>
-        )}
+        <button type="button" className="imgchip" onClick={() => onUseAsSource(g)}>
+          use as edit source
+        </button>
         <button
           type="button"
           className={`imgchip${seedCopied ? " done" : ""}`}
@@ -984,12 +1075,15 @@ function RenderResult({
 function GalleryOverlay({
   gallery,
   pickMode,
+  pickBoxMadeOnly,
   onClose,
   onPick,
   onOpen,
 }: {
   gallery: GeneratedImageOut[];
   pickMode: boolean;
+  // An NSFW edit's pick: only what the box generated is tappable.
+  pickBoxMadeOnly: boolean;
   onClose: () => void;
   onPick: (g: GeneratedImageOut) => void;
   onOpen: (g: GeneratedImageOut) => void;
@@ -1028,7 +1122,7 @@ function GalleryOverlay({
               key={g.id}
               type="button"
               className="imgtile"
-              disabled={pickMode && !editable(g)}
+              disabled={pickMode && pickBoxMadeOnly && !boxMade(g)}
               onClick={() => (pickMode ? onPick(g) : onOpen(g))}
               aria-label={`${g.kind} render ${g.width}×${g.height}`}
             >
@@ -1074,11 +1168,9 @@ function LightboxCard({
           <span>{metaLine(image)}</span>
         </div>
         <div className="imgactions">
-          {editable(image) && (
-            <button type="button" className="imgchip" onClick={() => onUseAsSource(image)}>
-              use as edit source
-            </button>
-          )}
+          <button type="button" className="imgchip" onClick={() => onUseAsSource(image)}>
+            use as edit source
+          </button>
           <button
             type="button"
             className={`imgchip${seedCopied ? " done" : ""}`}
