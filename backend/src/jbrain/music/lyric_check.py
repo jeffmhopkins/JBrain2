@@ -205,12 +205,13 @@ def align(lyric_tokens: list[str], heard_tokens: list[str]) -> list[int | None]:
             seen[key] = _alike(*key)
         return seen[key]
 
-    # rows[i][j - lo[i]] is the best score of the first i lyric and j heard tokens; moves[i]
-    # the step that reached it: 0 a pair, 1 a lyric token unheard, 2 a heard token unmatched.
-    rows: list[list[int]] = [[j * gap for j in range(hi[0] + 1)]]
+    # prev / row hold rows i-1 and i of the scores (the first i lyric and j heard tokens, at
+    # j - lo[i]). moves[i] keeps the step that reached each cell, all the traceback needs:
+    # 0 a pair, 1 a lyric token unheard, 2 a heard token unmatched.
+    prev: list[int] = [j * gap for j in range(hi[0] + 1)]
     moves: list[bytearray] = [bytearray([2] * (hi[0] + 1))]
     for i in range(1, n + 1):
-        prev, plo, phi = rows[i - 1], lo[i - 1], hi[i - 1]
+        plo, phi = lo[i - 1], hi[i - 1]
         row: list[int] = []
         move = bytearray()
         for j in range(lo[i], hi[i] + 1):
@@ -225,7 +226,7 @@ def align(lyric_tokens: list[str], heard_tokens: list[str]) -> list[int | None]:
                     best, step = diag, 0
             row.append(best)
             move.append(step)
-        rows.append(row)
+        prev = row
         moves.append(move)
     pairs: list[int | None] = [None] * n
     i, j = n, m
@@ -388,25 +389,47 @@ def _parse(raw: str, windows: dict[int, tuple[int, int]]) -> _Settled:
     return out
 
 
-def _in_order(verdicts: list[_Verdict], settled: _Settled) -> _Settled:
-    """Drop a settled span that overlaps, or comes before, the line sung before it: lines are
-    sung in order and no two share heard words, whatever the model answered."""
-    kept: _Settled = {}
+def _fits(first: int | None, last: int | None, floor: int, ceiling: int | None) -> bool:
+    """A span that starts after `floor` and ends before `ceiling` (None: no line after)."""
+    if first is None or last is None:
+        return False
+    return first > floor and (ceiling is None or last < ceiling)
+
+
+def _in_order(
+    verdicts: list[_Verdict], settled: _Settled
+) -> list[tuple[Status, int | None, int | None]]:
+    """Every line's final (status, first, last): lines are sung in order and no two share heard
+    words, whatever the model answered. The sure lines hold their spans; each doubtful line,
+    in order, keeps the model's span if it fits between the line placed before it and the next
+    sure line, else its alignment span if that fits, else no span (its alignment status)."""
+    sure_starts: list[int | None] = [None] * len(verdicts)
+    following: int | None = None
+    for k in range(len(verdicts) - 1, -1, -1):
+        sure_starts[k] = following
+        v = verdicts[k]
+        if not _doubtful(v) and v.first is not None:
+            following = v.first
+    out: list[tuple[Status, int | None, int | None]] = []
     last_end = -1
-    for v in verdicts:
+    for k, v in enumerate(verdicts):
+        if not _doubtful(v):
+            out.append((v.status, v.first, v.last))
+            last_end = v.last if v.last is not None else last_end
+            continue
+        floor, ceiling = last_end, sure_starts[k]
         found = settled.get(v.line.n)
-        first, end = (found[1], found[2]) if found is not None else (v.first, v.last)
-        if found is not None and found[0] == "skipped":
-            kept[v.line.n] = found
-            continue
-        if first is None or end is None:
-            continue
-        if found is not None:
-            if first <= last_end:
-                continue
-            kept[v.line.n] = found
-        last_end = max(last_end, end)
-    return kept
+        if found is not None and (
+            found[0] == "skipped" or _fits(found[1], found[2], floor, ceiling)
+        ):
+            out.append(found)
+        elif _fits(v.first, v.last, floor, ceiling):
+            out.append((v.status, v.first, v.last))
+        else:
+            out.append((v.status if v.status != "sung" else "changed", None, None))
+        end = out[-1][2]
+        last_end = end if end is not None else last_end
+    return out
 
 
 async def reconcile(
@@ -427,15 +450,15 @@ async def reconcile(
     except Exception:  # noqa: BLE001 — the alignment stands; the check never fails on the model
         log.warning("music.lyrics.reconcile_failed", ref=ref, exc_info=True)
         return False
-    settled = _in_order(verdicts, _parse(result.text or "", windows))
-    for v in verdicts:
-        found = settled.get(v.line.n)
-        if found is None:
+    settled = _parse(result.text or "", windows)
+    placed = _in_order(verdicts, settled)
+    for v, (status, first, last) in zip(verdicts, placed, strict=True):
+        if (status, first, last) == (v.status, v.first, v.last):
             continue
-        v.status, v.first, v.last = found
-        span = range(v.first, v.last + 1) if v.first is not None and v.last is not None else ()
+        v.status, v.first, v.last = status, first, last
+        span = range(first, last + 1) if first is not None and last is not None else ()
         v.confidence = sum(words[i].c for i in span) / len(span) if span else 0.0
-    return bool(settled)
+    return any(placed[k] == settled.get(v.line.n) for k, v in enumerate(verdicts))
 
 
 def heard_words(transcript_words: tuple[Word, ...]) -> list[HeardWord]:

@@ -555,3 +555,42 @@ def test_the_heard_words_listing_is_capped() -> None:
     }
     out = lyrics_report(many, words=True)
     assert "(the first 2500 of 3000 words)" in out
+
+
+def _v(n: int, status: str, first: int | None, last: int | None, conf: float = 0.9) -> Any:
+    line = lyric_check._Sung(n=n, text=f"line {n}", section="", tokens=("line",))
+    return lyric_check._Verdict(
+        line=line, status=cast(Any, status), first=first, last=last, share=1.0, confidence=conf
+    )
+
+
+def test_a_settled_span_never_runs_into_the_next_sure_line() -> None:
+    verdicts = [_v(0, "sung", 0, 50), _v(1, "changed", 52, 55), _v(2, "sung", 58, 70)]
+    placed = lyric_check._in_order(verdicts, {1: ("sung", 52, 60)})
+    # The model's 52-60 reaches the sure line's 58: the alignment's own 52-55 stands.
+    assert placed[1] == ("changed", 52, 55)
+
+
+def test_a_dropped_answer_still_holds_its_place_for_the_next_line() -> None:
+    verdicts = [
+        _v(0, "sung", 0, 50),
+        _v(1, "changed", 52, 55),
+        _v(2, "skipped", None, None),
+        _v(3, "sung", 80, 90),
+    ]
+    placed = lyric_check._in_order(verdicts, {1: ("sung", 40, 45), 2: ("sung", 53, 58)})
+    assert placed[1] == ("changed", 52, 55)
+    # 53-58 would share words with line 1's 52-55.
+    assert placed[2] == ("skipped", None, None)
+
+
+def test_an_unanswered_line_out_of_order_loses_its_span() -> None:
+    verdicts = [
+        _v(0, "sung", 0, 50),
+        _v(1, "changed", 52, 54),
+        _v(2, "changed", 56, 58),
+        _v(3, "sung", 80, 90),
+    ]
+    placed = lyric_check._in_order(verdicts, {1: ("sung", 60, 70)})
+    assert placed[1] == ("sung", 60, 70)
+    assert placed[2] == ("changed", None, None)
