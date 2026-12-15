@@ -162,6 +162,10 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    entry = catalog.get(body.model or "")
+    if entry is not None and entry.launcher_only:
+        # A token's PNG goes to whoever holds the token; this one is the owner's screen alone.
+        raise HTTPException(status_code=400, detail="that model renders on the Image screen only")
     try:
         png, spec, stats = await render.render_generate(
             prompt=body.prompt,

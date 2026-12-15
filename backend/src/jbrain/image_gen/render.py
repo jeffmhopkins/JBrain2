@@ -65,8 +65,11 @@ EDIT_MODEL = "flux2-klein-4b-edit"
 # The high-def klein, a per-render switch like ACE-Step XL (owner, 2026-12-15).
 GEN_HD_MODEL = "flux2-klein-9b"
 EDIT_HD_MODEL = "flux2-klein-9b-edit"
-# The image models a request may name, per graph; blank is the standard 4B.
-GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL})
+# The HD klein with its NSFW LoRA: the owner's Image screen only (catalog `launcher_only`).
+GEN_NSFW_MODEL = "flux2-klein-9b-nsfw"
+# The image models a request may name, per graph; blank is the standard 4B. There is no NSFW
+# edit: an uploaded photo is often a real person.
+GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL, GEN_NSFW_MODEL})
 EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL})
 MUSIC_MODEL = "ace-step-1.5-turbo"
 # The music models a request may name; blank is the standard one.
@@ -673,7 +676,7 @@ class ImageRenderService:
         length cost (`length_gb`)."""
         async with self._lock:
             self._cancel_idle()
-            if self._warm is not None and self._warm.files != model.files:
+            if self._warm is not None and self._warm.base_files() != model.base_files():
                 # A different model warm in ComfyUI (klein before a track, or the other way):
                 # this render needs none of its weights, so freeing it costs this render
                 # nothing and only means a reload later. It is ComfyUI's own model; the
@@ -894,7 +897,7 @@ class ImageRenderService:
             await self._sleep(_FREED_POLL_S)
 
     def _need_gb(self, model: ImageModel, extra_gb: float = 0.0) -> float:
-        warm = self._warm is not None and self._warm.files == model.files
+        warm = self._warm is not None and self._warm.base_files() == model.base_files()
         base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 

@@ -302,7 +302,10 @@ describe("ImageScreen HD and the language-model unload", () => {
         });
       }
       if (path.endsWith("/api/settings/image")) {
-        const models = [{ id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 }];
+        const models = [
+          { id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 },
+          { id: "flux2-klein-9b-nsfw", enabled: hdEnabled, size_gb: 15.1 },
+        ];
         return new Response(JSON.stringify({ enabled: true, reachable: true, models }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -382,6 +385,44 @@ describe("ImageScreen HD and the language-model unload", () => {
     });
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1]).toMatchObject({ model: "flux2-klein-9b", freeLlm: true });
+  });
+
+  it("NSFW shows only with HD, sends the LoRA model, and is never on edit", async () => {
+    const bodies = stubRender([ok(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    expect(screen.getByText(/HD · NSFW · 1024×1024/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.model).toBe("flux2-klein-9b-nsfw");
+    // Back to Standard drops the LoRA with the 9B, even with the switch left on.
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]?.model).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
+  });
+
+  it("an NSFW render offers no edit-source chip; an HD one does", async () => {
+    const nsfw = () =>
+      new Response(JSON.stringify(img({ id: "n-1", model: "flux2-klein-9b-nsfw" })), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    stubRender([nsfw(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByRole("button", { name: "copy seed" }));
+    expect(screen.queryByRole("button", { name: "use as edit source" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "NSFW off" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByRole("button", { name: "use as edit source" }));
   });
 
   it("a failure that isn't about room offers no unload", async () => {

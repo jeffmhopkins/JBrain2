@@ -1585,6 +1585,16 @@ is refused like any other, and the Image screen then offers **unload the languag
 render** (the Music screen's confirm, `image_gen/llm_lend.py`); the language model reloads on its
 own when that render ends. Switching between 4B and 9B frees the other warm model first.
 
+**The NSFW LoRA.** `flux2-klein-9b-nsfw` is the 9B graph with a `LoraLoaderModelOnly` (node 20)
+loading `Flux Klein - NSFW v2.safetensors` (~160 MB, `loras`, from the ungated Hugging Face mirror
+`diroverflo/FLux_Klein_9B_NSFW` of Civitai's "0x7 - NSFW - FLux Klein"; trained on klein base 9B,
+no faces in its data). It is recommended, so Ops → Update fetches it, and it is the same warm
+base as HD, so switching it on reloads nothing. It is **launcher-only** (`ImageModel.launcher_only`):
+the Image screen's generate card is the one way to render it. jerv's tools have no argument for
+it, `generation_models` never names it, there is no edit graph for it (a photo is often a real
+person), and the debug probe refuses it. There is no 4B twin: a LoRA is tied to its base's layer
+shapes, and nothing well made for the 4B is on Hugging Face.
+
 ✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids
 `installed`; a probe returns a PNG in seconds; the Images launcher renders with the language
 model still loaded.

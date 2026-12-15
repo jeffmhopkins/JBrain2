@@ -776,6 +776,11 @@ async def test_to_completion_keeps_a_cancel_that_lands_as_the_work_finishes() ->
         await _to_completion(work())
 
 
+async def _never_wakes(_: float) -> None:
+    """A sleep that outlasts the test, so the keep-warm timer can't unload between renders."""
+    await asyncio.Event().wait()
+
+
 async def test_the_hd_model_renders_generate_and_edit_through_its_own_graphs(
     tmp_path: Path, drops: list[str]
 ) -> None:
@@ -837,8 +842,35 @@ async def test_switching_between_4b_and_9b_frees_the_other_warm_model_first(
     root = tmp_path
     _provision(root)
     _provision(root, GEN_HD_MODEL)
-    svc, _, _, gateway = _service(FakeImageGen(), str(root), idle_unload_s=300.0)
+    svc, _, _, gateway = _service(
+        FakeImageGen(), str(root), idle_unload_s=300.0, sleep=_never_wakes
+    )
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
     assert gateway.frees == []  # the 4B stays warm
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny", model=GEN_HD_MODEL)
     assert len(gateway.frees) == 1
+
+
+async def test_the_nsfw_model_keeps_a_warm_hd_klein_and_has_no_edit(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """The LoRA is a patch on the same 9B base, so switching it on frees nothing; and the
+    edit graph never takes it."""
+    _provision(tmp_path, "flux2-klein-9b-nsfw")
+    svc, _, _, gateway = _service(
+        FakeImageGen(), str(tmp_path), idle_unload_s=300.0, sleep=_never_wakes
+    )
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny", model=GEN_HD_MODEL)
+    row = await svc.generate(
+        _OWNER, prompt="x", aspect="square", resolution="tiny", model="flux2-klein-9b-nsfw"
+    )
+    assert row.model == "flux2-klein-9b-nsfw" and gateway.frees == []
+    with pytest.raises(RenderValidationError, match="edit model"):
+        await svc.edit(
+            _OWNER,
+            prompt="x",
+            source_bytes=b"s",
+            source_sha="s",
+            resolution="tiny",
+            model="flux2-klein-9b-nsfw",
+        )

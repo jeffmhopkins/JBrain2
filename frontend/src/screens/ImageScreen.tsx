@@ -23,6 +23,7 @@ import {
   type GeneratedImageOut,
   IMAGE_HD_EDIT_MODEL_ID,
   IMAGE_HD_MODEL_ID,
+  IMAGE_NSFW_MODEL_ID,
   type ImageAspect,
   type ImageResolution,
   api,
@@ -53,6 +54,8 @@ interface GenConfig {
   resolution: ImageResolution;
   seed: string;
   hd: boolean;
+  // The NSFW LoRA rides the 9B only, so it counts only while `hd` is on.
+  nsfw: boolean;
 }
 interface EditConfig {
   resolution: ImageResolution;
@@ -64,6 +67,12 @@ const QUALITIES: Array<{ value: "standard" | "hd"; label: string }> = [
   { value: "standard", label: "Standard" },
   { value: "hd", label: "HD" },
 ];
+
+// An NSFW render is never an edit source: the server refuses it (there is no NSFW
+// edit graph, and the plain edit would carry it into an SFW model's output).
+function editable(g: GeneratedImageOut): boolean {
+  return g.model !== IMAGE_NSFW_MODEL_ID;
+}
 
 // The chosen edit source: a prior render (id known, dims/model carried for the
 // summary) or an uploaded file (objectURL for the before-preview).
@@ -146,6 +155,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     resolution: "medium",
     seed: "",
     hd: false,
+    nsfw: false,
   });
   const [editCfg, setEditCfg] = useState<EditConfig>({
     resolution: "medium",
@@ -155,6 +165,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   // Whether the 9B's weights are on the box; null until the settings answer (or an older
   // backend), which leaves HD selectable and lets the render's own 400 say what's missing.
   const [hdReady, setHdReady] = useState<boolean | null>(null);
+  const [nsfwReady, setNsfwReady] = useState<boolean | null>(null);
   const [genCardOpen, setGenCardOpen] = useState(true);
   const [editCardOpen, setEditCardOpen] = useState(true);
   const [genPrompt, setGenPrompt] = useState("");
@@ -174,6 +185,9 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         if (stale) return;
         const hd = s.models.find((m) => m.id === IMAGE_HD_MODEL_ID);
         setHdReady(hd ? hd.enabled : null);
+        const nsfw = s.models.find((m) => m.id === IMAGE_NSFW_MODEL_ID);
+        setNsfwReady(nsfw ? nsfw.enabled : null);
+        if (nsfw && !nsfw.enabled) setGenCfg((c) => ({ ...c, nsfw: false }));
         if (hd && !hd.enabled) {
           // Picked before the answer came: a disabled HD must not stay selected.
           setGenCfg((c) => ({ ...c, hd: false }));
@@ -296,7 +310,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
         aspect: gen.aspect,
         resolution: gen.resolution,
         seed: parseSeed(gen.seed),
-        model: gen.hd ? IMAGE_HD_MODEL_ID : null,
+        model: gen.hd ? (gen.nsfw ? IMAGE_NSFW_MODEL_ID : IMAGE_HD_MODEL_ID) : null,
         freeLlm,
       };
       request = api.generateImage(req);
@@ -430,13 +444,39 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
             <ConfigCard
               open={genCardOpen}
               onToggle={() => setGenCardOpen((v) => !v)}
-              summary={`${genCfg.hd ? "HD · " : ""}${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · seed ${seedLabel(genCfg.seed)}`}
+              summary={`${genCfg.hd ? (genCfg.nsfw ? "HD · NSFW · " : "HD · ") : ""}${genDims(genCfg)[0]}×${genDims(genCfg)[1]} · seed ${seedLabel(genCfg.seed)}`}
             >
               <QualityKnob
                 hd={genCfg.hd}
                 hdReady={hdReady}
                 onChange={(hd) => setGenCfg((c) => ({ ...c, hd }))}
               />
+              {genCfg.hd && (
+                <Knob
+                  label="nsfw"
+                  hint={
+                    nsfwReady === false
+                      ? "the NSFW LoRA isn't downloaded yet: Ops → Update fetches it"
+                      : "adult nudity, HD only · never in chat"
+                  }
+                >
+                  <div className="imgmseg">
+                    {[false, true].map((on) => (
+                      <button
+                        key={String(on)}
+                        type="button"
+                        className={genCfg.nsfw === on ? "on" : ""}
+                        aria-pressed={genCfg.nsfw === on}
+                        aria-label={on ? "NSFW on" : "NSFW off"}
+                        disabled={on && nsfwReady === false}
+                        onClick={() => setGenCfg((c) => ({ ...c, nsfw: on }))}
+                      >
+                        {on ? "On" : "Off"}
+                      </button>
+                    ))}
+                  </div>
+                </Knob>
+              )}
               <Knob label="aspect" hint="ratio of the frame">
                 <MiniSeg
                   five
@@ -914,9 +954,11 @@ function RenderResult({
       )}
       <div className="imgmeta">{metaLine(g)}</div>
       <div className="imgactions">
-        <button type="button" className="imgchip" onClick={() => onUseAsSource(g)}>
-          use as edit source
-        </button>
+        {editable(g) && (
+          <button type="button" className="imgchip" onClick={() => onUseAsSource(g)}>
+            use as edit source
+          </button>
+        )}
         <button
           type="button"
           className={`imgchip${seedCopied ? " done" : ""}`}
@@ -986,6 +1028,7 @@ function GalleryOverlay({
               key={g.id}
               type="button"
               className="imgtile"
+              disabled={pickMode && !editable(g)}
               onClick={() => (pickMode ? onPick(g) : onOpen(g))}
               aria-label={`${g.kind} render ${g.width}×${g.height}`}
             >
@@ -1031,9 +1074,11 @@ function LightboxCard({
           <span>{metaLine(image)}</span>
         </div>
         <div className="imgactions">
-          <button type="button" className="imgchip" onClick={() => onUseAsSource(image)}>
-            use as edit source
-          </button>
+          {editable(image) && (
+            <button type="button" className="imgchip" onClick={() => onUseAsSource(image)}>
+              use as edit source
+            </button>
+          )}
           <button
             type="button"
             className={`imgchip${seedCopied ? " done" : ""}`}

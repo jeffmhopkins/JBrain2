@@ -34,6 +34,7 @@ from jbrain.api.deps import OwnerDep
 from jbrain.api.images import MAX_IMAGE_BYTES, sniff_image_type
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
+from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.llm_lend import app_lender
 from jbrain.image_gen.render import (
@@ -214,6 +215,10 @@ async def _source_by_id(request: Request, owner: OwnerDep, image_id: str) -> tup
         row = await _repo(request).get(session, image_id)
     if row is None:
         raise HTTPException(status_code=400, detail="source image not found")
+    if row.model in catalog.launcher_only_ids():
+        # The NSFW klein has no edit graph so that nothing explicit is composed with a photo;
+        # its own renders, with a face as a reference, would undo that.
+        raise HTTPException(status_code=400, detail="an NSFW render can't be edited")
     try:
         return await _blobs(request).get(row.blob_sha256), row.blob_sha256
     except FileNotFoundError as exc:

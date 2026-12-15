@@ -256,6 +256,7 @@ from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYT
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
 from jbrain.htmlrender import HtmlRenderClient
+from jbrain.image_gen import catalog as image_catalog
 from jbrain.image_gen.comfyui import ComfyUiImageGen
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.render import ImageRenderService
@@ -733,6 +734,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.appointments_repo = SqlAppointmentsRepo(maker)
         app.state.blob_store = FsBlobStore(settings.blob_dir)
         app.state.generated_image_repo = GeneratedImageRepo()
+        # The agents' reader: blind to the owner's launcher-only renders (the NSFW klein), so
+        # no tool can show, edit or compose one, whatever id it is handed.
+        app.state.agent_image_repo = GeneratedImageRepo(
+            hidden_models=image_catalog.launcher_only_ids()
+        )
         app.state.generated_music_repo = GeneratedMusicRepo()
         app.state.backup_shelf = FsBackupShelf(settings.backups_dir)
         app.state.job_queue = PgJobQueue(maker)
@@ -1338,7 +1344,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # text-only agent model.
         image_handlers = build_image_handlers(
             app.state.blob_store,
-            app.state.generated_image_repo,
+            app.state.agent_image_repo,
             app.state.turn_attachments,
             maker,
             # Routes analyze_image's vision read (the `agent.vision` task) so a
@@ -1359,7 +1365,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             image_handlers |= build_image_make_handlers(
                 app.state.image_render,
                 app.state.blob_store,
-                app.state.generated_image_repo,
+                app.state.agent_image_repo,
                 app.state.turn_attachments,
                 maker,
             )
@@ -1507,7 +1513,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             grab_handlers = build_grab_frame_handlers(
                 app.state.blob_store,
                 app.state.turn_attachments,
-                app.state.generated_image_repo,
+                app.state.agent_image_repo,
                 maker,
                 app.state.llm_router,
             )
@@ -1519,7 +1525,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         fetch_image_handlers = build_fetch_image_handlers(
             web_fetcher,
             app.state.blob_store,
-            app.state.generated_image_repo,
+            app.state.agent_image_repo,
             maker,
             emit=brain_emit,
         )
@@ -1529,7 +1535,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         compare_handlers = build_compare_handlers(
             app.state.llm_router,
             app.state.blob_store,
-            app.state.generated_image_repo,
+            app.state.agent_image_repo,
             app.state.turn_attachments,
             maker,
         )
@@ -1575,7 +1581,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.jstream_link,
             maker=maker,
             blobs=app.state.blob_store,
-            images=app.state.generated_image_repo,
+            images=app.state.agent_image_repo,
         )
         # jerv's `jcontrol` tool (agent/jcontroltools.py): a look at the owner's PCs through
         # JControl's network agent, which the host-networked jcontrol sidecar runs. Paired by
@@ -1587,7 +1593,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 jcontrol_sidecar,
                 maker=maker,
                 blobs=app.state.blob_store,
-                images=app.state.generated_image_repo,
+                images=app.state.agent_image_repo,
                 enabled=app.state.settings_store.jcontrol_enabled,
                 write=app.state.settings_store.jcontrol_write,
                 text_free=app.state.settings_store.jcontrol_text_free,
@@ -1604,7 +1610,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             app.state.blob_store,
             app.state.tool_artifacts,
-            app.state.generated_image_repo,
+            app.state.agent_image_repo,
             app.state.turn_attachments,
             app.state.llm_router,
             app.state.htmlrender,
@@ -1616,7 +1622,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         crop_handlers = build_crop_handlers(
             maker,
             app.state.blob_store,
-            app.state.generated_image_repo,
+            app.state.agent_image_repo,
             app.state.turn_attachments,
             app.state.llm_router,
             app.state.rapidocr,
@@ -1645,7 +1651,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.panel_notices,
             maker=maker,
             blobs=app.state.blob_store,
-            images=app.state.generated_image_repo,
+            images=app.state.agent_image_repo,
             attachments=app.state.turn_attachments,
         )
         app.state.agent_registry = build_registry(

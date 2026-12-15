@@ -2066,6 +2066,17 @@ const IMAGE_SETTINGS: ImageSettings = {
       note: "The high-def klein: 9B transformer, Qwen3-8B encoder, GGUF Q6_K.",
     },
     {
+      id: "flux2-klein-9b-nsfw",
+      label: "FLUX.2 klein 9B · NSFW",
+      kind: "generate",
+      enabled: true,
+      recommended: true,
+      size_gb: 15.1,
+      disk_gb: 14.1,
+      vram_gb: 15.5,
+      note: "The HD klein with an adult-nudity LoRA, for the Image screen only.",
+    },
+    {
       id: "flux2-klein-9b-edit",
       label: "FLUX.2 klein 9B · edit",
       kind: "edit",

@@ -105,6 +105,8 @@ _EDIT_BINDING = _Binding(
 _GEN_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b": (_GEN_TEMPLATE, _GEN_BINDING),
     "flux2-klein-9b": ("flux2_klein_9b.json", _GEN_BINDING),
+    # The 9B graph with a LoraLoaderModelOnly (node 20) between the model and the guider.
+    "flux2-klein-9b-nsfw": ("flux2_klein_9b_nsfw.json", _GEN_BINDING),
 }
 _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),

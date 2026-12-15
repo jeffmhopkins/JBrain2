@@ -4190,6 +4190,9 @@ export interface GenerateImageRequest {
  * XL (owner, 2026-12-15). Generate and edit are separate catalog rows over the same weights. */
 export const IMAGE_HD_MODEL_ID = "flux2-klein-9b";
 export const IMAGE_HD_EDIT_MODEL_ID = "flux2-klein-9b-edit";
+/** The HD klein with its adult-nudity LoRA: the Image screen's NSFW switch, generate only and
+ * never offered to jerv (owner, 2026-12-15). */
+export const IMAGE_NSFW_MODEL_ID = "flux2-klein-9b-nsfw";
 
 /** The edit form's config. The source is a prior render (by id) or an uploaded
  * file (passed alongside, not on this object); aspect is inherited from the

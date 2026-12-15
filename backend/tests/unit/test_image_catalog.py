@@ -48,6 +48,7 @@ def test_recommended_set_is_klein_and_the_music_model() -> None:
         "flux2-klein-4b",
         "flux2-klein-4b-edit",
         "flux2-klein-9b",
+        "flux2-klein-9b-nsfw",
         "flux2-klein-9b-edit",
         "ace-step-1.5-turbo",
         "ace-step-1.5-xl-turbo",
@@ -83,7 +84,14 @@ def test_generate_and_edit_are_the_same_weights(size: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "model_id", ["flux2-klein-4b", "flux2-klein-4b-edit", "flux2-klein-9b", "flux2-klein-9b-edit"]
+    "model_id",
+    [
+        "flux2-klein-4b",
+        "flux2-klein-4b-edit",
+        "flux2-klein-9b",
+        "flux2-klein-9b-edit",
+        "flux2-klein-9b-nsfw",
+    ],
 )
 def test_each_klein_template_loads_exactly_its_catalog_files(model_id: str) -> None:
     """The graph loads weights by file name: a template naming a file the catalog doesn't
@@ -95,7 +103,7 @@ def test_each_klein_template_loads_exactly_its_catalog_files(model_id: str) -> N
         v
         for node in json.loads(raw).values()
         for k, v in node["inputs"].items()
-        if k in {"unet_name", "clip_name", "vae_name"}
+        if k in {"unet_name", "clip_name", "vae_name", "lora_name"}
     }
     assert loaded == {Path(f.repo_path).name for f in model.files}
 
@@ -153,3 +161,20 @@ def test_a_model_is_provisioned_only_when_every_file_is_on_disk(tmp_path: Path) 
     (tmp_path / last.dest_subdir).mkdir(exist_ok=True)
     (tmp_path / last.dest_subdir / Path(last.repo_path).name).write_bytes(b"w")
     assert weights.is_provisioned(str(tmp_path), model)
+
+
+def test_the_nsfw_model_is_the_hd_klein_plus_its_lora_and_the_owners_alone() -> None:
+    """Same base as HD, so a switch between them keeps the 9B warm; generate only, and kept from
+    every agent and game surface by `launcher_only`."""
+    nsfw, hd = catalog.get("flux2-klein-9b-nsfw"), catalog.get("flux2-klein-9b")
+    assert nsfw is not None and hd is not None
+    assert nsfw.kind == "generate" and nsfw.launcher_only
+    assert nsfw.base_files() == hd.files
+    assert [f.dest_subdir for f in nsfw.files if f not in hd.files] == ["loras"]
+    assert [m.id for m in catalog.CATALOG if m.launcher_only] == ["flux2-klein-9b-nsfw"]
+    raw = (resources.files("jbrain.image_gen") / "workflows" / nsfw.workflow).read_text()
+    graph = json.loads(raw)
+    # The guider samples the LoRA-patched model, not the bare one.
+    assert graph["6"]["inputs"]["model"] == ["20", 0]
+    assert graph["20"]["class_type"] == "LoraLoaderModelOnly"
+    assert graph["20"]["inputs"]["model"] == ["1", 0]

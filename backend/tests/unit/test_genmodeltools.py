@@ -24,13 +24,19 @@ def _report(installed: set[str]) -> str:
 
 
 def test_every_catalog_model_has_prompting_notes() -> None:
-    assert set(NOTES) == {m.id for m in catalog.CATALOG}
+    assert set(NOTES) == {m.id for m in catalog.CATALOG if not m.launcher_only}
+
+
+def test_a_launcher_only_model_is_never_named_to_jerv() -> None:
+    text = _report({m.id for m in catalog.CATALOG})
+    assert "nsfw" not in text.lower()
 
 
 def test_report_names_each_model_with_its_rendered_settings() -> None:
     text = _report({m.id for m in catalog.CATALOG})
     for m in catalog.CATALOG:
-        assert f"{m.label} (id {m.id}; installed)" in text
+        if not m.launcher_only:
+            assert f"{m.label} (id {m.id}; installed)" in text
     # From the workflow templates, not hand-kept: klein's guider and ACE's sampler and planner.
     assert "4 steps, CFG 1, euler sampler" in text
     music = "8 steps, CFG 1, euler sampler, simple scheduler, planner CFG 2, temperature 0.85"
@@ -75,5 +81,7 @@ def test_image_arguments_match_the_tool() -> None:
         assert imagemaketools._model({"model": arg.split(" ")[0]}, hd) == (
             None if arg.startswith("standard") else model_id
         )
-    images = {m.id for m in catalog.CATALOG if m.kind in ("generate", "edit")}
+    images = {
+        m.id for m in catalog.CATALOG if m.kind in ("generate", "edit") and not m.launcher_only
+    }
     assert set(genmodeltools._IMAGE_ARG) == images
