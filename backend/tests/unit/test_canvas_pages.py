@@ -22,7 +22,12 @@ import pytest
 from PIL import Image
 
 from jbrain.agent.agents import AGENTS
-from jbrain.agent.drawtools import NO_RENDERER, UNQUALIFIED, build_canvas_handlers
+from jbrain.agent.drawtools import (
+    MAX_CAPTION_CHARS,
+    NO_RENDERER,
+    UNQUALIFIED,
+    build_canvas_handlers,
+)
 from jbrain.agent.htmltools import (
     DEFAULT_PAD,
     DEFAULT_WIDTH,
@@ -571,3 +576,102 @@ async def test_a_replayed_render_html_call_costs_one_refused_round() -> None:
     assert refused.is_error and "tool not available: render_html" in refused.content
     ran = fake.converse_calls[2]["messages"][-1].results[0]
     assert not ran.is_error and "canvas cv1" in ran.content
+
+
+# --- review fixes ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_show_past_the_call_cap_still_reaches_the_owner(monkeypatch) -> None:
+    canvas, _r, persisted = _build(monkeypatch)
+    ctx = _ctx(canvas_call_budget=ToolCallBudget(limit=1))
+    first = await canvas({"ops": [_card()]}, ctx)
+    canvas_id = first.split()[1]
+    capped = await canvas({"canvas_id": canvas_id, "ops": [_card()]}, ctx)
+    assert "that is the cap" in capped and canvas_id in capped
+    shown = await canvas({"canvas_id": canvas_id, "show": True}, ctx)
+    assert isinstance(shown, ToolOutput) and persisted
+
+
+@pytest.mark.asyncio
+async def test_a_padded_fixed_page_tells_a_seeing_model_about_its_gutter(monkeypatch) -> None:
+    canvas, _r, _p = _build(monkeypatch)
+    placed = {**_card(), "x": 0, "y": 0, "w": 200, "h": 100}
+    out = await canvas({"height": 600, "pad": 20, "ops": [placed]}, _ctx(can_see_images=True))
+    assert "20px gutter" in out and "860x560 box" in out
+
+
+@pytest.mark.asyncio
+async def test_continuing_a_photo_after_a_switch_says_why_it_is_refused(monkeypatch) -> None:
+    router = _Router()
+    canvas, _r, _p = _build(monkeypatch, router=router)
+    first = await canvas({"on_attachment_id": "att-1"}, _ctx())
+    canvas_id = first.split()[1]
+    router.model = "gemma-x"  # the next turn is served by a model with no measured base
+    out = await canvas(
+        {"canvas_id": canvas_id, "ops": [{"op": "rect", "x": 1, "y": 1, "w": 9, "h": 9}]},
+        _ctx(),
+    )
+    assert "drawn on a photo" in out and "Start a page" in out
+
+
+@pytest.mark.asyncio
+async def test_a_failed_show_reports_the_render_error_once(monkeypatch) -> None:
+    canvas, _r, _p = _build(monkeypatch, html=_Html(error="chromium crashed"))
+    out = await canvas({"ops": [_card()], "show": True}, _ctx())
+    assert out.count("chromium crashed") == 1
+
+
+@pytest.mark.asyncio
+async def test_a_clipped_page_is_reported_without_a_show(monkeypatch) -> None:
+    canvas, _r, _p = _build(monkeypatch, html=_Html(clipped=True))
+    out = await canvas({"ops": [_card()]}, _ctx(can_see_images=True))
+    assert "bottom was cut off" in out
+
+
+@pytest.mark.asyncio
+async def test_a_caption_is_capped(monkeypatch) -> None:
+    canvas, _r, _p = _build(monkeypatch)
+    seen: list[str] = []
+
+    async def _persist(maker, ctx, blobs, repo, *, data, provenance, model, prompt):
+        seen.append(prompt)
+        return _Row(id="img1", width=1800, height=824)
+
+    monkeypatch.setattr("jbrain.agent.drawtools.persist_chat_image", _persist)
+    await canvas({"ops": [_card()], "show": True, "caption": "x" * 5000}, _ctx())
+    assert len(seen[0]) == MAX_CAPTION_CHARS
+
+
+@pytest.mark.asyncio
+async def test_a_full_attachment_id_from_another_chat_is_not_in_this_chat() -> None:
+    """A full id is looked up owner-wide (the prefix lookup is chat-bound already), so a
+    figure could inline another chat's photo by its UUID; the chat is checked too."""
+    from jbrain.agent.chat_images import resolve_source
+
+    @dataclass
+    class _Info:
+        session_id: str | None
+        sha256: str = "sha"
+
+    class _Attachments:
+        async def session_read_context(self, ctx, session_id):
+            return ctx
+
+        async def get(self, ctx, attachment_id):
+            return _Info(session_id="other-chat")
+
+    async def resolve(session_id: str):
+        return await resolve_source(
+            "",
+            _IMG_A,
+            session_ctx=OWNER,
+            agent_session_id=session_id,
+            blobs=cast(Any, _ImgBlobs({"sha": b"x"})),
+            repo=cast(Any, None),
+            attachments=cast(Any, _Attachments()),
+            maker=cast(Any, None),
+        )
+
+    assert await resolve("sess-1") == "No attached image with that id is in this chat."
+    assert await resolve("other-chat") == (b"x", "sha")

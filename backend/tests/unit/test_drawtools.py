@@ -398,7 +398,7 @@ async def test_the_call_budget_is_enforced_by_the_engine(monkeypatch) -> None:
     await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
     await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
     out = await handlers["canvas"]({"on_attachment_id": "att-1", "ops": []}, ctx)
-    assert "that is the cap" in out and "show: true" in out
+    assert "that is the cap" in out and "show: true" in out and "free" in out
 
 
 def test_the_shipped_ceilings_match_the_plan() -> None:

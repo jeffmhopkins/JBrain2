@@ -220,7 +220,7 @@ def compose_hidden_tools(
     extra: frozenset[str],
 ) -> "Callable[[], Awaitable[Collection[str]]] | None":
     """One per-turn hidden-tools provider from a static hidden set (the model-gated
-    canvas pair today).
+    crop lane today; `canvas` gates itself in its handler).
 
     The loop computes the tool array ONCE per turn, before the step loop, so everything
     that hides a tool has to be folded in here rather than armed later. Returns None when

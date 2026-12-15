@@ -1604,7 +1604,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.htmlrender,
         )
         # jerv's crop lane (AGENT_CANVAS_PLAN W4): cut N regions out of one image and
-        # return them as one image_set card. Model-gated with the canvas pair — it
+        # return them as one image_set card. Model-gated in the tool list — it
         # grounds regions with the vision model, so an unqualified coordinate base
         # would cut confidently wrong crops.
         crop_handlers = build_crop_handlers(

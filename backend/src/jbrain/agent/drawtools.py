@@ -124,10 +124,22 @@ NO_RENDERER = (
     "There is no HTML renderer on this box, so a page can't be made. Answer in prose, or"
     " open the figure on a picture to mark it up."
 )
+UNQUALIFIED_FIGURE = (
+    "That figure is drawn on a photo, which needs a vision model with a measured"
+    " coordinate base, and the model serving this turn is not one. Start a page instead"
+    ' (no canvas_id), placing the picture as <img src="jbrain-image:<id>">.'
+)
 UNQUALIFIED = (
     "Photo markup and sketches need a vision model with a measured coordinate base, and"
     " this one is not. Make a page instead: omit on_attachment_id / on_image_id, and place"
     ' the picture in an html component as <img src="jbrain-image:<id>">.'
+)
+
+# The caption is stored as the card's prompt and read back to the model; a sentence is enough.
+MAX_CAPTION_CHARS = 300
+CLIPPED_NOTE = (
+    "HEADS UP: the content was taller than the size cap and the bottom was cut off. Show"
+    " less, or split it across two figures."
 )
 
 _LOOK_MAX_CHARS = 600
@@ -410,7 +422,7 @@ def build_canvas_handlers(
                 return created
             scene, opened = created
         if scene.kind != "page" and not qualified:
-            return UNQUALIFIED
+            return UNQUALIFIED_FIGURE if canvas_id else UNQUALIFIED
         if scene.kind == "page" and not htmlrender.configured:
             return NO_RENDERER
 
@@ -423,11 +435,16 @@ def build_canvas_handlers(
         if units == "norm1000" and scene.flowing:
             return f"units norm1000 needs coordinates — {FLOWING_REFUSAL}."
 
-        budget = ctx.canvas_call_budget
+        # Showing a finished figure is never what the call cap is for: the cap's own refusal
+        # sends the model here, and the show budget still bounds the cards.
+        show_only = bool(canvas_id) and _flag(arguments.get("show")) and not ops
+        show_only = show_only and not str(arguments.get("look", "")).strip()
+        budget = None if show_only else ctx.canvas_call_budget
         if budget is not None and budget.exhausted:
             return (
                 f"You have made {budget.limit} canvas calls this turn — that is the cap. "
-                "Show what you have with show: true."
+                f"Show what you have: canvas_id {canvas_id or '<id>'} with show: true and no"
+                " ops (that call is free)."
             )
         if budget is not None:
             budget.used += 1
@@ -459,7 +476,8 @@ def build_canvas_handlers(
 
         card: ToolOutput | None = None
         if show:
-            shown = await _show(ctx, scene, shot, str(arguments.get("caption", "")).strip())
+            caption = str(arguments.get("caption", "")).strip()[:MAX_CAPTION_CHARS]
+            shown = await _show(ctx, scene, shot, caption)
             # ToolOutput is a str too, so the card is told apart first.
             if isinstance(shown, ToolOutput):
                 card = shown
@@ -468,9 +486,12 @@ def build_canvas_handlers(
                 text += f"\n\nNot shown: {shown}"
 
         if isinstance(shot, str):
-            text += f"\n\nCouldn't render the figure: {shot}"
-        elif isinstance(shot, _Shot) and shot.notes:
+            if not show:  # a failed show already said why
+                text += f"\n\nCouldn't render the figure: {shot}"
+        elif isinstance(shot, _Shot):
             text += "".join(f"\n{n}" for n in shot.notes)
+            if shot.clipped and card is None:
+                text += f"\n\n{CLIPPED_NOTE}"
 
         pictures: tuple[LlmImage, ...] = ()
         if isinstance(shot, _Shot) and ctx.can_see_images:
@@ -581,10 +602,7 @@ def build_canvas_handlers(
             " read it back."
         )
         if shot.clipped:
-            summary += (
-                "\nHEADS UP: the content was taller than the size cap and the bottom was"
-                " cut off. Show less, or split it across two figures."
-            )
+            summary += f"\n{CLIPPED_NOTE}"
         brief = "shown, clipped" if shot.clipped else "shown"
         return ToolOutput(summary, view=chat_image_view(row), result_brief=brief)
 
@@ -683,6 +701,16 @@ def _seen_line(scene: Scene) -> str:
     aimed at."""
     if scene.flowing:
         return "\n\nThe page as it stands is attached; look at it yourself." + THIS_TURN_ONLY
+    pad = scene.background.pad if scene.kind == "page" else 0
+    if pad:
+        # The picture includes the gutter, but norm1000 runs over the content box inside it.
+        width, height = scene.frame_size
+        return (
+            "\n\nThe figure as it stands is attached; look at it yourself. It includes a"
+            f" {pad}px gutter on every side; you place in the {width}x{height} box inside"
+            ' it, so with units="norm1000" read positions as fractions of that inner box,'
+            " not of the whole picture." + THIS_TURN_ONLY
+        )
     return (
         "\n\nThe figure as it stands is attached; look at it yourself. To aim, point at what"
         ' you see with units="norm1000": x and w run 0-1000 across the area you place in, y'
