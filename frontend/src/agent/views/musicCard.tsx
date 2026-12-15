@@ -7,6 +7,8 @@
 // {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
 // lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
+// A sung track adds the lyric check's chip and timed lyric sheet under its actions
+// (screens/LyricSheet.tsx, docs/mocks/lyric-check pick A).
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
@@ -18,6 +20,7 @@ import {
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { LyricCheckPanel } from "../../screens/LyricSheet";
 import { tidyLyrics } from "../../screens/MusicLibrary";
 import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 import { replaceCover, useCoverUrl } from "../../screens/musicCover";
@@ -244,6 +247,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <ChevronDownIcon size={18} />
         </button>
       </div>
+      <LyricCheckPanel track={track} player={player} />
       {coverNote && (
         <p className="tv-music-note" role="alert">
           {coverNote}

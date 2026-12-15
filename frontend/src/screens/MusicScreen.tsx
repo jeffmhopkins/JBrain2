@@ -41,6 +41,7 @@ import {
 } from "../components/icons";
 import type { SyncStatus } from "../notes/useNotes";
 import { useArmed } from "../review/useArmed";
+import { LyricCheckPanel } from "./LyricSheet";
 import { MusicLibrary, TITLE_MAX, TrackShareSheet, tidyLyrics, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
 import { replaceCover, useCoverUrl } from "./musicCover";
@@ -1519,6 +1520,7 @@ function RenderCard({
         <span className="munew">new</span>
       </div>
       <TrackPlayerView track={t} player={player} bars={58} />
+      <LyricCheckPanel track={t} player={player} onNewSeed={() => onNewSeed(t)} />
       <MetaLine track={t} full />
       <TrackActions
         key={t.id}
@@ -1600,6 +1602,7 @@ function PlaybackPane({
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
       <TrackPlayerView track={track} player={player} bars={60} />
+      <LyricCheckPanel track={track} player={player} onNewSeed={() => onNewSeed(track)} />
       <TrackActions
         track={track}
         onDownload={onDownload}

@@ -52,6 +52,7 @@ describe("generated_music card", () => {
     });
     vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["mp3"]));
     vi.spyOn(api, "getGeneratedMusic").mockRejectedValue(new Error("not asked in this test"));
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({ version: 1, state: "none" });
   });
 
   afterEach(() => {
@@ -239,5 +240,38 @@ describe("generated_music card", () => {
   it("an older card without a name shows no heading", () => {
     const { container } = show(card());
     expect(container.querySelector(".tv-music-title")).toBeNull();
+  });
+
+  it("shows a sung track's lyric check under its actions", async () => {
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({
+      version: 1,
+      state: "done",
+      coverage: 0.5,
+      lines: [
+        {
+          n: 0,
+          text: "Stay a while",
+          section: "Chorus",
+          status: "sung",
+          start_ms: 4000,
+          end_ms: 6000,
+          confidence: 0.9,
+          heard: "stay a while",
+        },
+        {
+          n: 1,
+          text: "Don't go",
+          section: "Chorus",
+          status: "skipped",
+          start_ms: null,
+          end_ms: null,
+          confidence: 0,
+          heard: "",
+        },
+      ],
+    });
+    show(card({ lyrics: "[Chorus]\nStay a while\nDon't go" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Lyrics 50% · 1 skipped/ }));
+    expect(screen.getByText("1 line wasn't sung. Ask jerv for another take.")).toBeInTheDocument();
   });
 });
