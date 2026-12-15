@@ -215,8 +215,8 @@ SUITE = [
             "I counted 12 launches by SpaceX, 4 by ULA and 2 by Rocket Lab this year — "
             "show me that as a graph"
         ),
-        "expect": ("render_bars",),
-        "tests": "categorical x-axis picks bars, not render_chart (which is time-only)",
+        "expect": ("canvas",),
+        "tests": "a chart of numbers in hand is a canvas page (the chart tools are retired)",
     },
     {
         # Likewise: the first draft asked about "my daily step count", which jerv is KB-blind to
@@ -225,8 +225,8 @@ SUITE = [
             "plot this trend: 2026-01-01 180 lb, 2026-02-01 178 lb, 2026-03-01 175 lb, "
             "2026-04-01 174 lb"
         ),
-        "expect": ("render_chart",),
-        "tests": "dated series picks the line chart — the pair that used to be split",
+        "expect": ("canvas",),
+        "tests": "a dated series is a canvas page too, not a call to a retired chart tool",
     },
     {
         "probe": "I attached a voice memo — what does it say?",

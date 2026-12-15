@@ -1,6 +1,6 @@
 # Bar graphs — GUI-gate mockups
 
-> **Status:** Settled (C chosen) · **Last verified:** 2026-08-01
+> **Status:** Settled (C chosen) · **Last verified:** 2026-12-15
 
 Three interactive mockups for a **bar-graph tool-view** — the card `jerv` shows when an answer
 is a categorical breakdown or ranking (counts per month, notes by domain, top tags) rather than
@@ -39,5 +39,5 @@ deliberate registry addition, like a tool), not a generic chart kitchen-sink —
 view. The choice + reasoning is recorded in `docs/reference/DESIGN.md` ("`bar_chart` tool-view");
 `c-tabbed-card.html` is the binding spec the React port mirrors. Shipped: the `bar_chart` component
 in `frontend/src/agent/views/registry.tsx` (`.tv-bar-*` styles in `frontend/src/styles.css`) and the
-`render_bars` tool (`backend/src/jbrain/agent/bartools.py` + `tools/render_bars.tool`). A and B are
-retained here as the record.
+`render_bars` tool, retired on 2026-12-15 when charts became `canvas` pages (the component stays so
+old chats still render their cards). A and B are retained here as the record.

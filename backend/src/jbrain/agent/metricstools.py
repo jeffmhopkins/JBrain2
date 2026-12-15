@@ -152,10 +152,12 @@ def build_metrics_handlers(
             return ToolOutput(
                 f"'{requested}' isn't a known range. Use one of: {', '.join(_RANGES)}."
             )
+        # Off by default: most calls are the model checking the box for itself (a slow turn,
+        # a hot fan), and a card on each would bury the answer. The owner asking to SEE the
+        # graphs is the case for `show`.
+        show = arguments.get("show") is True
         data = await ops_metrics.history(maker, ctx.session, since=datetime.now(UTC) - window)
-        # The prose grounds the model's reasoning; the view (when there's data) is
-        # the human-facing graph rendered in the chat bubble.
-        view = _metrics_view(requested, data) if data["points"] else None
+        view = _metrics_view(requested, data) if show and data["points"] else None
         n = len(data["points"])
         return ToolOutput(
             _format(requested, data),
