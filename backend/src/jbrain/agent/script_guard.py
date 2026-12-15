@@ -40,7 +40,10 @@ _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "script_repair.prompt"
 # A few words of JSON, plus a low-effort thinking trace on a reasoning model.
 _MAX_TOKENS = 1024
 # The answer is stalled while this runs, so a busy slot must not hold it for long.
-_TIMEOUT_S = 20.0
+_TIMEOUT_S = 8.0
+# Slips are rare; a turn that needs more repairs than this is writing that script on purpose,
+# and each one is a stall the owner sits through.
+_MAX_CALLS = 3
 # A held stretch closes once this much clean text follows its last foreign character (or a
 # line ends): enough for the repair to see what the slip was part of.
 _CLOSE_AFTER = 32
@@ -125,6 +128,24 @@ def foreign_runs(text: str) -> list[tuple[int, int]]:
     return runs
 
 
+def _merge_runs(text: str, runs: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Runs separated only by spaces or punctuation are one phrase: "圣诞 快乐" is one slip,
+    and a foreign sentence asks one question of the repair, not one per word."""
+    merged: list[tuple[int, int]] = []
+    for a, b in runs:
+        if merged and not any(ch.isalnum() for ch in text[merged[-1][1] : a]):
+            merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def _mostly_foreign(text: str) -> bool:
+    """A stretch written mostly in a watched script is a reply in that language, not a slip."""
+    letters = [ch for ch in text if ch.isalpha()]
+    return bool(letters) and sum(1 for ch in letters if script_of(ch)) * 2 > len(letters)
+
+
 def _last_foreign(text: str) -> int:
     for i in range(len(text) - 1, -1, -1):
         if script_of(text[i]):
@@ -179,9 +200,13 @@ class ScriptGuard:
         owner_text: str,
         question: str,
         sources: Sequence[str] = (),
+        enabled: bool = True,
     ):
         self._repair = repair
-        self._allowed = scripts_in(owner_text)
+        # Off, the guard passes every chunk straight through: a hosted model does not slip.
+        self._enabled = enabled
+        self._calls = 0
+        self._allowed = set(scripts_in(owner_text))
         self._question = question
         # Live view of what the turn's tools returned: a run quoted from them is meant.
         self._sources = sources
@@ -189,6 +214,8 @@ class ScriptGuard:
         self._held = ""
 
     async def feed(self, chunk: str) -> str:
+        if not self._enabled:
+            return chunk
         if self._held:
             self._held += chunk
             if not self._closed():
@@ -208,9 +235,16 @@ class ScriptGuard:
         return await self._release() if self._held else ""
 
     def _first_watched(self, chunk: str) -> int:
-        """The first watched character outside a code fence, or -1."""
+        """The first character outside a code fence in a script the owner has not written, or
+        -1. A script the owner writes streams live: holding it would only stall a reply in
+        their own language a line at a time."""
         for i, ch in enumerate(chunk):
-            if script_of(ch) and (self._emitted + chunk[:i]).count(_FENCE) % 2 == 0:
+            script = script_of(ch)
+            if (
+                script
+                and script not in self._allowed
+                and (self._emitted + chunk[:i]).count(_FENCE) % 2 == 0
+            ):
                 return i
         return -1
 
@@ -222,21 +256,35 @@ class ScriptGuard:
 
     async def _release(self) -> str:
         held, self._held = self._held, ""
-        fixed = await self.repair_text(held, before=self._emitted[-_CONTEXT_BEFORE:])
+        fixed = await self.repair_text(
+            held,
+            before=self._emitted[-_CONTEXT_BEFORE:],
+            in_fence=self._emitted.count(_FENCE) % 2 == 1,
+        )
         self._emitted += fixed
         return fixed
 
-    def _meant(self, run: str) -> bool:
+    def _meant(self, text: str, a: int, b: int, in_fence: bool) -> bool:
+        run = text[a:b]
+        if (in_fence + text[:a].count(_FENCE)) % 2 == 1:
+            return True
         if scripts_in(run) <= self._allowed:
             return True
         return any(run in source for source in self._sources)
 
-    async def repair_text(self, text: str, *, before: str = "") -> str:
+    async def repair_text(self, text: str, *, before: str = "", in_fence: bool = False) -> str:
         """`text` with each unintended foreign run replaced. Never raises; on any failure the
-        text comes back unchanged."""
-        runs = [(a, b) for a, b in foreign_runs(text) if not self._meant(text[a:b])]
+        text comes back unchanged. `in_fence`: `text` starts inside a code fence."""
+        if not self._enabled or self._calls >= _MAX_CALLS or _mostly_foreign(before + text):
+            return text
+        runs = [
+            (a, b)
+            for a, b in _merge_runs(text, foreign_runs(text))
+            if not self._meant(text, a, b, in_fence)
+        ]
         if not runs:
             return text
+        self._calls += 1
         marked, last = [], 0
         for a, b in runs:
             marked += [text[last:a], _OPEN, text[a:b], _CLOSE]
@@ -249,15 +297,22 @@ class ScriptGuard:
             )
         except Exception:  # noqa: BLE001 — a failed repair keeps the original, never the turn
             log.warning("agent.script_repair_failed", runs=len(runs), exc_info=True)
+            # A slot too busy to answer now is busy for the next slip too: stop stalling.
+            self._calls = _MAX_CALLS
             return text
         if replacements is None or len(replacements) != len(runs):
             log.warning("agent.script_repair_unusable", runs=len(runs))
             return text
         out, fixed = text, 0
         for (a, b), new in reversed(list(zip(runs, replacements, strict=True))):
-            # A replacement that still carries a watched script is the model slipping again
-            # (or saying the run is meant): keep what was there.
-            if new == text[a:b] or has_foreign(new):
+            run = text[a:b]
+            if new == run:
+                # Said to be meant: that script is the turn's to use, so it streams from now on.
+                self._allowed |= scripts_in(run)
+                continue
+            # Still foreign is the model slipping again; long or multi-line is a rewrite, not
+            # the word that was meant. Either way keep what was there.
+            if has_foreign(new) or "\n" in new or len(new) > 4 * len(run) + 16:
                 continue
             out = out[:a] + new + out[b:]
             fixed += 1

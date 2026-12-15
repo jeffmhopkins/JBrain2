@@ -13,7 +13,7 @@ For each marked run, in order, give the text that should stand in its place:
 - A slip: the word or words the writer meant, in the language of the sentence around it.
 - Meant to be there: the run itself, unchanged. That is a translation or a phrase in that
   language the owner asked for, a proper name written in its own script, or a reply written
-  in that language throughout.
+  in that language throughout, or text inside code or `backticks`.
 
 Include any space the replacement needs so it does not run into its neighbors: a slip often
 swallowed the space before it. Keep the capitalization the sentence needs. Change nothing

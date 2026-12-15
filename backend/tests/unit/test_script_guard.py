@@ -6,8 +6,8 @@ import asyncio
 import pytest
 
 from jbrain.agent import script_guard
-from jbrain.agent.contracts import TextDelta
-from jbrain.agent.loop import AgentLoop
+from jbrain.agent.contracts import ReasoningReclassify, TextDelta
+from jbrain.agent.loop import AgentLoop, ToolContext
 from jbrain.agent.script_guard import (
     TASK,
     ScriptGuard,
@@ -18,7 +18,7 @@ from jbrain.agent.script_guard import (
 )
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
-from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
+from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 
 ROUTES = {"agent.turn": ("xai", "grok-4.3"), TASK: ("xai", "grok-4.3")}
@@ -154,11 +154,11 @@ async def test_a_slow_repair_times_out_to_the_original(monkeypatch: pytest.Monke
 
 
 async def test_a_long_foreign_stretch_is_released_without_waiting_for_the_end() -> None:
-    repairs = Repairs(["x"] * 1)
-    g = guard(repairs)
-    out = await g.feed("Here: " + "汉" * 900)
-    assert out.startswith("Here: ") and len(out) > len("Here: ")
-    assert repairs.calls
+    repairs = Repairs(["x"])
+    out = await guard(repairs).feed("Here: " + "汉" * 900)
+    # Released at the hold cap, and a stretch that long in one script is meant, not a slip.
+    assert out == "Here: " + "汉" * 900
+    assert repairs.calls == []
 
 
 async def test_the_repairer_runs_the_task_in_the_small_slot_on_the_chat_model() -> None:
@@ -187,10 +187,105 @@ def test_the_task_is_a_small_slot_follower() -> None:
     assert TASK_ROLES[TASK] is SlotRole.SMALL
 
 
-async def test_the_loop_streams_and_keeps_the_repaired_answer() -> None:
-    turns = [LlmTurn(SLIP, (), "end_turn", LlmUsage(1, 1))]
+async def test_a_script_the_owner_writes_streams_live() -> None:
+    repairs = Repairs(["x"])
+    g = guard(repairs, owner_text="今天天气怎么样？")
+    chunks = ["今天", "天气", "很好，", "适合散步。"]
+    assert await stream(g, chunks) == [*chunks, ""]
+    assert repairs.calls == []
+
+
+async def test_a_fenced_run_is_kept_even_when_repaired_whole() -> None:
+    repairs = Repairs(["X"])
+    text = "Here:\n```python\nprint('你好')\n```\n"
+    assert await guard(repairs).repair_text(text) == text
+    assert repairs.calls == []
+
+
+async def test_runs_split_only_by_spaces_are_one_phrase() -> None:
+    repairs = Repairs([" Merry Christmas"])
+    out = await guard(repairs).repair_text("Wishing you a 圣诞 快乐 from all of us here today.")
+    assert out == "Wishing you a  Merry Christmas from all of us here today."
+    assert repairs.calls[0][1] == 1
+
+
+async def test_a_reply_mostly_in_one_script_is_meant() -> None:
+    repairs = Repairs(["x"])
+    text = "Перевод: Привет, как дела? Всё хорошо, спасибо."
+    assert await guard(repairs).repair_text(text) == text
+    assert repairs.calls == []
+
+
+async def test_a_script_once_said_to_be_meant_streams_from_then_on() -> None:
+    repairs = Repairs(["ありがとう"])
+    g = guard(repairs, owner_text="say thanks in Japanese")
+    text = "You say ありがとう (arigatou) when someone helps you out a lot."
+    assert "".join(await stream(g, [text])) == text
+    assert await g.feed("Or どうも for short.") == "Or どうも for short."
+    assert len(repairs.calls) == 1
+
+
+async def test_a_failure_stops_repairs_for_the_rest_of_the_turn() -> None:
+    repairs = Repairs(RuntimeError("slot busy"))
+    g = guard(repairs)
+    assert "".join(await stream(g, [SLIP])) == SLIP
+    assert "".join(await stream(g, [SLIP])) == SLIP
+    assert len(repairs.calls) == 1
+
+
+async def test_repairs_per_turn_are_capped() -> None:
+    repairs = Repairs([" Christmas"])
+    g = guard(repairs)
+    for _ in range(5):
+        await stream(g, [SLIP])
+    assert len(repairs.calls) == script_guard._MAX_CALLS
+
+
+@pytest.mark.parametrize("answer", ["a whole new sentence that says a lot more", "two\nlines"])
+async def test_a_rewrite_instead_of_a_word_is_refused(answer: str) -> None:
+    assert await guard(Repairs([answer])).repair_text(SLIP) == SLIP
+
+
+async def test_a_disabled_guard_passes_everything_through() -> None:
+    repairs = Repairs([" Christmas"])
+    g = ScriptGuard(repairs, owner_text="", question="", enabled=False)
+    assert "".join(await stream(g, [SLIP])) == SLIP
+    assert await g.repair_text(SLIP) == SLIP
+    assert repairs.calls == []
+
+
+# --- the agent loop ---------------------------------------------------------------------------
+
+QWEN = "qwen3.8-flash-next"
+OWNER = SessionContext(principal_kind="owner")
+ASK = [UserMessage(text="put a penguin on her hand")]
+REPAIRED = ['{"replacements": [" Christmas"]}']
+
+
+def local_router(fake: FakeLlmClient, model: str = QWEN) -> LlmRouter:
+    return LlmRouter(
+        {"local": fake},
+        {"agent.turn": ("local", model), TASK: ("local", model)},
+        pinned=frozenset({"agent.turn", TASK}),
+    )
+
+
+async def events_of(loop: AgentLoop, *, buffer_retry: bool = False) -> list:
+    return [
+        e
+        async for e in loop.run_stream(
+            session=OWNER, scopes=("general",), conversation=ASK, buffer_retry=buffer_retry
+        )
+    ]
+
+
+def answer(events: list) -> str:
+    return "".join(e.text for e in events if isinstance(e, TextDelta))
+
+
+async def test_the_loop_streams_the_repaired_answer() -> None:
     fake = FakeLlmClient(
-        turns=turns,
+        turns=[LlmTurn(SLIP, (), "end_turn", LlmUsage(1, 1))],
         stream_chunks=[
             [
                 "If you want, I can make it a",
@@ -199,19 +294,64 @@ async def test_the_loop_streams_and_keeps_the_repaired_answer() -> None:
                 " to match the Christmas tree one.",
             ]
         ],
-        responses=['{"replacements": [" Christmas"]}'],
+        responses=REPAIRED,
     )
-    router = LlmRouter({"xai": fake}, ROUTES)
-    loop = AgentLoop(router, ToolRegistry([]))
-    events = [
-        e
-        async for e in loop.run_stream(
-            session=SessionContext(principal_kind="owner"),
-            scopes=("general",),
-            conversation=[UserMessage(text="put a penguin on her hand")],
-        )
-    ]
-    deltas = [e.text for e in events if isinstance(e, TextDelta)]
-    assert "".join(deltas) == FIXED
-    assert not any(has_foreign(d) for d in deltas)
+    events = await events_of(AgentLoop(local_router(fake), ToolRegistry([])))
+    assert answer(events) == FIXED
+    assert not any(has_foreign(e.text) for e in events if isinstance(e, TextDelta))
     assert "put a penguin on her hand" in fake.calls[0]["user_text"]
+
+
+async def test_a_stretch_still_held_at_the_end_of_the_round_is_flushed() -> None:
+    fake = FakeLlmClient(
+        turns=[LlmTurn("Merry 圣诞", (), "end_turn", LlmUsage(1, 1))],
+        stream_chunks=[["Merry ", "圣诞"]],
+        responses=['{"replacements": ["Christmas"]}'],
+    )
+    events = await events_of(AgentLoop(local_router(fake), ToolRegistry([])))
+    assert answer(events) == "Merry Christmas"
+
+
+async def test_a_hosted_route_is_never_repaired() -> None:
+    fake = FakeLlmClient(turns=[LlmTurn(SLIP, (), "end_turn", LlmUsage(1, 1))])
+    router = LlmRouter({"xai": fake}, ROUTES)
+    events = await events_of(AgentLoop(router, ToolRegistry([])))
+    assert answer(events) == SLIP
+    assert fake.calls == []
+
+
+USE = LlmUsage(1, 1)
+
+
+async def _noop(arguments: dict, ctx: ToolContext) -> str:
+    return "ok"
+
+
+async def test_a_reclassified_tool_round_names_exactly_what_it_streamed() -> None:
+    from tests.unit.test_agent_loop import make_tool
+
+    turns = [
+        LlmTurn(
+            "Let me check the 圣诞 tree", (ToolCall("c1", "look", {}),), "tool_use", LlmUsage(1, 1)
+        ),
+        LlmTurn("Done.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    fake = FakeLlmClient(
+        turns=turns,
+        stream_chunks=[["Let me check the ", "圣诞 tree"], ["Done."]],
+        responses=['{"replacements": ["Christmas"]}'],
+    )
+    loop = AgentLoop(local_router(fake, "gpt-oss-120b"), ToolRegistry([make_tool("look", _noop)]))
+    events = await events_of(loop)
+    reclassified = [e.text for e in events if isinstance(e, ReasoningReclassify)]
+    assert reclassified == ["Let me check the Christmas tree"]
+    streamed = answer(events)
+    assert streamed.startswith("Let me check the Christmas tree")
+    assert streamed.endswith("Done.")
+
+
+async def test_the_buffered_path_repairs_the_answer_but_not_its_code() -> None:
+    text = SLIP + "\n```python\nprint('你好')\n```\n"
+    fake = FakeLlmClient(turns=[LlmTurn(text, (), "end_turn", LlmUsage(1, 1))], responses=REPAIRED)
+    events = await events_of(AgentLoop(local_router(fake), ToolRegistry([])), buffer_retry=True)
+    assert answer(events) == FIXED + "\n```python\nprint('你好')\n```\n"

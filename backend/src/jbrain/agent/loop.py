@@ -897,18 +897,26 @@ class AgentLoop:
             log.warning("agent.hidden_tools_probe_failed", exc_info=True)
             return on_request
 
-    def _script_guard(
-        self, conversation: Sequence[LlmMessage], seen_texts: Sequence[str]
+    async def _script_guard(
+        self, conversation: Sequence[LlmMessage], tool_results: Sequence[str]
     ) -> ScriptGuard:
-        """The turn's watch for a stray wrong-language word (agent/script_guard.py). The repair
-        runs on this loop's model pick; `seen_texts` grows as tools return, so a run quoted
-        from a result is recognised as meant."""
+        """The turn's watch for a stray wrong-language word (agent/script_guard.py). Only a
+        local route slips, so a hosted one passes straight through. The repair runs on this
+        loop's model pick; `tool_results` grows as tools return, so a run quoted from a result
+        is recognised as meant. Never raises: a routing hiccup leaves the guard off."""
+        try:
+            provider, _ = await self._router.effective_spec(
+                self._task, SYSTEM_STRENGTH, self._model_override
+            )
+        except Exception:  # noqa: BLE001 - a routing hiccup must never break a turn
+            provider = ""
         asked = [m.text for m in conversation if isinstance(m, UserMessage)]
         return ScriptGuard(
             make_repairer(self._router, spec_override=self._model_override),
             owner_text=_user_text(conversation),
             question=asked[-1] if asked else "",
-            sources=seen_texts,
+            sources=tool_results,
+            enabled=provider == "local",
         )
 
     async def _hide_tool_round_text(self, *, keep_narration: bool = False) -> bool:
@@ -1439,7 +1447,8 @@ class AgentLoop:
         # its live per-chunk stream byte-for-byte with no reclassification.
         hide_tool_round_text = await self._hide_tool_round_text(keep_narration=True)
         prose = _ProseBreaks()
-        guard = self._script_guard(conversation, seen_texts)
+        tool_results: list[str] = []
+        guard = await self._script_guard(conversation, tool_results)
 
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
@@ -1685,6 +1694,7 @@ class AgentLoop:
                 surfaced_entities.extend(dispatched.entities)
                 seen_texts.append(dispatched.result.content or "")
                 seen_texts.append(json.dumps(call.arguments, ensure_ascii=False))
+                tool_results.append(dispatched.result.content or "")
                 # A `code_run` view IS the math tools' signature — the same signal the
                 # PWA's `ƒn` marker resolves against — so the trigger cannot drift out of
                 # step with the tool roster the way a hard-coded name list would.
@@ -1971,8 +1981,8 @@ class AgentLoop:
         # answer — route it to the thinking trace (see `_hide_tool_round_text`).
         hide_tool_round_text = await self._hide_tool_round_text(keep_narration=True)
         prose = _ProseBreaks()
-        seen_texts: list[str] = []
-        guard = self._script_guard(conversation, seen_texts)
+        tool_results: list[str] = []
+        guard = await self._script_guard(conversation, tool_results)
 
         for _step in range(self._g.max_steps):
             prose.mark()
@@ -2055,7 +2065,7 @@ class AgentLoop:
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
                 results.append(dispatched.model_result)
-                seen_texts.append(dispatched.result.content or "")
+                tool_results.append(dispatched.result.content or "")
                 any_error = any_error or dispatched.result.is_error
                 sources.extend(dispatched.sources)
                 entities.extend(dispatched.entities)
