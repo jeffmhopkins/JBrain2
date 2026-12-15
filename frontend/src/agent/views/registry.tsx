@@ -50,6 +50,7 @@ import { Lightbox } from "./Lightbox";
 import { BrowseTrace } from "./browseTrace";
 import { CodeRun } from "./codeRun";
 import { DiffView } from "./diffView";
+import { setEditViewMode, useEditViewMode } from "./editViewMode";
 import {
   type HuGeoPoint,
   type HuMapData,
@@ -599,8 +600,98 @@ export const PREVIEW_BLUR_FLOOR = 3;
 // The final picture's fade-in over its placeholder (styles.css .tv-genimg-frame .tv-genimg-img).
 const IMAGE_FADE_MS = 900;
 
-// How long the finished edit shows whole before the wipe slides in to its middle.
+// How long the finished edit holds on its BEFORE before the wipe slides across to AFTER.
 const EDIT_REVEAL_DELAY_MS = 700;
+
+// A chat picture whose one fetch failed (a network blip mid-turn, the box busy) used to stay
+// broken until the PWA reloaded, and a broken <img> lays out its alt text: for an edit that
+// is the whole instruction, spilled over the card. So a failed load retries on its own, with
+// a cache-busting query so the browser doesn't hand back the failure, and comes back once
+// more when the tab returns or the network does. Only after that does it give up, to a
+// plain notice with a Retry button rather than the alt text.
+const IMAGE_RETRY_DELAYS_MS = [1500, 4000, 10000];
+
+export function useRetryingImage(src: string): {
+  src: string;
+  /** Hidden while a retry is pending or after giving up, so no alt text ever lays out. */
+  showImg: boolean;
+  failed: boolean;
+  onError: () => void;
+  retry: () => void;
+} {
+  const [attempt, setAttempt] = useState(0);
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // A new picture (another id) starts clean.
+  const [prevSrc, setPrevSrc] = useState(src);
+  if (prevSrc !== src) {
+    setPrevSrc(src);
+    setAttempt(0);
+    setWaiting(false);
+    setFailed(false);
+  }
+  const retry = useCallback(() => {
+    setFailed(false);
+    setWaiting(false);
+    setAttempt((a) => a + 1);
+  }, []);
+  const onError = useCallback(() => {
+    setWaiting(true);
+  }, []);
+  useEffect(() => {
+    if (!waiting || failed) return;
+    const delay = IMAGE_RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      setFailed(true);
+      return;
+    }
+    const id = setTimeout(() => {
+      setWaiting(false);
+      setAttempt((a) => a + 1);
+    }, delay);
+    return () => clearTimeout(id);
+  }, [waiting, failed, attempt]);
+  useEffect(() => {
+    if (!failed) return;
+    const again = (): void => {
+      if (document.visibilityState === "visible") retry();
+    };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [failed, retry]);
+  const busted = attempt === 0 ? src : `${src}${src.includes("?") ? "&" : "?"}retry=${attempt}`;
+  // A data: or blob: URL can't fail transiently and can't take a query.
+  const plain = src.startsWith("data:") || src.startsWith("blob:");
+  return {
+    src: plain ? src : busted,
+    showImg: !waiting && !failed,
+    failed,
+    onError,
+    retry,
+  };
+}
+
+function ImageLoadFailed({ onRetry }: { onRetry: () => void }): ReactNode {
+  return (
+    <output className="tv-genimg-fail">
+      <span>Picture didn't load</span>
+      <button
+        type="button"
+        onClick={(e) => {
+          // Inside the zoomable frame: a retry is not a tap to expand.
+          e.stopPropagation();
+          onRetry();
+        }}
+      >
+        Retry
+      </button>
+    </output>
+  );
+}
 
 export function EditCompare({
   beforeSrc,
@@ -619,11 +710,18 @@ export function EditCompare({
   placeholder?: string;
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
-  // Fresh off a live render the edit opens wiped fully to AFTER, continuing the picture the
-  // owner just watched form, then slides to the middle; reopened, it starts in the middle.
-  const [pos, setPos] = useState(placeholder ? 0 : 50); // wipe position, 0–100 (% from left)
+  // Fresh off a live render the edit opens on the whole BEFORE, then the wipe slides all the
+  // way across so it ends on the edit alone (owner, 2026-12-15: revealed, not stopped half
+  // way); reopened, it starts in the middle.
+  const [pos, setPos] = useState(placeholder ? 100 : 50); // wipe position, 0–100 (% from left)
   const [loaded, setLoaded] = useState({ before: false, after: false });
-  const ready = loaded.before && loaded.after;
+  const before = useRetryingImage(beforeSrc);
+  const after = useRetryingImage(afterSrc);
+  // A picture that gave up still lifts the placeholder: a notice beats hiding the edit.
+  // Latched: a Retry after giving up must not fade the live frame back over a loaded half.
+  const [wasReady, setWasReady] = useState(false);
+  const ready = wasReady || ((loaded.before || before.failed) && (loaded.after || after.failed));
+  if (ready && !wasReady) setWasReady(true);
   const [revealing, setRevealing] = useState(false);
   const touched = useRef(false);
 
@@ -632,7 +730,7 @@ export function EditCompare({
     const id = setTimeout(() => {
       if (touched.current) return;
       setRevealing(true);
-      setPos(50);
+      setPos(0);
     }, EDIT_REVEAL_DELAY_MS);
     return () => clearTimeout(id);
   }, [placeholder, ready]);
@@ -669,26 +767,29 @@ export function EditCompare({
       style={{ ["--pos" as string]: `${pos}%` }}
     >
       <div ref={ref} className="tv-genimg-cmp" style={{ aspectRatio: `${width} / ${height}` }}>
-        <img
-          className="tv-genimg-img"
-          src={beforeSrc}
-          alt={`Before: ${alt}`}
-          width={width}
-          height={height}
-          onLoad={() => setLoaded((l) => ({ ...l, before: true }))}
-          // A failed picture still lifts the placeholder: a broken half beats hiding the edit.
-          onError={() => setLoaded((l) => ({ ...l, before: true }))}
-        />
-        <div className="tv-genimg-after">
+        {before.showImg && (
           <img
             className="tv-genimg-img"
-            src={afterSrc}
-            alt={`After: ${alt}`}
+            src={before.src}
+            alt={`Before: ${alt}`}
             width={width}
             height={height}
-            onLoad={() => setLoaded((l) => ({ ...l, after: true }))}
-            onError={() => setLoaded((l) => ({ ...l, after: true }))}
+            onLoad={() => setLoaded((l) => ({ ...l, before: true }))}
+            onError={before.onError}
           />
+        )}
+        <div className="tv-genimg-after">
+          {after.showImg && (
+            <img
+              className="tv-genimg-img"
+              src={after.src}
+              alt={`After: ${alt}`}
+              width={width}
+              height={height}
+              onLoad={() => setLoaded((l) => ({ ...l, after: true }))}
+              onError={after.onError}
+            />
+          )}
         </div>
         {placeholder && (
           <img
@@ -697,6 +798,14 @@ export function EditCompare({
             alt=""
             aria-hidden="true"
             style={{ filter: `blur(${PREVIEW_BLUR_FLOOR}px)` }}
+          />
+        )}
+        {(before.failed || after.failed) && (
+          <ImageLoadFailed
+            onRetry={() => {
+              if (before.failed) before.retry();
+              if (after.failed) after.retry();
+            }}
           />
         )}
         <span className="tv-genimg-lbl b">BEFORE</span>
@@ -797,6 +906,7 @@ export function ImageFrame({
   // fade runs from the preview to the picture rather than through an empty frame.
   const [settled, setSettled] = useState(false);
   const [zoom, setZoom] = useState(false);
+  const img = useRetryingImage(src);
   // No transition runs for a picture that was cached (it is opaque before first paint) or
   // laid out hidden, so the end event never comes: settle a beat after the fade regardless.
   useEffect(() => {
@@ -804,6 +914,13 @@ export function ImageFrame({
     const id = setTimeout(() => setSettled(true), IMAGE_FADE_MS + 300);
     return () => clearTimeout(id);
   }, [loaded]);
+  if (img.failed) {
+    return (
+      <div className="tv-genimg-frame" style={{ aspectRatio: `${width} / ${height}` }}>
+        <ImageLoadFailed onRetry={img.retry} />
+      </div>
+    );
+  }
   return (
     <>
       <button
@@ -825,16 +942,19 @@ export function ImageFrame({
           ) : (
             <div className="tv-genimg-skeleton" />
           ))}
-        <img
-          className="tv-genimg-img"
-          src={src}
-          alt={alt}
-          width={width}
-          height={height}
-          onLoad={() => setLoaded(true)}
-          onTransitionEnd={() => setSettled(true)}
-          style={{ opacity: loaded ? 1 : 0 }}
-        />
+        {img.showImg && (
+          <img
+            className="tv-genimg-img"
+            src={img.src}
+            alt={alt}
+            width={width}
+            height={height}
+            onLoad={() => setLoaded(true)}
+            onError={img.onError}
+            onTransitionEnd={() => setSettled(true)}
+            style={{ opacity: loaded ? 1 : 0 }}
+          />
+        )}
         <span className="tv-genimg-expand" aria-hidden="true">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4" />
@@ -1115,10 +1235,12 @@ function EditView({
   meta: string;
   placeholder: string;
 }): ReactNode {
-  const [mode, setMode] = useState<"compare" | "edited">("compare");
+  // Shared by every edit card: Edited picked on one shows every edit that way.
+  const mode = useEditViewMode();
   // The live frame and the wipe's slide-in are the hand-off from the render, played once:
-  // coming back to Compare later opens straight on the middle.
+  // coming back to Compare later (from this card or another) opens straight on the middle.
   const [introDone, setIntroDone] = useState(false);
+  if (mode === "edited" && !introDone) setIntroDone(true);
   return (
     <div className="tv-genimg">
       {mode === "compare" ? (
@@ -1131,7 +1253,13 @@ function EditView({
           placeholder={introDone ? "" : placeholder}
         />
       ) : (
-        <ImageFrame src={afterSrc} alt={alt} width={width} height={height} />
+        <ImageFrame
+          src={afterSrc}
+          alt={alt}
+          width={width}
+          height={height}
+          placeholder={placeholder}
+        />
       )}
       <div className="tv-genimg-acts">
         <span className="tv-genimg-cap">{meta}</span>
@@ -1145,7 +1273,7 @@ function EditView({
             aria-pressed={mode === "compare"}
             aria-label="Compare"
             title="Compare"
-            onClick={() => setMode("compare")}
+            onClick={() => setEditViewMode("compare")}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -1159,10 +1287,7 @@ function EditView({
             aria-pressed={mode === "edited"}
             aria-label="Edited"
             title="Edited"
-            onClick={() => {
-              setIntroDone(true);
-              setMode("edited");
-            }}
+            onClick={() => setEditViewMode("edited")}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 20h9" />

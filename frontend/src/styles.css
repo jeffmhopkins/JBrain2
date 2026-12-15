@@ -16171,6 +16171,34 @@ button.small {
   -webkit-appearance: none;
   appearance: none;
 }
+/* A picture that still failed after its retries: a quiet notice over the sized frame,
+   never the <img>'s alt text (for an edit, the whole instruction). */
+.fb-shell .tv-genimg-fail,
+.imgscreen .tv-genimg-fail {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(8px * var(--font-scale));
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
+  background: var(--surface);
+  cursor: default;
+}
+.fb-shell .tv-genimg-fail button,
+.imgscreen .tv-genimg-fail button {
+  min-height: 44px;
+  padding: 0 calc(16px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
 .fb-shell .tv-genimg-img {
   display: block;
   width: 100%;
@@ -16737,14 +16765,14 @@ button.small {
   inset: 0;
   clip-path: inset(0 0 0 var(--pos, 50%));
 }
-/* A fresh edit opens on the whole AFTER, then the wipe glides to the middle once. Only
-   then: a transition on a drag would make the handle lag the finger. */
+/* A fresh edit opens on the whole BEFORE, then the wipe glides across to the whole AFTER
+   once. Only then: a transition on a drag would make the handle lag the finger. */
 .fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-after {
-  transition: clip-path 1.1s ease-in-out;
+  transition: clip-path 2.2s ease-in-out;
 }
 .fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-handle,
 .fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-thumb {
-  transition: left 1.1s ease-in-out;
+  transition: left 2.2s ease-in-out;
 }
 .fb-shell .tv-genimg-lbl {
   position: absolute;
