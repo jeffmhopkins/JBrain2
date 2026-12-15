@@ -220,12 +220,14 @@ _SETTLE = """
 # second one, so llama-server's per-task token counter restarts and the second prefill reads
 # far below where the first ended. A bar that walks backwards is wrong whatever caused it, and
 # the row is the one place both publishers meet.
-# `prefill_tps` is NOT clamped that way: it is a speed, and a prefill that slows as its context
-# grows should read slower. A publish with no rate yet (the counter has not moved twice) keeps
-# the last one rather than blanking a trace that was drawing a second ago.
+# `prefill_tps` is NOT clamped that way, and is overwritten rather than kept: it is a speed, and
+# the publisher (`llm.prefill._PrefillRate`) already holds its last reading between counter
+# moves. A publish without one is a CURRENT "no prefill speed" — a restarted counter not yet
+# timed, a weights read, a load's closing tick after its warm-up — and keeping the old value
+# would show a finished prefill's speed as if it were still reading.
 _PROGRESS = """
     UPDATE app.box_events SET progress = GREATEST(COALESCE(progress, 0), :progress),
-        prefill_tps = COALESCE(:rate, prefill_tps)
+        prefill_tps = :rate
     WHERE id = :id AND ended_at IS NULL
 """
 

@@ -129,7 +129,9 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
       <div className="vitals-reads">
         <span className="vitals-read vitals-tps">
           <span className="vitals-value">{live ? tps : reading ? prefillValue(prefill) : ""}</span>
-          <span className="vitals-unit">{reading && prefill >= 1000 ? "k/s" : "t/s"}</span>
+          <span className="vitals-unit">
+            {reading && Math.round(prefill) >= 1000 ? "k/s" : "t/s"}
+          </span>
         </span>
         <span className="vitals-read vitals-gpu">
           {/* An em dash for `unknown`, not a blank. A blank is indistinguishable from an
@@ -198,7 +200,7 @@ function traceHead(history: (number | null)[], variant = "") {
  *  thousands, and a fourth digit would widen the slot and nudge the session title, so the
  *  thousands read as "1.5" against a "k/s" unit instead. */
 function prefillValue(rate: number): string {
-  if (rate < 1000) return String(Math.round(rate));
+  if (Math.round(rate) < 1000) return String(Math.round(rate));
   const thousands = rate / 1000;
   return thousands < 10 ? thousands.toFixed(1) : String(Math.round(thousands));
 }

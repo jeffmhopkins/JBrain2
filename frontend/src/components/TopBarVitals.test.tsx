@@ -292,8 +292,11 @@ describe("TopBarVitals", () => {
 
   it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
     prefillRate.value = 1540;
-    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.5k/s");
+    prefillRate.value = 999.7; // rounds to 1000, so it reads in thousands too
+    rerender(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.0k/s");
   });
 
   it("gives the readout to the decode rate when both are live", () => {

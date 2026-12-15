@@ -449,12 +449,13 @@ async def test_progress_outside_a_span_is_a_no_op(wired: async_sessionmaker) -> 
     assert await box_events.recent(wired, owner, seconds=60) == []
 
 
-async def test_a_prefill_publishes_its_speed_and_keeps_it_between_readings(
+async def test_a_prefill_publishes_its_speed_and_a_rateless_tick_clears_it(
     wired: async_sessionmaker,
 ) -> None:
-    """The top bar's prefill trace reads `prefill_tps` off the open row. A publish before the
-    counter has moved twice carries no rate, and must not blank one already showing; a slower
-    reading replaces a faster one, because a speed is not a progress bar."""
+    """The top bar's prefill trace reads `prefill_tps` off the open row. A slower reading
+    replaces a faster one, because a speed is not a progress bar; and a tick with no rate (a
+    restarted counter, a load's closing tick) clears it, so a finished prefill's speed is
+    never shown as current."""
     owner = await _owner(wired)
 
     async with box_events.lazy_span(box_events.PREFILL, "qwen3.8-27b") as (publish, _finish):
@@ -464,15 +465,15 @@ async def test_a_prefill_publishes_its_speed_and_keeps_it_between_readings(
         assert first["prefill_tps"] is None
 
         await publish(0.3, 850.0)
-        await publish(0.4, None)
-        held = await box_events.in_flight(wired, owner)
-        assert held is not None
-        assert held["prefill_tps"] == pytest.approx(850.0)
-
         await publish(0.5, 610.0)
         slower = await box_events.in_flight(wired, owner)
         assert slower is not None
         assert slower["prefill_tps"] == pytest.approx(610.0)
+
+        await publish(0.6, None)
+        cleared = await box_events.in_flight(wired, owner)
+        assert cleared is not None
+        assert cleared["prefill_tps"] is None
 
 
 async def test_a_load_without_a_prefill_reports_no_speed(wired: async_sessionmaker) -> None:
