@@ -77,7 +77,7 @@ beside the field it bounds.
   read context (`chat_images`). At `POST` time each is resolved to its blob sha, and the sha is
   stored in the spec, so a later delete of the picture never breaks a Reuse.
 - **aspect / size**: `16:9`, `9:16` or `1:1`. `size` is the short side, 720 or 1080. The
-  default is 16:9 at 1080, pending §9 Q1. `draft: true` renders at 540 with a fast encode.
+  default is 16:9 at 1080 (owner, 2026-12-14). `draft: true` renders at 540 with a fast encode.
 - **fit**: `cover` crops the picture to the frame. `blur` fits the whole picture and fills
   the edges with a blurred, dimmed copy of itself, so a portrait photo can sit in a 16:9
   video.
@@ -240,8 +240,8 @@ narration as files) and returns an MP4. It holds no DB session and calls no mode
 
 ## 5. The launcher (S2, mocks first)
 
-`DESIGN.md` has a new surface start from mocks the owner picks. S2 draws two in
-`docs/mocks/slideshow-launcher/`, phone-first:
+`DESIGN.md` has a new surface start from mocks the owner picks. Two are drawn in
+`../mocks/slideshow-launcher/`, phone-first:
 
 - **A. Strip over the music.** A filmstrip of stills over the track's waveform, with bar
   lines and each still's span drawn on it. A tap on a still opens its sheet: length (bars or
@@ -334,10 +334,9 @@ Common to both:
 
 ## 9. Open questions for the owner
 
-1. **Default shape**: 16:9 landscape (TV, YouTube), or 9:16 portrait (phone)? The plan
-   assumes 16:9 at 1080.
-2. **Mock pick** for the launcher (S2): A (strip over the music) or C (music first).
-3. **Narration voice default**: Vesper's narrator voice (`kokoro-bf_emma`), or the voice
+1. **Mock pick** for the launcher (S2): A (strip over the music) or C (music first), drawn
+   in `../mocks/slideshow-launcher/`.
+2. **Narration voice default**: Vesper's narrator voice (`kokoro-bf_emma`), or the voice
    read-aloud uses?
 
 ## 10. Waves
