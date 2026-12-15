@@ -1,6 +1,6 @@
 # RPG pack art: a pack's own look and its places, painted once
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** A1✅ A2◻️ A3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** A1✅ A2✅ A3◻️
 
 The owner asked (2026-12-15) for reference pictures in the adventure packs, "for individual
 scenes or locations, or even just overall aesthetics", so a game's pictures carry the
@@ -28,32 +28,42 @@ A setting pack (`rpg/setting.py`, YAML or JSON) gains an optional `art` block:
   "look": "Cold, worn industrial station; sodium-orange work lights, frost on steel ...",
   "mood": [{"id": "feel", "words": "A long frozen corridor under failing lights ..."}],
   "places": [
-    {"id": "hub", "name": "...", "chapter": "...", "sections": ["..."], "words": "..."}
+    {"id": "hub", "name": "...", "chapter": "<hook or plot id>", "words": "..."}
   ]
 }
 ```
 
 - `look` (at most 300 characters) follows the house `STYLE` in every picture of a game on that
-  pack. Shipped in A1; until A2 lands, any other key in `art` is refused, so a pack written
-  for it never loads with its places silently dropped.
-- `mood` and each place hold **words**, not image files. The box paints them itself on load,
-  the same model that paints the scenes, so a pack carries no images and its art matches the
-  house style by construction.
-- A place is tied to its chapter and book sections, so the GM is offered only the current
-  chapter's places.
+  pack. Any key in `art` but these three is refused, never silently dropped.
+- `mood` (at most 2) and each place (at most 40) hold **words** (at most 600 characters), not
+  image files. The box paints them itself on load, in the house style and the pack's look, so a
+  pack carries no images and its art matches the scenes by construction. They are painted on
+  the HD klein (9B) where the box has it: painted once and never in play, its closer reading
+  of the words is worth its time. Measured on the box (2026-12-15), the 9B took about 21 s
+  against the 4B's 9 to 14 s for a referenced scene edit and copied image 1 near verbatim
+  rather than re-angling it, so scene pictures stay on the 4B.
+- A place's optional `chapter` is one of the pack's starter hook or plot ids, so the GM is
+  offered only the current chapter's places (and those with none). Book sections were dropped:
+  the chapter already scopes them.
 
 ## 3. Storage
 
-A new owner-only table, `app.rpg_pack_art (pack, kind, id, name, words, image_key, status)`,
-with FORCE RLS and an isolation test, holds each mood picture and place. The images live in their
-own blob namespace (`rpg-art`). Loading a pack queues each one to paint on the shared render
-core, one at a time when the box is idle, and a debug route reports the progress. A pack
-reloaded with changed words repaints only what changed.
+An owner-only table, `app.rpg_pack_art (pack, kind, piece, prompt, status, image_key, reason)`
+(migration 0311, FORCE RLS, isolation-tested), holds each mood picture and place. `prompt` is
+the whole prompt painted, so a changed look or changed words repaint only that piece, and the
+replaced picture's blob is let go. The images live in their own blob namespace (`rpg-art`).
+Uploading a pack, and a game's first turn on it after a restart, sync its rows and paint what
+waits in the background, one at a time on the shared render core (which queues it behind any
+scene picture). A failed piece is tried again on the next sync. The debug routes
+`GET /api/debug/rpg/settings/{pack}/art` (each piece's kind, id, status and reason, never its
+words or picture) and `POST …/art/paint` (sync again and paint, failed pieces included)
+report and drive it.
 
 ## 4. Use in play
 
 - **Image 1 for a scene.** `frame_scene` gains an optional `place` (one of the current chapter's
-  place ids, offered by name in the GM's sheet). A scene framed at a pack place is painted as
+  place ids, listed by id and name in the GM's setting block, inside a private pack's fence; an
+  id not offered is dropped). A scene framed at a pack place is painted as
   an edit of that place's picture instead of a blank canvas, and later pictures in the scene
   follow the scene's first picture as now.
 - **The mood.** With a free image slot (fewer than two crew named), a mood picture rides as the
@@ -66,7 +76,7 @@ reloaded with changed words repaints only what changed.
 | Wave | Delivers |
 |---|---|
 | **A1** ✅ | The `art.look` line: parsed with the pack (`Setting.look`), and put after the house style in its games' pictures, from the GM's triggers and *Picture this* alike. |
-| **A2** | Mood pictures and places: the table, the paint-on-load queue, a mood picture as the free-slot reference, `frame_scene` `place`, and the painter using a place picture as image 1. Mood moved here from A1 because a painted picture needs the table to live in. |
+| **A2** ✅ | Mood pictures and places: the table, the paint-on-load queue, a mood picture as the free-slot reference, `frame_scene` `place`, and the painter using a place picture as image 1. Mood moved here from A1 because a painted picture needs the table to live in. |
 | **A3** | Death Station's kit, written from the book: its look, mood and places, loaded on the box and checked with the edit probe before a game uses it. |
 
 ## 6. Open questions

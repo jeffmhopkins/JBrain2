@@ -1022,6 +1022,12 @@ class RpgRunner:
             await self._traveller_ctx(ctx, info, setting, table, row.title)
         if isinstance(table, TravellerTable):
             await self._load_facts(ctx, info, table)
+        painter = self._pictures()
+        if painter is not None and setting is not None:
+            try:
+                await painter.load_art(ctx, setting)
+            except Exception:  # noqa: BLE001 — a game plays on without its pack's art
+                log.warning("rpg.pack_art_load_failed", setting=setting.id, exc_info=True)
         return info
 
     async def _give_personalities(self, ctx: SessionContext, table: Table, info: _Ctx) -> None:
@@ -1362,7 +1368,11 @@ class RpgRunner:
 
     def _gm_system(self, table: Table, info: _Ctx, tuning: Tuning) -> str:
         gm = next((s for s in table.state["seats"] if s["seat"] == "gm"), {})
-        setting = setting_block(info.setting) if info.setting else ""
+        setting = (
+            setting_block(info.setting, places=pictures.art_places(info.setting, info.source))
+            if info.setting
+            else ""
+        )
         voice = _voice(gm.get("persona"), guest=table.had_guest)
         if isinstance(table, TravellerTable):
             return f"{tuning.system('referee', _REFEREE_PROMPT)}\n\n{setting}{voice}"
@@ -1667,6 +1677,18 @@ class RpgRunner:
                     # Where the scene is, for every later picture in it: its moments are
                     # painted in this place, not in one the model guesses from the title.
                     table.state["scene"]["look"] = look or pictures.visible(a.get("text", ""))
+                    # A pack place the GM sets the scene at: its picture is the scene's first
+                    # room. Only one offered this chapter; any other id is dropped.
+                    place = str(a.get("place") or "").strip()
+                    offered = (
+                        {p.id for p in pictures.art_places(info.setting, info.source)}
+                        if info.setting
+                        else set()
+                    )
+                    if place in offered:
+                        table.state["scene"]["place"] = place
+                    else:
+                        table.state["scene"].pop("place", None)
                     await self._scene_picture(ctx, game, table, a)
                     return framed, False
                 case "spotlight":
@@ -1822,7 +1844,9 @@ class RpgRunner:
         except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
             log.warning("rpg.face_book_failed", game=game, exc_info=True)
             faces = {}
-        look = await self._pack_look(ctx, campaign_id)
+        setting = await self._pack_setting(ctx, campaign_id)
+        look = setting.look if setting is not None else ""
+        pack = setting.id if setting is not None else ""
         hidden = taken_back(transcript)
         scene = table.state.get("scene") or {}
         for request in requests:
@@ -1851,20 +1875,22 @@ class RpgRunner:
                 else pictures.scene_start(transcript, at),
                 hidden=hidden,
                 look=look,
+                pack=pack,
+                # The scene's own pack place: a picture typed by the GM may be elsewhere.
+                art_place=str(scene.get("place") or ""),
             )
             if number is not None:
                 self._painted_at[game] = at
 
-    async def _pack_look(self, ctx: SessionContext, campaign_id: int) -> str:
-        """The campaign's pack's own picture look, or none: a picture paints in the house
-        style alone rather than not at all."""
+    async def _pack_setting(self, ctx: SessionContext, campaign_id: int) -> Setting | None:
+        """The campaign's pack, for its pictures' look and art, or None: a picture paints in
+        the house style alone rather than not at all."""
         try:
             campaign = await self._store.campaign(ctx, campaign_id)
-            setting = None if campaign is None else await self._setting(ctx, campaign.setting)
+            return None if campaign is None else await self._setting(ctx, campaign.setting)
         except Exception:  # noqa: BLE001 — a picture paints without its pack's look
             log.warning("rpg.pack_look_failed", campaign=campaign_id, exc_info=True)
-            return ""
-        return setting.look if setting is not None else ""
+            return None
 
     async def _referee_call(
         self,

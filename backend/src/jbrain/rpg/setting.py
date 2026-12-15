@@ -46,6 +46,10 @@ NAMES_MAX: Final = 40
 SECTION_NAME_MAX: Final = 300
 # A pack's look rides in every picture prompt beside the scene's own words, so it stays a line.
 ART_LOOK_MAX: Final = 300
+# A mood picture or place is painted from its own words, a paragraph like a scene's.
+ART_WORDS_MAX: Final = 600
+ART_MOOD_MAX: Final = 2
+ART_PLACES_MAX: Final = 40
 
 
 RULESETS: Final = ("fitd", "traveller")
@@ -168,6 +172,25 @@ class Plot:
 
 
 @dataclass(frozen=True)
+class ArtPiece:
+    """A picture a pack's art block asks the box to paint once (RPG_PACK_ART_PLAN.md): a mood
+    picture of the adventure's feel, or one of its places, GM-only, from the book's words."""
+
+    id: str
+    words: str
+    name: str = ""
+    # A place's chapter (a starter hook or plot id): the GM is offered only the current one's.
+    chapter: str = ""
+
+
+@dataclass(frozen=True)
+class Art:
+    look: str = ""
+    mood: tuple[ArtPiece, ...] = ()
+    places: tuple[ArtPiece, ...] = ()
+
+
+@dataclass(frozen=True)
 class Setting:
     id: str
     name: str
@@ -190,9 +213,13 @@ class Setting:
     books: tuple[str, ...] = ()
     # A Traveller ship's name, class and the stats the setting gives (traveller/ship.py).
     ship_spec: dict[str, Any] = field(default_factory=dict)
-    # The adventure's own look (RPG_PACK_ART_PLAN.md A1): a style line added to the house
-    # style of every picture painted in a game on this pack.
-    look: str = ""
+    # The adventure's own art (RPG_PACK_ART_PLAN.md): a style line added to the house style
+    # of every picture painted in a game on this pack, mood pictures and GM-only places.
+    art: Art = field(default_factory=Art)
+
+    @property
+    def look(self) -> str:
+        return self.art.look
 
     @property
     def playbook_names(self) -> tuple[str, ...]:
@@ -433,22 +460,58 @@ def _optional_list(raw: dict[str, Any], key: str, where: str) -> list[dict[str, 
     return _list(raw, key, where) if raw.get(key) else []
 
 
-def _art(raw: dict[str, Any], where: str) -> str:
-    """The pack's `art` block, today only its `look`. Any other key is refused rather than
-    ignored, so a pack written for a later wave fails loudly on a box that can't use it."""
+def _pieces(art: dict[str, Any], key: str, where: str, most: int) -> tuple[ArtPiece, ...]:
+    raw = art.get(key)
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(p, dict) for p in raw):
+        raise SettingError(f"{where}: `art.{key}` must be a list of mappings")
+    if len(raw) > most:
+        raise SettingError(f"{where}: `art.{key}` holds at most {most}")
+    place = key == "places"
+    pieces = []
+    for p in raw:
+        at = f"{where} art {key}"
+        piece_id = _text(p, "id", at)
+        if not _PACK_ID.match(piece_id):
+            raise SettingError(f"{at}: an id is 2 to 40 lower-case letters, digits or underscores")
+        words = " ".join(_text(p, "words", at).split())
+        if len(words) > ART_WORDS_MAX:
+            raise SettingError(f"{at}: `words` is at most {ART_WORDS_MAX} characters")
+        name = " ".join(_text(p, "name", at).split()) if place else ""
+        if len(name) > CAST_NAME_MAX:
+            raise SettingError(f"{at}: `name` is at most {CAST_NAME_MAX} characters")
+        chapter = _free_text(p, "chapter", at) if place else ""
+        pieces.append(ArtPiece(piece_id, words, name, chapter))
+    if len({p.id for p in pieces}) != len(pieces):
+        raise SettingError(f"{where}: `art.{key}` ids must be unique")
+    return tuple(pieces)
+
+
+def _art(raw: dict[str, Any], where: str, chapters: set[str]) -> Art:
+    """The pack's `art` block: its look, mood pictures and places. Any other key is refused
+    rather than ignored, so a pack written for a later wave fails loudly here."""
     art = raw.get("art")
     if art is None:
-        return ""
+        return Art()
     if not isinstance(art, dict):
         raise SettingError(f"{where}: `art` must be a mapping")
-    extra = sorted(str(k) for k in art if k != "look")
+    extra = sorted(str(k) for k in art if k not in ("look", "mood", "places"))
     if extra:
-        raise SettingError(f"{where}: `art` holds only `look` on this box, not `{extra[0]}`")
+        raise SettingError(f"{where}: `art` holds look, mood and places, not `{extra[0]}`")
     look = " ".join(_free_text(art, "look", f"{where} art").split())
     if len(look) > ART_LOOK_MAX:
         raise SettingError(f"{where}: `art.look` is at most {ART_LOOK_MAX} characters")
-    # Its own sentence: a bare "frost on steel" would run on into the scene's words.
-    return look if not look or look[-1] in ".!?" else f"{look}."
+    places = _pieces(art, "places", where, ART_PLACES_MAX)
+    for p in places:
+        if p.chapter and p.chapter not in chapters:
+            raise SettingError(f"{where}: place {p.id} is in no chapter {p.chapter!r}")
+    return Art(
+        # Its own sentence: a bare "frost on steel" would run on into the scene's words.
+        look if not look or look[-1] in ".!?" else f"{look}.",
+        _pieces(art, "mood", where, ART_MOOD_MAX),
+        places,
+    )
 
 
 def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> Setting:
@@ -525,7 +588,7 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         rules_pack=rules_pack,
         books=books,
         ship_spec=ship_spec,
-        look=_art(raw, where),
+        art=_art(raw, where, {h.id for h in hooks} | {p.id for p in plots}),
     )
 
 

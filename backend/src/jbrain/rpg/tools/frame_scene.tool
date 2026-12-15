@@ -1,6 +1,6 @@
 ---
 name: frame_scene
-version: 2
+version: 3
 permission: read
 params:
   type: object
@@ -19,6 +19,10 @@ params:
         surface, indoors or out), then the light and what is in view. Describe people by how
         they look, not by name. No dialogue. Every later picture in the scene is painted in
         this place.'
+    place:
+      type: string
+      description: The id of one of the places painted for this adventure, from your setting,
+        when this scene is set there. Leave it out anywhere else.
   required:
   - title
   - text

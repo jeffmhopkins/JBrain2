@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final
@@ -273,6 +273,22 @@ PICTURES_MAX: Final = 500
 SCENE_PICTURES_MAX: Final = 50
 # A picture's prompt as kept: past it, a reference prompt's plain tail is only more words.
 PICTURE_PROMPT_MAX: Final = 2000
+
+
+@dataclass(frozen=True)
+class ArtRow:
+    """One picture a setting pack's art block asks for (migration 0311): a mood or a place."""
+
+    pack: str
+    kind: str
+    piece: str
+    prompt: str
+    status: str
+    image_key: str | None
+    reason: str | None
+
+
+ART_PROMPT_MAX: Final = 4000
 
 
 def _picture(r: Any) -> PictureRow:
@@ -1306,6 +1322,94 @@ class SqlRpg:
                 {"g": game, "start": start, "at": at, "limit": SCENE_PICTURES_MAX},
             )
             return [_picture(r) for r in got.mappings()]
+
+    async def sync_pack_art(
+        self, ctx: SessionContext, pack: str, pieces: Sequence[tuple[str, str, str]]
+    ) -> list[str]:
+        """Make a pack's art rows the `(kind, piece, prompt)` it asks for now: a new or changed
+        prompt (re)waits to be painted, a failed one is tried again, an unchanged ready one is
+        kept, and one the pack no longer asks for is dropped. Returns the dropped and replaced
+        pictures' blob keys, which nothing shows any more."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT kind, piece, prompt, image_key FROM app.rpg_pack_art"
+                    " WHERE pack = :pack FOR UPDATE"
+                ),
+                {"pack": pack},
+            )
+            held = {(r["kind"], r["piece"]): r for r in got.mappings()}
+            wanted = {(kind, piece): prompt[:ART_PROMPT_MAX] for kind, piece, prompt in pieces}
+            stale = [
+                r["image_key"]
+                for k, r in held.items()
+                if r["image_key"] and (k not in wanted or wanted[k] != r["prompt"])
+            ]
+            for kind, piece in held.keys() - wanted.keys():
+                await session.execute(
+                    text(
+                        "DELETE FROM app.rpg_pack_art"
+                        " WHERE pack = :pack AND kind = :kind AND piece = :piece"
+                    ),
+                    {"pack": pack, "kind": kind, "piece": piece},
+                )
+            for (kind, piece), prompt in wanted.items():
+                await session.execute(
+                    text(
+                        "INSERT INTO app.rpg_pack_art (pack, kind, piece, prompt)"
+                        " VALUES (:pack, :kind, :piece, :prompt)"
+                        " ON CONFLICT (pack, kind, piece) DO UPDATE SET prompt = EXCLUDED.prompt,"
+                        " status = 'waiting', image_key = NULL, reason = NULL, updated_at = now()"
+                        " WHERE app.rpg_pack_art.prompt <> EXCLUDED.prompt"
+                        " OR app.rpg_pack_art.status = 'failed'"
+                    ),
+                    {"pack": pack, "kind": kind, "piece": piece, "prompt": prompt},
+                )
+            return stale
+
+    async def pack_art(self, ctx: SessionContext, pack: str) -> list[ArtRow]:
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "SELECT pack, kind, piece, prompt, status, image_key, reason"
+                    " FROM app.rpg_pack_art WHERE pack = :pack ORDER BY kind, piece"
+                ),
+                {"pack": pack},
+            )
+            return [ArtRow(**r) for r in got.mappings()]
+
+    async def finish_art(
+        self,
+        ctx: SessionContext,
+        pack: str,
+        kind: str,
+        piece: str,
+        *,
+        prompt: str,
+        image_key: str | None,
+        reason: str | None = None,
+    ) -> bool:
+        """Mark a piece painted (with its blob) or failed (with why), only while `prompt` is
+        still the one it asks for: a pack reloaded mid-render keeps its new words waiting."""
+        async with scoped_session(self._maker, ctx) as session:
+            got = await session.execute(
+                text(
+                    "UPDATE app.rpg_pack_art SET status = :status, image_key = :key,"
+                    " reason = :reason, updated_at = now()"
+                    " WHERE pack = :pack AND kind = :kind AND piece = :piece"
+                    " AND prompt = :prompt AND status = 'waiting'"
+                ),
+                {
+                    "pack": pack,
+                    "kind": kind,
+                    "piece": piece,
+                    "prompt": prompt[:ART_PROMPT_MAX],
+                    "status": "ready" if image_key else "failed",
+                    "key": image_key,
+                    "reason": None if reason is None else reason[:500],
+                },
+            )
+            return bool(getattr(got, "rowcount", 0))
 
     async def picture(self, ctx: SessionContext, game: int, number: int) -> PictureRow | None:
         async with scoped_session(self._maker, ctx) as session:

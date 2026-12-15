@@ -4,6 +4,7 @@ so every route is tested for its scope check."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,8 +18,10 @@ from jbrain.api import rpg_pictures
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
+from jbrain.rpg.campaign import NotFoundError
 from jbrain.rpg.pictures import PictureBusyError, PicturesUnavailableError
-from jbrain.rpg.store import GameRow, PictureRow
+from jbrain.rpg.setting import Art, load_settings
+from jbrain.rpg.store import ArtRow, GameRow, PictureRow
 
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
 DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
@@ -90,6 +93,7 @@ class Painter:
         self.asked: list[dict[str, Any]] = []
         self.dir = blobs
         self.can = True
+        self.loaded: list[tuple[str, bool]] = []
 
     @property
     def blobs(self) -> Any:
@@ -108,6 +112,12 @@ class Painter:
 
     def painting(self, game: int) -> bool:
         return self.live
+
+    async def art_progress(self, ctx: SessionContext, pack: str) -> list[ArtRow]:
+        return [ArtRow(pack, "place", "hub", "The hub's words.", "ready", "a" * 64, None)]
+
+    async def load_art(self, ctx: SessionContext, setting: Any, *, force: bool = False) -> None:
+        self.loaded.append((setting.id, force))
 
     async def paint(self, ctx: SessionContext, game: int, **kw: Any) -> int:
         if self.error is not None:
@@ -204,6 +214,8 @@ def test_picture_this_paints_the_gm_s_newest_words_or_the_owner_s(tmp_path: Path
         "scene_from": None,
         "hidden": set(),
         "look": "",
+        "pack": "",
+        "art_place": "",
     }
     client.post("/api/rpg/games/3/pictures", json={"what": "  The broker's office. "})
     assert painter.asked[1]["words"] == "The broker's office."
@@ -279,13 +291,16 @@ def test_a_picture_is_served_only_once_painted_and_cached_by_its_own_url(tmp_pat
 
 
 class Library:
-    def __init__(self, broken: bool = False) -> None:
-        self.broken = broken
+    def __init__(self, broken: bool = False, missing: bool = False) -> None:
+        self.broken, self.missing = broken, missing
 
     async def get(self, ctx: SessionContext, setting_id: str) -> Any:
         if self.broken:
             raise OSError("unreadable")
-        return SimpleNamespace(look="Frost on steel." if setting_id == "death_station" else "")
+        if self.missing:
+            raise NotFoundError("no such setting")
+        built = load_settings()["kestrel_reach"]
+        return replace(built, id=setting_id, art=Art(look="Frost on steel."))
 
 
 def test_picture_this_carries_the_game_s_pack_look(tmp_path: Path) -> None:
@@ -299,3 +314,26 @@ def test_picture_this_carries_the_game_s_pack_look(tmp_path: Path) -> None:
     app.state.rpg_campaigns = SimpleNamespace(library=Library(broken=True))
     assert client.post("/api/rpg/games/3/pictures", json={"what": ""}).status_code == 202
     assert painter.asked[1]["look"] == ""
+
+
+def test_a_pack_s_art_progress_and_repaint_are_debug_only_and_never_its_words(
+    tmp_path: Path,
+) -> None:
+    painter = Painter(tmp_path)
+    app = app_with(Store(), painter)
+    app.state.rpg_campaigns = SimpleNamespace(library=Library())
+    client = TestClient(app)
+    got = client.get("/api/debug/rpg/settings/death_station/art")
+    assert got.status_code == 200
+    assert got.json() == [{"kind": "place", "piece": "hub", "status": "ready", "reason": None}]
+    assert client.post("/api/debug/rpg/settings/death_station/art/paint").status_code == 202
+    assert painter.loaded == [("death_station", True)]
+    # The owner's own routes have none of it, and a bad id is refused before any read.
+    assert client.get("/api/rpg/settings/death_station/art").status_code == 404
+    assert client.get("/api/debug/rpg/settings/Bad-Id/art").status_code == 422
+    app.state.rpg_campaigns = SimpleNamespace(library=Library(missing=True))
+    assert client.post("/api/debug/rpg/settings/gone/art/paint").status_code == 404
+    del app.state.rpg_campaigns
+    assert client.post("/api/debug/rpg/settings/gone/art/paint").status_code == 503
+    denied = TestClient(app_with(Store(), painter, debug=False))
+    assert denied.get("/api/debug/rpg/settings/death_station/art").status_code == 403

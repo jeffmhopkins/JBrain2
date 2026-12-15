@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import io
+import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -39,18 +41,20 @@ from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import (
     EDIT_MODEL,
+    GEN_HD_MODEL,
     GEN_MODEL,
     ModelNotInstalledError,
     NoRoomError,
     RenderValidationError,
 )
-from jbrain.rpg.setting import ART_LOOK_MAX
-from jbrain.rpg.store import SqlRpg
+from jbrain.rpg.setting import ART_LOOK_MAX, ArtPiece, Setting
+from jbrain.rpg.store import ArtRow, SqlRpg
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
 NAMESPACE: Final = "rpg-pictures"
+ART_NAMESPACE: Final = "rpg-art"
 # Wide at the 768 preset (768x448): a phone's chat column at 2x, a few seconds warm.
 ASPECT: Final = "wide"
 RESOLUTION: Final = "small"
@@ -99,6 +103,10 @@ class _Refs:
 
     room: str | None
     faces: tuple[tuple[tuple[str, str], ...], ...]
+    # The room is a pack place's picture (the `rpg-art` store), not one of the game's own.
+    room_art: bool = False
+    # A pack mood picture, last: its colors and light, never what is in it.
+    mood: str | None = None
 
 
 class PictureBusyError(Exception):
@@ -166,7 +174,9 @@ def picture_prompt(
     return " ".join(p for p in parts if p)
 
 
-def reference_prompt(prompt: str, *, room: bool, faces: Sequence[Sequence[str]]) -> str:
+def reference_prompt(
+    prompt: str, *, room: bool, faces: Sequence[Sequence[str]], mood: bool = False
+) -> str:
     """`prompt` told what its images are: image 1 the place to show again from a fitting angle
     (or a blank canvas to paint over), then each crew member's portrait, two to an image when
     three are in view (the edit model takes three images in all)."""
@@ -183,7 +193,27 @@ def reference_prompt(prompt: str, *, room: bool, faces: Sequence[Sequence[str]])
         else:
             who.append(f"{group[0]} is on the left in image {number}, {group[1]} on the right.")
     keep = " Keep each face as it is in their image." if who else ""
-    return " ".join(p for p in [f"{lead}{keep}", *who, prompt] if p)
+    feel = (
+        f"Match the colors, light and mood of image {2 + len(faces)}, not what is in it."
+        if mood
+        else ""
+    )
+    return " ".join(p for p in [f"{lead}{keep}", *who, feel, prompt] if p)
+
+
+def art_pieces(setting: Setting) -> list[tuple[str, str, str]]:
+    """What a pack's art block asks the box to paint, as (kind, piece, prompt): each mood
+    picture and place from its own words, in the house style and the pack's look."""
+    art = setting.art
+    return [
+        *(("mood", m.id, picture_prompt(m.words, look=art.look)) for m in art.mood),
+        *(("place", p.id, picture_prompt(p.words, look=art.look)) for p in art.places),
+    ]
+
+
+def art_places(setting: Setting, chapter: str) -> list[ArtPiece]:
+    """The pack places the GM may set a scene at in this chapter: its own, and any with none."""
+    return [p for p in setting.art.places if not p.chapter or p.chapter == chapter]
 
 
 async def look_book(
@@ -293,11 +323,18 @@ class ScenePainter:
         blobs: BlobStore,
         render: Callable[[], Any] = lambda: None,
         portraits: BlobStore | None = None,
+        art: BlobStore | None = None,
     ) -> None:
         self._store = store
         self._blobs = blobs
         self._render = render
         self._portraits = portraits
+        # Pack art (RPG_PACK_ART_PLAN.md A2): painted once per pack, one piece at a time.
+        self._art = art
+        self._art_task: asyncio.Task[None] | None = None
+        self._art_waiting: dict[str, SessionContext] = {}
+        # Each pack's art as last synced in this process, so a game's turn doesn't re-sync it.
+        self._art_synced: dict[str, str] = {}
         self._tasks: dict[int, asyncio.Task[None]] = {}
         # Games whose picture is past the busy check but not yet a task: held from the check to
         # the task's start, so a GM trigger and the owner's ask can't both get through.
@@ -313,6 +350,85 @@ class ScenePainter:
         """Whether this box can paint at all: the render core is wired and the model is here."""
         render = self._render()
         return render is not None and bool(render.installed(GEN_MODEL))
+
+    # ---------- a pack's own art (RPG_PACK_ART_PLAN.md A2) ----------
+
+    async def load_art(self, ctx: SessionContext, setting: Setting, *, force: bool = False) -> None:
+        """Bring a pack's art rows to what its `art` block asks for, and paint what waits, in
+        the background, one piece at a time. Once per pack's art in this process unless
+        `force`d: a game's every turn calls this, and only the first does anything."""
+        pieces = art_pieces(setting)
+        digest = hashlib.sha256(json.dumps(pieces).encode()).hexdigest()
+        if not force and self._art_synced.get(setting.id) == digest:
+            return
+        if self._art is None:
+            return
+        stale = await self._store.sync_pack_art(ctx, setting.id, pieces)
+        for key in stale:
+            with contextlib.suppress(Exception):
+                await self._art.delete(key)
+        self._art_synced[setting.id] = digest
+        if pieces:
+            self._art_waiting[setting.id] = ctx
+            if self._art_task is None or self._art_task.done():
+                self._art_task = asyncio.create_task(self._paint_art())
+
+    async def art_progress(self, ctx: SessionContext, pack: str) -> list[ArtRow]:
+        return await self._store.pack_art(ctx, pack)
+
+    async def _paint_art(self) -> None:
+        while self._art_waiting:
+            pack = next(iter(self._art_waiting))
+            ctx = self._art_waiting.pop(pack)
+            try:
+                rows = await self._store.pack_art(ctx, pack)
+            except Exception:  # noqa: BLE001 — the next load tries the pack again
+                log.warning("rpg.pack_art_unread", pack=pack, exc_info=True)
+                self._art_synced.pop(pack, None)
+                continue
+            for row in rows:
+                if row.status != "waiting":
+                    continue
+                if not self.available():
+                    # Left waiting, and the next load paints it once the model is here.
+                    self._art_synced.pop(pack, None)
+                    break
+                await self._paint_piece(ctx, row)
+
+    async def _paint_piece(self, ctx: SessionContext, row: ArtRow) -> None:
+        art, render = self._art, self._render()
+        assert art is not None and render is not None
+        key: str | None = None
+        reason: str | None = None
+        try:
+            # Painted once and never in play, so the slower HD klein's better reading of the
+            # words is worth its time where the box has it (owner, 2026-12-15).
+            model = GEN_HD_MODEL if render.installed(GEN_HD_MODEL) else GEN_MODEL
+            png, _spec, _stats = await render.render_generate(
+                prompt=row.prompt, aspect=ASPECT, resolution=RESOLUTION, model=model
+            )
+            key = await art.put(await asyncio.to_thread(_webp, png))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 — every failure is kept on the piece
+            reason = _reason(exc)
+            log.warning("rpg.pack_art_failed", pack=row.pack, piece=row.piece, why=reason)
+        try:
+            kept = await self._store.finish_art(
+                ctx,
+                row.pack,
+                row.kind,
+                row.piece,
+                prompt=row.prompt,
+                image_key=key,
+                reason=reason,
+            )
+        except Exception:  # noqa: BLE001 — left waiting; the next load paints it again
+            log.warning("rpg.pack_art_unsaved", pack=row.pack, exc_info=True)
+            kept = False
+        if key is not None and not kept:
+            with contextlib.suppress(Exception):
+                await art.delete(key)
 
     def painting(self, game: int) -> bool:
         task = self._tasks.get(game)
@@ -337,13 +453,16 @@ class ScenePainter:
         scene_from: int | None = None,
         hidden: Collection[int] = (),
         look: str = "",
+        pack: str = "",
+        art_place: str = "",
     ) -> int:
         """Start a picture under transcript line `at` and return its id at once; the render
         runs in the background. Refuses when the box can't paint or one is still painting.
         `faces` (name to portrait key) and `scene_from` (where the scene began, None for a new
         place) let it paint against the crew's portraits and the place's earlier picture;
         `hidden` are lines taken back, whose pictures are not the story any more; `look` is
-        the game's pack's own style line."""
+        the game's pack's own style line, and `pack` and `art_place` its pack's art: a mood
+        picture's light, and the picture of the pack place the scene is set at."""
         if self._render() is None:
             raise PicturesUnavailableError("Image generation is not set up on this box.")
         if not self.available():
@@ -360,7 +479,9 @@ class ScenePainter:
             # only the cut-off end of a narration names.
             kept_place = _cut(" ".join(str(place).split()), PLACE_MAX)
             seen = f"{kept_place} {_cut(' '.join(str(words).split()), WORDS_MAX)}"
-            refs = await self._refs(ctx, game, at, seen, faces, scene_from, hidden)
+            refs = await self._refs(
+                ctx, game, at, seen, faces, scene_from, hidden, pack=pack, art_place=art_place
+            )
             prompt = (
                 plain
                 if refs is None
@@ -368,6 +489,7 @@ class ScenePainter:
                     plain,
                     room=refs.room is not None,
                     faces=[[name for name, _ in group] for group in refs.faces],
+                    mood=refs.mood is not None,
                 )
             )
             number = await self._store.add_picture(ctx, game, at=at, source=source, prompt=prompt)
@@ -394,6 +516,8 @@ class ScenePainter:
         scene_from: int | None = None,
         hidden: Collection[int] = (),
         look: str = "",
+        pack: str = "",
+        art_place: str = "",
     ) -> int | None:
         """`paint` for the GM's own triggers: a box that can't paint, or a picture still
         painting, is no fault of the game's, so it is skipped and logged rather than raised."""
@@ -410,6 +534,8 @@ class ScenePainter:
                 scene_from=scene_from,
                 hidden=hidden,
                 look=look,
+                pack=pack,
+                art_place=art_place,
             )
         except (PictureBusyError, PicturesUnavailableError, LookupError) as exc:
             log.info("rpg.picture_skipped", game=game, source=source, why=str(exc))
@@ -427,9 +553,13 @@ class ScenePainter:
         faces: Mapping[str, str] | None,
         scene_from: int | None,
         hidden: Collection[int],
+        *,
+        pack: str = "",
+        art_place: str = "",
     ) -> _Refs | None:
         """What this picture is painted against, or None to paint it plain: the edit model is
-        not here, or nobody with a portrait is in view and the place has no picture yet."""
+        not here, or nobody with a portrait is in view, the place has no picture yet and the
+        pack has no art to lend it."""
         render = self._render()
         if render is None or not render.installed(EDIT_MODEL):
             return None
@@ -453,20 +583,46 @@ class ScenePainter:
                 if p.image_key and _DIGEST.fullmatch(p.image_key) and p.at not in hidden
             ]
             room = here[0] if here else None
-        if not named and room is None:
-            return None
+        art = await self._ready_art(ctx, pack) if pack else {}
+        # A scene at a pack place with nothing painted of it yet starts from the place's own
+        # picture; once the scene has one, that is the room, as for any other place.
+        room_art = room is None and ("place", art_place) in art
+        if room_art:
+            room = art[("place", art_place)]
         # Three images in all: the place, then one face an image, two side by side for three.
         groups = [named] if len(named) < 3 else [named[:2], named[2:]]
         if len(named) == 2:
             groups = [named[:1], named[1:]]
-        return _Refs(room, tuple(tuple(g) for g in groups if g))
+        groups = [g for g in groups if g]
+        moods = sorted(key for (kind, _), key in art.items() if kind == "mood")
+        mood = moods[0] if moods and len(groups) < 2 else None
+        if not named and room is None and mood is None:
+            return None
+        return _Refs(room, tuple(tuple(g) for g in groups), room_art=room_art, mood=mood)
+
+    async def _ready_art(self, ctx: SessionContext, pack: str) -> dict[tuple[str, str], str]:
+        """A pack's painted art by (kind, piece), or none when it can't be read."""
+        if self._art is None:
+            return {}
+        try:
+            rows = await self._store.pack_art(ctx, pack)
+        except Exception:  # noqa: BLE001 — a picture paints without its pack's art
+            log.warning("rpg.pack_art_unread", pack=pack, exc_info=True)
+            return {}
+        return {
+            (r.kind, r.piece): r.image_key
+            for r in rows
+            if r.status == "ready" and r.image_key and _DIGEST.fullmatch(r.image_key)
+        }
 
     async def _edit_images(self, refs: _Refs) -> list[bytes]:
         """The edit's images, read and laid out; raises when a picture or portrait is gone."""
         portraits = self._portraits
         assert portraits is not None or not refs.faces
+        art = self._art
         if refs.room:
-            room = await asyncio.to_thread(_png, await self._blobs.get(refs.room))
+            where = art if refs.room_art and art is not None else self._blobs
+            room = await asyncio.to_thread(_png, await where.get(refs.room))
         else:
             room = await asyncio.to_thread(_canvas)
         images = [room]
@@ -476,6 +632,8 @@ class ScenePainter:
                 images.append(await asyncio.to_thread(_png, read[0]))
             else:
                 images.append(await asyncio.to_thread(_side_by_side, read))
+        if refs.mood and art is not None:
+            images.append(await asyncio.to_thread(_png, await art.get(refs.mood)))
         return images
 
     async def _paint(
@@ -572,5 +730,9 @@ class ScenePainter:
 
     async def shutdown(self) -> None:
         self._stop_reason = "The box restarted while this picture was painted."
+        if self._art_task is not None and not self._art_task.done():
+            self._art_task.cancel()
+            with contextlib.suppress(Exception, asyncio.CancelledError):
+                await self._art_task
         for game in list(self._tasks):
             await self.cancel(game)

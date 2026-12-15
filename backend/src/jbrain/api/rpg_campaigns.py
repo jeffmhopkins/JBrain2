@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Awaitable
 from typing import Annotated, Any, Literal, TypeVar, cast
 
+import structlog
 from fastapi import APIRouter, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
@@ -32,6 +33,8 @@ from jbrain.rpg.campaign import (
 from jbrain.rpg.personas import GM_PERSONA
 from jbrain.rpg.setting import MAX_PACK_CHARS
 from jbrain.rpg.store import CHAR_LOG_ENTRY_MAX, CHAR_LOG_MAX
+
+log = structlog.get_logger()
 
 router = APIRouter(prefix="/rpg", tags=["rpg"])
 debug_router = APIRouter(prefix="/debug/rpg")
@@ -155,7 +158,16 @@ async def _settings(request: Request, ctx: SessionContext) -> list[dict[str, Any
 
 
 async def _add_pack(request: Request, ctx: SessionContext, body: PackIn) -> dict[str, Any]:
-    return setting_view(await _call(_campaigns(request).library.add_private(ctx, body.text)))
+    setting = await _call(_campaigns(request).library.add_private(ctx, body.text))
+    # A pack's art is painted on the box when it loads (RPG_PACK_ART_PLAN.md A2), in the
+    # background; a game's first turn tries again whatever this could not start.
+    painter = getattr(request.app.state, "rpg_pictures", None)
+    if painter is not None:
+        try:
+            await painter.load_art(ctx, setting)
+        except Exception:  # noqa: BLE001 — the pack is loaded; its art waits for a game
+            log.warning("rpg.pack_art_load_failed", setting=setting.id, exc_info=True)
+    return setting_view(setting)
 
 
 async def _remove_pack(request: Request, ctx: SessionContext, setting_id: str) -> None:

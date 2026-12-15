@@ -18,7 +18,7 @@ from itertools import accumulate
 from typing import Any, Final
 
 from jbrain.rpg.engine import ATTRIBUTES, Character, attribute_rating
-from jbrain.rpg.setting import Setting
+from jbrain.rpg.setting import ArtPiece, Setting
 from jbrain.rpg.store import NoteRow
 from jbrain.rpg.table import taken_back
 from jbrain.rpg.traveller.play import roll_line
@@ -295,11 +295,19 @@ def _memories(hidden: dict[str, Any], *, guest: bool) -> str:
     return f" Remembers of the crew (hidden): {'; '.join(said)}." if said else ""
 
 
-def setting_block(setting: Setting, *, hidden: bool = True) -> str:
+def setting_block(setting: Setting, *, hidden: bool = True, places: Sequence[ArtPiece] = ()) -> str:
     """The setting's fixed facts, for the GM's system prompt (it never changes in a game).
     Without `hidden`, the GM's own notes on it are left out: the owner's side questions are
-    answered from this, and an answer must not be able to quote them."""
-    return _fence_pack(setting, _setting_text(setting, hidden=hidden))
+    answered from this, and an answer must not be able to quote them. `places` are the pack
+    places this chapter has pictures of (RPG_PACK_ART_PLAN.md), GM-only like the notes."""
+    text = _setting_text(setting, hidden=hidden)
+    if hidden and places:
+        listed = "\n".join(f"- {p.id}: {p.name}" for p in places)
+        text += (
+            "\n\nPlaces painted for this adventure (when you frame a scene at one, give"
+            f" frame_scene its id as `place`):\n{listed}"
+        )
+    return _fence_pack(setting, text)
 
 
 def _fence_pack(setting: Setting, block: str) -> str:

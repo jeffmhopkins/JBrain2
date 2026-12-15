@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from jbrain.api import rpg_campaigns
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
 from jbrain.rpg import campaign as cm
 from tests.unit.test_rpg_campaign import CTX, PRIVATE, Blobs, FakeRpg, Kv, Maker, sheet
 
@@ -131,6 +132,20 @@ def test_a_private_pack_is_added_listed_and_removed(base: str) -> None:
     assert client.delete(f"{base}/settings/my_reach").status_code == 409
     assert client.delete(f"{base}/settings/nope").status_code == 404
     assert client.delete(f"{base}/settings/Bad-Id").status_code == 422
+
+
+def test_a_loaded_pack_s_art_starts_painting_and_a_fault_there_loses_no_pack() -> None:
+    client, _ = _app()
+    loaded: list[str] = []
+
+    class Painter:
+        async def load_art(self, ctx: SessionContext, setting: Any) -> None:
+            loaded.append(setting.id)
+            raise OSError("the art store is down")
+
+    client.app.state.rpg_pictures = Painter()  # type: ignore[attr-defined]
+    assert client.post("/api/rpg/settings", json={"text": PRIVATE}).status_code == 201
+    assert loaded == ["my_reach"]
 
 
 def test_a_pack_no_campaign_plays_in_can_be_removed() -> None:

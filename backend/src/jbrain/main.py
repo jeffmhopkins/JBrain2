@@ -315,8 +315,8 @@ from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
 from jbrain.rpg.intake import SqlIntakes
+from jbrain.rpg.pictures import ART_NAMESPACE, ScenePainter
 from jbrain.rpg.pictures import NAMESPACE as PICTURE_NAMESPACE
-from jbrain.rpg.pictures import ScenePainter
 from jbrain.rpg.portrait import NAMESPACE as PORTRAIT_NAMESPACE
 from jbrain.rpg.runner import RpgRunner
 from jbrain.rpg.seat_links import SqlSeatLinks
@@ -1860,6 +1860,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             FsBlobStore(settings.blob_dir).namespace(PICTURE_NAMESPACE),
             render=lambda: getattr(app.state, "image_render", None),
             portraits=app.state.rpg_portraits,
+            # A pack's own art (RPG_PACK_ART_PLAN.md A2): GM-only, served by no route.
+            art=FsBlobStore(settings.blob_dir).namespace(ART_NAMESPACE),
         )
         try:
             await app.state.drill_runs.abandon_running(SYSTEM_CTX)
