@@ -1,0 +1,284 @@
+"""HTML video ORM + repos (migration 0309, docs/plans/HTML_VIDEO_PLAN.md §6).
+
+- `GeneratedVideo`: one render, written while it runs so a restart can find it. What was asked
+  for is fixed; only the render outcome and the title take an UPDATE (a column-level grant).
+- `VideoAssets`: a chat's asset manifest. Immutable: a new manifest is a new row, so a video's
+  `manifest_id` always names the exact assets it was made from.
+- `VideoDraft`: a draft page under revision, with the round counter that bounds the loop.
+
+Every repo method takes the caller's already-RLS-scoped session, so the owner-only firewall is
+Postgres', not these methods'.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any, cast
+
+from sqlalchemy import (
+    BigInteger,
+    CursorResult,
+    DateTime,
+    Float,
+    Integer,
+    Text,
+    delete,
+    func,
+    select,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
+
+from jbrain.models.core import Base
+
+
+def _key(value: str | uuid.UUID) -> uuid.UUID | None:
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(value)
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+class GeneratedVideo(Base):
+    __tablename__ = "generated_videos"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    title: Mapped[str] = mapped_column(Text, server_default="")
+    html_sha256: Mapped[str] = mapped_column(Text)
+    manifest_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    recipe: Mapped[str | None] = mapped_column(Text, nullable=True)
+    blob_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    poster_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    fps: Mapped[int] = mapped_column(Integer)
+    duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    quality: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="rendering")
+    progress: Mapped[float] = mapped_column(Float, server_default="0")
+    frames_done: Mapped[int] = mapped_column(Integer, server_default="0")
+    frames_total: Mapped[int] = mapped_column(Integer, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sidecar_job_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class VideoAssets(Base):
+    __tablename__ = "video_assets"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VideoDraft(Base):
+    __tablename__ = "video_drafts"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    agent_session_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    html_sha256: Mapped[str] = mapped_column(Text)
+    manifest_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    rounds: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+async def _refetch(session: AsyncSession, model: Any, key: uuid.UUID) -> Any:
+    row = (await session.execute(select(model).where(model.id == key))).scalar_one_or_none()
+    if row is not None:
+        await session.refresh(row)
+    return row
+
+
+class GeneratedVideoRepo:
+    async def insert(
+        self,
+        session: AsyncSession,
+        *,
+        html_sha256: str,
+        width: int,
+        height: int,
+        fps: int,
+        quality: str,
+        agent_session_id: uuid.UUID | None = None,
+        manifest_id: uuid.UUID | None = None,
+        title: str = "",
+        recipe: str | None = None,
+    ) -> GeneratedVideo:
+        row = GeneratedVideo(
+            agent_session_id=agent_session_id,
+            html_sha256=html_sha256,
+            manifest_id=manifest_id,
+            width=width,
+            height=height,
+            fps=fps,
+            quality=quality,
+            title=title,
+            recipe=recipe,
+        )
+        session.add(row)
+        await session.flush()
+        await session.refresh(row)
+        return row
+
+    async def get(self, session: AsyncSession, video_id: str | uuid.UUID) -> GeneratedVideo | None:
+        key = _key(video_id)
+        if key is None:
+            return None
+        return (
+            await session.execute(select(GeneratedVideo).where(GeneratedVideo.id == key))
+        ).scalar_one_or_none()
+
+    async def recent(self, session: AsyncSession, *, limit: int) -> list[GeneratedVideo]:
+        rows = await session.execute(
+            select(GeneratedVideo).order_by(GeneratedVideo.created_at.desc()).limit(limit)
+        )
+        return list(rows.scalars().all())
+
+    async def rendering(self, session: AsyncSession) -> list[GeneratedVideo]:
+        rows = await session.execute(
+            select(GeneratedVideo)
+            .where(GeneratedVideo.status == "rendering")
+            .order_by(GeneratedVideo.created_at)
+        )
+        return list(rows.scalars().all())
+
+    async def update_outcome(
+        self, session: AsyncSession, video_id: str | uuid.UUID, **values: object
+    ) -> GeneratedVideo | None:
+        """Set render-outcome columns (the grant refuses anything else). The row as it now
+        stands, or None for an id the session cannot see."""
+        key = _key(video_id)
+        if key is None:
+            return None
+        if values:
+            await session.execute(
+                update(GeneratedVideo)
+                .where(GeneratedVideo.id == key)
+                .values(**values)
+                .execution_options(synchronize_session=False)
+            )
+        return cast("GeneratedVideo | None", await _refetch(session, GeneratedVideo, key))
+
+    async def holds_blob(self, session: AsyncSession, sha256: str) -> bool:
+        """Whether any video the session can see still plays these bytes: two renders of one
+        page can come out byte-identical."""
+        found = await session.execute(
+            select(GeneratedVideo.id).where(GeneratedVideo.blob_sha256 == sha256).limit(1)
+        )
+        return found.first() is not None
+
+    async def delete(self, session: AsyncSession, video_id: str | uuid.UUID) -> bool:
+        """The row only; the blobs stay (content-addressed and keep-all)."""
+        key = _key(video_id)
+        if key is None:
+            return False
+        result = await session.execute(delete(GeneratedVideo).where(GeneratedVideo.id == key))
+        return (cast("CursorResult[Any]", result).rowcount or 0) > 0
+
+
+class VideoAssetsRepo:
+    async def save(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, manifest: dict[str, Any]
+    ) -> VideoAssets:
+        row = VideoAssets(agent_session_id=agent_session_id, manifest=manifest)
+        session.add(row)
+        await session.flush()
+        await session.refresh(row)
+        return row
+
+    async def get(self, session: AsyncSession, manifest_id: str | uuid.UUID) -> VideoAssets | None:
+        key = _key(manifest_id)
+        if key is None:
+            return None
+        return (
+            await session.execute(select(VideoAssets).where(VideoAssets.id == key))
+        ).scalar_one_or_none()
+
+    async def latest(
+        self, session: AsyncSession, agent_session_id: uuid.UUID
+    ) -> VideoAssets | None:
+        """The chat's current manifest: its newest."""
+        return (
+            await session.execute(
+                select(VideoAssets)
+                .where(VideoAssets.agent_session_id == agent_session_id)
+                .order_by(VideoAssets.created_at.desc(), VideoAssets.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+
+
+class VideoDraftRepo:
+    async def create(
+        self,
+        session: AsyncSession,
+        *,
+        agent_session_id: uuid.UUID,
+        html_sha256: str,
+        manifest_id: uuid.UUID | None = None,
+    ) -> VideoDraft:
+        row = VideoDraft(
+            agent_session_id=agent_session_id, html_sha256=html_sha256, manifest_id=manifest_id
+        )
+        session.add(row)
+        await session.flush()
+        await session.refresh(row)
+        return row
+
+    async def get(
+        self,
+        session: AsyncSession,
+        draft_id: str | uuid.UUID,
+        *,
+        agent_session_id: uuid.UUID | None = None,
+    ) -> VideoDraft | None:
+        """A draft by id; with `agent_session_id`, only if it is that chat's, so one chat's
+        tool can never revise another chat's page by guessing its id."""
+        key = _key(draft_id)
+        if key is None:
+            return None
+        query = select(VideoDraft).where(VideoDraft.id == key)
+        if agent_session_id is not None:
+            query = query.where(VideoDraft.agent_session_id == agent_session_id)
+        return (await session.execute(query)).scalar_one_or_none()
+
+    async def revise(
+        self,
+        session: AsyncSession,
+        draft_id: str | uuid.UUID,
+        *,
+        html_sha256: str,
+        manifest_id: uuid.UUID | None = None,
+    ) -> VideoDraft | None:
+        """Point a draft at its revised page and count the round, in one statement so two
+        revisions never count as one."""
+        key = _key(draft_id)
+        if key is None:
+            return None
+        values: dict[str, object] = {
+            "html_sha256": html_sha256,
+            "rounds": VideoDraft.rounds + 1,
+            "updated_at": func.now(),
+        }
+        if manifest_id is not None:
+            values["manifest_id"] = manifest_id
+        await session.execute(
+            update(VideoDraft)
+            .where(VideoDraft.id == key)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        return cast("VideoDraft | None", await _refetch(session, VideoDraft, key))

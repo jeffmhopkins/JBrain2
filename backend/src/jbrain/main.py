@@ -169,6 +169,7 @@ from jbrain.api import (
     session_bridge,
     sessions,
     tiles,
+    videos,
     wiki,
 )
 from jbrain.api import (
@@ -300,6 +301,7 @@ from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
+from jbrain.models.video import GeneratedVideoRepo
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -339,6 +341,7 @@ from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
+from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
 from jbrain.vision import RapidOcrClient
 from jbrain.vitals_ring import VitalsRing, sample_loop
@@ -1147,6 +1150,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # The HTML -> MP4 renderer (docs/plans/HTML_VIDEO_PLAN.md): egress-free like the
         # two above. V0 reaches it only from the debug probe; empty url => unavailable.
         app.state.videorender = VideoRenderClient(settings.videorender_url)
+        # Jerv's renders of that sidecar (plan §6): polled from here, recorded on the row so a
+        # restart can re-attach them; the boot sweep below runs once the app is wired.
+        app.state.generated_video_repo = GeneratedVideoRepo()
+        app.state.video_render = VideoRenderService(
+            maker,
+            app.state.blob_store,
+            app.state.videorender,
+            notify=app.state.notify_bus,
+            videos=app.state.generated_video_repo,
+        )
         # A YouTube URL through web_fetch reads as a lightweight title+channel+description+
         # captions view (jbrain.web.youtube) — no media download or GPU, unlike analyze_video.
         # Bound to the tested yt-dlp resolver + caption fetcher; the blocking resolve runs off
@@ -1862,6 +1875,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except Exception:  # noqa: BLE001 — a stale picture must not block boot
             structlog.get_logger().warning("rpg.picture_sweep_failed", exc_info=True)
         try:
+            # A render cut off by a restart re-attaches if the sidecar still has its job, or
+            # says the box restarted, instead of showing "rendering" forever.
+            await app.state.video_render.boot_sweep(SYSTEM_CTX)
+        except Exception:  # noqa: BLE001 — a stale render must not block boot
+            structlog.get_logger().warning("video.boot_sweep_failed", exc_info=True)
+        try:
             await app.state.rpg_runner.resume_playing(SYSTEM_CTX)
         except Exception:  # noqa: BLE001 — a game that cannot resume must not block boot
             structlog.get_logger().warning("rpg.resume_failed", exc_info=True)
@@ -2176,6 +2195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tasks_loop_task.cancel()
         await app.state.drill_runner.shutdown()
         await app.state.rpg_runner.shutdown()
+        await app.state.video_render.close()
         jmolt_night_loop_task.cancel()
         jmolt_sweep_loop_task.cancel()
         aprs_log_loop_task.cancel()
@@ -2406,6 +2426,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(images_render.router, prefix="/api")
     # The Music launcher: the library always, the render only where ComfyUI is configured.
     app.include_router(music_render.list_router, prefix="/api")
+    app.include_router(videos.router, prefix="/api")
     app.include_router(music_assist.router, prefix="/api")
     if settings.comfyui_url:
         app.include_router(music_render.router, prefix="/api")

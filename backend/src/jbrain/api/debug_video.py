@@ -8,7 +8,9 @@ A page can be swapped in (`html`) to try what a model would write against the sa
 and lint and snapshots answer for that page without a render.
 
 Nothing is stored: the video stays in the sidecar's scratch until the next render replaces
-it, and is streamed from there on request.
+it, and is streamed from there on request. `GET /renders` is the exception that reads: the
+owner's real renders (`generated_videos`), each with what the sidecar says of its job, so a
+card stuck on "rendering" or a failure can be explained without a terminal.
 """
 
 from __future__ import annotations
@@ -20,12 +22,17 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.api.deps import DebugDep
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.host_metrics import read_memory_gb
+from jbrain.models.video import GeneratedVideoRepo
+from jbrain.video import view as video_view
+from jbrain.video.render import VideoRenderService
 from jbrain.video_probe import build_project
 from jbrain.videorender import (
     VideoRenderClient,
@@ -273,3 +280,41 @@ async def snapshot_page(body: PageRequest, request: Request, _p: DebugDep) -> di
     except VideoRenderError as exc:
         raise _raise(exc) from exc
     return {"stills": [{"t": t, "png_base64": base64.b64encode(png).decode()} for t, png in stills]}
+
+
+# The debug console's fixed synthetic owner identity (as `api/debug_panel.py`), so the audit
+# trail reads as the console rather than as a person.
+_OWNER_CTX = SessionContext(principal_id="debug-console", principal_kind="owner")
+
+
+@router.get("/renders")
+async def list_renders(
+    request: Request, _p: DebugDep, limit: int = Query(default=20, ge=1, le=100)
+) -> dict[str, object]:
+    """The newest renders with their sidecar state. A row still `rendering` whose job the
+    sidecar calls `gone` is one the next boot sweep will fail."""
+    request.state.debug_detail = "video renders"
+    maker: async_sessionmaker[AsyncSession] = request.app.state.session_maker
+    async with scoped_session(maker, _OWNER_CTX) as session:
+        repo: GeneratedVideoRepo = (
+            getattr(request.app.state, "generated_video_repo", None) or GeneratedVideoRepo()
+        )
+        rows = await repo.recent(session, limit=limit)
+    service: VideoRenderService | None = getattr(request.app.state, "video_render", None)
+    out: list[dict[str, object]] = []
+    for row in rows:
+        entry: dict[str, object] = {
+            **video_view.video_status(row),
+            "agent_session_id": str(row.agent_session_id) if row.agent_session_id else None,
+            "sidecar_job_id": row.sidecar_job_id,
+            "created_at": row.created_at.isoformat(),
+            "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+            "sidecar_state": None,
+            "in_process": None,
+        }
+        if service is not None:
+            entry["in_process"] = service.live(row.id)
+            if row.status == "rendering":
+                entry["sidecar_state"] = await service.sidecar_state(row.sidecar_job_id)
+        out.append(entry)
+    return {"renders": out}
