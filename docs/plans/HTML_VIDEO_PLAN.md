@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2◻️ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -248,7 +248,12 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    - each picture's file name and size
    - the track's length, beat times, bar times and confidence
    - each line's spoken length and a **suggested start** (on the beat or bar nearest an even
-     spread over the shots)
+     spread over the track, up to the recipes' 3-minute cap, or over the lines' own length
+     with no track). A recipe with no `seconds` runs at least to the last line's end. A
+     recipe of another length (a `seconds`, or a clip slideshow shorter than its default)
+     places the lines again over its own length on the same beats and bars, and refuses only
+     when the lines one after another cannot fit: a line is never dropped or trimmed.
+   - at most 64 assets in all, the render's limit, checked before any speech is made
 
    The manifest is stored per chat (`app.video_assets`).
 2. **`make_video`**: two ways in.
@@ -267,7 +272,12 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    - **Free-form HTML** for richer asks. It references a `draft_id` that `check_video`
      made, never the whole page again.
 
-   It also takes `quality` (`draft` 540p or `standard` 1080p) and a title. It reports
+   It also takes `quality` and a title. Every page is built at full size (1920x1080,
+   1080x1920 or 1080x1080), so the card's "Render full quality" of a draft-quality video is
+   full size too; `quality` only picks the sidecar's preset: `standard` is HyperFrames'
+   `looks` (CRF 16), `draft` its `draft` (x264 ultrafast, CRF 28), which saves the encode but
+   not the frame capture. A draft page renders at the `data-width`/`data-height` its root
+   declares, whatever `aspect` says. It reports
    `frames n of N` as a tool step and waits up to 4 minutes. A longer render returns the
    card while it is still running.
 3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
@@ -279,9 +289,13 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
 
-**The loop is bounded.** At most 2 lint-fix rounds and 1 snapshot round on a free-form
-page. After that, `make_video` refuses with a pointer to the nearest recipe, and Jerv says
-so to the owner rather than looping.
+**The loop is bounded.** A draft takes 3 revisions (2 lint fixes and 1 after the stills) and
+one round of stills. A new draft would start its own count, so a chat also starts at most 6
+drafts through `check_video` (`VideoDraftRepo.count_recent`; `read_video`'s copies, marked by
+`video_drafts.origin`, are not counted) and takes at most 3 rounds of stills an hour. Past any
+of these, `check_video` refuses, pointing to `make_video` with the draft as it is or to the
+nearest recipe, and Jerv says so to the owner rather than looping. `make_video` itself never
+refuses on these bounds: it renders whatever draft exists.
 
 **Authoring rules** (tool files and `agent/prompts/jerv.prompt`, version bumped):
 - the HyperFrames schema
@@ -437,3 +451,18 @@ the video card. Learned building it:
 - The render layer takes no blob sha from a caller: a page is a draft id or page text, and
   assets only a manifest id. One render waits behind the running one at most, and nothing is
   packed until it holds the renderer.
+
+**V2 landed (2026-12-15).** Jerv's four tools (`video_assets`, `make_video` with the six
+recipes, `check_video`, `read_video`), the prompt's Videos section and the tool docs. Learned
+building it:
+
+- HyperFrames' lint refuses "Noto Serif" (not installed in the image) and a `<video>` timed
+  inside a timed element; the sidecar renders `--strict`, so either fails a render. Recipes use
+  "DejaVu Serif" and time the clip itself.
+- `draft` keeps the frame size and only cheapens the encode (x264 ultrafast, CRF 28), so
+  recipe pages are always built at full size and the card's full-quality render is truly 1080p.
+- Narration is placed over the recipe's own length, re-spread when an asked length differs
+  from what `video_assets` assumed; a line that cannot fit is refused, never trimmed.
+- The check loop is bounded per chat as well as per draft: 6 new drafts and 3 stills rounds an
+  hour, counting only `check_video`'s drafts (`video_drafts.origin`).
+- The delivery bitrate for long videos was not changed in V2 and moves to V3 tuning.

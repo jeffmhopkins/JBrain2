@@ -1,0 +1,577 @@
+"""jerv's `video_assets` tool: gathers a video's material into the chat's asset manifest
+(docs/plans/HTML_VIDEO_PLAN.md §5, §7).
+
+The manifest (`app.video_assets`, the V1 contract's shape) is the only route an asset has into a
+render, so every entry is resolved here from an id under the chat's own read context: a chat
+image under the owner's RLS session, an attachment under the chat's attachment context and only
+when it was uploaded into THIS chat, a `generated_music` track under the owner's session. The
+model never names a blob: every sha256 in a manifest comes from a row or from `blobs.put`, and a
+hash-shaped argument is refused as such.
+
+Each call writes a new immutable row (by default the chat's current manifest plus what was
+given), so a video's `manifest_id` always names the exact assets it was made from. Everything is
+resolved and checked before the slow parts (beat analysis, speech) run, and nothing is saved
+unless all of it succeeds. Every failure is a sentence for the model, not a stack trace.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+import uuid
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import structlog
+
+from jbrain.agent.chat_images import (
+    MAX_IMAGE_PIXELS,
+    ImageTooLarge,
+    UndecodableImage,
+    id_prefix,
+    image_dimensions,
+    resolve_source,
+    sniff_image_media_type,
+)
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.db.session import scoped_session
+from jbrain.media import INPUT_PROTOCOLS, probe_duration_s, run_media_proc
+from jbrain.video import audio_data, narration
+from jbrain.video.recipes import AUTO_CAP_S
+from jbrain.video.render import MAX_ENTRIES
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
+    from jbrain.models.images import GeneratedImageRepo
+    from jbrain.models.music import GeneratedMusicRepo
+    from jbrain.models.video import VideoAssetsRepo
+    from jbrain.settings_store import SqlSettingsStore
+    from jbrain.storage import BlobStore
+    from jbrain.video.narration import TtsFetch
+
+log = structlog.get_logger()
+
+Analyze = Callable[..., Awaitable[audio_data.AudioAnalysis]]
+ProbeClip = Callable[[Path], Awaitable[tuple[float | None, int | None, int | None]]]
+
+MAX_PICTURES = 40
+MAX_CLIPS = 8
+# §7: 100 MB per audio or video file.
+MAX_MEDIA_BYTES = 100 * 1024 * 1024
+# The bar times the model is shown: enough to see the grid start, never the whole beat list.
+_BARS_SHOWN = 16
+# Without a track, narration spreads over its own length plus this much air before, between
+# and after the lines, so a story video is not wall-to-wall speech.
+_NARRATION_AIR_S = 1.0
+
+_PICTURE_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+# What Chromium in the sidecar plays; the other uploadable containers (mkv, mpeg) it does not.
+_CLIP_EXT = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm"}
+_AUDIO_EXT = {
+    "audio/mpeg": "mp3",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/mp4": "m4a",
+    "audio/x-m4a": "m4a",
+    "audio/ogg": "ogg",
+    "audio/webm": "webm",
+    "audio/flac": "flac",
+}
+_SHA_LIKE = re.compile(r"(sha256:)?[0-9a-f]{40,64}")
+_NEXT = (
+    'Next: make_video with recipe="slideshow" (or another recipe), or check_video with your own'
+    " page using these names under assets/."
+)
+
+
+class _Refused(ValueError):
+    """Why this call cannot build a manifest; its message is the sentence the model gets."""
+
+
+def build_video_asset_handlers(
+    *,
+    blobs: BlobStore,
+    maker: async_sessionmaker[AsyncSession],
+    attachments: TurnAttachmentRepo,
+    images: GeneratedImageRepo,
+    music: GeneratedMusicRepo,
+    assets: VideoAssetsRepo,
+    settings_store: SqlSettingsStore,
+    tts_url: str,
+    tts_fetch: TtsFetch | None = None,
+    analyze: Analyze | None = None,
+    probe_clip: ProbeClip | None = None,
+) -> dict[str, ToolHandler]:
+    """`{"video_assets": handler}`. `tts_url` is `settings.brain_tts_url` (blank: narration is
+    refused with a sentence); `tts_fetch` replaces the HTTP call to it. Two seams for tests and
+    for a box without ffmpeg: `analyze` replaces `audio_data.analyze_async` (same signature) and
+    `probe_clip` replaces the ffprobe of a clip's file (returns duration_s, width, height, any
+    of them None when unreadable)."""
+    run_analysis: Analyze = analyze or audio_data.analyze_async
+    run_probe: ProbeClip = probe_clip or _probe_clip
+
+    async def attachment_of(raw: str, ctx: ToolContext) -> AttachmentInfo | None:
+        """The chat's own attachment by full id or prefix, or None. A full id is looked up
+        owner-wide under the domain firewall, so the chat is checked here: another chat's file
+        is a miss even where RLS would show it."""
+        sid = ctx.agent_session_id
+        prefix = id_prefix(raw)
+        if sid is None or prefix is None:
+            return None
+        att_ctx = await attachments.session_read_context(ctx.session, sid)
+        if att_ctx is None:
+            return None
+        if _is_uuid(raw):
+            info = await attachments.get(att_ctx, raw.strip())
+        else:
+            info = await attachments.get_by_prefix(att_ctx, sid, prefix)
+        if info is None or info.session_id != sid:
+            return None
+        return info
+
+    async def music_of(raw: str, ctx: ToolContext) -> Any:
+        prefix = id_prefix(raw)
+        if prefix is None:
+            return None
+        async with scoped_session(maker, ctx.session) as session:
+            if _is_uuid(raw):
+                return await music.get(session, raw.strip())
+            return await music.get_by_prefix(session, prefix)
+
+    async def is_image(raw: str, ctx: ToolContext) -> bool:
+        prefix = id_prefix(raw)
+        if prefix is None:
+            return False
+        async with scoped_session(maker, ctx.session) as session:
+            if _is_uuid(raw):
+                return await images.get(session, raw.strip()) is not None
+            return await images.get_by_prefix(session, prefix) is not None
+
+    async def picture(raw: str, ctx: ToolContext) -> dict[str, Any]:
+        _not_a_hash(raw)
+        got: tuple[bytes, str] | str = "miss"
+        for image_id, attachment_id in ((raw, ""), ("", raw)):
+            got = await resolve_source(
+                image_id,
+                attachment_id,
+                session_ctx=ctx.session,
+                agent_session_id=ctx.agent_session_id,
+                blobs=blobs,
+                repo=images,
+                attachments=attachments,
+                maker=maker,
+            )
+            if not isinstance(got, str) or "no longer available" in got:
+                break
+        if isinstance(got, str):
+            if "no longer available" in got:
+                raise _Refused(f"Picture {raw} is no longer available on the box.")
+            if await music_of(raw, ctx) is not None:
+                raise _Refused(f"{raw} is a music track, not a picture: pass it as `audio`.")
+            raise _Refused(
+                f"No picture {raw} is in this chat. Use an image id or an attachment id from"
+                " this chat (the first 8 characters are enough)."
+            )
+        data, sha = got
+        media_type = sniff_image_media_type(data)
+        if media_type is None:
+            info = await attachment_of(raw, ctx)
+            kind = info.media_type if info is not None else "not an image"
+            raise _Refused(_wrong_kind(raw, kind, "picture"))
+        try:
+            width, height = image_dimensions(data)
+        except ImageTooLarge:
+            raise _Refused(
+                f"Picture {raw} is over {MAX_IMAGE_PIXELS // 1_000_000} megapixels, too large to"
+                " use."
+            ) from None
+        except UndecodableImage:
+            raise _Refused(f"Picture {raw} could not be read as an image.") from None
+        return {"sha256": sha, "media_type": media_type, "width": width, "height": height}
+
+    async def clip(raw: str, ctx: ToolContext) -> dict[str, Any]:
+        _not_a_hash(raw)
+        info = await attachment_of(raw, ctx)
+        if info is None:
+            if await is_image(raw, ctx):
+                raise _Refused(f"{raw} is a picture, not a video clip: pass it in `pictures`.")
+            raise _Refused(f"No video attachment {raw} is in this chat.")
+        if info.media_type not in _CLIP_EXT:
+            if info.media_type.startswith("video/"):
+                raise _Refused(
+                    f"Clip {raw} is {info.media_type}, which the renderer cannot play: use an"
+                    " MP4, MOV or WebM."
+                )
+            raise _Refused(_wrong_kind(raw, info.media_type, "video clip"))
+        if info.size_bytes > MAX_MEDIA_BYTES:
+            raise _Refused(f"Clip {raw} is over 100 MB, too large for a video.")
+        if not await blobs.exists(info.sha256):
+            raise _Refused(f"Clip {raw} is no longer available on the box.")
+        duration, width, height = await run_probe(blobs.path_for(info.sha256))
+        if duration is None:
+            raise _Refused(f"Clip {raw} could not be read as a video.")
+        entry: dict[str, Any] = {
+            "sha256": info.sha256,
+            "media_type": info.media_type,
+            "duration_s": round(duration, 3),
+        }
+        if width and height:
+            entry |= {"width": width, "height": height}
+        return entry
+
+    async def track_source(raw: str, ctx: ToolContext) -> tuple[bytes, str, str, float | None]:
+        """(bytes, sha, media type, bpm hint) of the audio named by `raw`."""
+        _not_a_hash(raw)
+        row = await music_of(raw, ctx)
+        if row is not None:
+            sha, media_type, hint = row.blob_sha256, row.media_type, float(row.bpm)
+        else:
+            info = await attachment_of(raw, ctx)
+            if info is None:
+                if await is_image(raw, ctx):
+                    raise _Refused(f"{raw} is a picture, not audio: pass it in `pictures`.")
+                raise _Refused(
+                    f"No audio {raw} is in this chat. Use an audio attachment's id or a"
+                    " music_id from generate_music."
+                )
+            if not info.media_type.startswith("audio/"):
+                raise _Refused(_wrong_kind(raw, info.media_type, "audio file"))
+            if info.size_bytes > MAX_MEDIA_BYTES:
+                raise _Refused("The audio file is over 100 MB, too large for a video.")
+            sha, media_type, hint = info.sha256, info.media_type, None
+        try:
+            data = await blobs.get(sha)
+        except FileNotFoundError:
+            raise _Refused(f"Audio {raw} is no longer available on the box.") from None
+        if len(data) > MAX_MEDIA_BYTES:
+            raise _Refused("The audio file is over 100 MB, too large for a video.")
+        return data, sha, media_type, hint
+
+    async def video_assets_tool(arguments: dict, ctx: ToolContext) -> str:
+        sid = ctx.agent_session_id
+        if sid is None or not _is_uuid(sid):
+            return "video_assets works only inside a chat; this run has none."
+        chat = uuid.UUID(sid)
+        try:
+            picture_ids = _ids(arguments, "pictures", MAX_PICTURES)
+            clip_ids = _ids(arguments, "clips", MAX_CLIPS)
+            audio_id = str(arguments.get("audio") or "").strip()
+            lines = _lines(arguments)
+            keep = _keep(arguments)
+        except _Refused as exc:
+            return str(exc)
+
+        base: dict[str, Any] = _empty()
+        if keep:
+            async with scoped_session(maker, ctx.session) as session:
+                latest = await assets.latest(session, chat)
+            if latest is not None:
+                base = _copy(latest.manifest)
+                if not (picture_ids or clip_ids or audio_id or lines):
+                    return _summary(str(latest.id), base, saved=False)
+        if not (picture_ids or clip_ids or audio_id or lines):
+            return (
+                "Give video_assets something to gather: `pictures` (image or attachment ids),"
+                " `clips`, `audio` or `narration` lines."
+            )
+
+        try:
+            new_pictures = [await picture(raw, ctx) for raw in picture_ids]
+            new_clips = [await clip(raw, ctx) for raw in clip_ids]
+            source = await track_source(audio_id, ctx) if audio_id else None
+            manifest = _merge_media(base, new_pictures, new_clips)
+            _check_counts(manifest, new_lines=len(lines), new_track=source is not None)
+            if source is not None:
+                manifest["track"] = await _track(source, ctx)
+            if lines:
+                spoken: list[dict[str, Any]] = manifest["narration"]
+                for entry in await _speak(lines, ctx):
+                    spoken.append({"name": f"n{_next_index(spoken, 'n')}.wav", **entry})
+        except _Refused as exc:
+            return str(exc)
+        _place_narration(manifest)
+
+        async with scoped_session(maker, ctx.session) as session:
+            row = await assets.save(session, chat, manifest)
+        return _summary(str(row.id), manifest, saved=True)
+
+    async def _track(source: tuple[bytes, str, str, float | None], ctx: ToolContext) -> dict:
+        data, sha, media_type, hint = source
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "Finding the track's beats and bars")
+        try:
+            analysis = await run_analysis(data, bpm_hint=hint)
+        except audio_data.AudioDataError as exc:
+            raise _Refused(f"{exc} Try another file (MP3, WAV, M4A, OGG or FLAC).") from None
+        data_sha = await blobs.put(audio_data.to_js(analysis))
+        return {
+            "name": f"track.{_AUDIO_EXT.get(media_type, 'audio')}",
+            "sha256": sha,
+            "media_type": media_type,
+            **analysis.track_fields(),
+            "audio_data_sha256": data_sha,
+        }
+
+    async def _speak(lines: list[str], ctx: ToolContext) -> list[dict[str, Any]]:
+        # Imported here: the api package imports the agent tools at startup.
+        from jbrain.api.panel_agent import owner_voice  # noqa: PLC0415
+
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, f"Speaking {len(lines)} narration line(s)")
+        voice = await owner_voice(settings_store, ctx.session)
+        try:
+            clips = await narration.synthesize(lines, voice=voice, tts_url=tts_url, fetch=tts_fetch)
+        except narration.NarrationError as exc:
+            raise _Refused(f"{exc} The video can still be made without narration.") from None
+        return [
+            {"sha256": await blobs.put(c.wav), "text": c.text, "duration_s": c.duration_s}
+            for c in clips
+        ]
+
+    return {"video_assets": video_assets_tool}
+
+
+async def _probe_clip(path: Path) -> tuple[float | None, int | None, int | None]:
+    """A clip's length (`media.probe_duration_s`) and its first video stream's size, each None
+    when ffprobe cannot read it."""
+    duration = await probe_duration_s(path)
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=width,height",
+        "-of",
+        "csv=p=0:s=x",
+        *INPUT_PROTOCOLS,
+        str(path),
+    ]
+    try:
+        code, out, _ = await run_media_proc(cmd, timeout_s=30)
+    except (OSError, TimeoutError):
+        return duration, None, None
+    match = re.match(r"(\d+)x(\d+)", out.decode("utf-8", "replace").strip())
+    if code != 0 or match is None:
+        return duration, None, None
+    return duration, int(match[1]), int(match[2])
+
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value.strip())
+    except ValueError:
+        return False
+    return True
+
+
+def _not_a_hash(raw: str) -> None:
+    if _SHA_LIKE.fullmatch(raw.strip().lower()):
+        raise _Refused(
+            f"{raw[:16]}… looks like a file hash, not an id. Use an image id, attachment id or"
+            " music_id from this chat."
+        )
+
+
+def _wrong_kind(raw: str, media_type: str, wanted: str) -> str:
+    return f"{raw} is {media_type}, not a {wanted}."
+
+
+def _ids(arguments: dict, name: str, cap: int) -> list[str]:
+    raw = arguments.get(name)
+    if raw is None or raw == "":
+        return []
+    # A model sometimes sends one id, or a comma-separated string, where a list belongs.
+    items = re.split(r"[,\s]+", raw) if isinstance(raw, str) else raw
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise _Refused(f"`{name}` must be a list of ids.")
+    ids = [i.strip() for i in items if i.strip()]
+    if len(ids) > cap:
+        raise _Refused(f"`{name}` takes at most {cap}; {len(ids)} were given.")
+    return ids
+
+
+def _lines(arguments: dict) -> list[str]:
+    raw = arguments.get("narration")
+    if raw is None or raw == "":
+        return []
+    items = [raw] if isinstance(raw, str) else raw
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
+        raise _Refused("`narration` must be a list of lines (strings), one clip each.")
+    return [i for i in items if i.strip()]
+
+
+def _keep(arguments: dict) -> bool:
+    raw = arguments.get("keep")
+    if raw is None or raw == "":
+        return True
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str) and raw.strip().lower() in ("true", "false"):
+        return raw.strip().lower() == "true"
+    raise _Refused("`keep` must be true or false.")
+
+
+def _empty() -> dict[str, Any]:
+    return {"pictures": [], "clips": [], "track": None, "narration": []}
+
+
+def _copy(stored: dict[str, Any]) -> dict[str, Any]:
+    manifest = _empty()
+    for key in ("pictures", "clips", "narration"):
+        manifest[key] = [dict(e) for e in stored.get(key) or [] if isinstance(e, dict)]
+    track = stored.get("track")
+    manifest["track"] = dict(track) if isinstance(track, dict) else None
+    return manifest
+
+
+def _next_index(entries: list[dict[str, Any]], letter: str) -> int:
+    found = [re.match(rf"{letter}(\d+)\.", str(e.get("name", ""))) for e in entries]
+    return max((int(m[1]) for m in found if m), default=0) + 1
+
+
+def _merge_media(
+    base: dict[str, Any], pictures: list[dict[str, Any]], clips: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """`base` plus the new pictures and clips under the next free names. A file already in the
+    manifest keeps its entry and name, so a retried call does not double the slideshow."""
+    manifest = _copy(base)
+    for key, letter, exts, new, cap in (
+        ("pictures", "p", _PICTURE_EXT, pictures, MAX_PICTURES),
+        ("clips", "c", _CLIP_EXT, clips, MAX_CLIPS),
+    ):
+        entries: list[dict[str, Any]] = manifest[key]
+        held = {e.get("sha256") for e in entries}
+        for entry in new:
+            if entry["sha256"] in held:
+                continue
+            held.add(entry["sha256"])
+            name = f"{letter}{_next_index(entries, letter)}.{exts[entry['media_type']]}"
+            entries.append({"name": name, **entry})
+        if len(entries) > cap:
+            raise _Refused(
+                f"A video takes at most {cap} {key}; with the ones kept from this chat's assets"
+                f" that would be {len(entries)}. Pass keep=false to start over."
+            )
+    return manifest
+
+
+def _check_counts(manifest: dict[str, Any], *, new_lines: int, new_track: bool) -> None:
+    """The render's limits, checked before a beat analysis or a line of speech is spent on a
+    manifest that could never render."""
+    kept = len(manifest["narration"])
+    if kept + new_lines > narration.MAX_LINES:
+        raise _Refused(
+            f"A video takes at most {narration.MAX_LINES} narration lines; with the {kept} kept"
+            f" from this chat's assets that would be {kept + new_lines}. Pass keep=false to"
+            " start over, or fewer lines."
+        )
+    total = len(manifest["pictures"]) + len(manifest["clips"]) + kept + new_lines
+    total += 1 if new_track or manifest["track"] is not None else 0
+    if total > MAX_ENTRIES:
+        raise _Refused(
+            f"A video takes at most {MAX_ENTRIES} assets in all (pictures, clips, narration"
+            f" lines and the track); this would be {total}. Pass keep=false to start over, or"
+            " gather fewer."
+        )
+
+
+def _place_narration(manifest: dict[str, Any]) -> None:
+    """(Re)suggest every narration line's start: a new track changes the grid."""
+    lines: list[dict[str, Any]] = manifest["narration"]
+    if not lines:
+        return
+    durations = [float(n["duration_s"]) for n in lines]
+    track = manifest["track"]
+    if track is not None and float(track.get("duration_s") or 0) > 0:
+        # A recipe runs no longer than this on the track alone, so a line spread past it would
+        # start after the video ends.
+        total = min(float(track["duration_s"]), AUTO_CAP_S)
+        beats, downbeats = track.get("beats") or [], track.get("downbeats") or []
+        confidence = float(track.get("downbeat_confidence") or 0.0)
+    else:
+        total = sum(durations) + _NARRATION_AIR_S * (len(lines) + 1)
+        beats, downbeats, confidence = [], [], 0.0
+    starts = narration.suggest_starts(
+        durations, total_s=total, beats=beats, downbeats=downbeats, confidence=confidence
+    )
+    for line, start in zip(lines, starts, strict=True):
+        line["suggested_start_s"] = start
+
+
+def _orientation(width: int, height: int) -> str:
+    # Within 2% is square: a 1080x1072 crop reads as square to anyone laying out a page.
+    if abs(width - height) <= 0.02 * max(width, height):
+        return "square"
+    return "landscape" if width > height else "portrait"
+
+
+def _clock(seconds: float) -> str:
+    whole = round(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def _track_line(track: dict[str, Any]) -> str:
+    duration = float(track.get("duration_s") or 0)
+    bpm = float(track.get("bpm") or 0)
+    downbeats = [float(d) for d in track.get("downbeats") or []]
+    confidence = float(track.get("downbeat_confidence") or 0)
+    head = f"Track: {track['name']} {duration:.1f} s ({_clock(duration)})"
+    if bpm <= 0:
+        return f"{head}, no steady beat (recipes cut evenly)."
+    gaps = [b - a for a, b in zip(downbeats, downbeats[1:], strict=False)]
+    bar_s = statistics.median(gaps) if gaps else audio_data.BEATS_PER_BAR * 60.0 / bpm
+    trust = "" if confidence >= audio_data.DOWNBEAT_TRUST else " (weak, so recipes cut evenly)"
+    shown = ", ".join(f"{t:.2f}" for t in downbeats[:_BARS_SHOWN])
+    more = ", …" if len(downbeats) > _BARS_SHOWN else ""
+    return (
+        f"{head}, {bpm:g} BPM, {len(downbeats)} bars, downbeat confidence {confidence:.2f}"
+        f"{trust}; bar every {bar_s:.2f} s; bars at {shown}{more} s."
+    )
+
+
+def _summary(manifest_id: str, manifest: dict[str, Any], *, saved: bool) -> ToolOutput:
+    pictures, clips = manifest["pictures"], manifest["clips"]
+    track, lines = manifest["track"], manifest["narration"]
+    out = [
+        f"{'Video assets saved' if saved else 'This chat has video assets'}"
+        f" (manifest_id {manifest_id}). A page uses them as assets/<name>."
+    ]
+    if pictures:
+        shown = "; ".join(
+            f"{p['name']} {p['width']}x{p['height']} {_orientation(p['width'], p['height'])}"
+            for p in pictures
+        )
+        out.append(f"Pictures ({len(pictures)}): {shown}.")
+    if clips:
+        shown = "; ".join(
+            f"{c['name']} {float(c['duration_s']):.1f} s"
+            + (f" {c['width']}x{c['height']}" if c.get("width") else "")
+            for c in clips
+        )
+        out.append(f"Clips ({len(clips)}): {shown}.")
+    if track is not None:
+        out.append(_track_line(track))
+    if lines:
+        shown = "; ".join(
+            f"{n['name']} {float(n['duration_s']):.1f} s suggested start"
+            f" {float(n['suggested_start_s']):.2f} s"
+            for n in lines
+        )
+        out.append(f"Narration ({len(lines)}): {shown}.")
+    out.append(_NEXT)
+    return ToolOutput("\n".join(out), result_brief=_brief(manifest))
+
+
+def _brief(manifest: dict[str, Any]) -> str:
+    parts = []
+    for key, word in (("pictures", "picture"), ("clips", "clip"), ("narration", "line")):
+        if n := len(manifest[key]):
+            parts.append(f"{n} {word}{'s' if n != 1 else ''}")
+    if manifest["track"] is not None:
+        parts.append(f"track {_clock(float(manifest['track'].get('duration_s') or 0))}")
+    return ", ".join(parts) or "no assets"

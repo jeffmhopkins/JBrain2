@@ -41,6 +41,10 @@ BPM_MAX = 180.0
 BEATS_PER_BAR = 4
 # Fewer bars than this cannot tell an accent pattern from chance.
 MIN_BARS = 4
+# The one downbeat confidence at or above which the bars are trusted: recipes cut on them and
+# narration starts on them. Below it the bars are a guess, and a cut on a wrong bar reads worse
+# than an even spread.
+DOWNBEAT_TRUST = 0.5
 
 # Where T2's project builder puts the two files (docs: v1 contract, "Project layout").
 AUDIO_DATA_PATH = "audio/audio-data.js"

@@ -11,6 +11,7 @@ import pytest
 import soundfile as sf
 
 from jbrain.api.panel_agent import Voice
+from jbrain.video import audio_data, recipes
 from jbrain.video import narration as nar
 
 
@@ -132,6 +133,18 @@ def test_low_confidence_uses_beats() -> None:
     assert starts == [9.0, 29.0, 49.0]
 
 
+def test_narration_trusts_the_bars_exactly_where_the_cuts_do() -> None:
+    # One threshold for both: at confidence 0.55 the recipes cut on the bar, so a line starts
+    # on one too, and the line between is the same number the recipes read.
+    assert nar.DOWNBEAT_TRUST is recipes.DOWNBEAT_TRUST is audio_data.DOWNBEAT_TRUST
+    track = {"downbeat_confidence": 0.55, "downbeats": BARS}
+    assert recipes._bars_ok(track)
+    starts = nar.suggest_starts(
+        [2.0, 2.0, 2.0], total_s=60.0, beats=BEATS, downbeats=BARS, confidence=0.55
+    )
+    assert starts == [8.5, 28.5, 48.5]
+
+
 def test_crowded_lines_never_overlap() -> None:
     durations = [7.0, 5.5, 6.0, 6.5]
     starts = nar.suggest_starts(
@@ -167,3 +180,14 @@ def test_suggest_refusals() -> None:
         nar.suggest_starts([1.0], total_s=0, beats=[], downbeats=[], confidence=0)
     with pytest.raises(ValueError, match="negative"):
         nar.suggest_starts([-1.0], total_s=5, beats=[], downbeats=[], confidence=0)
+
+
+def test_lines_that_fit_together_always_fit() -> None:
+    # Aimed at its slot's middle the first line would start at 2 s and leave the long second
+    # one no room; it starts early enough that both end inside the video.
+    durations = [1.0, 8.5]
+    starts = nar.suggest_starts(durations, total_s=10.0, beats=[], downbeats=[], confidence=0)
+    assert starts[1] >= starts[0] + 1.0 + nar.MIN_GAP_S
+    assert starts[1] + 8.5 <= 10.0
+    assert nar.span_s(durations) == 9.75
+    assert nar.span_s([]) == 0.0

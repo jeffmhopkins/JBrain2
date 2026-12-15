@@ -116,6 +116,27 @@ async def test_a_loop_keeps_its_bars_and_its_source(maker: async_sessionmaker) -
     assert plain is not None and plain.loop_bars is None and plain.source_id is None
 
 
+async def test_a_prefix_finds_one_owner_track_and_nothing_for_a_non_owner(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        music_id = str((await repo.insert(session, **_row())).id)
+    async with scoped_session(maker, owner) as session:
+        got = await repo.get_by_prefix(session, music_id[:8])
+        whole = await repo.get_by_prefix(session, music_id)
+        missing = await repo.get_by_prefix(session, "ffffffff-ffff")
+        # With a second row, the empty prefix matches both: ambiguity is a miss, never a guess.
+        await repo.insert(session, **_row())
+        ambiguous = await repo.get_by_prefix(session, "")
+    assert got is not None and str(got.id) == music_id
+    assert whole is not None and str(whole.id) == music_id
+    assert missing is None and ambiguous is None
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.get_by_prefix(session, music_id[:8]) is None
+
+
 async def test_a_non_owner_sees_no_tracks_and_cannot_insert(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     repo = GeneratedMusicRepo()

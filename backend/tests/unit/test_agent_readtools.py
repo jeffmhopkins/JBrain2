@@ -1577,6 +1577,27 @@ def test_sidecars_pinned_to_their_versions() -> None:
             5,
             "2ce2189949ad74bca517c49c956363284a9b24b15c8f690abd51d8719f51789e",
         ),
+        # HTML video (HTML_VIDEO_PLAN.md §5).
+        "video_assets.tool": (
+            "video_assets",
+            1,
+            "f2a7e334783b73e0668f2cdeae77e2a1da6a746475e0670d2d66a2847da71d9f",
+        ),
+        "make_video.tool": (
+            "make_video",
+            2,
+            "a717ca4604d8012060f4134619ec9d644b6505f9f0593953a28e09a4aae9a4d6",
+        ),
+        "check_video.tool": (
+            "check_video",
+            2,
+            "5ae6a0a5056e9f8bf8cd5e0319bdfe654cfab05e581bc628569540fc373cf8b2",
+        ),
+        "read_video.tool": (
+            "read_video",
+            1,
+            "d6c71f487ffb9703645e3815dacbcf2ca6e2e8f772171365ef4376f73f1cfd1d",
+        ),
         "analyze_stream.tool": (
             "analyze_stream",
             9,
