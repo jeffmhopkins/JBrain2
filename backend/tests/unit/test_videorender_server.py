@@ -705,6 +705,43 @@ def _fake_ffmpeg(tmp_path: Path, body: str) -> str:
     return str(stub)
 
 
+def _dead(pid: int) -> bool:
+    for _ in range(100):
+        stat = Path(f"/proc/{pid}/stat")
+        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_probe_that_hangs_is_killed_with_its_children(
+    server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ffprobe in its own group, so the timeout's kill reaches it and anything it started,
+    and as the job's process, so a cancel reaches it too."""
+    import asyncio
+
+    pids = tmp_path / "pids"
+    body = (
+        "import subprocess\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(pids)!r}, 'w').write(f'{{os.getpid()}} {{child.pid}}')\n"
+        "time.sleep(60)\n"
+    )
+    monkeypatch.setattr(server, "FFPROBE", _fake_ffmpeg(tmp_path, body))
+    monkeypatch.setattr(server, "PROBE_TIMEOUT_S", 1.0)
+    video = tmp_path / "job" / "out.mp4"
+    video.parent.mkdir()
+    video.write_bytes(b"not a video")
+    job = types.SimpleNamespace(dir=video.parent, proc=None, state="running")
+    started = time.monotonic()
+    assert asyncio.run(server.probe_media(video, job)) is None
+    assert time.monotonic() - started < 15
+    probe, child = (int(p) for p in pids.read_text().split())
+    assert job.proc is not None and job.proc.pid == probe
+    assert _dead(probe) and _dead(child), "the probe outlived its timeout"
+
+
 @needs_ffmpeg
 def test_a_failed_delivery_pass_keeps_the_render_and_says_why(
     client: TestClient,

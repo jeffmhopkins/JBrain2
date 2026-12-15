@@ -1048,11 +1048,15 @@
     });
   }
 
+  // Set from t through filt, not tweened, so it adds to a grade or a beat hit on the element.
   function hueCycle(target, tl, o) {
-    var start = opt(o, "start", 0), dur = opt(o, "duration", Math.max(1, span(tl) - start));
+    var e = el(target), start = opt(o, "start", 0);
+    var dur = Math.max(0.001, opt(o, "duration", Math.max(1, span(tl) - start)));
     var deg = (360 * dur) / opt(o, "period", 10), sat = " saturate(" + opt(o, "saturate", 1) + ")";
-    return tl.fromTo(el(target), { filter: "hue-rotate(0deg)" + sat },
-      { filter: "hue-rotate(" + +deg.toFixed(2) + "deg)" + sat, duration: dur, ease: "none" }, start);
+    return drawLoop(tl, function (t) {
+      var d = deg * clamp((t - start) / dur, 0, 1);
+      filt(e, "hue", "hue-rotate(" + d.toFixed(2) + "deg)" + sat);
+    });
   }
 
   // ---- scenes and cuts
@@ -1170,9 +1174,13 @@
         tw(tl, e, { clipPath: "inset(0% 0% 0% 100%)" }, { clipPath: "inset(0% 0% 0% 0%)" }, d, c,
           "power2.inOut");
       } else if (kind === "zoom") {
-        var same = pic === e, z1 = same ? { filter: "blur(0px)" } : { scale: 1 };
-        var zin = same ? { filter: "blur(18px)" } : { scale: 0.85 };
-        var zout = same ? { filter: "blur(18px)" } : { scale: 1.35 };
+        // Ken Burns holds a bare picture's scale, so it blurs instead: from t, in cutFx.
+        var same = pic === e, z1 = same ? {} : { scale: 1 };
+        var zin = same ? {} : { scale: 0.85 }, zout = same ? {} : { scale: 1.35 };
+        if (same) {
+          live = true;
+          s.fx.zoom = prev.fx.zoom = true;
+        }
         tw(tl, e, Object.assign({ autoAlpha: 0 }, zin), Object.assign({ autoAlpha: 1 }, z1), d, c,
           "power2.out");
         tw(tl, a, Object.assign({ autoAlpha: 1 }, z1), Object.assign({ autoAlpha: 0 }, zout), d, c,
@@ -1221,6 +1229,10 @@
       } else if (kind === "whip" && on) {
         var bl = Math.pow(Math.sin(Math.PI * u), 4);
         if (bl > 0.01) f = fx(bl * W * 0.03);
+      } else if (kind === "zoom" && fx) {
+        // In sharpens out of 18 px, out blurs into it; off either cut the shot is hidden.
+        var zb = 18 * (inn ? 1 - ease(u, "out") : ease(u, "in"));
+        if (zb > 0.01) f = "blur(" + zb.toFixed(2) + "px)";
       } else if (kind === "glitch") {
         // Builds over the last half of the outgoing shot, hits on the cut, then settles.
         var k = inn ? (on ? Math.pow(1 - u, 2) : 0)
@@ -1230,7 +1242,7 @@
       }
     }
     if ("iris" in s.fx) s.el.style.maskImage = s.el.style.webkitMaskImage = mask;
-    if (s.fx.glitch || s.fx.whip || s.fx.dissolve) filt(s.el, "cut", f);
+    if (s.fx.glitch || s.fx.whip || s.fx.dissolve || s.fx.zoom) filt(s.el, "cut", f);
   }
 
   // Fades a full-frame layer in over the last `duration` s (and out of `in` s at the start).
@@ -1367,7 +1379,9 @@
 
   // Several helpers may filter or move one element every frame. Each keeps its own part and
   // the parts are joined, so a grade, a rack focus and a beat hit add up rather than the last
-  // writer winning. A filter the element already had inline stays first.
+  // writer winning. A filter the element already had inline stays first. Every jb-fx filter
+  // goes through here; a page's own GSAP tween of `filter` on the same element is overwritten
+  // on the next frame, so a page animates a filter with these helpers or on a wrapper.
   function filt(e, key, v) {
     var f = e.__jbfxF, s = [];
     var had = e.style.filter && e.style.filter !== "none" ? e.style.filter : "";
@@ -1742,14 +1756,16 @@
   function react(target, tl, o) {
     var e = el(target), prop = opt(o, "prop", "scale"), name = opt(o, "band", "bass");
     var sm = opt(o, "smoothing", 0.6), amt = opt(o, "amount", REACT[prop] || 0.1);
-    var col = opt(o, "color", "rgba(255,255,255,0.85)");
+    var col = opt(o, "color", "rgba(255,255,255,0.85)"), key = "react-" + prop;
+    // Keyed by prop, so a glow and a brightness on one element both hold.
     return drawLoop(tl, function (t) {
       var v = band(t, name, sm) * amt;
-      if (prop === "scale") nudge(e, "react", 0, 0, 0, 1 + v);
-      else if (prop === "opacity") e.style.opacity = (1 - amt + v).toFixed(3);
-      else if (prop === "glow") filt(e, "react", "drop-shadow(0 0 " + v.toFixed(1) + "px " + col + ")");
-      else if (prop === "blur") filt(e, "react", "blur(" + v.toFixed(2) + "px)");
-      else filt(e, "react", prop + "(" + (1 + v).toFixed(3) + ")");
+      if (prop === "scale") nudge(e, key, 0, 0, 0, 1 + v);
+      // A filter, not style.opacity: it multiplies with the opacity a fade or a cut tweens.
+      else if (prop === "opacity") filt(e, key, "opacity(" + (1 - amt + v).toFixed(3) + ")");
+      else if (prop === "glow") filt(e, key, "drop-shadow(0 0 " + v.toFixed(1) + "px " + col + ")");
+      else if (prop === "blur") filt(e, key, "blur(" + v.toFixed(2) + "px)");
+      else filt(e, key, prop + "(" + (1 + v).toFixed(3) + ")");
     });
   }
 
@@ -1795,8 +1811,9 @@
     slide: [{ autoAlpha: 0, y: 48 }, { autoAlpha: 1, y: 0 }, "power3.out", 0.7, 0.08, "words"],
     wave: [{ autoAlpha: 0, yPercent: 80, rotation: 12 }, { autoAlpha: 1, yPercent: 0, rotation: 0 },
       "back.out(3)", 0.6, 0.03, "chars"],
-    blur: [{ autoAlpha: 0, filter: "blur(12px)", scale: 1.15 }, { autoAlpha: 1, filter: "blur(0px)",
-      scale: 1 }, "power2.out", 0.8, 0.04, "chars"],
+    // Its blur (the seventh entry, in px) is set from t through filt; GSAP tweens the rest.
+    blur: [{ autoAlpha: 0, scale: 1.15 }, { autoAlpha: 1, scale: 1 }, "power2.out", 0.8, 0.04, "chars",
+      12],
     typeOn: [{ autoAlpha: 0 }, { autoAlpha: 1 }, "none", 0.01, 0.045, "chars"],
   };
 
@@ -1804,8 +1821,17 @@
   function kinetic(target, tl, o) {
     var e = el(target), st = KINETIC[opt(o, "style", "pop")] || KINETIC.pop, start = opt(o, "start", 0);
     var parts = split(e, opt(o, "by", st[5]));
-    var to = { duration: st[3], ease: st[2], stagger: opt(o, "stagger", st[4]), transformOrigin: "50% 70%" };
+    var gap = opt(o, "stagger", st[4]);
+    var to = { duration: st[3], ease: st[2], stagger: gap, transformOrigin: "50% 70%" };
     tl.fromTo(parts, st[0], Object.assign(to, st[1]), start);
+    if (st[6]) {
+      drawLoop(tl, function (t) {
+        for (var i = 0; i < parts.length; i++) {
+          var b = st[6] * (1 - ease((t - start - i * gap) / st[3], "out"));
+          filt(parts[i], "kinetic", b > 0.01 ? "blur(" + b.toFixed(2) + "px)" : "");
+        }
+      });
+    }
     var hold = opt(o, "dur", 0);
     if (hold > 0) tw(tl, e, { autoAlpha: 1 }, { autoAlpha: 0 }, 0.5, start + hold - 0.5, "power2.in", false);
     return parts;

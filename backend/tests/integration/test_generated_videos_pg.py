@@ -1,4 +1,4 @@
-"""Migrations 0309, 0310 and 0313 against real Postgres: `generated_videos`, `video_assets` and
+"""Migrations 0309, 0310 and 0314 against real Postgres: `generated_videos`, `video_assets` and
 `video_drafts` are owner-only (the mandatory RLS isolation test for each, rule 3), their grants
 hold (only a video's render outcome and title, and a draft's page and round, take an UPDATE),
 the repos round-trip, a video's full-quality original is an outcome column kept whole and owner

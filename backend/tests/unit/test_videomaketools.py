@@ -41,11 +41,12 @@ from tests.unit.test_video_project import MemBlobs
 from tests.unit.test_video_render_service import (
     CHAT,
     OWNER,
+    BlobLocks,
     FakeAssets,
     FakeDrafts,
-    FakeSession,
     FakeSidecar,
     FakeVideos,
+    fake_scoped,
 )
 
 OTHER_CHAT = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -145,12 +146,9 @@ def _b64(data: bytes) -> str:
 
 @pytest.fixture(autouse=True)
 def _scoped(monkeypatch: pytest.MonkeyPatch) -> None:
-    @asynccontextmanager
-    async def _s(_maker: object, ctx: SessionContext):
-        yield FakeSession(ctx)
-
-    monkeypatch.setattr(render, "scoped_session", _s)
-    monkeypatch.setattr(videomaketools, "scoped_session", _s)
+    monkeypatch.setattr(render, "scoped_session", fake_scoped)
+    monkeypatch.setattr(videomaketools, "scoped_session", fake_scoped)
+    BlobLocks().install(monkeypatch)
 
 
 @dataclass

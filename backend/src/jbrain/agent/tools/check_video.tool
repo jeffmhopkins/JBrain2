@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 8
+version: 9
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -73,7 +73,8 @@ when there is one and moves gently when not. Use JBFX for spectrum, scope, grati
 pulse, Ken Burns, captions, transitions, cuts, grades and film looks; never redefine lerp, ease
 or noise, and never redraw a scope or bandsAt bars by hand. Drawers take `(ctx, t, {x, y, w,
 h, ...})` inside `JBFX.drawLoop(tl, (t) => ...)` (the one way to drive a canvas), on
-`JBFX.canvas(el)`. Filter and move helpers on one element add up (grade first):
+`JBFX.canvas(el)`. Filter and move helpers on one element add up (grade first); a filter
+you tween yourself goes on a wrapper, since theirs replace it each frame:
 - scenes and transitions: `cutTimes(n, {on: "bar"|"beat"})` (n scene starts on the bar grid),
   `slides(tl, shots, {transition, duration})` (shots are elements or {el, start, dur}; times
   from cutTimes when left out; each drifts, Ken Burns by turns; transition "crossfade", "push",

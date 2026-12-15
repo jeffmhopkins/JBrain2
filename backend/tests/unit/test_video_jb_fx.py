@@ -623,7 +623,7 @@ for (const t of [2.0, 5.3, 1.25, 3.5, 2.0]) {
   rows.push({t, scale: s.style.scale, want: (1 + JBFX.band(t, "bass") * 0.1).toFixed(4),
     filter: g.style.filter,
     wantF: "brightness(" + (1 + JBFX.band(t, "high") * 0.35).toFixed(3) + ")",
-    op: o.style.opacity, wantO: (0.4 + JBFX.band(t, "level") * 0.6).toFixed(3),
+    op: o.style.filter, wantO: "opacity(" + (0.4 + JBFX.band(t, "level") * 0.6).toFixed(3) + ")",
     bass: JBFX.band(t, "bass")});
 }
 console.log(JSON.stringify(rows));
@@ -672,3 +672,61 @@ console.log(JSON.stringify({url, before, mid, after, hit, later,
     # At strength 0 a look leaves the picture alone.
     assert got["table"] == "0 0.25 0.5 0.75 1" and got["sat"] == "1"
     assert got["bloom"] == 2
+
+
+@needs_node
+def test_hue_cycle_and_react_on_one_element_both_show(tmp_path: Path) -> None:
+    """Both through the per-element filter, so neither clobbers the other, and react's
+    opacity a filter that multiplies with a fade's own opacity instead of replacing it."""
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), e = makeEl("", "e");
+e.style.opacity = "0.5";  // where a fade has got to
+JBFX.hueCycle(e, tl, {period: 4, start: 0, duration: 8});
+JBFX.react(e, tl, {prop: "brightness", band: "bass"});
+JBFX.react(e, tl, {prop: "opacity", band: "level"});
+const at = (t) => { tl.seek(t); return [e.style.filter, e.style.opacity,
+  "brightness(" + (1 + JBFX.band(t, "bass") * 0.35).toFixed(3) + ")",
+  "opacity(" + (0.4 + JBFX.band(t, "level") * 0.6).toFixed(3) + ")"]; };
+console.log(JSON.stringify({mid: at(2), again: at(6), back: at(2)}));
+""",
+        with_track=True,
+    )
+    for f, opacity, bright, op in (got["mid"], got["again"]):
+        assert f.startswith("hue-rotate("), f
+        assert bright in f and op in f, f
+        assert opacity == "0.5"  # left to the fade
+    assert got["mid"][0].startswith("hue-rotate(180.00deg) saturate(1)")
+    assert got["again"][0].startswith("hue-rotate(540.00deg)")
+    assert got["back"] == got["mid"]
+
+
+@needs_node
+def test_a_zoom_cut_on_a_bare_picture_and_kinetic_blur_compose_their_filters(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), shots = ["a", "b", "c"].map((id) => makeEl("", id));
+JBFX.slides(tl, shots, {to: 12, transition: "zoom", duration: 0.6, kenBurns: false});
+JBFX.hueCycle(shots[1], tl, {period: 12});
+const kin = makeTl(8), title = makeEl("Hi", "title");
+const parts = JBFX.kinetic(title, kin, {style: "blur", start: 1});
+JBFX.react(parts[0], kin, {prop: "glow", band: "level"});
+const cut = (t) => { tl.seek(t); return shots.map((s) => s.style.filter); };
+const word = (t) => { kin.seek(t); return parts.map((p) => p.style.filter); };
+console.log(JSON.stringify({during: cut(4.2), after: cut(6), w0: word(1), w1: word(3),
+  filters: tl.tweens.filter((x) => "filter" in x[1] || "filter" in (x[0] || {})).length
+    + kin.tweens.filter((x) => "filter" in x[1]).length}));
+""",
+        with_track=False,
+    )
+    assert got["filters"] == 0  # nothing GSAP tweens writes a filter any more
+    a, b, _ = got["during"]
+    assert "blur(" in a  # going out
+    assert "hue-rotate(" in b and "blur(" in b  # coming in, its hue kept
+    assert "blur(" not in got["after"][1] and "hue-rotate(" in got["after"][1]
+    assert got["w0"][0].startswith("blur(12.00px)") and "drop-shadow(" in got["w0"][0]
+    assert got["w1"] == ["drop-shadow(0 0 " + got["w1"][0].split("drop-shadow(0 0 ")[1], "none"]

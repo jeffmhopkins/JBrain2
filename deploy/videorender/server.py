@@ -107,6 +107,8 @@ DELIVERY_PRESET = "veryfast"
 DELIVERY_GRACE_S = 180.0
 DELIVERY_MIN_S = 120.0
 PROBE_TIMEOUT_S = 30.0
+# How long a killed process group gets to be reaped before cleanup moves on without it.
+KILL_WAIT_S = 10.0
 FFMPEG = "ffmpeg"
 FFPROBE = "ffprobe"
 _GSAP_OWN = "gsap/dist/gsap.min.js"
@@ -263,8 +265,9 @@ async def _kill_group(proc: asyncio.subprocess.Process | None) -> None:
     # Even when node has exited: a Chrome or ffmpeg it started may still hold the group.
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(proc.pid, signal.SIGKILL)
+    # Bounded: a child stuck in the kernel (a dead mount) must not hang the job's cleanup.
     with contextlib.suppress(Exception):
-        await proc.wait()
+        await asyncio.wait_for(proc.wait(), timeout=KILL_WAIT_S)
 
 
 def _wipe(path: Path) -> None:
@@ -540,13 +543,26 @@ def moov_first(path: Path) -> bool:
     return False
 
 
-async def probe_media(path: Path) -> MediaInfo | None:
-    """The overall bitrate and codecs of an MP4, or None when ffprobe cannot read it."""
-    proc = await asyncio.create_subprocess_exec(
+async def probe_media(path: Path, job: Job | None = None) -> MediaInfo | None:
+    """The overall bitrate and codecs of an MP4, or None when ffprobe cannot read it. In its
+    own process group, as every child here is, so the timeout's kill reaches it; and as the
+    job's current process, so a cancel does too."""
+    cmd = [
         FFPROBE, "-v", "error", "-of", "json",
         "-show_entries", "format=bit_rate,duration:stream=codec_type,codec_name,width,height",
-        str(path), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-    )  # fmt: skip
+        str(path),
+    ]  # fmt: skip
+    proc = await _spawn(
+        cmd,
+        job.dir if job is not None else path.parent,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    if job is not None:
+        job.proc = proc
+        if job.state == "cancelled":  # deleted while it was starting: _kill had no process
+            await _kill_group(proc)
+            return None
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=PROBE_TIMEOUT_S)
     except TimeoutError:
@@ -602,7 +618,9 @@ async def _deliver(job: Job, *, deadline: float) -> None:
     """Re-encode a render too heavy to stream, keeping its own file as `source` for the
     download, or move a light one's index to the front in place. Any failure keeps the
     render's own file as the only one: a working video beats none."""
-    info = await probe_media(job.output)
+    info = await probe_media(job.output, job)
+    if job.state == "cancelled":
+        return
     if info is None:
         log.warning("videorender.deliver_unprobed job=%s", job.id)
         return

@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from jbrain.blob_refs import BLOB_REFERENCES, blob_referenced
+from jbrain.blob_refs import BLOB_REFERENCES, blob_referenced, free_unreferenced, lock_blobs
 
 
 def test_every_reference_names_a_table_and_matches_on_the_bound_digest() -> None:
@@ -150,3 +150,42 @@ async def test_a_check_that_could_not_run_keeps_the_blob() -> None:
     session = _Session(boom=RuntimeError("the database went away"))
 
     assert await blob_referenced(fake(session), "e" * 64) is True
+
+
+class _Locking(_Session):
+    """Records every statement, answering the reference check with `held`."""
+
+    def __init__(self, held: set[str]) -> None:
+        super().__init__()
+        self.held = held
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.calls.append((str(statement), params))
+        self.answer = params.get("sha") in self.held
+        return await super().execute(statement, params)
+
+
+async def test_blob_locks_are_taken_once_each_in_one_order() -> None:
+    """Sorted and distinct: two sessions locking overlapping sets cannot deadlock."""
+    session = _Locking(set())
+    held = await lock_blobs(fake(session), ["b" * 64, None, "a" * 64, "b" * 64])
+    assert held == ["a" * 64, "b" * 64]
+    assert all("pg_advisory_xact_lock" in sql for sql, _ in session.calls)
+    assert [p["key"] for _, p in session.calls] == ["blob:" + "a" * 64, "blob:" + "b" * 64]
+
+
+async def test_free_checks_and_unlinks_each_blob_under_its_lock() -> None:
+    session = _Locking({"b" * 64})
+    deleted: list[str] = []
+
+    class _Blobs:
+        async def delete(self, sha: str) -> bool:
+            deleted.append(sha)
+            return True
+
+    freed = await free_unreferenced(fake(session), fake(_Blobs()), ["a" * 64, "b" * 64, None])
+    assert freed == deleted == ["a" * 64]
+    # Both locks come before the first check, so no check runs outside its lock.
+    kinds = ["lock" if "pg_advisory" in sql else "check" for sql, _ in session.calls]
+    assert kinds == ["lock", "lock", "check", "check"]

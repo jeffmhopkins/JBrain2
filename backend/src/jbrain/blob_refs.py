@@ -39,11 +39,16 @@ noted as such. Until then, every `blobs.delete(...)` in the repo must run throug
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+if TYPE_CHECKING:
+    from jbrain.storage import BlobStore
 
 log = structlog.get_logger(__name__)
 
@@ -209,3 +214,36 @@ async def blob_referenced(
     except Exception as exc:  # noqa: BLE001 — see "fails closed" above
         log.warning("blob_refs.check_failed", error=repr(exc), sha=sha256[:12])
         return True
+
+
+async def lock_blobs(session: AsyncSession, shas: Iterable[str | None]) -> list[str]:
+    """Hold each digest's blob lock until `session`'s transaction ends; the digests, distinct.
+
+    The check in `blob_referenced` and the unlink after it are two steps, and so are a
+    writer's `put` and the row that records the digest. Without a lock between them a
+    delete can see "unreferenced" in the gap after a writer stored identical bytes and
+    before it committed the row, and unlink the writer's file. So both sides take this
+    lock: a freer around check-plus-unlink (`free_unreferenced`), a writer from the row's
+    write through its commit, re-checking under it that its file is still there. Sorted,
+    so two sessions locking overlapping sets cannot deadlock.
+    """
+    held = sorted({s for s in shas if s is not None})
+    for sha in held:
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"blob:{sha}"},
+        )
+    return held
+
+
+async def free_unreferenced(
+    session: AsyncSession, blobs: BlobStore, shas: Iterable[str | None]
+) -> list[str]:
+    """Unlink each of these blobs that nothing references, under its blob lock; the digests
+    unlinked. The session's scope must see every domain, as `blob_referenced` says."""
+    freed: list[str] = []
+    for sha in await lock_blobs(session, shas):
+        if not await blob_referenced(session, sha):
+            await blobs.delete(sha)
+            freed.append(sha)
+    return freed

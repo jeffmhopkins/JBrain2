@@ -1,4 +1,4 @@
-"""HTML video ORM + repos (migrations 0309, 0310 and 0313, docs/plans/HTML_VIDEO_PLAN.md §6).
+"""HTML video ORM + repos (migrations 0309, 0310 and 0314, docs/plans/HTML_VIDEO_PLAN.md §6).
 
 - `GeneratedVideo`: one render, written while it runs so a restart can find it. What was asked
   for is fixed; only the render outcome and the title take an UPDATE (a column-level grant).

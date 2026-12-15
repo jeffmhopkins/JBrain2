@@ -16,11 +16,11 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain import blob_refs
 from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
-from jbrain.blob_refs import blob_referenced
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
@@ -135,15 +135,10 @@ async def delete_video(video_id: str, owner: OwnerDep, request: Request) -> Resp
 
 async def _free(request: Request, ctx: SessionContext, shas: tuple[str | None, ...]) -> None:
     """Unlink a deleted video's blobs that nothing still references. Asked after the row and
-    its link are gone, under the owner's context, which sees every domain (blob_refs)."""
-    unused: list[str] = []
+    its link are gone, under the owner's context, which sees every domain (blob_refs), and
+    under each blob's lock, so a render storing the same bytes cannot slip in between."""
     async with scoped_session(_maker(request), ctx) as session:
-        for sha in dict.fromkeys(s for s in shas if s is not None):
-            if not await blob_referenced(session, sha):
-                unused.append(sha)
-    blobs = _blobs(request)
-    for sha in unused:
-        await blobs.delete(sha)
+        await blob_refs.free_unreferenced(session, _blobs(request), shas)
 
 
 @router.post("/{video_id}/full-quality")
@@ -179,15 +174,20 @@ async def share_video(
     if row.status != "ready" or row.blob_sha256 is None or not await blobs.exists(row.blob_sha256):
         raise HTTPException(status_code=409, detail="the video is not ready to share")
     base = await jshare_api.share_base(request, settings)
-    item = await jshare_store.find_or_add(
-        _maker(request),
-        ctx_for(owner),
-        slug=new_slug(),
-        title=row.title or "Untitled video",
-        kind="video",
-        filename=f"{_file_stem(row.title)}.mp4",
-        media_type="video/mp4",
-        size_bytes=row.size_bytes or 0,
-        blob_sha256=row.blob_sha256,
-    )
+    try:
+        item = await jshare_store.find_or_add(
+            _maker(request),
+            ctx_for(owner),
+            slug=new_slug(),
+            title=row.title or "Untitled video",
+            kind="video",
+            filename=f"{_file_stem(row.title)}.mp4",
+            media_type="video/mp4",
+            size_bytes=row.size_bytes or 0,
+            blob_sha256=row.blob_sha256,
+            blobs=blobs,
+        )
+    except jshare_store.BlobGoneError as exc:
+        # Deleted between the look above and the link.
+        raise HTTPException(status_code=409, detail="the video is not ready to share") from exc
     return jshare_api.item_out(item, base)

@@ -1596,12 +1596,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v8: JBFX v3's grades, film looks, camera, glitch/whip/dissolve/iris cuts, react and
-        # kinetic text, grouped by what they are for.
+        # v9: a filter the page tweens itself goes on a wrapper (JBFX's replace it per frame).
         "check_video.tool": (
             "check_video",
-            8,
-            "b5bc5051a13a9552e85ad9abde0350d591bf9d10c37bd44b7b2ad8c345c17669",
+            9,
+            "bc4b03ff5beedb3d7fa974120df7a12a34a22bbd5105c0e7d98beff03d2ff489",
         ),
         "read_video.tool": (
             "read_video",

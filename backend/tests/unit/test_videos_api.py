@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Iterator
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +22,6 @@ from fastapi.testclient import TestClient
 from jbrain.api import debug_video, videos
 from jbrain.api.deps import current_debug_principal, get_settings, owner_only
 from jbrain.auth.service import PrincipalInfo
-from jbrain.db.session import SessionContext
 from jbrain.jshare.store import ShareItem
 from jbrain.models.video import GeneratedVideo
 from jbrain.storage import FsBlobStore
@@ -32,29 +30,30 @@ from jbrain.video.render import VideoRenderService
 from jbrain.video.view import video_view
 from jbrain.videorender import VideoRenderClient
 from tests.unit.test_video_project import PAGE
-from tests.unit.test_video_render_service import CHAT, FakeAssets, FakeSidecar, FakeVideos
+from tests.unit.test_video_render_service import (
+    CHAT,
+    BlobLocks,
+    FakeAssets,
+    FakeSidecar,
+    FakeVideos,
+    fake_scoped,
+)
 
 OWNER = PrincipalInfo(id="owner-1", kind="owner", label="owner")
 MP4 = bytes(range(256)) * 40  # 10240 bytes
 
 
-@dataclass
-class FakeSession:
-    ctx: SessionContext
-
-
-@asynccontextmanager
-async def _scoped(_maker: object, ctx: SessionContext):
-    yield FakeSession(ctx)
-
-
 class _Share:
     def __init__(self) -> None:
         self.added: dict[str, Any] | None = None
+        self.blobs: object = None
         self.unpublished: list[tuple[str, str]] = []
 
-    async def find_or_add(self, maker: object, ctx: object, **kw: Any) -> ShareItem:
+    async def find_or_add(
+        self, maker: object, ctx: object, *, blobs: object = None, **kw: Any
+    ) -> ShareItem:
         self.added = kw
+        self.blobs = blobs
         fields = {"id": "item-1", "site_root": "", "last_viewed_at": None, "view_count": 0}
         return ShareItem(**fields, created_at=datetime(2026, 12, 15, tzinfo=UTC), **kw)
 
@@ -80,7 +79,7 @@ class Rig:
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
     for module in (videos, debug_video, render):
-        monkeypatch.setattr(module, "scoped_session", _scoped)
+        monkeypatch.setattr(module, "scoped_session", fake_scoped)
     share = _Share()
     monkeypatch.setattr(videos.jshare_store, "find_or_add", share.find_or_add)
     monkeypatch.setattr(videos.jshare_store, "delete_by_blob", share.delete_by_blob)
@@ -92,14 +91,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
 
     blobs = FsBlobStore(tmp_path)
     repo = FakeVideos()
-    held: set[str] = set()
-
-    async def _referenced(_session: object, sha: str) -> bool:
-        cols = ("blob_sha256", "source_sha256", "poster_sha256", "html_sha256")
-        in_videos = any(getattr(r, c) == sha for r in repo.rows.values() for c in cols)
-        return in_videos or sha in held
-
-    monkeypatch.setattr(videos, "blob_referenced", _referenced)
+    held = BlobLocks(repo).install(monkeypatch).held
     sidecar = FakeSidecar()
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
@@ -329,6 +321,18 @@ def test_share_publishes_the_videos_own_bytes(rig: Rig) -> None:
     assert rig.share.added["blob_sha256"] == rig.mp4
     assert rig.share.added["filename"] == "beach-day-2026.mp4"
     assert rig.share.added["size_bytes"] == len(MP4)
+    # Under the blob's lock, so a delete freeing the bytes cannot leave a dead link.
+    assert rig.share.blobs is rig.blobs
+
+
+def test_a_video_freed_as_it_is_shared_is_a_409(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _ready(rig)
+
+    async def _gone(*_a: object, **_kw: object) -> ShareItem:
+        raise videos.jshare_store.BlobGoneError(rig.mp4)
+
+    monkeypatch.setattr(videos.jshare_store, "find_or_add", _gone)
+    assert rig.client.post(f"/api/videos/{row.id}/share").status_code == 409
 
 
 def test_a_video_not_ready_cannot_be_shared(rig: Rig) -> None:

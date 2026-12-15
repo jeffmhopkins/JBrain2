@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -20,6 +21,7 @@ from typing import Any
 import httpx
 import pytest
 
+from jbrain import blob_refs
 from jbrain.db.session import SessionContext
 from jbrain.models.video import GeneratedVideo, VideoAssets, VideoDraft
 from jbrain.notify import NotifyBus
@@ -48,6 +50,48 @@ JPEG = b"\xff\xd8poster"
 @dataclass
 class FakeSession:
     ctx: SessionContext
+    # The blob locks taken in it, released as its "transaction" ends.
+    held: list[asyncio.Lock] = field(default_factory=list)
+
+
+class BlobLocks:
+    """`blob_refs.lock_blobs` as asyncio locks, held until the fake session ends, and
+    `blob_referenced` over the video rows plus `held`: what the race tests need of Postgres."""
+
+    def install(self, patch: pytest.MonkeyPatch) -> BlobLocks:
+        patch.setattr(render.blob_refs, "lock_blobs", self.lock)
+        patch.setattr(render.blob_refs, "blob_referenced", self.referenced)
+        return self
+
+    def __init__(self, videos: FakeVideos | None = None) -> None:
+        self.locks: dict[str, asyncio.Lock] = {}
+        self.videos = videos
+        self.held: set[str] = set()
+
+    async def lock(self, session: FakeSession, shas: Any) -> list[str]:
+        keys = sorted({s for s in shas if s is not None})
+        for sha in keys:
+            lock = self.locks.setdefault(sha, asyncio.Lock())
+            if lock in session.held:
+                continue  # Postgres' advisory locks are re-entrant within a transaction
+            await lock.acquire()
+            session.held.append(lock)
+        return keys
+
+    async def referenced(self, _session: object, sha: str, **_kw: object) -> bool:
+        cols = ("blob_sha256", "source_sha256", "poster_sha256", "html_sha256")
+        rows = self.videos.rows.values() if self.videos is not None else ()
+        return sha in self.held or any(getattr(r, c) == sha for r in rows for c in cols)
+
+
+@asynccontextmanager
+async def fake_scoped(_maker: object, ctx: SessionContext):
+    session = FakeSession(ctx)
+    try:
+        yield session
+    finally:
+        for lock in session.held:
+            lock.release()
 
 
 class FakeVideos:
@@ -185,6 +229,7 @@ class FakeSidecar:
     # Answers given to GET /jobs/{id} before any scripted state, in turn: status codes.
     status_errors: list[int] = field(default_factory=list)
     output_status: int = 200
+    source_status: int = 200
     # The render's own file, as the sidecar keeps it when its delivery pass re-encoded.
     source: bytes | None = None
     # Called on each job status poll, before it is answered.
@@ -225,6 +270,8 @@ class FakeSidecar:
         if len(parts) == 3 and parts[2] == "source":
             if self.source is None:
                 return httpx.Response(404, json={"detail": "no original"})
+            if self.source_status != 200:
+                return httpx.Response(self.source_status, text="disk error")
             return httpx.Response(200, content=self.source)
         if len(parts) == 3 and parts[2] == "poster":
             if not self.poster:
@@ -240,11 +287,7 @@ class FakeSidecar:
 
 @pytest.fixture(autouse=True)
 def _scoped(monkeypatch: pytest.MonkeyPatch) -> None:
-    @asynccontextmanager
-    async def _s(_maker: object, ctx: SessionContext):
-        yield FakeSession(ctx)
-
-    monkeypatch.setattr(render, "scoped_session", _s)
+    monkeypatch.setattr(render, "scoped_session", fake_scoped)
 
 
 @dataclass
@@ -257,6 +300,7 @@ class Rig:
     blobs: MemBlobs
     bus: NotifyBus
     page: str
+    locks: BlobLocks
 
 
 async def _rig(
@@ -283,7 +327,21 @@ async def _rig(
         jb_audio=b"// jb",
     )
     page = await blobs.put(PAGE.encode())
-    return Rig(service, sidecar, videos, assets, drafts, blobs, bus, page)
+    # Undone after the test by `_unpatch`: a rig is built inside a test, not by a fixture.
+    patch = pytest.MonkeyPatch()
+    _PATCHES.append(patch)
+    locks = BlobLocks(videos).install(patch)
+    return Rig(service, sidecar, videos, assets, drafts, blobs, bus, page, locks)
+
+
+_PATCHES: list[pytest.MonkeyPatch] = []
+
+
+@pytest.fixture(autouse=True)
+def _unpatch() -> Iterator[None]:
+    yield
+    while _PATCHES:
+        _PATCHES.pop().undo()
 
 
 def _running(done: int, total: int) -> dict[str, Any]:
@@ -881,3 +939,108 @@ async def test_two_quick_full_quality_taps_render_once() -> None:
     assert sum(isinstance(r, VideoBusyError) for r in results) == 1
     assert sum(isinstance(r, GeneratedVideo) for r in results) == 1
     await rig.service.close()
+
+
+def _on_poster_put(rig: Rig, then: Any) -> None:
+    """Run `then` once the poster is stored: the stream is in the BlobStore by then and the
+    row does not name it yet, the window a racing delete could free it in."""
+    put = rig.blobs.put
+
+    async def _put(data: bytes) -> str:
+        sha = await put(data)
+        if data == JPEG:
+            await then()
+        return sha
+
+    rig.blobs.put = _put  # type: ignore[method-assign]
+
+
+async def _free(rig: Rig, *shas: str) -> list[str]:
+    """The delete route's half of the race: `api/videos._free`."""
+    async with render.scoped_session(object(), OWNER) as session:  # type: ignore[arg-type]
+        return await blob_refs.free_unreferenced(session, rig.blobs, shas)
+
+
+async def test_a_delete_that_frees_the_same_bytes_mid_fetch_is_fetched_again() -> None:
+    """Another video with byte-identical output is deleted after this render stored its
+    stream and before its row names it: the delete frees the file, and the render, checking
+    under the lock, fetches it again instead of pointing a ready row at nothing."""
+    rig = await _rig()
+    mp4 = hashlib.sha256(MP4).hexdigest()
+    other = rig.videos.add(status="ready", blob_sha256=mp4)
+
+    async def _delete_other() -> None:
+        del rig.videos.rows[other.id]
+        assert await _free(rig, mp4) == [mp4]
+
+    _on_poster_put(rig, _delete_other)
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert (row.status, row.blob_sha256) == ("ready", mp4)
+    assert rig.blobs.data[mp4] == MP4
+
+
+async def test_a_delete_that_races_the_rows_write_waits_and_keeps_the_bytes() -> None:
+    """The other order: the delete asks while the render holds the blob's lock. It waits for
+    the commit, then finds the ready row holding the bytes and leaves them."""
+    rig = await _rig()
+    mp4 = hashlib.sha256(MP4).hexdigest()
+    other = rig.videos.add(status="ready", blob_sha256=mp4)
+    racing: list[asyncio.Task[list[str]]] = []
+    update = rig.videos.update_outcome
+
+    async def _update(session: Any, video_id: Any, **values: Any) -> Any:
+        if values.get("status") == "ready":
+            del rig.videos.rows[other.id]
+            racing.append(asyncio.create_task(_free(rig, mp4)))
+            for _ in range(5):
+                await asyncio.sleep(0)
+            assert not racing[0].done()  # blocked on the lock this write holds
+        return await update(session, video_id, **values)
+
+    rig.videos.update_outcome = _update  # type: ignore[method-assign]
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert await racing[0] == []
+    assert (row.status, row.blob_sha256) == ("ready", mp4)
+    assert rig.blobs.data[mp4] == MP4
+
+
+async def test_a_render_cancelled_mid_fetch_frees_what_it_stored() -> None:
+    rig = await _rig()
+    original = rig.sidecar.source = b"\x00\x00\x00\x18ftypmp42" + b"o" * 900
+    kept = hashlib.sha256(original).hexdigest()
+    rig.locks.held.add(kept)  # the same bytes are a chat attachment too
+    row = await _start(rig)
+    live = rig.service._live[row.id]
+
+    async def _cancel() -> None:
+        live.cancelled = True
+
+    _on_poster_put(rig, _cancel)
+    await rig.service.wait(row.id, 5)
+    assert (row.status, row.blob_sha256) == ("rendering", None)
+    assert set(rig.blobs.data) == {rig.page, kept}
+    assert rig.sidecar.jobs[row.sidecar_job_id or ""].deleted
+
+
+async def test_a_row_deleted_mid_fetch_frees_what_it_stored() -> None:
+    rig = await _rig()
+    row = await _start(rig)
+
+    async def _delete() -> None:
+        del rig.videos.rows[row.id]
+
+    _on_poster_put(rig, _delete)
+    await rig.service.wait(row.id, 5)
+    assert set(rig.blobs.data) == {rig.page}
+
+
+async def test_an_original_that_cannot_be_fetched_still_makes_a_video() -> None:
+    rig = await _rig()
+    rig.sidecar.source = b"\x00\x00\x00\x18ftypmp42" + b"o" * 900
+    rig.sidecar.source_status = 500
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready" and row.blob_sha256 is not None
+    assert (row.source_sha256, row.source_size_bytes) == (None, None)
