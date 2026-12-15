@@ -46,6 +46,8 @@ class ProbeRequest(BaseModel):
     height: int = Field(default=1080, ge=90, le=2160)
     fps: int = Field(default=30, ge=1, le=60)
     quality: Literal["draft", "standard"] = "standard"
+    # Capture workers for this render; empty uses the sidecar's VIDEORENDER_WORKERS.
+    workers: int | None = Field(default=None, ge=1, le=12)
     title: str = Field(default="Probe", max_length=80)
     # A page to render in place of the built-in one, over the same assets
     # (assets/p0.jpg..p3.jpg, assets/track.wav, vendor/gsap.min.js).
@@ -146,7 +148,7 @@ async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -
             return
         probe.free_before_gb = probe.min_free_gb = _free_gb()
         started = time.monotonic()
-        job = await client.start(project, fps=body.fps, quality=body.quality)
+        job = await client.start(project, fps=body.fps, quality=body.quality, workers=body.workers)
         if probe.state != "building":  # /stop came while the upload was in flight
             await client.delete(job.id)
             return

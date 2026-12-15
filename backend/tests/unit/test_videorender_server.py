@@ -54,6 +54,7 @@ if cmd == "render":
             time.sleep(0.5)
     out.write_bytes(b"\\x00\\x00\\x00\\x18ftypmp42fake-video")
     Path(os.environ["VR_TEST_OUT"], "env.json").write_text(json.dumps(dict(os.environ)))
+    Path(os.environ["VR_TEST_OUT"], "argv.json").write_text(json.dumps(sys.argv))
 elif cmd == "lint" and "HANG" in page:
     time.sleep(60)
 elif cmd == "lint":
@@ -203,7 +204,18 @@ def test_startup_wipes_whatever_the_last_container_left(
         assert list(server.SCRATCH.iterdir()) == []
 
 
-@pytest.mark.parametrize("query", ["quality=best", "fps=0", "fps=120"])
+def test_a_job_may_ask_for_its_own_worker_count(
+    client: TestClient, server: types.ModuleType
+) -> None:
+    _wait(client, client.post("/jobs?workers=8", content=_project()).json()["id"])
+    argv = json.loads((server.SCRATCH.parent / "argv.json").read_text())
+    assert argv[argv.index("--workers") + 1] == "8"
+    _wait(client, client.post("/jobs", content=_project()).json()["id"])
+    argv = json.loads((server.SCRATCH.parent / "argv.json").read_text())
+    assert argv[argv.index("--workers") + 1] == str(server.WORKERS)
+
+
+@pytest.mark.parametrize("query", ["quality=best", "fps=0", "fps=120", "workers=0", "workers=99"])
 def test_render_parameters_are_bounded(client: TestClient, query: str) -> None:
     assert client.post(f"/jobs?{query}", content=_project()).status_code == 422
 
