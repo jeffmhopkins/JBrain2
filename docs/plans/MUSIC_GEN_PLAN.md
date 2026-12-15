@@ -229,8 +229,9 @@ the length it is given and drops the rest without a word. Two halves:
 - **Before rendering (built).** `music/lyric_fit.py` reckons the length lyrics need in the
   launcher's own terms (`lyricsLengthS`: two bars a sung line, one a tag, four spare). jerv's
   `generate_music` sizes a song with no `seconds` to its words (30 s at least), and refuses a
-  length more than a fifth too short for them with the length they need and how many lines the
-  asked length holds.
+  length when the lyrics need more than 1.2 times it (or more than the longest track holds),
+  with the shortest length that fits and how many lines the asked length holds. 6/8 counts
+  three quarter beats a bar, as the launcher does.
 - **After rendering (planned).** Transcribe the sung track with the on-box whisper (word times
   and confidence), line its words up against the lyrics, let the language model settle the
   doubtful lines (sung, changed or skipped), and store the per-line timing and a coverage score

@@ -14,6 +14,10 @@ import math
 import re
 from dataclasses import dataclass
 
+# Quarter-note beats a bar, as the launcher's BAR_BEATS counts them: 6/8 is two dotted beats,
+# three quarters long, not six. Anything else reads as 4/4, as the launcher's fallback does.
+BAR_BEATS = {"2": 2, "3": 3, "4": 4, "6": 3}
+
 _TAG_LINE = re.compile(r"^\[[^\]]*\]$")
 # Past this much over, a render is likely to drop lines. The reckoning is already generous (its
 # four spare bars), so a little over still sings everything; a lot over is where lines go.
@@ -41,29 +45,38 @@ def counts(lyrics: str) -> tuple[int, int]:
     return sung, tags
 
 
-def needed_seconds(lyrics: str, bpm: float, beats: int) -> float:
+def bar_seconds(bpm: float, metre: str) -> float:
+    return BAR_BEATS.get(metre, 4) * 60.0 / bpm
+
+
+def needed_seconds(lyrics: str, bpm: float, metre: str) -> float:
     """The seconds these lyrics take at this tempo and metre, unrounded."""
     sung, tags = counts(lyrics)
-    bar_s = beats * 60.0 / bpm
+    bar_s = bar_seconds(bpm, metre)
     return bar_s * (2 * sung + tags + 4)
 
 
-def auto_seconds(lyrics: str, bpm: float, beats: int, lo: float, hi: float) -> float:
+def auto_seconds(lyrics: str, bpm: float, metre: str, lo: float, hi: float) -> float:
     """A track length for these lyrics, rounded up to 10 s within [lo, hi] (the launcher's
     "auto")."""
-    seconds = math.ceil(needed_seconds(lyrics, bpm, beats) / 10) * 10
+    seconds = math.ceil(needed_seconds(lyrics, bpm, metre) / 10) * 10
     return float(min(hi, max(lo, seconds)))
 
 
-def fit(lyrics: str, duration_s: float, bpm: float, beats: int) -> LyricFit:
+def fit(lyrics: str, duration_s: float, bpm: float, metre: str) -> LyricFit:
     sung, _ = counts(lyrics)
     return LyricFit(
-        sung_lines=sung, needed_s=needed_seconds(lyrics, bpm, beats), duration_s=duration_s
+        sung_lines=sung, needed_s=needed_seconds(lyrics, bpm, metre), duration_s=duration_s
     )
 
 
-def lines_that_fit(lyrics: str, duration_s: float, bpm: float, beats: int) -> int:
+def shortest_that_fits(needed_s: float) -> float:
+    """The shortest whole-ten-seconds length that holds `needed_s` under the slack."""
+    return math.ceil(needed_s / _SLACK / 10) * 10
+
+
+def lines_that_fit(lyrics: str, duration_s: float, bpm: float, metre: str) -> int:
     """How many sung lines `duration_s` holds with these lyrics' tags, at least one."""
     _, tags = counts(lyrics)
-    bars = duration_s * _SLACK * bpm / (beats * 60.0)
+    bars = duration_s * _SLACK / bar_seconds(bpm, metre)
     return max(1, math.floor((bars - tags - 4) / 2))

@@ -375,29 +375,37 @@ def _seconds(arguments: dict) -> float:
 def _sung_seconds(arguments: dict, lyrics: str | None, bpm: int | None) -> float:
     """The track's length, checked against its lyrics (`music/lyric_fit.py`): a song with no
     `seconds` is sized to its words, and one too short for them is refused before it renders,
-    since ACE-Step would drop the lines that do not fit without a word."""
-    if not lyrics:
+    since ACE-Step would drop the lines that do not fit without a word. Lyrics of tags alone
+    sing nothing, so they keep the instrumental default."""
+    if not lyrics or lyric_fit.counts(lyrics)[0] == 0:
         return _seconds(arguments)
-    tempo = bpm or MUSIC_DEFAULT_BPM
     metre = _metre(arguments) or MUSIC_DEFAULT_METRE
-    beats = int(metre) if metre.isdigit() and int(metre) > 0 else int(MUSIC_DEFAULT_METRE)
-    if _number(arguments, "seconds") is None:
-        return lyric_fit.auto_seconds(lyrics, tempo, beats, _SONG_MIN_S, MUSIC_MAX_S)
-    seconds = _seconds(arguments)
-    found = lyric_fit.fit(lyrics, seconds, tempo, beats)
+    if metre not in MUSIC_METRES:
+        raise _Invalid("`time_signature` must be one of 2, 3, 4 or 6.")
+    tempo = bpm or MUSIC_DEFAULT_BPM
+    asked = _number(arguments, "seconds") is not None
+    seconds = (
+        _seconds(arguments)
+        if asked
+        else lyric_fit.auto_seconds(lyrics, tempo, metre, _SONG_MIN_S, MUSIC_MAX_S)
+    )
+    found = lyric_fit.fit(lyrics, seconds, tempo, metre)
     if found.fits:
         return seconds
-    keep = lyric_fit.lines_that_fit(lyrics, seconds, tempo, beats)
-    longer = math.ceil(found.needed_s / 10) * 10
-    room = (
-        f"ask for {longer:g} seconds, or leave `seconds` out to size it to the words"
-        if longer <= MUSIC_MAX_S
-        else f"the most a track holds is {MUSIC_MAX_S:g} seconds, so cut the lyrics"
-    )
+    keep = lyric_fit.lines_that_fit(lyrics, seconds, tempo, metre)
+    longer = lyric_fit.shortest_that_fits(found.needed_s)
+    if longer > MUSIC_MAX_S:
+        raise _Invalid(
+            f"These {found.sung_lines} sung lines need about {math.ceil(found.needed_s):g} "
+            f"seconds at {tempo} BPM, past the longest track ({MUSIC_MAX_S:g} seconds), and "
+            f"ACE-Step drops the lines that do not fit. Trim the lyrics to "
+            f"{lyric_fit.lines_that_fit(lyrics, MUSIC_MAX_S, tempo, metre)} lines."
+        )
     raise _Invalid(
         f"These {found.sung_lines} sung lines need about {math.ceil(found.needed_s):g} seconds "
         f"at {tempo} BPM, and {seconds:g} seconds holds about {keep}; ACE-Step drops the lines "
-        f"that do not fit. Either {room}, or trim the lyrics to {keep} lines."
+        f"that do not fit. Either ask for {longer:g} seconds, or leave `seconds` out to size "
+        f"it to the words, or trim the lyrics to {keep} lines."
     )
 
 
