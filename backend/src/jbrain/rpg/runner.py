@@ -187,6 +187,24 @@ DOWN_TURNS_MAX: Final = 4
 TABLE_TALK_EVERY: Final = 3
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
+_SENTENCE_END: Final = re.compile(r"[.!?]+")
+
+
+def _spoken(text: str) -> str:
+    """A crewmate's reply as words alone. A model may answer as a whole seat turn would,
+    quoted lines and an action: the quoted lines are the reply, and a quote left open runs
+    to its sentence's end. Unquoted text is all speech."""
+    quoted = _QUOTED_LINE.findall(text)
+    if quoted:
+        return " ".join(q.strip() for q in quoted)
+    opened = _QUOTE_MARKS.search(text)
+    if opened is not None:
+        rest = text[opened.end() :]
+        end = _SENTENCE_END.search(rest)
+        text = rest[: end.end()] if end is not None else rest
+    return _QUOTE_MARKS.sub("", text).strip()
+
+
 # How far back a seat's lines count when the quietest AI player is picked to speak up.
 TALK_LOOKBACK: Final = 40
 # One book section is a page; a read of several (a search's hits) stays under this.
@@ -1063,7 +1081,6 @@ class RpgRunner:
         if row.status != "playing":
             return
         info = await self._read_ctx(ctx, row, table)
-        await self._give_personalities(ctx, table, info)
         table.state["queued"] = False
         sent = await self._save(
             ctx, game, table, "playing", sent=len(table.transcript), campaign_id=info.campaign_id
@@ -1071,6 +1088,7 @@ class RpgRunner:
         if table.ended is not None:
             await self._finish(ctx, game, table, info.campaign_id, sent)
             return
+        await self._give_personalities(ctx, table, info)
         if (
             not isinstance(table, TravellerTable)
             and not table.state["clocks"]
@@ -2597,8 +2615,11 @@ class RpgRunner:
         # game's fights were the flattest stretch of it (2026-12-14); the ask keeps it short.
         fight = table.state.get("combat") or table.state.get("space")
         # One a round in a fight, where nearly every move hails someone and each answer is
-        # another call before the next move.
-        round_no = fight.get("round") if isinstance(fight, dict) else None
+        # another call before the next move. Every fight counts from round 1, so the mark goes
+        # at the first move outside one.
+        round_no = fight.get("round", 0) if isinstance(fight, dict) else 0
+        if not fight:
+            table.state["table"].pop("replied_round", None)
         talks = (
             decision == "move"
             and isinstance(args.get("to"), str)
@@ -2682,8 +2703,7 @@ class RpgRunner:
             table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
         said = (turn.text or "").strip()
         if not said:
-            # Offered declare, a model may answer through it as a whole turn would, quoted
-            # lines and an action: the quoted lines are the reply.
+            # Offered declare, a model may answer through it: its text is the line.
             said = next(
                 (
                     str(c.arguments.get("text") or "")
@@ -2692,10 +2712,7 @@ class RpgRunner:
                 ),
                 "",
             )
-            quoted = _QUOTED_LINE.findall(said)
-            if quoted:
-                said = " ".join(q.strip() for q in quoted)
-        table.crew_reply(seat, to, _QUOTE_MARKS.sub("", said), tuning.cap("speech_max"))
+        table.crew_reply(seat, to, _spoken(said), tuning.cap("speech_max"))
 
     async def _keep_log(
         self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool
