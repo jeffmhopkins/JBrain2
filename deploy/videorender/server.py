@@ -44,8 +44,9 @@ SCRATCH = Path(os.environ.get("VIDEORENDER_SCRATCH", "/scratch"))
 CLI = os.environ.get("VIDEORENDER_CLI", "/app/node_modules/.bin/hyperframes")
 WORKERS = int(os.environ.get("VIDEORENDER_WORKERS", "4"))
 # A caller may ask for more or fewer capture workers per job (V0 measures 4 against 8 on the
-# box without a .env edit); bounded so one job cannot start dozens of Chromes.
-MAX_WORKERS = 12
+# box without a .env edit); bounded so one job cannot start dozens of Chromes, nor more
+# than the container has cores. 12 is mirrored in jbrain.api.debug_video.ProbeRequest.
+MAX_WORKERS = min(12, os.cpu_count() or 4)
 # The project as uploaded: pictures, audio and clips included.
 MAX_PROJECT_BYTES = int(os.environ.get("VIDEORENDER_MAX_PROJECT_MB", "1024")) * 1024 * 1024
 MAX_PROJECT_FILES = 2000

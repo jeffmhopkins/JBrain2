@@ -46,7 +46,8 @@ class ProbeRequest(BaseModel):
     height: int = Field(default=1080, ge=90, le=2160)
     fps: int = Field(default=30, ge=1, le=60)
     quality: Literal["draft", "standard"] = "standard"
-    # Capture workers for this render; empty uses the sidecar's VIDEORENDER_WORKERS.
+    # Capture workers for this render; empty uses the sidecar's VIDEORENDER_WORKERS. The
+    # sidecar's own MAX_WORKERS (12, or its core count if lower) is the real bound.
     workers: int | None = Field(default=None, ge=1, le=12)
     title: str = Field(default="Probe", max_length=80)
     # A page to render in place of the built-in one, over the same assets
@@ -65,6 +66,7 @@ class ProbeJob(BaseModel):
     width: int
     height: int
     fps: int
+    workers: int | None = None
     render_s: float | None = None
     # Seconds of video per second of render: above 1 is faster than real time.
     realtime_factor: float | None = None
@@ -131,6 +133,7 @@ async def start_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
         width=body.width,
         height=body.height,
         fps=body.fps,
+        workers=body.workers,
     )
     _PROBES[probe.id] = probe
     while len(_PROBES) > _PROBES_KEPT:

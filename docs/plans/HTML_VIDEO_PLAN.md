@@ -148,7 +148,8 @@ no terminal step.
   `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-10g}`.
   The CLI runs in its own process group, and a cancel or timeout kills the whole group
   (Chrome workers and ffmpeg included). At most two lint or snapshot runs beside a render.
-- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) for V0. No
+- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) by default; a job may ask for 1 to 12 workers
+  (never more than the container's cores). No
   `cpus` cap: Docker refuses one above the host's core count. A `cpuset` away from
   llama.cpp's and Kokoro's cores is decided from V0's tokens-per-second measurement.
 - **Scratch.** A named volume (`videorender_scratch`); each job's project, temp files and

@@ -243,7 +243,7 @@ def test_a_probe_renders_the_synthetic_project_and_reports_its_cost() -> None:
         assert started.state == "building"
         done = await _finish(started.id)
         assert done.state == "done"
-        assert sidecar.params[0]["workers"] == "6"
+        assert sidecar.params[0]["workers"] == "6" and done.workers == 6
         assert done.size_bytes == 70_004
         assert done.free_before_gb == 21.0 and done.min_free_gb == 21.0
         assert done.realtime_factor is not None and done.render_s is not None
