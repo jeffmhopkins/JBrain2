@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { type ModelLoad, api } from "../api/client";
 import {
   AgentStatusLine,
@@ -2061,6 +2061,8 @@ describe("FullBrainSurface", () => {
   });
 
   it("streams a tool call being written in the Thinking trace, not the reply", async () => {
+    const height = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(480);
+    onTestFinished(() => height.mockRestore());
     let release: () => void = () => {};
     const held = new Promise<void>((r) => {
       release = r;
@@ -2091,6 +2093,8 @@ describe("FullBrainSurface", () => {
     expect(trace?.textContent).toContain("9.5k chars");
     // The argument reads as written: the JSON escape is undone.
     expect(trace?.querySelector(".fb-draft-tail")?.textContent).toContain("<canvas>\nvar live=1;");
+    // Its own short window stays on the newest line as the argument grows.
+    expect((trace?.querySelector(".fb-draft-tail") as HTMLElement).scrollTop).toBe(480);
     expect(screen.getByRole("button", { name: /Thinking/ })).toHaveAttribute(
       "aria-expanded",
       "true",
