@@ -106,6 +106,7 @@ TASK_LABELS: dict[str, str] = {
     "video.summarize": "Video summary",
     "research.title": "Research report title",
     "music.title": "Song title",
+    "agent.script_repair": "Wrong-language word fix",
     "browse.step": "Browser agent step",
     "wiki.rewrite": "Wiki rewrite",
     "wiki.ground": "Wiki grounding",
@@ -128,9 +129,13 @@ TASK_LABELS: dict[str, str] = {
 #
 # `music.title` follows agent.turn the same way (music/title.py).
 #
+# `agent.script_repair` follows agent.turn too (agent/script_guard.py).
+#
 # `browse.step` is hidden for the same reason: the browse sub-agent follows agent.turn, so a
 # picker entry for it would be a control that does nothing.
-_HIDDEN_TASKS: frozenset[str] = frozenset({"research.title", "music.title", "browse.step"})
+_HIDDEN_TASKS: frozenset[str] = frozenset(
+    {"research.title", "music.title", "browse.step", "agent.script_repair"}
+)
 # Following agent.turn's MODEL does not make a task's reasoning LEVEL meaningless: the router
 # still applies a per-engine level to a followed task. So the browse step stays on the
 # per-engine reasoning list (named there, since no picker row names it) — its level sets how
