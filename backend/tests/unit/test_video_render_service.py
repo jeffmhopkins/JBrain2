@@ -556,8 +556,10 @@ async def test_the_boot_sweep_fails_everything_when_the_sidecar_is_unreachable()
     rig = await _rig()
     rig.service._client = VideoRenderClient("http://videorender", transport=sidecar_down)
     row = rig.videos.add(sidecar_job_id="anything")
-    assert await rig.service.boot_sweep(OWNER) == {"reattached": 0, "failed": 1, "untracked": 0}
-    assert row.error == RESTARTED
+    # Unanswered is not the same as gone: it is followed, and following fails it properly.
+    assert await rig.service.boot_sweep(OWNER) == {"reattached": 1, "failed": 0, "untracked": 0}
+    await rig.service.wait(row.id, 30)
+    assert row.status == "failed" and row.error != RESTARTED
 
 
 async def test_the_boot_sweep_sees_only_its_contexts_rows() -> None:
@@ -800,4 +802,45 @@ async def test_rerender_is_refused_while_the_same_copy_still_renders() -> None:
     assert first is not None
     with pytest.raises(VideoBusyError, match="already rendering"):
         await rig.service.rerender(OWNER, str(draft.id))
+    await rig.service.close()
+
+
+async def test_a_sweep_status_hiccup_neither_fails_nor_drops_a_live_job() -> None:
+    """One missed reply from a sidecar busy encoding must not turn a re-attachable render
+    into a failed row and a deleted job."""
+    rig = await _rig()
+    rig.sidecar.jobs["j1"] = job = FakeJob(
+        id="j1", script=[_running(1, 2), {"state": "done", "done": 2, "total": 2}]
+    )
+    rig.sidecar.busy = "j1"
+    rig.sidecar.status_errors = [503]
+    row = rig.videos.add(sidecar_job_id="j1", fps=2)
+    counts = await rig.service.boot_sweep(OWNER)
+    assert counts == {"reattached": 1, "failed": 0, "untracked": 0}
+    await rig.service.wait(row.id, 5)
+    assert row.status == "ready"
+
+
+async def test_cancelling_a_queued_render_frees_its_slot_at_once() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)] * 30 + [{"state": "done", "total": 2}])
+    first = await _start(rig)
+    second = await _start(rig)
+    await rig.service.cancel(second.id)
+    assert rig.service.live(second.id) is None
+    third = await _start(rig)  # the freed slot takes it: no QUEUE_FULL
+    await rig.service.wait(first.id, 5)
+    await rig.service.wait(third.id, 5)
+
+
+async def test_two_quick_full_quality_taps_render_once() -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(1, 2)])
+    draft = rig.videos.add(status="ready", blob_sha256="b" * 64, html_sha256=rig.page)
+    results = await asyncio.gather(
+        rig.service.rerender(OWNER, str(draft.id)),
+        rig.service.rerender(OWNER, str(draft.id)),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(r, VideoBusyError) for r in results) == 1
     await rig.service.close()

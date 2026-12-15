@@ -347,6 +347,9 @@ class VideoRenderService:
         self._live: dict[uuid.UUID, _Live] = {}
         # Requests between their queue check and their row: they count against the queue.
         self._admitting = 0
+        # (source video, quality) pairs a full-quality ask is preparing, held from before its
+        # first await so two quick taps on one draft cannot both pass the duplicate check.
+        self._rerendering: set[tuple[str, str]] = set()
         self._tasks: set[asyncio.Task[None]] = set()
 
     @property
@@ -443,6 +446,18 @@ class VideoRenderService:
         """The same page and assets again, at `quality`, as a new video. None for an id the
         context cannot see. The owner asked from the card and may leave it, so it notifies."""
         _check_quality(quality)
+        key = (str(video_id), quality)
+        if key in self._rerendering:
+            raise VideoBusyError(ALREADY)
+        self._rerendering.add(key)
+        try:
+            return await self._rerender(ctx, video_id, quality)
+        finally:
+            self._rerendering.discard(key)
+
+    async def _rerender(
+        self, ctx: SessionContext, video_id: str, quality: str
+    ) -> GeneratedVideo | None:
         async with self._admit():
             async with scoped_session(self._maker, ctx) as session:
                 source = await self._videos.get(session, video_id)
@@ -554,6 +569,11 @@ class VideoRenderService:
         if live.job_id is not None:
             with contextlib.suppress(VideoRenderError):
                 await self._client.delete(live.job_id)
+        elif live.queued:
+            # Still waiting for the renderer: give its queue slot back now, not when it
+            # finally takes the lock only to find itself cancelled.
+            self._live.pop(video_id, None)
+            live.done.set()
 
     def _spawn(self, coro: Any) -> None:
         task = asyncio.create_task(coro)
@@ -775,10 +795,21 @@ class VideoRenderService:
         for row in rows:
             job: RenderJob | None = None
             if row.sidecar_job_id and self._client.enabled:
+                # Every named job is spoken for, whatever its status read says, so the
+                # untracked-job sweep below can never delete one of these.
+                tracked.add(row.sidecar_job_id)
                 try:
-                    job = await self._client.status(row.sidecar_job_id)
-                except VideoRenderError:
-                    job = None
+                    job = await self._status(row.sidecar_job_id)
+                except VideoRenderError as exc:
+                    if exc.status == 404:
+                        job = None  # the sidecar was recreated: the job is gone
+                    else:
+                        # Unanswered even after retries: assume it still runs and follow
+                        # it; following fails the row properly if it is truly gone.
+                        job = RenderJob(
+                            id=row.sidecar_job_id, state="running", stage="", done=0,
+                            total=0, error="", elapsed_s=0.0, size_bytes=None,
+                        )  # fmt: skip
             # The tool that asked is long gone, so a re-attached render notifies.
             live = _Live(done=asyncio.Event(), ctx=ctx, notify=True, job_id=None, queued=False)
             if job is None or job.state not in ("running", "done"):
