@@ -504,6 +504,43 @@ def _audio(
     return "".join(parts), spoken
 
 
+_ROOT_OPEN = re.compile(r"<[a-zA-Z][^>]*\bdata-composition-id\b[^>]*>")
+_ROOT_SECONDS = re.compile(r"\bdata-duration\s*=\s*[\"']?([0-9]+(?:\.[0-9]+)?)")
+
+
+def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
+    """The page with the chat's track added from 0 s when it plays no audio of its own.
+
+    A hand-written page that forgets its `<audio>` renders silent although the owner gave a
+    track (it happened on the box: a song video came out mute), and a silent music video is
+    never what was asked. A page that plays any audio, or names the track at all, is left as
+    written, so one that wants silence or its own mix keeps it."""
+    track = (manifest or {}).get("track")
+    if not isinstance(track, dict) or not isinstance(track.get("name"), str):
+        return page, False
+    name = track["name"]
+    if re.search(r"<audio\b", page, re.IGNORECASE) or f"assets/{name}" in page:
+        return page, False
+    root = _ROOT_OPEN.search(page)
+    if root is None:
+        return page, False
+    track_s = _track_s(track)
+    secs = _ROOT_SECONDS.search(root.group(0))
+    length = float(secs.group(1)) if secs else track_s
+    plays = min(length, track_s) if track_s and length else track_s or length
+    if plays <= 0:
+        return page, False
+    fade = (
+        f' data-fade-out="{_num(min(AUDIO_FADE_S, plays / 4))}"' if track_s > plays + 0.05 else ""
+    )
+    audio = (
+        f'<audio id="track" src="assets/{_esc(name)}" data-scene="track"'
+        f' data-asset="{_esc(name)}" data-start="0" data-duration="{_num(plays)}"'
+        f' data-volume="0.9"{fade}></audio>'
+    )
+    return page[: root.end()] + audio + page[root.end() :], True
+
+
 def _merge(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Speech windows joined where the track would not have time to come back up between
     them, so the volume lane's points stay in time order."""

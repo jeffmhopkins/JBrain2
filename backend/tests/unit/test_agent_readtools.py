@@ -1589,11 +1589,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
-        # v4: the Libraries paragraph (gsap plugins, d3, JBFX) and its example page.
+        # v5: the track plays only from an <audio> in the page; a page with none gets one.
         "check_video.tool": (
             "check_video",
-            4,
-            "5b0973d2f5b8e29c68b1905d556b9b17d93f4b99e17906129dfa69153fa61417",
+            5,
+            "88cf39ad938d8f98141b0600398816d8431ce91c860f08955fd33909a06e4223",
         ),
         "read_video.tool": (
             "read_video",

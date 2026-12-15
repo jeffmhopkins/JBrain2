@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from jbrain.video import audio_data, render
+from jbrain.video.recipes import with_track
 from jbrain.video.render import (
     AUDIO_DATA_PATH,
     JB_AUDIO_PATH,
@@ -292,3 +293,47 @@ async def test_a_sha_that_is_not_a_digest_is_never_stat_by_path() -> None:
 )
 def test_the_follow_limit_is_the_sidecars_own_plus_a_margin(page: str, seconds: float) -> None:
     assert render.follow_limit_for(page) == 300 + 20 * seconds + render.FOLLOW_MARGIN_S
+
+
+SILENT = (
+    "<!doctype html><html><head></head><body><div id='root' data-composition-id='main'"
+    " data-start='0' data-duration='70' data-width='1920' data-height='1080'></div></body></html>"
+)
+
+
+@pytest.mark.parametrize(("track_s", "plays", "fade"), [(75.0, "70", True), (60.0, "60", False)])
+async def test_a_page_with_no_audio_gets_the_chats_track(
+    track_s: float, plays: str, fade: bool
+) -> None:
+    # A song video's hand-written page left its <audio> out and rendered mute on the box.
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["track"]["duration_s"] = track_s
+    files = await build_project(SILENT, manifest, blobs, jb_audio=b"", jb_fx=b"")
+    page = files["index.html"].decode()
+    root_end = page.index("data-height='1080'>") + len("data-height='1080'>")
+    assert page[root_end:].startswith('<audio id="track" src="assets/track.mp3"')
+    assert f'data-start="0" data-duration="{plays}" data-volume="0.9"' in page
+    assert ("data-fade-out" in page) is fade
+
+
+@pytest.mark.parametrize(
+    "audio",
+    [
+        "<audio id='a' src='assets/n1.wav' data-start='0' data-duration='2'></audio>",
+        "<video src='assets/track.mp3'></video>",
+    ],
+)
+async def test_a_page_that_plays_its_own_audio_is_left_alone(audio: str) -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs)
+    manifest["track"]["duration_s"] = 30.0
+    page = SILENT.replace("</div>", audio + "</div>")
+    assert with_track(page, manifest) == (page, False)
+
+
+async def test_no_track_or_no_root_adds_nothing() -> None:
+    blobs = MemBlobs()
+    assert with_track(SILENT, await _manifest(blobs, track=False)) == (SILENT, False)
+    assert with_track(SILENT, None) == (SILENT, False)
+    assert with_track(PAGE, await _manifest(blobs)) == (PAGE, False)
