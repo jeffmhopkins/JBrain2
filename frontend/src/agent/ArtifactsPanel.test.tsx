@@ -295,6 +295,30 @@ describe("ArtifactsPanel", () => {
     );
     expect(tile.querySelector(".art-video-length")?.textContent).toBe("0:08");
     expect(status).toHaveBeenCalledTimes(2);
+    // Ready ends the polling.
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops asking when the panel goes, and never asks after a failed render", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const status = vi
+      .spyOn(api, "getGeneratedVideo")
+      .mockResolvedValue({ status: "rendering", duration_s: null } as VideoStatus);
+    const { unmount } = render(
+      <ArtifactsPanel
+        messages={[
+          ...renderTurn({ video_id: "gv5", title: "Busy", status: "rendering" }),
+          ...renderTurn({ video_id: "gv6", title: "Broke", status: "failed" }),
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+    expect(status).toHaveBeenCalledWith("gv5");
+    unmount();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(status).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing of a render whose card already says it finished, and how long", () => {
@@ -318,7 +342,11 @@ describe("ArtifactsPanel", () => {
         onClose={vi.fn()}
       />,
     );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     await waitFor(() => expect(status).toHaveBeenCalled());
+    // A few retries, then it gives up rather than polling a dead box forever.
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(status).toHaveBeenCalledTimes(5);
     const tile = screen.getByRole("button", { name: "Lost · video · made in this chat" });
     expect(tile.querySelector(".art-card-kind")?.textContent).toBe("video");
   });

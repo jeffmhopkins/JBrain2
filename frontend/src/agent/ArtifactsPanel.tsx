@@ -253,11 +253,13 @@ function ArtifactTile({
   // A length learned after the payload: a render's status, or an upload clip's header.
   const [learned, setLearned] = useState(0);
   const seconds = learned || knownDuration(a);
-  const settled = payloadReady && knownDuration(a) > 0;
+  const settled =
+    (payloadReady && knownDuration(a) > 0) || ("view" in a && a.view.data.status === "failed");
   useEffect(() => {
     if (!renderId || settled) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let misses = 0;
     const check = () => {
       api
         .getGeneratedVideo(renderId)
@@ -267,7 +269,11 @@ function ArtifactTile({
           if (v.status === "ready") setRendered(true);
           else if (v.status === "rendering") timer = setTimeout(check, RENDER_POLL_MS);
         })
-        .catch(() => {});
+        .catch(() => {
+          // A blip mid-render is not the end: try again, a few times.
+          misses += 1;
+          if (live && misses < 5) timer = setTimeout(check, RENDER_POLL_MS);
+        });
     };
     check();
     return () => {
