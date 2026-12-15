@@ -286,8 +286,9 @@ it):
   narrates a picture that will not come.
 - **Something new comes into view by itself.** `npc_add`, `start_combat` and
   `start_space_combat` each paint the turn's newest narration unless the GM asked for its own
-  picture that turn, and a game with no picture for `QUIET_BEATS` (8) GM narrations paints its
-  newest one. The first all-AI Death Station game (2026-12-14) never called `show_picture`, and
+  picture that turn, and a game in play with no picture for `QUIET_BEATS` (8) GM narrations
+  paints its newest one. A runner's notice and a line of pure talk neither count nor paint, a
+  call with no new narration of its own paints nothing, and `npc_update` can set a `look`. The first all-AI Death Station game (2026-12-14) never called `show_picture`, and
   its third scene ran 65 minutes with no picture.
 - **The owner asks.** *Picture this*, under the GM's newest words on the play screen, paints
   what those words show (or `what`, from the API), whatever the game's switch says. A runner's

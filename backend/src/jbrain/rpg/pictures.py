@@ -67,7 +67,9 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _QUOTED = re.compile(r"\"[^\"]*\"|\u201c[^\u201d]*\u201d")
 # The runner's own notices ("(The session ends here, at its budget.)"), never a scene.
 # Capitalized words a roster name may hold that are not a name ("The voice behind door 24").
-_NOT_NAMES: Final = frozenset({"The", "Captain", "Doctor", "Unmet"})
+_NOT_NAMES: Final = frozenset(
+    {"The", "Captain", "Doctor", "Commander", "Chief", "Mister", "Station", "Agent", "Unmet"}
+)
 _NOTICE = re.compile(r"^\s*\([^()]*\)\s*$")
 
 
@@ -108,7 +110,7 @@ def _named(name: str, text: str) -> bool:
     """Whether a person is named in `text`, by full name or by any one of their names alone:
     the GM calls a man "Hahsh" as often as "Dalglee Hahsh"."""
     names = {name.strip(), *re.findall(r"[A-Z][\w'-]{2,}", name)} - _NOT_NAMES
-    return any(re.search(rf"\b{re.escape(n)}\b", text) for n in names if n)
+    return any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text) for n in names if n)
 
 
 def picture_prompt(words: str, *, place: str = "", people: Mapping[str, str] | None = None) -> str:

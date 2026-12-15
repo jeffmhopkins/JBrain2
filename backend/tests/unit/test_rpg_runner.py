@@ -488,7 +488,15 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
                     why="debris",
                 ),
             ],
-            [call("npc_update", npc="ivo-brask", known="he lied", notes="owes them")],
+            [
+                call(
+                    "npc_update",
+                    npc="ivo-brask",
+                    known="he lied",
+                    notes="owes them",
+                    look="Tall, a burn scar.",
+                )
+            ],
             [call("purse", change="gain", amount=4), call("end_game", summary="They got paid.")],
         ],
         seat_answers={"choose_roll": {"push": True}},
@@ -514,6 +522,9 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     npcs = [n for n in store.notes_ if n.kind == "npc"]
     assert {n.visibility for n in npcs} == {"gm", "table"}
     assert next(n for n in npcs if n.visibility == "table").body["known"] == "he lied"
+    # How he looks is the table's, for the painter, never the GM's hidden row.
+    assert next(n for n in npcs if n.visibility == "table").body["look"] == "Tall, a burn scar."
+    assert "look" not in next(n for n in npcs if n.visibility == "gm").body
     assert next(n for n in npcs if n.visibility == "gm").body["notes"] == "owes them"
     # Which voice reads him is the GM's own note, never the crew's.
     assert next(n for n in npcs if n.visibility == "gm").body["voice"] == "male"
@@ -2038,22 +2049,53 @@ async def test_a_game_quiet_for_too_many_beats_paints_its_newest_narration() -> 
     r = painted_runner(FakeLlm([]), store, painter)
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     _row, table = await r._load(CTX, number)
-    table.narrate("The hold is cold.")
-    await r._save(CTX, number, table, "paused", sent=0, campaign_id=7)
+
+    async def beat(text: str, status: str = "playing") -> None:
+        table.narrate(text)
+        await r._save(CTX, number, table, status, sent=0, campaign_id=7)
+
+    await beat("The hold is cold.")
     for i in range(QUIET_BEATS - 1):
-        table.narrate(f"Beat {i}.")
-        await r._save(CTX, number, table, "paused", sent=0, campaign_id=7)
+        await beat(f"Beat {i}.")
+    # Neither a runner's notice nor a paused game counts or paints.
+    await beat("(The session ends here, at its budget. Resume to play on.)", "paused")
+    await beat('"Only talk."')
     assert painter.painted == []
-    table.narrate('A hatch grinds open on a red-lit lab. "Who\'s there?"')
-    await r._save(CTX, number, table, "paused", sent=0, campaign_id=7)
+    await beat('A hatch grinds open on a red-lit lab. "Who\'s there?"')
     (quiet,) = painter.painted
     assert quiet["source"] == "moment" and quiet["at"] == len(table.transcript) - 1
     assert quiet["words"] == "A hatch grinds open on a red-lit lab."
     # It counts again from there; a game whose pictures are off paints nothing.
     painter.on = False
-    for i in range(QUIET_BEATS):
-        table.narrate(f"Later {i}.")
-        await r._save(CTX, number, table, "paused", sent=0, campaign_id=7)
+    for i in range(QUIET_BEATS + 2):
+        await beat(f"Later {i}.")
+    assert len(painter.painted) == 1
+    # Nor does one paused or over, however long it has been quiet.
+    painter.on = True
+    for i in range(QUIET_BEATS + 2):
+        await beat(f"Paused {i}.", "paused")
+    assert len(painter.painted) == 1
+
+
+async def test_a_newcomer_with_pictures_off_or_no_new_narration_paints_nothing() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter(on=False)
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, table = await r._load(CTX, number)
+    table.narrate("A woman with a gray braid steps out.")
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
+    assert painter.painted == []
+    painter.on = True
+    table.narrate("A man in a torn coat follows her.")
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
+    assert [p["words"] for p in painter.painted] == ["A man in a torn coat follows her."]
+    # A second newcomer the same beat, with nothing newly narrated, is not painted again.
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
     assert len(painter.painted) == 1
 
 
