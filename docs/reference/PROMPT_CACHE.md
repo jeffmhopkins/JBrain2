@@ -247,10 +247,10 @@ over every slot.
   the old sheet began, after every checkpoint: in game 11 every referee turn reused only its
   24.7k learned prefix and every seat call only 1.5k. `RpgRunner._chat` now keeps each key's
   messages (in memory, the 48 most recent) and sends the next call as the kept chat plus one
-  message with the story lines since and the current sheet, an exact extension. The adventure
-  text rides the chat's opening once instead of every sheet. It starts over when the prompt, the
-  tools or that fixed block change, when the story is no longer an extension (a take-back, a
-  fold) or past 60k characters of growth.
+  message with the story lines since and the current sheet, an exact extension; a retry keeps
+  the nudge it was answered after. It starts over when the prompt or the tools change, when the
+  story is no longer an extension (a fold, a rewind), after the GM takes its words back, when
+  its last message went unanswered, or past 60k characters of growth.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
   file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,

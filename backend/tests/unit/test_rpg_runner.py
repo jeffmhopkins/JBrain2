@@ -285,7 +285,8 @@ class FakeLlm:
     take_back: str | None = None
 
     async def converse(self, task: str, **kw: Any) -> LlmTurn:
-        self.calls.append(kw)
+        # A copy: the runner goes on adding to the list it sent, and a call is what it read.
+        self.calls.append({**kw, "messages": list(kw.get("messages") or [])})
         if self.gate is not None:
             await self.gate.wait()
         if "stepping out of the game" in kw["system"]:
@@ -975,9 +976,11 @@ async def test_a_gm_turn_cut_off_before_it_says_anything_is_asked_again() -> Non
     assert "ran out of room" not in str(first["messages"])
     assert [c["effort_override"] for c in again] == ["low", "low"]
     assert all("ran out of room" in c["messages"][-1].text for c in again)
-    # Once it acts, the turn's next round thinks as usual and is not told it ran out.
+    # Once it acts, the turn's next round thinks as usual and is not told it ran out again: the
+    # nudge it answered stays where it was sent, so the round extends the prompt it cached.
     assert after["effort_override"] == "medium"
-    assert "ran out of room" not in str(after["messages"])
+    assert str(after["messages"]).count("ran out of room") == 1
+    assert "ran out of room" not in after["messages"][-1].results[0].content
 
 
 async def test_an_unreadable_gm_answer_moves_the_spotlight_on_not_a_pause() -> None:
@@ -1996,7 +1999,8 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
     assert "show_picture" in [t.name for t in gm_calls[0]["tools"]]
 
     def said(n: int) -> list[str]:
-        results = [m for m in gm_calls[n]["messages"] if isinstance(m, ToolResultMessage)]
+        # Turn n's results reach the GM in its next turn, which goes on from its kept chat.
+        results = [m for m in gm_calls[n + 1]["messages"] if isinstance(m, ToolResultMessage)]
         return [x.content for m in results for x in m.results if not x.is_error]
 
     assert any("already coming" in s for s in said(0))
@@ -2133,7 +2137,7 @@ async def test_pictures_off_offers_no_picture_tool_and_paints_nothing() -> None:
     assert painter.painted == []
     gm_calls = [c for c in llm.calls if "game master" in c["system"]]
     assert "show_picture" not in [t.name for t in gm_calls[0]["tools"]]
-    results = [m for m in gm_calls[0]["messages"] if isinstance(m, ToolResultMessage)]
+    results = [m for m in gm_calls[1]["messages"] if isinstance(m, ToolResultMessage)]
     # Not the GM's error: the referee's narration check must not count it as a refused change.
     told = [x for m in results for x in m.results if "Pictures are off" in x.content]
     assert told and not told[0].is_error
@@ -2214,54 +2218,60 @@ async def test_only_the_turn_s_own_table_starts_its_pictures_and_a_scene_wins() 
 def test_a_kept_chat_goes_on_as_an_exact_extension_of_its_last_call() -> None:
     r = make(FakeLlm([]), FakeStore())
     tools = [runner_mod._TOOLS["declare"]]
-    first = r._chat("k", system="S", tools=tools, seen="a\nb", tail="sheet 1", static="BOOK")
-    assert [m.text for m in first] == ["BOOK\n\nTHE GAME SO FAR\na\nb\n\nsheet 1"]  # type: ignore[union-attr]
-    r._keep_chat(
-        "k",
-        system="S",
-        tools=tools,
-        seen="a\nb",
-        messages=first,
-        closing=turn("I act.", call("declare", text="x")),
-        static="BOOK",
-    )
-    sent = r._chat("k", system="S", tools=tools, seen="a\nb\nc", tail="sheet 2", static="BOOK")
+    first = r._chat("k", system="S", tools=tools, seen="a\nb", tail="sheet 1")
+    assert [m.text for m in first] == ["THE GAME SO FAR\na\nb\n\nsheet 1"]  # type: ignore[union-attr]
+    acted = turn("I act.", call("declare", text="x"))
+    r._keep_chat("k", system="S", tools=tools, seen="a\nb", messages=first, closing=acted)
+    sent = r._chat("k", system="S", tools=tools, seen="a\nb\nc", tail="sheet 2")
     # Every earlier message stands as sent, so the box's cache reaches the new one.
     assert sent[:1] == first and len(sent) == 4
     assert isinstance(sent[2], ToolResultMessage) and sent[2].results[0].content == "Done."
     last = sent[-1]
     assert isinstance(last, UserMessage)
     assert last.text.startswith("The game went on:\nc\n\nAs it stands now")
-    assert last.text.endswith("sheet 2") and "BOOK" not in last.text and "\nb" not in last.text
-    r._keep_chat("k", system="S", tools=tools, seen="a\nb\nc", messages=sent, static="BOOK")
-    same = r._chat("k", system="S", tools=tools, seen="a\nb\nc", tail="sheet 3", static="BOOK")
-    assert same[-1].text.startswith("Nothing new has happened.")  # type: ignore[union-attr]
+    assert last.text.endswith("sheet 2") and "\nb" not in last.text
+    r._keep_chat("k", system="S", tools=tools, seen="a\nb\nc", messages=sent, closing=turn("Ok."))
+    same = r._chat("k", system="S", tools=tools, seen="a\nb\nc", tail="sheet 3")
+    assert len(same) == 6 and same[-1].text.startswith("Nothing new has happened.")  # type: ignore[union-attr]
+
+
+def test_a_chat_whose_last_message_went_unanswered_is_not_kept() -> None:
+    r = make(FakeLlm([]), FakeStore())
+    first = r._chat("k", system="S", tools=[], seen="a", tail="t")
+    r._keep_chat("k", system="S", tools=[], seen="a", messages=first, closing=turn("Ok."))
+    went = r._chat("k", system="S", tools=[], seen="a", tail="t")
+    # Silence after the newest message: keeping it would send two user messages in a row.
+    r._keep_chat("k", system="S", tools=[], seen="a", messages=went, closing=turn(""))
+    assert "k" not in r._chats
 
 
 @pytest.mark.parametrize(
-    ("system", "tools", "seen", "static"),
+    ("system", "tools", "seen"),
     [
-        ("S2", ["declare"], "a\nb\nc", ""),  # the prompt changed
-        ("S", ["declare", "resist"], "a\nb\nc", ""),  # the tools changed
-        ("S", ["declare"], "a\nc", ""),  # the story was cut or taken back
-        ("S", ["declare"], "a\nb\nc", "BOOK"),  # the fixed block changed
-        ("S", ["declare"], "a\nb\n" + "c" * runner_mod.CHAT_GROWTH_MAX, ""),  # grown too long
+        ("S2", ["declare"], "a\nb\nc"),  # the prompt changed
+        ("S", ["declare", "resist"], "a\nb\nc"),  # the tools changed
+        ("S", ["declare"], "a\nc"),  # the story was cut or taken back
+        ("S", ["declare"], "a\nb\n" + "c" * runner_mod.CHAT_GROWTH_MAX),  # grown too long
     ],
 )
 def test_a_kept_chat_starts_over_when_it_no_longer_fits(
-    system: str, tools: list[str], seen: str, static: str
+    system: str, tools: list[str], seen: str
 ) -> None:
     r = make(FakeLlm([]), FakeStore())
     held = [runner_mod._TOOLS["declare"]]
     first = r._chat("k", system="S", tools=held, seen="a\nb", tail="t")
-    r._keep_chat("k", system="S", tools=held, seen="a\nb", messages=first)
+    r._keep_chat("k", system="S", tools=held, seen="a\nb", messages=first, closing=turn("Ok."))
+    assert len(r._chat("k", system="S", tools=held, seen="a\nb\nc", tail="t")) == 3
     offered = [runner_mod._TOOLS[n] for n in tools]
-    sent = r._chat("k", system=system, tools=offered, seen=seen, tail="t", static=static)
+    sent = r._chat("k", system=system, tools=offered, seen=seen, tail="t")
     assert len(sent) == 1 and "THE GAME SO FAR" in sent[0].text  # type: ignore[union-attr]
 
 
 def test_only_the_most_recent_chats_are_kept() -> None:
     r = make(FakeLlm([]), FakeStore())
     for n in range(runner_mod.CHATS_KEPT + 1):
-        r._keep_chat(f"k{n}", system="S", tools=[], seen="", messages=[UserMessage("x")])
+        r._keep_chat(
+            f"k{n}", system="S", tools=[], seen="", messages=[UserMessage("x")], closing=turn("y")
+        )
     assert "k0" not in r._chats and f"k{runner_mod.CHATS_KEPT}" in r._chats
+    assert len(r._chats) == runner_mod.CHATS_KEPT

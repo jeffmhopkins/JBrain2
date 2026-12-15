@@ -573,7 +573,7 @@ class _Chat:
     the referee 24,719 of its 32-40k (docs/reference/PROMPT_CACHE.md, "A follow-up is an
     exact extension")."""
 
-    # What the chat was opened with: its system prompt, its tools and its fixed block.
+    # What the chat was opened with: its system prompt and its tools.
     identity: tuple[str, ...]
     # The transcript text it has read so far: a new call reads only what follows it.
     seen: str
@@ -1443,18 +1443,7 @@ class RpgRunner:
             + list(info.facts)
         )
         ref = isinstance(table, TravellerTable)
-        # The chapter's text is fixed for the chat: it opens it, read once, not with each sheet.
-        static = ""
         if ref:
-            static = (
-                adventure.adventure_text(
-                    info.adventure.body if info.adventure is not None else None,
-                    info.sections,
-                    _section_key,
-                )
-                if info.books and info.source
-                else ""
-            )
             sheet = referee.referee_sheet(
                 table.state,
                 kind=info.kind,
@@ -1465,6 +1454,13 @@ class RpgRunner:
                 books=info.books,
                 sections=info.sections,
                 stories=info.stories,
+                adventure=adventure.adventure_text(
+                    info.adventure.body if info.adventure is not None else None,
+                    info.sections,
+                    _section_key,
+                )
+                if info.books and info.source
+                else "",
             )
         else:
             sheet = gm_sheet(
@@ -1499,9 +1495,7 @@ class RpgRunner:
         painter = self._pictures()
         if painter is not None and await painter.wanted(ctx, game):
             tools.append(_TOOLS[PICTURE_TOOL])
-        messages = self._chat(
-            key, system=system, tools=tools, seen=story, tail=f"{sheet}\n\n{ask}", static=static
-        )
+        messages = self._chat(key, system=system, tools=tools, seen=story, tail=f"{sheet}\n\n{ask}")
 
         def keep(closing: LlmTurn | None = None) -> None:
             self._keep_chat(
@@ -1511,7 +1505,6 @@ class RpgRunner:
                 seen=story,
                 messages=messages,
                 closing=closing,
-                static=static,
             )
 
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
@@ -1522,8 +1515,7 @@ class RpgRunner:
         # The narration check (M6): what this turn said, the tools it called and the text that
         # backs a figure, from the rolls since the referee last spoke and this turn's results.
         # The sheet backs a credit figure too: a balance or a price it shows is not news.
-        backing = f"{static}\n{sheet}" if static else sheet
-        check = _NarrationCheck(_since_referee(table), _dead_names(notes), backing) if ref else None
+        check = _NarrationCheck(_since_referee(table), _dead_names(notes), sheet) if ref else None
         rounds = REFEREE_ROUNDS if ref else GM_ROUNDS
         closing: LlmTurn | None = None
         for round_no in range(rounds):
@@ -1562,7 +1554,9 @@ class RpgRunner:
             _note_context(table, "gm", turn, effort)
             if tuning.show_thinking:
                 table.thought("gm", "gm", turn.reasoning, effort)
-            # Back on track: the rounds after it think as usual, untold.
+            # Back on track: the rounds after it think as usual, untold. The chat keeps the
+            # nudge it was answered after, so the next call extends what the slot cached.
+            messages[:] = asked
             cut = False
             table.narrate(turn.text or "")
             calls = list(turn.tool_calls or ())
@@ -2936,20 +2930,17 @@ class RpgRunner:
         tools: Sequence[LlmTool],
         seen: str,
         tail: str,
-        static: str = "",
     ) -> list[LlmMessage]:
         """The messages for a call on chat `key`: the kept chat and one new message with the
         lines since it last read and `tail` (the sheet as it stands and the ask), or a fresh
-        opening when the chat is new, changed, cut or grown past `CHAT_GROWTH_MAX`. `static`
-        opens a fresh chat before the transcript, so a block fixed for the chat (the
-        adventure's text) is read once, not with every sheet."""
+        opening when the chat is new, changed, cut or grown past `CHAT_GROWTH_MAX`."""
         held = self._chats.get(key)
-        identity = (system, *(t.name for t in tools), static)
+        identity = (system, *(t.name for t in tools))
         if (
             held is not None
             and held.identity == identity
             and seen.startswith(held.seen)
-            and sum(_chars(m) for m in held.messages[1:]) + len(seen) - len(held.seen)
+            and sum(_chars(m) for m in held.messages[1:]) + len(seen) - len(held.seen) + len(tail)
             <= CHAT_GROWTH_MAX
         ):
             new = seen[len(held.seen) :].strip("\n")
@@ -2960,8 +2951,7 @@ class RpgRunner:
                     f"{went}\n\nAs it stands now (this replaces every earlier sheet):\n{tail}"
                 ),
             ]
-        head = f"{static}\n\n" if static else ""
-        return [UserMessage(f"{head}THE GAME SO FAR\n{seen}\n\n{tail}")]
+        return [UserMessage(f"THE GAME SO FAR\n{seen}\n\n{tail}")]
 
     def _keep_chat(
         self,
@@ -2972,7 +2962,6 @@ class RpgRunner:
         seen: str,
         messages: Sequence[LlmMessage],
         closing: LlmTurn | None = None,
-        static: str = "",
     ) -> None:
         """Keeps chat `key` as its last call left it: `messages` as sent, then `closing`, the
         answer that ended it, if it is not in them yet. A tool call it made is answered "Done."
@@ -2984,7 +2973,11 @@ class RpgRunner:
             if calls:
                 kept.append(ToolResultMessage([ToolResult(c.id, "Done.") for c in calls]))
         self._chats.pop(key, None)
-        self._chats[key] = _Chat((system, *(t.name for t in tools), static), seen, kept)
+        if not kept or isinstance(kept[-1], UserMessage):
+            # Nothing answered its last message (an empty turn, a note it never took up):
+            # the next call starts afresh rather than send two user messages in a row.
+            return
+        self._chats[key] = _Chat((system, *(t.name for t in tools)), seen, kept)
         while len(self._chats) > CHATS_KEPT:
             self._chats.pop(next(iter(self._chats)))
 
@@ -3391,6 +3384,8 @@ class RpgRunner:
                 ):
                     return False
                 table.take_back(pending["seat"], why)
+                # The struck words sit in the GM's chat as its own: it starts over without them.
+                self._chats.pop(f"rpg-gm-{game}", None)
                 await self._save(
                     ctx, game, table, "playing", sent=seen, campaign_id=row.campaign_id
                 )

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from jbrain.llm.types import UserMessage
 from jbrain.rpg.traveller import adventure as adv
 from tests.unit.test_rpg_runner import CTX, call, settle
 from tests.unit.test_rpg_traveller_runner import SEATS, Books, Referee, TStore, make, world
@@ -50,8 +51,11 @@ async def _play(
 
 
 def _referee_texts(llm: Referee) -> list[str]:
+    # Each call's newest user message: a kept chat puts the sheet as it stands last.
     return [
-        c["messages"][0].text for c in llm.calls if "referee of a Traveller game" in c["system"]
+        [m for m in c["messages"] if isinstance(m, UserMessage)][-1].text
+        for c in llm.calls
+        if "referee of a Traveller game" in c["system"]
     ]
 
 
