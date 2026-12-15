@@ -108,6 +108,7 @@ _TASK_LABELS: dict[str, str] = {
     "browse.step": "browsing a page",
     "research.title": "titling a report",
     "music.title": "naming a song",
+    "agent.script_repair": "fixing a word in the wrong language",
     "pet.turn": "pet answering",
     "pet.thought": "pet daydreaming",
     "pet.statue": "pet building a statue",
@@ -125,7 +126,14 @@ _TASK_LABELS: dict[str, str] = {
     "intake.materialize": "reading an intake",
 }
 _ASSISTANT_TASKS = frozenset(
-    {"agent.turn", "agent.vision", "browse.step", "research.title", "music.title"}
+    {
+        "agent.turn",
+        "agent.vision",
+        "browse.step",
+        "research.title",
+        "music.title",
+        "agent.script_repair",
+    }
 )
 
 

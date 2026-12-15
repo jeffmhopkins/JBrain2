@@ -1,0 +1,217 @@
+"""A stray foreign-script word in a streamed answer is held back and repaired before the owner
+sees it (agent/script_guard.py), and the agent loop streams the repaired text."""
+
+import asyncio
+
+import pytest
+
+from jbrain.agent import script_guard
+from jbrain.agent.contracts import TextDelta
+from jbrain.agent.loop import AgentLoop
+from jbrain.agent.script_guard import (
+    TASK,
+    ScriptGuard,
+    foreign_runs,
+    has_foreign,
+    make_repairer,
+    script_of,
+)
+from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.db.session import SessionContext
+from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
+from jbrain.llm.slot_roles import SlotRole
+
+ROUTES = {"agent.turn": ("xai", "grok-4.3"), TASK: ("xai", "grok-4.3")}
+SLIP = "If you want, I can make it a圣诞-scarfed penguin to match the Christmas tree one."
+FIXED = "If you want, I can make it a Christmas-scarfed penguin to match the Christmas tree one."
+
+
+class Repairs:
+    """A scripted repairer that records what it was asked."""
+
+    def __init__(self, answer: list[str] | None | Exception):
+        self.answer = answer
+        self.calls: list[tuple[str, int, str]] = []
+
+    async def __call__(self, passage: str, count: int, question: str) -> list[str] | None:
+        self.calls.append((passage, count, question))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def guard(
+    repairs: Repairs, *, owner_text: str = "add a penguin", sources: list[str] | None = None
+) -> ScriptGuard:
+    return ScriptGuard(repairs, owner_text=owner_text, question=owner_text, sources=sources or [])
+
+
+async def stream(g: ScriptGuard, chunks: list[str]) -> list[str]:
+    out = [await g.feed(c) for c in chunks]
+    out.append(await g.flush())
+    return out
+
+
+def test_scripts_are_told_apart() -> None:
+    assert script_of("圣") == "han"
+    assert script_of("한") == "hangul"
+    assert script_of("カ") == "kana"
+    assert script_of("ж") == "cyrillic"
+    assert script_of("ก") == "thai"
+    for ch in "aé—€🙂ñ":
+        assert script_of(ch) is None
+    assert foreign_runs("a圣诞-b 한국 c") == [(1, 3), (6, 8)]
+    assert not has_foreign("café — naïve 🙂")
+
+
+async def test_a_slip_is_held_and_never_streamed() -> None:
+    repairs = Repairs([" Christmas"])
+    out = await stream(
+        guard(repairs),
+        [
+            "If you want, I can make it a",
+            "圣",
+            "诞-scarfed penguin",
+            " to match the Christmas tree one.",
+        ],
+    )
+    assert "".join(out) == FIXED
+    # Nothing from the held stretch went out before the repair answered.
+    assert out[0] == "If you want, I can make it a"
+    assert not any(has_foreign(part) for part in out)
+    passage, count, question = repairs.calls[0]
+    assert count == 1 and question == "add a penguin"
+    assert "make it a⟦圣诞⟧-scarfed" in passage
+
+
+async def test_a_stretch_closes_once_enough_clean_text_follows() -> None:
+    repairs = Repairs([" Christmas"])
+    g = guard(repairs)
+    assert await g.feed("I can make it a圣诞-scarfed") == "I can make it a"
+    released = await g.feed(" penguin to match the Christmas tree one.\n")
+    assert released == " Christmas-scarfed penguin to match the Christmas tree one.\n"
+    assert await g.flush() == ""
+
+
+async def test_clean_text_streams_untouched_with_no_call() -> None:
+    repairs = Repairs([])
+    chunks = ["Plain ", "English, ", "café 🙂."]
+    assert await stream(guard(repairs), chunks) == [*chunks, ""]
+    assert repairs.calls == []
+
+
+async def test_a_script_the_owner_wrote_is_meant() -> None:
+    repairs = Repairs(["x"])
+    text = "You wrote 圣诞快乐, which means Merry Christmas."
+    out = await stream(guard(repairs, owner_text="what does 圣诞快乐 mean?"), [text])
+    assert "".join(out) == text
+    assert repairs.calls == []
+
+
+async def test_a_run_quoted_from_a_tool_result_is_meant() -> None:
+    repairs = Repairs(["x"])
+    text = "The store is called 大和 and opens at nine tomorrow morning."
+    out = await stream(guard(repairs, sources=["Store: 大和 (Yamato), opens 9am"]), [text])
+    assert "".join(out) == text
+    assert repairs.calls == []
+
+
+async def test_code_fences_are_left_alone() -> None:
+    repairs = Repairs(["x"])
+    chunks = ["```python\n", 'print("你好")\n', "```\n", "Done."]
+    out = await stream(guard(repairs), chunks)
+    assert "".join(out) == "".join(chunks)
+    assert repairs.calls == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [None, [], [" Christmas", "extra"], ["圣诞节"], RuntimeError("slot busy")],
+    ids=["nothing", "too-few", "too-many", "still-foreign", "raises"],
+)
+async def test_an_unusable_repair_keeps_the_original(answer: list[str] | None | Exception) -> None:
+    out = await stream(guard(Repairs(answer)), [SLIP])
+    assert "".join(out) == SLIP
+
+
+async def test_a_run_the_repair_says_is_meant_stays() -> None:
+    text = "In Japanese you say ありがとう (arigatou) to thank someone politely."
+    out = await stream(
+        guard(Repairs(["ありがとう"]), owner_text="how to say thanks in Japanese"), [text]
+    )
+    assert "".join(out) == text
+
+
+async def test_a_slow_repair_times_out_to_the_original(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(script_guard, "_TIMEOUT_S", 0.01)
+
+    async def slow(passage: str, count: int, question: str) -> list[str] | None:
+        await asyncio.sleep(1)
+        return [" Christmas"]
+
+    g = ScriptGuard(slow, owner_text="", question="")
+    assert "".join(await stream(g, [SLIP])) == SLIP
+
+
+async def test_a_long_foreign_stretch_is_released_without_waiting_for_the_end() -> None:
+    repairs = Repairs(["x"] * 1)
+    g = guard(repairs)
+    out = await g.feed("Here: " + "汉" * 900)
+    assert out.startswith("Here: ") and len(out) > len("Here: ")
+    assert repairs.calls
+
+
+async def test_the_repairer_runs_the_task_in_the_small_slot_on_the_chat_model() -> None:
+    fake = FakeLlmClient(responses=['{"replacements": [" Christmas"]}'])
+    router = LlmRouter({"xai": fake}, ROUTES)
+    repair = make_repairer(router)
+    assert await repair("make it a⟦圣诞⟧-scarfed", 1, "add a penguin") == [" Christmas"]
+    call = fake.calls[0]
+    assert call["model"] == "grok-4.3"
+    assert call["json_schema"] is not None
+    assert "add a penguin" in call["user_text"] and "⟦圣诞⟧" in call["user_text"]
+    assert TASK == "agent.script_repair"
+
+
+async def test_the_repairer_returns_none_on_a_malformed_reply() -> None:
+    fake = FakeLlmClient(responses=['{"replacements": "Christmas"}'])
+    router = LlmRouter({"xai": fake}, ROUTES)
+    assert await make_repairer(router)("a⟦圣诞⟧", 1, "q") is None
+
+
+def test_the_task_is_a_small_slot_follower() -> None:
+    from jbrain.llm.router import _FOLLOW_PRIMARY_MODEL, TASK_DEFAULTS
+    from jbrain.llm.slot_roles import TASK_ROLES
+
+    assert TASK in TASK_DEFAULTS and TASK in _FOLLOW_PRIMARY_MODEL
+    assert TASK_ROLES[TASK] is SlotRole.SMALL
+
+
+async def test_the_loop_streams_and_keeps_the_repaired_answer() -> None:
+    turns = [LlmTurn(SLIP, (), "end_turn", LlmUsage(1, 1))]
+    fake = FakeLlmClient(
+        turns=turns,
+        stream_chunks=[
+            [
+                "If you want, I can make it a",
+                "圣诞",
+                "-scarfed penguin",
+                " to match the Christmas tree one.",
+            ]
+        ],
+        responses=['{"replacements": [" Christmas"]}'],
+    )
+    router = LlmRouter({"xai": fake}, ROUTES)
+    loop = AgentLoop(router, ToolRegistry([]))
+    events = [
+        e
+        async for e in loop.run_stream(
+            session=SessionContext(principal_kind="owner"),
+            scopes=("general",),
+            conversation=[UserMessage(text="put a penguin on her hand")],
+        )
+    ]
+    deltas = [e.text for e in events if isinstance(e, TextDelta)]
+    assert "".join(deltas) == FIXED
+    assert not any(has_foreign(d) for d in deltas)
+    assert "put a penguin on her hand" in fake.calls[0]["user_text"]

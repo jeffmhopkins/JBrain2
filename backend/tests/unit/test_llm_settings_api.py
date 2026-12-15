@@ -88,6 +88,7 @@ def test_get_defaults_grok_and_low_for_empty_store(
         "research.title",
         "music.title",
         "browse.step",
+        "agent.script_repair",
     }
     effort = {t["id"]: t["reasoning_effort"] for t in body["tasks"]}
     assert all(t["provider"] == "grok" for t in body["tasks"])
