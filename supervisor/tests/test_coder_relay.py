@@ -734,7 +734,7 @@ def test_main(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(relay, "run", fake_run)
     monkeypatch.setattr(sys, "argv", ["coder-relay"])
     assert relay.main() == 0
-    assert seen == [relay.Config()]
+    assert seen == [relay.Config(subagent_tap=True)]
 
 
 async def test_close_drops_live_terminals(tmp_path: Path) -> None:

@@ -286,6 +286,21 @@ def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
     assert not app.state.jcode_llm_swap_lock.locked()
 
 
+def test_a_subagent_call_is_placed_on_its_own_key_and_its_usage_named() -> None:
+    usage = {"prompt_tokens": 70, "completion_tokens": 3}
+    chunks = [b'data: {"choices":[],"usage":' + json.dumps(usage).encode() + b"}\n\n"]
+    app, session, _ = _app(upstream=Upstream(chunks))
+    headers = {
+        **AUTH,
+        "x-opencode-session-id": "ses_child",
+        "x-opencode-parent-session-id": "ses_root",
+    }
+    r = _client(app).post(URL, json=_body(stream=True), headers=headers)
+    assert r.status_code == 200
+    assert app.state.kv_prefix.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk:sub0", 0)]
+    assert session.stats.usage[0]["child"] == "ses_child"
+
+
 def test_a_non_streamed_completion_is_scrubbed_whole() -> None:
     body = {
         "choices": [{"message": {"content": "ok"}}],

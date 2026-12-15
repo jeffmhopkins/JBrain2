@@ -740,6 +740,35 @@ async def test_usage_reaches_the_context_meter(monkeypatch: pytest.MonkeyPatch) 
     await _finish(live)
 
 
+async def test_a_subagent_streams_into_its_task_call_s_fan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rn, "context_window", lambda model: 65536)
+
+    def task(agent: Agent, _msg: dict[str, Any]) -> None:
+        agent.notify(update("tool_call", toolCallId="t1", title="task", kind="think"))
+        started = {"sessionUpdate": "subagent_started", "agent": "explore", "title": "look"}
+        for session in (agent.session_id, "ses_other"):
+            params = {"sessionId": session, "toolCallId": "t1", "child": "ses_c", "update": started}
+            agent.emit({"jsonrpc": "2.0", "method": "_jbrain/subagent", "params": params})
+
+    agent = Agent(on_prompt=task)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "subagent_progress" in _types(live))
+    runner.on_usage(SID, {"prompt_tokens": 50, "completion_tokens": 5, "child": "ses_c"})
+    runner.on_usage(SID, {"prompt_tokens": 50, "completion_tokens": 5, "child": "ses_unknown"})
+    events = _events(live)
+    # Only the turn's own session's notification counts, once.
+    assert [e["type"] for e in events].count("subagent_spawned") == 1
+    (used,) = [e for e in events if e["type"] == "subagent_usage"]
+    assert (used["tool_call_id"], used["used"], used["context_window"]) == ("t1", 55, 65536)
+    # A child's fill is its own row's, never the session's meter.
+    assert "usage" not in _types(live)
+    live.cancel()
+    await _finish(live)
+
+
 def test_context_window_is_the_jcode_slot_s_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     pool = SimpleNamespace(cap=lambda role: 131072)
     monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: pool)

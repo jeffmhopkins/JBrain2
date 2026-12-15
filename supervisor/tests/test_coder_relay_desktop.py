@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import importlib.util
 import json
 import struct
@@ -270,7 +271,8 @@ def test_main_reads_the_desktop_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     assert relay.main() == 0
     monkeypatch.setenv("CODER_DESKTOP", "yes")
     assert relay.main() == 0
-    assert seen == [relay.Config(desktop=relay.DESKTOP_ARGV), relay.Config()]
+    tapped = relay.Config(subagent_tap=True)
+    assert seen == [dataclasses.replace(tapped, desktop=relay.DESKTOP_ARGV), tapped]
 
 
 # --- /vnc -----------------------------------------------------------------------------

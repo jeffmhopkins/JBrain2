@@ -1147,7 +1147,8 @@ export function useFullBrain(
         // A child was just minted server-side (children persist eagerly) — refresh the
         // sessions list so the manager's rail shows the sub-agent nested under this chat
         // WHILE it runs, not only after the turn settles.
-        if (event.type === "subagent_spawned") reloadSessions();
+        // A Coder child is an OpenCode session in the sandbox, never in the list.
+        if (event.type === "subagent_spawned" && mode !== "coder") reloadSessions();
         // The top bar reads the session list, which otherwise refreshes only at settle —
         // minutes into a research turn. Re-read it so the server's cleaned title shows now.
         if (event.type === "tool_call" && event.name === "name_session") {

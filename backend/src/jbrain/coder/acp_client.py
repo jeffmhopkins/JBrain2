@@ -4,8 +4,9 @@ security path, held to 100% coverage.
 The far end is OpenCode inside the sandbox, so it is hostile. The client advertises no
 file-system and no terminal capability (`CLIENT_CAPABILITIES`), so every tool runs inside
 the sandbox, and it answers only two agent-to-client methods: `session/update` (a
-notification, handed to the runner) and `session/request_permission` (answered `allow`, and
-logged, since the config already allows everything and one arriving means a config gap).
+notification, handed to the runner, as is the relay's own `_jbrain/subagent`) and
+`session/request_permission` (answered `allow`, and logged, since the config already allows
+everything and one arriving means a config gap).
 Every other request is refused with JSON-RPC's method-not-found; any other notification is
 dropped. Each frame is checked before it is parsed: the WebSocket's `max_size` refuses one
 over 8 MiB and its `max_queue` holds at most `MAX_QUEUE` (2) unread, so a flood buffers at
@@ -62,6 +63,11 @@ PROTOCOL_VERSION: Final = 1
 METHOD_NOT_FOUND: Final = -32601
 _HEAD: Final = struct.Struct("!QB")
 
+# The relay's subagent tap (`coder_relay.SubagentTap`): a `task` call's child session's
+# steps, which OpenCode's ACP never forwards. Handed to `on_update` as
+# `{"sessionId": ..., SUBAGENT: params}`.
+SUBAGENT_METHOD: Final = "_jbrain/subagent"
+SUBAGENT: Final = "subagent"
 # (params of a session/update, its relay sequence) -> None
 OnUpdate = Callable[[dict[str, Any], int], Awaitable[None]]
 # A relay event: {"relay": "hello" | "gap" | "started" | "exit" | "oversize", ...}
@@ -278,7 +284,11 @@ class AcpConnection:
             return
         params = msg.get("params")
         if method == "session/update" and isinstance(params, dict):
-            await self._on_update(params, seq)
+            await self._on_update({k: v for k, v in params.items() if k != SUBAGENT}, seq)
+        elif method == SUBAGENT_METHOD and isinstance(params, dict):
+            # The relay's own notification, not OpenCode's: kept apart under `SUBAGENT`, so
+            # an agent's update can never be read as one or the other way round.
+            await self._on_update({"sessionId": params.get("sessionId"), SUBAGENT: params}, seq)
         else:
             log.info("coder.acp_notification_dropped method=%s", method[:80])
 
