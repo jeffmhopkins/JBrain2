@@ -55,8 +55,8 @@ timers, no Math.random, no network, no http links. Fonts by installed name ("Not
 "DejaVu Sans", "DejaVu Serif"; "Noto Serif" fails the lint). Assets only as `assets/<name>`
 from video_assets.
 
-Numbers come from a tool, not your thinking. Before you write the page, make ONE `run_python`
-call for every number it needs (positions, sizes, path points, timings, easing keyframes) and
+Numbers come from a tool, not your thinking. Before you write the page or a revision, make one
+`run_python` call for every number it needs (positions, sizes, path points, timings, easing keyframes) and
 copy its output in. Never estimate a text's width: lay text out with CSS (flexbox, centering,
 `text-align`) so no width is needed, and let the stills show whether it fits.
 
