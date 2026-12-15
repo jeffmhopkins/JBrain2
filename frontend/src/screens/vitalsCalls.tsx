@@ -16,16 +16,16 @@ import {
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import { vitalsClockOffset } from "../hostVitals";
 
-/** The features the page colors by, in a fixed order so a color always means one thing. */
+/** The features the page colors by, in a fixed order so a color always means one thing.
+ *  The order is also the stack's, bottom up: the four busiest first. Renders hold the GPU
+ *  with no model call behind them; their lanes come from the box's own render record. */
 export const ACTIVITIES = [
-  { key: "chat", name: "Chat & assistant", color: "var(--steel)" },
-  { key: "games", name: "Games & creatures", color: "var(--amber)" },
-  { key: "coder", name: "Coder", color: "var(--violet)" },
-  { key: "jobs", name: "Background jobs", color: "var(--green)" },
-  // Renders hold the GPU with no model call behind them; their lanes come from the box's own
-  // render record. Images in rose (violet is Coder's), music in the launcher's teal.
-  { key: "images", name: "Images", color: "var(--rose)" },
-  { key: "music", name: "Music", color: "var(--teal)" },
+  { key: "chat", name: "Chat & assistant", color: "var(--lane-chat)" },
+  { key: "jobs", name: "Background jobs", color: "var(--lane-jobs)" },
+  { key: "images", name: "Images", color: "var(--lane-images)" },
+  { key: "music", name: "Music", color: "var(--lane-music)" },
+  { key: "games", name: "Games & creatures", color: "var(--lane-games)" },
+  { key: "coder", name: "Coder", color: "var(--lane-coder)" },
 ] as const;
 
 export function activityColor(key: string): string {

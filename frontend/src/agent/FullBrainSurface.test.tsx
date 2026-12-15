@@ -318,12 +318,10 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("eggs")).toBeInTheDocument();
   });
 
-  // The inline plan_card is kept only on the ORIGINAL turn that drafted the plan (the card
-  // emitted while the plan was a `not_approved` draft). That card stays put and, being live,
-  // reconciles to show the plan's current state as its anchored transcript record. The
-  // plan_cards jerv re-emits on later continuation step turns (emitted while `in_work`) are
-  // dropped — the working plan lives behind the composer pill and the status-line countdown.
-  // The gate keys off the VIEW's own frozen payload status, so it is a per-card decision.
+  // The inline plan_card is a draft's card: it shows only while the session's plan awaits
+  // approval. Once approved, the working plan lives behind the composer pill alone (owner,
+  // 2026-12-15), and the cards jerv re-emits on continuation step turns (frozen `in_work`)
+  // never show.
   const planTurn = (status = "not_approved"): TranscriptTurn[] => [
     { role: "user", content: "make a plan", tools: [] },
     {
@@ -373,36 +371,63 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".plan-card")).toBeInTheDocument();
   });
 
-  it("keeps the original draft-emitted plan_card after approval, reconciled to the live status", async () => {
-    const getPlan = vi.spyOn(api, "getPlan").mockResolvedValue({
-      plan_id: "p1",
-      session_id: "s1",
-      body: "# Trip\n- [x] book",
-      status: "in_work",
-      updated_at: "2026-06-12T00:00:00Z",
-      results: [],
-      continuation_due_at: null,
-      awaiting_owner: false,
-      continuations_used: 0,
-      max_continuations: 20,
-    });
+  it("drops the draft plan_card once the plan is approved: the composer pill carries it", async () => {
+    const getPlan = vi.spyOn(api, "getPlan");
     render(
       <Harness
         d={deps({
-          listSessions: vi.fn(async () => [session({ plan_status: "in_work" })]),
+          listSessions: vi.fn(async () => [session({ plan_status: "approved" })]),
           // The original turn's card was emitted while the plan was still a draft.
           getTranscript: vi.fn(async () => planTurn("not_approved")),
         })}
       />,
     );
     await waitFor(() => screen.getByLabelText("Conversation"));
-    // The original card stays put and reconciles to the live in-work state (no more Approve).
     expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
-    expect(document.querySelector(".plan-card")).toBeInTheDocument();
-    await waitFor(() => expect(getPlan).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument(),
+    expect(document.querySelector(".plan-card")).not.toBeInTheDocument();
+    expect(getPlan).not.toHaveBeenCalled();
+  });
+
+  it("keeps an older plan's draft card out when a newer plan is drafted", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const card = (id: string): TranscriptTurn => ({
+      role: "assistant",
+      content: `Plan ${id}.`,
+      tools: [
+        {
+          id: `c-${id}`,
+          name: "write_plan",
+          ok: true,
+          sources: [],
+          view: {
+            view: "plan_card",
+            surface: "inline",
+            data: {
+              plan_id: id,
+              session_id: "s1",
+              body: `# ${id}\n- [ ] go`,
+              status: "not_approved",
+            },
+            refs: [],
+          },
+        },
+      ],
+    });
+    const { container } = render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "not_approved" })]),
+          getTranscript: vi.fn(async () => [card("A"), card("B")]),
+        })}
+      />,
     );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("Plan B.")).toBeInTheDocument();
+    const cards = container.querySelectorAll(".plan-card");
+    expect(cards).toHaveLength(1);
+    expect(
+      screen.getByText("Plan B.").closest(".bubble")?.querySelector(".plan-card"),
+    ).not.toBeNull();
   });
 
   it("drops a plan_card re-emitted on a continuation step turn", async () => {
@@ -918,6 +943,83 @@ describe("FullBrainSurface", () => {
     expect(media?.querySelector(".tv-genimg")).not.toBeNull();
     // The Worked disclosure rides the reply bubble (the turn still ran one tool).
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
+  });
+
+  it("sets each card where its call ran, so images and cards follow the prose in order", async () => {
+    const image = (id: string): ChatEvent => ({
+      type: "tool_view",
+      tool_call_id: id,
+      view: {
+        view: "generated_image",
+        surface: "inline",
+        data: { image_id: `img_${id}`, kind: "generate", prompt: "a", width: 64, height: 64 },
+        refs: [],
+      },
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "First shots.\n\n" };
+      yield { type: "tool_call", id: "g1", name: "generate_image", arguments: { prompt: "a" } };
+      yield { type: "tool_result", tool_call_id: "g1", ok: true, summary: "generated" };
+      yield image("g1");
+      yield { type: "text_delta", text: "Now the plan.\n\n" };
+      yield { type: "tool_call", id: "p1", name: "write_plan", arguments: {} };
+      yield { type: "tool_result", tool_call_id: "p1", ok: true, summary: "planned" };
+      yield {
+        type: "tool_view",
+        tool_call_id: "p1",
+        view: {
+          view: "plan_card",
+          surface: "inline",
+          data: {
+            plan_id: "p1",
+            session_id: "s1",
+            body: "# Trip\n- [ ] book",
+            status: "not_approved",
+          },
+          refs: [],
+        },
+      };
+      yield { type: "text_delta", text: "Last shot.\n\n" };
+      yield { type: "tool_call", id: "g2", name: "generate_image", arguments: { prompt: "b" } };
+      yield { type: "tool_result", tool_call_id: "g2", ok: true, summary: "generated" };
+      yield image("g2");
+      yield { type: "text_delta", text: "All done." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const { container } = render(
+      <Harness
+        d={deps({
+          chat: answer,
+          listSessions: vi.fn(async () => [session({ plan_status: "not_approved" })]),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(screen.getByText("All done.")).toBeInTheDocument());
+
+    // Prose, picture, prose + plan card + prose, picture, closing prose: in the order it ran.
+    const bubbles = [...container.querySelectorAll(".bubble.ai")];
+    const shape = bubbles.map((b) => {
+      if (b.classList.contains("bubble-media")) return "img";
+      const parts: string[] = [];
+      for (const n of b.querySelectorAll(".plan-card, .md > p, p")) {
+        if (n.closest(".plan-card") && !n.classList.contains("plan-card")) continue;
+        if (n.closest(".fb-activity, .tool-view") && !n.classList.contains("plan-card")) continue;
+        parts.push(n.classList.contains("plan-card") ? "[plan]" : (n.textContent ?? ""));
+      }
+      return [...new Set(parts)].join(" | ");
+    });
+    expect(shape).toEqual([
+      "First shots.",
+      "img",
+      "Now the plan. | [plan] | Last shot.",
+      "img",
+      expect.stringMatching(/^All done\./),
+    ]);
+    expect(bubbles[1]?.querySelector("[data-image-id='img_g1'], img")).not.toBeNull();
   });
 
   it("runs one steady bar from the sampler's steps into the finish", async () => {

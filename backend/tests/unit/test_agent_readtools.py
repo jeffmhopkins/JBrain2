@@ -1583,10 +1583,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f2a7e334783b73e0668f2cdeae77e2a1da6a746475e0670d2d66a2847da71d9f",
         ),
+        # v3: spectrum takes two colors to blend ("purple and cyan").
         "make_video.tool": (
             "make_video",
-            2,
-            "a717ca4604d8012060f4134619ec9d644b6505f9f0593953a28e09a4aae9a4d6",
+            3,
+            "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
         "check_video.tool": (
             "check_video",

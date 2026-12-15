@@ -579,7 +579,7 @@ async def test_weak_downbeats_are_flagged_and_bar_length_falls_back_to_tempo(env
     weak = _analysis(duration=20.0, bpm=120.0, confidence=0.3)
     env.analysis = AudioAnalysis(**{**weak.__dict__, "downbeats": []})
     out = await env.call(audio=ATT_SONG)
-    assert "0 bars" in out and "(weak, so recipes cut evenly)" in out
+    assert "0 bars" in out and "too few bars, so recipes cut evenly" in out
     assert "bar every 2.00 s" in out
 
 

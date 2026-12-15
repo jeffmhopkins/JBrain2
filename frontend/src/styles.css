@@ -29215,10 +29215,6 @@ button.task-band:active {
   overflow: visible;
 }
 
-.stacked-plot path {
-  fill-opacity: 0.82;
-}
-
 .stacked-plot .rest {
   fill: var(--text-3);
   fill-opacity: 0.35;

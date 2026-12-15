@@ -21,16 +21,19 @@ from pydantic import BaseModel, Field, StrictBool
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
+from jbrain.rpg.campaign import NotFoundError
 from jbrain.rpg.pictures import (
     PictureBusyError,
     PicturesUnavailableError,
     ScenePainter,
     face_book,
     look_book,
+    place_token,
     scene_start,
     visible,
 )
-from jbrain.rpg.store import PictureRow, SqlRpg
+from jbrain.rpg.setting import Setting
+from jbrain.rpg.store import ArtRow, PictureRow, SqlRpg
 from jbrain.rpg.table import taken_back
 
 log = structlog.get_logger()
@@ -87,19 +90,25 @@ def _store(request: Request) -> SqlRpg:
     return cast(SqlRpg, store)
 
 
-async def _pack_look(request: Request, ctx: SessionContext, store: SqlRpg, campaign_id: int) -> str:
-    """The game's pack's own picture look (RPG_PACK_ART_PLAN.md A1), or none: a picture
-    paints in the house style alone rather than not at all."""
-    library = getattr(getattr(request.app.state, "rpg_campaigns", None), "library", None)
+def _library(request: Request) -> Any:
+    return getattr(getattr(request.app.state, "rpg_campaigns", None), "library", None)
+
+
+async def _pack(
+    request: Request, ctx: SessionContext, store: SqlRpg, campaign_id: int
+) -> Setting | None:
+    """The game's pack, for its pictures' look and art (RPG_PACK_ART_PLAN.md), or None: a
+    picture paints in the house style alone rather than not at all."""
+    library = _library(request)
     if library is None:
-        return ""
+        return None
     try:
         campaign = await store.campaign(ctx, campaign_id)
-        setting = None if campaign is None else await library.get(ctx, campaign.setting)
+        got = None if campaign is None else await library.get(ctx, campaign.setting)
     except Exception:  # noqa: BLE001 — a picture paints without its pack's look
         log.warning("rpg.pack_look_failed", campaign=campaign_id, exc_info=True)
-        return ""
-    return str(getattr(setting, "look", "") or "")
+        return None
+    return got if isinstance(got, Setting) else None
 
 
 def picture_url(game: int, p: PictureRow) -> str | None:
@@ -194,7 +203,7 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             faces = await face_book(store, ctx, row.state)
         except Exception:  # noqa: BLE001 — a picture paints without faces rather than not at all
             faces = {}
-        look = await _pack_look(request, ctx, store, row.campaign_id)
+        pack = await _pack(request, ctx, store, row.campaign_id)
         try:
             number = await painter.paint(
                 ctx,
@@ -210,7 +219,10 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
                 if body.what.strip()
                 else scene_start(transcript, len(transcript) - 1),
                 hidden=taken_back(transcript),
-                look=look,
+                look=pack.look if pack is not None else "",
+                pack=pack.id if pack is not None else "",
+                # Words the owner typed may be elsewhere: not painted at the scene's pack place.
+                art_place="" if body.what.strip() else str(scene.get("place") or ""),
             )
         except PictureBusyError as exc:
             raise HTTPException(409, str(exc)) from None
@@ -258,3 +270,51 @@ def _debug_ctx(_p: DebugDep) -> SessionContext:
 
 _routes(router, _owner_ctx, debug=False)
 _routes(debug_router, _debug_ctx, debug=True)
+
+
+class ArtPieceOut(BaseModel):
+    kind: str
+    piece: str
+    status: str
+    reason: str | None
+
+
+PackId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
+
+
+def _progress(rows: list[ArtRow]) -> list[ArtPieceOut]:
+    # A place by its token, never its id: the id is the book's own words.
+    return [
+        ArtPieceOut(
+            kind=r.kind,
+            piece=place_token(r.pack, r.piece, r.prompt) if r.kind == "place" else r.piece,
+            status=r.status,
+            reason=r.reason,
+        )
+        for r in rows
+    ]
+
+
+@debug_router.get("/settings/{pack}/art")
+async def pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
+    """How far a pack's art is painted. Never its words, names or pictures: a pack's places
+    are the GM's, and the owner plays these adventures (RPG_PACK_ART_PLAN.md §1)."""
+    request.state.debug_detail = f"rpg pack art {pack}"
+    return _progress(await _painter(request).art_progress(_DEBUG_OWNER, pack))
+
+
+@debug_router.post("/settings/{pack}/art/paint", status_code=202)
+async def paint_pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
+    """Sync a pack's art with its file and paint what waits, failed pieces again included."""
+    request.state.debug_detail = f"rpg pack art paint {pack}"
+    painter, library = _painter(request), _library(request)
+    if library is None:
+        raise HTTPException(503, "The game isn't available on this box.")
+    if not painter.available():
+        raise HTTPException(503, "The image model isn't on this box; nothing can paint.")
+    try:
+        setting = await library.get(_DEBUG_OWNER, pack)
+    except NotFoundError:
+        raise HTTPException(404, "There is no such setting.") from None
+    await painter.load_art(_DEBUG_OWNER, setting, force=True)
+    return _progress(await painter.art_progress(_DEBUG_OWNER, pack))

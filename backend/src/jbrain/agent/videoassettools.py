@@ -525,7 +525,11 @@ def _track_line(track: dict[str, Any]) -> str:
         return f"{head}, no steady beat (recipes cut evenly)."
     gaps = [b - a for a, b in zip(downbeats, downbeats[1:], strict=False)]
     bar_s = statistics.median(gaps) if gaps else audio_data.BEATS_PER_BAR * 60.0 / bpm
-    trust = "" if confidence >= audio_data.DOWNBEAT_TRUST else " (weak, so recipes cut evenly)"
+    trust = ""
+    if len(downbeats) < 2:
+        trust = " (too few bars, so recipes cut evenly)"
+    elif confidence < audio_data.DOWNBEAT_TRUST:
+        trust = " (which beat starts the bar is a guess; cuts still land every 4 beats)"
     shown = ", ".join(f"{t:.2f}" for t in downbeats[:_BARS_SHOWN])
     more = ", …" if len(downbeats) > _BARS_SHOWN else ""
     return (

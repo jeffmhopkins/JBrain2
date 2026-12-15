@@ -1259,15 +1259,16 @@ describe("buildColumns", () => {
       busy_s: { chat: [0, 0], images: [100, 0], music: [200, 0] },
     };
     const { columns } = buildColumns(range, [], wide(90), grid, at + 1);
-    // A render is no model call, but the box's render record splits it out of the gray.
-    expect(columns[0]?.parts).toEqual([0, 0, 0, 0, 30, 60]);
+    // A render is no model call, but the box's render record splits it out of the gray
+    // (lanes in ACTIVITIES order: chat, jobs, images, music, games, coder).
+    expect(columns[0]?.parts).toEqual([0, 0, 30, 60, 0, 0]);
   });
 
   it("colors the GPU reading by the share of time each feature held a model", () => {
     const { columns } = buildColumns(range, [], wide(80, 95), busy(225, 75), at + 1);
     const [first, second] = columns;
     // Held for the whole bucket: all 80% is colored, 3:1 games to coder.
-    expect(first?.parts).toEqual([0, 60, 20, 0, 0, 0]);
+    expect(first?.parts).toEqual([0, 0, 0, 0, 60, 20]);
     expect(first?.peak).toBe(95);
     expect(second?.gpu).toBeNull();
   });
@@ -1290,7 +1291,7 @@ describe("buildColumns", () => {
       at + 2700,
     );
     expect(a.startMs).toBe(b.startMs);
-    expect(b.columns[0]?.parts[1]).toBe(80);
+    expect(b.columns[0]?.parts[4]).toBe(80);
   });
 
   it("colors the column holding now against the time it has lived, not a whole step", () => {
@@ -1313,7 +1314,7 @@ describe("buildColumns", () => {
       current,
       now,
     );
-    expect(columns[1]?.parts[1]).toBe(90);
+    expect(columns[1]?.parts[4]).toBe(90);
   });
 
   it("gives the Speed tab the graph's own edges", () => {

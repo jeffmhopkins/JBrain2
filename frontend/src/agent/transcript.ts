@@ -461,7 +461,8 @@ export function applyEvent(
           t.id === event.tool_call_id ? { ...t, view: payload } : t,
         );
       } else {
-        next.views = [...next.views, event.view];
+        // Stamped with its call so the bubble can set the card where that call ran.
+        next.views = [...next.views, { ...event.view, tool_call_id: event.tool_call_id }];
       }
       break;
     }
