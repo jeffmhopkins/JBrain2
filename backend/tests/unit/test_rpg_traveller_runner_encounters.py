@@ -59,8 +59,9 @@ async def test_the_referee_rolls_an_encounter_a_reaction_and_a_study() -> None:
     store.games_[number]["state"]["scene"]["number"] = 1
     await r.start(CTX, number)
     await settle(r)
-    tools = [t.name for t in llm.calls[0]["tools"]]
-    assert {"study", "encounter", "reaction"} <= set(tools)
+    # The AI crew's personalities are drafted first, before the referee's turn.
+    first = next(c for c in llm.calls if "referee of a Traveller" in c["system"])
+    assert {"study", "encounter", "reaction"} <= {t.name for t in first["tools"]}
     results = llm.results[0]
     assert results[0][1] and "dock_encounters (Dock Encounters)" in results[0][0]
     said, failed = results[1]

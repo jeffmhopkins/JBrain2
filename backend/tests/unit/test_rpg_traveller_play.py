@@ -604,10 +604,27 @@ def test_session_zero_then_the_adventure_opens() -> None:
     t._add({"t": "speech", "seat": "s1", "text": "I am Ines."})
     assert "Tolle (s2)" in ref.opening(t.state, t.transcript, "")
     t._add({"t": "speech", "seat": "s2", "text": "I am Tolle."})
+    # Then a connection each, every Traveller tied to the next round the table.
+    linking = ref.opening(t.state, t.transcript, "")
+    assert "connections" in linking and "on Ines (s1)" in linking and "to Tolle (s2)" in linking
+    t._add({"t": "speech", "seat": "s1", "text": "Tolle owes me a ship."})
+    # A crewmate's answer is not the connection it answers.
+    t._add({"t": "speech", "seat": "s2", "text": "Do not.", "reply_to": "s1"})
+    linking = ref.opening(t.state, t.transcript, "")
+    assert "on Tolle (s2)" in linking and "to Ines (s1)" in linking
+    t._add({"t": "speech", "seat": "s2", "text": "She saved my life once."})
     assert "read_book its opening" in ref.opening(t.state, t.transcript, "")
     assert "already set up" in ref.opening(t.state, t.transcript, "")
     t.frame_scene("Docks", "Rain.")
     assert ref.opening(t.state, t.transcript, "") == "It is your turn. Go on with the game."
+
+
+def test_a_lone_traveller_has_no_one_to_be_connected_to() -> None:
+    t = table()
+    t.state["seats"] = [s for s in t.state["seats"] if s["seat"] != "s2"]
+    t.narrate("The world.")
+    t._add({"t": "speech", "seat": "s1", "text": "I am Ines."})
+    assert "read_book its opening" in ref.opening(t.state, t.transcript, "")
 
 
 def test_the_transcript_reads_traveller_rolls() -> None:

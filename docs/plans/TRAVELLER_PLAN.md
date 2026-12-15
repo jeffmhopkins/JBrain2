@@ -1,6 +1,6 @@
 # Traveller: the owner plays a published campaign by its own rules
 
-> **Status:** In progress · **Last verified:** 2026-12-13 · rulebook audit applied (rulings in `../reference/TRAVELLER_RULINGS.md`) · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
+> **Status:** In progress · **Last verified:** 2026-12-15 · rulebook audit applied (rulings in `../reference/TRAVELLER_RULINGS.md`) · **Waves:** T0✅ T1✅ T2✅ T3✅ T4✅ T5✅ T6◐(rules pack, Death Station and Singularity packs loaded)
 
 The owner bought Mongoose's *Singularity* campaign (a sourcebook and three acts) and the
 *Traveller Core Rulebook* (2020 printing, with the 2022 update's errata) on 2026-12-09, and wants to **play it as written**:
@@ -295,6 +295,18 @@ adventure. Readings taken:
   The Traveller seat prompt (v5) lets a seat say up to two lines in 40 words, talk to a
   crewmate by name and invent small things about its own Traveller. A crewmate who is spoken
   to answers before the referee goes on (see `SCIFI_RPG_PLAN.md` §4).
+- An AI crew that plays like players (2026-12-15), after the first all-AI Death Station run
+  read as tactics alone (34 of 67 crew lines about guns, cover or position; no jokes):
+  - an AI-played Traveller with no saved personality gets one drafted before play
+    (`_give_personalities`, the creation screen's own draft) and saved to the character,
+    where the owner can change it; the personality prompt (v3) writes five labeled lines:
+    what they want, how they talk with a sample line, a habit, a flaw, how they treat others;
+  - the seat prompt (v8) plays a beat of about 60 words: a crewmate line most turns, a
+    question, an action, up to three quoted lines, offered choices taken or not;
+  - session zero ends with connections (`referee.opening`): each Traveller is asked how they
+    are tied to the next crewmate round the table;
+  - crewmate answers come in fights too, and the quietest AI player speaks up out of
+    character every few beats (see `SCIFI_RPG_PLAN.md` §4).
 - Healing by the book (p78-79, 2026-12-12). `heal` takes a method and never a number of
   points: `first aid` and `surgery` roll the named medic's Medic (EDU) check, Average, as a
   roll the owner picks when the medic is his, and its Effect heals (a failed surgery costs

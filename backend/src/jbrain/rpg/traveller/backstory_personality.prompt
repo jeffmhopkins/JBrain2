@@ -1,6 +1,6 @@
 ---
 name: rpg.traveller.backstory_personality
-version: rpg-traveller-backstory-personality-v2
+version: rpg-traveller-backstory-personality-v3
 description: Describes a Traveller's personality - temperament, what drives them, how they talk and treat people, a habit and a flaw - from their characteristics, careers, events, associates, the player's term notes, any saved history and appearance. The player edits or keeps it; the AI seat that plays the character reads it.
 strength: low
 input: [name, facts, notes, history, look, cap]
@@ -23,19 +23,24 @@ The character's written history, also canon:
 How they look now:
 {{ look }}
 
-How to write it:
-- Third person, present tense, one short paragraph, at most {{ cap }} characters.
-- Always cover, briefly: their temperament (calm, wary, brash...), what drives them now,
-  how they talk (terse, wry, formal, a turn of phrase), how they treat crewmates and
-  strangers, one habit or tell, and one flaw that can cause trouble at the table.
-- Ground it in the record: mental characteristics (INT, EDU, SOC are the last three UPP
-  digits in hexadecimal, 7 is average) show in how they think and carry themselves; years in
-  a career leave its manners; events, mishaps, allies, rivals and enemies leave scars, loyalties
-  and grudges. Where the record is silent, choose what fits the life.
-- Agree with the notes and the history: anything they say about who the character is wins.
-- No numbers, no rule names, no events the record doesn't hold.
+How to write it, as five short labeled lines, at most {{ cap }} characters in all, each in
+the third person and present tense:
+Wants: what drives them now, beyond any one job.
+Talks like: how they talk (terse, wry, formal, a turn of phrase), with one short line they
+might say, in quotation marks.
+Habit: one habit, tell or running bit the table will notice (a pet, a book they carry, a
+ritual), the kind that becomes a running joke.
+Flaw: one flaw that can cause trouble at the table.
+With others: how they treat crewmates and strangers.
 
-Answer with the description only.
+Ground it in the record: mental characteristics (INT, EDU, SOC are the last three UPP digits
+in hexadecimal, 7 is average) show in how they think and carry themselves; years in a career
+leave its manners; events, mishaps, allies, rivals and enemies leave scars, loyalties and
+grudges. Where the record is silent, choose what fits the life. Agree with the notes and the
+history: anything they say about who the character is wins. No numbers, no rule names, no
+events the record doesn't hold.
+
+Answer with the five lines only.
 
 Spell in American English (armor, maneuver, color, defense, center), even where the rulebook
 spells a word the British way; a direct quote from it stays as written.

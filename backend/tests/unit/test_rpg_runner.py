@@ -91,7 +91,10 @@ class FakeStore:
         return self.characters_.get(number)
 
     async def save_character(self, ctx: SessionContext, number: int, **kw: Any) -> bool:
-        self.saved_sheets.append((number, kw["sheet"]))
+        if "sheet" in kw:
+            self.saved_sheets.append((number, kw["sheet"]))
+        if "story" in kw and number in self.characters_:
+            self.characters_[number] = replace(self.characters_[number], story=kw["story"])
         return True
 
     async def add_game(

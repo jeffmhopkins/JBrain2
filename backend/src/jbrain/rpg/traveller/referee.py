@@ -11,6 +11,7 @@ with `read_book` when the scene needs it.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
@@ -374,8 +375,14 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
         return "It is your turn. Go on with the game."
     crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
     # A crewmate's answer to a line is not their introduction.
-    spoke = {e.get("seat") for e in transcript if e.get("t") == "speech" and not e.get("reply_to")}
-    left = [s for s in crew if s["seat"] not in spoke]
+    said = Counter(
+        e.get("seat") for e in transcript if e.get("t") == "speech" and not e.get("reply_to")
+    )
+    left = [s for s in crew if not said[s["seat"]]]
+    # Then one connection each, ringwise so every Traveller is tied to the next: a crew that
+    # only ever introduced itself played as strangers who never spoke a line to each other,
+    # where the real table's crew had a shared past to needle each other with (2026-12-14).
+    unlinked = [s for s in crew if said[s["seat"]] < 2] if len(crew) > 1 else []
     # Struck words never opened the game: a taken-back preamble is said again as one.
     gone = taken_back(transcript)
     opened = any(e.get("t") == "narration" and i not in gone for i, e in enumerate(transcript))
@@ -400,6 +407,15 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
             "Session zero goes on, still before any scene. In a sentence or two, react to"
             " the introduction you just heard if it fits, then put the spotlight on"
             f" {named(left[0])} and ask them to introduce their Traveller the same way." + job
+        )
+    if unlinked and not state.get("pitched"):
+        me = unlinked[0]
+        other = crew[(crew.index(me) + 1) % len(crew)]
+        return (
+            "Session zero ends with connections, as the Traveller rules do: in a sentence,"
+            f" put the spotlight on {named(me)} and ask them one pointed question that ties"
+            f" their Traveller to {named(other)}: how they met, what one owes the other, or"
+            " what about the other gets on their nerves. One question; no scene yet." + job
         )
     if state.get("pitched"):
         return (
