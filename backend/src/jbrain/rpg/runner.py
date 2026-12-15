@@ -151,6 +151,8 @@ PICTURE_TOOL: Final = "show_picture"
 # unless the GM asked for its own picture: in the first all-AI Death Station game the GM never
 # called show_picture, and the third scene ran 65 minutes with no picture (2026-12-14).
 _AUTO_PICTURE: Final = frozenset({"npc_add", "start_combat", "start_space_combat"})
+# npc_add's answer for someone the crew has not met, who comes into nobody's view.
+_HIDDEN_ADD: Final = "hidden from the crew until npc_update"
 # Past this many GM narrations since the last picture, the newest one is painted.
 QUIET_BEATS: Final = 8
 # The statuses a game is in play in, the only ones the quiet-beats fallback paints in.
@@ -187,11 +189,26 @@ DOWN_TURNS_MAX: Final = 4
 TABLE_TALK_EVERY: Final = 3
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
-# A `known` that says the crew has not met someone: no row for the crew at all.
+# An ask that opens by speaking to someone by name ("Haris, the spot's yours").
+_VOCATIVE: Final = re.compile(r"^(?:(?:and|now|so|okay|right),?\s+)?([A-Z][\w'-]+)\s*[,:\u2014]")
+# A `known` that is only "not met yet": no row for the crew at all. The whole field only, so
+# "never met him in person but seen his broadcasts" is something the crew knows.
 _UNMET: Final = re.compile(
-    r"\b(?:unmet|not (?:yet )?met|never met|(?:has|have)(?:n't| not) (?:yet )?met|nothing yet)\b",
-    re.I,
+    r"\s*(?:unmet|not (?:yet )?met|never met|(?:not|none|nothing) yet|nothing)\W*", re.I
 )
+
+
+def _unmet(known: Any) -> bool:
+    return isinstance(known, str) and _UNMET.fullmatch(known) is not None
+
+
+def _flag(value: Any) -> bool | None:
+    """A model's yes or no, which may come as a word."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    return None
 
 
 def _spoken(text: str, *, as_turn: bool) -> str:
@@ -516,6 +533,7 @@ class _Ctx:
     facts: list[Any] = field(default_factory=list)
     # The campaign's name, which Box vitals lists the game's model calls under.
     title: str = ""
+    traveller: bool = False
 
     def about(self, kind: str, purpose: str) -> contextlib.AbstractContextManager[None]:
         return model_calls.about(
@@ -915,6 +933,7 @@ class RpgRunner:
             brief=brief,
             game_id=row.id,
             title=campaign.title if campaign else "",
+            traveller=isinstance(table, TravellerTable),
         )
         if isinstance(table, TravellerTable) and setting is not None:
             await self._traveller_ctx(ctx, info, setting, table, row.title)
@@ -1474,7 +1493,7 @@ class RpgRunner:
                 result, error = await self._gm_call(
                     ctx, game, table, info, call.name, call.arguments
                 )
-                if not error and call.name in _AUTO_PICTURE:
+                if not error and call.name in _AUTO_PICTURE and _HIDDEN_ADD not in result:
                     self._queue_picture(game, table, at=-1, source="moment", words="", auto=True)
                 results.append(ToolResult(call.id, result, is_error=error))
                 if table.pending is not None or table.ended is not None:
@@ -1549,7 +1568,9 @@ class RpgRunner:
                     await self._scene_picture(ctx, game, table, a)
                     return framed, False
                 case "spotlight":
-                    return table.spotlight(str(a.get("seat", "")), str(a.get("ask") or "")), False
+                    ask = str(a.get("ask") or "")
+                    await self._ask_to_crew(ctx, info, table, ask)
+                    return table.spotlight(str(a.get("seat", "")), ask), False
                 case "call_for_roll":
                     return table.call_for_roll(
                         str(a.get("seat", "")),
@@ -2366,10 +2387,20 @@ class RpgRunner:
             game=game,
         )
         known = str(a.get("known", "")).strip()[:1000]
-        if a.get("met") is False or not known or _UNMET.search(known):
+        look = str(a.get("look") or "").strip()[:600]
+        met = _flag(a.get("met"))
+        if ref and (met is False or (met is None and (not known or _unmet(known)))):
             # Someone the crew has not met stays off their roster, name and all, until
             # npc_update gives what they learn (the same path a pack's cast takes): that run
-            # put "Haris Slocombe, unmet" in front of every seat (2026-12-14).
+            # put "Haris Slocombe, unmet" in front of every seat (2026-12-14). Their look
+            # waits on the referee's row for the crew's.
+            if look:
+                rows = await self._store.notes(ctx, info.campaign_id, "npc")
+                mine = next(
+                    (n for n in rows if n.visibility == "gm" and n.body.get("npc") == key), None
+                )
+                if mine is not None:
+                    await self._store.save_note(ctx, mine.id, body={**mine.body, "look": look})
             return (
                 f"{name} is on the roster as [{key}], hidden from the crew until npc_update"
                 " gives what they know of them."
@@ -2382,7 +2413,7 @@ class RpgRunner:
             body={
                 **common,
                 "known": known,
-                **({"look": look} if (look := str(a.get("look") or "").strip()[:600]) else {}),
+                **({"look": look} if look else {}),
             },
             game=game,
         )
@@ -2436,7 +2467,12 @@ class RpgRunner:
                 await self._store.save_note(ctx, n.id, body=body)
         hidden = next((n for n in rows if n.visibility == "gm"), None)
         known = str(a.get("known") or "").strip()[:1000]
-        if known and hidden is not None and all(n.visibility == "gm" for n in rows):
+        if (
+            known
+            and not _unmet(known)
+            and hidden is not None
+            and all(n.visibility == "gm" for n in rows)
+        ):
             # A pack's cast member is seeded GM-only until the crew meets them (setting.py):
             # the first thing the crew learns puts them on the table's roster.
             # The faction stays the GM's: a cast member's may be the secret (campaign.py).
@@ -2452,7 +2488,10 @@ class RpgRunner:
                         "known": known,
                         **(
                             {"look": look}
-                            if (look := str(a.get("look") or "").strip()[:600])
+                            if (
+                                look := str(a.get("look") or "").strip()[:600]
+                                or str(hidden.body.get("look") or "")
+                            )
                             else {}
                         ),
                     },
@@ -2753,11 +2792,47 @@ class RpgRunner:
         except Exception as exc:  # noqa: BLE001 — a lost note must not lose the move it rode on
             log.warning("rpg.seat_log_failed", error=_said(exc), exc_info=True)
 
+    async def _ask_to_crew(self, ctx: SessionContext, info: _Ctx, table: Table, ask: str) -> None:
+        """Refuses a spotlight ask that opens by speaking to someone the GM plays: the first
+        all-AI Death Station game asked "Lycur, you're first in: charge one of them. Who?" of
+        a creature, and "Haris, the spot's yours" of the man the crew was bargaining with, and
+        no one at the table could answer either (2026-12-14). Only a name on the roster, so a
+        captain, a place or a nickname opens an ask as it always has."""
+        lead = _VOCATIVE.match(ask.strip())
+        if lead is None:
+            return
+        who = lead.group(1).casefold()
+        crew = {
+            w.strip(".,").casefold()
+            for s in table.crew()
+            for w in str(s["sheet"].get("name", "")).split()
+        }
+        if who in crew:
+            return
+        for n in await self._store.notes(ctx, info.campaign_id, "npc"):
+            name = str(n.body.get("name") or "")
+            if who in {w.strip(".,").casefold() for w in name.split()}:
+                raise TableError(
+                    f"The ask hands the moment to {lead.group(1)}, whom you play: they answer"
+                    " in your narration. Hand off to a Traveller by name."
+                )
+
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
-        return [
+        shown = [
             n
             for n in [*await self._store.notes(ctx, info.campaign_id, "npc"), *info.facts]
             if n.visibility == "table"
+        ]
+        if not info.traveller:
+            return shown
+        # Rows written before `_npc_add` kept these off the crew's: a faction (which can be
+        # the secret) and someone they have not met, so old campaigns stop showing them too.
+        return [
+            replace(n, body={k: v for k, v in n.body.items() if k != "faction"})
+            if n.kind == "npc" and "faction" in n.body
+            else n
+            for n in shown
+            if not (n.kind == "npc" and _unmet(n.body.get("known")))
         ]
 
     def _apply_seat(

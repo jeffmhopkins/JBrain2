@@ -752,6 +752,20 @@ def test_narration_keeps_the_model_s_own_notes_and_repeats_off_the_table() -> No
     said = 'Tate says, "Let me read the book of lading first."'
     t.narrate(said)
     assert t.transcript[-1]["text"] == said, "someone's quoted words stay whole"
+    t.sealed = len(t.transcript)
+    single = "Haris leans back. 'Let me check my notes,' he says. 'Your section is empty.'"
+    t.narrate(single)
+    assert t.transcript[-1]["text"] == single, "single quotes are someone's words too"
+    # A long sentence before the note is narration, and stays; only the note goes.
+    t.sealed = len(t.transcript)
+    t.narrate(
+        "The corridor bends past three sealed hatches, each scorched around its frame."
+        " I'll check the adventure's section on the ring. The lights die."
+    )
+    assert t.transcript[-1]["text"] == (
+        "The corridor bends past three sealed hatches, each scorched around its frame."
+        " The lights die."
+    )
     n = len(t.transcript)
     t.narrate("placeholder")
     assert len(t.transcript) == n

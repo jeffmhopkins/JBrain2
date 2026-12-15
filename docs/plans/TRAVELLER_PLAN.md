@@ -305,13 +305,15 @@ adventure. Readings taken:
   - `referee.pacing` adds Pacing lines to the referee's sheet outside a fight: no check in
     the crew's last four moves (`CHECK_GAP`), the last three checks all one skill or all
     unskilled, the last three turns all ending on an either-or;
-  - a spotlight ask that opens by speaking to someone outside the crew ("Haris, the spot's
-    yours") without naming the Traveller is refused;
-  - the referee's note to itself about its book is cut from the narration with what led up
-    to it, unless the paragraph quotes someone;
+  - a spotlight ask that opens by speaking to someone on the NPC roster ("Haris, the spot's
+    yours") is refused; a title, a place or a nickname opens one as before;
+  - the referee's note to itself about its book is cut from the narration with a short
+    lead-in before it, unless the paragraph quotes someone;
   - on a Traveller table an NPC's `faction` stays on the referee's row, and someone added
-    with `met` false, or with a `known` that says the crew hasn't met them, gets no crew row
-    until `npc_update` gives what the crew learns (`npc_add` v5).
+    with `met` false (or, with no `met`, an empty `known` or one that is only "unmet"),
+    gets no crew row until `npc_update` gives what the crew learns, their `look` kept for
+    it (`npc_add` v5). The crew's view of an older campaign drops the faction and the
+    unmet rows too (`_table_notes`).
 - An AI crew that plays like players (2026-12-15), after the first all-AI Death Station run
   read as tactics alone (34 of 67 crew lines about guns, cover or position; no jokes):
   - an AI-played Traveller with no saved personality gets one drafted before play

@@ -877,14 +877,21 @@ def test_the_sheet_notes_every_turn_ending_on_an_either_or() -> None:
     assert "either-or" not in ref.pacing(t.state, [menu, menu, open_end])
 
 
-def test_the_spotlight_never_hands_the_moment_to_someone_not_in_the_crew() -> None:
+def test_the_pacing_reads_only_this_scene_and_the_referee_s_own_checks() -> None:
     t = table()
     t.frame_scene("Dock", "Rain.")
-    with pytest.raises(TableError, match="hands the moment to Haris, who is not a Traveller"):
-        t.spotlight("s1", "Haris, the spot's yours: take the trade?")
-    with pytest.raises(TableError, match="Lycur"):
-        t.spotlight("s1", "Lycur, you're first in: charge one of them. Who?")
-    # Naming the Traveller anywhere, or opening on a plain word, hands off fine.
-    t.spotlight("s1", "Haris offers his thumbprint. Ines, take the deal?")
-    t.spotlight("s2", "Okay, Tolle: what now?")
-    t.spotlight("s1", "Ines, what do you do?")
+    engine = {**_check("s1", "Tactics"), "picked_by": "engine"}
+    # Engine-rolled checks and an earlier scene's checks count for nothing here.
+    old = [_check("s1", "Recon", unskilled=True)] * 3
+    now = [{"t": "scene", "number": 2}, engine, engine, engine]
+    assert ref.pacing(t.state, [*old, *now]) == ""
+    # A characteristic-only check names no skill to move off.
+    bare = [_check("s1", "")] * 3
+    assert "were all" not in ref.pacing(t.state, bare)
+    # An open question with an "or" in it is not a menu.
+    asked = {
+        "t": "narration",
+        "seat": "gm",
+        "text": "What do you do before the guards or drones come?",
+    }
+    assert "either-or" not in ref.pacing(t.state, [asked] * 3)

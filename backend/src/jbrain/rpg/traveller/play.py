@@ -405,8 +405,6 @@ class TravellerTable(Table):
                 f"Resolve {actor}'s action first: say what happens, or call for a check or an"
                 f" attack. Only then may anyone else act, in reply to how it turned out."
             )
-        if not unpaid:
-            self._ask_to_crew(ask, name)
         if not self._handed_off(name):
             self.narrate(ask)
         self._close_roll()

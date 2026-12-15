@@ -1321,9 +1321,24 @@ async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() 
             [
                 call("frame_scene", title="Dock", text="Rain."),
                 call("npc_add", name="Gul", faction="The Hive", wants="eat", known="A beast."),
-                call("npc_add", name="Haris Slocombe", wants="out", known="Unmet.", met=True),
-                call("npc_add", name="Dara Voss", wants="pay", known="A pilot.", met=False),
+                call("npc_add", name="Haris Slocombe", wants="out", known="Unmet."),
+                call(
+                    "npc_add",
+                    name="Dara Voss",
+                    wants="pay",
+                    known="A pilot.",
+                    met="false",
+                    look="Tall, a shaved head.",
+                ),
                 call("npc_update", npc="dara-voss", known="She hails the crew by radio."),
+                call(
+                    "npc_add",
+                    name="Oto Fenn",
+                    wants="fame",
+                    met=True,
+                    known="Never met him in person, but seen his broadcasts.",
+                ),
+                call("npc_update", npc="haris-slocombe", known="Not yet met."),
             ],
             [call("end_game", summary="x")],
         ]
@@ -1343,7 +1358,62 @@ async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() 
     assert "faction" not in table["gul"] and hidden["gul"]["faction"] == "The Hive"
     # Someone not yet met, by known or by met, is not on the crew's roster at all...
     assert "haris-slocombe" not in table and "haris-slocombe" in hidden
-    # ...until what the crew learns puts them there.
+    # ...until what the crew learns puts them there, with the look kept for them.
     assert table["dara-voss"]["known"] == "She hails the crew by radio."
+    assert table["dara-voss"]["look"] == "Tall, a shaved head."
+    # Said met, they are on it whatever their known says.
+    assert "oto-fenn" in table
     out = [x for batch in llm.results for x in batch]
     assert any("hidden from the crew until npc_update" in text for text, _ in out)
+
+
+async def test_an_ask_to_someone_the_referee_plays_is_refused_and_one_to_a_title_is_not() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Dock", text="Rain."),
+                call("npc_add", name="Haris Slocombe", wants="out", known="A pilot."),
+                call("spotlight", seat="s1", ask="Haris, the spot's yours: take the trade?"),
+            ],
+            [call("spotlight", seat="s1", ask="Captain, the comms light up. What now?")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert got[2][1] and "hands the moment to Haris, whom you play" in got[2][0]
+    # A title, a place or a nickname opens an ask as it always has.
+    said = [e.get("text") for e in store.games_[number]["transcript"]]
+    assert any("Captain, the comms light up" in str(t) for t in said)
+
+
+async def test_old_crew_rows_lose_their_faction_and_unmet_names() -> None:
+    store = TStore()
+    world(store)
+    from jbrain.rpg.store import NoteRow
+
+    store.notes_ += [
+        NoteRow(
+            90,
+            7,
+            None,
+            "npc",
+            "table",
+            {"npc": "gul", "name": "Gul", "faction": "Hive", "known": "A beast."},
+        ),
+        NoteRow(91, 7, None, "npc", "table", {"npc": "haris", "name": "Haris", "known": "unmet"}),
+    ]
+    llm = Minded([[call("spotlight", seat="s1")], [call("end_game", summary="x")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    seen = llm.sheets[0]
+    assert "Gul" in seen and "Hive" not in seen and "Haris" not in seen
