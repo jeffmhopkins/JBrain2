@@ -1865,7 +1865,7 @@ function ActivityLine({
   // No reasoning to disclose, but a settled turn still says how long it took — as text, not
   // a chip, since there is nothing behind it to open.
   const plainTime = !hasReasoning && !streaming && turnMs !== undefined;
-  const tight = useTightStrip(rowRef, timed !== null && !thinking, [
+  const tight = useTightStrip(rowRef, timed !== null && !(thinking || drafting), [
     shownMs,
     tools.length,
     audio !== undefined,
