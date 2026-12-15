@@ -108,9 +108,9 @@ a pure `agent/grounding.py` (coordinate conversion, keyed on the served model).
 
 ## 3. The rendering backend — PyMuPDF, and why it isn't Pillow
 
-**There is no server-side renderer in this codebase to extend.** `agent/charttools.py`
-rasterizes nothing — it emits a data-only `ViewPayload(view="chart")` and the React
-component draws it. `image_gen/render.py` is the ComfyUI diffusion driver. So the
+**There is no server-side renderer in this codebase to extend.** The chart tools of the
+time (`agent/charttools.py`, retired 2026-12-15) rasterized nothing — they emitted a data-only
+`ViewPayload(view="chart")` and the React component drew it. `image_gen/render.py` is the ComfyUI diffusion driver. So the
 question was only *which already-pinned dependency to repurpose*, and the answer is
 not the obvious one.
 

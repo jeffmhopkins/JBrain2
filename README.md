@@ -32,7 +32,7 @@ prose.
 **Ask & act — the Full Brain agent.** A tool-calling chat agent with a deep
 toolbox: it searches your knowledge; manages lists and appointments; generates,
 edits, analyses, compares, and OCRs images; transcribes audio and analyses video
-and live streams; renders charts grounded in your data; answers location,
+and live streams; plots your lab trends; answers location,
 weather, climate-history, and storm questions; triages your Gmail; and reports on
 the box's own health. On the open web it runs **deep research** — one question
 becomes a structured, fully-cited report — fans out web-sandboxed sub-agents,
