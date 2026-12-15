@@ -83,3 +83,16 @@ async def test_an_nsfw_render_is_refused_as_an_edit_source(
     with pytest.raises(HTTPException) as exc:
         await images_render._source_by_id(object(), object(), str(row.id))  # type: ignore[arg-type]
     assert exc.value.status_code == 400 and "NSFW" in str(exc.value.detail)
+
+
+def test_main_hands_the_agents_only_the_hidden_reader() -> None:
+    """The owner's unfiltered repo reaches the render service alone; every agent tool builder
+    takes `agent_image_repo`. A builder wired back to the owner's repo would show agents the
+    NSFW renders, so this pins the wiring."""
+    import inspect
+
+    from jbrain import main
+
+    src = inspect.getsource(main)
+    assert src.count("app.state.generated_image_repo") == 2  # its creation + the render service
+    assert "app.state.agent_image_repo = GeneratedImageRepo(" in src

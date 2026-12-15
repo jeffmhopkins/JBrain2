@@ -195,3 +195,38 @@ async def test_rows_are_immutable_no_update_grant(maker: async_sessionmaker) -> 
                 text("UPDATE app.generated_images SET prompt = 'x' WHERE id = cast(:id AS uuid)"),
                 {"id": image_id},
             )
+
+
+async def test_the_agent_reader_hides_launcher_only_rows_in_sql(maker: async_sessionmaker) -> None:
+    """The NSFW klein's renders are the owner's gallery only: the agents' reader drops them
+    in the query itself (list, id and prefix), while the owner's reader still lists them."""
+    from jbrain.image_gen import catalog
+
+    owner = await _owner(maker)
+    agent = GeneratedImageRepo(hidden_models=catalog.launcher_only_ids())
+    ids: dict[str, str] = {}
+    async with scoped_session(maker, owner) as session:
+        for model in ("flux2-klein-9b", "flux2-klein-9b-nsfw"):
+            row = await GeneratedImageRepo().insert(
+                session,
+                blob_sha256="cd" * 32,
+                kind="generate",
+                model=model,
+                prompt="p",
+                source_sha256=None,
+                width=1024,
+                height=1024,
+                steps=4,
+                seed=1,
+            )
+            ids[model] = str(row.id)
+
+    async with scoped_session(maker, owner) as session:
+        seen = {r.model for r in await agent.list(session, limit=50)}
+        all_seen = {r.model for r in await GeneratedImageRepo().list(session, limit=50)}
+        hidden = ids["flux2-klein-9b-nsfw"]
+        assert await agent.get(session, hidden) is None
+        assert await agent.get_by_prefix(session, hidden[:8]) is None
+        assert await agent.get(session, ids["flux2-klein-9b"]) is not None
+    assert "flux2-klein-9b-nsfw" not in seen and "flux2-klein-9b" in seen
+    assert "flux2-klein-9b-nsfw" in all_seen
