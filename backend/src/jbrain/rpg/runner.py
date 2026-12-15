@@ -934,6 +934,14 @@ class RpgRunner:
         task.cancel()
         with contextlib.suppress(Exception, asyncio.CancelledError):
             await asyncio.gather(task, return_exceptions=True)
+        # A turn cut off before its save may already sit in a kept chat: the table is back at
+        # its last save, so its chats are too.
+        self._forget_chats(game)
+
+    def _forget_chats(self, game: int) -> None:
+        gm, seats = f"rpg-gm-{game}", f"rpg-seat-{game}-"
+        for key in [k for k in self._chats if k == gm or k.startswith(seats)]:
+            del self._chats[key]
 
     async def _run(self, ctx: SessionContext, game: int) -> None:
         try:
@@ -953,8 +961,10 @@ class RpgRunner:
                     await self._paused_on_error(ctx, game)
 
     async def _paused_on_error(self, ctx: SessionContext, game: int) -> None:
-        # The failed turn's lines are not saved, so neither are the pictures it asked for.
+        # The failed turn's lines are not saved, so neither are the pictures it asked for, nor
+        # what its chats kept.
         self._queued_pictures.pop(game, None)
+        self._forget_chats(game)
         row, table = await self._load(ctx, game)
         if row.status == "done" or table.ended is not None:
             # Its end stands: only the write-back is owed, and `end` or a restart redoes it.

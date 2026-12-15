@@ -249,7 +249,8 @@ over every slot.
   messages (in memory, the 48 most recent) and sends the next call as the kept chat plus one
   message with the story lines since and the current sheet, an exact extension; a retry keeps
   the nudge it was answered after. It starts over when the prompt or the tools change, when the
-  story is no longer an extension (a fold, a rewind), after the GM takes its words back, when
+  story is no longer an extension (a fold, a rewind), after the GM takes its words back, when a
+  turn is cut off before its save (pause, reseat, error), when
   its last message went unanswered, or past 60k characters of growth.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation

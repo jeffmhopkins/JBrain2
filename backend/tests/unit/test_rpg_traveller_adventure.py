@@ -93,8 +93,8 @@ async def test_a_section_read_is_recorded_and_done_moves_the_chapter_on() -> Non
     # No player sees a section's name or the record, on a seat's sheet or in the game state.
     for c in llm.calls:
         if "playing one Traveller" in c["system"]:
-            assert "Arrival" not in c["messages"][0].text
-            assert "beacon" not in c["messages"][0].text
+            assert "Arrival" not in str(c["messages"])
+            assert "beacon" not in str(c["messages"])
     assert "Arrival" not in str(store.games_[number]["state"])
 
 

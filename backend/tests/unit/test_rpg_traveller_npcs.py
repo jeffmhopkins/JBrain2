@@ -157,7 +157,7 @@ async def test_rest_days_heal_a_wounded_npc_and_stats_need_a_traveller_game() ->
     # Nothing of the stats reaches a player's sheet.
     for c in llm.calls:
         if "playing one Traveller" in c["system"]:
-            assert "Fights as" not in c["messages"][0].text
+            assert "Fights as" not in str(c["messages"])
 
 
 async def test_a_model_cannot_forge_a_roster_fighter_or_revive_the_dead() -> None:

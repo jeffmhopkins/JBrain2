@@ -560,7 +560,7 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     assert "You play s1" in text and "pay the debt" in text and "Ivo lies" not in text
     # Nor the NPC's hidden side, nor the setting's secrets, in any seat's turn.
     for seat_call in seat_prompts:
-        seen = seat_call["system"] + seat_call["messages"][0].text
+        seen = seat_call["system"] + str(seat_call["messages"])
         assert "the vault" not in seen and "owes them" not in seen
         assert "not crewed by people" not in seen
     gm_prompt = next(c for c in llm.calls if "game master" in c["system"])
@@ -1355,8 +1355,8 @@ async def test_the_gm_takes_back_its_last_words_when_asked_and_says_its_turn_aga
     assert retract["of"] == [words] and retract["why"] == "I skipped your swing."
     redo = next(c for c in llm.calls if "You took back your last words" in asked(c))
     # The taken-back words leave the story, so the GM's chat starts over without them.
-    every = "\n".join(m.text for m in redo["messages"] if isinstance(m, UserMessage))
-    assert "I skipped your swing." in every and "the guard swings first" not in every
+    assert "I skipped your swing." in asked(redo)
+    assert "the guard swings first" not in str(redo["messages"])
     assert g["status"] == "waiting" and "the guard staggers" in g["transcript"][-1]["text"]
     # Not waiting on the owner's move, the tool is not offered and nothing comes back.
     await r.pause(CTX, number)
@@ -2275,3 +2275,19 @@ def test_only_the_most_recent_chats_are_kept() -> None:
         )
     assert "k0" not in r._chats and f"k{runner_mod.CHATS_KEPT}" in r._chats
     assert len(r._chats) == runner_mod.CHATS_KEPT
+
+
+async def test_a_turn_cut_off_before_its_save_leaves_no_kept_chat() -> None:
+    r = make(FakeLlm([]), FakeStore())
+    for key in ("rpg-gm-1", "rpg-seat-1-s1", "rpg-gm-12", "rpg-seat-12-s1"):
+        r._keep_chat(
+            key, system="S", tools=[], seen="", messages=[UserMessage("x")], closing=turn("y")
+        )
+
+    # A pause mid-turn puts the table back at its last save, and the chats with it.
+    async def turn_in_flight() -> None:
+        await asyncio.Event().wait()
+
+    r._tasks[1] = asyncio.create_task(turn_in_flight())
+    await r._cancel(1)
+    assert sorted(r._chats) == ["rpg-gm-12", "rpg-seat-12-s1"]
