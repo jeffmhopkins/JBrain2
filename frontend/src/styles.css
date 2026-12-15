@@ -278,6 +278,16 @@ button.vitals:focus-visible {
   fill: var(--steel);
 }
 
+/* Prefill speed: the box reading a prompt, before any word streams. Violet keeps it apart
+   from the steel decode trace and from the gray and amber GPU columns it is drawn over. */
+.vitals-trace.prefill {
+  stroke: var(--violet);
+}
+
+.vitals-trace-head.prefill {
+  fill: var(--violet);
+}
+
 /* No amdgpu gauge on this box: a dashed mid-line says "no channel here", which a
    flat row of zero-height columns would misread as an idle GPU. */
 .vitals-nogauge {
@@ -374,6 +384,11 @@ button.vitals:focus-visible {
 }
 
 .vitals[data-turn="live"] .vitals-tps {
+  visibility: visible;
+}
+
+.vitals[data-turn="prefill"] .vitals-tps {
+  color: var(--violet);
   visibility: visible;
 }
 

@@ -1516,8 +1516,8 @@ class LocalGatewayClient:
         # nothing, at full prefill cost (observed live 2026-08-23, ~62 s per load).
         openai_compat.apply_local_reasoning(body, reasoning_effort)
 
-        async def _publish(fraction: float) -> None:
-            await box_events.progress(_WEIGHTS_SHARE + fraction * (1.0 - _WEIGHTS_SHARE))
+        async def _publish(fraction: float, rate: float | None) -> None:
+            await box_events.progress(_WEIGHTS_SHARE + fraction * (1.0 - _WEIGHTS_SHARE), rate)
 
         prompt_chars = sum(len(str(m.get("content", ""))) for m in messages)
         if tools:

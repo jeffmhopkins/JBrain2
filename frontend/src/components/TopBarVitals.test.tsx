@@ -12,13 +12,18 @@ const gpu = vi.hoisted(() => ({
   value: { percent: null as number | null, state: "unknown" as "reading" | "absent" | "unknown" },
 }));
 const rate = vi.hoisted(() => ({ value: null as number | null }));
+const prefillRate = vi.hoisted(() => ({ value: null as number | null }));
 const ring = vi.hoisted(() => ({
-  samples: [] as { at: number; gpu: number | null; tps: number | null }[],
+  samples: [] as { at: number; gpu: number | null; tps: number | null; prefill?: number | null }[],
 }));
 
 vi.mock("../hostVitals", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../hostVitals")>()),
   useGpuBusy: () => gpu.value,
+  useModelLoad: () =>
+    prefillRate.value === null
+      ? null
+      : { model: "m", at_ms: 0, percent: 0.4, kind: "prefill", tps: prefillRate.value },
   latestVitals: (seconds: number) => {
     const newest = ring.samples[ring.samples.length - 1];
     if (newest === undefined) return [];
@@ -46,6 +51,7 @@ describe("TopBarVitals", () => {
     vi.useFakeTimers();
     gpu.value = { percent: null, state: "unknown" };
     rate.value = null;
+    prefillRate.value = null;
     ring.samples = [];
   });
   afterEach(() => vi.useRealTimers());
@@ -147,7 +153,7 @@ describe("TopBarVitals", () => {
     frame(20, 50);
 
     // Two separate move commands = two segments, so the pause reads as a gap.
-    const path = container.querySelector(".vitals-trace")?.getAttribute("d") ?? "";
+    const path = container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d") ?? "";
     expect(path.match(/M/g)).toHaveLength(2);
   });
 
@@ -250,7 +256,7 @@ describe("TopBarVitals", () => {
     frame(30, 20);
     frame(30, 20);
 
-    const trace = container.querySelector(".vitals-trace");
+    const trace = container.querySelector(".vitals-trace:not(.prefill)");
     const ys = [...(trace?.getAttribute("d") ?? "").matchAll(/[ML][\d.]+ ([\d.]+)/g)].map((m) =>
       Number(m[1]),
     );
@@ -261,5 +267,43 @@ describe("TopBarVitals", () => {
     // rather than all three flattening into the bottom sliver.
     expect(top).toBeLessThan(2.5);
     expect(bottom - top).toBeGreaterThan(5);
+  });
+  it("draws the prefill speed as its own violet trace and reads it out while nothing streams", () => {
+    gpu.value = { percent: 96, state: "reading" };
+    prefillRate.value = 850;
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    for (const value of [null, 820, 850]) {
+      ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: value });
+      ticks(1);
+    }
+
+    const vitals = container.querySelector(".vitals");
+    expect(vitals).toHaveAttribute("data-turn", "prefill");
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("850t/s");
+    expect(screen.getByRole("status")).toHaveAttribute(
+      "aria-label",
+      "GPU 96% busy · reading 850 tokens/sec · synced",
+    );
+    const prefill = container.querySelector(".vitals-trace.prefill")?.getAttribute("d") ?? "";
+    expect(prefill.match(/[ML]/g)).toHaveLength(2);
+    expect(container.querySelector(".vitals-trace-head.prefill")).not.toBeNull();
+    expect(container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d")).toBe("");
+  });
+
+  it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
+    prefillRate.value = 1540;
+    const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.5k/s");
+    prefillRate.value = 999.7; // rounds to 1000, so it reads in thousands too
+    rerender(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.0k/s");
+  });
+
+  it("gives the readout to the decode rate when both are live", () => {
+    rate.value = 31;
+    prefillRate.value = 900;
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("31t/s");
   });
 });

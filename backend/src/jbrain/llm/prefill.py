@@ -60,6 +60,11 @@ log = structlog.get_logger()
 # structural test fake would then have to grow).
 SlotsReader = Callable[[str], Awaitable[list[dict[str, object]]]]
 
+# Where a watch publishes: the fraction of the prompt eaten (0..1) and the prefill speed in
+# tokens/sec — None until the counter has moved twice, which is the earliest an honest rate
+# exists. The speed is the top bar's prefill trace; the fraction is the status line's percent.
+ProgressSink = Callable[[float, float | None], Awaitable[None]]
+
 # What a turn must be silent for before this starts reading. A warm turn on a primed prefix
 # answers in well under a second, so three seconds is comfortably past anything the KV cache
 # can serve and safely inside the tens of seconds a cold long prompt actually takes. It is
@@ -142,6 +147,30 @@ def _fraction(
     at once, and the first busy one is as likely to be a background job as this turn."""
     if estimated_tokens <= 0:
         return None
+    slot = _prefilling_slot(slots, slot_id)
+    if slot is None:
+        return None
+    processed = slot.get("n_prompt_tokens_processed")
+    if not isinstance(processed, int):
+        return None
+    cached = slot.get("n_prompt_tokens_cache")
+    window = slot.get("n_prompt_tokens")
+    reused = cached if isinstance(cached, int) and cached > 0 else 0
+    total = estimated_tokens
+    if isinstance(window, int) and window > total:
+        total = float(window)
+    remaining = total - reused
+    if remaining <= 0:
+        return None
+    return max(0.0, min(1.0, processed / remaining))
+
+
+def _prefilling_slot(
+    slots: Sequence[dict[str, object]], slot_id: int | None
+) -> dict[str, object] | None:
+    """The busy slot that is still eating its prompt, or None. The FIRST busy slot decides
+    when no slot is pinned: one already answering means this turn is past prefill, not that a
+    later slot should be read instead."""
     for slot in slots:
         if slot_id is not None and slot.get("id") != slot_id:
             continue
@@ -152,20 +181,53 @@ def _fraction(
             head = next_token[0]
             if isinstance(head, dict) and (head.get("n_decoded") or 0) > 0:
                 return None  # past prefill — the model is answering
-        processed = slot.get("n_prompt_tokens_processed")
-        if not isinstance(processed, int):
-            return None
-        cached = slot.get("n_prompt_tokens_cache")
-        window = slot.get("n_prompt_tokens")
-        reused = cached if isinstance(cached, int) and cached > 0 else 0
-        total = estimated_tokens
-        if isinstance(window, int) and window > total:
-            total = float(window)
-        remaining = total - reused
-        if remaining <= 0:
-            return None
-        return max(0.0, min(1.0, processed / remaining))
+        return slot
     return None
+
+
+def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int | None:
+    """Tokens the prefilling slot has eaten so far — the exact counter, not the estimate."""
+    slot = _prefilling_slot(slots, slot_id)
+    processed = None if slot is None else slot.get("n_prompt_tokens_processed")
+    return processed if isinstance(processed, int) else None
+
+
+class _PrefillRate:
+    """Prefill speed in tokens/sec, read off the exact counter between the moments it moved.
+
+    The counter advances a whole batch at a time (2048 on this box, a batch every ~2.4 s on
+    the 120B) and we read it once a second, so the delta between two consecutive reads is
+    mostly 0 and sometimes a whole batch — a rate taken read-to-read saws between zero and
+    double. Measured instead between the reads where the counter CHANGED, which are the
+    batch boundaries to within one poll, it settles on the engine's real speed. The span is
+    capped at the last few boundaries so a prefill that slows as its context grows (attention
+    cost climbs with length) shows the slowdown instead of averaging it away.
+
+    The very first read is a baseline, never a boundary: the counter reached that value at
+    some unknown earlier moment, and timing from the read would overstate the speed."""
+
+    _SPAN = 6  # boundaries kept: ~12 s of a 120B prefill, a couple of seconds of a small model
+
+    def __init__(self) -> None:
+        self._last: int | None = None
+        self._moves: list[tuple[int, float]] = []
+        self.rate: float | None = None
+
+    def observe(self, processed: int, at: float) -> float | None:
+        if self._last is not None and processed < self._last:
+            # llama-server restarts its per-task counter for a second prefill (a load's
+            # warm-up hands over to `warm_keeper`); time the new one from scratch.
+            self._moves.clear()
+            self.rate = None
+        elif self._last is not None and processed > self._last:
+            self._moves.append((processed, at))
+            del self._moves[: -self._SPAN]
+            if len(self._moves) >= 2:
+                (first_tokens, first_at), (last_tokens, last_at) = self._moves[0], self._moves[-1]
+                if last_at > first_at:
+                    self.rate = (last_tokens - first_tokens) / (last_at - first_at)
+        self._last = processed
+        return self.rate
 
 
 async def _answered_within(arrived: asyncio.Event, seconds: float) -> bool:
@@ -181,7 +243,7 @@ async def _poll(
     read: SlotsReader,
     served_model: str,
     estimated_tokens: float,
-    on_progress: Callable[[float], Awaitable[None]],
+    on_progress: ProgressSink,
     arrived: asyncio.Event,
     first_delay: float,
     slot_id: int | None = None,
@@ -189,6 +251,8 @@ async def _poll(
     """Read `/slots` on a cadence until the turn produces something, publishing what it finds."""
     if await _answered_within(arrived, first_delay):
         return  # answered inside the window — never prefill worth drawing
+    speed = _PrefillRate()
+    loop = asyncio.get_running_loop()
     while True:
         try:
             async with asyncio.timeout(_READ_TIMEOUT_S):
@@ -198,10 +262,12 @@ async def _poll(
             # from a box that never went slow, which is the failure this module exists to end.
             log.warning("llm.prefill_read_failed", model=served_model, exc_info=True)
             return
+        processed = _processed(slots, slot_id)
+        rate = speed.observe(processed, loop.time()) if processed is not None else None
         fraction = _fraction(slots, estimated_tokens, slot_id)
         if fraction is not None:
             with contextlib.suppress(Exception):
-                await on_progress(fraction)
+                await on_progress(fraction, rate)
         if await _answered_within(arrived, _POLL_S):
             return
 
@@ -212,7 +278,7 @@ async def watch(
     served_model: str,
     *,
     prompt_chars: int,
-    on_progress: Callable[[float], Awaitable[None]] | None = None,
+    on_progress: ProgressSink | None = None,
     first_delay: float | None = None,
     slot_id: int | None = None,
 ) -> AsyncIterator[Callable[[], None]]:

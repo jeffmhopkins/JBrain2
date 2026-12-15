@@ -34,7 +34,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import structlog
 from sqlalchemy import text
@@ -220,10 +220,30 @@ _SETTLE = """
 # second one, so llama-server's per-task token counter restarts and the second prefill reads
 # far below where the first ended. A bar that walks backwards is wrong whatever caused it, and
 # the row is the one place both publishers meet.
+# `prefill_tps` is NOT clamped that way, and is overwritten rather than kept: it is a speed, and
+# the publisher (`llm.prefill._PrefillRate`) already holds its last reading between counter
+# moves. A publish without one is a CURRENT "no prefill speed" — a restarted counter not yet
+# timed, a weights read, a load's closing tick after its warm-up — and keeping the old value
+# would show a finished prefill's speed as if it were still reading.
 _PROGRESS = """
-    UPDATE app.box_events SET progress = GREATEST(COALESCE(progress, 0), :progress)
+    UPDATE app.box_events SET progress = GREATEST(COALESCE(progress, 0), :progress),
+        prefill_tps = :rate
     WHERE id = :id AND ended_at IS NULL
 """
+
+
+class ProgressPublish(Protocol):
+    """A lazy span's publish: the fraction done and, for a prefill, its speed in tokens/sec."""
+
+    async def __call__(self, fraction: float, rate: float | None = None) -> None: ...
+
+
+def _progress_params(row: uuid.UUID, fraction: float, rate: float | None) -> dict[str, object]:
+    return {
+        "id": row,
+        "progress": min(1.0, max(0.0, fraction)),
+        "rate": rate if rate is not None and rate > 0 else None,
+    }
 
 
 async def record(kind: str, subject: str, *, detail: str | None = None, status: str = "ok") -> None:
@@ -278,7 +298,7 @@ async def span(kind: str, subject: str, *, detail: str | None = None) -> AsyncIt
 @asynccontextmanager
 async def lazy_span(
     kind: str, subject: str, *, detail: str | None = None
-) -> AsyncIterator[tuple[Callable[[float], Awaitable[None]], Callable[[], Awaitable[None]]]]:
+) -> AsyncIterator[tuple[ProgressPublish, Callable[[], Awaitable[None]]]]:
     """A `span` that only comes into existence if something is published to it.
 
     `span` opens its row up front, which is right for work we know is happening the moment we
@@ -305,7 +325,7 @@ async def lazy_span(
     row: uuid.UUID | None = None
     reason = detail if detail is not None else _reason.get()
 
-    async def publish(fraction: float) -> None:
+    async def publish(fraction: float, rate: float | None = None) -> None:
         nonlocal row
         if row is None:
             # A ZERO does not open one either. The first sample of a slow turn regularly
@@ -327,7 +347,7 @@ async def lazy_span(
                     "source": _source,
                 },
             )
-        await _write(_PROGRESS, {"id": row, "progress": min(1.0, max(0.0, fraction))})
+        await _write(_PROGRESS, _progress_params(row, fraction, rate))
 
     async def finish() -> None:
         """Settle now. Idempotent, so the caller may say so at the moment the work ends and
@@ -343,7 +363,7 @@ async def lazy_span(
         await finish()
 
 
-async def progress(fraction: float) -> None:
+async def progress(fraction: float, rate: float | None = None) -> None:
     """Publish how far the enclosing `span` has got, as 0..1.
 
     Called once a second from the load watchdog, which is already sampling device memory at
@@ -356,11 +376,14 @@ async def progress(fraction: float) -> None:
     ahead reads as arrival; one that runs behind leaves the bar short of full, which is
     honest — we do not know the rest.
 
-    Clamped MONOTONICALLY too, in the SQL above: a fraction never goes down within a span."""
+    Clamped MONOTONICALLY too, in the SQL above: a fraction never goes down within a span.
+
+    `rate` is the prefill speed in tokens/sec when the work being narrated is a prefill (a
+    load's priming warm-up is one); a weights read has none."""
     row = _open_row.get()
     if row is None:
         return
-    await _write(_PROGRESS, {"id": row, "progress": min(1.0, max(0.0, fraction))})
+    await _write(_PROGRESS, _progress_params(row, fraction, rate))
 
 
 def _status(status: str, at: datetime, ended_at: datetime | None, now: datetime) -> str:
@@ -465,7 +488,7 @@ async def in_flight(
             await session.execute(
                 text(
                     """
-                    SELECT at, kind, subject, detail, source, progress
+                    SELECT at, kind, subject, detail, source, progress, prefill_tps
                     FROM app.box_events
                     WHERE kind = ANY(:kinds)
                       AND ended_at IS NULL
@@ -487,6 +510,7 @@ async def in_flight(
         "detail": row.detail,
         "source": row.source,
         "progress": row.progress,
+        "prefill_tps": row.prefill_tps,
     }
 
 

@@ -4,7 +4,9 @@
 // GUI gate over D "typographic" and F "stateful block"). GPU busy is a row of
 // hairline columns that ticks left once a second; while an agent turn streams, a
 // steel trace of tokens/sec is drawn over the same time axis. The shape carries
-// "the box woke up" or "the stream stalled" a beat before the digits do.
+// "the box woke up" or "the stream stalled" a beat before the digits do. While the box is
+// reading a prompt (prefill, which streams nothing), a violet trace of the box's measured
+// prefill speed takes the same place, so the long silence before a first word has a shape too.
 //
 // Sync survives the deleted 8px dot as the chart's own BASELINE RULE — but only
 // when there is something to say. A healthy connection is silent: neutral rail, no
@@ -15,7 +17,7 @@
 import { useEffect, useReducer } from "react";
 
 import { useTokenRate } from "../agent/tokenMeter";
-import { latestVitals, perSecond, useGpuBusy } from "../hostVitals";
+import { latestVitals, perSecond, useGpuBusy, useModelLoad } from "../hostVitals";
 import type { SyncStatus } from "../notes/useNotes";
 
 /** Seconds of history on the axis. */
@@ -63,10 +65,14 @@ interface VitalsProps {
 export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const { percent: gpu, state: gauge } = useGpuBusy();
   const tps = useTokenRate();
-  const [gpuHistory, tpsHistory] = useVitalsHistory();
+  const prefill = useModelLoad()?.tps ?? null;
+  const [gpuHistory, tpsHistory, prefillHistory] = useVitalsHistory();
 
   const hasGpu = gpu !== null;
   const live = tps !== null;
+  // Decode wins the readout when both are live (a sub-agent streaming while another turn
+  // prefills): it is the rate the owner is reading words at. The trace still draws both.
+  const reading = !live && prefill !== null;
   // Three states, not two. "no gpu" is a claim about the BOX, so it is reserved for
   // the box actually saying so; a stream that is merely down says nothing at all
   // rather than accusing the hardware of being absent.
@@ -75,7 +81,11 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
     : gauge === "absent"
       ? "GPU gauge unavailable"
       : "GPU reading unavailable";
-  const rateLabel = live ? ` · ${tps} tokens/sec` : "";
+  const rateLabel = live
+    ? ` · ${tps} tokens/sec`
+    : reading
+      ? ` · reading ${Math.round(prefill)} tokens/sec`
+      : "";
   const label = `${gpuLabel}${rateLabel} · ${SYNC_FULL[syncStatus]}`;
 
   // Two elements for one drawing. As a readout it is an <output> (implicit `status`
@@ -108,6 +118,8 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
           {gauge === "absent" && (
             <line className="vitals-nogauge" x1="0.5" y1="9" x2="47.5" y2="9" />
           )}
+          <path className="vitals-trace prefill" d={tracePath(prefillHistory)} />
+          {traceHead(prefillHistory, "prefill")}
           <path className="vitals-trace" d={tracePath(tpsHistory)} />
           {traceHead(tpsHistory)}
           <line className="vitals-rail" x1="0" y1="17.9" x2="48" y2="17.9" />
@@ -116,8 +128,10 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
       </div>
       <div className="vitals-reads">
         <span className="vitals-read vitals-tps">
-          <span className="vitals-value">{live ? tps : ""}</span>
-          <span className="vitals-unit">t/s</span>
+          <span className="vitals-value">{live ? tps : reading ? prefillValue(prefill) : ""}</span>
+          <span className="vitals-unit">
+            {reading && Math.round(prefill) >= 1000 ? "k/s" : "t/s"}
+          </span>
         </span>
         <span className="vitals-read vitals-gpu">
           {/* An em dash for `unknown`, not a blank. A blank is indistinguishable from an
@@ -135,7 +149,7 @@ export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
 
   const shared = {
     className: "vitals",
-    "data-turn": live ? "live" : "idle",
+    "data-turn": live ? "live" : reading ? "prefill" : "idle",
     "data-sync": syncStatus,
     "data-gpu": hasGpu ? "on" : "off",
     title: label,
@@ -173,15 +187,27 @@ function tracePath(history: (number | null)[]): string {
   return path.trim();
 }
 
-/** The dot on the newest token sample, so "now" is findable on a 48px-wide chart. */
-function traceHead(history: (number | null)[]) {
+/** The dot on the newest sample of a trace, so "now" is findable on a 48px-wide chart. */
+function traceHead(history: (number | null)[], variant = "") {
   const latest = history[history.length - 1];
   if (latest === null || latest === undefined) return null;
   const [x, y] = tracePoint(latest, history.length - 1, tpsScale(history));
-  return <circle className="vitals-trace-head" cx={x} cy={y} r="1.15" />;
+  const className = variant ? `vitals-trace-head ${variant}` : "vitals-trace-head";
+  return <circle className={className} cx={x} cy={y} r="1.15" />;
 }
 
-/** The trace's ceiling: the tallest sample in the window, floored at TPS_MIN_SCALE. */
+/** A prefill speed in the readout's three-digit slot. Prefill runs in the hundreds to low
+ *  thousands, and a fourth digit would widen the slot and nudge the session title, so the
+ *  thousands read as "1.5" against a "k/s" unit instead. */
+function prefillValue(rate: number): string {
+  if (Math.round(rate) < 1000) return String(Math.round(rate));
+  const thousands = rate / 1000;
+  return thousands < 10 ? thousands.toFixed(1) : String(Math.round(thousands));
+}
+
+/** A trace's ceiling: the tallest sample in its own window, floored at TPS_MIN_SCALE. Each
+ *  trace scales to itself — a prefill at 900 t/s beside a decode at 20 would otherwise flatten
+ *  the decode into the baseline. */
 function tpsScale(history: (number | null)[]): number {
   let peak = TPS_MIN_SCALE;
   for (const value of history) {
@@ -213,7 +239,7 @@ const EMPTY = new Array<number | null>(SAMPLES).fill(null);
  *  app — instead of draining: a growing run of blanks reads as "the box went idle" when
  *  it means "we stopped being told". The readout ("—") and the sync word carry the
  *  staleness, and the CSS dims the drawing off those states. */
-function useVitalsHistory(): [(number | null)[], (number | null)[]] {
+function useVitalsHistory(): [(number | null)[], (number | null)[], (number | null)[]] {
   // The ring is module state React cannot observe, so a 1 Hz tick forces the re-read
   // that advances the axis; renders from the live hooks land new frames sooner.
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -224,9 +250,10 @@ function useVitalsHistory(): [(number | null)[], (number | null)[]] {
 
   const samples = latestVitals(SAMPLES);
   const newest = samples[samples.length - 1];
-  if (newest === undefined) return [EMPTY, EMPTY];
+  if (newest === undefined) return [EMPTY, EMPTY, EMPTY];
   return [
     perSecond(samples, SAMPLES, (s) => s.gpu, newest.at),
     perSecond(samples, SAMPLES, (s) => s.tps, newest.at),
+    perSecond(samples, SAMPLES, (s) => s.prefill ?? null, newest.at),
   ];
 }

@@ -79,6 +79,9 @@ export interface VitalsSample {
   at: number;
   gpu: number | null;
   tps: number | null;
+  /** Prefill speed in tokens/sec while the box is reading a prompt, measured on the box.
+   *  Optional because only the live stream knows it: a seeded second never carries one. */
+  prefill?: number | null;
 }
 
 const history: VitalsSample[] = [];
@@ -240,10 +243,15 @@ function publish(busy: GpuBusy, load: ModelLoad | null): void {
  *
  *  A frame carrying no samples is a box that doesn't stamp them; the arrival instant is
  *  then all there is, which is what this did for every frame before. */
-function remember(busy: GpuBusy, raw: unknown, arrivedAt: number): void {
+function remember(
+  busy: GpuBusy,
+  raw: unknown,
+  arrivedAt: number,
+  prefill: number | null = null,
+): void {
   const samples = frameSamples(raw);
   if (samples.length === 0) {
-    append({ at: arrivedAt, gpu: busy.percent, tps: currentTokenRate() });
+    append({ at: arrivedAt, gpu: busy.percent, tps: currentTokenRate(), prefill });
     return;
   }
   const newest = samples[samples.length - 1];
@@ -254,7 +262,13 @@ function remember(busy: GpuBusy, raw: unknown, arrivedAt: number): void {
     // timers drifting against each other. It is a rolling browser-side measure with no
     // history to look up, so a sample the box is only now catching us up on carries the
     // rate as it is — true within a second or two, and closer than a hole would be.
-    append({ at: sample.at_ms + clockOffset, gpu: sample.gpu, tps: currentTokenRate() });
+    // The prefill speed is the frame's, like the token rate: a current reading, not history.
+    append({
+      at: sample.at_ms + clockOffset,
+      gpu: sample.gpu,
+      tps: currentTokenRate(),
+      prefill,
+    });
   }
 }
 
@@ -383,7 +397,7 @@ function fromFrame(value: unknown): GpuBusy {
  *  start time worth showing. `kind` is absent on an older box and reads as a load. */
 function loadFromFrame(value: unknown): ModelLoad | null {
   if (typeof value !== "object" || value === null) return null;
-  const { model, at_ms: at, percent, kind, reading } = value as Record<string, unknown>;
+  const { model, at_ms: at, percent, kind, reading, tps } = value as Record<string, unknown>;
   if (typeof model !== "string" || model === "") return null;
   if (typeof at !== "number" || !Number.isFinite(at)) return null;
   return {
@@ -393,6 +407,7 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     kind: kind === "prefill" ? "prefill" : "model_load",
     // Same treatment as `model`: an empty string would put a blank where a phrase goes.
     reading: typeof reading === "string" && reading !== "" ? reading : null,
+    tps: typeof tps === "number" && Number.isFinite(tps) && tps > 0 ? tps : null,
   };
 }
 
@@ -452,8 +467,9 @@ function openStream(): void {
         loading?: unknown;
       };
       const busy = fromFrame(frame.gpu_busy_percent);
-      remember(busy, frame.samples, Date.now());
-      publish(busy, loadFromFrame(frame.loading));
+      const load = loadFromFrame(frame.loading);
+      remember(busy, frame.samples, Date.now(), load?.tps ?? null);
+      publish(busy, load);
     } catch {
       // A malformed frame must not kill the stream — the next tick is a second away.
     }
