@@ -4193,6 +4193,20 @@ export interface EditImageRequest {
   sourceImageId: string | null;
 }
 
+/** The Image launcher's writing help (`POST /images/assist`). Snake case like Music's: the
+ * route's model has no camel aliases. */
+export interface ImageAssistRequest {
+  /** prompt: the Generate tab's prompt. instruction: the Edit tab's edit instruction. */
+  field: "prompt" | "instruction";
+  mode: "random" | "expand" | "edit";
+  text: string;
+  change?: string;
+  /** The Generate tab's frame, so a draft composes for it. */
+  aspect?: ImageAspect;
+  /** How many reference images ride the edit, so the instruction gives each a role. */
+  references?: number;
+}
+
 // --- Music launcher: the standalone on-box ACE-Step screen, the image launcher's
 // sibling (docs/reference/DESIGN.md "The music launcher"). Unlike the image rows,
 // this API is camelCase end to end.
@@ -9837,6 +9851,13 @@ export const api = {
     for (const ref of refs ?? []) form.append("references", ref, ref.name);
     const response = await request("/api/images/edit", { method: "POST", body: form });
     return (await response.json()) as GeneratedImageOut;
+  },
+
+  /** Draft a prompt or an edit instruction with the agent's model: Random from scratch,
+   * Expand on what the field holds, or Edit it by the owner's own `change`. */
+  async assistImage(body: ImageAssistRequest): Promise<string> {
+    const response = await request("/api/images/assist", jsonInit("POST", body));
+    return ((await response.json()) as { text: string }).text;
   },
 
   // Row-only: the owner-only row goes; the blob is content-addressed/keep-all

@@ -24,12 +24,11 @@ import {
 import { EngineBanner } from "../components/EngineBanner";
 import { PictureSheet, usePictureEditor } from "../components/PictureEditor";
 import { TopBarVitals } from "../components/TopBarVitals";
+import { WriteHelp } from "../components/WriteHelp";
 import {
   AlertTriangleIcon,
   ChevronLeftIcon,
-  DiceIcon,
   DownloadIcon,
-  ExpandIcon,
   ImageIcon,
   MusicIcon,
   PencilIcon,
@@ -38,7 +37,6 @@ import {
   ShareIcon,
   SlidersIcon,
   StarIcon,
-  UndoIcon,
   ZapIcon,
 } from "../components/icons";
 import type { SyncStatus } from "../notes/useNotes";
@@ -861,7 +859,8 @@ export function MusicScreen({
                   placeholder="tags, comma-separated — a mood, instruments, a place"
                 />
                 <WriteHelp
-                  what="style"
+                  label="style"
+                  changeHint="What to change: darker, add a cello, a male voice instead"
                   value={form.prompt}
                   onSet={(text) => edit({ prompt: text })}
                   ask={(mode, change) => assist("style", mode, change)}
@@ -905,7 +904,8 @@ export function MusicScreen({
                       maxLength={LYRICS_MAX}
                     />
                     <WriteHelp
-                      what="lyrics"
+                      label="lyrics"
+                      changeHint="What to change: a sadder second verse, a shorter chorus, about a cat"
                       value={form.lyrics}
                       onSet={(text) =>
                         setForm((f) => ({ ...f, lyrics: text.slice(0, LYRICS_MAX) }))
@@ -1787,135 +1787,3 @@ const TAB_LABEL: Record<Tab, string> = {
   playback: "Playback",
   library: "Library",
 };
-
-const CHANGE_MAX = 600;
-
-// Under the style and under the lyrics: the agent's model drafts the field. Random starts
-// fresh, Expand builds on what's typed, and Change rewrites it by the owner's own direction,
-// as the RPG portrait's Change something (owner, 2026-12-14). A draft replaces the field
-// and Undo puts back what was there. The prompts follow ACE-Step 1.5's own guide.
-function WriteHelp({
-  what,
-  value,
-  onSet,
-  ask,
-}: {
-  what: "style" | "lyrics";
-  value: string;
-  onSet: (text: string) => void;
-  ask: (mode: MusicAssistMode, change: string) => Promise<string>;
-}): ReactNode {
-  const [busy, setBusy] = useState<MusicAssistMode | null>(null);
-  const [changing, setChanging] = useState(false);
-  const [change, setChange] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  // What the last draft replaced, and the draft itself: Undo is offered only while the field
-  // still holds that draft, so it never wipes the owner's later hand edits.
-  const [undo, setUndo] = useState<{ before: string; draft: string } | null>(null);
-  const latest = useRef(value);
-  latest.current = value;
-  const has = value.trim() !== "";
-
-  async function run(mode: MusicAssistMode): Promise<void> {
-    setBusy(mode);
-    setError(null);
-    const start = value;
-    try {
-      const text = await ask(mode, mode === "edit" ? change.trim() : "");
-      // Typing goes on while the model writes; a draft never overwrites what was typed since.
-      if (latest.current !== start) {
-        setError("You edited this while the draft was being written, so it was left out.");
-        return;
-      }
-      setUndo({ before: start, draft: text });
-      onSet(text);
-      if (mode === "edit") {
-        setChange("");
-        setChanging(false);
-      }
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The model didn't answer; try again.");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const label = what === "style" ? "style" : "lyrics";
-  return (
-    <div className="muhelp">
-      <div className="muhelp-row">
-        <button
-          type="button"
-          className="muact"
-          disabled={busy !== null}
-          onClick={() => void run("random")}
-          aria-label={`Random ${label}`}
-        >
-          <DiceIcon size={15} /> {busy === "random" ? "Writing…" : "Random"}
-        </button>
-        <button
-          type="button"
-          className="muact"
-          disabled={busy !== null || !has}
-          onClick={() => void run("expand")}
-          aria-label={`Expand my ${label}`}
-        >
-          <ExpandIcon size={15} /> {busy === "expand" ? "Writing…" : "Expand"}
-        </button>
-        <button
-          type="button"
-          className={`muact${changing ? " on" : ""}`}
-          disabled={busy !== null || !has}
-          aria-expanded={changing}
-          onClick={() => setChanging((c) => !c)}
-          aria-label={`Change my ${label}`}
-        >
-          <PencilIcon size={15} /> Change
-        </button>
-        {undo !== null && undo.draft === value && (
-          <button
-            type="button"
-            className="muact"
-            disabled={busy !== null}
-            onClick={() => {
-              onSet(undo.before);
-              setUndo(null);
-            }}
-            aria-label={`Undo the ${label} draft`}
-          >
-            <UndoIcon size={15} /> Undo
-          </button>
-        )}
-      </div>
-      {changing && (
-        <div className="muhelp-change">
-          <textarea
-            rows={2}
-            maxLength={CHANGE_MAX}
-            value={change}
-            aria-label={`What to change in the ${label}`}
-            placeholder={
-              what === "style"
-                ? "What to change: darker, add a cello, a male voice instead"
-                : "What to change: a sadder second verse, a shorter chorus, about a cat"
-            }
-            onChange={(e) => setChange(e.target.value)}
-          />
-          <button
-            type="button"
-            className="muact"
-            disabled={busy !== null || !change.trim()}
-            onClick={() => void run("edit")}
-          >
-            {busy === "edit" ? "Changing…" : `Change the ${label}`}
-          </button>
-        </div>
-      )}
-      {error && (
-        <p className="munote muhelp-err" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
