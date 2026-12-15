@@ -189,7 +189,7 @@ one lightness and chroma, ran together there. So the graph alone draws in a satu
 categorical set that steps brightness as well as hue, validated (chroma floor, color-blind
 and normal-vision separation for every pair, contrast) on each theme's own surface. Dark
 deliberately runs past the validator's lightness band: the pale lime and cyan are what set
-the four busiest lanes apart — a deliberate
+the four busiest lanes apart. It is an
 exception to the muted register, scoped to these tokens and to the vitals lane marks
 (legend swatches, the graph, a call row's rule).
 
@@ -357,7 +357,7 @@ entirely and nothing in the cluster is tappable.
 G "instrument panel" and H "dossier", `docs/mocks/vitals-detail/i-drilldown.html`; level 1
 reimagined in a second three-way gate, owner 2026-12-13 — chosen **A "who's using the
 GPU" plus C's Speed tab** over B "lanes", binding mocks `docs/mocks/vitals-v2/a-timeline.html`
-and `c-ledger.html`, rivals in `docs/mocks/vitals-v2/README.md`). Tapping the top bar's
+and `c-ledger.html`, rivals in `docs/mocks/vitals-v2/README.md`; the lane colors since follow "Vitals lane colors", not those mocks). Tapping the top bar's
 vitals chart opens a **full-screen card** — the paradigm table's answer for a graph plus a
 drillable list plus expandable detail — with **two levels**. Its job: a busy GPU is never
 unexplained, and every model call says what it is, where it came from, why it ran, and how

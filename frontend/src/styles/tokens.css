@@ -61,7 +61,7 @@
      mocks, `docs/mocks/vitals-lane-colors/`), so the four busiest lanes, chat, jobs,
      images and music, are the furthest apart, and every pair, touching or not, clears the
      color-blind and normal-vision separation checks. Light deepens each to clear 3:1 on
-     its surface. See DESIGN.md "Vitals lane colors". */
+     --bg and --surface. See DESIGN.md "Vitals lane colors". */
   --lane-chat: #2f5fd0;
   --lane-jobs: #c7e26b;
   --lane-images: #e0469a;
