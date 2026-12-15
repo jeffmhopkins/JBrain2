@@ -34,7 +34,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import structlog
 from sqlalchemy import text
@@ -232,6 +232,12 @@ _PROGRESS = """
 """
 
 
+class ProgressPublish(Protocol):
+    """A lazy span's publish: the fraction done and, for a prefill, its speed in tokens/sec."""
+
+    async def __call__(self, fraction: float, rate: float | None = None) -> None: ...
+
+
 def _progress_params(row: uuid.UUID, fraction: float, rate: float | None) -> dict[str, object]:
     return {
         "id": row,
@@ -292,9 +298,7 @@ async def span(kind: str, subject: str, *, detail: str | None = None) -> AsyncIt
 @asynccontextmanager
 async def lazy_span(
     kind: str, subject: str, *, detail: str | None = None
-) -> AsyncIterator[
-    tuple[Callable[[float, float | None], Awaitable[None]], Callable[[], Awaitable[None]]]
-]:
+) -> AsyncIterator[tuple[ProgressPublish, Callable[[], Awaitable[None]]]]:
     """A `span` that only comes into existence if something is published to it.
 
     `span` opens its row up front, which is right for work we know is happening the moment we

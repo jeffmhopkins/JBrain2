@@ -238,6 +238,7 @@ def test_prefill_rate_follows_a_slowdown_rather_than_averaging_it_away() -> None
     rate = prefill._PrefillRate()
     rate.observe(0, 0.0)
     at = 0.0
+    latest = None
     for batch in range(1, 20):
         at += 1.0 if batch < 10 else 4.0  # the second half runs at a quarter of the speed
         latest = rate.observe(batch * 2048, at)
