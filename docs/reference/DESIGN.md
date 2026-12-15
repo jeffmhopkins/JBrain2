@@ -1924,7 +1924,7 @@ height, from the payload's size, or learned when an upload's picture loads), so 
 shares one height and every picture keeps its own aspect ratio, whole and never cropped.
 Anything that isn't a picture is a **square card** with a type-tinted glyph (violet
 audio, amber video, green report, steel crop set, neutral file), its title on up to three
-lines and its kind beneath. An owner upload carries a *yours* tag and a rendered page or
+lines and its kind beneath. An uploaded picture carries a *yours* tag and a rendered page or
 canvas a *page* / *canvas* tag, top-left, clear of a caption at the bottom edge. A tap opens or plays the thing where
 it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down closes the viewer and nothing beneath it, as on every `Lightbox`; a track, report, crop set or analysis on its own
 registry card inside the panel (its back chevron returns to the shelf, and a track

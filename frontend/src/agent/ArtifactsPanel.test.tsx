@@ -44,15 +44,18 @@ describe("ArtifactsPanel", () => {
       t.getAttribute("aria-label"),
     );
     expect(order).toEqual([
-      "Why foxes? · made in this chat",
+      "Why foxes? · report · made in this chat",
       "a fox · made in this chat",
-      "memo.m4a · you attached",
-      "lab.pdf · you attached",
+      "memo.m4a · audio · you attached",
+      "lab.pdf · file · you attached",
       "dog.jpg · you attached",
     ]);
-    // What isn't a picture is a square card saying what it is.
-    const memo = screen.getByRole("button", { name: "memo.m4a · you attached" });
+    // What isn't a picture is a square card saying what it is, with no tag over its glyph.
+    const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
     expect(memo.querySelector(".art-card-kind")?.textContent).toBe("audio");
+    expect(memo.querySelector(".art-tile-tag")).toBeNull();
+    const dog = screen.getByRole("button", { name: "dog.jpg · you attached" });
+    expect(dog.querySelector(".art-tile-tag")?.textContent).toBe("yours");
     // A file the panel can't show opens in a new tab, like its chat chip.
     const pdf = screen.getByText("lab.pdf").closest("a");
     expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");

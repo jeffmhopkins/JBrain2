@@ -16730,6 +16730,8 @@ button.small {
 }
 .fb-shell .art-card {
   aspect-ratio: 1 / 1;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: calc(6px * var(--font-scale));

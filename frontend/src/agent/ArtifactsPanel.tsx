@@ -181,10 +181,13 @@ function ArtifactTile({
   const src = stillSrc(a);
   const made = "made" in a && a.made ? a.made : "";
   const tag = a.origin === "upload" ? "yours" : made;
-  const label = `${a.title} · ${made ? `${made} · ` : ""}${origin(a)}`;
+  // A card's kind is visible text the label would otherwise hide from a screen reader.
+  const kind = src ? made : KIND_LABEL[a.kind];
+  const label = `${a.title} · ${kind ? `${kind} · ` : ""}${origin(a)}`;
   // Justified rows: a tile grows in proportion to its shape, so every tile in a row
   // shares one height and each keeps its own aspect ratio, uncropped.
-  const style = { flexGrow: ratio, flexBasis: `calc(${ratio} * var(--art-row-h))` };
+  // The basis carries the 2px border too, so every picture's height comes out equal.
+  const style = { flexGrow: ratio, flexBasis: `calc(${ratio} * var(--art-row-h) + 2px)` };
   const inner = src ? (
     <img
       src={src}
@@ -205,7 +208,8 @@ function ArtifactTile({
       <span className="art-card-kind">{KIND_LABEL[a.kind]}</span>
     </span>
   );
-  const tagEl = tag ? <span className="art-tile-tag">{tag}</span> : null;
+  // Pictures only: on a card the pill would sit over its glyph, and the label says it.
+  const tagEl = src && tag ? <span className="art-tile-tag">{tag}</span> : null;
   // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
   if (a.kind === "file" && !("view" in a)) {
     return (
