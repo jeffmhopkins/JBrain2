@@ -29334,7 +29334,7 @@ button.task-band:active {
 /* No padding at the top: a section heading sticks to the SCROLLPORT's edge, so any
    padding above it is a band that rows scroll through in plain sight before they reach
    the heading's background. The first card carries that spacing instead. */
-/* ---- Box vitals v2 (docs/mocks/vitals-v2/, mock A + C's Speed tab) ---------------- */
+/* ---- Box vitals v2 (docs/mocks/vitals-v2/ mock A, docs/mocks/vitals-speed-lines/ C) ------ */
 
 .vitals-headline {
   display: flex;
@@ -29399,6 +29399,64 @@ button.task-band:active {
 .stacked-plot .base {
   stroke: var(--border);
   vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot.with-lines .bars {
+  opacity: 0.45;
+}
+
+/* The chips sit in a gutter past the plot's right edge, so they never cover the newest
+   columns; the axis under the plot keeps the same gutter (.vitals-axis.with-chips). */
+.stacked-plot.with-chips {
+  margin-right: 40px;
+}
+
+.stacked-plot .line-casing {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  stroke-opacity: 0.85;
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot .plot-line path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.stacked-plot .plot-line path.live {
+  stroke-dasharray: 3 3;
+  stroke-linecap: butt;
+}
+
+.stacked-plot .plot-chip {
+  position: absolute;
+  left: calc(100% + 4px);
+  transform: translateY(-50%);
+  min-width: 34px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+  background: var(--surface-2);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+}
+
+.speed-prefill {
+  color: var(--steel);
+}
+
+.speed-decode {
+  color: var(--amber);
 }
 
 .stacked-plot .cross {
@@ -29476,32 +29534,6 @@ button.task-band:active {
 .vitals-legend b {
   color: var(--text);
   font-weight: 500;
-}
-
-.vitals-tabs {
-  display: flex;
-  gap: 3px;
-  background: var(--surface-2);
-  border-radius: var(--r-seg);
-  padding: 3px;
-}
-
-.vitals-tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  min-height: 40px;
-  border-radius: 11px;
-}
-
-.vitals-tabs button.on {
-  background: var(--accent-tint);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .vc-list {
@@ -29734,63 +29766,6 @@ button.task-band:active {
 .vc-turn-link {
   border-radius: var(--r-input);
   border: 1px solid var(--border);
-}
-
-.vc-speed {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.vc-speed-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.vc-speed-head span {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-
-.vc-speed-chart {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 2px 8px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-
-.vc-speed-chart svg {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: 44px;
-}
-
-.vc-speed-chart .ln {
-  fill: none;
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
-
-.vc-speed-chart .base {
-  stroke: var(--border);
-  vector-effect: non-scaling-stroke;
-}
-
-/* A dot that stays round in a stretched viewBox: a zero-length line with a round cap and a
-   stroke that ignores the scaling. */
-.vc-speed-chart .dot {
-  stroke-width: 5;
-  stroke-linecap: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.vc-speed-chart .median {
-  stroke: var(--text-3);
-  stroke-dasharray: 3 3;
-  vector-effect: non-scaling-stroke;
 }
 
 .vc-call-graph {
@@ -30257,6 +30232,66 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+.vitals-axis.with-chips {
+  margin-right: 40px;
+}
+
+/* The speed lines' key, under the lanes' legend: a short stroke in each line's color. */
+.vitals-lines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+
+.vitals-lines span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vitals-lines i {
+  width: 14px;
+  border-top: 2px solid currentColor;
+}
+
+.vitals-lines .model {
+  color: var(--text-3);
+}
+
+/* The lines' model's medians over the range, one row under the range picker. */
+.vitals-speed-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.vitals-speed-row div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+.vitals-speed-row b {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.vitals-speed-row b.speed-prefill {
+  color: var(--steel);
+}
+
+.vitals-speed-row b.speed-decode {
+  color: var(--amber);
 }
 
 /* The caveat when the box is pinned AND turns are running: the reading still is not
@@ -39342,6 +39377,10 @@ button.plan-task-head {
 }
 .tv-music-live .tv-task-fill {
   background: var(--mu);
+}
+/* Stop sits bottom right, where the composer's own stop is (owner, 2026-12-15). */
+.tv-music-live .tv-music-acts {
+  justify-content: flex-end;
 }
 .tv-music-title {
   font-size: var(--fs-body);
