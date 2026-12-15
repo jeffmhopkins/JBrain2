@@ -349,7 +349,7 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     })),
     // Rebuild the rich tool-result views (e.g. a list_card) so they replay too.
     views: t.tools.flatMap((tool) =>
-      tool.view && !STEP_VIEWS.has(tool.view.view) ? [tool.view] : [],
+      tool.view && !STEP_VIEWS.has(tool.view.view) ? [{ ...tool.view, tool_call_id: tool.id }] : [],
     ),
     streaming: false,
     reasoning: t.reasoning ?? "",
