@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type GeneratedMusicOut, type LyricCheck, type LyricLine, api } from "../api/client";
+import {
+  ApiError,
+  type GeneratedMusicOut,
+  type LyricCheck,
+  type LyricLine,
+  api,
+} from "../api/client";
 import { LyricCheckPanel, lineAt, singsWords } from "./LyricSheet";
 import type { TrackPlayer } from "./MusicPlayer";
 
@@ -170,5 +176,75 @@ describe("lyric check panel", () => {
     rerender(<LyricCheckPanel track={TRACK} player={player().p} />);
     await waitFor(() => expect(get).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("highlights nothing while another track plays", async () => {
+    const { p } = player({ id: "another-track", playing: true, t: 28 });
+    render(<LyricCheckPanel track={TRACK} player={p} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Lyrics/ }));
+    expect(screen.getByText("Stay a while").closest("button")).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps polling through a failed read while the box listens", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "getMusicLyrics")
+      .mockResolvedValueOnce({ version: 1, state: "running" })
+      .mockRejectedValueOnce(new ApiError(502, "bad gateway"))
+      .mockResolvedValue(DONE);
+    render(<LyricCheckPanel track={TRACK} player={player().p} />);
+    expect(await screen.findByText("Checking lyrics")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(screen.getByText("Checking lyrics")).toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByRole("button", { name: /Lyrics 67%/ })).toBeInTheDocument();
+  });
+
+  it("stops polling once done and on unmount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const get = vi
+      .spyOn(api, "getMusicLyrics")
+      .mockResolvedValueOnce({ version: 1, state: "running" })
+      .mockResolvedValue(DONE);
+    const { unmount } = render(<LyricCheckPanel track={TRACK} player={player().p} />);
+    await screen.findByText("Checking lyrics");
+    unmount();
+    await act(async () => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("names why a check couldn't start", async () => {
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValueOnce({
+      version: 1,
+      state: "failed",
+      error: "Transcribing took too long.",
+    });
+    vi.spyOn(api, "checkMusicLyrics").mockRejectedValue(
+      new ApiError(503, "the box has no speech recognizer to hear the track with"),
+    );
+    render(<LyricCheckPanel track={TRACK} player={player().p} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Check again/ }));
+    expect(
+      await screen.findByText("the box has no speech recognizer to hear the track with"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the chip showing while a check runs again", async () => {
+    let finish: (v: LyricCheck) => void = () => undefined;
+    vi.spyOn(api, "getMusicLyrics")
+      .mockResolvedValueOnce({ version: 1, state: "failed", error: "x" })
+      .mockImplementation(() => new Promise<LyricCheck>((r) => (finish = r)));
+    vi.spyOn(api, "checkMusicLyrics").mockResolvedValue({ version: 1, state: "running" });
+    render(<LyricCheckPanel track={TRACK} player={player().p} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Check again/ }));
+    await waitFor(() => expect(api.getMusicLyrics).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Checking lyrics")).toBeInTheDocument();
+    await act(async () => finish(DONE));
+    expect(await screen.findByRole("button", { name: /Lyrics 67%/ })).toBeInTheDocument();
   });
 });

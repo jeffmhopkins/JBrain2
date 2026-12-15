@@ -1520,7 +1520,6 @@ function RenderCard({
         <span className="munew">new</span>
       </div>
       <TrackPlayerView track={t} player={player} bars={58} />
-      <LyricCheckPanel track={t} player={player} onNewSeed={() => onNewSeed(t)} />
       <MetaLine track={t} full />
       <TrackActions
         key={t.id}
@@ -1530,6 +1529,7 @@ function RenderCard({
         onReuse={onReuse}
         onLoop={onLoop}
       />
+      <LyricCheckPanel key={t.id} track={t} player={player} onNewSeed={() => onNewSeed(t)} />
     </div>
   );
 }
@@ -1602,7 +1602,6 @@ function PlaybackPane({
         {whenLabel(track.createdAt)} · {vocalsLabel(track)}
       </p>
       <TrackPlayerView track={track} player={player} bars={60} />
-      <LyricCheckPanel track={track} player={player} onNewSeed={() => onNewSeed(track)} />
       <TrackActions
         track={track}
         onDownload={onDownload}
@@ -1616,6 +1615,12 @@ function PlaybackPane({
             <ImageIcon size={15} /> {track.cover ? "Cover" : "Add cover"}
           </button>
         }
+      />
+      <LyricCheckPanel
+        key={track.id}
+        track={track}
+        player={player}
+        onNewSeed={() => onNewSeed(track)}
       />
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
       {editor.open && (

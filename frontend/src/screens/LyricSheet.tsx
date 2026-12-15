@@ -8,7 +8,13 @@
 // minutes of music), so a fresh track's chip starts as "Checking lyrics" and polls until done.
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type GeneratedMusicOut, type LyricCheck, type LyricLine, api } from "../api/client";
+import {
+  ApiError,
+  type GeneratedMusicOut,
+  type LyricCheck,
+  type LyricLine,
+  api,
+} from "../api/client";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -26,6 +32,7 @@ const MAX_POLLS = 200;
 // highlight doesn't flicker off in the breath between two lines.
 const LEAD_MS = 300;
 const TAIL_MS = 600;
+const HAND_SCROLL_MS = 4000;
 
 /** Whether the lyrics sing anything: a tag-only or blank text is an instrumental. */
 export function singsWords(lyrics: string): boolean {
@@ -35,31 +42,55 @@ export function singsWords(lyrics: string): boolean {
   });
 }
 
-/** The lyric check of one track: fetched once, polled while it runs, re-run on request. */
+/** The lyric check of one track: fetched once, polled while it runs, re-run on request. A
+ *  failed read while a check runs keeps the last state and tries again on the next tick; one
+ *  that outlasts every poll reads as failed, so Check again is offered rather than a spinner
+ *  that never stops. */
 export function useLyricCheck(
   trackId: string,
   wanted: boolean,
 ): { check: LyricCheck | null; recheck: () => void } {
-  const [check, setCheck] = useState<LyricCheck | null>(null);
+  const [check, setShown] = useState<LyricCheck | null>(null);
   const [round, setRound] = useState(0);
+  const shownFor = useRef("");
+  // What is shown, for the error path to read without an updater that has side effects.
+  const latest = useRef<LyricCheck | null>(null);
+  const setCheck = useCallback((next: LyricCheck | null) => {
+    latest.current = next;
+    setShown(next);
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new `round` is a re-check to poll
   useEffect(() => {
-    setCheck(null);
+    // A new track starts blank; a re-check of the same one keeps its chip while it reads.
+    if (shownFor.current !== trackId) {
+      shownFor.current = trackId;
+      setCheck(null);
+    }
     if (!trackId || !wanted) return;
     let stale = false;
     let polls = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const again = (): void => {
+      polls += 1;
+      if (polls < MAX_POLLS) timer = setTimeout(read, POLL_MS);
+      else setCheck({ version: 1, state: "failed", error: "The check is taking too long." });
+    };
     const read = (): void => {
       api.getMusicLyrics(trackId).then(
         (found) => {
           if (stale) return;
           setCheck(found);
-          polls += 1;
-          if (found.state === "running" && polls < MAX_POLLS) timer = setTimeout(read, POLL_MS);
+          if (found.state === "running") again();
         },
-        () => {
-          if (!stale) setCheck(null);
+        (err: unknown) => {
+          if (stale) return;
+          if (err instanceof ApiError && err.status === 404) {
+            setCheck(null);
+            return;
+          }
+          // A blip mid-check: keep what is shown and ask again.
+          if (latest.current?.state === "running") again();
         },
       );
     };
@@ -68,16 +99,22 @@ export function useLyricCheck(
       stale = true;
       if (timer) clearTimeout(timer);
     };
-  }, [trackId, wanted, round]);
+  }, [trackId, wanted, round, setCheck]);
 
   const recheck = useCallback(() => {
     if (!trackId) return;
     setCheck({ version: 1, state: "running" });
     api.checkMusicLyrics(trackId).then(
       () => setRound((r) => r + 1),
-      () => setCheck({ version: 1, state: "failed", error: "The check couldn't be started." }),
+      (err: unknown) =>
+        setCheck({
+          version: 1,
+          state: "failed",
+          error:
+            err instanceof ApiError && err.message ? err.message : "The check couldn't be started.",
+        }),
     );
-  }, [trackId]);
+  }, [trackId, setCheck]);
 
   return { check, recheck };
 }
@@ -113,21 +150,24 @@ export function LyricCheckPanel({
   const { check, recheck } = useLyricCheck(track.id, wanted);
   const [open, setOpen] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
+  // When the owner last scrolled the sheet by hand: following the playhead waits a while after.
+  const handScrolled = useRef(0);
   const lines = check?.lines ?? [];
   const playingHere = player.now.id === track.id;
   const now = playingHere ? lineAt(lines, player.now.t * 1000) : undefined;
 
   // Keep the playing line in view while the sheet is open, without scrolling the chat.
+  const nowN = now?.n;
   useEffect(() => {
-    if (!open || !now) return;
+    if (!open || nowN === undefined || Date.now() - handScrolled.current < HAND_SCROLL_MS) return;
     const box = sheetRef.current;
-    const row = box?.querySelector<HTMLElement>(`[data-line="${now.n}"]`);
+    const row = box?.querySelector<HTMLElement>(`[data-line="${nowN}"]`);
     if (!box || !row) return;
-    const top = row.offsetTop - box.offsetTop;
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     if (top < box.scrollTop || top + row.offsetHeight > box.scrollTop + box.clientHeight) {
       box.scrollTop = Math.max(0, top - box.clientHeight / 3);
     }
-  }, [open, now]);
+  }, [open, nowN]);
 
   if (!wanted || !check || check.state === "none") return null;
 
@@ -177,7 +217,16 @@ export function LyricCheckPanel({
       </button>
       {open && (
         <>
-          <div className="lyc-sheet" ref={sheetRef}>
+          <div
+            className="lyc-sheet"
+            ref={sheetRef}
+            onWheel={() => {
+              handScrolled.current = Date.now();
+            }}
+            onTouchStart={() => {
+              handScrolled.current = Date.now();
+            }}
+          >
             {lines.map((l) => {
               const head = l.section && l.section !== section ? l.section : "";
               section = l.section || section;
@@ -189,9 +238,9 @@ export function LyricCheckPanel({
                   <button
                     type="button"
                     data-line={l.n}
-                    className={`lyc-line${cls}${now === l ? " now" : ""}`}
+                    className={`lyc-line${cls}${nowN === l.n ? " now" : ""}`}
                     disabled={at === null}
-                    aria-current={now === l ? "true" : undefined}
+                    aria-current={nowN === l.n ? "true" : undefined}
                     onClick={() => at !== null && player.seek(track, at / 1000)}
                   >
                     <span className="lyc-tm">{at === null ? "–" : fmtTime(at / 1000)}</span>

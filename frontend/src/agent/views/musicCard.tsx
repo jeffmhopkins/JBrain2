@@ -247,7 +247,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <ChevronDownIcon size={18} />
         </button>
       </div>
-      <LyricCheckPanel track={track} player={player} />
+      <LyricCheckPanel key={track.id} track={track} player={player} />
       {coverNote && (
         <p className="tv-music-note" role="alert">
           {coverNote}
