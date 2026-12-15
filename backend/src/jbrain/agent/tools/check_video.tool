@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -59,6 +59,30 @@ Numbers come from a tool, not your thinking. Before you write the page or a revi
 `run_python` call for every number it needs (positions, sizes, path points, timings, easing keyframes) and
 copy its output in. Never estimate a text's width: lay text out with CSS (flexbox, centering,
 `text-align`) so no width is needed, and let the stills show whether it fits.
+
+Libraries (offline, pinned; load only what you use, after gsap): `vendor/gsap/<Plugin>.min.js`
+for SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, CustomEase, CustomWiggle
+(after CustomEase), Physics2DPlugin, TextPlugin, ScrambleTextPlugin (then
+`gsap.registerPlugin(...)`); `vendor/d3.min.js` for scales, shapes and layouts; and
+`vendor/jb-fx.js`, our helpers, every drawer a pure function of t: `JBFX.drawLoop(tl, fn)` (the
+one way to drive a canvas), `JBFX.canvas(el)`, `JBFX.clear(ctx)`, `JBFX.spectrum(ctx, t,
+{style: "bars"|"ring"|"wave", colors: [c1, c2], x, y, w, h})`, `oscilloscope` (mode "wave" or
+"lissajous"), `waveform`, `meter`, `graticule`, `glow`, `grain(ctx, t)`, `scanlines`,
+`vignette`, `kenBurns(el, tl, {...})`, `onBeats`/`onBars(tl, (time, i) => tween)`,
+`pulse(el, tl, {on: "beat"})`, `fitText(el)`, `typewriter(el, tl, {start, cps})`, `rng(seed)`
+and `noise1`/`noise2`. They follow the track when there is one and move gently when not.
+Reach for these before hand-writing canvas drawing or text effects:
+
+    <script src="vendor/gsap.min.js"></script><script src="vendor/gsap/SplitText.min.js"></script>
+    <script src="vendor/jb-fx.js"></script> ... <div id="viz" class="clip" data-start="0"
+    data-duration="30"></div><h1 id="title" class="clip" data-start="0" data-duration="30">Night Drive</h1>
+    <script>gsap.registerPlugin(SplitText);
+    const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
+    const ctx = JBFX.canvas("#viz");
+    JBFX.drawLoop(tl, (t) => { JBFX.clear(ctx); JBFX.spectrum(ctx, t, {style: "ring"});
+      JBFX.vignette(ctx); JBFX.grain(ctx, t); });
+    tl.from(new SplitText("#title", {type: "chars"}).chars, {opacity: 0, y: 40, stagger: 0.04}, 0.5);
+    tl.to({}, {duration: 30}, 0);</script>
 
 The loop is bounded: a draft takes 3 revisions (two lint fixes and one after the stills), and
 a chat starts at most 6 drafts and takes at most 3 rounds of stills an hour. Past either,

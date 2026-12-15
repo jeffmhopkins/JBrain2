@@ -3,7 +3,8 @@
 `build_project` turns a page and its asset manifest into the project layout the v1 contract
 fixes: every asset fetched through the BlobStore (rule 2) into `assets/`, and, when there is
 a track, `audio/audio-data.js` and `vendor/jb-audio.js` with their script tags first in the
-page's head. A page that reaches for the internet is refused here, before the sidecar sees it.
+page's head, and always `vendor/jb-fx.js`, which a page loads itself. A page that reaches for
+the internet is refused here, before the sidecar sees it.
 
 `VideoRenderService` runs the render as an api background task: the CPU work is the sidecar's,
 and the api only polls it. Unlike music's jobs these survive a restart in the row itself, which
@@ -47,7 +48,13 @@ from jbrain.models.video import (
 )
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.storage import BlobStore
-from jbrain.video.audio_data import AUDIO_DATA_PATH, JB_AUDIO_PATH, jb_audio_js
+from jbrain.video.audio_data import (
+    AUDIO_DATA_PATH,
+    JB_AUDIO_PATH,
+    JB_FX_PATH,
+    jb_audio_js,
+    jb_fx_js,
+)
 from jbrain.videorender import (
     MAX_PROJECT_BYTES,
     QUALITIES,
@@ -162,6 +169,13 @@ def _helper() -> bytes:
         raise VideoProjectError("the jb-audio helper is not installed in this build") from exc
 
 
+def _fx() -> bytes:
+    try:
+        return jb_fx_js()
+    except OSError as exc:
+        raise VideoProjectError("the jb-fx helper library is not installed in this build") from exc
+
+
 def _entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for key in ("pictures", "clips", "narration"):
@@ -250,9 +264,10 @@ async def build_project(
     blobs: BlobStore,
     *,
     jb_audio: bytes | None = None,
+    jb_fx: bytes | None = None,
 ) -> dict[str, bytes]:
-    """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio`
-    overrides the packaged helper, for tests and for a build that ships it elsewhere."""
+    """The project's files (path -> bytes), laid out as the v1 contract says. `jb_audio` and
+    `jb_fx` override the packaged helpers, for tests and for a build that ships them elsewhere."""
     parts = await check_project(html, manifest, blobs)
     files: dict[str, bytes] = {}
     total = 0
@@ -269,6 +284,7 @@ async def build_project(
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)
+    files[JB_FX_PATH] = jb_fx if jb_fx is not None else _fx()
     files["index.html"] = html.encode()
     return files
 
