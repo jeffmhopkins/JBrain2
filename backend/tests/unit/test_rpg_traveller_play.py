@@ -619,6 +619,15 @@ def test_session_zero_then_the_adventure_opens() -> None:
     assert ref.opening(t.state, t.transcript, "") == "It is your turn. Go on with the game."
 
 
+def test_the_owner_s_spoken_line_and_move_are_one_introduction() -> None:
+    t = table()
+    t.narrate("The world.")
+    t._add({"t": "speech", "seat": "s1", "text": "Hello.", "said": True})
+    t._add({"t": "speech", "seat": "s1", "text": "I am Ines."})
+    t._add({"t": "speech", "seat": "s2", "text": "I am Tolle."})
+    assert "on Ines (s1)" in ref.opening(t.state, t.transcript, "")
+
+
 def test_a_lone_traveller_has_no_one_to_be_connected_to() -> None:
     t = table()
     t.state["seats"] = [s for s in t.state["seats"] if s["seat"] != "s2"]

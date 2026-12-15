@@ -374,9 +374,12 @@ def opening(state: dict[str, Any], transcript: Sequence[dict[str, Any]], pitch: 
     if state["scene"].get("number", 0) > 0:
         return "It is your turn. Go on with the game."
     crew = [s for s in state["seats"] if s["seat"] not in ("gm",) and s["kind"] != "empty"]
-    # A crewmate's answer to a line is not their introduction.
+    # Turns, not lines: a crewmate's answer is not their introduction, and the owner's
+    # spoken line before his move (`said`) is part of the one turn.
     said = Counter(
-        e.get("seat") for e in transcript if e.get("t") == "speech" and not e.get("reply_to")
+        e.get("seat")
+        for e in transcript
+        if e.get("t") == "speech" and not e.get("reply_to") and not e.get("said")
     )
     left = [s for s in crew if not said[s["seat"]]]
     # Then one connection each, ringwise so every Traveller is tied to the next: a crew that

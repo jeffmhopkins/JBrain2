@@ -299,7 +299,7 @@ adventure. Readings taken:
   read as tactics alone (34 of 67 crew lines about guns, cover or position; no jokes):
   - an AI-played Traveller with no saved personality gets one drafted before play
     (`_give_personalities`, the creation screen's own draft) and saved to the character,
-    where the owner can change it; the personality prompt (v3) writes five labeled lines:
+    where the owner can change it (tried once a game, all seats at once); the personality prompt (v3) writes five labeled lines:
     what they want, how they talk with a sample line, a habit, a flaw, how they treat others;
   - the seat prompt (v8) plays a beat of about 60 words: a crewmate line most turns, a
     question, an action, up to three quoted lines, offered choices taken or not;

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -22,6 +23,8 @@ from jbrain.rpg.tuning import Tuning
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
+
+MINUTE = timedelta(minutes=1)
 
 SETTING = {
     "id": "far_lanes",
@@ -825,7 +828,9 @@ class Talky(Referee):
             said = {"text": 'I pry the panel. "Tolle, watch the hatch?"', "to": "tolle"}
             return turn("", ToolCall("seat", "declare", said))
         # Answers through the tool it was offered: its text is still the line.
-        return turn("", ToolCall("seat", "declare", {"text": '"Watching. Make it quick."'}))
+        # As a whole turn, with an action: only the quoted lines are the answer.
+        said = '"Watching." I lean on the hatch. “Make it quick.”'
+        return turn("", ToolCall("seat", "declare", {"text": said}))
 
 
 async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_referee() -> None:
@@ -885,6 +890,8 @@ async def test_a_crewmate_answers_in_a_fight_too_in_a_few_words() -> None:
     await settle(r)
     answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
     assert "one quick line, a few words: you are in a fight" in answered["messages"][0].text
+    # One answer a round: the next hail this round goes unanswered.
+    assert store.games_[number]["state"]["table"]["replied_round"] == 1
     assert any(e.get("reply_to") == "s1" for e in store.games_[number]["transcript"])
 
 
@@ -1203,9 +1210,51 @@ async def test_the_quietest_ai_player_speaks_up_every_few_beats_outside_a_fight(
     # Three beats before the fight, then none during it.
     assert len(spoke) == 1
     asked = spoke[0]["messages"][0].text
-    assert "You play Tolle (s2). Your character, as you play them: Wants: calm." in asked
+    assert "You play Tolle (s2).\nYour character's personality:\nWants: calm.\n" in asked
     assert spoke[0]["tools"] == [] and "talking out of character" in spoke[0]["system"]
     talk = [e for e in store.games_[number]["transcript"] if e.get("t") == "talk"]
     assert [(e["seat"], e["to"], e["text"]) for e in talk] == [
         ("s2", "everyone", "Is anyone else worried the lights keep flickering?")
     ]
+
+
+async def test_no_ai_player_speaks_up_while_a_person_is_up_next() -> None:
+    store = TStore()
+    world(store)
+    beat = [call("spotlight", seat="s2")]
+    llm = Lull([[call("frame_scene", title="Dock", text="Rain."), *beat]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    store.games_[number]["state"]["table"]["talk_beats"] = 2
+    await r.start(CTX, number)
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "waiting"
+    assert not [c for c in llm.calls if "speak up yourself" in c["messages"][0].text]
+    # Still due: it comes at the next beat that leaves no one waiting.
+    assert g["state"]["table"]["talk_beats"] == 3
+
+
+async def test_a_personality_is_not_saved_over_a_character_changed_meanwhile() -> None:
+    @dataclass
+    class Racing(TStore):
+        async def character(self, ctx: Any, number: int) -> CharacterRow | None:
+            found = await super().character(ctx, number)
+            if found is not None and number == 1:
+                # The owner saves the character just after each read of it.
+                self.characters_[1] = replace(found, updated_at=found.updated_at + MINUTE)
+            return found
+
+    store = Racing()
+    world(store)
+    llm = Minded([[call("spotlight", seat="s1")], [call("end_game", summary="x")]])
+    r = minded(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert any(c["system"].startswith("You help a player") for c in llm.calls)
+    assert "personality" not in store.characters_[1].story
+    assert llm.sheets and "a quiet berth" not in llm.sheets[0]
+    assert store.games_[number]["state"]["table"]["personalities_tried"]
