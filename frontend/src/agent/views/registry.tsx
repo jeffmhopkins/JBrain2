@@ -592,6 +592,9 @@ function asDim(value: unknown): number {
 // from the live card to the final view doesn't jump.
 export const PREVIEW_BLUR_FLOOR = 3;
 
+// The final picture's fade-in over its placeholder (styles.css .tv-genimg-frame .tv-genimg-img).
+const IMAGE_FADE_MS = 900;
+
 // How long the finished edit shows whole before the wipe slides in to its middle.
 const EDIT_REVEAL_DELAY_MS = 700;
 
@@ -668,6 +671,8 @@ export function EditCompare({
         width={width}
         height={height}
         onLoad={() => setLoaded((l) => ({ ...l, before: true }))}
+        // A failed picture still lifts the placeholder: a broken half beats hiding the edit.
+        onError={() => setLoaded((l) => ({ ...l, before: true }))}
       />
       <div className="tv-genimg-after">
         <img
@@ -677,6 +682,7 @@ export function EditCompare({
           width={width}
           height={height}
           onLoad={() => setLoaded((l) => ({ ...l, after: true }))}
+          onError={() => setLoaded((l) => ({ ...l, after: true }))}
         />
       </div>
       {placeholder && (
@@ -718,6 +724,13 @@ export function ImageFrame({
   // fade runs from the preview to the picture rather than through an empty frame.
   const [settled, setSettled] = useState(false);
   const [zoom, setZoom] = useState(false);
+  // No transition runs for a picture that was cached (it is opaque before first paint) or
+  // laid out hidden, so the end event never comes: settle a beat after the fade regardless.
+  useEffect(() => {
+    if (!loaded) return;
+    const id = setTimeout(() => setSettled(true), IMAGE_FADE_MS + 300);
+    return () => clearTimeout(id);
+  }, [loaded]);
   return (
     <>
       <button
@@ -1030,6 +1043,9 @@ function EditView({
   placeholder: string;
 }): ReactNode {
   const [mode, setMode] = useState<"compare" | "edited">("compare");
+  // The live frame and the wipe's slide-in are the hand-off from the render, played once:
+  // coming back to Compare later opens straight on the middle.
+  const [introDone, setIntroDone] = useState(false);
   return (
     <div className="tv-genimg">
       {mode === "compare" ? (
@@ -1039,7 +1055,7 @@ function EditView({
           width={width}
           height={height}
           alt={alt}
-          placeholder={placeholder}
+          placeholder={introDone ? "" : placeholder}
         />
       ) : (
         <ImageFrame src={afterSrc} alt={alt} width={width} height={height} />
@@ -1070,7 +1086,10 @@ function EditView({
             aria-pressed={mode === "edited"}
             aria-label="Edited"
             title="Edited"
-            onClick={() => setMode("edited")}
+            onClick={() => {
+              setIntroDone(true);
+              setMode("edited");
+            }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 20h9" />

@@ -944,6 +944,76 @@ describe("ToolView registry", () => {
     }
   });
 
+  it("a failed source picture still lifts the live frame off the edit", () => {
+    const { container } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: {
+            image_id: "img_9c30",
+            kind: "edit",
+            width: 768,
+            height: 1024,
+            placeholder_data_uri: "data:image/jpeg;base64,AAA",
+          },
+        })}
+      />,
+    );
+    const [before, after] = [...container.querySelectorAll(".tv-genimg-cmp .tv-genimg-img")];
+    fireEvent.error(before as HTMLImageElement);
+    fireEvent.load(after as HTMLImageElement);
+    expect(container.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
+  });
+
+  it("plays the edit's hand-off once: back on Compare it opens mid-wipe", () => {
+    const { container, getByLabelText } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: {
+            image_id: "img_9c30",
+            kind: "edit",
+            width: 768,
+            height: 1024,
+            placeholder_data_uri: "data:image/jpeg;base64,AAA",
+          },
+        })}
+      />,
+    );
+    fireEvent.click(getByLabelText("Edited"));
+    fireEvent.click(getByLabelText("Compare"));
+    const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+    expect(cmp.style.getPropertyValue("--pos")).toBe("50%");
+    expect(cmp.querySelector(".tv-genimg-ph")).toBeNull();
+  });
+
+  it("drops a cached picture's placeholder even when no fade runs", () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <ToolView
+          payload={payload({
+            view: "generated_image",
+            data: {
+              image_id: "img_7fa1",
+              kind: "generate",
+              width: 768,
+              height: 768,
+              placeholder_data_uri: "data:image/jpeg;base64,AAA",
+            },
+          })}
+        />,
+      );
+      fireEvent.load(container.querySelector(".tv-genimg-img") as HTMLImageElement);
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(container.querySelector(".tv-genimg-ph")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a reopened edit (no live frame) opens mid-wipe with no placeholder", () => {
     const { container } = render(
       <ToolView
