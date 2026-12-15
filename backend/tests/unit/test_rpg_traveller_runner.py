@@ -889,13 +889,15 @@ async def test_a_crewmate_answers_in_a_fight_too_in_a_few_words() -> None:
     seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
     number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
     store.games_[number]["state"]["scene"]["number"] = 1
+    # Round 1 of a fight just before, started and ended in one turn with no move outside it:
+    # it never silences this fight's round 1.
+    store.games_[number]["state"]["table"]["replied_round"] = ["combat", "earlier", 1]
     await r.start(CTX, number)
     await settle(r)
     answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
     assert "one quick line, a few words: you are in a fight" in answered["messages"][0].text
-    # One answer a round: the round is marked, and the mark goes once the fight is over,
-    # since the next fight counts from round 1 again.
-    assert store.games_[number]["state"]["table"]["replied_round"] == 1
+    # One answer a round: the round is marked, with the fight it belongs to.
+    assert store.games_[number]["state"]["table"]["replied_round"] == ["combat", "w", 1]
     assert any(e.get("reply_to") == "s1" for e in store.games_[number]["transcript"])
 
 
@@ -1201,12 +1203,13 @@ async def test_a_failed_personality_draft_is_not_tried_again_on_resume() -> None
 
 
 def test_a_crewmate_reply_is_its_spoken_words_alone() -> None:
-    assert _spoken('"Watching." I lean on the hatch. “Make it quick.”') == (
-        "Watching. Make it quick."
-    )
-    # A quote left open runs to its sentence's end, not over the action after it.
-    assert _spoken('I nod. "On it. I check the seals.') == "On it."
-    assert _spoken("On it, boss.") == "On it, boss."
+    turn_like = '"Watching." I lean on the hatch. “Make it quick.”'
+    assert _spoken(turn_like, as_turn=True) == "Watching. Make it quick."
+    # Plain text is all speech: a quote in it may be someone else's words.
+    assert _spoken('Sure, "the captain" said so.', as_turn=False) == "Sure, the captain said so."
+    # Unpaired marks only go; no words are cut.
+    assert _spoken("On it.” Well... maybe.", as_turn=True) == "On it. Well... maybe."
+    assert _spoken('""', as_turn=True) == ""
 
 
 @dataclass

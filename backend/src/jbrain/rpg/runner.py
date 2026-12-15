@@ -187,21 +187,15 @@ DOWN_TURNS_MAX: Final = 4
 TABLE_TALK_EVERY: Final = 3
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
-_SENTENCE_END: Final = re.compile(r"[.!?]+")
 
 
-def _spoken(text: str) -> str:
-    """A crewmate's reply as words alone. A model may answer as a whole seat turn would,
-    quoted lines and an action: the quoted lines are the reply, and a quote left open runs
-    to its sentence's end. Unquoted text is all speech."""
-    quoted = _QUOTED_LINE.findall(text)
+def _spoken(text: str, *, as_turn: bool) -> str:
+    """A crewmate's reply as words alone, its quote marks gone. One given through declare may
+    be written as a whole seat turn, quoted lines and an action: then its quoted lines are the
+    reply. Plain text is all speech, since a quote in it may be someone else's words."""
+    quoted = _QUOTED_LINE.findall(text) if as_turn else []
     if quoted:
         return " ".join(q.strip() for q in quoted)
-    opened = _QUOTE_MARKS.search(text)
-    if opened is not None:
-        rest = text[opened.end() :]
-        end = _SENTENCE_END.search(rest)
-        text = rest[: end.end()] if end is not None else rest
     return _QUOTE_MARKS.sub("", text).strip()
 
 
@@ -928,12 +922,9 @@ class RpgRunner:
         character (the owner can change it there) and play from it. The first all-AI Death
         Station game's crew had only a look and a history, and played as tactics alone: half
         their lines were about guns and cover, and none was a joke (2026-12-14). Tried once a
-        game, all at once: a draft that failed is not waited on again at every resume."""
+        game (`_play` marks it), all at once: a failed draft is not waited on at every resume."""
         if not isinstance(table, TravellerTable) or info.rules is None:
             return
-        if table.state["table"].get("personalities_tried"):
-            return
-        table.state["table"]["personalities_tried"] = True
         try:
             rules = rules_from_rules_pack(info.rules)
         except Exception:  # noqa: BLE001 — a pack that can't make characters plays without
@@ -1082,13 +1073,20 @@ class RpgRunner:
             return
         info = await self._read_ctx(ctx, row, table)
         table.state["queued"] = False
+        # Marked before the save, so a pause mid-draft never brings the draft back.
+        drafting = isinstance(table, TravellerTable) and not table.state["table"].get(
+            "personalities_tried"
+        )
+        if drafting:
+            table.state["table"]["personalities_tried"] = True
         sent = await self._save(
             ctx, game, table, "playing", sent=len(table.transcript), campaign_id=info.campaign_id
         )
         if table.ended is not None:
             await self._finish(ctx, game, table, info.campaign_id, sent)
             return
-        await self._give_personalities(ctx, table, info)
+        if drafting:
+            await self._give_personalities(ctx, table, info)
         if (
             not isinstance(table, TravellerTable)
             and not table.state["clocks"]
@@ -2613,11 +2611,16 @@ class RpgRunner:
         # Only a line actually said, outside session zero's introductions. Fights too: the
         # real table's crew shout to each other mid-round ("cover me!"), and the first all-AI
         # game's fights were the flattest stretch of it (2026-12-14); the ask keeps it short.
-        fight = table.state.get("combat") or table.state.get("space")
+        kind = "combat" if table.state.get("combat") else "space"
+        fight = table.state.get(kind)
         # One a round in a fight, where nearly every move hails someone and each answer is
-        # another call before the next move. Every fight counts from round 1, so the mark goes
-        # at the first move outside one.
-        round_no = fight.get("round", 0) if isinstance(fight, dict) else 0
+        # another call before the next move. Every fight counts from round 1, so the mark
+        # names the fight too, and goes at the first move outside one.
+        round_no = (
+            [kind, str(fight.get("why") or ""), fight.get("round", 0)]
+            if isinstance(fight, dict)
+            else None
+        )
         if not fight:
             table.state["table"].pop("replied_round", None)
         talks = (
@@ -2702,7 +2705,8 @@ class RpgRunner:
         if tuning.show_thinking:
             table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
         said = (turn.text or "").strip()
-        if not said:
+        as_turn = not said
+        if as_turn:
             # Offered declare, a model may answer through it: its text is the line.
             said = next(
                 (
@@ -2712,7 +2716,7 @@ class RpgRunner:
                 ),
                 "",
             )
-        table.crew_reply(seat, to, _spoken(said), tuning.cap("speech_max"))
+        table.crew_reply(seat, to, _spoken(said, as_turn=as_turn), tuning.cap("speech_max"))
 
     async def _keep_log(
         self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool
