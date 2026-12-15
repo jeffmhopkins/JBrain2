@@ -29,7 +29,7 @@ import { type Artifact, collectArtifacts, isMine } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
 import { ToolView } from "./views/registry";
-import { loadPeaks } from "./waveform";
+import { MAX_WAVE_BYTES, loadPeaks } from "./waveform";
 
 interface Props {
   messages: readonly TranscriptMessage[];
@@ -103,7 +103,8 @@ function videoThumb(a: Artifact, ready: boolean): VideoThumb | null {
 // attachment id, jerv's track by its music id. A loop or report has none.
 function waveSource(a: Artifact): { kind: "att" | "music"; id: string } | null {
   if (a.kind !== "audio") return null;
-  if (!("view" in a)) return { kind: "att", id: a.attachmentId };
+  if (!("view" in a))
+    return (a.sizeBytes ?? 0) > MAX_WAVE_BYTES ? null : { kind: "att", id: a.attachmentId };
   const id = a.view.data.music_id;
   return a.view.view === "generated_music" && typeof id === "string" && id
     ? { kind: "music", id }
@@ -130,6 +131,25 @@ function Waveform({ peaks }: { peaks: readonly number[] }): ReactNode {
       })}
     </svg>
   );
+}
+
+/** Whether `el` has come on screen (and stays true once it has). With no observer (an
+ * old engine, a test DOM) everything counts as seen. */
+function useSeen(el: Element | null): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, seen]);
+  return seen;
 }
 
 function origin(a: Artifact): string {
@@ -320,8 +340,13 @@ function ArtifactTile({
   const waveKind = wave?.kind ?? "";
   const waveId = wave?.id ?? "";
   const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [tileEl, setTileEl] = useState<HTMLElement | null>(null);
+  // Fetched only once the tile scrolls into view: a waveform costs the whole file, and a
+  // long chat's tracks below the fold shouldn't download the moment the panel opens.
+  const seen = useSeen(waveId ? tileEl : null);
   useEffect(() => {
-    if (!waveId) return;
+    setPeaks(null);
+    if (!waveId || !seen) return;
     let live = true;
     const fetchBlob = () =>
       waveKind === "music" ? api.fetchMusicAudio(waveId) : api.fetchChatAttachment(waveId);
@@ -331,7 +356,7 @@ function ArtifactTile({
     return () => {
       live = false;
     };
-  }, [waveKind, waveId]);
+  }, [waveKind, waveId, seen]);
   // A still that won't load (an old frame pruned, a clip the browser can't open) falls
   // back to the glyph card rather than an empty box; keyed by its src, so a new src tries.
   const [badSrc, setBadSrc] = useState("");
@@ -423,6 +448,7 @@ function ArtifactTile({
   if (a.kind === "file" && !("view" in a)) {
     return (
       <a
+        ref={setTileEl}
         className={cls}
         style={style}
         aria-label={label}
@@ -436,7 +462,14 @@ function ArtifactTile({
     );
   }
   return (
-    <button type="button" className={cls} style={style} aria-label={label} onClick={() => onTap(a)}>
+    <button
+      type="button"
+      ref={setTileEl}
+      className={cls}
+      style={style}
+      aria-label={label}
+      onClick={() => onTap(a)}
+    >
       {inner}
       {tagEl}
     </button>

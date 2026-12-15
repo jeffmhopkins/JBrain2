@@ -1976,8 +1976,11 @@ bottom edge and a length top-right) and top-right on a glyph card (clear of its 
 An **audio card draws its sound's waveform** (⟲ owner, 2026-12-15: *"a waveform … of the
 actual audio"*): 48 violet bars under a two-line title, each the loudest sample in its
 slice, scaled so the loudest is full height. Nothing on the box stores peaks, so the
-browser fetches and decodes each upload or track once per page life, one at a time
-(`agent/waveform.ts`); a file over 40 MB or one it can't decode keeps the plain card. A rendered
+browser fetches and decodes each upload or track once per page life (`agent/waveform.ts`):
+only once its tile scrolls on screen, one at a time, at a low offline sample rate to keep
+the PCM small, and a fetch that fails or stalls past 20 s is let go and retried on the
+next look. A file over 15 MB (an upload's checked before the fetch) or one it can't
+decode keeps the plain card. A rendered
 page or canvas carries a *page* / *canvas* tag, top-left, in the plain scrim. A tap opens or plays the thing where
 it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down closes the viewer and nothing beneath it, as on every `Lightbox`; a track, report, crop set or analysis on its own
 registry card inside the panel (its back chevron returns to the shelf, and a track

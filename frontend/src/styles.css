@@ -17021,9 +17021,6 @@ button.small {
   width: 100%;
   height: calc(22px * var(--font-scale));
   flex: none;
-  fill: var(--text-3);
-}
-.fb-shell .art-audio .art-card-wave {
   fill: var(--violet);
 }
 .fb-shell .art-card-kind {

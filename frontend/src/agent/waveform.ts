@@ -5,9 +5,17 @@
 /** Bars a tile draws: dense enough to read as the sound's shape at a tile's width. */
 export const WAVE_BARS = 48;
 
-// Past this the decode would hold hundreds of MB of PCM for a 120px picture: such a file
-// keeps its plain glyph card.
-const MAX_BYTES = 40 * 1024 * 1024;
+// Decoded PCM is what costs: ~30 min of a 64 kbps memo, which at the low decode rate
+// below is tens of MB of floats. Past this a file keeps its plain glyph card. Checked
+// before the fetch where the size is known (an upload's), and again on the bytes.
+export const MAX_WAVE_BYTES = 15 * 1024 * 1024;
+
+// A stalled tunnel must not hold the queue (and every tile behind it) for the page's life.
+const JOB_MS = 20_000;
+
+// 48 bars need nothing like 48 kHz: decoding at a low rate cuts the PCM several-fold.
+// Older WebKit refuses offline rates under 22.05 kHz, hence the second try.
+const DECODE_RATES = [8000, 22050];
 
 /** Each bar the loudest sample in its slice, across channels, scaled so the loudest bar
  * is 1 — a quiet voice memo fills its tile as a loud track does. */
@@ -31,38 +39,73 @@ export function peaksOf(channels: readonly Float32Array[], bars = WAVE_BARS): nu
   return top > 0 ? out.map((v) => v / top) : out;
 }
 
-type AudioCtor = typeof AudioContext;
+// An offline context never claims the audio hardware, so there is nothing to close and
+// no per-page context limit (iOS) to run into.
+function offlineContext(): OfflineAudioContext | null {
+  const Ctor = window.OfflineAudioContext;
+  if (!Ctor) return null;
+  for (const rate of DECODE_RATES) {
+    try {
+      return new Ctor(1, 1, rate);
+    } catch {
+      // This engine won't run that rate; try the next.
+    }
+  }
+  return null;
+}
 
 async function decodePeaks(blob: Blob): Promise<number[] | null> {
-  if (blob.size === 0 || blob.size > MAX_BYTES) return null;
-  const ctor =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext;
-  if (!ctor) return null;
-  const ctx = new ctor();
-  try {
-    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
-    return peaksOf(channels);
-  } finally {
-    // An AudioContext left open holds the audio hardware; on iOS a few stop the next.
-    void ctx.close();
-  }
+  if (blob.size === 0 || blob.size > MAX_WAVE_BYTES) return null;
+  const ctx = offlineContext();
+  if (!ctx) return null;
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+  const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+  return peaksOf(channels);
 }
+
+// Outcomes of one job: bars, a sound that can't be drawn (kept, so it isn't refetched),
+// or a fetch that failed or stalled (forgotten, so the next look tries again).
+type Outcome = number[] | "undrawable" | "retry";
 
 const cache = new Map<string, Promise<number[] | null>>();
 // One decode at a time: a chat with a dozen tracks would otherwise hold every one's PCM
 // at once the moment the panel opens.
 let queue: Promise<unknown> = Promise.resolve();
 
+async function job(fetchBlob: () => Promise<Blob>): Promise<Outcome> {
+  let blob: Blob;
+  try {
+    blob = await fetchBlob();
+  } catch {
+    return "retry";
+  }
+  try {
+    return (await decodePeaks(blob)) ?? "undrawable";
+  } catch {
+    return "undrawable";
+  }
+}
+
+function withDeadline(p: Promise<Outcome>): Promise<Outcome> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Outcome>((resolve) => {
+    timer = setTimeout(() => resolve("retry"), JOB_MS);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
 /** The sound's bars, or null when it can't be had (too big, undecodable, offline). Each
- * key is fetched and decoded once; a failure is remembered too, so a tile doesn't retry
- * on every render. */
+ * key is decoded once; a sound that can't be drawn is remembered, so a tile doesn't
+ * refetch it on every render, while a failed or stalled fetch is retried on the next ask. */
 export function loadPeaks(key: string, fetchBlob: () => Promise<Blob>): Promise<number[] | null> {
   const hit = cache.get(key);
   if (hit) return hit;
-  const run = queue.then(() => fetchBlob().then(decodePeaks)).catch(() => null);
+  const run = queue.then(() => withDeadline(job(fetchBlob)));
   queue = run;
-  cache.set(key, run);
-  return run;
+  const result = run.then((o) => {
+    if (o === "retry") cache.delete(key);
+    return Array.isArray(o) ? o : null;
+  });
+  cache.set(key, result);
+  return result;
 }

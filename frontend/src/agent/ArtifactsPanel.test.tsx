@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ArtifactsPanel, fmtLength } from "./ArtifactsPanel";
@@ -6,7 +6,10 @@ import { streamingAssistant, userMessage } from "./transcript";
 import { loadPeaks } from "./waveform";
 
 // No decoder in jsdom: a tile's waveform comes from the loader, which waveform.test covers.
-vi.mock("./waveform", () => ({ loadPeaks: vi.fn(() => Promise.resolve(null)) }));
+vi.mock("./waveform", async (orig) => ({
+  ...(await orig<typeof import("./waveform")>()),
+  loadPeaks: vi.fn(() => Promise.resolve(null)),
+}));
 
 const messages = [
   userMessage("look", [
@@ -336,7 +339,24 @@ describe("ArtifactsPanel", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
     await waitFor(() => expect(loadPeaks).toHaveBeenCalledWith("att:a3", expect.any(Function)));
+    // Let the loader's answer land before looking.
+    await act(async () => {});
     expect(memo.querySelector(".art-card-wave")).toBeNull();
+  });
+
+  it("skips the waveform of an upload too big to decode, without fetching it", () => {
+    vi.mocked(loadPeaks).mockClear();
+    render(
+      <ArtifactsPanel
+        messages={[
+          userMessage("long", [
+            { id: "big", filename: "meeting.m4a", media_type: "audio/mp4", size_bytes: 9e9 },
+          ]),
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(vi.mocked(loadPeaks).mock.calls).toEqual([]);
   });
 
   it("keeps the owner's mark on the analysis that stands for their clip", () => {

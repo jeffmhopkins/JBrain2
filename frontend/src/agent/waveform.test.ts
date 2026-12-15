@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadPeaks, peaksOf } from "./waveform";
+import { MAX_WAVE_BYTES, loadPeaks, peaksOf } from "./waveform";
 
 describe("peaksOf", () => {
   it("takes each slice's loudest sample across channels, the loudest bar at 1", () => {
@@ -27,27 +27,30 @@ const sound = (size = 3) =>
 describe("loadPeaks", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   function stubDecoder(samples: Float32Array) {
-    const close = vi.fn(() => Promise.resolve());
     const decodeAudioData = vi.fn(async () => ({
       numberOfChannels: 1,
       getChannelData: () => samples,
     }));
+    const rates: number[] = [];
     // A class, since the loader constructs it with `new`.
     vi.stubGlobal(
-      "AudioContext",
+      "OfflineAudioContext",
       class {
         decodeAudioData = decodeAudioData;
-        close = close;
+        constructor(_ch: number, _len: number, rate: number) {
+          rates.push(rate);
+        }
       },
     );
-    return { decodeAudioData, close };
+    return { decodeAudioData, rates };
   }
 
-  it("decodes a sound once and keeps its bars", async () => {
-    const { decodeAudioData, close } = stubDecoder(new Float32Array([0.25, 0.5]));
+  it("decodes a sound once, at a low rate, and keeps its bars", async () => {
+    const { decodeAudioData, rates } = stubDecoder(new Float32Array([0.25, 0.5]));
     const fetchBlob = vi.fn(async () => sound());
     const first = await loadPeaks("t:once", fetchBlob);
     const again = await loadPeaks("t:once", fetchBlob);
@@ -56,17 +59,75 @@ describe("loadPeaks", () => {
     expect(again).toBe(first);
     expect(fetchBlob).toHaveBeenCalledTimes(1);
     expect(decodeAudioData).toHaveBeenCalledTimes(1);
-    // The context is let go: an open one holds the audio hardware.
-    expect(close).toHaveBeenCalledTimes(1);
+    expect(rates).toEqual([8000]);
   });
 
-  it("gives up quietly on a sound it can't fetch, decode or afford", async () => {
-    const { decodeAudioData, close } = stubDecoder(new Float32Array([1]));
+  it("decodes one sound at a time, and a failed one doesn't stop the next", async () => {
+    stubDecoder(new Float32Array([1]));
+    let release: (b: Blob) => void = () => {};
+    const slow = vi.fn(
+      () =>
+        new Promise<Blob>((r) => {
+          release = r;
+        }),
+    );
+    const broken = vi.fn(() => Promise.reject(new Error("offline")));
+    const next = vi.fn(async () => sound());
+    const a = loadPeaks("t:slow", slow);
+    const b = loadPeaks("t:broken", broken);
+    const c = loadPeaks("t:next", next);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(slow).toHaveBeenCalled();
+    expect(broken).not.toHaveBeenCalled();
+    release(sound());
+    expect(await a).not.toBeNull();
+    expect(await b).toBeNull();
+    expect((await c)?.length).toBe(48);
+  });
+
+  it("forgets a fetch that failed or stalled, so the next look tries again", async () => {
+    stubDecoder(new Float32Array([1]));
+    expect(await loadPeaks("t:flaky", () => Promise.reject(new Error("offline")))).toBeNull();
+    expect(await loadPeaks("t:flaky", async () => sound())).not.toBeNull();
+    vi.useFakeTimers();
+    const stalled = loadPeaks("t:stall", () => new Promise<Blob>(() => {}));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await stalled).toBeNull();
+    vi.useRealTimers();
+    // The queue moved on, and the stalled sound is asked for again.
+    expect(await loadPeaks("t:stall", async () => sound())).not.toBeNull();
+  });
+
+  it("remembers a sound it can't decode or afford, without fetching it again", async () => {
+    const { decodeAudioData } = stubDecoder(new Float32Array([1]));
     decodeAudioData.mockRejectedValueOnce(new Error("bad audio"));
-    expect(await loadPeaks("t:bad", async () => sound())).toBeNull();
-    expect(close).toHaveBeenCalled();
-    expect(await loadPeaks("t:offline", () => Promise.reject(new Error("offline")))).toBeNull();
+    const bad = vi.fn(async () => sound());
+    expect(await loadPeaks("t:bad", bad)).toBeNull();
+    expect(await loadPeaks("t:bad", bad)).toBeNull();
+    expect(bad).toHaveBeenCalledTimes(1);
     expect(await loadPeaks("t:empty", async () => sound(0))).toBeNull();
-    expect(await loadPeaks("t:huge", async () => sound(41 * 1024 * 1024))).toBeNull();
+    expect(await loadPeaks("t:huge", async () => sound(MAX_WAVE_BYTES + 1))).toBeNull();
+  });
+
+  it("falls back to a rate older engines accept, and gives up with no decoder", async () => {
+    const rates: number[] = [];
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        decodeAudioData = async () => ({
+          numberOfChannels: 1,
+          getChannelData: () => new Float32Array([1]),
+        });
+        constructor(_ch: number, _len: number, rate: number) {
+          rates.push(rate);
+          if (rate < 22050) throw new Error("NotSupportedError");
+        }
+      },
+    );
+    expect(await loadPeaks("t:old", async () => sound())).not.toBeNull();
+    expect(rates).toEqual([8000, 22050]);
+    vi.stubGlobal("OfflineAudioContext", undefined);
+    expect(await loadPeaks("t:none", async () => sound())).toBeNull();
   });
 });

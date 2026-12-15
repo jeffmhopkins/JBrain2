@@ -48,6 +48,9 @@ export type Artifact =
       title: string;
       attachmentId: string;
       mediaType: string;
+      /** The file's size, when the upload said it: an audio tile skips a waveform too
+       * big to decode before fetching it. */
+      sizeBytes?: number;
     };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -152,7 +155,12 @@ function fromView(v: ViewPayload): Artifact | null {
   }
 }
 
-function fromUpload(a: { id: string; filename: string; media_type: string }): Artifact {
+function fromUpload(a: {
+  id: string;
+  filename: string;
+  media_type: string;
+  size_bytes?: number;
+}): Artifact {
   const title = a.filename || "Attachment";
   if (a.media_type.startsWith("image/"))
     return { key: `att:${a.id}`, kind: "image", origin: "upload", title, attachmentId: a.id };
@@ -168,6 +176,7 @@ function fromUpload(a: { id: string; filename: string; media_type: string }): Ar
     title,
     attachmentId: a.id,
     mediaType: a.media_type,
+    ...(num(a.size_bytes) ? { sizeBytes: num(a.size_bytes) } : {}),
   };
 }
 
