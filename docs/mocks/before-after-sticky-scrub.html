@@ -1,0 +1,349 @@
+<!doctype html>
+<!--
+  Before/after edit compare: move the drag off the picture and onto a bottom control.
+  Problem: EditCompare (frontend/src/agent/views/registry.tsx) puts touch-action:none
+  and the pointer drag on the WHOLE image, so a tall edit that fills the screen eats
+  every vertical swipe and the chat can't scroll past it.
+  This mock lets you flip between today's behaviour and three fixes. Tokens copied
+  from frontend/src/styles/tokens.css; images are inline SVG stand-ins.
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Before/after: bottom scrub control</title>
+<meta name="claude:search" content="An interactive phone mock of a chat showing a tall before/after image edit. Switch between four ways to move the comparison line: dragging on the picture, a bar under it, a tab on its bottom edge, or a sticky bar pinned to the bottom of the screen. Dark chat app styling with a lighthouse illustration.">
+<style>
+  :root{
+    --bg:#0e0f11; --surface:#17181b; --surface-2:#1e2024; --border:#26282c;
+    --text:#e6e7e9; --text-2:#9a9da3; --text-3:#5c5f66; --surface-composer:#141518;
+    --steel:#7fa7c9; --steel-tint:rgba(127,167,201,.13);
+    --amber:#c9a36a; --red:#c97f7f;
+    --r-input:12px; --r-pill:999px;
+  }
+  [data-theme="light"]{
+    --bg:#f7f7f5; --surface:#fff; --surface-2:#f0f0ee; --border:#e2e2df;
+    --text:#1a1b1e; --text-2:#5c5f66; --text-3:#9a9da3; --surface-composer:#fff;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%}
+  body{background:#000;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;flex-direction:column;align-items:center;gap:14px;padding:20px}
+  svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+  /* variant switcher (mock-only chrome) */
+  .pick{width:390px;max-width:100%;display:flex;flex-direction:column;gap:8px}
+  .pick .row{display:flex;gap:4px;background:#16171a;border:1px solid #26282c;border-radius:var(--r-pill);padding:3px}
+  .pick button{flex:1;border:0;background:transparent;color:#9a9da3;font:600 12px system-ui,sans-serif;
+    padding:7px 4px;border-radius:var(--r-pill);cursor:pointer;white-space:nowrap}
+  .pick button.on{background:rgba(127,167,201,.18);color:#7fa7c9}
+  .pick button .rec{font-size:9px;vertical-align:super;color:#8fbc9a}
+  .pick .why{font-size:12.5px;line-height:1.45;color:#9a9da3;min-height:3.6em}
+  .pick .why b{color:#e6e7e9}
+
+  .phone{width:390px;height:820px;background:var(--bg);border-radius:34px;overflow:hidden;
+    border:1px solid var(--border);display:flex;flex-direction:column;flex:0 0 auto}
+  @media (max-width:520px){
+    body{padding:8px 0 0;gap:8px}
+    .pick{padding:0 8px}
+    .phone{width:100%;height:auto;flex:1 1 0;min-height:0;border-radius:0;border-left:0;border-right:0;border-bottom:0}
+  }
+  .topbar{flex:0 0 auto;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;
+    border-bottom:1px solid var(--border);background:var(--surface)}
+  .topbar .t{font-size:16px;font-weight:600;flex:1;line-height:1.2}
+  .topbar .t small{display:block;font-size:11px;font-weight:400;color:var(--text-3)}
+  .icon-btn{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;color:var(--text-2);
+    background:transparent;border:0;cursor:pointer}
+  .chat{flex:1;min-height:0;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;
+    overscroll-behavior:contain}
+  .bubble{max-width:82%;padding:10px 13px;border-radius:15px;font-size:14px;line-height:1.45}
+  .me{align-self:flex-end;background:var(--steel-tint);border:1px solid color-mix(in srgb,var(--steel) 30%,transparent);border-bottom-right-radius:5px}
+  .ai{align-self:flex-start;background:var(--surface-2);border:1px solid var(--border);border-bottom-left-radius:5px}
+  .composer{flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:9px 12px calc(9px + env(safe-area-inset-bottom));
+    border-top:1px solid var(--border);background:var(--surface-composer)}
+  .composer input{flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-pill);
+    padding:9px 14px;color:var(--text);font-size:14px;outline:none}
+  .composer .send{width:38px;height:38px;border-radius:50%;border:0;background:var(--steel);display:grid;place-items:center;flex:0 0 38px}
+  .composer .send svg{stroke:#10141a}
+
+  /* the edit card: full column width, no bubble chrome (matches .bubble-media) */
+  .tv-genimg{width:100%}
+  .cmp{position:relative;border-radius:10px;overflow:hidden;background:var(--surface);user-select:none;-webkit-user-select:none}
+  .cmp img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+  .cmp .after{position:absolute;inset:0;clip-path:inset(0 0 0 var(--pos,50%))}
+  .cmp .lbl{position:absolute;top:8px;font-size:10px;font-weight:600;letter-spacing:.04em;padding:2px 7px;
+    border-radius:var(--r-pill);background:color-mix(in srgb,var(--bg) 62%,transparent);color:var(--text-2);backdrop-filter:blur(3px)}
+  .cmp .lbl.b{left:8px}.cmp .lbl.a{right:8px}
+  .cmp .handle{position:absolute;top:0;bottom:0;left:var(--pos,50%);width:2px;transform:translateX(-1px);
+    background:var(--steel);box-shadow:0 0 0 1px color-mix(in srgb,var(--bg) 35%,transparent)}
+  .cmp .grip{position:absolute;top:50%;left:var(--pos,50%);transform:translate(-50%,-50%);width:32px;height:32px;
+    border-radius:50%;background:var(--steel);display:grid;place-items:center;
+    box-shadow:0 2px 8px color-mix(in srgb,var(--bg) 70%,transparent)}
+  .cmp .grip svg,.thumb svg,.edgegrip svg{width:16px;height:16px;stroke:#10141a;stroke-width:2.4}
+
+  /* TODAY: the whole picture is the drag surface and blocks scrolling */
+  [data-v="today"] .cmp{touch-action:none;cursor:ew-resize}
+  /* A/B/C: the picture is display-only, so a swipe on it scrolls the chat */
+  [data-v="a"] .cmp,[data-v="b"] .cmp,[data-v="c"] .cmp{touch-action:pan-y}
+  [data-v="a"] .cmp .grip,[data-v="b"] .cmp .grip,[data-v="c"] .cmp .grip{display:none}
+
+  /* B: a single grab tab hanging off the picture's bottom edge */
+  .edgewrap{position:relative}
+  .edgegrip{display:none}
+  [data-v="b"] .edgewrap{padding-bottom:22px}
+  [data-v="b"] .edgegrip{display:grid}
+  .edgegrip{position:absolute;bottom:0;left:var(--pos,50%);transform:translateX(-50%);width:52px;height:40px;
+    border-radius:12px;background:var(--steel);place-items:center;touch-action:pan-y;cursor:ew-resize;
+    box-shadow:0 2px 10px color-mix(in srgb,#000 45%,transparent)}
+  .edgegrip::before{content:"";position:absolute;left:50%;top:-14px;width:2px;height:14px;transform:translateX(-1px);background:var(--steel)}
+
+  /* A + C: a scrub bar under the picture */
+  .bar{display:none;padding:8px 0 0}
+  [data-v="a"] .bar,[data-v="c"] .bar{display:flex}
+  /* C: the bar pins to the bottom of the chat while any of the picture is on screen,
+     then settles under it once you scroll past the end. */
+  [data-v="c"] .bar{position:sticky;bottom:8px;z-index:2;margin-top:8px;padding:0}
+  [data-v="c"] .track{height:40px;background:color-mix(in srgb,var(--surface-2) 82%,transparent);
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 6px 20px color-mix(in srgb,#000 45%,transparent)}
+  .track{position:relative;flex:1;height:36px;border-radius:var(--r-pill);background:var(--surface);
+    border:1px solid var(--border);touch-action:pan-y;cursor:ew-resize;overflow:hidden;outline:none}
+  .track:focus-visible{box-shadow:0 0 0 2px var(--steel)}
+  .track .fill{position:absolute;top:0;bottom:0;left:var(--pos,50%);right:0;background:var(--steel-tint)}
+  .track .end{transition:opacity .15s;position:absolute;top:50%;transform:translateY(-50%);font-size:10.5px;font-weight:600;letter-spacing:.04em;
+    color:var(--text-3);pointer-events:none}
+  .track .end.b{left:12px}.track .end.a{right:12px;color:var(--steel)}
+  .thumb{position:absolute;top:50%;left:var(--pos,50%);transform:translate(-50%,-50%);width:44px;height:28px;border-radius:var(--r-pill);
+    background:var(--steel);display:grid;place-items:center;pointer-events:none;
+    box-shadow:0 1px 5px color-mix(in srgb,#000 40%,transparent)}
+  .track.drag .thumb{transform:translate(-50%,-50%) scale(1.08)}
+
+  .seg{display:inline-flex;flex-shrink:0;border:1px solid var(--border);border-radius:var(--r-pill);overflow:hidden}
+  .seg button{display:flex;align-items:center;justify-content:center;width:34px;height:30px;border:0;background:transparent;color:var(--text-3);cursor:pointer}
+  .seg button svg{width:15px;height:15px;stroke-width:1.7}
+  .seg button svg .fill{fill:currentColor;stroke:none;opacity:.35}
+  .seg button.on{background:var(--steel-tint);color:var(--steel)}
+  .acts{display:flex;align-items:center;gap:8px;padding:7px 2px 1px}
+  .cap{margin-right:auto;font-size:11.5px;color:var(--text-3);min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .cap b{color:var(--text-2);font-weight:600}
+  /* Edited mode: plain picture, no wipe and no scrubber */
+  .edited .after{clip-path:none}
+  .edited .handle,.edited .grip,.edited .lbl,.edited .track,.edited .edgegrip{display:none}
+  .edited .edgewrap{padding-bottom:0 !important}
+  .edited .bar{display:none !important}
+
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#26282c;color:#e6e7e9;font-size:12px;
+    padding:6px 12px;border-radius:var(--r-pill);opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.show{opacity:1}
+</style>
+</head>
+<body>
+<div class="pick">
+  <div class="row" id="pick">
+    <button data-v="today">Today</button>
+    <button data-v="a">A · Bar</button>
+    <button data-v="b">B · Edge tab</button>
+    <button data-v="c" class="on">C · Sticky bar<span class="rec"> ★</span></button>
+  </div>
+  <div class="why" id="why"></div>
+</div>
+
+<div class="phone" id="phone" data-v="c">
+  <div class="topbar">
+    <button class="icon-btn" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+    <div class="t">Lighthouse edits<small>jerv · image</small></div>
+    <button class="icon-btn" id="theme" aria-label="Toggle theme">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4 12H2M22 12h-2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
+    </button>
+  </div>
+
+  <div class="chat" id="chat">
+    <div class="bubble me">Make me a tall watercolor lighthouse at dusk, phone-wallpaper shaped.</div>
+    <div class="bubble ai">Here's a 720 × 1440 lighthouse. Want any changes?</div>
+    <div class="bubble me">Now make the sky stormy and add a beam of light sweeping out to sea.</div>
+    <div class="bubble ai">Done. Compare it with the original below.</div>
+
+    <div class="tv-genimg" id="card">
+      <div class="edgewrap" id="edgewrap">
+        <div class="cmp" id="cmp" style="aspect-ratio:720/1440">
+          <img id="imgB" alt="Before: calm lighthouse at dusk" width="720" height="1440" />
+          <div class="after"><img id="imgA" alt="After: stormy lighthouse with a light beam" width="720" height="1440" /></div>
+          <span class="lbl b">BEFORE</span><span class="lbl a">AFTER</span>
+          <div class="handle"></div>
+          <div class="grip"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></div>
+        </div>
+        <div class="edgegrip" id="edgegrip" role="slider" tabindex="0" aria-label="Before/after position"
+             aria-valuemin="0" aria-valuemax="100"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></div>
+      </div>
+
+      <div class="bar" id="bar">
+        <div class="track" id="track" role="slider" tabindex="0" aria-label="Before/after position"
+             aria-valuemin="0" aria-valuemax="100">
+          <div class="fill"></div>
+          <span class="end b">BEFORE</span><span class="end a">AFTER</span>
+          <div class="thumb"><svg viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></svg></div>
+        </div>
+      </div>
+
+      <div class="acts">
+        <span class="cap"><b>720 × 1440</b> · qwen-image-edit · seed 41822</span>
+        <div class="seg" role="group" aria-label="Edit view"></div>
+      </div>
+    </div>
+
+    <div class="bubble me">Love it. Can you make the beam warmer, more gold?</div>
+    <div class="bubble ai">Sure, working on a warmer beam now. I'll keep the storm the same.</div>
+    <div class="bubble me">And maybe a few gulls near the top.</div>
+    <div class="bubble ai">Got it, gulls too.</div>
+  </div>
+
+  <div class="composer">
+    <input placeholder="Message jerv" />
+    <button class="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const WHY = {
+  today: "<b>What ships now.</b> The whole picture is the drag surface. On a phone, try to scroll the chat with your finger on the picture: it moves the line instead, and you're stuck.",
+  a: "<b>A · Bar under the picture.</b> The picture scrolls like any other content. Drag the bar below it to wipe. Downside: on a tall edit you have to scroll to the bottom of the picture to reach the bar.",
+  b: "<b>B · Tab on the bottom edge.</b> Only the tab hanging under the line drags; the rest of the picture scrolls. Smallest change, but same reach problem as A and a smaller target.",
+  c: "<b>C · Sticky bar (recommended).</b> Same bar as A, but it floats at the bottom of the screen whenever any of the picture is visible, and settles under it when you scroll past. Swipe up or down anywhere, including on the bar, and the chat scrolls."
+};
+
+const phone = document.getElementById("phone");
+const cmp = document.getElementById("cmp");
+const card = document.getElementById("card");
+const whyEl = document.getElementById("why");
+let pos = 50;
+let mode = "compare";
+
+function setPos(p){
+  pos = Math.max(0, Math.min(100, p));
+  card.style.setProperty("--pos", pos + "%");
+  for (const s of document.querySelectorAll('[role="slider"]')) s.setAttribute("aria-valuenow", Math.round(pos));
+  // fade an end label when the thumb sits on it
+  document.querySelector(".track .end.b").style.opacity = pos < 26 ? 0 : 1;
+  document.querySelector(".track .end.a").style.opacity = pos > 74 ? 0 : 1;
+}
+
+// Map a pointer's x onto the PICTURE's width, so the bar's thumb and the line line up.
+function posFromX(clientX, el){
+  const r = el.getBoundingClientRect();
+  return r.width ? ((clientX - r.left) / r.width) * 100 : pos;
+}
+
+// A drag surface. touch-action:pan-y on it means a mostly-vertical swipe is handed
+// to the browser (pointercancel) and scrolls; a sideways drag stays with us.
+function dragOn(el, measureEl, {jump = true, gate} = {}){
+  let active = false, startX = 0, startPos = 0;
+  el.addEventListener("pointerdown", (e) => {
+    if (gate && !gate()) return;
+    active = true; startX = e.clientX; startPos = pos;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("drag");
+    if (jump) setPos(posFromX(e.clientX, measureEl));
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    if (jump) setPos(posFromX(e.clientX, measureEl));
+    else setPos(startPos + ((e.clientX - startX) / measureEl.getBoundingClientRect().width) * 100);
+  });
+  const end = () => { active = false; el.classList.remove("drag"); };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 10 : 2;
+    if (e.key === "ArrowLeft") setPos(pos - step);
+    else if (e.key === "ArrowRight") setPos(pos + step);
+    else if (e.key === "Home") setPos(0);
+    else if (e.key === "End") setPos(100);
+    else return;
+    e.preventDefault();
+  });
+}
+
+const track = document.getElementById("track");
+dragOn(cmp, cmp, { gate: () => phone.dataset.v === "today" && mode === "compare" });
+dragOn(track, cmp);
+dragOn(document.getElementById("edgegrip"), cmp, { jump: false });
+
+// Compare / Edited toggle (same icons as the live .tv-genimg-seg)
+const SEG = `
+  <button data-m="compare" aria-label="Compare" title="Compare"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/><path class="fill" d="M5 6h6v12H5z"/></svg></button>
+  <button data-m="edited" aria-label="Edited" title="Edited"><svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></button>`;
+for (const seg of document.querySelectorAll(".seg")) {
+  seg.innerHTML = SEG;
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    mode = b.dataset.m; paintMode();
+  });
+}
+function paintMode(){
+  card.classList.toggle("edited", mode === "edited");
+  for (const b of document.querySelectorAll(".seg button")) b.classList.toggle("on", b.dataset.m === mode);
+}
+
+function pick(v){
+  phone.dataset.v = v;
+  for (const b of document.querySelectorAll("#pick button")) b.classList.toggle("on", b.dataset.v === v);
+  whyEl.innerHTML = WHY[v];
+}
+document.getElementById("pick").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (b) pick(b.dataset.v);
+});
+document.getElementById("theme").addEventListener("click", () => {
+  const h = document.documentElement; h.dataset.theme = h.dataset.theme === "dark" ? "light" : "dark";
+});
+
+// Today's version swallows the scroll; say so the first time it happens.
+let warned = false;
+cmp.addEventListener("pointerdown", () => {
+  if (phone.dataset.v !== "today" || warned || !matchMedia("(pointer:coarse)").matches) return;
+  warned = true;
+  const t = document.getElementById("toast");
+  t.textContent = "Notice the chat won't scroll while your finger is on the picture";
+  t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2600);
+});
+
+// Stand-in pictures: a calm dusk lighthouse, and the stormy edit with a beam.
+function scene(stormy){
+  const W = 720, H = 1440;
+  const sky = stormy
+    ? `<stop offset="0" stop-color="#1d2330"/><stop offset=".45" stop-color="#3b4658"/><stop offset=".75" stop-color="#5d6676"/><stop offset="1" stop-color="#2a3442"/>`
+    : `<stop offset="0" stop-color="#6d5f94"/><stop offset=".5" stop-color="#c98a8f"/><stop offset=".78" stop-color="#e9c79a"/><stop offset="1" stop-color="#e9c79a"/>`;
+  const clouds = stormy
+    ? [[120,180,260,90],[470,130,300,110],[300,330,340,120],[80,520,240,80],[560,470,220,90]]
+        .map(([x,y,rx,ry]) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#151a24" opacity=".72"/>`).join("")
+    : `<circle cx="190" cy="300" r="110" fill="#ffe9b0" opacity=".55"/>` +
+      [[520,240,140,28],[220,520,170,24]].map(([x,y,rx,ry]) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="#f4d9c2" opacity=".45"/>`).join("");
+  const beam = stormy
+    ? `<polygon points="470,880 -40,620 -40,860" fill="url(#beam)"/><circle cx="470" cy="880" r="34" fill="#fff4c8"/>`
+    : `<circle cx="470" cy="880" r="22" fill="#ffe9b0"/>`;
+  const sea = stormy ? "#1c2a38" : "#3a4a5e";
+  const waves = Array.from({length: 9}, (_, i) => {
+    const y = 1160 + i * 32;
+    return `<path d="M0 ${y} Q 90 ${y - (stormy ? 22 : 8)} 180 ${y} T 360 ${y} T 540 ${y} T 720 ${y}" stroke="${stormy ? "#9fb3c6" : "#e9c79a"}" stroke-width="${stormy ? 5 : 3}" fill="none" opacity="${stormy ? .55 : .35}"/>`;
+  }).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+    <defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">${sky}</linearGradient>
+      <linearGradient id="beam" x1="1" y1="0" x2="0" y2="0"><stop offset="0" stop-color="#fff4c8" stop-opacity=".85"/><stop offset="1" stop-color="#fff4c8" stop-opacity="0"/></linearGradient></defs>
+    <rect width="${W}" height="${H}" fill="url(#s)"/>${clouds}
+    <rect y="1130" width="${W}" height="310" fill="${sea}"/>${waves}
+    <path d="M380 1180 L560 1180 L620 1240 L330 1240 Z" fill="${stormy ? "#20262e" : "#4a3f44"}"/>
+    <path d="M430 1180 L448 920 L492 920 L510 1180 Z" fill="#f4ead2"/>
+    <path d="M436 1100 L504 1100 L507 1140 L433 1140 Z M441 1010 L499 1010 L502 1050 L438 1050 Z" fill="#c4574f"/>
+    <rect x="440" y="860" width="60" height="60" fill="#2b2b30"/><path d="M432 860 L470 818 L508 860 Z" fill="#c4574f"/>
+    ${beam}</svg>`;
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+document.getElementById("imgB").src = scene(false);
+document.getElementById("imgA").src = scene(true);
+
+setPos(50); paintMode(); pick("c");
+// Land with the picture filling the screen, which is where the problem bites.
+requestAnimationFrame(() => { const chat = document.getElementById("chat");
+  chat.scrollTop += card.getBoundingClientRect().top - chat.getBoundingClientRect().top - 60; });
+</script>
+</body>
+</html>

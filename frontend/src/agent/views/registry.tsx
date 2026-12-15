@@ -582,8 +582,11 @@ function asDim(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 512;
 }
 
-// The before/after wipe: drag (or the grip) reveals the source under the edited
-// result. Just the slider now — the Compare/Edited mode switch lives in EditView.
+// The before/after wipe. The picture itself is display-only so a finger on a tall,
+// screen-filling edit still scrolls the page; the line is moved from a scrub bar under
+// it that sticks to the bottom of the scroller while any of the picture is on screen
+// (docs/mocks/before-after-sticky-scrub.html). The bar is touch-action:pan-y, so a
+// vertical swipe that starts on it scrolls too (the browser cancels our pointer).
 // Exported so the image-launcher screen reuses the same swipe-compare rather than
 // duplicating it (the .tv-genimg-* classes work in either scope, see styles.css).
 export function EditCompare({
@@ -601,56 +604,113 @@ export function EditCompare({
 }): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(50); // wipe position, 0–100 (% from the left)
-  const dragging = useRef(false);
+  // A press only moves the line once it turns into a sideways drag or ends as a tap.
+  // Chrome sends a pointermove or two inside its touch slop before it cancels a
+  // vertical swipe into a scroll, so a move counts only once it's clearly sideways.
+  const press = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
 
+  function clamp(p: number): number {
+    return Math.max(0, Math.min(100, p));
+  }
+
+  // Measured against the picture (the bar spans the same width) so the thumb stays
+  // directly under the line.
   function moveTo(clientX: number): void {
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     if (rect.width === 0) return;
-    setPos(Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100)));
+    setPos(clamp(((clientX - rect.left) / rect.width) * 100));
   }
 
+  const rounded = Math.round(pos);
   return (
-    <div
-      ref={ref}
-      className="tv-genimg-cmp"
-      style={{ aspectRatio: `${width} / ${height}`, ["--pos" as string]: `${pos}%` }}
-      onPointerDown={(e) => {
-        dragging.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        moveTo(e.clientX);
-      }}
-      onPointerMove={(e) => {
-        if (dragging.current) moveTo(e.clientX);
-      }}
-      onPointerUp={() => {
-        dragging.current = false;
-      }}
-      onPointerCancel={() => {
-        dragging.current = false;
-      }}
-    >
-      <img
-        className="tv-genimg-img"
-        src={beforeSrc}
-        alt={`Before: ${alt}`}
-        width={width}
-        height={height}
-      />
-      <div className="tv-genimg-after">
+    <div className="tv-genimg-cmpwrap" style={{ ["--pos" as string]: `${pos}%` }}>
+      <div ref={ref} className="tv-genimg-cmp" style={{ aspectRatio: `${width} / ${height}` }}>
         <img
           className="tv-genimg-img"
-          src={afterSrc}
-          alt={`After: ${alt}`}
+          src={beforeSrc}
+          alt={`Before: ${alt}`}
           width={width}
           height={height}
         />
+        <div className="tv-genimg-after">
+          <img
+            className="tv-genimg-img"
+            src={afterSrc}
+            alt={`After: ${alt}`}
+            width={width}
+            height={height}
+          />
+        </div>
+        <span className="tv-genimg-lbl b">BEFORE</span>
+        <span className="tv-genimg-lbl a">AFTER</span>
+        <div className="tv-genimg-handle" aria-hidden="true" />
       </div>
-      <span className="tv-genimg-lbl b">BEFORE</span>
-      <span className="tv-genimg-lbl a">AFTER</span>
-      <div className="tv-genimg-handle" aria-hidden="true" />
-      <div className="tv-genimg-grip" aria-hidden="true" />
+      <div
+        className="tv-genimg-scrub"
+        role="slider"
+        tabIndex={0}
+        aria-label="Before/after position"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={rounded}
+        aria-valuetext={`${rounded}% before`}
+        onPointerDown={(e) => {
+          press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (p?.id !== e.pointerId) return;
+          if (!p.dragging) {
+            const dx = Math.abs(e.clientX - p.x);
+            if (dx < 6 || dx < Math.abs(e.clientY - p.y)) return;
+            p.dragging = true;
+          }
+          moveTo(e.clientX);
+        }}
+        onPointerUp={(e) => {
+          const p = press.current;
+          // A tap (or the end of a drag) lands the line; a press that wandered
+          // vertically without ever going sideways was a scroll attempt, not a tap.
+          if (p?.id === e.pointerId && (p.dragging || Math.abs(e.clientY - p.y) < 10)) {
+            moveTo(e.clientX);
+          }
+          press.current = null;
+        }}
+        onPointerCancel={() => {
+          press.current = null;
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 10 : 2;
+          const next =
+            e.key === "ArrowLeft"
+              ? pos - step
+              : e.key === "ArrowRight"
+                ? pos + step
+                : e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? 100
+                    : null;
+          if (next === null) return;
+          e.preventDefault();
+          setPos(clamp(next));
+        }}
+      >
+        <span className={`tv-genimg-end b${pos < 26 ? " hide" : ""}`} aria-hidden="true">
+          BEFORE
+        </span>
+        <span className={`tv-genimg-end a${pos > 74 ? " hide" : ""}`} aria-hidden="true">
+          AFTER
+        </span>
+        <span className="tv-genimg-thumb" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 7l-5 5 5 5M15 7l5 5-5 5" />
+          </svg>
+        </span>
+      </div>
     </div>
   );
 }
