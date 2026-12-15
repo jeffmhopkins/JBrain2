@@ -904,15 +904,16 @@ def test_chat_persists_tool_steps_with_sources(
 
     rec = transcript.recorded[-1]
     assert rec["assistant"] == "here you go"
+    # How long the handler took, persisted alongside the result so a stored turn answers
+    # "which call was the slow one" (EXACT_MATH_TOOLS_PLAN.md W4). The fake tool returns
+    # at once, but a loaded CI runner can still tick past a millisecond, so it is bounded.
+    duration = rec["tools"][0].pop("duration_ms")
+    assert isinstance(duration, int) and 0 <= duration < 1000
     assert rec["tools"] == [
         {
             "id": "c1",
             "name": "search",
             "ok": True,
-            # How long the handler took, persisted alongside the result so a stored turn
-            # answers "which call was the slow one" (EXACT_MATH_TOOLS_PLAN.md W4). The fake
-            # tool returns instantly, so this is 0 rather than an arbitrary number.
-            "duration_ms": 0,
             "summary": "found 1",
             "sources": [{"note_id": "n1", "domain": "general", "snippet": "born"}],
             # No prose streamed before the call (stream_chunks[0] == ""), so the split
