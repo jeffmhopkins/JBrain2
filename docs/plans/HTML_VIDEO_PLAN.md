@@ -478,6 +478,16 @@ about two minutes end to end, from `generate_music`, `video_assets` and `make_vi
   as loud as the next), so the slideshow cut evenly, off the beat. Recipes now cut on the bar
   grid whatever the confidence, since every bar line falls on a beat; only narration still
   waits for trusted bars.
+- The delivery bitrate is now capped. HyperFrames' `looks` quality is CRF 16 with no ceiling,
+  so a kaleidoscope page came out 371 MB for 48 s of 1080p (~65 Mbps) and the owner's phone
+  could not stream it. After a render the sidecar probes the MP4 and, over 14 Mbps (scaled by
+  pixel count from 1080p), re-encodes it in place with x264 `veryfast` at CRF 20 under a
+  12 Mbps peak (`-maxrate 12M -bufsize 24M`, scaled the same way), with `+faststart` and the
+  AAC sound copied. That takes 0.5-0.9 s per second of noisy 1080p30 on 4 cores. A lighter
+  file whose index is at the back is only remuxed, though HyperFrames already writes
+  `+faststart`. The job shows the stage `deliver` while this runs and reports the render's own
+  size as `source_bytes`. A pass that fails, runs out of time or meets the disk guard keeps the
+  render's own file.
 
 **V4 helper library (2026-12-15).** Jerv was hand-writing canvas drawing, layout math and text
 effects in every free-form page (one podcast intro took ~97k characters of reasoning), so every
