@@ -43,7 +43,8 @@ A setting pack (`rpg/setting.py`, YAML or JSON) gains an optional `art` block:
   against the 4B's 9 to 14 s for a referenced scene edit and copied image 1 near verbatim
   rather than re-angling it, so scene pictures stay on the 4B.
 - A place's optional `chapter` is one of the pack's starter hook or plot ids, so the GM is
-  offered only the current chapter's places (and those with none). Book sections were dropped:
+  offered only the current chapter's places (and those with none). Only a Traveller game pins
+  its chapter, so only a Traveller pack's places may name one. Book sections were dropped:
   the chapter already scopes them.
 
 ## 3. Storage
@@ -53,17 +54,21 @@ An owner-only table, `app.rpg_pack_art (pack, kind, piece, prompt, status, image
 the whole prompt painted, so a changed look or changed words repaint only that piece, and the
 replaced picture's blob is let go. The images live in their own blob namespace (`rpg-art`).
 Uploading a pack, and a game's first turn on it after a restart, sync its rows and paint what
-waits in the background, one at a time on the shared render core (which queues it behind any
-scene picture). A failed piece is tried again on the next sync. The debug routes
-`GET /api/debug/rpg/settings/{pack}/art` (each piece's kind, id, status and reason, never its
-words or picture) and `POST …/art/paint` (sync again and paint, failed pieces included)
-report and drive it.
+waits in the background, one at a time on the shared render core. That core's lock is first
+come, first served, so a scene picture asked while a piece paints waits for that one piece. A
+box without the image model syncs nothing until it has one. A piece that fails is synced again,
+and so painted again, by the next game turn; the 9B without room beside the language model
+falls back to the 4B. Removing a pack drops its rows and pictures. The debug routes
+`GET /api/debug/rpg/settings/{pack}/art` (each piece's kind, status and reason, a place by an
+opaque token rather than its id, never its words or picture) and `POST …/art/paint` (sync
+again and paint, failed pieces included) report and drive it.
 
 ## 4. Use in play
 
 - **Image 1 for a scene.** `frame_scene` gains an optional `place` (one of the current chapter's
   place ids, listed by id and name in the GM's setting block, inside a private pack's fence; an
-  id not offered is dropped). A scene framed at a pack place is painted as
+  id not offered is dropped). The game's state, which the play screen and seat-link guests
+  read, keeps only an opaque token of the place, never its id. A scene framed at a pack place is painted as
   an edit of that place's picture instead of a blank canvas, and later pictures in the scene
   follow the scene's first picture as now.
 - **The mood.** With a free image slot (fewer than two crew named), a mood picture rides as the

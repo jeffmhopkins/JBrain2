@@ -176,6 +176,13 @@ async def _remove_pack(request: Request, ctx: SessionContext, setting_id: str) -
         raise HTTPException(409, "A campaign is played in that setting; delete it first.")
     if not await svc.library.remove_private(ctx, setting_id):
         raise HTTPException(404, "There is no private setting by that id.")
+    # Its art goes with it: the book's pictures are not kept for a pack the box no longer has.
+    painter = getattr(request.app.state, "rpg_pictures", None)
+    if painter is not None:
+        try:
+            await painter.drop_art(ctx, setting_id)
+        except Exception:  # noqa: BLE001 — the pack is removed; its rows outlive it harmlessly
+            log.warning("rpg.pack_art_drop_failed", setting=setting_id, exc_info=True)
 
 
 async def _create(request: Request, ctx: SessionContext, body: CampaignIn) -> dict[str, Any]:

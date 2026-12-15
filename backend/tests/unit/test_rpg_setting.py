@@ -108,14 +108,15 @@ def test_a_pack_s_look_is_one_line_of_its_art_block() -> None:
 
 def test_a_pack_s_mood_and_places_are_words_to_paint() -> None:
     got = s.parse_setting(
-        pack(
+        traveller(
+            starter_hooks=GOOD["starter_hooks"],
             art={
                 "mood": [{"id": "feel", "words": " A frozen\n corridor. "}],
                 "places": [
                     {"id": "hub", "name": "The Hub", "words": "Dead screens.", "chapter": "h"},
                     {"id": "dock", "name": "The Dock", "words": "An open bay."},
                 ],
-            }
+            },
         )
     )
     assert got.art.mood == (s.ArtPiece("feel", "A frozen corridor."),)
@@ -123,6 +124,10 @@ def test_a_pack_s_mood_and_places_are_words_to_paint() -> None:
         s.ArtPiece("hub", "Dead screens.", "The Hub", "h"),
         s.ArtPiece("dock", "An open bay.", "The Dock"),
     )
+    # Only a Traveller game pins a chapter, so a dice-pool pack's places name none.
+    chaptered = {"places": [{"id": "hub", "name": "Hub", "words": "w", "chapter": "h"}]}
+    with pytest.raises(s.SettingError, match="no chapter"):
+        s.parse_setting(pack(art=chaptered))
 
 
 @pytest.mark.parametrize(

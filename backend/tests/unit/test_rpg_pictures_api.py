@@ -19,7 +19,7 @@ from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
 from jbrain.db.session import SessionContext
 from jbrain.rpg.campaign import NotFoundError
-from jbrain.rpg.pictures import PictureBusyError, PicturesUnavailableError
+from jbrain.rpg.pictures import PictureBusyError, PicturesUnavailableError, place_token
 from jbrain.rpg.setting import Art, load_settings
 from jbrain.rpg.store import ArtRow, GameRow, PictureRow
 
@@ -325,7 +325,10 @@ def test_a_pack_s_art_progress_and_repaint_are_debug_only_and_never_its_words(
     client = TestClient(app)
     got = client.get("/api/debug/rpg/settings/death_station/art")
     assert got.status_code == 200
-    assert got.json() == [{"kind": "place", "piece": "hub", "status": "ready", "reason": None}]
+    # A place by its token, never its id: the id is the book's own words.
+    assert got.json() == [
+        {"kind": "place", "piece": place_token("hub"), "status": "ready", "reason": None}
+    ]
     assert client.post("/api/debug/rpg/settings/death_station/art/paint").status_code == 202
     assert painter.loaded == [("death_station", True)]
     # The owner's own routes have none of it, and a bad id is refused before any read.

@@ -28,6 +28,7 @@ from jbrain.rpg.pictures import (
     ScenePainter,
     face_book,
     look_book,
+    place_token,
     scene_start,
     visible,
 )
@@ -285,13 +286,24 @@ PackId = Annotated[str, Path(pattern=r"^[a-z][a-z0-9_]{1,39}$")]
 async def pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
     """How far a pack's art is painted. Never its words, names or pictures: a pack's places
     are the GM's, and the owner plays these adventures (RPG_PACK_ART_PLAN.md §1)."""
+    request.state.debug_detail = f"rpg pack art {pack}"
     rows = await _painter(request).art_progress(_DEBUG_OWNER, pack)
-    return [ArtPieceOut(kind=r.kind, piece=r.piece, status=r.status, reason=r.reason) for r in rows]
+    # A place by its token, never its id: the id is the book's own words.
+    return [
+        ArtPieceOut(
+            kind=r.kind,
+            piece=place_token(r.piece) if r.kind == "place" else r.piece,
+            status=r.status,
+            reason=r.reason,
+        )
+        for r in rows
+    ]
 
 
 @debug_router.post("/settings/{pack}/art/paint", status_code=202)
 async def paint_pack_art(request: Request, _p: DebugDep, pack: PackId) -> list[ArtPieceOut]:
     """Sync a pack's art with its file and paint what waits, failed pieces again included."""
+    request.state.debug_detail = f"rpg pack art paint {pack}"
     painter, library = _painter(request), _library(request)
     if library is None:
         raise HTTPException(503, "The game isn't available on this box.")

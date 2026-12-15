@@ -1686,7 +1686,7 @@ class RpgRunner:
                         else set()
                     )
                     if place in offered:
-                        table.state["scene"]["place"] = place
+                        table.state["scene"]["place"] = pictures.place_token(place)
                     else:
                         table.state["scene"].pop("place", None)
                     await self._scene_picture(ctx, game, table, a)
@@ -1797,6 +1797,9 @@ class RpgRunner:
         before it (the place the crew is now in is the better picture), and the GM's own
         moment takes the place of one a call would paint by itself. `at` -1 is the turn's
         newest line once it is saved; `words` empty is that line's narration."""
+        # The pack place it is painted at is the one when asked: a scene framed after it in
+        # the same turn must not move it.
+        request.setdefault("art_place", str(table.state["scene"].get("place") or ""))
         _, queued = self._queued_pictures.get(game, (table, []))
         if request["source"] == "scene":
             queued = [q for q in queued if q["source"] != "moment"]
@@ -1876,8 +1879,7 @@ class RpgRunner:
                 hidden=hidden,
                 look=look,
                 pack=pack,
-                # The scene's own pack place: a picture typed by the GM may be elsewhere.
-                art_place=str(scene.get("place") or ""),
+                art_place=str(request.get("art_place", scene.get("place") or "")),
             )
             if number is not None:
                 self._painted_at[game] = at

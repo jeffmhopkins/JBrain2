@@ -588,7 +588,8 @@ def parse_setting(text: str, where: str = "pack", *, private: bool = False) -> S
         rules_pack=rules_pack,
         books=books,
         ship_spec=ship_spec,
-        art=_art(raw, where, {h.id for h in hooks} | {p.id for p in plots}),
+        # Only a Traveller game pins a chapter, so only its places can name one.
+        art=_art(raw, where, {h.id for h in hooks} | {p.id for p in plots} if traveller else set()),
     )
 
 

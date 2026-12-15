@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import itertools
+import json
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmContextOverflowError, LlmToolArgumentsError
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
+from jbrain.rpg import pictures
 from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
@@ -1994,7 +1996,9 @@ async def test_a_game_s_pictures_carry_its_pack_s_look() -> None:
     first, second = painter.painted
     assert first["look"] == "Frost on steel." and first["pack"] == "kestrel_reach"
     # A scene set at a pack place starts from its picture; an id the pack lacks is dropped.
-    assert first["art_place"] == "dock" and second["art_place"] == ""
+    assert first["art_place"] == pictures.place_token("dock") and second["art_place"] == ""
+    # The state, which the play screen and guests read, keeps a token, never the place's id.
+    assert "dock" not in json.dumps(store.games_[number]["state"])
     assert [s.id for s in painter.loaded] == ["kestrel_reach"]
     # The GM is told the places, by id, in its setting.
     gm = next(c for c in llm.calls if "game master" in c["system"])

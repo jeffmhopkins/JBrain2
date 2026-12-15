@@ -268,7 +268,7 @@ on that pack. A look without a closing stop gets one, so it never runs on into t
 words. The house style it follows is science fiction, so a dice-pool pack's look sits on top
 of that. Mood pictures and places are words (at most 600 characters each), painted on the box
 when the pack loads. An id is a pack id; a place's `chapter`, optional, is a starter hook or plot
-id. Any other key in `art` is refused.
+id, in a Traveller pack only (only its games pin a chapter). Any other key in `art` is refused.
 
 ### What each UWP code means
 

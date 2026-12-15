@@ -746,23 +746,53 @@ async def test_a_pack_s_art_paints_once_on_the_hd_model_and_repaints_what_change
 async def test_pack_art_waits_for_the_model_and_keeps_a_failure() -> None:
     render, store, art = FakeRender(installed_=False), FakeStore(), FakeBlobs()
     p = painter(render, store, FakeBlobs(), art=art)
+    # Without a model nothing is synced or painted, so no turn pays for it.
     await p.load_art(CTX, STATION)
-    await p._art_task  # type: ignore[misc]
-    assert render.asked == [] and {r.status for r in store.art.values()} == {"waiting"}
+    assert p._art_task is None and store.art == {} and "station" not in p._art_synced
     # With the model here, the next load paints it, on the standard klein without the HD one.
     render.installed_ = True
     render.error = NoRoomError("No room beside the model.")
     await p.load_art(CTX, STATION)
     await p._art_task  # type: ignore[misc]
-    assert {a["model"] for a in render.asked} == {GEN_MODEL}
+    assert {a["model"] for a in render.asked} == {GEN_MODEL} and len(render.asked) == 3
     failed = list(store.art.values())
     assert {r.status for r in failed} == {"failed"} and failed[0].reason
     assert art.kept == {}
-    # A forced load tries a failed piece again.
+    # A failure is tried again by the next load (a game's turn), not only a forced one.
     render.error = None
-    await p.load_art(CTX, STATION, force=True)
+    await p.load_art(CTX, STATION)
     await p._art_task  # type: ignore[misc]
     assert {r.status for r in store.art.values()} == {"ready"}
+    # Painted, it is not synced again.
+    await p.load_art(CTX, STATION)
+    assert len(render.asked) == 6
+
+
+async def test_the_hd_model_without_room_falls_back_to_the_standard_one() -> None:
+    @dataclass
+    class Crowded(FakeRender):
+        async def render_generate(self, **kw: Any) -> tuple[bytes, Any, Any]:
+            if kw["model"] == GEN_HD_MODEL:
+                self.asked.append(kw)
+                raise NoRoomError("No room for the 9B.")
+            return await super().render_generate(**kw)
+
+    render, store = Crowded(hd_installed=True), FakeStore()
+    p = painter(render, store, FakeBlobs(), art=FakeBlobs())
+    await p.load_art(CTX, packed(mood=(ArtPiece("feel", "Cold."),)))
+    await p._art_task  # type: ignore[misc]
+    assert [a["model"] for a in render.asked] == [GEN_HD_MODEL, GEN_MODEL]
+    assert {r.status for r in store.art.values()} == {"ready"}
+
+
+async def test_a_removed_pack_s_art_is_let_go() -> None:
+    render, store, art = FakeRender(), FakeStore(), FakeBlobs()
+    p = painter(render, store, FakeBlobs(), art=art)
+    await p.load_art(CTX, STATION)
+    await p._art_task  # type: ignore[misc]
+    await p.drop_art(CTX, "station")
+    assert store.art == {} and art.kept == {} and len(art.deleted) == 3
+    assert "station" not in p._art_synced
 
 
 async def test_no_art_store_or_an_unreadable_one_paints_nothing() -> None:
@@ -778,8 +808,9 @@ async def test_no_art_store_or_an_unreadable_one_paints_nothing() -> None:
 
 def ready_art(store: FakeStore, art: FakeBlobs, *pieces: tuple[str, str]) -> None:
     for kind, piece in pieces:
-        key = f"{len(art.kept) + 100:064x}"
-        art.kept[key] = png()
+        n = len(art.kept)
+        key = f"{n + 100:064x}"
+        art.kept[key] = png(64 + n, 32)
         store.art[("station", kind, piece)] = ArtRow(
             "station", kind, piece, "x", "ready", key, None
         )
@@ -793,6 +824,7 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
         FakeBlobs(),
     )
     ready_art(store, art, ("place", "hub"), ("mood", "feel"))
+    place_png, mood_png = art.kept[f"{100:064x}"], art.kept[f"{101:064x}"]
     p = painter(render, store, FakeBlobs(), faces, art=art)
     gort = {"Gort": face(faces, (1, 1, 1))}
     await p.paint(
@@ -803,11 +835,14 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
         words="Gort waits.",
         faces=gort,
         pack="station",
-        art_place="hub",
+        art_place=pictures.place_token("hub"),
     )
     await drain(p)
     edit = render.edits[0]
+    # The place first, then the face, then the mood, each read from its own store.
     assert len(edit["extra_sources"]) == 2
+    assert edit["source_bytes"] == pictures._png(place_png)
+    assert edit["extra_sources"][-1] == pictures._png(mood_png)
     assert edit["prompt"].startswith("Image 1 shows the place: paint a new picture")
     assert "Gort is the person in image 2." in edit["prompt"]
     assert "Match the colors, light and mood of image 3, not what is in it." in edit["prompt"]
@@ -821,7 +856,7 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
         words="Ann, Bo and Cy.",
         faces=three,
         pack="station",
-        art_place="dock",
+        art_place=pictures.place_token("dock"),
     )
     await drain(p)
     second = render.edits[1]["prompt"]
@@ -838,5 +873,5 @@ async def test_a_scene_at_a_pack_place_starts_from_its_picture_in_the_pack_s_moo
 
 
 def test_the_reference_prompt_names_the_mood_image_after_the_faces() -> None:
-    got = reference_prompt("P.", room=False, faces=[["A", "B"], ["C"]], mood=True)
-    assert "mood of image 4" in got
+    got = reference_prompt("P.", room=True, faces=[["A"]], mood=True)
+    assert "mood of image 3" in got and "A is the person in image 2." in got
