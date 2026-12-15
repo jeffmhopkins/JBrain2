@@ -290,6 +290,16 @@ def test_a_malformed_picture_record_replays_the_result_without_it() -> None:
     )
 
 
+def test_a_replayed_picture_counts_toward_the_prompt_size() -> None:
+    plain, pictured = _wired()[1], _pictured()[1]
+    extra = 2 * hr.PICTURE_TOKENS * hr.CHARS_PER_TOKEN
+    assert hr._turn_chars(pictured, exact=True) == hr._turn_chars(plain, exact=True) + extra
+    # Compacting the turn takes its pictures off the estimate too.
+    before, _ = hr.prompt_tokens(_pictured(), 0)
+    after, _ = hr.prompt_tokens(_pictured(), 3)
+    assert before - after >= 2 * hr.PICTURE_TOKENS
+
+
 def test_a_cloud_route_keeps_the_prose_replay() -> None:
     turns = _wired()
     plain = [TurnRecord(role=t.role, content=t.content, tools=t.tools, seq=t.seq) for t in turns]

@@ -49,6 +49,9 @@ from jbrain.llm import (
 
 # Fixed, so the boundary depends on the stored text alone.
 CHARS_PER_TOKEN = 4
+# What a replayed tool picture is counted as, in tokens: a 1024x576 generated image reads as
+# ~600 on Qwen-VL's grid and a 2000 px still ~2,500, under the 4,096 the slot charges at most.
+PICTURE_TOKENS = 2048
 # The owner's budget for replayed results (2026-10-06), and the level a move brings them back to.
 # On the exact path it bounds everything replayed beyond the prose: thinking and each turn's own
 # blocks count against it too, so the chat's growth stays inside the same ceiling.
@@ -231,6 +234,11 @@ def _turn_chars(turn: TurnRecord, *, exact: bool = False) -> int:
         for s in turn.tools
         if _replayable(s) and s.get("name") not in NEVER_REPLAYED
     )
+    # A replayed picture has no characters, but it has tokens: counted at a typical tool
+    # picture's size so the boundary moves with them, and the chat's measured ratio is not
+    # skewed by tokens no character accounts for.
+    pictures = sum(len(refs) for refs in _image_refs(wire).values())
+    results += pictures * PICTURE_TOKENS * CHARS_PER_TOKEN
     thinking = sum(len(r["reasoning"]) for r in rounds)
     thinking += len(wire["final"]["reasoning"]) if wire.get("final") else 0
     own = _input(wire)

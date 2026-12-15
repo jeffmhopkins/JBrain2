@@ -5073,6 +5073,38 @@ async def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling()
     )
 
 
+async def test_a_cloud_turns_tool_pictures_are_neither_kept_nor_named() -> None:
+    import base64
+
+    from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
+    from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
+    from jbrain.api.agent import _wire_record
+    from jbrain.llm import LlmImage
+
+    def turn() -> TranscriptAccumulator:
+        acc = TranscriptAccumulator()
+        acc.feed(ToolCallEvent(id="c1", name="jcontrol", arguments={}))
+        acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="shot"))
+        picture = LlmImage("image/jpeg", base64.b64encode(b"screen").decode())
+        call = ToolCall("c1", "jcontrol", {})
+        acc.record_round(RoundRecord("", "t", "m", (call,), images={"c1": (picture,)}))
+        return acc
+
+    args: dict[str, Any] = {
+        "agent": "jerv",
+        "stop_reason": "end_turn",
+        "context_used": None,
+        "context_window": None,
+    }
+    cloud_blobs, local_blobs = FakeChatBlobs(), FakeChatBlobs()
+    cloud = await _wire_record(_blob_request(cloud_blobs), turn(), None, exact=False, **args)
+    local = await _wire_record(_blob_request(local_blobs), turn(), None, **args)
+    assert cloud is not None and "images" not in cloud and cloud_blobs.data == {}
+    assert (
+        local is not None and "images" in local and list(local_blobs.data.values()) == [b"screen"]
+    )
+
+
 async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
     from jbrain.api.agent import _tool_images
 

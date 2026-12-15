@@ -406,7 +406,13 @@ image_digests`, `build(images=…)`) and shows them again, byte for byte. Only o
 only to a route that can see, and only for turns at or after the replay floor: a compacted turn
 replays stubs and no pictures, which is part of that one deliberate re-read. A picture that
 cannot be read (a pruned blob) drops its result's whole set, so that turn diverges once as it
-used to. Their tokens are in the turns' real counts, so compaction sizes the prompt with them.
+used to. Compaction sizes the prompt with them: each replayed picture counts as
+`history_replay.PICTURE_TOKENS` (2,048) beside the turn's characters, so the measured ratio is
+not skewed and a compacted turn takes its pictures off the estimate. A cloud route never
+replays exactly, so its turns' pictures are neither stored nor named. **Retention:** these
+bytes now outlive their turn in the blob store, like a chat attachment's; deleting the chat
+deletes the record that names them, and nothing sweeps the store yet (`blob_refs` is a guard,
+not a refcount). A JControl screenshot is the owner's own screen, kept on the box's disk.
 
 **The ONE deliberate divergence is compaction — rare and deep.** When the boundary
 (`agent_sessions.replay_floor_seq`) moves, the turns it passes re-render compact (stubbed

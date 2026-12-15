@@ -1022,18 +1022,22 @@ async def _wire_record(
     stop_reason: str,
     context_used: int | None,
     context_window: int | None,
+    exact: bool = True,
 ) -> dict[str, Any] | None:
     """The turn as the model was sent it, for the exact replay — kept only for the persona
     whose history replays it (jerv), and only within `MAX_WIRE_CHARS`. A turn that ended at
     the slot's ceiling (overflowed, or within `FULL_HEADROOM_TOKENS` of the window) is marked
     `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
     The pictures its results showed the model go to the blob store, which the wire names by
-    digest, so the next turn shows them again."""
+    digest, so the next turn shows them again; only on the `exact` (local) route, the one
+    that replays them: a cloud turn's pictures are neither kept nor named."""
     if agent != "jerv":
         return None
     wire = acc.wire(turn_input)
     if wire is None:
         return None
+    if not exact:
+        wire.pop("images", None)
     near_full = (
         context_used is not None
         and context_window is not None
@@ -1044,7 +1048,7 @@ async def _wire_record(
     if len(json.dumps(wire)) > MAX_WIRE_CHARS:
         return None
     blobs = get_blob_store(request)
-    for data in acc.tool_image_blobs().values():
+    for data in acc.tool_image_blobs().values() if "images" in wire else ():
         try:
             await blobs.put(data)
         except Exception:  # noqa: BLE001 - the replay shows a result whose picture is gone without it
@@ -1573,12 +1577,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 video_budget -= clip.tokens
     # A jerv chat's earlier turns replay their tool calls and results, not just their prose
     # (docs/plans/TOOL_RESULT_REPLAY_PLAN.md); None falls back to the client's text history.
+    exact_route = await _exact_replay(router, model_override)
     replay = (
         await _replayed_history(
             request,
             owner_ctx,
             session.id,
-            exact=await _exact_replay(router, model_override),
+            exact=exact_route,
             context_window=context_window,
             pending_chars=len(body.message),
             compact_now=body.compact,
@@ -2149,6 +2154,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                         stop_reason=stop_reason,
                         context_used=last_context_used,
                         context_window=context_window,
+                        exact=exact_route,
                     ),
                 )
                 # Persist the turn's context fill so the meter restores on reopen
@@ -2266,6 +2272,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                                 stop_reason=stop_reason,
                                 context_used=last_context_used,
                                 context_window=context_window,
+                                exact=exact_route,
                             ),
                         )
                 with contextlib.suppress(Exception):
