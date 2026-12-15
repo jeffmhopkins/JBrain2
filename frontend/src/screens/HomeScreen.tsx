@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FullBrainSurface } from "../agent/FullBrainSurface";
+import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
@@ -369,20 +369,36 @@ export function HomeScreen({
   // "complete" state (all steps checked) that the stored status can't, so the pill flips to
   // "plan complete" instead of stalling on "working to plan". `""` when there's no plan keeps
   // the hook inert. `reloadSessions` refreshes the out-of-pill session badges after an action.
-  const planSessionId = conversational && fb.active?.plan_status ? fb.active.id : "";
+  // A plan the turn just wrote counts before the session list catches up, and its write
+  // stamp re-reads the plan, so the pop-up always shows the latest draft.
+  const planWrite = conversational ? latestPlanWrite(fb.messages) : null;
+  const planStatusSeed = fb.active?.plan_status || planWrite?.status || "";
+  const planSessionId = conversational && fb.active && planStatusSeed ? fb.active.id : "";
   const planSt = usePlanState(
     planSessionId,
-    fb.active?.plan_status ? { status: fb.active.plan_status } : undefined,
+    planStatusSeed ? { status: planStatusSeed, stamp: planWrite?.stamp } : undefined,
     fb.reloadSessions,
   );
-  // The pill shows the LIVE derived state once a plan is past the draft stage — a draft
-  // (`not_approved`) shows its card inline in the chat instead, so no pill for it.
-  const pillStatus = planSessionId && planSt.state !== "not_approved" ? planSt.state : null;
+  // The pill shows the plan's LIVE derived state, a draft awaiting approval included: the
+  // plan never shows inline in the chat (owner, 2026-12-15).
+  const pillStatus = planSessionId ? planSt.state : null;
   // Close the plan popover when the conversation changes — it belongs to the session it opened on.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on session switch
   useEffect(() => {
     setPlanSheet(false);
   }, [planSessionId]);
+  // A draft waiting for approval opens the pop-up by itself, once per write: approval is
+  // where the work stops, so the owner is shown it rather than left to find the pill.
+  const autoOpened = useRef("");
+  const draftKey =
+    planSessionId && planSt.state === "not_approved" && planSt.plan.updatedAt
+      ? `${planSessionId}:${planSt.plan.updatedAt}`
+      : "";
+  useEffect(() => {
+    if (!draftKey || autoOpened.current === draftKey) return;
+    autoOpened.current = draftKey;
+    setPlanSheet(true);
+  }, [draftKey]);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.

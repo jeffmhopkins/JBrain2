@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 6
+version: 7
 permission: web
 side_effecting: true
 params:
@@ -85,9 +85,11 @@ learn something that changes the top-level tasks. If the items are not known unt
 task finds them, say so in the plan before the owner approves it (for example "Profile each
 candidate found in t1") and add them as that task's sub-tasks once found.
 
-You may write and work a plan in this turn without asking. To have it keep going on its own
-across turns, the owner taps Approve on the plan card (or has turned on auto-approve, and
-the tool result says so); you can never approve it yourself. Sub-tasks, statuses, results
+A new plan waits for the owner's approval, and nothing of it is worked before then: say in a
+line or two what it covers, then make this your turn's last call, because the turn ends on it
+and the owner is shown the plan to approve. Once they approve it runs on its own across turns
+(with the owner's auto-approve on, the result says it is approved and the turn goes on). You
+can never approve it yourself. Sub-tasks, statuses, results
 and progress never need approval. Changing the approved work itself (a new top-level task,
 rewording any task, or renaming the plan) sends it back for approval, so tell the owner what
 changed when that happens. If you need the owner's answer before you can go on, ask with

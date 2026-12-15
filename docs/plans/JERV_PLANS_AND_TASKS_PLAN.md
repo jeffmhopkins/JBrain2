@@ -135,6 +135,9 @@ line's time, and lets a zoomed-open task show its own searches, fetches and tool
   statuses and progress need no approval, even on an approved plan (owner, 2026-12-15); only a
   new top-level task, a reworded task or a renamed plan goes back. The owner's Settings switch
   `plans_auto_approve` (off by default) approves a plan as it is saved.
+  A draft is never worked (owner, 2026-12-15): writing one ends the turn (`awaiting_approval`),
+  its statuses can't move, `update_task` and `task_note` refuse it, and the PWA shows it in
+  the plan pop-up for approval instead of an inline card.
 - **`task_note(task_id, note)`** appends substance to one task: cited findings, a
   comparison, a draft. It is a separate tool so that a plan rewrite never re-sends long text.
 - **`ask_owner`, extended rather than duplicated.** It already ends the turn, is held by

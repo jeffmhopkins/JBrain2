@@ -19,8 +19,8 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from jbrain.agent.loop import ToolContext
-from jbrain.agent.plantools import build_plan_handlers, plan_sanction
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.plantools import AWAITING_APPROVAL, build_plan_handlers, plan_sanction
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -114,22 +114,31 @@ async def test_jerv_drafts_and_works_a_plan_but_never_approves_it(
     ctx = _ctx(owner, sid)
 
     out = await handlers["plan"]({"title": "Bags", "tasks": [{"title": "Find bags"}]}, ctx)
-    assert "Approve" in out
+    # The turn ends on the draft (owner, 2026-12-15): nothing is worked before approval.
+    assert isinstance(out, ToolOutput) and out.halt == AWAITING_APPROVAL
     plan = await _active(maker, owner, sid)
     assert plan.status == "not_approved" and plan.title == "Bags"
     assert plan.tasks == [{"id": "t1", "title": "Find bags", "status": "todo"}]
     assert plan.body == "# Bags\n- [ ] Find bags"  # rendered from the tasks
 
-    # Working the draft in-turn moves its tasks but never approves it.
-    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags", "status": "active"}]}, ctx)
+    # The draft can be reshaped but not worked: no status moves, no notes, no update_task.
+    moved = {"tasks": [{"id": "t1", "title": "Find bags", "status": "active"}]}
+    assert "can't be worked yet" in await handlers["plan"](moved, ctx)
+    assert "waiting for the owner's approval" in await handlers["task_note"]({"note": "x"}, ctx)
+    out = await handlers["update_task"]({"task_id": "t1", "status": "active"}, ctx)
+    assert "waiting for the owner's approval" in out
+    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags"}, "Compare"]}, ctx)
     plan = await _active(maker, owner, sid)
     assert plan.status == "not_approved"
     assert plan.title == "Bags"  # a rewrite without a title keeps the plan's title
-    assert plan.tasks is not None and "started_at" in plan.tasks[0]
 
     # Once the owner approves, working a task moves it to in_work.
     await _approve(maker, owner, sid)
-    await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags", "status": "done"}]}, ctx)
+    out = await handlers["plan"](
+        {"tasks": [{"id": "t1", "title": "Find bags", "status": "done"}, {"title": "Compare"}]},
+        ctx,
+    )
+    assert isinstance(out, ToolOutput) and out.halt is None
     plan = await _active(maker, owner, sid)
     assert plan.status == "in_work"
     assert "[t1] (done) Find bags" in await handlers["read_plan"]({}, ctx)
@@ -183,6 +192,7 @@ async def test_rewriting_a_draft_stays_one_plan_and_a_finished_plan_does_not(
     await handlers["plan"]({"tasks": ["first take"]}, ctx)
     await handlers["plan"]({"tasks": ["revised take"]}, ctx)
     assert await count() == 1
+    await _approve(maker, owner, sid)
     await handlers["plan"]({"tasks": [{"title": "revised take", "status": "done"}]}, ctx)
     # A finished plan is never edited back open: the next list is a new plan.
     await handlers["plan"]({"tasks": ["next goal"]}, ctx)
@@ -377,6 +387,7 @@ async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> Non
 
     assert "no plan" in await handlers["task_note"]({"note": "x"}, ctx)
     await handlers["plan"]({"tasks": ["a", {"title": "b", "subtasks": ["c"]}]}, ctx)
+    await _approve(maker, owner, sid)
     await handlers["task_note"]({"task_id": "t2.1", "note": "sub finding"}, ctx)
     await handlers["task_note"]({"note": "plan-wide"}, ctx)
     refused = await handlers["task_note"]({"task_id": "t9", "note": "x"}, ctx)

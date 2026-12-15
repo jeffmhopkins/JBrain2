@@ -40,7 +40,7 @@ from jbrain.agent.agents import agent_for
 from jbrain.agent.clock import now_block
 from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
-from jbrain.agent.plantools import plan_sanction, plan_text
+from jbrain.agent.plantools import AWAITING_APPROVAL, plan_sanction, plan_text
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -119,6 +119,7 @@ _NO_CONTINUE_STOPS = frozenset(
         "too_many_errors",
         "repetition",
         AWAITING_OWNER,
+        AWAITING_APPROVAL,
     }
 )
 

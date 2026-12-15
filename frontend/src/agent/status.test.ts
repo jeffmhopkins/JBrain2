@@ -233,6 +233,11 @@ describe("agentStatus", () => {
     expect(s).toEqual({ kind: "waiting", label: "Waiting on your answer", turnKey: "#1" });
   });
 
+  it("reads a turn that ended on a draft plan as waiting on approval", () => {
+    const s = agentStatus([USER, asst({ streaming: false, stopReason: "awaiting_approval" })]);
+    expect(s).toEqual({ kind: "waiting", label: "Waiting on your approval", turnKey: "#1" });
+  });
+
   it("reads a user-initiated Stop as calm (a done register), not an error", () => {
     const s = agentStatus([USER, asst({ streaming: false, stopReason: "stopped" })]);
     expect(s).toEqual({ kind: "done", label: "Stopped", turnKey: "#1" });

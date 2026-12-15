@@ -4,6 +4,7 @@ import type { ChatRequest } from "../agent/types";
 import type { FullBrainDeps } from "../agent/useFullBrain";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
+import { api } from "../api/client";
 import { HomeScreen } from "./HomeScreen";
 
 // useReadAloud reads the read-aloud setting + the box's piper voices from the live client;
@@ -21,6 +22,8 @@ vi.mock("../api/client", async (importOriginal) => {
         brain_read_aloud_engine: "native",
       })),
       brainVoices: vi.fn(async () => [] as string[]),
+      // The composer's plan pop-up resolves the open chat's plan from here.
+      getActivePlan: vi.fn(async () => null),
       brainTts: vi.fn(async () => new Blob(["wav"], { type: "audio/wav" })),
       // The agent-model sheet (omnibox long-press) reads the on-box models from here.
       getLlmSettings: vi.fn(async () => ({
@@ -730,5 +733,57 @@ describe("HomeScreen read-aloud", () => {
     // The copy affordance is there (settled answer), but no read-aloud play control.
     await screen.findByRole("button", { name: "Copy response" });
     expect(screen.queryByRole("button", { name: /Read response aloud/ })).toBeNull();
+  });
+});
+
+describe("HomeScreen plan approval", () => {
+  it("opens the plan pop-up by itself for a draft awaiting approval", async () => {
+    vi.mocked(api.getActivePlan).mockResolvedValue({
+      plan_id: "p1",
+      session_id: "s1",
+      title: "Trip",
+      tasks: [{ id: "t1", title: "Book the flights", status: "todo" }],
+      body: "# Trip\n- [ ] Book the flights",
+      status: "not_approved",
+      updated_at: "2026-12-15T21:00:00Z",
+      results: [],
+      continuation_due_at: null,
+      awaiting_owner: false,
+      continuations_used: 0,
+      max_continuations: 20,
+    });
+    const deps = fbDeps();
+    deps.listSessions = vi.fn(async () => [
+      {
+        id: "s1",
+        title: "Recap",
+        status: "active",
+        agent: "jerv",
+        domain_scopes: [],
+        subject_ids: [],
+        created_at: "2026-06-12T00:00:00Z",
+        last_active_at: "2026-06-12T00:00:00Z",
+        turn_count: 3,
+        plan_status: "not_approved",
+      },
+    ]);
+    render(
+      <HomeScreen
+        notes={fakeController()}
+        actions={fakeActions()}
+        onOpenNote={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onOpenRadio={vi.fn()}
+        onOpenVitals={vi.fn()}
+        fbDeps={deps}
+        compose={{ text: "", mode: "research" }}
+        onComposeConsumed={vi.fn()}
+      />,
+    );
+    // The draft is shown in the pop-up with its Approve, not inline in the chat.
+    expect(await screen.findByText("Book the flights")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });
