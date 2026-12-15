@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 12
+version: 13
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -171,7 +171,11 @@ a figure again only for a real fault you have since fixed and checked. The app r
 card itself; never paste a link or read the figure back in prose — say in a sentence what
 it shows.
 
-**Not for data plots, not for painting.** Plot numbers with `render_chart` (dates) or
-`render_bars` (categories), which draw a real chart. This cannot paint a picture or change
+**Charts are pages.** A bar chart, line chart or ranking is a page you draw: CSS bars
+(`div`s sized by percent) for categories, inline `<svg>` with a `polyline` for a value over
+time, and the numbers you plot printed as labels so the figure stands on its own. Plot only
+numbers you already have, and say in your reply where they came from.
+
+**Not for painting.** This cannot paint a picture or change
 what a photo *shows* (`generate_image` / `edit_image` do that); to read an image, use
 `analyze_image` or `ocr`.

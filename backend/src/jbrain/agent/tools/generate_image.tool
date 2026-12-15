@@ -1,6 +1,6 @@
 ---
 name: generate_image
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -43,8 +43,8 @@ geography, UI mockups, exact text or numbers (signs, labels, captions, logos com
 gibberish), precise counts or layouts, or a specific real person's likeness. For anything
 that needs exact text, numbers or structure, generate only the picture part (a background,
 an illustration, a texture — say "no text" in the prompt) and then lay the precise content
-over it on a `canvas` page, referencing this image as `jbrain-image:<image_id>`. For a data
-chart use `render_bars` / `render_chart` instead.
+over it on a `canvas` page, referencing this image as `jbrain-image:<image_id>`. A data
+chart is a `canvas` page too, drawn in HTML and inline SVG.
 
 **Always pick `resolution`.** tiny for portraits, avatars, tokens and fast scene art (resize
 in HTML if you need it smaller; there is nothing below 512), medium for a finished

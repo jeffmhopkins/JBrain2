@@ -60,8 +60,23 @@ async def test_summarizes_each_metric(monkeypatch: pytest.MonkeyPatch) -> None:
     # Network + disk throughput report their peak (100 MiB/s down here).
     assert "Network: down peak 100.0 MiB/s, up peak 2.0 MiB/s" in out
     assert "Disk I/O: read peak 30.0 MiB/s, write peak 12.0 MiB/s" in out
-    # It also emits a server_metrics view carrying the raw points for the chart.
+    # A plain query hands the model the numbers and shows the owner no card.
     assert isinstance(out, ToolOutput)
+    assert out.view is None
+
+
+async def test_show_emits_the_metrics_card(monkeypatch: pytest.MonkeyPatch) -> None:
+    points = [_point(load_1m=0.5), _point(load_1m=2.0)]
+
+    async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
+        return {"resolution": "raw", "points": points}
+
+    monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
+    handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
+
+    out = await handler({"range": "24h", "show": True}, _Ctx())  # type: ignore[arg-type]
+    assert isinstance(out, ToolOutput)
+    assert "CPU load (1m): now 2.00" in out
     assert out.view is not None
     assert out.view.view == "server_metrics"
     assert out.view.surface == "inline"
@@ -76,7 +91,7 @@ async def test_empty_history_is_stated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
 
-    out = await handler({"range": "7d"}, _Ctx())  # type: ignore[arg-type]
+    out = await handler({"range": "7d", "show": True}, _Ctx())  # type: ignore[arg-type]
     assert "No host-metrics samples" in out
     assert isinstance(out, ToolOutput)
     assert out.view is None  # nothing to plot
@@ -96,3 +111,15 @@ async def test_unknown_range_is_rejected_without_querying(monkeypatch: pytest.Mo
     out = await handler({"range": "nonsense"}, _Ctx())  # type: ignore[arg-type]
     assert "isn't a known range" in out
     assert called is False  # validation happens before any DB read
+
+
+async def test_show_must_be_a_real_boolean(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
+        return {"resolution": "raw", "points": [_point()]}
+
+    monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
+    handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
+
+    # A model that writes "false" as a string must not get a card it declined.
+    out = await handler({"show": "false"}, _Ctx())  # type: ignore[arg-type]
+    assert isinstance(out, ToolOutput) and out.view is None
