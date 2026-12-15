@@ -11,14 +11,21 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, prefill
+from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, ToolCall, prefill
 from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.router import context_window_for_spec
+from jbrain.llm.router import FILL_SLOT_MAX_TOKENS, context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
-from jbrain.llm.types import LlmMessage, LlmTool, ReasoningChunk, StreamPart, UserMessage
+from jbrain.llm.types import (
+    LlmMessage,
+    LlmTool,
+    ReasoningChunk,
+    StreamPart,
+    ToolCallChunk,
+    UserMessage,
+)
 
 FLASH = "qwen3.8-flash-next"
 POOL = FLASH_NEXT_POOL
@@ -490,14 +497,13 @@ async def test_reasoning_that_is_not_replayed_is_not_counted() -> None:
     assert turn.replayed_tokens == 0
 
 
-async def test_a_chat_turn_that_fills_its_slot_may_run_to_the_slots_room() -> None:
+async def test_a_chat_turn_that_fills_its_slot_runs_past_the_base_to_the_ceiling() -> None:
     fake = FakeLlmClient()
     await _router(fake, guard=_guard()).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    sent = fake.converse_calls[0]["max_tokens"]
-    # The interactive slot's 256k less a few tokens of prompt.
-    assert 262_000 < sent <= 262_144
+    # Past the base budget, but not to the interactive slot's 256k: a runaway ends in minutes.
+    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS > 16_384
 
 
 async def test_a_slot_too_full_for_the_base_budget_clamps_as_before() -> None:
@@ -563,7 +569,7 @@ async def test_a_slot_filling_turn_books_only_the_base_ahead() -> None:
     await _router(_Peek(), guard=guard).converse(
         "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384, fill_slot=True
     )
-    assert fake.converse_calls[0]["max_tokens"] > 200_000
+    assert fake.converse_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
     assert 16_384 <= seen[0] < 17_000
 
 
@@ -650,3 +656,101 @@ async def test_a_slot_filling_stream_the_pool_has_no_room_for_is_stopped_cleanly
     assert isinstance(final, LlmTurn) and final.stop_reason == "max_tokens"
     assert final.usage.input_tokens > 0, "the meter keeps the prompt, not just the reply"
     assert fake.closed and fake.sent <= 1
+
+
+class _LoopingArgsClient(FakeLlmClient):
+    """Opens a tool call, then writes the same markup into its arguments until stopped."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = False
+        self.sent = 0
+
+    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+        self.stream_calls.append(kwargs)
+        try:
+            yield ToolCallChunk(index=0, name="canvas", text='{"html": "')
+            while self.sent < 100_000:
+                self.sent += 1
+                yield ToolCallChunk(index=0, name="canvas", text='<div class=\\"wave\\"></div>')
+            yield LlmTurn("", (), "max_tokens", LlmUsage(10, 10))
+        finally:
+            self.closed = True
+
+
+async def test_a_tool_argument_caught_in_a_loop_is_stopped() -> None:
+    fake = _LoopingArgsClient()
+    parts = [
+        p
+        async for p in _router(fake, guard=_guard()).converse_stream(
+            "agent.turn",
+            system="s",
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "repetition"
+    # The partial call is never run, but the tokens it took are billed.
+    assert final.tool_calls == () and final.usage.output_tokens > 1_000
+    assert fake.closed and fake.sent < 500
+
+
+async def test_tool_arguments_count_as_written_on_the_vitals_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    progress: list[int] = []
+
+    class _Call:
+        def progress(self, tokens: int) -> None:
+            progress.append(tokens)
+
+        def __getattr__(self, name: str) -> Any:
+            return lambda *a, **k: None
+
+    @contextlib.asynccontextmanager
+    async def tracked(*_: Any) -> AsyncIterator[_Call]:
+        yield _Call()
+
+    monkeypatch.setattr(LlmRouter, "_tracked", staticmethod(tracked))
+    call = ToolCall(id="c1", name="canvas", arguments={"html": "x" * 4_000})
+    fake = FakeLlmClient(turns=[LlmTurn("", (call,), "tool_use", LlmUsage(10, 1_010))])
+    async for _ in _router(fake, guard=_guard()).converse_stream(
+        "agent.turn", system="s", messages=[UserMessage("hi")], max_tokens=16_384
+    ):
+        pass
+    # ~4 characters a token: the 4,000-character argument reads as ~1,000 written.
+    assert progress and progress[-1] >= 1_000
+
+
+async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
+    """Escaped JSON is one long line, so the near-loop check's skip of list items never
+    applies; a tool argument gets the exact check only, and a real templated body runs."""
+    body = "".join(
+        f"- Task {i}: open. This task is not started yet. Nobody owns it right now.\n"
+        for i in range(300)
+    )
+    args = json.dumps({"content": body})
+    call = ToolCall(id="c1", name="note_write", arguments={"content": body})
+
+    class _Templated(FakeLlmClient):
+        async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+            self.stream_calls.append(kwargs)
+            for at in range(0, len(args), 40):
+                yield ToolCallChunk(index=0, name="note_write", text=args[at : at + 40])
+            yield LlmTurn("", (call,), "tool_use", LlmUsage(10, 10))
+
+    parts = [
+        p
+        async for p in _router(_Templated(), guard=_guard()).converse_stream(
+            "agent.turn",
+            system="s",
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "tool_use"
+    assert final.tool_calls == (call,)

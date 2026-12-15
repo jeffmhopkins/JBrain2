@@ -11946,6 +11946,25 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* A tool call still being written: its tool, its size so far and the tail of its
+   arguments, so a long argument shows as it grows. Same register as the thinking trace. */
+.fb-shell .fb-draft-call {
+  margin: calc(6px * var(--font-scale)) 0;
+}
+.fb-shell .fb-draft-tail {
+  margin: calc(2px * var(--font-scale)) 0 0;
+  padding: calc(8px * var(--font-scale)) calc(11px * var(--font-scale));
+  max-height: calc(120px * var(--font-scale));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column-reverse;
+  background: var(--violet-tint);
+  border-radius: 10px;
+  font: calc(12px * var(--font-scale)) / 1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* A tool call interleaved into the thinking trace where it happened (mirrors a
    sub-agent's ChildTrace): a ✓/✕/· mark, the step label, and the web tool's
    url/query, on its own flowing line within the reasoning. */

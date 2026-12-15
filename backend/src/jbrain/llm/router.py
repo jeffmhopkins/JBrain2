@@ -50,6 +50,7 @@ from jbrain.llm.types import (
     StopReason,
     StreamPart,
     TextChunk,
+    ToolCallChunk,
     ToolResultMessage,
     UsageRecorder,
 )
@@ -370,6 +371,13 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 # No TIER has ever been retired, which is why `resolve_tiers` carries no twin; retiring
 # one needs the same set, for the same reason.
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
+
+# The most a slot-filling chat step may write: thinking, answer and tool-call arguments
+# together. Without it a step ran to the slot's room (~256k tokens), and a runaway tool
+# argument decoded 30k tokens over ~15 minutes before the owner stopped it (2026-12-15).
+# Twice the base budget, because the base cut a 4-page SVG comic off mid-thought; at ~35
+# tokens a second on the box that is about a quarter of an hour at the very worst.
+FILL_SLOT_MAX_TOKENS = 32_768
 
 
 def resolve_tasks(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
@@ -1196,7 +1204,8 @@ class LlmRouter:
         on a mismatch, or when no slot was placed).
 
         `fill_slot` lets a placed interactive call generate up to the room its role's cap leaves
-        beyond the prompt, never below `max_tokens`; the pool guard books only a rolling
+        beyond the prompt, at most `FILL_SLOT_MAX_TOKENS` and never below `max_tokens`; the pool
+        guard books only a rolling
         `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
         is filled with the prompt estimate and the guard's out-of-room check for that call."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
@@ -1212,7 +1221,7 @@ class LlmRouter:
         # to press Stop, and a fixed cap only cut a long think off with no answer. Only through
         # the guard, which tends a placed call's room as it grows.
         if fill_slot and role is SlotRole.INTERACTIVE and self._pool_guard is not None:
-            max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
+            max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
         if self._pool_guard is None:
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
@@ -1783,9 +1792,11 @@ class LlmRouter:
             # Characters streamed on either channel: the vitals row's live output, at ~4 a
             # token until the server's own count settles it.
             written = 0
+            argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
             # Only a stream let run past the base budget is watched: below it the cap stops a
             # loop soon enough, and the watch costs a string compare per thousand characters.
             watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
+            args_watch = RepetitionWatch(near=False) if watch is not None else None
             said: list[str] = []
             thought: list[str] = []
             try:
@@ -1825,10 +1836,20 @@ class LlmRouter:
                         call.progress(written // 4)
                         if watch is not None:
                             thought.append(part.text)
+                    elif isinstance(part, ToolCallChunk):
+                        # Arguments are decoded tokens like any other: left out, a 30k-token
+                        # argument read as 549 written and 0.7 t/s on the vitals page.
+                        written += len(part.text)
+                        argued += len(part.text)
+                        call.progress(written // 4)
                     yield part
                     if watch is None or isinstance(part, LlmTurn):
                         continue
-                    looping = isinstance(part, TextChunk | ReasoningChunk) and watch.feed(part.text)
+                    looping = (
+                        args_watch.feed(part.text)
+                        if isinstance(part, ToolCallChunk) and args_watch is not None
+                        else watch.feed(part.text)
+                    )
                     if looping or pin.out_of_room():
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
@@ -1844,7 +1865,9 @@ class LlmRouter:
                             stop_reason=stop,
                             # No usage arrives on a dropped stream: the prompt is the pin's
                             # estimate and the output ~4 chars a token; neither calibrates.
-                            usage=LlmUsage(pin.prompt_tokens, (len(text) + len(reasoning)) // 4),
+                            usage=LlmUsage(
+                                pin.prompt_tokens, (len(text) + len(reasoning) + argued) // 4
+                            ),
                             reasoning=reasoning,
                             model=model,
                             replayed_tokens=replayed_tokens,

@@ -70,11 +70,13 @@ import {
   modelLoadStatus,
   planWaitingStatus,
 } from "./status";
+import { charCount } from "./status";
 import { groupSteps, groupSummary, groupedResult, stepFailed } from "./stepGroups";
 import { stepLedger } from "./stepLedger";
 import { type ToolMarkGroup, toolMarks } from "./toolMarks";
 import { type SourceRef, type ToolStep, toolStep } from "./toolSummary";
 import {
+  type DraftCall,
   type FootSection,
   type FootSignal,
   type ToolActivity,
@@ -1401,6 +1403,10 @@ function Bubble({
     message.text.trim() !== "" &&
     audio !== undefined &&
     (audio.autoPlay || audio.playing);
+  // The tool call the model is writing now, shown as it grows (`tool_call_delta`): a long
+  // argument is minutes of decoding that otherwise showed as nothing at all.
+  const draftBlock =
+    message.streaming && message.draftCall ? <DraftCallBlock draft={message.draftCall} /> : null;
   const activityLine =
     message.reasoning || message.tools.length > 0 || settledAnswer || streamingAudio ? (
       <ActivityLine
@@ -1460,6 +1466,7 @@ function Bubble({
               />
               {/* The "Thinking / Worked" foot lives inside the (last) card's frame — one
                   unified component instead of a separate box below it. */}
+              {i === lastAnalysis && draftBlock}
               {i === lastAnalysis && activityLine}
             </div>
           </div>
@@ -1533,6 +1540,7 @@ function Bubble({
       {stagedAffordance}
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
+      {draftBlock}
       {activityLine}
     </>
   );
@@ -1542,7 +1550,11 @@ function Bubble({
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
-    stagedAffordance !== null || interruptedSpawn || generalKnowledge || activityLine !== null;
+    stagedAffordance !== null ||
+    interruptedSpawn ||
+    generalKnowledge ||
+    draftBlock !== null ||
+    activityLine !== null;
   if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
   return (
     <>
@@ -1569,6 +1581,34 @@ function Bubble({
       {questionBlock}
       {standaloneFanBlocks}
     </>
+  );
+}
+
+// How much of a draft call's arguments the live preview shows: the last few lines.
+const DRAFT_PREVIEW_CHARS = 600;
+
+// The common JSON string escapes, undone so markup or prose in an argument reads as written.
+function unescapeJsonText(raw: string): string {
+  return raw.replace(/\\(["\\/nrt])/g, (_, c: string) =>
+    c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c,
+  );
+}
+
+// The tool call the model is writing, live: which tool, how long its arguments have grown,
+// and their last few lines. Replaced by the call's own step once it is whole.
+function DraftCallBlock({ draft }: { draft: DraftCall }): ReactNode {
+  const preview = unescapeJsonText(draft.tail.slice(-DRAFT_PREVIEW_CHARS));
+  return (
+    <div className="fb-draft-call" aria-live="off">
+      <span className="fb-think-tool live">
+        <span className="fb-think-mark" aria-hidden="true">
+          ·
+        </span>
+        <span className="fb-think-name">Writing {draft.name || "a tool call"}</span>
+        <span className="fb-think-arg">{charCount(draft.chars)}</span>
+      </span>
+      <pre className="fb-draft-tail">{preview}</pre>
+    </div>
   );
 }
 

@@ -163,6 +163,18 @@ export interface Verdict {
   kind: "grounding" | "arithmetic";
 }
 
+/** The tool call the model is writing right now: its arguments so far, kept as a bounded
+ * tail (a runaway argument can be hundreds of kilobytes) plus the true length. */
+export interface DraftCall {
+  index: number;
+  name: string;
+  chars: number;
+  tail: string;
+}
+
+/** How much of a draft call's arguments the transcript keeps for its live preview. */
+export const DRAFT_TAIL_CHARS = 2000;
+
 export interface TranscriptMessage {
   role: "user" | "assistant";
   text: string;
@@ -176,6 +188,9 @@ export interface TranscriptMessage {
   /** True while a reasoning phase is streaming — drives the live "Thinking…" state; flips
    * false on the next answer token (or `done`), and back on if reasoning resumes. */
   thinking: boolean;
+  /** The tool call being written now (`tool_call_delta`), shown as it grows; cleared when
+   * the whole call lands as `tool_call`, or when the turn settles. Live-only. */
+  draftCall?: DraftCall | undefined;
   /** Reflexion's flag on this turn — absent until a `verdict` event lands. */
   verdict?: Verdict;
   /** Neutral provenance: the turn answered from the model's own knowledge with no
@@ -291,6 +306,9 @@ export function applyEvent(
   switch (event.type) {
     case "text_delta":
       next.text += event.text;
+      // Answer text means no call is being written: a cut stream retried unstreamed can come
+      // back as a plain answer, and its abandoned draft must not sit above it.
+      next.draftCall = undefined;
       // The answer has begun — the thinking phase is over (collapse the disclosure).
       next.thinking = false;
       break;
@@ -313,7 +331,21 @@ export function applyEvent(
       // With the answer emptied back out, the "thinking" disclosure is live again.
       next.thinking = next.text === "";
       break;
+    case "tool_call_delta": {
+      const same = next.draftCall?.index === event.index;
+      const tail = (same ? (next.draftCall?.tail ?? "") : "") + event.text;
+      next.draftCall = {
+        index: event.index,
+        name: event.name || (same ? (next.draftCall?.name ?? "") : ""),
+        chars: event.chars,
+        tail: tail.length > DRAFT_TAIL_CHARS ? tail.slice(-DRAFT_TAIL_CHARS) : tail,
+      };
+      // Writing a call is not thinking: the trace closes as it would for answer text.
+      next.thinking = false;
+      break;
+    }
     case "tool_call":
+      next.draftCall = undefined;
       next.tools = [
         ...next.tools,
         {
@@ -443,6 +475,8 @@ export function applyEvent(
     case "done":
       next.streaming = false;
       next.stopReason = event.stop_reason;
+      // A call cut off mid-write (Stop, the output cap, a loop) never lands as `tool_call`.
+      next.draftCall = undefined;
       // Wall time, send → settle — a turn that waited (a queued browse) counts the wait. Only
       // the first settle stamps it, so a late duplicate `done` can't stretch the figure.
       if (next.startedAt !== undefined && next.elapsedMs === undefined) {
@@ -601,7 +635,8 @@ export function unsent(messages: TranscriptMessage[] | undefined): boolean {
     last.text === "" &&
     last.reasoning === "" &&
     last.tools.length === 0 &&
-    last.views.length === 0
+    last.views.length === 0 &&
+    last.draftCall === undefined
   );
 }
 

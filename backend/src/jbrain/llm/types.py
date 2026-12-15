@@ -294,12 +294,26 @@ class ReasoningChunk:
     text: str
 
 
+@dataclass(frozen=True)
+class ToolCallChunk:
+    """One fragment of a tool call's arguments as the model writes them. `index` tells one
+    call from the next in a turn (the provider's own number, which for Anthropic counts
+    content blocks, so not an ordinal), `name` is its tool once known ("" before). The
+    fragment is raw JSON text, not valid on its own: the parsed call still arrives only on
+    the closing LlmTurn. Streamed so a long argument (a hand-written page, a runaway) is
+    seen and counted as it is written instead of decoding unseen until the turn ends."""
+
+    index: int
+    name: str
+    text: str
+
+
 # A streamed turn is a sequence of incremental TextChunks (and, for a reasoning
-# model, ReasoningChunks) followed by exactly one final LlmTurn: text/reasoning
-# stream live, while tool calls are assembled whole (their arguments arrive as
-# fragments and are only valid once complete) and carried on the closing turn
-# alongside the full text, reasoning, stop reason, and usage.
-StreamPart = TextChunk | ReasoningChunk | LlmTurn
+# model, ReasoningChunks, and for a tool round ToolCallChunks) followed by exactly
+# one final LlmTurn. The chunks are display and accounting only: tool calls are
+# parsed whole and carried on the closing turn alongside the full text, reasoning,
+# stop reason, and usage.
+StreamPart = TextChunk | ReasoningChunk | ToolCallChunk | LlmTurn
 
 
 class LlmClient(Protocol):
