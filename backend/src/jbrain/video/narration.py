@@ -1,0 +1,160 @@
+"""Narration for a generated video (docs/plans/HTML_VIDEO_PLAN.md §4 "Mixing").
+
+Each line is spoken by the on-box Kokoro (the `tts-stt` service's `/tts`) in the voice the
+owner picked for read-aloud, the same request the panel's speech makes
+(`panel_agent.tts_params`), so a video narrates in the voice the owner already hears. No LLM is
+involved: the words are Jerv's, written in its own turn.
+
+`suggest_starts` places the lines on the music: each near an even spread over the video, moved
+to the nearest bar when the downbeats are trusted, else to the nearest beat, never overlapping.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import httpx
+
+if TYPE_CHECKING:
+    from jbrain.api.panel_agent import Voice
+
+TtsFetch = Callable[[dict[str, str]], Awaitable[bytes]]
+
+# `/api/brain/tts`'s own text cap, so a line speaks here exactly as read-aloud would speak it.
+LINE_CHARS = 1000
+MAX_LINES = 40
+# Downbeats at or above this confidence are bars a line can start on; below it a line starts
+# on a beat, as the cuts do (§4 "Beats").
+BAR_CONFIDENCE = 0.6
+# Breathing room between one line's end and the next line's start.
+MIN_GAP_S = 0.25
+_TTS_TIMEOUT_S = 60.0
+
+
+class NarrationError(RuntimeError):
+    """The narration could not be spoken; the message is a sentence for a person."""
+
+
+@dataclass(frozen=True)
+class NarrationClip:
+    text: str
+    wav: bytes
+    duration_s: float
+
+
+def wav_duration_s(data: bytes) -> float:
+    """A WAV's length from its `fmt ` and `data` chunks. The chunks are walked rather than a
+    44-byte header assumed: Kokoro's layout is not guaranteed."""
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+        raise ValueError("not a WAV")
+    pos, frame_bytes, rate, size = 12, 0, 0, -1
+    while pos + 8 <= len(data):
+        cid = data[pos : pos + 4]
+        (length,) = struct.unpack("<I", data[pos + 4 : pos + 8])
+        body = data[pos + 8 : pos + 8 + length]
+        if cid == b"fmt " and len(body) >= 16:
+            channels, rate = struct.unpack("<HI", body[2:8])
+            (block,) = struct.unpack("<H", body[12:14])
+            frame_bytes = block or channels * 2
+        elif cid == b"data":
+            size = len(body)  # a streamed WAV may claim more than it holds
+        pos += 8 + length + (length & 1)
+    if size < 0 or rate <= 0 or frame_bytes <= 0:
+        raise ValueError("WAV had no fmt or data chunk")
+    return size // frame_bytes / rate
+
+
+def _fetcher(tts_url: str) -> TtsFetch:
+    base = tts_url.rstrip("/")
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as http:
+            resp = await http.get(f"{base}/tts", params=params)
+        resp.raise_for_status()
+        return resp.content
+
+    return fetch
+
+
+async def synthesize(
+    lines: list[str],
+    *,
+    voice: Voice | None,
+    tts_url: str = "",
+    fetch: TtsFetch | None = None,
+) -> list[NarrationClip]:
+    """Speak each line in `voice` (`panel_agent.owner_voice`; None is Kokoro's default),
+    through `tts_url` (`settings.brain_tts_url`) or `fetch`. One at a time: the box has one
+    Kokoro, and a video's lines are few."""
+    from jbrain.api import panel_agent  # noqa: PLC0415 - the api imports this module
+
+    words = [line.strip() for line in lines]
+    if not words:
+        return []
+    if len(words) > MAX_LINES:
+        raise NarrationError(f"A video takes at most {MAX_LINES} narration lines.")
+    if any(not w for w in words):
+        raise NarrationError("A narration line is empty.")
+    if any(len(w) > LINE_CHARS for w in words):
+        raise NarrationError(f"A narration line is over {LINE_CHARS} characters.")
+    if fetch is None:
+        if not tts_url:
+            raise NarrationError("This box has no speech service configured.")
+        fetch = _fetcher(tts_url)
+    clips: list[NarrationClip] = []
+    for w in words:
+        try:
+            wav = await fetch(panel_agent.tts_params(voice, w))
+            duration = wav_duration_s(wav)
+        except (httpx.HTTPError, ValueError) as exc:
+            raise NarrationError(f"The speech service failed: {type(exc).__name__}") from None
+        clips.append(NarrationClip(text=w, wav=wav, duration_s=round(duration, 3)))
+    return clips
+
+
+def _nearest(grid: Sequence[float], target: float, lo: float, hi: float) -> float | None:
+    inside = [g for g in grid if lo <= g <= hi]
+    return min(inside, key=lambda g: abs(g - target)) if inside else None
+
+
+def suggest_starts(
+    durations: Sequence[float],
+    *,
+    total_s: float,
+    beats: Sequence[float],
+    downbeats: Sequence[float],
+    confidence: float,
+) -> list[float]:
+    """A start for each line, in order. Line i aims for the middle of the i-th of n equal
+    slots of the video and moves to the nearest bar (when `confidence` trusts the downbeats)
+    or beat that keeps it clear of the line before and inside the video. Where nothing fits
+    it starts as near its aim as it can; lines longer than the video together run past its
+    end rather than over each other."""
+    if total_s <= 0:
+        raise ValueError("total_s must be positive")
+    if any(d < 0 for d in durations):
+        raise ValueError("durations must not be negative")
+    n = len(durations)
+    grids = [sorted(beats)]
+    if confidence >= BAR_CONFIDENCE and downbeats:
+        grids.insert(0, sorted(downbeats))
+    starts: list[float] = []
+    earliest = 0.0
+    for i, d in enumerate(durations):
+        slot = total_s / n
+        target = max(0.0, i * slot + (slot - d) / 2)
+        latest = max(earliest, total_s - d)
+        start = None
+        for grid in grids:
+            start = _nearest(grid, target, earliest, latest)
+            if start is not None:
+                break
+        if start is None:
+            start = min(max(target, earliest), latest)
+        start = round(start, 3)
+        starts.append(start)
+        earliest = start + d + MIN_GAP_S
+    return starts
