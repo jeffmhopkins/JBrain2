@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from jbrain.video.audio_data import DOWNBEAT_TRUST
+
 if TYPE_CHECKING:
     from jbrain.api.panel_agent import Voice
 
@@ -26,9 +28,6 @@ TtsFetch = Callable[[dict[str, str]], Awaitable[bytes]]
 # `/api/brain/tts`'s own text cap, so a line speaks here exactly as read-aloud would speak it.
 LINE_CHARS = 1000
 MAX_LINES = 40
-# Downbeats at or above this confidence are bars a line can start on; below it a line starts
-# on a beat, as the cuts do (§4 "Beats").
-BAR_CONFIDENCE = 0.6
 # Breathing room between one line's end and the next line's start.
 MIN_GAP_S = 0.25
 _TTS_TIMEOUT_S = 60.0
@@ -115,6 +114,11 @@ async def synthesize(
     return clips
 
 
+def span_s(durations: Sequence[float]) -> float:
+    """The shortest time the lines fit in, one after another with the gap between."""
+    return sum(durations) + MIN_GAP_S * max(0, len(durations) - 1)
+
+
 def _nearest(grid: Sequence[float], target: float, lo: float, hi: float) -> float | None:
     inside = [g for g in grid if lo <= g <= hi]
     return min(inside, key=lambda g: abs(g - target)) if inside else None
@@ -131,22 +135,23 @@ def suggest_starts(
     """A start for each line, in order. Line i aims for the middle of the i-th of n equal
     slots of the video and moves to the nearest bar (when `confidence` trusts the downbeats)
     or beat that keeps it clear of the line before and inside the video. Where nothing fits
-    it starts as near its aim as it can; lines longer than the video together run past its
-    end rather than over each other."""
+    it starts as near its aim as it can. A line starts no later than leaves the lines after it
+    room, so lines that fit (`span_s` <= `total_s`) all end inside the video; lines longer
+    than the video together run past its end rather than over each other."""
     if total_s <= 0:
         raise ValueError("total_s must be positive")
     if any(d < 0 for d in durations):
         raise ValueError("durations must not be negative")
     n = len(durations)
     grids = [sorted(beats)]
-    if confidence >= BAR_CONFIDENCE and downbeats:
+    if confidence >= DOWNBEAT_TRUST and downbeats:
         grids.insert(0, sorted(downbeats))
     starts: list[float] = []
     earliest = 0.0
     for i, d in enumerate(durations):
         slot = total_s / n
         target = max(0.0, i * slot + (slot - d) / 2)
-        latest = max(earliest, total_s - d)
+        latest = max(earliest, total_s - span_s(durations[i:]))
         start = None
         for grid in grids:
             start = _nearest(grid, target, earliest, latest)

@@ -1,0 +1,47 @@
+---
+name: make_video
+version: 2
+permission: web
+side_effecting: true
+cost_class: expensive
+# NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
+# canvas.tool). Allowed values live in the descriptions; the handler validates them.
+params:
+  type: object
+  properties:
+    recipe:
+      type: string
+      description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
+    params:
+      type: object
+      description: "The recipe's options, all optional. slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse, seconds. title_card: title, subtitle, background, style. lyrics: lines. spectrum: style (bars, ring, wave), background, color, title. chart_story: steps. Leave it out for the defaults."
+    draft_id:
+      type: string
+      description: A draft_id check_video or read_video gave in this chat, to render that page as it now stands.
+    aspect:
+      type: string
+      description: "For a recipe: landscape (16:9, the default), portrait (9:16) or square. A draft renders at the size its page declares."
+    quality:
+      type: string
+      description: "standard (the default) or draft: the same size and frames, encoded faster at lower quality (x264 ultrafast, CRF 28). It saves only the encode, not the frame capture, so use it for a rough first look only; its card offers Full quality."
+    title:
+      type: string
+      description: The video's name as the card shows it (default the recipe's title, else "Video").
+examples:
+  - {recipe: "slideshow"}
+  - {recipe: "slideshow", params: {transition: "push", cut_on: "beat", title: "Beach Day"}, title: "Beach Day"}
+  - {recipe: "title_card", params: {title: "Summer 2026", style: "cinematic"}, aspect: "portrait"}
+  - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", quality: "draft"}
+---
+Render a video on the owner's box and show it in the chat as a player card. It uses the
+pictures, clips, track and narration `video_assets` gathered in this chat.
+
+For photos and a track, call `video_assets` and then `make_video` with
+`recipe="slideshow"`: it runs the track's length (60 s with no track, at most 3 minutes),
+cuts on the bar when the beat is clear, and shows the pictures in the order given. Don't ask
+the owner about settings first; the defaults are chosen for that.
+
+For a page of your own, write it with `check_video` and pass its `draft_id` here, never the
+page itself. A render takes about a second for every 2-3 seconds of 1080p video; the tool
+waits up to 4 minutes and then hands over to the card, which updates and notifies the owner.
+You cannot watch the result.

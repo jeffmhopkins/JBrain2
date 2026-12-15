@@ -133,6 +133,9 @@ OPTIONAL_SDR_TOOLS = frozenset(
 # jerv's on-box video analysis sidecar, dropped from the registry when ffmpeg is
 # absent (graceful degrade, like the image/whisper tools).
 OPTIONAL_VIDEO_TOOL = frozenset({"analyze_video"})
+# jerv's HTML video tools (docs/plans/HTML_VIDEO_PLAN.md §5): gathering the assets, then
+# rendering, checking and reading a page on the `videorender` sidecar. Dropped with no sidecar.
+OPTIONAL_VIDEO_MAKE_TOOLS = frozenset({"video_assets", "make_video", "check_video", "read_video"})
 # jerv's single-frame grab (VIDEO_IMAGE_TOOLS_PLAN.md), dropped from the registry when
 # ffmpeg is absent (the URL path also needs yt-dlp, which degrades cleanly at call time).
 OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
@@ -1429,6 +1432,7 @@ def build_registry(
             | OPTIONAL_TRANSCRIBE_TOOL
             | OPTIONAL_SDR_TOOLS
             | OPTIONAL_VIDEO_TOOL
+            | OPTIONAL_VIDEO_MAKE_TOOLS
             | OPTIONAL_STREAM_TOOL
             | OPTIONAL_GRAB_TOOL
             | OPTIONAL_FETCH_IMAGE_TOOL

@@ -1,0 +1,758 @@
+"""jerv's `make_video`, `check_video` and `read_video` (jbrain.agent.videomaketools).
+
+The real `VideoRenderService` runs against the faked sidecar and in-memory repos of
+test_video_render_service.py, so a make_video call goes all the way to a stored MP4. The
+recipe builder is replaced where a test needs to know the page it made: these tests pin the
+tools' contract (a recipe or a chat's draft in, a card out, the bounded check loop, the page
+never handed back), not T2's recipes.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from PIL import Image
+
+from jbrain.agent import videomaketools
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.videomaketools import (
+    MAX_REVISIONS,
+    apply_edits,
+    build_video_make_handlers,
+    declared_duration,
+    snapshot_times,
+)
+from jbrain.db.session import SessionContext
+from jbrain.models.video import VideoAssets, VideoDraft
+from jbrain.video import render
+from jbrain.video.recipes import RecipeError, RecipePage
+from jbrain.video.render import VideoBusyError, VideoRenderService
+from jbrain.videorender import VideoRenderClient
+from tests.unit.test_video_project import MemBlobs
+from tests.unit.test_video_render_service import (
+    CHAT,
+    OWNER,
+    FakeAssets,
+    FakeDrafts,
+    FakeSession,
+    FakeSidecar,
+    FakeVideos,
+)
+
+OTHER_CHAT = uuid.UUID("22222222-2222-2222-2222-222222222222")
+SECRET = "the-secret-body-text-of-the-page"
+PAGE = (
+    '<!doctype html><html><head><script src="vendor/gsap.min.js"></script></head><body>'
+    '<div id="root" data-composition-id="main" data-start="0" data-duration="12"'
+    ' data-width="1920" data-height="1080">'
+    f'<div class="clip" data-start="0" data-duration="6">{SECRET}</div>'
+    '<div class="clip" data-start="6" data-duration="6">two</div>'
+    "</div></body></html>"
+)
+
+
+def _png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (32, 18), (200, 40, 40)).save(out, format="PNG")
+    return out.getvalue()
+
+
+class Assets(FakeAssets):
+    async def save(self, session: Any, chat: uuid.UUID, manifest: dict[str, Any]) -> VideoAssets:
+        return self.add(manifest, chat=chat)
+
+    async def latest(self, session: Any, agent_session_id: uuid.UUID) -> VideoAssets | None:
+        rows = [r for r in self.rows.values() if r.agent_session_id == agent_session_id]
+        return rows[-1] if rows else None
+
+
+class Drafts(FakeDrafts):
+    async def count_recent(
+        self, session: Any, agent_session_id: uuid.UUID, *, since: datetime
+    ) -> int:
+        return sum(
+            1
+            for r in self.rows.values()
+            if r.agent_session_id == agent_session_id
+            and r.origin != "read"
+            and (r.created_at is None or r.created_at >= since)
+        )
+
+    async def create(
+        self,
+        session: Any,
+        *,
+        agent_session_id: uuid.UUID,
+        html_sha256: str,
+        manifest_id: uuid.UUID | None = None,
+        origin: str = "check",
+    ) -> VideoDraft:
+        return self.add(html_sha256, chat=agent_session_id, manifest_id=manifest_id, origin=origin)
+
+    async def revise(
+        self,
+        session: Any,
+        draft_id: Any,
+        *,
+        agent_session_id: uuid.UUID,
+        html_sha256: str,
+        manifest_id: uuid.UUID | None = None,
+    ) -> VideoDraft | None:
+        row = await self.get(session, draft_id, agent_session_id=agent_session_id)
+        if row is None:
+            return None
+        row.html_sha256, row.rounds = html_sha256, row.rounds + 1
+        if manifest_id is not None:
+            row.manifest_id = manifest_id
+        return row
+
+
+@dataclass
+class Sidecar(FakeSidecar):
+    """The render API plus /lint and /snapshots, scripted."""
+
+    findings: list[dict[str, Any]] = field(default_factory=list)
+    lint_status: int = 200
+    snapshot_calls: list[str] = field(default_factory=list)
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/lint":
+            if self.lint_status != 200:
+                return httpx.Response(self.lint_status, json={"detail": "lint broke"})
+            return httpx.Response(200, json={"ok": True, "findings": self.findings})
+        if request.url.path == "/snapshots":
+            at = request.url.params["at"]
+            self.snapshot_calls.append(at)
+            stills = [{"t": float(t), "png_base64": _b64(_png())} for t in at.split(",")]
+            return httpx.Response(200, json={"stills": stills})
+        return super().handler(request)
+
+
+def _b64(data: bytes) -> str:
+    import base64
+
+    return base64.b64encode(data).decode()
+
+
+@pytest.fixture(autouse=True)
+def _scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def _s(_maker: object, ctx: SessionContext):
+        yield FakeSession(ctx)
+
+    monkeypatch.setattr(render, "scoped_session", _s)
+    monkeypatch.setattr(videomaketools, "scoped_session", _s)
+
+
+@dataclass
+class Rig:
+    tools: dict[str, Any]
+    service: VideoRenderService
+    sidecar: Sidecar
+    videos: FakeVideos
+    assets: Assets
+    drafts: Drafts
+    blobs: MemBlobs
+    progress: list[tuple[int, int, str | None]] = field(default_factory=list)
+
+    def ctx(self, *, chat: uuid.UUID | None = CHAT, see: bool = True) -> ToolContext:
+        return ToolContext(
+            session=OWNER,
+            scopes=(),
+            agent_session_id=str(chat) if chat else None,
+            can_see_images=see,
+            emit_progress=lambda d, t, _p, label: self.progress.append((d, t, label)),
+        )
+
+    async def call(self, name: str, args: dict[str, Any], **ctx: Any) -> str:
+        return await self.tools[name](args, self.ctx(**ctx))
+
+
+def _rig(*, wait_s: float = 5.0, url: str = "http://videorender") -> Rig:
+    sidecar = Sidecar()
+    blobs = MemBlobs()
+    videos, assets, drafts = FakeVideos(), Assets(), Drafts()
+    client = VideoRenderClient(url, transport=httpx.MockTransport(sidecar.handler))
+    service = VideoRenderService(
+        object(),  # type: ignore[arg-type]
+        blobs,
+        client,
+        videos=videos,  # type: ignore[arg-type]
+        assets=assets,  # type: ignore[arg-type]
+        drafts=drafts,  # type: ignore[arg-type]
+        poll_s=0.01,
+        jb_audio=b"// jb",
+    )
+    tools = build_video_make_handlers(
+        service=service,
+        client=client,
+        blobs=blobs,
+        maker=object(),  # type: ignore[arg-type]
+        assets=assets,  # type: ignore[arg-type]
+        drafts=drafts,  # type: ignore[arg-type]
+        videos=videos,  # type: ignore[arg-type]
+        wait_s=wait_s,
+        progress_s=0.02,
+    )
+    return Rig(tools, service, sidecar, videos, assets, drafts, blobs)
+
+
+@pytest.fixture
+def recipe_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    calls: list[dict[str, Any]] = []
+
+    def fake(recipe: str, params: dict, manifest: dict | None, *, width: int, height: int):
+        calls.append(
+            {"recipe": recipe, "params": params, "manifest": manifest, "size": (width, height)}
+        )
+        if params.get("bad"):
+            raise RecipeError("bad is not a slideshow option; use order or title.")
+        return RecipePage(PAGE, 12.0, [])
+
+    monkeypatch.setattr(videomaketools, "build_recipe", fake)
+    return calls
+
+
+def _done(frames: int = 90) -> list[dict[str, Any]]:
+    return [
+        {"state": "running", "done": frames // 2, "total": frames},
+        {"state": "done", "done": frames, "total": frames},
+    ]
+
+
+# ---- make_video -------------------------------------------------------------------------------
+
+
+async def test_a_recipe_renders_with_the_chats_current_assets(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.assets.add({"pictures": []}, chat=OTHER_CHAT)
+    rig.assets.add({"pictures": [{"name": "old.jpg"}]})
+    current = rig.assets.add({"pictures": []})
+    rig.sidecar.scripts.append(_done())
+    out = await rig.call("make_video", {"recipe": "slideshow", "params": {"title": "Beach Day"}})
+
+    assert isinstance(out, ToolOutput) and out.startswith("Video made and shown")
+    assert recipe_calls == [
+        {
+            "recipe": "slideshow",
+            "params": {"title": "Beach Day"},
+            "manifest": {"pictures": []},
+            "size": (1920, 1080),
+        }
+    ]
+    (row,) = rig.videos.rows.values()
+    assert row.status == "ready" and row.recipe == "slideshow" and row.title == "Beach Day"
+    assert row.manifest_id == current.id and row.agent_session_id == CHAT
+    assert rig.blobs.data[row.html_sha256].decode() == PAGE
+    assert rig.sidecar.started == [{"fps": "30", "quality": "standard"}]
+    assert out.view is not None and out.view.view == "generated_video"
+    assert out.view.data["video_id"] == str(row.id)
+    assert out.result_brief == "0:03 · 1920x1080"
+    assert rig.progress[0] == (0, 0, "frames")
+
+
+async def test_params_may_arrive_as_json_text_and_a_draft_quality_page_is_full_size(
+    recipe_calls: list,
+) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append(_done())
+    out = await rig.call(
+        "make_video",
+        {
+            "recipe": "Slideshow",
+            "params": '{"cut_on": "beat"}',
+            "aspect": "9:16",
+            "quality": "draft",
+        },
+    )
+    assert "Full quality" in out
+    # Full size whatever the quality, so the card's "Render full quality" of the same page is
+    # full size too: draft only picks the sidecar's faster encode.
+    assert recipe_calls[0]["size"] == (1080, 1920)
+    assert recipe_calls[0]["params"] == {"cut_on": "beat"}
+    (row,) = rig.videos.rows.values()
+    assert (row.width, row.height, row.quality, row.title) == (1080, 1920, "draft", "Video")
+    assert rig.sidecar.started == [{"fps": "30", "quality": "draft"}]
+
+
+async def test_a_draft_renders_at_the_size_its_page_declares() -> None:
+    rig = _rig()
+    tall = PAGE.replace(
+        'data-width="1920" data-height="1080"', 'data-width="1080" data-height="1920"'
+    )
+    draft = rig.drafts.add(await rig.blobs.put(tall.encode()))
+    rig.sidecar.scripts.append(_done())
+    out = await rig.call(
+        "make_video", {"draft_id": str(draft.id), "aspect": "landscape", "quality": "draft"}
+    )
+    assert out.startswith("Video made and shown")
+    (row,) = rig.videos.rows.values()
+    assert (row.width, row.height, row.quality) == (1080, 1920, "draft")
+    sizeless = rig.drafts.add(await rig.blobs.put(PAGE.replace(' data-width="1920"', "").encode()))
+    refused = await rig.call("make_video", {"draft_id": str(sizeless.id)})
+    assert refused.startswith("The draft's page declares no size")
+    assert len(rig.videos.rows) == 1
+
+
+async def test_a_draft_renders_by_its_id_only_in_its_own_chat() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    mine = rig.drafts.add(sha)
+    theirs = rig.drafts.add(sha, chat=OTHER_CHAT)
+    rig.sidecar.scripts.append(_done())
+
+    out = await rig.call("make_video", {"draft_id": str(mine.id), "title": "Mine"})
+    assert out.startswith("Video made and shown")
+    (row,) = rig.videos.rows.values()
+    assert row.recipe is None and row.title == "Mine" and row.html_sha256 == sha
+
+    refused = await rig.call("make_video", {"draft_id": str(theirs.id)})
+    assert refused == "The video could not be started: the chat's video draft is gone."
+    assert len(rig.videos.rows) == 1
+
+
+async def test_a_long_render_returns_the_card_while_it_runs(recipe_calls: list) -> None:
+    rig = _rig(wait_s=0.1)
+    rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}])
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert "still rendering (30 of 900 frames)" in out and "notified" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "still rendering"
+    assert out.view is not None and out.view.data["status"] == "rendering"
+    assert (30, 900, "frames") in rig.progress
+    (row,) = rig.videos.rows.values()
+    # The tool moved on, so the service notifies when the render ends.
+    live = rig.service.live(row.id)
+    assert live is not None and live["notify"] is True
+    await rig.service.close()
+
+
+async def test_a_failed_render_says_why_and_what_next(recipe_calls: list) -> None:
+    rig = _rig()
+    rig.sidecar.scripts.append([{"state": "failed", "error": "chrome died"}])
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert out.startswith("The video failed: the renderer could not make this video.")
+    assert "check_video" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "failed"
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({}, "exactly one of recipe"),
+        ({"recipe": "slideshow", "draft_id": "x"}, "exactly one of recipe"),
+        ({"recipe": "montage"}, "There is no recipe 'montage'"),
+        ({"recipe": "slideshow", "aspect": "wide"}, "aspect must be"),
+        ({"recipe": "slideshow", "quality": "4k"}, "quality must be"),
+        ({"recipe": "slideshow", "params": "{nope"}, "params must be an object"),
+        ({"recipe": "slideshow", "params": [1]}, "params must be an object"),
+        ({"draft_id": "abc"}, "draft_id must be the full id"),
+        ({"recipe": "slideshow", "params": {"bad": True}}, "bad is not a slideshow option"),
+    ],
+)
+async def test_bad_arguments_are_sentences(
+    recipe_calls: list, args: dict[str, Any], expected: str
+) -> None:
+    rig = _rig()
+    out = await rig.call("make_video", args)
+    assert expected in out
+    assert not rig.videos.rows
+
+
+async def test_no_chat_and_no_renderer_are_sentences(recipe_calls: list) -> None:
+    rig = _rig()
+    assert "made in a chat" in await rig.call("make_video", {"recipe": "slideshow"}, chat=None)
+    off = _rig(url="")
+    out = await off.call("make_video", {"recipe": "slideshow"})
+    assert out == "The video could not be started: video rendering is not configured on this box."
+
+
+async def test_a_full_queue_is_a_sentence(
+    recipe_calls: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig = _rig()
+
+    async def busy(*_a: Any, **_k: Any) -> Any:
+        raise VideoBusyError(render.QUEUE_FULL)
+
+    monkeypatch.setattr(rig.service, "start_render", busy)
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert out.startswith("Nothing was started: two videos are already rendering")
+
+
+# ---- check_video ------------------------------------------------------------------------------
+
+
+async def test_a_new_page_becomes_a_linted_draft_with_stills_for_a_seeing_model() -> None:
+    rig = _rig()
+    current = rig.assets.add({})
+    out = await rig.call("check_video", {"html": PAGE})
+    (draft,) = rig.drafts.rows.values()
+    assert draft.agent_session_id == CHAT and draft.manifest_id == current.id
+    assert rig.blobs.data[draft.html_sha256].decode() == PAGE
+    assert out.startswith(f"Draft {draft.id} stored ({MAX_REVISIONS} revisions left).")
+    assert "The page declares 12 s." in out and "Lint is clean." in out
+    assert rig.sidecar.snapshot_calls == ["1.5,4.5,7.5,10.5"]
+    assert isinstance(out, ToolOutput) and len(out.images) == 4
+    assert out.images[0].media_type == "image/jpeg"
+    assert out.result_brief == "lint clean · 4 stills"
+
+
+async def test_stills_for_a_text_only_model_are_described_not_sent() -> None:
+    rig = _rig()
+    out = await rig.call("check_video", {"html": PAGE, "at": [1, 2, 99]}, see=False)
+    assert "cannot see pictures" in out and "1, 2, 11.95 s" in out
+    assert isinstance(out, ToolOutput) and out.images == ()
+
+
+async def test_lint_errors_are_listed_and_hold_back_the_stills() -> None:
+    rig = _rig()
+    rig.sidecar.findings = [
+        {"code": "missing-timeline", "severity": "error", "message": "no timeline", "line": 3},
+        {"code": "font", "severity": "warning", "message": "unknown font"},
+    ]
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "Lint: 1 error(s), 1 warning(s):" in out
+    assert "- error missing-timeline (line 3): no timeline" in out
+    assert "- warning font: unknown font" in out
+    assert rig.sidecar.snapshot_calls == []
+    assert isinstance(out, ToolOutput) and out.result_brief == "1 errors"
+
+
+async def test_edits_revise_the_draft_and_the_snapshot_round_runs_once() -> None:
+    rig = _rig()
+    await rig.call("check_video", {"html": PAGE})
+    (draft,) = rig.drafts.rows.values()
+    out = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
+    )
+    assert out.startswith(f"Draft {draft.id} stored (2 revisions left).")
+    assert draft.rounds == 1 and ">deux<" in rig.blobs.data[draft.html_sha256].decode()
+    assert "already taken once" in out
+    assert len(rig.sidecar.snapshot_calls) == 1
+
+
+async def test_a_find_must_occur_exactly_once_and_nothing_lands_otherwise() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    draft = rig.drafts.add(sha)
+    missing = await rig.call(
+        "check_video",
+        {
+            "draft_id": str(draft.id),
+            "edits": [{"find": ">two<", "replace": ">2<"}, {"find": "absent", "replace": ""}],
+        },
+    )
+    assert "The find 'absent' does not occur in the page" in missing
+    twice = await rig.call(
+        "check_video", {"draft_id": str(draft.id), "edits": [{"find": "clip", "replace": "x"}]}
+    )
+    assert "The find 'clip' occurs 2 times" in twice
+    assert draft.rounds == 0 and draft.html_sha256 == sha
+
+
+async def test_a_draft_takes_three_revisions_then_points_at_a_recipe() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    draft = rig.drafts.add(sha)
+    out = ""
+    for n in range(MAX_REVISIONS):
+        out = await rig.call(
+            "check_video",
+            {
+                "draft_id": str(draft.id),
+                "edits": [{"find": f"two{'!' * n}<", "replace": f"two{'!' * (n + 1)}<"}],
+            },
+        )
+        assert "stored" in out
+    assert "No revisions are left" in out
+    refused = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "edits": [{"find": "two", "replace": "three"}]},
+    )
+    # Two text scenes and no pictures: a title card is the nearest recipe, not a slideshow.
+    assert "had its 3 revisions" in refused and 'recipe="title_card"' in refused
+    assert draft.rounds == MAX_REVISIONS
+
+
+async def test_another_chats_draft_is_a_miss() -> None:
+    rig = _rig()
+    draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()), chat=OTHER_CHAT)
+    out = await rig.call(
+        "check_video", {"draft_id": str(draft.id), "edits": [{"find": "two", "replace": "x"}]}
+    )
+    assert out == "No draft with that id is in this chat."
+    assert draft.rounds == 0
+
+
+async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> None:
+    rig = _rig()
+    out = await rig.call("check_video", {"recipe": "slideshow", "aspect": "square"})
+    (draft,) = rig.drafts.rows.values()
+    assert rig.blobs.data[draft.html_sha256].decode() == PAGE
+    assert recipe_calls[0]["size"] == (1080, 1080)
+    assert "Lint is clean." in out
+    bad = await rig.call("check_video", {"recipe": "slideshow", "params": {"bad": 1}})
+    assert bad.startswith("bad is not")
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ({}, "exactly one of html"),
+        ({"html": PAGE, "recipe": "slideshow"}, "exactly one of html"),
+        ({"html": PAGE, "edits": [{"find": "a", "replace": "b"}]}, "edits go with a draft_id"),
+        ({"html": "   "}, "html must be the page's text"),
+        ({"html": "x" * (2 * 1024 * 1024 + 1)}, "over 2 MB"),
+        ({"draft_id": "nope"}, "draft_id must be the full id"),
+        ({"recipe": "slideshow", "aspect": "tall"}, "aspect must be"),
+    ],
+)
+async def test_check_video_bad_arguments(
+    recipe_calls: list, args: dict[str, Any], expected: str
+) -> None:
+    rig = _rig()
+    assert expected in await rig.call("check_video", args)
+
+
+async def test_check_video_failures_on_the_way_are_sentences() -> None:
+    rig = _rig()
+    assert "made in a chat" in await rig.call("check_video", {"html": PAGE}, chat=None)
+    remote = await rig.call("check_video", {"html": PAGE + '<img src="https://x.test/a.png">'})
+    assert "cannot become a video yet: the page references the internet" in remote
+    rig.sidecar.lint_status = 500
+    assert "could not lint it" in await rig.call("check_video", {"html": PAGE})
+    rig.sidecar.lint_status = 200
+    bad_at = await rig.call("check_video", {"html": PAGE, "at": [1]})
+    assert "at takes 3 to 8 times" in bad_at
+    gone = rig.drafts.add("f" * 64)
+    out = await rig.call(
+        "check_video", {"draft_id": str(gone.id), "edits": [{"find": "a", "replace": "b"}]}
+    )
+    assert out == "The draft's page cannot be read: the page is no longer stored."
+
+
+# ---- read_video -------------------------------------------------------------------------------
+
+
+async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    manifest = rig.assets.add({"pictures": [{"name": "p1.jpg"}], "track": {"name": "track.mp3"}})
+    row = rig.videos.add(
+        html_sha256=sha,
+        manifest_id=manifest.id,
+        recipe="slideshow",
+        status="ready",
+        duration_s=12.0,
+        width=1920,
+        height=1080,
+        quality="standard",
+    )
+    out = await rig.call("read_video", {"video_id": str(row.id)[:8]})
+    assert SECRET not in out and "<div" not in out
+    assert f"Video {row.id}: Beach day, ready, 0:12, 1920x1080, standard, recipe slideshow." in out
+    assert "Outline (2 scenes):" in out and "- 0.0-6.0 s: div\n" in out
+    assert "Assets: p1.jpg, track.mp3" in out
+    (draft,) = rig.drafts.rows.values()
+    assert draft.agent_session_id == CHAT and draft.html_sha256 == sha
+    assert draft.manifest_id == manifest.id
+    assert f"Draft {draft.id}" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "2 scenes"
+
+
+async def test_read_video_keeps_to_this_chat() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    theirs = rig.videos.add(html_sha256=sha, agent_session_id=OTHER_CHAT)
+    miss = "No video with that id is in this chat."
+    assert await rig.call("read_video", {"video_id": str(theirs.id)}) == miss
+    assert await rig.call("read_video", {"video_id": str(theirs.id)[:8]}) == miss
+    assert "first 8+ characters" in await rig.call("read_video", {"video_id": "abc"})
+    assert "first 8+ characters" in await rig.call("read_video", {"video_id": "zzzzzzzzzz"})
+    assert "made in a chat" in await rig.call("read_video", {"video_id": "x"}, chat=None)
+    assert not rig.drafts.rows
+
+
+async def test_read_video_an_ambiguous_prefix_and_a_lost_page() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    a = rig.videos.add(id=uuid.UUID("abcdef01-0000-4000-8000-000000000001"), html_sha256=sha)
+    rig.videos.add(id=uuid.UUID("abcdef01-0000-4000-8000-000000000002"), html_sha256=sha)
+    assert "2 videos in this chat start abcdef01" in await rig.call(
+        "read_video", {"video_id": "abcdef01"}
+    )
+    lost = rig.videos.add(html_sha256="e" * 64, recipe=None)
+    out = await rig.call("read_video", {"video_id": str(lost.id)})
+    assert out == f"Video {lost.id}'s page cannot be read: the page is no longer stored."
+    found = await rig.call("read_video", {"video_id": str(a.id)})
+    assert "recipe none (a free-form page)" in found and "Assets: none" in found
+
+
+# ---- the pure parts ---------------------------------------------------------------------------
+
+
+def test_snapshot_times_default_and_clamp() -> None:
+    assert snapshot_times({}, 8.0) == [1.0, 3.0, 5.0, 7.0]
+    assert snapshot_times({"at": [-1, 4, 50]}, 10.0) == [0.0, 4.0, 9.95]
+    for bad in ([1, 2], list(range(9)), ["a", 1, 2], [True, 1, 2], "1,2,3"):
+        with pytest.raises(ValueError):
+            snapshot_times({"at": bad}, 10.0)
+
+
+def test_edits_and_durations() -> None:
+    assert (
+        apply_edits("a b c", [{"find": "b", "replace": "B"}, {"find": "B c", "replace": "x"}])
+        == "a x"
+    )
+    for bad in ([], "x", [1], [{"find": "", "replace": "x"}], [{"find": "a"}]):
+        with pytest.raises(ValueError):
+            apply_edits("a", bad)
+    assert declared_duration(PAGE) == 12.0
+    assert declared_duration('<div data-duration="3.5" data-composition-id="m">') == 3.5
+    assert declared_duration("<div>") is None
+
+
+# ---- the per-chat bound -----------------------------------------------------------------------
+
+
+async def test_new_drafts_past_the_hourly_bound_are_refused_with_a_way_out(
+    recipe_calls: list,
+) -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    old = rig.drafts.add(sha, created_at=datetime.now(UTC) - timedelta(hours=2))
+    rig.drafts.add("0" * 64, chat=OTHER_CHAT)
+    for _ in range(videomaketools.MAX_DRAFTS_PER_HOUR):
+        assert "stored" in await rig.call("check_video", {"html": PAGE}, see=False)
+    refused = await rig.call("check_video", {"html": PAGE})
+    assert refused.startswith("This chat has started 6 video drafts in the last hour")
+    assert 'make_video recipe="title_card"' in refused and "as it is" in refused
+    from_recipe = await rig.call("check_video", {"recipe": "slideshow"})
+    assert 'make_video recipe="slideshow" with other params' in from_recipe
+    assert len(rig.drafts.rows) == videomaketools.MAX_DRAFTS_PER_HOUR + 2
+    # make_video still renders whatever draft exists.
+    rig.sidecar.scripts.append(_done())
+    assert (await rig.call("make_video", {"draft_id": str(old.id)})).startswith("Video made")
+
+
+async def test_stills_past_the_hourly_bound_are_skipped_with_a_way_out() -> None:
+    rig = _rig()
+    for _ in range(videomaketools.MAX_STILLS_PER_HOUR):
+        out = await rig.call("check_video", {"html": PAGE})
+        assert isinstance(out, ToolOutput) and len(out.images) == 4
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "had its 3 rounds of stills this hour" in out and 'recipe="title_card"' in out
+    assert isinstance(out, ToolOutput) and out.images == ()
+    assert len(rig.sidecar.snapshot_calls) == videomaketools.MAX_STILLS_PER_HOUR
+    # Another chat has its own rounds.
+    other = await rig.call("check_video", {"html": PAGE}, chat=OTHER_CHAT)
+    assert isinstance(other, ToolOutput) and len(other.images) == 4
+
+
+# ---- end to end: four photos and an MP3 --------------------------------------------------------
+
+
+async def test_four_photos_and_an_mp3_make_a_video_cut_on_the_downbeats(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The done-when path (plan §5): one video_assets call and one make_video call, with the
+    real recipe builder, give a page cut on the track's bars and a project with every file."""
+    from jbrain.agent import videoassettools
+    from jbrain.video.audio_data import AudioAnalysis
+    from tests.unit import test_videoassettools as tva
+
+    @asynccontextmanager
+    async def _s(_maker: object, _ctx: SessionContext):
+        yield object()
+
+    monkeypatch.setattr(videoassettools, "scoped_session", _s)
+    monkeypatch.setattr("jbrain.agent.chat_images.scoped_session", _s)
+    rig = _rig()
+    images, attachments = tva._ById(), tva._Attachments()
+    ids = [f"aaaa000{i}-0000-4000-8000-00000000000{i}" for i in range(1, 5)]
+    for i, row_id in enumerate(ids):
+        sha = await rig.blobs.put(tva._jpeg(400 + i, 300))
+        images.add(tva._Row(uuid.UUID(row_id), sha))
+    attachments.add(
+        tva.ATT_SONG, await rig.blobs.put(b"ID3 an mp3"), "audio/mpeg", chat=str(CHAT), size=10
+    )
+    analysis: AudioAnalysis = tva._analysis(duration=40.0, bpm=96.0, confidence=0.8)
+
+    async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
+        return analysis
+
+    gather = videoassettools.build_video_asset_handlers(
+        blobs=rig.blobs,
+        maker=object(),  # type: ignore[arg-type]
+        attachments=attachments,  # type: ignore[arg-type]
+        images=images,  # type: ignore[arg-type]
+        music=tva._ById(),  # type: ignore[arg-type]
+        assets=rig.assets,  # type: ignore[arg-type]
+        settings_store=object(),  # type: ignore[arg-type]
+        tts_url="",
+        analyze=analyze,
+    )["video_assets"]
+    gathered = await gather({"pictures": ids, "audio": tva.ATT_SONG}, rig.ctx())
+    assert gathered.startswith("Video assets saved"), gathered
+
+    rig.sidecar.scripts.append(_done())
+    out = await rig.call("make_video", {"recipe": "slideshow"})
+    assert out.startswith("Video made and shown"), out
+    (row,) = rig.videos.rows.values()
+    page = rig.blobs.data[row.html_sha256].decode()
+    manifest_row = rig.assets.rows[row.manifest_id]  # type: ignore[index]
+    manifest = manifest_row.manifest
+
+    xf = float(re.search(r"const X=([\d.]+)", page).group(1))  # type: ignore[union-attr]
+    starts = [
+        float(m) for m in re.findall(r'data-scene="picture"[^>]*?data-start="([\d.]+)"', page)
+    ]
+    assert len(starts) == 4 and starts[0] == 0.0
+    downbeats = analysis.downbeats
+    for start in starts[1:]:
+        assert min(abs(start + xf / 2 - d) for d in downbeats) < 0.01
+
+    files = await render.build_project(page, manifest, rig.blobs, jb_audio=b"// jb")
+    for path in (
+        "assets/track.mp3",
+        "audio/audio-data.js",
+        "vendor/jb-audio.js",
+        "assets/p1.jpg",
+        "assets/p2.jpg",
+        "assets/p3.jpg",
+        "assets/p4.jpg",
+    ):
+        assert path in files
+
+
+def test_the_stills_log_forgets_a_chat_whose_hour_has_passed() -> None:
+    now = [1000.0]
+    log = videomaketools.StillsLog(clock=lambda: now[0])
+    assert log.this_hour(CHAT) == 0
+    assert not log.times  # a read makes no entry
+    log.add(CHAT)
+    log.add(CHAT)
+    assert log.this_hour(CHAT) == 2 and log.this_hour(OTHER_CHAT) == 0
+    assert set(log.times) == {CHAT}
+    now[0] += 3601.0
+    assert log.this_hour(CHAT) == 0
+    assert not log.times  # the emptied chat's key goes with its last round
+
+
+async def test_read_videos_copies_do_not_count_toward_the_hourly_bound() -> None:
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    row = rig.videos.add(html_sha256=sha, recipe=None)
+    for _ in range(videomaketools.MAX_DRAFTS_PER_HOUR + 1):
+        assert "holds its page" in await rig.call("read_video", {"video_id": str(row.id)})
+    assert {d.origin for d in rig.drafts.rows.values()} == {"read"}
+    assert "stored" in await rig.call("check_video", {"html": PAGE}, see=False)

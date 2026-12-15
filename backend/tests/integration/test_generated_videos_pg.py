@@ -1,15 +1,16 @@
-"""Migration 0309 against real Postgres: `generated_videos`, `video_assets` and `video_drafts`
-are owner-only (the mandatory RLS isolation test for each, rule 3), their grants hold (only a
-video's render outcome and title, and a draft's page and round, take an UPDATE), the repos
-round-trip, a chat's deletion takes its assets and drafts but leaves its videos, and
+"""Migrations 0309 and 0310 against real Postgres: `generated_videos`, `video_assets` and
+`video_drafts` are owner-only (the mandatory RLS isolation test for each, rule 3), their grants
+hold (only a video's render outcome and title, and a draft's page and round, take an UPDATE),
+the repos round-trip, a chat's deletion takes its assets and drafts but leaves its videos, and
 `blob_referenced` finds a digest held only inside a manifest."""
 
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -219,6 +220,33 @@ async def test_drafts_are_owner_only_and_count_their_rounds(maker: async_session
     with pytest.raises(ProgrammingError):
         async with scoped_session(maker, owner) as s:
             await s.execute(text("UPDATE app.video_drafts SET agent_session_id = NULL"))
+
+
+async def test_drafts_are_counted_per_chat_since_a_time(maker: async_sessionmaker) -> None:
+    owner = await _owner(maker)
+    chat, other_chat = await _chat(maker, owner), await _chat(maker, owner)
+    repo = VideoDraftRepo()
+    async with scoped_session(maker, owner) as s:
+        for _ in range(2):
+            await repo.create(s, agent_session_id=chat, html_sha256="a" * 64)
+        await repo.create(s, agent_session_id=other_chat, html_sha256="a" * 64)
+        # read_video's copies of finished videos are not new attempts.
+        read = await repo.create(s, agent_session_id=chat, html_sha256="b" * 64, origin="read")
+        assert read.origin == "read"
+    hour_ago = datetime.now(UTC) - timedelta(hours=1)
+    async with scoped_session(maker, owner) as s:
+        assert await repo.count_recent(s, chat, since=hour_ago) == 2
+        assert await repo.count_recent(s, other_chat, since=hour_ago) == 1
+        later = datetime.now(UTC) + timedelta(minutes=1)
+        assert await repo.count_recent(s, chat, since=later) == 0
+    async with scoped_session(maker, NON_OWNER) as s:
+        assert await repo.count_recent(s, chat, since=hour_ago) == 0
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(text("UPDATE app.video_drafts SET origin = 'check'"))
+    with pytest.raises(IntegrityError):
+        async with scoped_session(maker, owner) as s:
+            await repo.create(s, agent_session_id=chat, html_sha256="a" * 64, origin="other")
 
 
 async def test_a_chats_deletion_takes_its_assets_and_drafts_but_not_its_videos(

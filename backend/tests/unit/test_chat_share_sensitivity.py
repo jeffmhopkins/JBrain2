@@ -148,6 +148,8 @@ _UNTAGGED_OK = frozenset(
         "scratch_read",
         "sdr_read",
         "traveller_rules_read",
+        # The chat's own video, made from what the chat itself was given: nothing past it.
+        "read_video",
         # Writers: facts/entities carry their domain, or `domain` is a required argument.
         "assert_fact",
         "correct_fact",

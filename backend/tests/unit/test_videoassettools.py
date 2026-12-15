@@ -1,0 +1,715 @@
+"""jerv's `video_assets` handler (jbrain.agent.videoassettools).
+
+Repos, blobs, speech and the beat analysis are faked (each has its own suite: the RLS tests for
+the tables, test_video_audio_data.py, test_video_narration.py), so these pin the handler's own
+contract: every id resolves under the chat's read context and never from a hash, the manifest it
+saves has the V1 shape, kept assets keep their names, and every failure is a sentence.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import struct
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from jbrain.agent import videoassettools as vat
+from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.readtools import TOOLS_DIR
+from jbrain.agent.toolfile import load_tool
+from jbrain.api import panel_agent
+from jbrain.db.session import SessionContext
+from jbrain.video import recipes
+from jbrain.video.audio_data import AudioAnalysis, AudioDataError
+
+CHAT = "11111111-1111-4111-8111-111111111111"
+OTHER_CHAT = "22222222-2222-4222-8222-222222222222"
+HIDDEN_CHAT = "33333333-3333-4333-8333-333333333333"
+OWNER = SessionContext(principal_id="owner", principal_kind="owner")
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (width, height), (90, 120, 150)).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+def _png(width: int, height: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("1", (width, height)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _wav(seconds: float, rate: int = 8000) -> bytes:
+    frames = int(seconds * rate)
+    body = b"\x00\x00" * frames
+    fmt = struct.pack("<HHIIHH", 1, 1, rate, rate * 2, 2, 16)
+    return (
+        b"RIFF"
+        + struct.pack("<I", 36 + len(body))
+        + b"WAVE"
+        + b"fmt "
+        + struct.pack("<I", 16)
+        + fmt
+        + b"data"
+        + struct.pack("<I", len(body))
+        + body
+    )
+
+
+class _Blobs:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.data: dict[str, bytes] = {}
+
+    async def put(self, data: bytes) -> str:
+        sha = hashlib.sha256(data).hexdigest()
+        self.data[sha] = data
+        return sha
+
+    def add(self, data: bytes) -> str:
+        sha = hashlib.sha256(data).hexdigest()
+        self.data[sha] = data
+        return sha
+
+    async def get(self, sha256: str) -> bytes:
+        if sha256 not in self.data:
+            raise FileNotFoundError(sha256)
+        return self.data[sha256]
+
+    async def exists(self, sha256: str) -> bool:
+        return sha256 in self.data
+
+    def path_for(self, sha256: str) -> Path:
+        return self.root / sha256
+
+
+@dataclass
+class _Row:
+    id: uuid.UUID
+    blob_sha256: str
+    media_type: str = "image/jpeg"
+    bpm: int = 96
+
+
+class _ById:
+    """A repo keyed by id with the `get` / `get_by_prefix` pair the image and music repos have."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, _Row] = {}
+
+    def add(self, row: _Row) -> _Row:
+        self.rows[str(row.id)] = row
+        return row
+
+    async def get(self, _session: object, row_id: str) -> _Row | None:
+        return self.rows.get(row_id)
+
+    async def get_by_prefix(self, _session: object, prefix: str) -> _Row | None:
+        found = [r for k, r in self.rows.items() if k.startswith(prefix)]
+        return found[0] if len(found) == 1 else None
+
+
+class _Attachments:
+    """Owner-wide `get` (RLS scopes by domain, not by chat), chat-bound `get_by_prefix`."""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, AttachmentInfo] = {}
+        self.contexts: list[str] = []
+
+    def add(self, att_id: str, sha: str, media_type: str, *, chat: str = CHAT, size: int = 0):
+        self.rows[att_id] = AttachmentInfo(
+            id=att_id,
+            filename="f",
+            media_type=media_type,
+            size_bytes=size,
+            sha256=sha,
+            domain_code="general",
+            session_id=chat,
+        )
+
+    async def session_read_context(self, owner: SessionContext, sid: str) -> SessionContext | None:
+        self.contexts.append(sid)
+        return None if sid == HIDDEN_CHAT else owner
+
+    async def get(self, _ctx: object, att_id: str) -> AttachmentInfo | None:
+        return self.rows.get(att_id)
+
+    async def get_by_prefix(self, _ctx: object, sid: str, prefix: str) -> AttachmentInfo | None:
+        found = [a for k, a in self.rows.items() if k.startswith(prefix) and a.session_id == sid]
+        return found[0] if len(found) == 1 else None
+
+
+@dataclass
+class _Saved:
+    id: uuid.UUID
+    manifest: dict[str, Any]
+
+
+class _Assets:
+    def __init__(self) -> None:
+        self.saved: list[tuple[uuid.UUID, _Saved]] = []
+
+    async def latest(self, _session: object, chat: uuid.UUID) -> _Saved | None:
+        mine = [s for c, s in self.saved if c == chat]
+        return mine[-1] if mine else None
+
+    async def save(self, _session: object, chat: uuid.UUID, manifest: dict) -> _Saved:
+        row = _Saved(uuid.uuid4(), manifest)
+        self.saved.append((chat, row))
+        return row
+
+
+def _analysis(duration: float = 120.0, bpm: float = 96.0, confidence: float = 0.8):
+    beat = 60.0 / bpm if bpm else 0.0
+    count = int((duration - 0.4) / beat) if beat else 0
+    beats = [round(0.4 + i * beat, 3) for i in range(count)]
+    frames = int(duration * 30)
+    return AudioAnalysis(
+        duration_s=duration,
+        fps=30,
+        bpm=bpm,
+        beats=beats,
+        downbeats=beats[::4],
+        downbeat_confidence=confidence,
+        rms=np.zeros(frames),
+        onset=np.zeros(frames),
+        bands=np.zeros((frames, 16)),
+        band_edges_hz=tuple(float(i) for i in range(17)),
+    )
+
+
+@dataclass
+class _Env:
+    blobs: _Blobs
+    images: _ById
+    music: _ById
+    attachments: _Attachments
+    assets: _Assets
+    hints: list[float | None] = field(default_factory=list)
+    spoken: list[dict[str, str]] = field(default_factory=list)
+    analysis: Any = None
+    probe: tuple[float | None, int | None, int | None] = (12.4, 1920, 1080)
+    tts_url: str = "http://tts"
+
+    def tool(self):
+        async def analyze(_data: bytes, *, bpm_hint: float | None = None) -> AudioAnalysis:
+            self.hints.append(bpm_hint)
+            if isinstance(self.analysis, Exception):
+                raise self.analysis
+            return self.analysis or _analysis()
+
+        async def fetch(params: dict[str, str]) -> bytes:
+            self.spoken.append(params)
+            return _wav(1.0 + len(params["text"]) / 20)
+
+        async def probe(_path: Path):
+            return self.probe
+
+        return vat.build_video_asset_handlers(
+            blobs=cast(Any, self.blobs),
+            maker=cast(Any, None),
+            attachments=cast(Any, self.attachments),
+            images=cast(Any, self.images),
+            music=cast(Any, self.music),
+            assets=cast(Any, self.assets),
+            settings_store=cast(Any, None),
+            tts_url=self.tts_url,
+            tts_fetch=fetch,
+            analyze=analyze,
+            probe_clip=probe,
+        )["video_assets"]
+
+    async def call(self, chat: str | None = CHAT, **arguments: Any) -> ToolOutput:
+        ctx = cast(ToolContext, _Ctx(agent_session_id=chat))
+        return cast(ToolOutput, await self.tool()(arguments, ctx))
+
+    def manifest(self) -> dict[str, Any]:
+        return self.assets.saved[-1][1].manifest
+
+
+@dataclass
+class _Ctx:
+    session: SessionContext = OWNER
+    agent_session_id: str | None = CHAT
+    emit_progress: Any = None
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Env:
+    @asynccontextmanager
+    async def _scoped(_maker: object, _ctx: SessionContext):
+        yield object()
+
+    async def _voice(_store: object, _owner: SessionContext) -> panel_agent.Voice:
+        return panel_agent.Voice(params={"voice": "owner_voice"}, lexicon={})
+
+    monkeypatch.setattr("jbrain.agent.videoassettools.scoped_session", _scoped)
+    monkeypatch.setattr("jbrain.agent.chat_images.scoped_session", _scoped)
+    monkeypatch.setattr(panel_agent, "owner_voice", _voice)
+    return _Env(_Blobs(tmp_path), _ById(), _ById(), _Attachments(), _Assets())
+
+
+def _image(env: _Env, data: bytes, row_id: str) -> str:
+    env.images.add(_Row(uuid.UUID(row_id), env.blobs.add(data)))
+    return row_id
+
+
+IMG1 = "aaaa0001-0000-4000-8000-000000000001"
+IMG2 = "aaaa0002-0000-4000-8000-000000000002"
+ATT_PHOTO = "bbbb0001-0000-4000-8000-000000000001"
+ATT_SONG = "bbbb0002-0000-4000-8000-000000000002"
+ATT_CLIP = "bbbb0003-0000-4000-8000-000000000003"
+ATT_PDF = "bbbb0004-0000-4000-8000-000000000004"
+MUSIC = "cccc0001-0000-4000-8000-000000000001"
+
+
+# ---- the tool file ---------------------------------------------------------------------------
+
+
+def test_tool_file_is_a_web_side_effecting_tool_with_no_enum() -> None:
+    tf = load_tool(TOOLS_DIR / "video_assets.tool")
+    assert tf.spec.name == "video_assets"
+    assert tf.spec.permission == "web" and tf.spec.side_effecting is True
+    props = tf.spec.params["properties"]
+    assert set(props) == {"pictures", "clips", "audio", "narration", "keep"}
+    assert '"enum"' not in json.dumps(tf.spec.params)
+
+
+# ---- pictures --------------------------------------------------------------------------------
+
+
+async def test_photos_and_a_track_make_one_manifest_with_short_names(env: _Env) -> None:
+    _image(env, _jpeg(400, 300), IMG1)
+    env.attachments.add(ATT_PHOTO, env.blobs.add(_png(300, 400)), "image/png")
+    env.attachments.add(ATT_SONG, env.blobs.add(b"ID3 mp3 bytes"), "audio/mpeg", size=13)
+
+    out = await env.call(pictures=[IMG1[:8], ATT_PHOTO], audio=ATT_SONG)
+
+    m = env.manifest()
+    assert [p["name"] for p in m["pictures"]] == ["p1.jpg", "p2.png"]
+    assert m["pictures"][0] | {"sha256": "x"} == {
+        "name": "p1.jpg",
+        "sha256": "x",
+        "media_type": "image/jpeg",
+        "width": 400,
+        "height": 300,
+    }
+    track = m["track"]
+    assert track["name"] == "track.mp3" and track["media_type"] == "audio/mpeg"
+    assert track["sha256"] == env.attachments.rows[ATT_SONG].sha256
+    assert set(track) == {
+        "name",
+        "sha256",
+        "media_type",
+        "duration_s",
+        "bpm",
+        "beats",
+        "downbeats",
+        "downbeat_confidence",
+        "audio_data_sha256",
+    }
+    assert env.blobs.data[track["audio_data_sha256"]].startswith(b"window.__audio=")
+    assert m["clips"] == [] and m["narration"] == []
+    assert env.hints == [None]
+
+    saved_id = str(env.assets.saved[-1][1].id)
+    assert f"manifest_id {saved_id}" in out
+    assert "p1.jpg 400x300 landscape; p2.png 300x400 portrait" in out
+    assert "track.mp3 120.0 s (2:00), 96 BPM" in out and "bar every 2.50 s" in out
+    assert "downbeat confidence 0.80" in out and ", …" in out
+    assert out.strip().endswith("names under assets/.")
+    assert out.view is None and out.result_brief == "2 pictures, track 2:00"
+
+
+async def test_bar_list_is_bounded_whatever_the_track_length(env: _Env) -> None:
+    env.music.add(_Row(uuid.UUID(MUSIC), env.blobs.add(b"flac"), "audio/flac", bpm=120))
+    env.analysis = _analysis(duration=600.0, bpm=120.0)
+    out = await env.call(audio=MUSIC)
+    bars_line = next(line for line in out.splitlines() if line.startswith("Track"))
+    assert bars_line.count(",") < 30 and len(out) < 1200
+    assert "300 bars" in out
+
+
+async def test_a_square_picture_and_a_repeat_is_not_added_twice(env: _Env) -> None:
+    _image(env, _jpeg(500, 495), IMG1)
+    out = await env.call(pictures=[IMG1, IMG1])
+    assert [p["name"] for p in env.manifest()["pictures"]] == ["p1.jpg"]
+    assert "500x495 square" in out
+
+
+async def test_pictures_may_come_as_one_comma_string(env: _Env) -> None:
+    _image(env, _jpeg(10, 20), IMG1)
+    _image(env, _jpeg(20, 10), IMG2)
+    await env.call(pictures=f"{IMG1[:8]}, {IMG2[:8]}")
+    assert len(env.manifest()["pictures"]) == 2
+
+
+async def test_another_chat_s_attachment_is_a_miss_by_full_id_and_prefix(env: _Env) -> None:
+    env.attachments.add(ATT_PHOTO, env.blobs.add(_jpeg(10, 10)), "image/jpeg", chat=OTHER_CHAT)
+    for given in (ATT_PHOTO, ATT_PHOTO[:8]):
+        out = await env.call(pictures=[given])
+        assert f"No picture {given} is in this chat" in out
+    out = await env.call(audio=ATT_PHOTO)
+    assert "No audio" in out
+    assert env.assets.saved == []
+
+
+async def test_a_chat_the_owner_cannot_see_reads_no_attachments(env: _Env) -> None:
+    env.attachments.add(ATT_PHOTO, env.blobs.add(_jpeg(10, 10)), "image/jpeg", chat=HIDDEN_CHAT)
+    for given in (ATT_PHOTO, ATT_PHOTO[:8]):
+        assert "No picture" in await env.call(chat=HIDDEN_CHAT, pictures=[given])
+        assert "No audio" in await env.call(chat=HIDDEN_CHAT, audio=given)
+        assert "No video attachment" in await env.call(chat=HIDDEN_CHAT, clips=[given])
+    assert HIDDEN_CHAT in env.attachments.contexts
+    assert "video_assets works only inside a chat" in await env.call(chat="not-a-chat")
+
+
+async def test_a_guess_that_is_not_an_id_is_a_miss(env: _Env) -> None:
+    assert "No picture latest is in this chat" in await env.call(pictures=["latest"])
+    assert "No audio latest" in await env.call(audio="latest")
+    assert "No video attachment latest" in await env.call(clips=["latest"])
+
+
+async def test_a_picture_whose_blob_is_gone(env: _Env) -> None:
+    env.images.add(_Row(uuid.UUID(IMG1), "0" * 64))
+    assert await env.call(pictures=[IMG1]) == f"Picture {IMG1} is no longer available on the box."
+
+
+async def test_a_sha_is_never_accepted(env: _Env) -> None:
+    data = _jpeg(10, 10)
+    sha = env.blobs.add(data)
+    args: list[dict[str, Any]] = [
+        {"pictures": [sha]},
+        {"audio": sha},
+        {"clips": [f"sha256:{sha}"]},
+    ]
+    for arg in args:
+        out = await env.call(**arg)
+        assert "looks like a file hash, not an id" in out
+    # Even a sha's leading part, as a prefix, names no row.
+    out = await env.call(pictures=[sha[:12]])
+    assert "No picture" in out
+    assert env.assets.saved == []
+
+
+async def test_a_non_image_attachment_or_track_is_the_wrong_kind(env: _Env) -> None:
+    env.attachments.add(ATT_PDF, env.blobs.add(b"%PDF-1.7"), "application/pdf")
+    out = await env.call(pictures=[ATT_PDF])
+    assert out == f"{ATT_PDF} is application/pdf, not a picture."
+    env.music.add(_Row(uuid.UUID(MUSIC), env.blobs.add(b"flac"), "audio/flac"))
+    out = await env.call(pictures=[MUSIC[:8]])
+    assert "is a music track, not a picture" in out
+
+
+async def test_a_picture_attachment_whose_bytes_are_not_an_image(env: _Env) -> None:
+    env.attachments.add(ATT_PHOTO, env.blobs.add(b"<html>"), "image/jpeg")
+    out = await env.call(pictures=[ATT_PHOTO])
+    assert out == f"{ATT_PHOTO} is image/jpeg, not a picture."
+    _image(env, b"<html>", IMG1)
+    out = await env.call(pictures=[IMG1])
+    assert out == f"{IMG1} is not an image, not a picture."
+
+
+async def test_a_broken_image_body_is_a_sentence(env: _Env) -> None:
+    _image(env, b"\xff\xd8\xff" + b"\x00" * 40, IMG1)
+    out = await env.call(pictures=[IMG1])
+    assert out == f"Picture {IMG1} could not be read as an image."
+
+
+async def test_a_picture_over_40_megapixels_is_refused(env: _Env) -> None:
+    _image(env, _png(8000, 6000), IMG1)
+    out = await env.call(pictures=[IMG1])
+    assert "over 40 megapixels" in out
+
+
+async def test_more_than_40_pictures_is_refused(env: _Env) -> None:
+    out = await env.call(pictures=[f"{i:08x}" for i in range(41)])
+    assert out == "`pictures` takes at most 40; 41 were given."
+
+
+async def test_a_bad_list_is_a_sentence(env: _Env) -> None:
+    assert await env.call(pictures=[1, 2]) == "`pictures` must be a list of ids."
+    assert "must be a list of lines" in await env.call(narration=[3])
+    assert await env.call(keep="maybe") == "`keep` must be true or false."
+
+
+# ---- keep ------------------------------------------------------------------------------------
+
+
+async def test_keep_appends_under_the_next_names_and_false_starts_over(env: _Env) -> None:
+    _image(env, _jpeg(40, 30), IMG1)
+    _image(env, _png(30, 40), IMG2)
+    await env.call(pictures=[IMG1])
+    first = env.manifest()
+    await env.call(pictures=[IMG2], keep="true")
+    kept = env.manifest()
+    assert [p["name"] for p in kept["pictures"]] == ["p1.jpg", "p2.png"]
+    assert kept["pictures"][0] == first["pictures"][0]
+    assert first["pictures"] == [first["pictures"][0]]  # the old row is not mutated
+
+    await env.call(pictures=[IMG2], keep=False)
+    assert [p["name"] for p in env.manifest()["pictures"]] == ["p1.png"]
+
+
+async def test_keep_is_per_chat(env: _Env) -> None:
+    _image(env, _jpeg(40, 30), IMG1)
+    _image(env, _jpeg(30, 40), IMG2)
+    await env.call(chat=OTHER_CHAT, pictures=[IMG1])
+    await env.call(pictures=[IMG2])
+    assert [p["height"] for p in env.manifest()["pictures"]] == [40]
+
+
+async def test_nothing_given_reports_the_current_assets_or_asks(env: _Env) -> None:
+    out = await env.call()
+    assert out.startswith("Give video_assets something to gather")
+    _image(env, _jpeg(40, 30), IMG1)
+    await env.call(pictures=[IMG1])
+    out = await env.call()
+    assert out.startswith("This chat has video assets") and "p1.jpg" in out
+    assert len(env.assets.saved) == 1
+
+
+async def test_keep_past_the_cap_is_refused(env: _Env) -> None:
+    for n in range(40):
+        row_id = f"dddd{n:04x}-0000-4000-8000-000000000000"
+        _image(env, _jpeg(10 + n, 10), row_id)
+        await env.call(pictures=[row_id])
+    _image(env, _jpeg(99, 10), IMG1)
+    out = await env.call(pictures=[IMG1])
+    assert "at most 40 pictures" in out and "keep=false" in out
+
+
+async def test_no_chat_is_refused(env: _Env) -> None:
+    out = await env.call(chat=None, pictures=[IMG1])
+    assert out == "video_assets works only inside a chat; this run has none."
+
+
+# ---- clips -----------------------------------------------------------------------------------
+
+
+async def test_a_clip_gets_its_length_and_size(env: _Env) -> None:
+    env.attachments.add(ATT_CLIP, env.blobs.add(b"mp4"), "video/mp4", size=3)
+    out = await env.call(clips=[ATT_CLIP[:8]])
+    clip = env.manifest()["clips"][0]
+    assert clip["name"] == "c1.mp4" and clip["duration_s"] == 12.4
+    assert clip["width"] == 1920 and clip["height"] == 1080
+    assert "c1.mp4 12.4 s 1920x1080" in out
+
+
+async def test_a_clip_without_a_readable_size_omits_it(env: _Env) -> None:
+    env.attachments.add(ATT_CLIP, env.blobs.add(b"mov"), "video/quicktime")
+    env.probe = (3.0, None, None)
+    await env.call(clips=[ATT_CLIP])
+    assert env.manifest()["clips"][0] == {
+        "name": "c1.mov",
+        "sha256": env.attachments.rows[ATT_CLIP].sha256,
+        "media_type": "video/quicktime",
+        "duration_s": 3.0,
+    }
+
+
+async def test_clip_failures_are_sentences(env: _Env) -> None:
+    env.attachments.add(ATT_CLIP, env.blobs.add(b"mkv"), "video/x-matroska")
+    assert "which the renderer cannot play" in await env.call(clips=[ATT_CLIP])
+    env.attachments.add(ATT_CLIP, env.blobs.add(b"big"), "video/mp4", size=101 * 1024 * 1024)
+    assert "over 100 MB" in await env.call(clips=[ATT_CLIP])
+    env.attachments.add(ATT_CLIP, "f" * 64, "video/mp4")
+    assert "no longer available" in await env.call(clips=[ATT_CLIP])
+    env.attachments.add(ATT_CLIP, env.blobs.add(b"junk"), "video/mp4")
+    env.probe = (None, None, None)
+    assert "could not be read as a video" in await env.call(clips=[ATT_CLIP])
+    env.attachments.add(ATT_SONG, env.blobs.add(b"mp3"), "audio/mpeg")
+    assert await env.call(clips=[ATT_SONG]) == f"{ATT_SONG} is audio/mpeg, not a video clip."
+    _image(env, _jpeg(4, 4), IMG1)
+    assert "is a picture, not a video clip" in await env.call(clips=[IMG1])
+    assert "No video attachment" in await env.call(clips=["deadbeef"])
+    assert "takes at most 8" in await env.call(clips=[f"{i:08x}" for i in range(9)])
+
+
+# ---- audio -----------------------------------------------------------------------------------
+
+
+async def test_a_generated_track_hints_its_bpm_and_resolves_by_prefix(env: _Env) -> None:
+    env.music.add(_Row(uuid.UUID(MUSIC), env.blobs.add(b"flac"), "audio/flac", bpm=84))
+    await env.call(audio=MUSIC[:8])
+    assert env.hints == [84.0]
+    assert env.manifest()["track"]["name"] == "track.flac"
+
+
+async def test_audio_failures_are_sentences(env: _Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    _image(env, _jpeg(4, 4), IMG1)
+    assert "is a picture, not audio" in await env.call(audio=IMG1)
+    env.attachments.add(ATT_PDF, env.blobs.add(b"%PDF"), "application/pdf")
+    assert await env.call(audio=ATT_PDF) == f"{ATT_PDF} is application/pdf, not a audio file."
+    env.attachments.add(ATT_SONG, env.blobs.add(b"x"), "audio/wav", size=101 * 1024 * 1024)
+    assert "over 100 MB" in await env.call(audio=ATT_SONG)
+    env.attachments.add(ATT_SONG, "e" * 64, "audio/wav")
+    assert "no longer available" in await env.call(audio=ATT_SONG)
+    env.music.add(_Row(uuid.UUID(MUSIC), env.blobs.add(b"z" * 10), "audio/flac"))
+    env.attachments.add(ATT_SONG, env.blobs.add(b"noise"), "audio/ogg")
+    env.analysis = AudioDataError("ffmpeg could not read the audio: bad header")
+    out = await env.call(audio=ATT_SONG)
+    assert out.startswith("ffmpeg could not read the audio") and "Try another file" in out
+    # A generated track has no size column, so the cap is checked on its bytes.
+    monkeypatch.setattr(vat, "MAX_MEDIA_BYTES", 5)
+    assert "over 100 MB" in await env.call(audio=MUSIC)
+    assert env.assets.saved == []
+
+
+async def test_a_pulseless_track_says_so(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"speech"), "audio/x-m4a")
+    env.analysis = _analysis(duration=30.0, bpm=0.0)
+    out = await env.call(audio=ATT_SONG)
+    assert "track.m4a 30.0 s (0:30), no steady beat" in out
+
+
+async def test_weak_downbeats_are_flagged_and_bar_length_falls_back_to_tempo(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    weak = _analysis(duration=20.0, bpm=120.0, confidence=0.3)
+    env.analysis = AudioAnalysis(**{**weak.__dict__, "downbeats": []})
+    out = await env.call(audio=ATT_SONG)
+    assert "0 bars" in out and "(weak, so recipes cut evenly)" in out
+    assert "bar every 2.00 s" in out
+
+
+# ---- narration -------------------------------------------------------------------------------
+
+
+async def test_narration_speaks_in_the_owner_voice_and_lands_on_bars(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    out = await env.call(audio=ATT_SONG, narration=["Once upon a time.", "The end."])
+    lines = env.manifest()["narration"]
+    assert [n["name"] for n in lines] == ["n1.wav", "n2.wav"]
+    assert [n["text"] for n in lines] == ["Once upon a time.", "The end."]
+    assert all(env.blobs.data[n["sha256"]].startswith(b"RIFF") for n in lines)
+    assert {p["voice"] for p in env.spoken} == {"owner_voice"}
+    downbeats = set(env.manifest()["track"]["downbeats"])
+    assert all(n["suggested_start_s"] in downbeats for n in lines)
+    assert lines[0]["suggested_start_s"] < 60 < lines[1]["suggested_start_s"]
+    assert "n1.wav 1.9 s suggested start" in out
+    assert out.result_brief == "2 lines, track 2:00"
+
+
+async def test_narration_without_a_track_spreads_over_its_own_length(env: _Env) -> None:
+    out = await env.call(narration="Hello there.")
+    (line,) = env.manifest()["narration"]
+    total = line["duration_s"] + 2 * vat._NARRATION_AIR_S
+    assert 0 < line["suggested_start_s"] < total - line["duration_s"] + 0.01
+    assert out.result_brief == "1 line"
+
+
+async def test_kept_narration_gets_new_starts_when_a_track_arrives(env: _Env) -> None:
+    await env.call(narration=["First line."])
+    before = env.manifest()["narration"][0]["suggested_start_s"]
+    await env.call(narration=["Second line."])
+    assert [n["name"] for n in env.manifest()["narration"]] == ["n1.wav", "n2.wav"]
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    await env.call(audio=ATT_SONG)
+    after = env.manifest()["narration"]
+    assert after[0]["name"] == "n1.wav" and after[0]["suggested_start_s"] != before
+    assert len(env.spoken) == 2
+
+
+async def test_no_speech_service_is_a_sentence_and_saves_nothing(env: _Env) -> None:
+    env.tts_url = ""
+    tool = vat.build_video_asset_handlers(
+        blobs=cast(Any, env.blobs),
+        maker=cast(Any, None),
+        attachments=cast(Any, env.attachments),
+        images=cast(Any, env.images),
+        music=cast(Any, env.music),
+        assets=cast(Any, env.assets),
+        settings_store=cast(Any, None),
+        tts_url="",
+    )["video_assets"]
+    out = await tool({"narration": ["Hi."]}, cast(ToolContext, _Ctx()))
+    assert out == (
+        "This box has no speech service configured. The video can still be made without narration."
+    )
+    assert env.assets.saved == []
+
+
+async def test_too_many_narration_lines_in_total_is_refused_before_speaking(env: _Env) -> None:
+    await env.call(narration=[f"Line {i}." for i in range(40)])
+    spoken = len(env.spoken)
+    out = await env.call(narration=["One more."])
+    assert out.startswith("A video takes at most 40 narration lines; with the 40 kept")
+    assert "keep=false" in out
+    assert len(env.spoken) == spoken and len(env.assets.saved) == 1
+
+
+async def test_more_assets_than_a_render_takes_is_refused_before_speaking(env: _Env) -> None:
+    for n in range(40):
+        row_id = f"dddd{n:04x}-0000-4000-8000-000000000000"
+        _image(env, _jpeg(10 + n, 10), row_id)
+    await env.call(pictures=[f"dddd{n:04x}-0000-4000-8000-000000000000" for n in range(40)])
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    out = await env.call(audio=ATT_SONG, narration=[f"Line {i}." for i in range(24)])
+    assert out.startswith("A video takes at most 64 assets in all") and "would be 65" in out
+    assert env.spoken == [] and env.hints == [] and len(env.assets.saved) == 1
+    fits = await env.call(audio=ATT_SONG, narration=[f"Line {i}." for i in range(23)])
+    assert fits.startswith("Video assets saved")
+
+
+async def test_a_long_track_spreads_narration_only_over_what_a_recipe_plays(env: _Env) -> None:
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    env.analysis = _analysis(duration=600.0, bpm=120.0)
+    await env.call(audio=ATT_SONG, narration=["One.", "Two.", "Three."])
+    lines = env.manifest()["narration"]
+    assert lines[-1]["suggested_start_s"] + lines[-1]["duration_s"] <= recipes.AUTO_CAP_S
+    assert lines[-1]["suggested_start_s"] > recipes.AUTO_CAP_S / 2
+
+
+async def test_progress_is_shown_for_the_slow_steps(env: _Env) -> None:
+    seen: list[str] = []
+    env.attachments.add(ATT_SONG, env.blobs.add(b"song"), "audio/mpeg")
+    ctx = cast(
+        ToolContext,
+        _Ctx(emit_progress=lambda _s, _t, _p, label: seen.append(label)),
+    )
+    await env.tool()({"audio": ATT_SONG, "narration": ["Hi."]}, ctx)
+    assert seen == ["Finding the track's beats and bars", "Speaking 1 narration line(s)"]
+
+
+# ---- the default clip probe ------------------------------------------------------------------
+
+
+async def test_probe_clip_reads_duration_and_size(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    async def duration(_path: Path) -> float:
+        return 4.5
+
+    async def run(cmd: list[str], *, timeout_s: float):
+        calls.append(cmd)
+        return 0, b"1280x720\n", b""
+
+    monkeypatch.setattr(vat, "probe_duration_s", duration)
+    monkeypatch.setattr(vat, "run_media_proc", run)
+    assert await vat._probe_clip(tmp_path / "c") == (4.5, 1280, 720)
+    assert "-protocol_whitelist" in calls[0]
+
+    async def fails(cmd: list[str], *, timeout_s: float):
+        raise TimeoutError
+
+    monkeypatch.setattr(vat, "run_media_proc", fails)
+    assert await vat._probe_clip(tmp_path / "c") == (4.5, None, None)
+
+    async def garbage(cmd: list[str], *, timeout_s: float):
+        return 1, b"", b"error"
+
+    monkeypatch.setattr(vat, "run_media_proc", garbage)
+    assert await vat._probe_clip(tmp_path / "c") == (4.5, None, None)

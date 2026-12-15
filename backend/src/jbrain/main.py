@@ -75,6 +75,8 @@ from jbrain.agent.streamtools import build_stream_handlers
 from jbrain.agent.tool_artifacts import ToolArtifactRepo
 from jbrain.agent.transcribetools import build_transcribe_handlers
 from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.agent.videoassettools import build_video_asset_handlers
+from jbrain.agent.videomaketools import build_video_make_handlers
 from jbrain.agent.videotools import build_video_handlers
 from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
@@ -302,7 +304,7 @@ from jbrain.minecraft.travel import TrackDrain, run_track_drain
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
-from jbrain.models.video import GeneratedVideoRepo
+from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -1469,6 +1471,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 transcribe_model=settings.whisper_model,
                 gateway=LocalGatewayClient(settings.whisper_url) if settings.whisper_url else None,
+            )
+        # jerv's HTML videos (HTML_VIDEO_PLAN.md §5): gather the chat's assets, then render,
+        # check or read a page on the videorender sidecar. Only with the sidecar configured;
+        # the registry drops all four otherwise.
+        if app.state.video_render.enabled:
+            video_assets_repo = VideoAssetsRepo()
+            video_handlers |= build_video_asset_handlers(
+                blobs=app.state.blob_store,
+                maker=maker,
+                attachments=app.state.turn_attachments,
+                images=app.state.agent_image_repo,
+                music=app.state.generated_music_repo,
+                assets=video_assets_repo,
+                settings_store=settings_store,
+                tts_url=settings.brain_tts_url,
+            )
+            video_handlers |= build_video_make_handlers(
+                service=app.state.video_render,
+                client=app.state.videorender,
+                blobs=app.state.blob_store,
+                maker=maker,
+                assets=video_assets_repo,
+                drafts=VideoDraftRepo(),
+                videos=app.state.generated_video_repo,
             )
         # A short chat video jerv's own model watches inline (NATIVE_VIDEO_PLAN §5); the same
         # ffmpeg gate, since the clip is transcoded once and cached on its attachment row.

@@ -148,6 +148,13 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "generation_models",
         "transcribe",
         "analyze_video",
+        # Make a video on the videorender sidecar (HTML_VIDEO_PLAN.md §5): gather the chat's
+        # pictures, clips and track, then render a recipe or a checked free-form page, or read
+        # one back for editing. Dropped from the registry on a box without the sidecar.
+        "video_assets",
+        "make_video",
+        "check_video",
+        "read_video",
         "analyze_stream",
         # The radio pair (SDR_RADIO_PLAN.md D7): tune the owner's USB SDR and release
         # it. `web`-gated for the same reason as transcribe/analyze_video — an on-box

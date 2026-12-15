@@ -116,6 +116,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "generation_models",
             "transcribe",
             "analyze_video",
+            "video_assets",
+            "make_video",
+            "check_video",
+            "read_video",
             "analyze_stream",
             # The radio pair: tune the owner's USB SDR and release it. jerv is the only
             # agent that holds them, and sdr_listen is the only thing that takes the
@@ -790,8 +794,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v78",
-            "7ccac5f431d2141c2e6f06c9b7573f4d876a597bc90dcbcf917f0ef78579f491",
+            "agent-jerv-v80",
+            "e7c8d3edc7ad545546642458d333dcad1bd23c1ab5c781f40427d9c8e279c7d6",
         ),
         "archivist": (
             "agent-archivist-v16",

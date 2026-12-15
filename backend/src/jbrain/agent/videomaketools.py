@@ -1,0 +1,682 @@
+"""jerv's `make_video`, `check_video` and `read_video` tools: a chat's video, rendered from HTML
+on the `videorender` sidecar (docs/plans/HTML_VIDEO_PLAN.md §5). `video_assets`
+(agent/videoassettools.py) gathers what they render; this module never takes an asset or a
+page by sha. A page comes in as text, a recipe, or a draft of the same chat, and assets only
+as the chat's own current manifest, so the render layer's rule (`jbrain.video.render`) holds
+from the model's side too.
+
+`make_video` hands the render to `VideoRenderService` and waits up to four minutes, reporting
+frames as a tool step; a longer render returns the card while it runs, and the service
+notifies the owner when it ends. `check_video` is the authoring loop for a free-form page:
+store it as a draft, lint it and take stills, at most three revisions per draft, and per chat
+at most six new drafts and three rounds of stills an hour (new drafts would otherwise reset the
+per-draft bound), so a page that will not come right ends in a recipe or a render as it is,
+never an endless loop. `make_video` renders whatever draft exists; only `check_video` refuses.
+`read_video` gives an outline and a fresh draft of a stored video, never the page itself,
+which would pour thousands of tokens back into context.
+
+Every failure is a sentence for the model.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import structlog
+
+from jbrain.agent.chat_images import model_view
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.db.session import scoped_session
+from jbrain.models.video import (
+    GeneratedVideo,
+    GeneratedVideoRepo,
+    VideoAssets,
+    VideoAssetsRepo,
+    VideoDraftRepo,
+)
+from jbrain.storage import BlobStore
+from jbrain.video.recipes import (
+    RECIPES,
+    RecipeError,
+    build_recipe,
+    nearest_recipe,
+    outline_from_html,
+)
+from jbrain.video.render import (
+    MAX_HTML_BYTES,
+    VideoBusyError,
+    VideoProjectError,
+    VideoRenderService,
+    build_project,
+)
+from jbrain.video.view import video_view
+from jbrain.videorender import MAX_SNAPSHOTS, VideoRenderClient, VideoRenderError, pack_project
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+log = structlog.get_logger()
+
+# Every page is built at full size, so the card's "Render full quality" of a draft (the same
+# page) is full size too; quality only picks the sidecar's encoder preset.
+_SIZES = {"landscape": (1920, 1080), "portrait": (1080, 1920), "square": (1080, 1080)}
+_ASPECTS = {"16:9": "landscape", "9:16": "portrait", "1:1": "square"}
+WAIT_S = 240.0
+PROGRESS_S = 2.0
+# Two lint-fix rounds and one after the stills (plan §5).
+MAX_REVISIONS = 3
+# Per chat, per hour: a new draft starts its own revision count, so these bound the loop itself.
+MAX_DRAFTS_PER_HOUR = 6
+MAX_STILLS_PER_HOUR = 3
+_HOUR_S = 3600.0
+MIN_SNAPSHOTS = 3
+DEFAULT_SNAPSHOTS = 4
+_MAX_FINDINGS = 12
+_MAX_SCENES = 40
+_PREFIX_MIN = 8
+_RECENT_SCAN = 500
+_HEX_PREFIX = re.compile(r"^[0-9a-f-]+$")
+# The sidecar's own reading of a page's declared length (jbrain.video.render).
+_DURATION = (
+    re.compile(r'data-composition-id="[^"]*"[^>]*?data-duration="([\d.]+)"'),
+    re.compile(r'data-duration="([\d.]+)"[^>]*?data-composition-id='),
+)
+_ROOT_TAG = re.compile(r"<[^>]*\bdata-composition-id=[^>]*>")
+_NO_CHAT = "Videos are made in a chat; this turn has none, so nothing was made."
+_DRAFT_GONE = "The video could not be started: the chat's video draft is gone."
+
+
+class _Invalid(ValueError):
+    """A bad argument; the message is the sentence the model gets."""
+
+
+def _chat(ctx: ToolContext) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(ctx.agent_session_id)) if ctx.agent_session_id else None
+    except ValueError:
+        return None
+
+
+def _text(arguments: dict, key: str) -> str:
+    value = arguments.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _quality(arguments: dict) -> str:
+    quality = _text(arguments, "quality").lower() or "standard"
+    if quality not in ("standard", "draft"):
+        raise _Invalid(
+            "quality must be standard or draft (the same size, a faster and rougher encode)."
+        )
+    return quality
+
+
+def _size(arguments: dict) -> tuple[int, int]:
+    aspect = _text(arguments, "aspect").lower() or "landscape"
+    aspect = _ASPECTS.get(aspect, aspect)
+    if aspect not in _SIZES:
+        raise _Invalid("aspect must be landscape (16:9), portrait (9:16) or square.")
+    return _SIZES[aspect]
+
+
+def declared_size(html: str) -> tuple[int, int] | None:
+    """The size a page's composition root declares, which is the size it renders at."""
+    root = _ROOT_TAG.search(html)
+    if root is None:
+        return None
+    w = re.search(r'\bdata-width="(\d{1,5})"', root.group(0))
+    h = re.search(r'\bdata-height="(\d{1,5})"', root.group(0))
+    if w is None or h is None:
+        return None
+    width, height = int(w.group(1)), int(h.group(1))
+    return (width, height) if 64 <= width <= 4096 and 64 <= height <= 4096 else None
+
+
+def _recipe(arguments: dict) -> tuple[str, dict[str, object]]:
+    recipe = _text(arguments, "recipe").lower()
+    if recipe not in RECIPES:
+        raise _Invalid(f"There is no recipe {recipe!r}; use one of {', '.join(RECIPES)}.")
+    params = arguments.get("params")
+    # Some models send an object argument as its JSON text.
+    if isinstance(params, str) and params.strip():
+        try:
+            params = json.loads(params)
+        except ValueError:
+            raise _Invalid("params must be an object of the recipe's options.") from None
+    if params is None or params == "":
+        params = {}
+    if not isinstance(params, dict):
+        raise _Invalid("params must be an object of the recipe's options.")
+    return recipe, params
+
+
+def _draft_key(arguments: dict) -> uuid.UUID:
+    try:
+        return uuid.UUID(_text(arguments, "draft_id"))
+    except ValueError:
+        raise _Invalid(
+            "draft_id must be the full id a check_video or read_video result gave."
+        ) from None
+
+
+def declared_duration(html: str) -> float | None:
+    for pattern in _DURATION:
+        if (match := pattern.search(html)) is not None:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                return None
+    return None
+
+
+def _clock(seconds: float | None) -> str:
+    if seconds is None:
+        return "unknown length"
+    whole = round(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+def snapshot_times(arguments: dict, duration: float) -> list[float]:
+    """The stills' times: the model's own (3 to 8), else four spread over the video, each kept
+    inside it so a still never lands past the end."""
+    raw = arguments.get("at")
+    last = max(0.0, duration - 0.05)
+    if raw is None or raw == []:
+        return [round(duration * (i + 0.5) / DEFAULT_SNAPSHOTS, 2) for i in range(4)]
+    if not isinstance(raw, list) or not all(
+        isinstance(t, int | float) and not isinstance(t, bool) for t in raw
+    ):
+        raise _Invalid("at must be a list of times in seconds.")
+    if not MIN_SNAPSHOTS <= len(raw) <= MAX_SNAPSHOTS:
+        raise _Invalid(f"at takes {MIN_SNAPSHOTS} to {MAX_SNAPSHOTS} times.")
+    return [round(min(max(0.0, float(t)), last), 2) for t in raw]
+
+
+def apply_edits(page: str, edits: object) -> str:
+    """Each {find, replace} in order, on the page as it then stands. A find that is missing
+    or ambiguous refuses the whole set, naming it, so a fix never lands half-applied."""
+    if not isinstance(edits, list) or not edits:
+        raise _Invalid("edits must be a list of {find, replace} pairs.")
+    for edit in edits:
+        if not isinstance(edit, dict):
+            raise _Invalid("each edit must be an object with find and replace.")
+        find, replace = edit.get("find"), edit.get("replace")
+        if not isinstance(find, str) or not find or not isinstance(replace, str):
+            raise _Invalid("each edit needs a non-empty find and a replace string.")
+        count = page.count(find)
+        if count != 1:
+            where = "does not occur" if count == 0 else f"occurs {count} times"
+            raise _Invalid(
+                f"The find {find[:80]!r} {where} in the page; each find must occur exactly"
+                " once. Nothing was changed: widen it with nearby text and try again."
+            )
+        page = page.replace(find, replace, 1)
+    return page
+
+
+def _findings(report: dict[str, object]) -> tuple[int, int, list[str]]:
+    listed = report.get("findings")
+    found = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
+    errors = [f for f in found if str(f.get("severity", "error")) == "error"]
+    warnings = [f for f in found if f not in errors]
+    lines = []
+    for finding in (errors + warnings)[:_MAX_FINDINGS]:
+        what = str(finding.get("message") or finding.get("code") or "a finding")
+        code = finding.get("code")
+        label = f"{finding.get('severity', 'error')}" + (f" {code}" if code else "")
+        where = f" (line {finding['line']})" if finding.get("line") else ""
+        lines.append(f"- {label}{where}: {what[:200]}")
+    return len(errors), len(warnings), lines
+
+
+def _names(manifest: dict[str, Any] | None) -> list[str]:
+    manifest = manifest or {}
+    names = []
+    for key in ("pictures", "clips", "narration"):
+        for entry in manifest.get(key) or []:
+            if isinstance(entry, dict) and entry.get("name"):
+                names.append(str(entry["name"]))
+    track = manifest.get("track")
+    if isinstance(track, dict) and track.get("name"):
+        names.append(str(track["name"]))
+    return names
+
+
+def _scene(scene: dict[str, object]) -> str:
+    def seconds(key: str) -> str:
+        value = scene.get(key)
+        return f"{float(value):.1f}" if isinstance(value, int | float) else "?"
+
+    line = f"- {seconds('start_s')}-{seconds('end_s')} s: {scene.get('what', 'scene')}"
+    if scene.get("asset"):
+        line += f" ({scene['asset']})"
+    if scene.get("text"):
+        line += f' "{str(scene["text"])[:80]}"'
+    return line
+
+
+def _rendered(row: GeneratedVideo) -> ToolOutput:
+    size = f"{row.width}x{row.height}"
+    if row.status == "ready":
+        text = (
+            f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
+            f" {row.quality}). The owner can play, download and share it from the card"
+            + ("; a draft-quality card also offers Full quality" if row.quality == "draft" else "")
+            + ". You cannot watch it: describe it from what you asked for, and do not paste a"
+            " link. To change it, read_video gives a draft to edit, or make_video again with"
+            " other params."
+        )
+        brief = f"{_clock(row.duration_s)} · {size}"
+    elif row.status == "rendering":
+        frames = f"{row.frames_done} of {row.frames_total} frames" if row.frames_total else ""
+        text = (
+            f"Video {row.id} is still rendering{f' ({frames})' if frames else ''}. The card is"
+            " shown and will update when it is done, and the owner is notified then: tell the"
+            " owner that, and don't wait or call make_video again for it."
+        )
+        brief = "still rendering"
+    else:
+        text = (
+            f"The video failed: {row.error or 'the renderer could not make it'}. Run its page"
+            " through check_video to see the lint findings and stills, or use a recipe."
+        )
+        brief = "failed"
+    return ToolOutput(text, view=video_view(row), result_brief=brief)
+
+
+class StillsLog:
+    """Each chat's rounds of stills in the last hour. In memory: a restart forgets an hour's
+    count at worst, while the drafts' own count lives in the database. A chat's entry goes
+    once its hour has passed and a read never makes one, so the log holds only chats with a
+    round this hour rather than every chat the box has seen."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.times: dict[uuid.UUID, deque[float]] = {}
+        self._clock = clock
+
+    def this_hour(self, chat: uuid.UUID) -> int:
+        times = self.times.get(chat)
+        if times is None:
+            return 0
+        while times and times[0] < self._clock() - _HOUR_S:
+            times.popleft()
+        if not times:
+            del self.times[chat]
+        return len(times)
+
+    def add(self, chat: uuid.UUID) -> None:
+        self.times.setdefault(chat, deque()).append(self._clock())
+
+
+def _start_failed(exc: VideoProjectError) -> str:
+    if isinstance(exc, VideoBusyError):
+        return f"Nothing was started: {exc}. Tell the owner."
+    return f"The video could not be started: {exc}."
+
+
+def build_video_make_handlers(
+    *,
+    service: VideoRenderService,
+    client: VideoRenderClient,
+    blobs: BlobStore,
+    maker: async_sessionmaker[AsyncSession],
+    assets: VideoAssetsRepo,
+    drafts: VideoDraftRepo,
+    videos: GeneratedVideoRepo,
+    wait_s: float = WAIT_S,
+    progress_s: float = PROGRESS_S,
+) -> dict[str, ToolHandler]:
+    """main.py builds these only when the videorender sidecar is configured, so a box without
+    it drops all three from the registry."""
+    # Drafts that have had their snapshot round. In memory rather than on the row because it
+    # only spares the box a second Chrome pass: the row's revision counter is the real bound,
+    # so a restart that forgets this costs one more set of stills, never an endless loop.
+    snapped: set[uuid.UUID] = set()
+    stills_log = StillsLog()
+
+    async def current_manifest(ctx: ToolContext, chat: uuid.UUID) -> VideoAssets | None:
+        async with scoped_session(maker, ctx.session) as session:
+            return await assets.latest(session, chat)
+
+    async def reload(ctx: ToolContext, video_id: uuid.UUID) -> GeneratedVideo | None:
+        async with scoped_session(maker, ctx.session) as session:
+            return await videos.get(session, video_id)
+
+    async def follow(ctx: ToolContext, row: GeneratedVideo) -> GeneratedVideo:
+        deadline = time.monotonic() + wait_s
+        while (remaining := deadline - time.monotonic()) > 0:
+            if await service.wait(row.id, min(progress_s, remaining)):
+                break
+            row = await reload(ctx, row.id) or row
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(row.frames_done or 0, row.frames_total or 0, None, "frames")
+        return await reload(ctx, row.id) or row
+
+    async def make_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        chat = _chat(ctx)
+        if chat is None:
+            return _NO_CHAT
+        has_recipe, has_draft = bool(_text(arguments, "recipe")), bool(_text(arguments, "draft_id"))
+        if has_recipe == has_draft:
+            return (
+                "make_video needs exactly one of recipe (with optional params) or draft_id"
+                " (a page check_video stored), not both or neither."
+            )
+        recipe: str | None = None
+        params: dict[str, object] = {}
+        draft: uuid.UUID | None = None
+        try:
+            quality = _quality(arguments)
+            if has_recipe:
+                width, height = _size(arguments)
+                recipe, params = _recipe(arguments)
+            else:
+                width, height = 0, 0
+                draft = _draft_key(arguments)
+        except _Invalid as exc:
+            return str(exc)
+        title = _text(arguments, "title")
+        html: str | None = None
+        manifest_id: uuid.UUID | None = None
+        if draft is not None:
+            # A draft renders at the size its page declares: an aspect argument cannot change
+            # a page's layout, only mislabel it.
+            async with scoped_session(maker, ctx.session) as session:
+                found = await drafts.get(session, draft, agent_session_id=chat)
+            if found is None:
+                return _DRAFT_GONE
+            try:
+                size = declared_size(await _page(blobs, found.html_sha256))
+            except VideoProjectError as exc:
+                return _start_failed(exc)
+            if size is None:
+                return (
+                    "The draft's page declares no size: give its composition root data-width"
+                    " and data-height (64 to 4096 pixels) with check_video edits, then render it."
+                )
+            width, height = size
+        if recipe is not None:
+            manifest = await current_manifest(ctx, chat)
+            manifest_id = manifest.id if manifest else None
+            try:
+                html = build_recipe(
+                    recipe,
+                    params,
+                    manifest.manifest if manifest else None,
+                    width=width,
+                    height=height,
+                ).html
+            except RecipeError as exc:
+                return str(exc)
+            recipe_title = params.get("title")
+            title = title or (recipe_title if isinstance(recipe_title, str) else "")
+        try:
+            row = await service.start_render(
+                ctx.session,
+                agent_session_id=chat,
+                draft_id=draft,
+                html=html,
+                manifest_id=manifest_id,
+                width=width,
+                height=height,
+                quality=quality,
+                title=(title or "Video")[:200],
+                recipe=recipe,
+                notify_when_done=True,
+            )
+        except VideoProjectError as exc:
+            return _start_failed(exc)
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "frames")
+        return _rendered(await follow(ctx, row))
+
+    async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        chat = _chat(ctx)
+        if chat is None:
+            return _NO_CHAT
+        modes = [k for k in ("html", "draft_id", "recipe") if arguments.get(k)]
+        if len(modes) != 1:
+            return (
+                "check_video needs exactly one of html (a new page), draft_id with edits (a"
+                " fix to a draft), or recipe with params (a recipe's page as a draft)."
+            )
+        mode = modes[0]
+        if arguments.get("edits") and mode != "draft_id":
+            return "edits go with a draft_id: they change a stored draft's page."
+        manifest = await current_manifest(ctx, chat)
+        manifest_id = manifest.id if manifest else None
+        try:
+            if mode == "draft_id":
+                key = _draft_key(arguments)
+                async with scoped_session(maker, ctx.session) as session:
+                    found = await drafts.get(session, key, agent_session_id=chat)
+                if found is None:
+                    return "No draft with that id is in this chat."
+                try:
+                    page = await _page(blobs, found.html_sha256)
+                except VideoProjectError as exc:
+                    return f"The draft's page cannot be read: {exc}."
+                if found.rounds >= MAX_REVISIONS:
+                    return (
+                        f"Draft {found.id} has had its {MAX_REVISIONS} revisions. Don't revise"
+                        " it again: render it with make_video as it is, or use"
+                        f' recipe="{nearest_recipe(page)}", and tell the owner which.'
+                    )
+                page = apply_edits(page, arguments.get("edits"))
+                if len(page.encode()) > MAX_HTML_BYTES:
+                    return "Those edits take the page over 2 MB; nothing was changed."
+                sha = await blobs.put(page.encode())
+                async with scoped_session(maker, ctx.session) as session:
+                    draft = await drafts.revise(
+                        session,
+                        key,
+                        agent_session_id=chat,
+                        html_sha256=sha,
+                        manifest_id=manifest_id,
+                    )
+                if draft is None:
+                    return "No draft with that id is in this chat."
+                if manifest is None and draft.manifest_id is not None:
+                    # The chat has no current manifest row visible, so the draft keeps its own.
+                    async with scoped_session(maker, ctx.session) as session:
+                        own = await assets.get(session, draft.manifest_id)
+                    manifest = own if own is not None and own.agent_session_id == chat else None
+            else:
+                if mode == "html":
+                    page = arguments["html"] if isinstance(arguments["html"], str) else ""
+                    if not page.strip():
+                        return "html must be the page's text."
+                    fallback = f'recipe="{nearest_recipe(page)}"'
+                else:
+                    width, height = _size(arguments)
+                    recipe, params = _recipe(arguments)
+                    fallback = f'recipe="{recipe}" with other params'
+                    try:
+                        page = build_recipe(
+                            recipe,
+                            params,
+                            manifest.manifest if manifest else None,
+                            width=width,
+                            height=height,
+                        ).html
+                    except RecipeError as exc:
+                        return str(exc)
+                async with scoped_session(maker, ctx.session) as session:
+                    recent = await drafts.count_recent(
+                        session, chat, since=datetime.now(UTC) - timedelta(seconds=_HOUR_S)
+                    )
+                if recent >= MAX_DRAFTS_PER_HOUR:
+                    return (
+                        f"This chat has started {recent} video drafts in the last hour, the most"
+                        " it may. Don't start another: render an existing one with make_video"
+                        f" as it is, or use make_video {fallback}, and tell the owner which."
+                    )
+                if len(page.encode()) > MAX_HTML_BYTES:
+                    return "The page is over 2 MB; make it smaller (no inline media)."
+                sha = await blobs.put(page.encode())
+                async with scoped_session(maker, ctx.session) as session:
+                    draft = await drafts.create(
+                        session, agent_session_id=chat, html_sha256=sha, manifest_id=manifest_id
+                    )
+        except _Invalid as exc:
+            return str(exc)
+        left = MAX_REVISIONS - draft.rounds
+        head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
+        try:
+            files = await build_project(page, manifest.manifest if manifest else None, blobs)
+            packed = pack_project(files)
+        except (VideoProjectError, VideoRenderError) as exc:
+            return f"{head} It cannot become a video yet: {exc}."
+        try:
+            report = await client.lint(packed)
+        except VideoRenderError as exc:
+            log.info("agent.check_video.lint_failed", error=str(exc))
+            return f"{head} The renderer could not lint it ({exc}); try again in a moment."
+        errors, warnings, lines = _findings(report)
+        duration = declared_duration(page)
+        parts = [
+            head,
+            f"The page declares {duration:g} s." if duration else "The page declares no length.",
+        ]
+        if lines:
+            parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
+        else:
+            parts.append("Lint is clean.")
+        images: list = []
+        if errors:
+            parts.append("Fix them with check_video draft_id + edits before taking stills.")
+        elif draft.id in snapped:
+            parts.append("Its stills were already taken once; render it with make_video.")
+        elif stills_log.this_hour(chat) >= MAX_STILLS_PER_HOUR:
+            parts.append(
+                f"This chat has had its {MAX_STILLS_PER_HOUR} rounds of stills this hour, so none"
+                " were taken: render it with make_video as it is, or use"
+                f' recipe="{nearest_recipe(page)}", and tell the owner which.'
+            )
+        else:
+            try:
+                times = snapshot_times(arguments, duration or 10.0)
+            except _Invalid as exc:
+                return f"{head} {exc}"
+            try:
+                stills = await client.snapshots(packed, times)
+            except VideoRenderError as exc:
+                log.info("agent.check_video.snapshots_failed", error=str(exc))
+                parts.append(f"The stills could not be taken ({exc}).")
+            else:
+                snapped.add(draft.id)
+                stills_log.add(chat)
+                taken = ", ".join(f"{t:g}" for t, _ in stills)
+                if ctx.can_see_images:
+                    images = [v for _, png in stills if (v := model_view(png)) is not None]
+                    parts.append(f"Stills at {taken} s are attached, in order: look at them.")
+                else:
+                    parts.append(
+                        f"Stills were taken at {taken} s, but this model cannot see pictures;"
+                        " go by the lint findings."
+                    )
+        parts.append(
+            "Next: make_video with this draft_id, or check_video with draft_id and edits."
+            if left > 0
+            else "No revisions are left: render it with make_video as it is."
+        )
+        brief = f"{errors} errors" if errors else "lint clean"
+        if images:
+            brief += f" · {len(images)} stills"
+        return ToolOutput("\n".join(parts), result_brief=brief, images=tuple(images))
+
+    async def read_video_tool(arguments: dict, ctx: ToolContext) -> str:
+        chat = _chat(ctx)
+        if chat is None:
+            return _NO_CHAT
+        wanted = _text(arguments, "video_id").lower()
+        if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
+            return "video_id must be a video id from this chat, or its first 8+ characters."
+        async with scoped_session(maker, ctx.session) as session:
+            row = await _find_video(session, videos, wanted, chat)
+            if isinstance(row, str):
+                return row
+            found = await assets.get(session, row.manifest_id) if row.manifest_id else None
+            manifest = found.manifest if found and found.agent_session_id == chat else None
+        try:
+            page = await _page(blobs, row.html_sha256)
+        except VideoProjectError as exc:
+            return f"Video {row.id}'s page cannot be read: {exc}."
+        async with scoped_session(maker, ctx.session) as session:
+            draft = await drafts.create(
+                session,
+                agent_session_id=chat,
+                html_sha256=row.html_sha256,
+                manifest_id=row.manifest_id if manifest is not None else None,
+                origin="read",
+            )
+        scenes = outline_from_html(page)
+        lines = [
+            f"Video {row.id}: {row.title or 'untitled'}, {row.status},"
+            f" {_clock(row.duration_s or declared_duration(page))}, {row.width}x{row.height},"
+            f" {row.quality}, recipe {row.recipe or 'none (a free-form page)'}.",
+            f"Outline ({len(scenes)} scene{'s' if len(scenes) != 1 else ''}):",
+            *(_scene(s) for s in scenes[:_MAX_SCENES]),
+        ]
+        if len(scenes) > _MAX_SCENES:
+            lines.append(f"- ... and {len(scenes) - _MAX_SCENES} more")
+        names = _names(manifest)
+        lines.append("Assets: " + (", ".join(names) if names else "none"))
+        lines.append(
+            f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits and"
+            " render it with make_video. The page itself is not shown here."
+            + (
+                f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
+                " is simpler."
+                if row.recipe
+                else ""
+            )
+        )
+        return ToolOutput("\n".join(lines), result_brief=f"{len(scenes)} scenes")
+
+    return {
+        "make_video": make_video_tool,
+        "check_video": check_video_tool,
+        "read_video": read_video_tool,
+    }
+
+
+async def _page(blobs: BlobStore, sha: str) -> str:
+    if not await blobs.exists(sha):
+        raise VideoProjectError("the page is no longer stored")
+    data = await blobs.get(sha)
+    if len(data) > MAX_HTML_BYTES:
+        raise VideoProjectError("the page is over 2 MB")
+    return data.decode("utf-8", errors="replace")
+
+
+async def _find_video(
+    session: AsyncSession, videos: GeneratedVideoRepo, wanted: str, chat: uuid.UUID
+) -> GeneratedVideo | str:
+    """The chat's video by full id or prefix. RLS makes every row the owner's; the chat check
+    keeps another chat's video a miss, as its drafts are."""
+    miss = "No video with that id is in this chat."
+    try:
+        key = uuid.UUID(wanted)
+    except ValueError:
+        key = None
+    if key is not None:
+        row = await videos.get(session, key)
+        return row if row is not None and row.agent_session_id == chat else miss
+    matches = [
+        r
+        for r in await videos.recent(session, limit=_RECENT_SCAN)
+        if r.agent_session_id == chat and str(r.id).startswith(wanted)
+    ]
+    if not matches:
+        return miss
+    if len(matches) > 1:
+        return f"{len(matches)} videos in this chat start {wanted}; give more of the id."
+    return matches[0]

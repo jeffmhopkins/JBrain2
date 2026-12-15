@@ -28,6 +28,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy import cast as sa_cast
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -125,6 +126,18 @@ class GeneratedMusicRepo:
         return (
             await session.execute(select(GeneratedMusic).where(GeneratedMusic.id == key))
         ).scalar_one_or_none()
+
+    async def get_by_prefix(self, session: AsyncSession, prefix: str) -> GeneratedMusic | None:
+        """The one row whose id starts with `prefix`, or None when none or several do
+        (`GeneratedImageRepo.get_by_prefix`: a model copies 8 characters of an id reliably, 36
+        badly). The caller passes hex and dashes only, so LIKE needs no escaping."""
+        rows = await session.execute(
+            select(GeneratedMusic)
+            .where(sa_cast(GeneratedMusic.id, Text).like(f"{prefix}%"))
+            .limit(2)
+        )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
 
     async def list(self, session: AsyncSession, *, limit: int) -> list[GeneratedMusic]:
         """The owner's library newest-first: a chat track not yet added is left out, and a

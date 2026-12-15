@@ -1,4 +1,4 @@
-"""HTML video ORM + repos (migration 0309, docs/plans/HTML_VIDEO_PLAN.md §6).
+"""HTML video ORM + repos (migrations 0309 and 0310, docs/plans/HTML_VIDEO_PLAN.md §6).
 
 - `GeneratedVideo`: one render, written while it runs so a restart can find it. What was asked
   for is fixed; only the render outcome and the title take an UPDATE (a column-level grant).
@@ -93,6 +93,8 @@ class VideoDraft(Base):
     html_sha256: Mapped[str] = mapped_column(Text)
     manifest_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     rounds: Mapped[int] = mapped_column(Integer, server_default="0")
+    # 'check' (check_video's new page) or 'read' (read_video's copy of a rendered one).
+    origin: Mapped[str] = mapped_column(Text, server_default="check")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -231,9 +233,13 @@ class VideoDraftRepo:
         agent_session_id: uuid.UUID,
         html_sha256: str,
         manifest_id: uuid.UUID | None = None,
+        origin: str = "check",
     ) -> VideoDraft:
         row = VideoDraft(
-            agent_session_id=agent_session_id, html_sha256=html_sha256, manifest_id=manifest_id
+            agent_session_id=agent_session_id,
+            html_sha256=html_sha256,
+            manifest_id=manifest_id,
+            origin=origin,
         )
         session.add(row)
         await session.flush()
@@ -287,3 +293,24 @@ class VideoDraftRepo:
         if row is not None:
             await session.refresh(row)
         return row
+
+    async def count_recent(
+        self, session: AsyncSession, agent_session_id: uuid.UUID, *, since: datetime
+    ) -> int:
+        """How many new pages check_video has started in the chat since `since`: its per-chat
+        bound, since each new draft starts its own revision count. read_video's copies are left
+        out: reading a finished video is not a new attempt, and counting it would let looking
+        at six videos lock the chat out of making any."""
+        return int(
+            (
+                await session.execute(
+                    select(func.count())
+                    .select_from(VideoDraft)
+                    .where(
+                        VideoDraft.agent_session_id == agent_session_id,
+                        VideoDraft.origin == "check",
+                        VideoDraft.created_at >= since,
+                    )
+                )
+            ).scalar_one()
+        )
