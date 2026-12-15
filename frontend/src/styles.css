@@ -16014,8 +16014,10 @@ button.small {
    A generate renders a single sized image; an edit renders a swipe before/after
    plus a Compare/Before/After toggle. Tokens only; the frame's aspect-ratio is
    set inline from the payload's width/height to avoid layout shift. */
+/* clip, not hidden: hidden makes this a scroll container, which would pin the
+   compare's sticky scrub bar to the card instead of to the chat. */
 .fb-shell .tv-genimg {
-  overflow: hidden;
+  overflow: clip;
 }
 /* A bubble whose body is just a width:100% image/preview would shrink-wrap to the
    image's natural size; give it the full column so the live preview and the final
@@ -16595,16 +16597,14 @@ button.small {
 }
 
 /* edit: the swipe-compare. The "after" layer is clipped to the wipe position
-   (--pos), set by the drag handler / toggle on the .tv-genimg-cmp element. */
+   (--pos), which the scrub bar sets on the .tv-genimg-cmpwrap around both. */
 .fb-shell .tv-genimg-cmp {
   position: relative;
   width: 100%;
   border-radius: 10px;
   overflow: hidden;
   background: var(--surface);
-  touch-action: none;
   user-select: none;
-  cursor: ew-resize;
 }
 .fb-shell .tv-genimg-cmp .tv-genimg-img {
   pointer-events: none;
@@ -16616,16 +16616,16 @@ button.small {
 }
 /* A fresh edit opens on the whole AFTER, then the wipe glides to the middle once. Only
    then: a transition on a drag would make the handle lag the finger. */
-.fb-shell .tv-genimg-cmp.revealing .tv-genimg-after {
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-after {
   transition: clip-path 1.1s ease-in-out;
 }
-.fb-shell .tv-genimg-cmp.revealing .tv-genimg-handle,
-.fb-shell .tv-genimg-cmp.revealing .tv-genimg-grip {
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-handle,
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-thumb {
   transition: left 1.1s ease-in-out;
 }
 .fb-shell .tv-genimg-lbl {
   position: absolute;
-  bottom: 8px;
+  top: 8px;
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -16650,16 +16650,79 @@ button.small {
   transform: translateX(-1px);
   background: var(--steel);
 }
-.fb-shell .tv-genimg-grip {
+/* The compare's scrub bar: the only drag surface (the picture scrolls). Sticky to
+   the scroller's bottom while any of the picture shows, then settles under it. */
+.fb-shell .tv-genimg-scrub {
+  position: sticky;
+  bottom: 8px;
+  z-index: 2;
+  /* A 44px tap floor, never scaled by the text-size setting. */
+  height: 44px;
+  margin-top: calc(8px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--bg) 70%, transparent);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: ew-resize;
+}
+.fb-shell .tv-genimg-scrub:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+.fb-shell .tv-genimg-scrub::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 var(--pos, 50%);
+  background: var(--steel-tint);
+}
+.fb-shell .tv-genimg-end {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.fb-shell .tv-genimg-end.b {
+  left: 12px;
+}
+.fb-shell .tv-genimg-end.a {
+  right: 12px;
+  color: var(--steel);
+}
+.fb-shell .tv-genimg-end.hide {
+  opacity: 0;
+}
+.fb-shell .tv-genimg-thumb {
   position: absolute;
   top: 50%;
   left: var(--pos, 50%);
-  transform: translate(-50%, -50%);
-  width: calc(32px * var(--font-scale));
+  display: flex;
+  width: calc(48px * var(--font-scale));
   height: calc(32px * var(--font-scale));
-  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border-radius: var(--r-pill);
   background: var(--steel);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--bg) 70%, transparent);
+  pointer-events: none;
+}
+.fb-shell .tv-genimg-thumb svg {
+  width: calc(16px * var(--font-scale));
+  height: calc(16px * var(--font-scale));
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .fb-shell .tv-genimg-acts {
   display: flex;
@@ -25005,34 +25068,21 @@ button.task-band:active {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
 }
-.imgscreen-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--violet);
-  box-shadow: 0 0 0 4px var(--violet-tint);
-  margin: 0 4px;
+.imgtabs {
+  margin: 0 12px 8px;
 }
-.imgscreen-gallery-btn {
-  position: relative;
+/* The picked tab is filled in the image violet, as Music's is in its teal. */
+.imgtabs .seg-on {
+  color: var(--text);
+  background: var(--violet-tint);
+  box-shadow: inset 0 0 0 1px var(--violet);
 }
-.imgscreen-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--violet);
-  color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  line-height: 1;
+.imgtabs-cnt {
+  margin-left: 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
 }
 
 .imgscreen-residency {
@@ -25053,33 +25103,6 @@ button.task-band:active {
 .imgscreen-residency b {
   color: var(--violet);
   font-weight: 600;
-}
-
-/* segmented Generate | Edit */
-.imgseg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  padding: 3px;
-  margin-bottom: 16px;
-}
-.imgseg button {
-  flex: 1;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  padding: 10px 4px;
-  border-radius: 11px;
-  transition: background 0.15s, color 0.15s;
-}
-.imgseg button.on {
-  background: var(--violet-tint);
-  color: var(--violet);
 }
 
 .imgfield {
@@ -25571,50 +25594,15 @@ button.task-band:active {
   border-color: var(--rose);
 }
 
-/* gallery overlay — full-screen image-only masonry */
-.imggallery {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  padding-top: env(safe-area-inset-top);
-}
-.imggallery-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  min-height: 56px;
-  border-bottom: 1px solid var(--border);
-}
-.imggallery-nav .screen-title {
-  font-size: var(--fs-screen);
-  font-weight: 600;
-}
-.imggallery-count {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  color: var(--violet);
-  background: var(--violet-tint);
-  border-radius: var(--r-pill);
-  padding: 2px 9px;
-}
-.imggallery-sp {
-  margin-left: auto;
-}
+/* Gallery tab — image-only masonry */
 .imggallery-hint {
   font-size: var(--fs-micro);
   color: var(--text-3);
-  padding: 10px 16px 2px;
+  padding: 2px 4px 8px;
   line-height: 1.4;
   margin: 0;
 }
 .imggallery-grid {
-  padding: 8px 12px calc(40px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-  flex: 1;
   column-count: 2;
   column-gap: 10px;
 }
@@ -25782,9 +25770,7 @@ button.task-band:active {
   border-radius: 10px;
   overflow: hidden;
   background: var(--surface);
-  touch-action: none;
   user-select: none;
-  cursor: ew-resize;
 }
 .imgscreen .tv-genimg-cmp .tv-genimg-img {
   pointer-events: none;
@@ -25796,7 +25782,7 @@ button.task-band:active {
 }
 .imgscreen .tv-genimg-lbl {
   position: absolute;
-  bottom: 8px;
+  top: 8px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -25821,22 +25807,90 @@ button.task-band:active {
   transform: translateX(-1px);
   background: var(--violet);
 }
-.imgscreen .tv-genimg-grip {
+
+/* The compare's scrub bar: the only drag surface (the picture scrolls). Sticky to
+   the scroller's bottom while any of the picture shows, then settles under it. */
+.imgscreen .tv-genimg-scrub {
+  position: sticky;
+  /* the screen's scroller runs under the home indicator; sticky ignores its padding */
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  z-index: 2;
+  height: 44px;
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--bg) 70%, transparent);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: ew-resize;
+}
+.imgscreen .tv-genimg-scrub:focus-visible {
+  outline: 2px solid var(--violet);
+  outline-offset: 2px;
+}
+.imgscreen .tv-genimg-scrub::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 var(--pos, 50%);
+  background: var(--violet-tint);
+}
+.imgscreen .tv-genimg-end {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.imgscreen .tv-genimg-end.b {
+  left: 12px;
+}
+.imgscreen .tv-genimg-end.a {
+  right: 12px;
+  color: var(--violet);
+}
+.imgscreen .tv-genimg-end.hide {
+  opacity: 0;
+}
+.imgscreen .tv-genimg-thumb {
   position: absolute;
   top: 50%;
   left: var(--pos, 50%);
-  transform: translate(-50%, -50%);
-  width: 32px;
+  display: flex;
+  width: 48px;
   height: 32px;
-  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  transform: translate(-50%, -50%);
+  border-radius: var(--r-pill);
   background: var(--violet);
-  box-shadow: 0 0 0 4px var(--violet-tint);
+  pointer-events: none;
+}
+.imgscreen .tv-genimg-thumb svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .imgspin,
   .imgscreen .tv-genimg-skeleton {
     animation: none;
+  }
+  .imgscreen .tv-genimg-end,
+  .fb-shell .tv-genimg-end {
+    transition: none;
   }
 }
 
