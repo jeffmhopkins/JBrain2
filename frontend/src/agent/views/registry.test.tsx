@@ -1027,6 +1027,35 @@ describe("ToolView registry", () => {
     expect(pos()).toBe("10%");
   });
 
+  it("a mouse drags the bar at any angle, and a right-click is ignored", () => {
+    const { container, getByRole } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_9c30", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    const wrap = container.querySelector(".tv-genimg-cmpwrap") as HTMLElement;
+    const cmp = container.querySelector(".tv-genimg-cmp") as HTMLElement;
+    const bar = getByRole("slider", { name: "Before/after position" });
+    cmp.getBoundingClientRect = () =>
+      ({ left: 0, width: 200, top: 0, height: 200, right: 200, bottom: 200 }) as DOMRect;
+    function pointer(make: (el: Element) => Event, x: number, y: number): void {
+      const ev = make(bar);
+      Object.defineProperty(ev, "clientX", { value: x });
+      Object.defineProperty(ev, "clientY", { value: y });
+      Object.defineProperty(ev, "pointerType", { value: "mouse" });
+      fireEvent(bar, ev);
+    }
+    pointer((el) => createEvent.pointerDown(el, { pointerId: 1, button: 2 }), 20, 0);
+    pointer((el) => createEvent.pointerUp(el, { pointerId: 1, button: 2 }), 20, 0);
+    expect(wrap.style.getPropertyValue("--pos")).toBe("50%");
+    pointer((el) => createEvent.pointerDown(el, { pointerId: 1, button: 0 }), 100, 0);
+    pointer((el) => createEvent.pointerMove(el, { pointerId: 1 }), 140, 30);
+    expect(wrap.style.getPropertyValue("--pos")).toBe("70%");
+  });
+
   it("the scrub bar is keyboard-operable and clamps to 0–100", () => {
     const { container, getByRole } = render(
       <ToolView

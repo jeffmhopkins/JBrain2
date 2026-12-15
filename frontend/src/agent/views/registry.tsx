@@ -657,13 +657,15 @@ export function EditCompare({
         aria-valuenow={rounded}
         aria-valuetext={`${rounded}% before`}
         onPointerDown={(e) => {
+          if (e.button !== 0) return;
           press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
           e.currentTarget.setPointerCapture?.(e.pointerId);
         }}
         onPointerMove={(e) => {
           const p = press.current;
           if (p?.id !== e.pointerId) return;
-          if (!p.dragging) {
+          // A mouse can't scroll by dragging, so any mouse drag is a scrub.
+          if (!p.dragging && e.pointerType !== "mouse") {
             const dx = Math.abs(e.clientX - p.x);
             if (dx < 6 || dx < Math.abs(e.clientY - p.y)) return;
             p.dragging = true;

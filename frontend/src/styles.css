@@ -16590,7 +16590,7 @@ button.small {
 }
 
 /* edit: the swipe-compare. The "after" layer is clipped to the wipe position
-   (--pos), set by the drag handler / toggle on the .tv-genimg-cmp element. */
+   (--pos), which the scrub bar sets on the .tv-genimg-cmpwrap around both. */
 .fb-shell .tv-genimg-cmp {
   position: relative;
   width: 100%;
@@ -25871,7 +25871,8 @@ button.task-band:active {
    the scroller's bottom while any of the picture shows, then settles under it. */
 .imgscreen .tv-genimg-scrub {
   position: sticky;
-  bottom: 8px;
+  /* the screen's scroller runs under the home indicator; sticky ignores its padding */
+  bottom: calc(8px + env(safe-area-inset-bottom));
   z-index: 2;
   height: 44px;
   margin-top: 8px;
