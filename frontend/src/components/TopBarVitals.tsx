@@ -17,7 +17,7 @@
 import { useEffect, useReducer } from "react";
 
 import { useTokenRate } from "../agent/tokenMeter";
-import { latestVitals, perSecond, useGpuBusy, useModelLoad } from "../hostVitals";
+import { latestVitals, perSecond, useGpuBusy } from "../hostVitals";
 import type { SyncStatus } from "../notes/useNotes";
 
 /** Seconds of history on the axis. */
@@ -65,8 +65,10 @@ interface VitalsProps {
 export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const { percent: gpu, state: gauge } = useGpuBusy();
   const tps = useTokenRate();
-  const prefill = useModelLoad()?.tps ?? null;
   const [gpuHistory, tpsHistory, prefillHistory] = useVitalsHistory();
+  // The newest second of the prefill channel IS the current reading: it is the box-wide
+  // meter's, carried on every frame, so the readout and the trace cannot disagree.
+  const prefill = prefillHistory[prefillHistory.length - 1] ?? null;
 
   const hasGpu = gpu !== null;
   const live = tps !== null;

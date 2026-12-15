@@ -476,6 +476,30 @@ describe("useModelLoad", () => {
     expect(line.result.current?.reading).toBeNull();
   });
 
+  it("takes the box-wide prefill speed off the frame over the narrated row's", async () => {
+    const { useModelLoad, vitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    // An image read routed where no row narrates it: no `loading`, but the box saw it.
+    FakeSource.open[0]?.frame(
+      JSON.stringify({ gpu_busy_percent: 95, loading: null, prefill_tps: 640.5 }),
+    );
+    expect(vitalsHistory(60).at(-1)?.prefill).toBe(640.5);
+
+    // The key present and null means the box says nothing is prefilling, row or not.
+    FakeSource.open[0]?.frame(
+      JSON.stringify({
+        gpu_busy_percent: 96, // the second frame lands in the same second; the higher wins
+        loading: { model: "m", at_ms: 1, kind: "prefill", tps: 700 },
+        prefill_tps: null,
+      }),
+    );
+    expect(vitalsHistory(60).at(-1)?.prefill).toBeNull();
+  });
+
   it("carries the prefill speed, and drops a reading that is no speed at all", async () => {
     const { useModelLoad, vitalsHistory } = await load();
     opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
