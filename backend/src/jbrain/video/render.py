@@ -446,7 +446,10 @@ class VideoRenderService:
         """The same page and assets again, at `quality`, as a new video. None for an id the
         context cannot see. The owner asked from the card and may leave it, so it notifies."""
         _check_quality(quality)
-        key = (str(video_id), quality)
+        try:
+            key = (str(uuid.UUID(str(video_id))), quality)
+        except ValueError:
+            return None
         if key in self._rerendering:
             raise VideoBusyError(ALREADY)
         self._rerendering.add(key)
@@ -588,6 +591,8 @@ class VideoRenderService:
         """Start the sidecar job, waiting out a 409 (a debug probe holds it) until the
         deadline: the same ten minutes the queue promises."""
         while True:
+            if live.cancelled:
+                raise _Stopped(CANCELLED)
             try:
                 return await self._client.start(project, fps=live.fps, quality=live.quality)
             except VideoRenderError as exc:
@@ -622,6 +627,8 @@ class VideoRenderService:
                 )
                 return
             try:
+                # Holding the renderer: a cancel from here on goes through the job.
+                live.queued = False
                 if live.cancelled:
                     await self._ended(video_id, live, ok=False)
                     return
@@ -798,8 +805,10 @@ class VideoRenderService:
                 # Every named job is spoken for, whatever its status read says, so the
                 # untracked-job sweep below can never delete one of these.
                 tracked.add(row.sidecar_job_id)
+                # One read, not the patient retry: api start waits on this sweep, and the
+                # usual silence is the sidecar being recreated by the same Update.
                 try:
-                    job = await self._status(row.sidecar_job_id)
+                    job = await self._client.status(row.sidecar_job_id)
                 except VideoRenderError as exc:
                     if exc.status == 404:
                         job = None  # the sidecar was recreated: the job is gone
@@ -807,9 +816,15 @@ class VideoRenderService:
                         # Unanswered even after retries: assume it still runs and follow
                         # it; following fails the row properly if it is truly gone.
                         job = RenderJob(
-                            id=row.sidecar_job_id, state="running", stage="", done=0,
-                            total=0, error="", elapsed_s=0.0, size_bytes=None,
-                        )  # fmt: skip
+                            id=row.sidecar_job_id,
+                            state="running",
+                            stage="",
+                            done=row.frames_done or 0,
+                            total=row.frames_total or 0,
+                            error="",
+                            elapsed_s=0.0,
+                            size_bytes=None,
+                        )
             # The tool that asked is long gone, so a re-attached render notifies.
             live = _Live(done=asyncio.Event(), ctx=ctx, notify=True, job_id=None, queued=False)
             if job is None or job.state not in ("running", "done"):

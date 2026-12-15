@@ -831,6 +831,7 @@ async def test_cancelling_a_queued_render_frees_its_slot_at_once() -> None:
     third = await _start(rig)  # the freed slot takes it: no QUEUE_FULL
     await rig.service.wait(first.id, 5)
     await rig.service.wait(third.id, 5)
+    assert len(rig.sidecar.started) == 2  # the cancelled render never reached the sidecar
 
 
 async def test_two_quick_full_quality_taps_render_once() -> None:
@@ -843,4 +844,5 @@ async def test_two_quick_full_quality_taps_render_once() -> None:
         return_exceptions=True,
     )
     assert sum(isinstance(r, VideoBusyError) for r in results) == 1
+    assert sum(isinstance(r, GeneratedVideo) for r in results) == 1
     await rig.service.close()
