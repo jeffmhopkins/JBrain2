@@ -30,7 +30,16 @@ export type Artifact =
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
   // (its own player), a rendered video, a research report, a video analysis, a set of crops.
-  | { key: string; kind: ArtifactKind; origin: "made"; title: string; view: ViewPayload }
+  // `mine`: the view stands for a file the owner sent — an analysis of their own upload,
+  // which absorbs the bare upload's tile — so it keeps the upload's "yours" mark.
+  | {
+      key: string;
+      kind: ArtifactKind;
+      origin: "made";
+      title: string;
+      view: ViewPayload;
+      mine?: boolean;
+    }
   // An owner upload the browser plays or opens natively.
   | {
       key: string;
@@ -39,6 +48,9 @@ export type Artifact =
       title: string;
       attachmentId: string;
       mediaType: string;
+      /** The file's size, when the upload said it: an audio tile skips a waveform too
+       * big to decode before fetching it. */
+      sizeBytes?: number;
     };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -143,7 +155,12 @@ function fromView(v: ViewPayload): Artifact | null {
   }
 }
 
-function fromUpload(a: { id: string; filename: string; media_type: string }): Artifact {
+function fromUpload(a: {
+  id: string;
+  filename: string;
+  media_type: string;
+  size_bytes?: number;
+}): Artifact {
   const title = a.filename || "Attachment";
   if (a.media_type.startsWith("image/"))
     return { key: `att:${a.id}`, kind: "image", origin: "upload", title, attachmentId: a.id };
@@ -159,6 +176,7 @@ function fromUpload(a: { id: string; filename: string; media_type: string }): Ar
     title,
     attachmentId: a.id,
     mediaType: a.media_type,
+    ...(num(a.size_bytes) ? { sizeBytes: num(a.size_bytes) } : {}),
   };
 }
 
@@ -188,7 +206,19 @@ export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifa
   }
   // An uploaded video and the analysis jerv ran on it are one thing to the owner: the
   // analysis card plays the video and says what's in it, so the bare upload row goes.
-  return out.filter(
-    (a) => !(a.origin === "upload" && a.kind === "video" && seen.has(`video:${a.attachmentId}`)),
-  );
+  const uploads = new Set(out.flatMap((a) => (a.origin === "upload" ? [a.attachmentId] : [])));
+  return out.flatMap((a): Artifact[] => {
+    if (a.origin === "upload" && a.kind === "video" && seen.has(`video:${a.attachmentId}`))
+      return [];
+    if ("view" in a && a.view.view === "video_analysis") {
+      const id = str(a.view.data.attachment_id);
+      if (id && uploads.has(id)) return [{ ...a, mine: true }];
+    }
+    return [a];
+  });
+}
+
+/** The owner sent this: an upload, or the analysis that stands in for one. */
+export function isMine(a: Artifact): boolean {
+  return a.origin === "upload" || ("mine" in a && a.mine === true);
 }

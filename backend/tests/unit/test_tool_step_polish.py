@@ -140,6 +140,7 @@ def test_inline_arg_keys_exist_in_each_tool_schema() -> None:
 # Tools whose handler authors the row's answer itself — `ToolOutput(result_brief=...)`.
 # Prefer this: only the handler knows which part of its own result was the answer.
 _AUTHORS_BRIEF = {
+    "track_lyrics",
     "mc_gates_beacons",
     "add_list_item",
     "add_source_exclusion",
@@ -300,6 +301,7 @@ _AUTHORS_BRIEF = {
     "where_is",
     "where_was_i",
     "plan",
+    "update_task",
     "task_note",
     "save_report",
     "news_briefing",

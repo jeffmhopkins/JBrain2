@@ -220,23 +220,20 @@ def test_a_pinned_turn_reads_its_own_slot_not_the_first_busy_one() -> None:
     assert prefill._fraction([other], 12286, slot_id=3) is None
 
 
-def test_prefill_rate_waits_for_two_boundaries_then_times_between_them() -> None:
-    # The first read is a baseline (the counter got there at some unknown earlier moment), and
-    # one boundary alone spans nothing — so no rate until the counter has moved twice.
-    rate = prefill._PrefillRate()
-    assert rate.observe(2048, 0.0) is None
-    assert rate.observe(2048, 1.0) is None
-    assert rate.observe(4096, 2.0) is None
+def test_prefill_rate_times_the_first_read_from_the_request() -> None:
+    # The counter is 0 when the request goes out, so one read with progress is already a
+    # rate. An image turn (owner, 2026-12-15) is often done within a batch of the first read,
+    # and the old two-moves rule drew nothing for it.
+    rate = prefill.PrefillRate(started=0.0)
+    assert rate.observe(0, 3.0) is None  # nothing eaten yet: no speed, not zero
+    assert rate.observe(2048, 4.0) == pytest.approx(2048 / 4.0)
     # Between boundaries the last rate holds rather than sawing down to zero.
-    assert rate.observe(4096, 3.0) is None
-    assert rate.observe(6144, 4.5) == pytest.approx(2048 / 2.5)
-    assert rate.observe(6144, 5.5) == pytest.approx(2048 / 2.5)
-    assert rate.observe(8192, 7.0) == pytest.approx(4096 / 5.0)
+    assert rate.observe(2048, 5.0) == pytest.approx(2048 / 4.0)
+    assert rate.observe(4096, 6.0) == pytest.approx(4096 / 6.0)
 
 
 def test_prefill_rate_follows_a_slowdown_rather_than_averaging_it_away() -> None:
-    rate = prefill._PrefillRate()
-    rate.observe(0, 0.0)
+    rate = prefill.PrefillRate(started=0.0)
     at = 0.0
     latest = None
     for batch in range(1, 20):
@@ -246,13 +243,14 @@ def test_prefill_rate_follows_a_slowdown_rather_than_averaging_it_away() -> None
 
 
 def test_prefill_rate_restarts_with_a_restarted_counter() -> None:
-    # A load's warm-up hands over to `warm_keeper`, and llama-server's counter starts again.
-    rate = prefill._PrefillRate()
-    for tokens, at in ((0, 0.0), (2048, 1.0), (4096, 2.0)):
+    # A load's warm-up hands over to `warm_keeper`, and llama-server's counter starts again
+    # at a moment we did not see — so the new prefill is timed between its own moves.
+    rate = prefill.PrefillRate(started=0.0)
+    for tokens, at in ((2048, 1.0), (4096, 2.0)):
         rate.observe(tokens, at)
     assert rate.rate == pytest.approx(2048.0)
-    assert rate.observe(0, 3.0) is None
-    assert rate.observe(1024, 4.0) is None
+    assert rate.observe(1024, 3.0) is None
+    assert rate.observe(3072, 4.0) == pytest.approx(2048.0)
 
 
 async def test_a_slow_turn_publishes_its_speed_once_the_counter_has_moved() -> None:
@@ -271,9 +269,9 @@ async def test_a_slow_turn_publishes_its_speed_once_the_counter_has_moved() -> N
         ) as answered:
             await asyncio.sleep(0.1)
             answered()
-    assert published[0][1] is None and published[1][1] is None
-    rates = [rate for _, rate in published if rate is not None]
-    assert rates and all(rate > 0 for rate in rates)
+    # The very first publish already carries a speed: timed from the request.
+    assert published[0][1] is not None
+    assert all(rate is not None and rate > 0 for _, rate in published)
 
 
 def test_processed_reads_the_prefilling_slot_only() -> None:

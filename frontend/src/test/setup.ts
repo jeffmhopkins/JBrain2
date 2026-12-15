@@ -8,12 +8,18 @@ import { afterEach } from "vitest";
 class MockResizeObserver {
   static instances: MockResizeObserver[] = [];
   readonly cb: ResizeObserverCallback;
+  readonly observed: Element[] = [];
   constructor(cb: ResizeObserverCallback) {
     this.cb = cb;
     MockResizeObserver.instances.push(this);
   }
-  observe(): void {}
-  unobserve(): void {}
+  observe(el: Element): void {
+    this.observed.push(el);
+  }
+  unobserve(el: Element): void {
+    const i = this.observed.indexOf(el);
+    if (i >= 0) this.observed.splice(i, 1);
+  }
   disconnect(): void {}
   /** Test hook: simulate the box resizing. */
   trigger(): void {

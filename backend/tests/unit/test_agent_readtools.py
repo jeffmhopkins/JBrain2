@@ -922,6 +922,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # owner-only agent_session_plans table, never offered to the curator wildcard.
         "read_plan",
         "plan",
+        "update_task",
         "task_note",
         "save_report",
         "news_briefing",
@@ -1549,16 +1550,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "949901068e2e1c681f00fae6f3a0afc15f2d69540ca487a5d8610347fb8e1469",
         ),
+        "track_lyrics.tool": (
+            "track_lyrics",
+            1,
+            "160a54467b8f521a38c66667d6fc1fa35e7f72505aec074db0bd3c8f086e4abf",
+        ),
         "generation_models.tool": (
             "generation_models",
             1,
             "b0596863c17ed297e37951dca3c38ff9f2125dbcfe6dbcfbc9ffb35429e0bc15",
         ),
         # v2: up to 480 s (owner, 2026-12-14: "5 to 8 minutes").
+        # v4: a song with no length is sized to its lyrics; one too short for them is refused.
         "generate_music.tool": (
             "generate_music",
-            3,
-            "0c4aad9b5c6953b39ebcf41cedc6da5500cd961a478530f8a4d6682d7bdf8701",
+            4,
+            "46530c652650e100b9e42c1b21fd7493bf563ff4a84bd07b0c816f612ac3aa8d",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1762,8 +1769,15 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
-            5,
-            "6cca4151344eb3e249c1e383506ed2f896087239585fea217f4428e087d0f98d",
+            6,
+            "5120b4b5a730b715625fea94717685b493f99094248ab6abdc22f7be768f620b",
+        ),
+        # v1: one task moved without resending the list — status, a progress line, sub-tasks
+        # (owner, 2026-12-15: sub-tasks and statuses need no approval).
+        "update_task.tool": (
+            "update_task",
+            1,
+            "49907e2b3db7362e90570906b396e9d112a2d7253919dddbeaaeb264908c31fa",
         ),
         "task_note.tool": (
             "task_note",

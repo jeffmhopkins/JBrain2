@@ -145,6 +145,10 @@ MAX_TASK_BRIEF = 16_000
 MAX_NOTE_CHARS = 20_000
 # Notes per plan. Past it the plan is a dumping ground.
 MAX_NOTES = 200
+# A task's progress bullets: one short line each, "what just happened" on the card while the
+# task runs. Only the latest are kept, so a long task never grows its row without bound.
+MAX_PROGRESS = 12
+MAX_PROGRESS_CHARS = 200
 
 
 class ChainLimits(NamedTuple):
@@ -235,6 +239,11 @@ def _one_task(
     brief = before.get("brief")
     if isinstance(brief, str) and brief and before.get("title") == title:
         task["brief"] = brief[:MAX_TASK_BRIEF]
+    # Progress bullets are appended by `update_task` only and ride the id, so a whole-list
+    # rewrite with `plan` neither loses them nor lets the model rewrite them.
+    progress = before.get("progress")
+    if isinstance(progress, list) and progress:
+        task["progress"] = list(progress)[-MAX_PROGRESS:]
     return task
 
 
@@ -273,6 +282,25 @@ def normalize_tasks(raw: object, prior: list | None = None) -> list[dict[str, An
             ]
         out.append(task)
     return out
+
+
+def find_task(tasks: list, task_id: str) -> dict[str, Any] | None:
+    """The task or sub-task with this id, as the live dict inside `tasks`."""
+    for t in tasks:
+        if t.get("id") == task_id:
+            return t
+        for st in t.get("subtasks") or []:
+            if st.get("id") == task_id:
+                return st
+    return None
+
+
+def add_progress(task: dict[str, Any], text: str) -> None:
+    """Append one progress bullet to a task, keeping only the latest `MAX_PROGRESS`."""
+    line = _clip(text, MAX_PROGRESS_CHARS)
+    if line:
+        entry = {"text": line, "at": _now_iso()}
+        task["progress"] = [*(task.get("progress") or []), entry][-MAX_PROGRESS:]
 
 
 def tasks_open(tasks: list | None) -> bool:
@@ -371,6 +399,24 @@ def tasks_from_markdown(body: str, prior: list | None) -> list[dict[str, Any]]:
     return normalize_tasks(out, prior)
 
 
+def added_after_approval(approved: Mapping[str, Any] | None, task_id: str) -> bool:
+    """Whether jerv added this sub-task after the owner approved (not in the snapshot)."""
+    return approved is not None and task_id not in (approved.get("tasks") or {})
+
+
+def owner_approved(plan: AgentSessionPlan) -> bool:
+    """Whether the owner signed off this plan's tasks themselves, rather than their
+    auto-approve setting letting jerv's own list run unreviewed."""
+    snap = plan.approved_snapshot
+    return not (isinstance(snap, Mapping) and snap.get("by") == "auto")
+
+
+def auto_snapshot(title: str | None, tasks: list) -> dict[str, Any]:
+    """The snapshot the owner's auto-approve setting takes: the same check base, marked so the
+    re-fed plan never calls an unreviewed list the owner's instruction."""
+    return {**approval_snapshot(title, tasks), "by": "auto"}
+
+
 def approval_snapshot(title: str | None, tasks: list) -> dict[str, Any]:
     """What the owner signed off when they tapped Approve: the plan's title and every task's
     and sub-task's id and title. Later rewrites are checked against this, not the previous
@@ -388,13 +434,19 @@ def needs_reapproval(
     new_title: str | None,
     new: list,
 ) -> bool:
-    """Whether a rewrite of an APPROVED plan changes the work the owner signed off: a task or
-    sub-task they did not approve, any task retitled (open or closed), or the plan retitled.
-    Ticking statuses and writing results do not count. An approved plan is a sanctioned
-    instruction, so text a web page talked jerv into adding must go back past the owner
-    before it runs on its own. A plan approved before snapshots existed is checked against
-    its previous write instead, where reopening a closed task also counts, since a closed
-    task's title could have been changed unseen while it was closed."""
+    """Whether a rewrite of an APPROVED plan changes the work the owner signed off: a task
+    they did not approve, any approved task or sub-task retitled (open or closed), or the plan
+    retitled. Ticking statuses, writing results and progress, and breaking an approved task
+    into sub-tasks of its own do not count (owner, 2026-12-15: "subtasks and status would not
+    have to be approved by me"); a sub-task added that way is marked as jerv's own when the
+    plan is re-fed (`format_tasks`), so it never reads as the owner's instruction. Open work
+    hung under a task already closed does count, so a breakdown can never keep a finished
+    plan's loop going, and a plan approved before snapshots gets no such allowance. An
+    approved plan is a sanctioned instruction, so new or reworded work a web page talked jerv
+    into must go back past the owner before it runs on its own. A plan approved before
+    snapshots existed is checked against its previous write instead, where reopening a closed
+    task also counts, since a closed task's title could have been changed unseen while it was
+    closed."""
     if approved is not None:
         base = dict(approved.get("tasks") or {})
         base_title = approved.get("title")
@@ -406,6 +458,14 @@ def needs_reapproval(
     before = _index(prior)
     for t in new:
         for item in [t, *(t.get("subtasks") or [])]:
+            if (
+                approved is not None
+                and item is not t
+                and item["id"] not in base
+                and t["id"] in base
+                and (t.get("status") not in _CLOSED or item.get("status") in _CLOSED)
+            ):
+                continue
             if base.get(item["id"]) != item["title"]:
                 return True
             was = before.get(item["id"])
@@ -572,11 +632,14 @@ class PlanRepo:
         status: str = "not_approved",
         title: str | None = None,
         tasks: list | None = None,
+        approved_snapshot: dict | None = None,
+        chain_from: AgentSessionPlan | None = None,
     ) -> AgentSessionPlan:
         """Start a NEW plan for the conversation (its own plan_id, empty results). Creating it
         SUPERSEDES the prior plan: any pending continuation on the session's other plans is
         cleared, so only this new (now active) plan can auto-continue — the session-scoped loop
-        never fires an older plan while a newer one is active."""
+        never fires an older plan while a newer one is active. `chain_from` carries that plan's
+        spent chain budget over, for a plan that starts running with no owner tap to reset it."""
         stmt = (
             pg_insert(AgentSessionPlan)
             .values(
@@ -585,6 +648,17 @@ class PlanRepo:
                 status=status,
                 title=title,
                 tasks=tasks,
+                approved_snapshot=approved_snapshot,
+                **(
+                    {
+                        "continuations_used": chain_from.continuations_used or 0,
+                        "chain_tokens": chain_from.chain_tokens or 0,
+                        "chain_started_at": chain_from.chain_started_at,
+                        "background": bool(chain_from.background),
+                    }
+                    if chain_from is not None
+                    else {}
+                ),
             )
             .returning(AgentSessionPlan)
         )
@@ -610,12 +684,14 @@ class PlanRepo:
         title: str | None = None,
         tasks: list | None = None,
         owner_edit: bool = False,
+        approved_snapshot: dict | None = None,
     ) -> AgentSessionPlan | None:
         """Update an EXISTING plan by id, changing only the fields provided (the tools editing
         the active plan in place, and the owner's edit-before-approve). Writing `tasks`
         re-renders `body` from them. `owner_edit` marks the owner's own rewrite: on a plan
         already approved, what they wrote is what they approve, so it becomes the snapshot.
-        Returns None if the plan is gone."""
+        `approved_snapshot` replaces the snapshot outright: the owner's auto-approve setting
+        approving a rewrite. Returns None if the plan is gone."""
         values: dict[str, object] = {"updated_at": func.now()}
         if body is not None:
             values["body"] = body
@@ -631,6 +707,8 @@ class PlanRepo:
                     ),
                     else_=AgentSessionPlan.approved_snapshot,
                 )
+        if approved_snapshot is not None:
+            values["approved_snapshot"] = approved_snapshot
         if status is not None:
             values["status"] = status
         stmt = (

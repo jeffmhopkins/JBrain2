@@ -52,6 +52,7 @@ describe("generated_music card", () => {
     });
     vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["mp3"]));
     vi.spyOn(api, "getGeneratedMusic").mockRejectedValue(new Error("not asked in this test"));
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({ version: 1, state: "none" });
   });
 
   afterEach(() => {
@@ -136,7 +137,9 @@ describe("generated_music card", () => {
     vi.mocked(api.fetchMusicAudio).mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(await screen.findByRole("button", { name: /Download failed/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Download failed/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("opens a seamless loop with Loop on and downloads it as FLAC", async () => {
@@ -163,7 +166,7 @@ describe("generated_music card", () => {
     show(card());
     await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalledWith(id));
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
     expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
     expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
   });
@@ -171,14 +174,16 @@ describe("generated_music card", () => {
   it("shows a track already added as in the library", async () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
     show(card());
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
   });
 
   it("says so when the add fails, and lets it be tried again", async () => {
     vi.spyOn(api, "fileGeneratedMusic").mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("draws a cover on demand and shows it on the card", async () => {
@@ -235,5 +240,38 @@ describe("generated_music card", () => {
   it("an older card without a name shows no heading", () => {
     const { container } = show(card());
     expect(container.querySelector(".tv-music-title")).toBeNull();
+  });
+
+  it("shows a sung track's lyric check under its actions", async () => {
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({
+      version: 1,
+      state: "done",
+      coverage: 0.5,
+      lines: [
+        {
+          n: 0,
+          text: "Stay a while",
+          section: "Chorus",
+          status: "sung",
+          start_ms: 4000,
+          end_ms: 6000,
+          confidence: 0.9,
+          heard: "stay a while",
+        },
+        {
+          n: 1,
+          text: "Don't go",
+          section: "Chorus",
+          status: "skipped",
+          start_ms: null,
+          end_ms: null,
+          confidence: 0,
+          heard: "",
+        },
+      ],
+    });
+    show(card({ lyrics: "[Chorus]\nStay a while\nDon't go" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Lyrics 50% · 1 skipped/ }));
+    expect(screen.getByText("1 line wasn't sung. Ask jerv for another take.")).toBeInTheDocument();
   });
 });

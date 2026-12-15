@@ -7,6 +7,8 @@
 // {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
 // lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
+// A sung track adds the lyric check's chip and timed lyric sheet under its actions
+// (screens/LyricSheet.tsx, docs/mocks/lyric-check pick A).
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
@@ -18,6 +20,7 @@ import {
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
+import { LyricCheckPanel } from "../../screens/LyricSheet";
 import { tidyLyrics } from "../../screens/MusicLibrary";
 import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 import { replaceCover, useCoverUrl } from "../../screens/musicCover";
@@ -191,42 +194,49 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <span key={f}>{f}</span>
         ))}
       </div>
-      <div className="tv-music-acts">
+      {/* One row on a phone (owner, 2026-12-15): short visible labels, the full action in the
+          accessible name, and the icons only once the row has room for them. */}
+      <div className="tv-music-acts fit">
         <button
           type="button"
           className={`tv-music-chip${loop ? " on" : ""}`}
           aria-pressed={loop}
           onClick={() => setLoop((v) => !v)}
         >
-          <RepeatIcon size={16} /> Loop
+          <RepeatIcon size={16} /> <span>Loop</span>
         </button>
-        <button type="button" className="tv-music-chip" onClick={() => void download(track)}>
-          <DownloadIcon size={16} /> {saveFailed ? "Download failed, retry" : "Download"}
+        <button
+          type="button"
+          className="tv-music-chip"
+          aria-label={saveFailed ? "Download failed, retry" : "Download"}
+          onClick={() => void download(track)}
+        >
+          <DownloadIcon size={16} /> <span>{saveFailed ? "Retry" : "Download"}</span>
         </button>
         {added ? (
-          <output className="tv-music-chip on">
-            <CheckIcon size={16} /> In library
+          <output className="tv-music-chip on" aria-label="In library">
+            <CheckIcon size={16} /> <span>Library</span>
           </output>
         ) : (
           <button
             type="button"
             className="tv-music-chip"
+            aria-label={adding === "failed" ? "Add failed, retry" : "Add to library"}
             disabled={adding === "busy"}
             onClick={() => void addToLibrary(track)}
           >
-            <PlusIcon size={16} /> {adding === "failed" ? "Add failed, retry" : "Add to library"}
+            <PlusIcon size={16} /> <span>{adding === "failed" ? "Retry" : "Library"}</span>
           </button>
         )}
         <button
           type="button"
           className="tv-music-chip"
+          aria-label={drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
           disabled={drawing === "busy"}
           onClick={() => void makeCover(track)}
         >
-          <ImageIcon size={16} />{" "}
-          {drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
+          <ImageIcon size={16} /> <span>{drawing === "busy" ? "Drawing…" : "Cover"}</span>
         </button>
-        <span className="tv-music-sp" />
         <button
           type="button"
           className={`tv-music-more${open ? " open" : ""}`}
@@ -237,6 +247,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
           <ChevronDownIcon size={18} />
         </button>
       </div>
+      <LyricCheckPanel key={track.id} track={track} player={player} />
       {coverNote && (
         <p className="tv-music-note" role="alert">
           {coverNote}

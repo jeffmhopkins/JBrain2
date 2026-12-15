@@ -869,6 +869,34 @@ describe("FullBrainSurface", () => {
     expect(chat.scrollTop).toBe(120);
   });
 
+  it("re-pins when a turn grows without a mutation (a trace opening, an image laying out)", async () => {
+    // A Thought or Worked body opens by transitioning its height and an image lays out
+    // late: the turn's own box resizes with no DOM change after the first frame. Each
+    // turn, including one appended later, must be watched for size.
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    const observers = (
+      globalThis.ResizeObserver as unknown as {
+        instances: { observed: Element[]; trigger(): void }[];
+      }
+    ).instances;
+    const ro = observers.find((o) => o.observed.includes(chat));
+    expect(ro).toBeDefined();
+
+    const turn = document.createElement("div");
+    chat.appendChild(turn);
+    await waitFor(() => expect(ro?.observed).toContain(turn));
+
+    chat.scrollTop = 0;
+    ro?.trigger();
+    expect(chat.scrollTop).toBe(1000);
+
+    turn.remove();
+    await waitFor(() => expect(ro?.observed).not.toContain(turn));
+  });
+
   it("follows content that grows with no new message (paced reveal, a late code block)", async () => {
     // The reveal keeps typing out text the stream already delivered, so the DOM grows
     // while `messages` stands still. Pinned, that growth must re-snap; scrolled up, not.

@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 5
+version: 6
 permission: web
 side_effecting: true
 params:
@@ -75,21 +75,23 @@ examples:
       - {id: t2, title: Compare capacity, weight and warranty, status: todo}
       - {id: t3, title: Write the comparison, status: todo}
 ---
-Write the plan for THIS conversation as tasks, and keep it current as you work. Use it for
-work with several real steps, so the owner can see where you are: mark the task you start
-`active`, mark it `done` with a one-line `result` when it is finished, and record its
-findings with `task_note`. Call it again as each task finishes (in one turn, beside the next
-task's first call; in an approved plan's one-task turn, as its last call), so the card never
-lags behind the work. Rewrite the list whenever you learn something that changes it.
-If the items are not known until an early task finds them, say so in the plan before the
-owner approves it (for example "Profile each candidate found in t1"), so the work it covers
-is already approved; adding tasks later sends the plan back for approval.
+Write the plan for THIS conversation as tasks. Use it for work with several real steps, so
+the owner can see where you are. This writes the whole list; to move one task as you work
+(mark it `active` or `done`, add a progress line, break it into sub-tasks) use the cheaper
+`update_task`, and record a task's findings with `task_note`. Keep the card moving with the
+work: close each task as it finishes (in one turn, beside the next task's first call; in an
+approved plan's one-task turn, as its last call). Rewrite the list with `plan` whenever you
+learn something that changes the top-level tasks. If the items are not known until an early
+task finds them, say so in the plan before the owner approves it (for example "Profile each
+candidate found in t1") and add them as that task's sub-tasks once found.
 
 You may write and work a plan in this turn without asking. To have it keep going on its own
-across turns, the owner taps Approve on the plan card; you can never approve it yourself.
-Changing the work of an approved plan (a new task, rewording any task, or renaming the
-plan) sends it back for approval, so tell the owner what changed when that happens. If you need the owner's
-answer before you can go on, ask with `ask_owner`.
+across turns, the owner taps Approve on the plan card (or has turned on auto-approve, and
+the tool result says so); you can never approve it yourself. Sub-tasks, statuses, results
+and progress never need approval. Changing the approved work itself (a new top-level task,
+rewording any task, or renaming the plan) sends it back for approval, so tell the owner what
+changed when that happens. If you need the owner's answer before you can go on, ask with
+`ask_owner`.
 
 Keep tasks to concrete actions, a tool call or a deliverable. No ceremony tasks ("confirm",
 "review", "deliver"), and no caveats in task titles: those belong in your reply.

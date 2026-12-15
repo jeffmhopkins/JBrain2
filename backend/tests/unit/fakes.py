@@ -810,6 +810,9 @@ class FakeSettingsStore:
     async def growbot_priority(self, ctx: object) -> bool:
         return self.values.get("growbot_priority", True) is not False
 
+    async def plans_auto_approve(self, ctx: object) -> bool:
+        return self.values.get("plans_auto_approve", False) is True
+
     async def brain_llm_stream(self, ctx: object) -> bool:
         return self.values.get("brain_llm_stream", False) is True
 

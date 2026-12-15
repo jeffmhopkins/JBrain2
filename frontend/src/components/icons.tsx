@@ -514,6 +514,15 @@ export const PlaySolidIcon = ({ size = 20 }: IconProps) => (
   </svg>
 );
 
+// Filled, unlike PersonIcon: the Artifacts panel's "you sent this" mark is drawn at about
+// 12px, where an outline figure's stroke breaks up.
+export const PersonSolidIcon = ({ size = 20 }: IconProps) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="8" r="4.6" fill="currentColor" />
+    <path fill="currentColor" d="M3.5 21.5a8.5 8.5 0 0 1 17 0Z" />
+  </svg>
+);
+
 export const PauseSolidIcon = ({ size = 20 }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
     <rect x="6.5" y="5" width="4" height="14" rx="1.2" fill="currentColor" />

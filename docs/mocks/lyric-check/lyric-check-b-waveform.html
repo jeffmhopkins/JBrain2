@@ -1,0 +1,171 @@
+<!doctype html>
+<!--
+  Lyric check mock · VARIANT B — "Marked waveform"
+  The waveform carries the check: a tick under it where each line starts, amber gaps where skipped lines belonged; one now-singing line under the player.
+  The generated_music card (DESIGN.md "generated_music tool-view", mock A of ../music-chat-card)
+  gains the lyric check: GET /api/music/generated/{id}/lyrics -> {state, coverage, lines:
+  [{n, text, section, status: sung|changed|skipped, start_ms, end_ms, confidence, heard}],
+  words: [{t, s, e, c}]}. The same component sits under the Music launcher's player.
+  Tokens-only; no real audio (the playhead is animated). Dashed strip = mock state switcher.
+-->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Lyric check — B — Marked waveform</title>
+<style>
+  :root{
+    --bg:#0e0f11; --surface:#17181b; --surface-2:#1e2024; --border:#26282c;
+    --text:#e6e7e9; --text-2:#9a9da3; --text-3:#5c5f66; --surface-composer:#141518;
+    --steel:#7fa7c9; --steel-tint:rgba(127,167,201,.13); --amber:#c9a36a; --amber-tint:rgba(201,163,106,.13);
+    --teal:#6fb6b1; --mu:var(--teal);
+    --mu-tint:color-mix(in srgb,var(--teal) 13%,transparent);
+    --mu-tint-2:color-mix(in srgb,var(--teal) 22%,transparent);
+    --r-card:16px; --r-input:12px; --r-pill:999px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:#000;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    display:flex;justify-content:center;padding:28px}
+  button{font:inherit;color:inherit}
+  .phone{width:390px;height:820px;background:var(--bg);border-radius:34px;overflow:hidden;border:1px solid var(--border);display:flex;flex-direction:column}
+  .mockbar{display:flex;gap:5px;align-items:center;padding:6px 10px;border-bottom:1px dashed var(--border);background:var(--surface)}
+  .mockbar .ml{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3)}
+  .mockbar button{border:1px dashed var(--border);background:none;color:var(--text-2);font-size:11px;padding:4px 9px;border-radius:var(--r-pill);cursor:pointer}
+  .mockbar button.on{border-style:solid;border-color:var(--text-3);color:var(--text)}
+  .topbar{height:56px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--surface)}
+  .topbar .t{font-size:17px;font-weight:600}
+  svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+  .bubble{max-width:82%;padding:11px 13px;border-radius:15px;font-size:14px;line-height:1.45}
+  .me{align-self:flex-end;background:var(--steel-tint);border:1px solid color-mix(in srgb,var(--steel) 30%,transparent);border-bottom-right-radius:5px}
+  .ai{align-self:flex-start;background:var(--surface-2);border:1px solid var(--border);border-bottom-left-radius:5px}
+  .composer{display:flex;gap:8px;align-items:center;padding:10px 12px;border-top:1px solid var(--border);background:var(--surface-composer)}
+  .composer input{flex:1;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-pill);padding:10px 14px;color:var(--text);font-size:14px}
+  .card{align-self:stretch;border:1px solid var(--border);border-radius:var(--r-input);background:var(--surface-2);overflow:hidden}
+  .pp{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--mu);color:var(--bg);display:grid;place-items:center;cursor:pointer}
+  .pp svg{stroke:none;fill:currentColor}
+  .wave{position:relative;height:40px;cursor:pointer;touch-action:none}
+  .wave svg{width:100%;height:100%;stroke:none}
+  .wave rect{fill:var(--text-3)} .wave rect.on{fill:var(--mu)}
+  .times{display:flex;justify-content:space-between;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .meta{font-size:11.5px;color:var(--text-3);display:flex;flex-wrap:wrap;gap:4px 8px}
+  .meta b{color:var(--text-2);font-weight:600}
+  .ib{width:44px;height:44px;display:grid;place-items:center;border-radius:var(--r-input);border:0;background:none;color:var(--text-2);cursor:pointer}
+  .ib:hover{background:var(--surface)} .ib.on{color:var(--mu);background:var(--mu-tint)}
+  .chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--border);background:none;color:var(--text-2);font-size:13px;cursor:pointer}
+  .chip.on{color:var(--mu);border-color:color-mix(in srgb,var(--teal) 40%,transparent);background:var(--mu-tint)}
+  .chip svg{width:16px;height:16px}
+  .rendering{padding:12px}
+  .rendering .l{display:flex;justify-content:space-between;font-size:13px;color:var(--text-2)}
+  .bar{height:4px;border-radius:2px;background:var(--surface);margin-top:8px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--mu);width:37%;transition:width .3s}
+  .label{text-align:center;color:var(--text-2);font-size:12px;max-width:390px;line-height:1.45;margin:8px auto}
+  .label b{color:var(--text)}
+
+  
+  .lc{font-size:12.5px;color:var(--text-2)}
+  .pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:var(--r-pill);
+    border:1px solid var(--border);font-size:12px;color:var(--text-2);background:none;cursor:pointer}
+  .pill.ok{color:var(--mu);border-color:color-mix(in srgb,var(--teal) 40%,transparent);background:var(--mu-tint)}
+  .pill.warn{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:var(--amber-tint)}
+  .pill svg{width:14px;height:14px}
+  .spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--text-3);border-top-color:var(--mu);animation:sp 1s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .ln{display:flex;gap:10px;align-items:baseline;padding:7px 8px;border-radius:8px;cursor:pointer;font-size:13.5px;line-height:1.4}
+  .ln .tm{flex:none;width:34px;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .ln.now{background:var(--mu-tint);color:var(--text)}
+  .ln.skip{color:var(--amber)} .ln.skip .tx{text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--amber) 60%,transparent)}
+  .ln.chg .heard{display:block;font-size:11.5px;color:var(--text-3);font-style:italic}
+  .sec{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);padding:8px 8px 2px}
+  .tag{font-size:10.5px;padding:1px 6px;border-radius:var(--r-pill);border:1px solid currentColor;margin-left:6px;vertical-align:1px}
+  .retry{display:flex;gap:8px;align-items:center;padding:10px;border-radius:10px;background:var(--amber-tint);color:var(--amber);font-size:12.5px}
+  .retry .chip{margin-left:auto;color:var(--amber);border-color:color-mix(in srgb,var(--amber) 45%,transparent)}
+.a{padding:12px;display:flex;flex-direction:column;gap:10px}.a .row{display:flex;gap:12px;align-items:center}.a .w{flex:1;min-width:0}.a .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.a .acts .sp{flex:1}.wave{height:48px;margin-bottom:8px}.ticks{position:absolute;left:0;right:0;bottom:-6px;height:6px}.ticks i{position:absolute;width:2px;height:6px;border-radius:1px;background:var(--mu)}.ticks i.sk{background:var(--amber);width:10px;height:4px;bottom:1px}.now{min-height:44px;padding:8px 10px;border-radius:10px;background:var(--surface);font-size:14.5px}.now .nx{display:block;color:var(--text-3);font-size:12.5px;margin-top:2px}.sumrow{display:flex;align-items:center;gap:8px}</style>
+</head>
+<body>
+<div>
+<div class="phone">
+  <div class="mockbar"><span class="ml">mock state</span>
+    <button data-s="checking">Checking</button><button data-s="skipped" class="on">Lines skipped</button><button data-s="clean">All sung</button><button data-s="failed">Failed</button></div>
+  <div class="topbar"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg><div class="t">jerv</div></div>
+  <div class="chat">
+    <div class="bubble me">Sing my kettle song, the lyrics I gave you, as warm indie folk.</div>
+    <div class="bubble ai">Here it is.</div>
+    <div class="card" id="card"></div>
+    <div class="bubble ai" id="after"></div>
+  </div>
+  <div class="composer"><input placeholder="Message jerv…" /></div>
+</div>
+<p class="label">B · <b>Marked waveform.</b> The check lives on the waveform: a teal tick where each sung line starts, an amber notch where a skipped line belonged. Under the player, the line being sung right now, with the next one faint. A one-line summary with a New seed button when lines were skipped; the full list stays behind Details.</p>
+</div>
+<script>
+const DUR=96;
+const LINES=[
+ {n:0,sec:"Verse 1",text:"The kettle sings, the morning's slow",s:6.2,e:9.8,c:.82,st:"sung"},
+ {n:1,sec:"Verse 1",text:"The window fogs with what we know",s:10.4,e:14.1,c:.77,st:"sung"},
+ {n:2,sec:"Verse 1",text:"Your coat still hanging by the door",s:14.8,e:18.3,c:.71,st:"sung"},
+ {n:3,sec:"Verse 1",text:"I'm not in a hurry anymore",s:18.9,e:22.6,c:.64,st:"changed",heard:"I'm not a worry any more"},
+ {n:4,sec:"Chorus",text:"Stay a while, don't go",s:27.0,e:30.2,c:.88,st:"sung"},
+ {n:5,sec:"Chorus",text:"Let the light come in slow",s:30.8,e:34.4,c:.85,st:"sung"},
+ {n:6,sec:"Verse 2",text:"The radio hums an older tune",s:null,e:null,c:0,st:"skipped"},
+ {n:7,sec:"Verse 2",text:"The table set for one too soon",s:null,e:null,c:0,st:"skipped"},
+ {n:8,sec:"Verse 2",text:"The steam is rising like a prayer",s:47.5,e:51.0,c:.69,st:"sung"},
+ {n:9,sec:"Chorus",text:"Stay a while, don't go",s:60.2,e:63.5,c:.9,st:"sung"},
+ {n:10,sec:"Chorus",text:"Let the light come in slow",s:64.0,e:67.6,c:.86,st:"sung"},
+];
+let state="skipped",st={t:0,playing:false,open:false,timer:null};
+function lines(){return state==="clean"?LINES.map(l=>l.st==="sung"?l:{...l,st:"sung",s:l.s??(36+l.n*2.2),e:l.e??(38+l.n*2.2),c:.7,heard:undefined}):LINES}
+function cov(){const L=lines();return Math.round(L.filter(l=>l.st!=="skipped").length/L.length*100)}
+function nskip(){return lines().filter(l=>l.st==="skipped").length}
+function fmt(s){s=Math.round(s);return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}
+const ICON={play:'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',pause:'<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>',
+loop:'<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>',
+dl:'<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+mic:'<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+warn:'<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+ok:'<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+dice:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1"/><circle cx="15" cy="15" r="1"/></svg>',
+more:'<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>'};
+function wave(n){let s=7,o=[],d=.5;for(let i=0;i<n;i++){s=(s*16807)%2147483647;const r=s/2147483647,x=i/(n-1);
+ const env=Math.min(1,x*6)*Math.min(1,(1-x)*5);d=Math.max(.25,Math.min(1,d+(r-.5)*.18));o.push(.12+.88*env*d*(.65+.35*r))}return o}
+function waveSvg(n,h){const w=wave(n),cut=st.t/DUR*n;return '<svg viewBox="0 0 '+n*4+' '+h+'" preserveAspectRatio="none">'+
+ w.map((v,i)=>{const hh=Math.max(3,v*h);return '<rect '+(i<cut?'class="on" ':'')+'x="'+(i*4+.5)+'" y="'+(h-hh)/2+'" width="2.6" height="'+hh+'" rx="1.3"/>'}).join("")+'</svg>'}
+function nowLine(){return lines().find(l=>l.s!=null&&st.t>=l.s-.3&&st.t<=l.e+.6)}
+function tick(){st.t+=0.5;if(st.t>=DUR){st.t=0;st.playing=false;clearInterval(st.timer);st.timer=null}draw()}
+function toggle(){st.playing=!st.playing;if(st.playing&&!st.timer)st.timer=setInterval(tick,250);if(!st.playing){clearInterval(st.timer);st.timer=null}draw()}
+function seekTo(s){st.t=Math.max(0,Math.min(DUR,s));draw()}
+function player(){return '<div class="row"><button class="pp" data-a="play" aria-label="Play">'+(st.playing?ICON.pause:ICON.play)+'</button><div class="w"><div class="wave" data-a="wave">'+waveSvg(56,40)+marks()+'</div><div class="times"><span>'+fmt(st.t)+'</span><span>'+fmt(DUR)+'</span></div></div></div>'}
+function acts(extra){return '<div class="acts"><button class="chip">'+ICON.loop+'Loop</button><button class="chip">'+ICON.dl+'Download</button>'+(extra||'')+'<span class="sp"></span><button class="ib" aria-label="Details">'+ICON.more+'</button></div>'}
+function retry(){return nskip()?'<div class="retry">'+ICON.warn+'<span>'+nskip()+' lines weren\'t sung</span><button class="chip" data-a="retry">'+ICON.dice+'New seed</button></div>':''}
+function after(){const a=document.getElementById("after");
+ a.textContent=state==="checking"?"Checking it sang every line before I call it done.":state==="skipped"?"It dropped the first two lines of verse 2 (the radio and the table). Want another take with a new seed?":state==="clean"?"All 11 lines made it in.":"I couldn't check the lyrics this time; the track itself is fine.";}
+
+function marks(){
+ if(state==="checking"||state==="failed")return '';
+ const L=lines();let h='<div class="ticks">';
+ L.forEach((l,i)=>{if(l.s!=null)h+='<i style="left:'+(l.s/DUR*100)+'%"></i>';else{const p=L.slice(0,i).reverse().find(x=>x.e!=null);const at=p?p.e+2+(i-L.indexOf(p)-1)*3:0;h+='<i class="sk" style="left:'+(at/DUR*100)+'%"></i>'}});
+ return h+'</div>';}
+function nowBox(){
+ if(state==="checking")return '<div class="now lc"><span class="spin" style="display:inline-block;margin-right:6px"></span>Listening for the lyrics…</div>';
+ if(state==="failed")return '<div class="now lc">Lyrics not checked: the box\'s speech recognizer didn\'t answer.</div>';
+ const L=lines().filter(l=>l.s!=null),now=nowLine(),next=L.find(l=>l.s>st.t);
+ return '<div class="now">'+(now?now.text:'<span class="lc">…</span>')+(next&&next!==now?'<span class="nx">'+next.text+'</span>':'')+'</div>';}
+function summary(){
+ if(state==="checking"||state==="failed")return '';
+ const k=nskip();return '<div class="sumrow"><span class="pill '+(k?'warn':'ok')+'">'+(k?ICON.warn:ICON.ok)+cov()+'% sung'+(k?' · '+k+' skipped':'')+'</span>'+(k?'<button class="chip" data-a="retry" style="margin-left:auto">'+ICON.dice+'New seed</button>':'')+'</div>';}
+function render(){return player()+nowBox()+summary()+acts()}
+
+function draw(){after();document.getElementById("card").innerHTML='<div class="a">'+render()+'</div>';bind()}
+function bind(){const c=document.getElementById("card");
+ c.querySelectorAll("[data-a=play]").forEach(b=>b.onclick=toggle);
+ c.querySelectorAll("[data-a=wave]").forEach(w=>w.onpointerdown=e=>{const b=w.getBoundingClientRect();seekTo((e.clientX-b.left)/b.width*DUR)});
+ c.querySelectorAll("[data-seek]").forEach(b=>b.onclick=()=>{if(b.dataset.seek!=="")seekTo(+b.dataset.seek)});
+ c.querySelectorAll("[data-a=open]").forEach(b=>b.onclick=()=>{st.open=!st.open;draw()});
+ c.querySelectorAll("[data-a=retry]").forEach(b=>b.onclick=()=>{state="checking";mark();draw();setTimeout(()=>{state="clean";mark();draw()},1600)});
+}
+function mark(){document.querySelectorAll(".mockbar button").forEach(x=>x.classList.toggle("on",x.dataset.s===state))}
+document.querySelectorAll(".mockbar button").forEach(b=>b.onclick=()=>{state=b.dataset.s;mark();draw()});
+const q=new URLSearchParams(location.search).get("state");if(q)state=q;mark();draw();
+</script>
+</body>
+</html>

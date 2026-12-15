@@ -1570,6 +1570,8 @@ export interface AppSettings {
   // A talking GrowBot creature pauses the box's background model work. ON by default; an
   // older server omits it.
   growbot_priority?: boolean;
+  /** Jerv's plans approve themselves as they are saved. */
+  plans_auto_approve?: boolean;
   // Read the streamed wall-display turns aloud (Kokoro TTS on the box). OFF by
   // default — the runtime companion to brain_llm_stream, same localhost-only caveat.
   brain_read_aloud: boolean;
@@ -2900,6 +2902,12 @@ export interface PlanResult {
 
 export type PlanTaskStatus = "todo" | "active" | "done" | "blocked" | "skipped";
 
+/** One short progress line jerv wrote on a task while working it (`update_task`). */
+export interface PlanProgress {
+  text: string;
+  at?: string;
+}
+
 /** One task of a structured plan, with one level of sub-tasks. Times are the server's. */
 export interface PlanTask {
   id: string;
@@ -2908,6 +2916,8 @@ export interface PlanTask {
   result?: string;
   started_at?: string;
   finished_at?: string;
+  /** The latest progress lines, oldest first; the server keeps a dozen. */
+  progress?: PlanProgress[];
   subtasks?: PlanTask[];
 }
 
@@ -4300,6 +4310,37 @@ export interface GeneratedMusicOut {
   inLibrary: boolean;
   /** Whether it has cover art (`fetchMusicCover`), made only when the owner asks. */
   cover: boolean;
+  /** The lyric check's summary, without its heard words (`getMusicLyrics` has those); null
+   *  for a track never checked. */
+  lyricCheck?: LyricCheck | null;
+}
+
+/** One lyric line and what became of it in the render (music/lyric_check.py). Times are ms
+ *  into the track, null for a line never heard; `heard` is what the speech recognizer heard. */
+export interface LyricLine {
+  n: number;
+  text: string;
+  section: string;
+  status: "sung" | "changed" | "skipped";
+  start_ms: number | null;
+  end_ms: number | null;
+  confidence: number;
+  heard: string;
+}
+
+/** A track's lyric check: `running` while the box listens, `none` before any check, `failed`
+ *  with the owner's words in `error`. Keys are the stored JSON's own (snake case). */
+export interface LyricCheck {
+  version: number;
+  state: "none" | "running" | "done" | "failed";
+  checked_at?: string;
+  /** The share of lines sung or changed, 0 to 1. */
+  coverage?: number;
+  /** "model" when the language model settled the doubtful lines. */
+  by?: "model" | "alignment";
+  lines?: LyricLine[];
+  words?: { t: string; s: number; e: number; c: number }[];
+  error?: string;
 }
 
 /** What the library may change about a track (`PATCH /api/music/generated/{id}`); an absent
@@ -10112,6 +10153,26 @@ export const api = {
       jsonInit("POST", { onlyIfUnnamed: opts.onlyIfUnnamed ?? false, keep: opts.keep ?? true }),
     );
     return (await response.json()) as GeneratedMusicOut;
+  },
+
+  async fetchChatAttachment(id: string): Promise<Blob> {
+    const response = await request(chatAttachmentUrl(id));
+    return response.blob();
+  },
+
+  /** A track's whole lyric check (`state: none` before any). */
+  async getMusicLyrics(id: string): Promise<LyricCheck> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/lyrics`);
+    return (await response.json()) as LyricCheck;
+  },
+
+  /** Check a track's lyrics again, in the background; poll `getMusicLyrics`. */
+  async checkMusicLyrics(id: string): Promise<LyricCheck> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/lyrics`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as LyricCheck;
   },
 
   async fetchMusicAudio(id: string): Promise<Blob> {

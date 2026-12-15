@@ -105,8 +105,8 @@ _DEFAULT_LIMIT = 8
 OPTIONAL_IMAGE_TOOLS = frozenset({"analyze_image", "generate_image", "edit_image"})
 # jerv's `generate_music` over the Music launcher's render core, and `make_loop` over the loop
 # toolkit (agent/musicmaketools.py), wired on the same ComfyUI gate as generate_image and
-# dropped from the registry without it.
-OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music", "make_loop"})
+# dropped from the registry without it. `track_lyrics` also needs the box's whisper.
+OPTIONAL_MUSIC_TOOLS = frozenset({"generate_music", "make_loop", "track_lyrics"})
 # `generation_models` reports what those image and music tools run on (agent/genmodeltools.py),
 # on the same gate: with no on-box generation there is nothing to report.
 OPTIONAL_GENMODEL_TOOL = frozenset({"generation_models"})
@@ -1409,8 +1409,8 @@ def build_registry(
             **build_jmolt_observe_handlers(maker),
             # jerv's per-conversation planning tools (`web`-gated, jerv-only) over the
             # owner-only `agent_session_plans` table — always wired (the table always
-            # exists); curator never sees them (the opt-in web class). read_plan/plan/task_note
-            # let jerv draft a plan the owner approves, then execute against it
+            # exists); curator never sees them (the opt-in web class). read_plan, plan,
+            # update_task and task_note let jerv draft a plan the owner approves, then work it
             # (docs/archive/JERV_PLANNING_TOOL_PLAN.md).
             **build_plan_handlers(maker),
             # `save_report`, a research plan's last task: files jerv's own report in the

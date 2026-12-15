@@ -176,13 +176,20 @@ def _prefilling_slot(
             continue
         if not slot.get("is_processing"):
             continue
-        next_token = slot.get("next_token")
-        if isinstance(next_token, list) and next_token:
-            head = next_token[0]
-            if isinstance(head, dict) and (head.get("n_decoded") or 0) > 0:
-                return None  # past prefill — the model is answering
-        return slot
+        return slot if is_prefilling(slot) else None  # past prefill — the model is answering
     return None
+
+
+def is_prefilling(slot: dict[str, object]) -> bool:
+    """Busy and not yet answering: `n_decoded` stays 0 for the whole prefill."""
+    if not slot.get("is_processing"):
+        return False
+    next_token = slot.get("next_token")
+    if isinstance(next_token, list) and next_token:
+        head = next_token[0]
+        if isinstance(head, dict) and (head.get("n_decoded") or 0) > 0:
+            return False
+    return True
 
 
 def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int | None:
@@ -192,7 +199,7 @@ def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int |
     return processed if isinstance(processed, int) else None
 
 
-class _PrefillRate:
+class PrefillRate:
     """Prefill speed in tokens/sec, read off the exact counter between the moments it moved.
 
     The counter advances a whole batch at a time (2048 on this box, a batch every ~2.4 s on
@@ -203,23 +210,33 @@ class _PrefillRate:
     capped at the last few boundaries so a prefill that slows as its context grows (attention
     cost climbs with length) shows the slowdown instead of averaging it away.
 
-    The very first read is a baseline, never a boundary: the counter reached that value at
-    some unknown earlier moment, and timing from the read would overstate the speed."""
+    The first boundary is the request itself: the counter is 0 when the request goes out, so
+    `(0, started)` is a known point and the first read that shows progress already gives a
+    rate. Waiting for two moves of the counter instead (the first version) drew nothing for
+    most real prefills: the watch only starts reading after `_FIRST_DELAY_S`, and a turn
+    reading an uploaded image (owner, 2026-12-15) or a fetched page is done within a batch or
+    two after that. Timed from the request, the early reading counts the wait before the
+    first batch — an image's vision encode, the queue — which is part of how fast the box is
+    reading, and it drops out of the window once the counter has moved `_SPAN` times."""
 
     _SPAN = 6  # boundaries kept: ~12 s of a 120B prefill, a couple of seconds of a small model
 
-    def __init__(self) -> None:
-        self._last: int | None = None
-        self._moves: list[tuple[int, float]] = []
+    def __init__(self, started: float, tokens: int = 0) -> None:
+        # `tokens` above 0 is a reader that met the prefill mid-way with no idea when it began
+        # (`prefill_meter`): that first read is then only a baseline, and a rate waits for the
+        # counter to move once past it.
+        self._last: int = tokens
+        self._moves: list[tuple[int, float]] = [(tokens, started)]
         self.rate: float | None = None
 
     def observe(self, processed: int, at: float) -> float | None:
-        if self._last is not None and processed < self._last:
+        if processed < self._last:
             # llama-server restarts its per-task counter for a second prefill (a load's
-            # warm-up hands over to `warm_keeper`); time the new one from scratch.
-            self._moves.clear()
+            # warm-up hands over to `warm_keeper`). When it restarted is unknown, so the new
+            # one is timed between its own moves, from this read.
+            self._moves = [(processed, at)]
             self.rate = None
-        elif self._last is not None and processed > self._last:
+        elif processed > self._last:
             self._moves.append((processed, at))
             del self._moves[: -self._SPAN]
             if len(self._moves) >= 2:
@@ -249,10 +266,12 @@ async def _poll(
     slot_id: int | None = None,
 ) -> None:
     """Read `/slots` on a cadence until the turn produces something, publishing what it finds."""
+    loop = asyncio.get_running_loop()
+    # Taken before the first delay: the watch starts as the request goes out, which is when
+    # the engine's counter was 0.
+    speed = PrefillRate(loop.time())
     if await _answered_within(arrived, first_delay):
         return  # answered inside the window — never prefill worth drawing
-    speed = _PrefillRate()
-    loop = asyncio.get_running_loop()
     while True:
         try:
             async with asyncio.timeout(_READ_TIMEOUT_S):

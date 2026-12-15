@@ -1,0 +1,188 @@
+"""The box's prefill speed right now, read off every resident model's `/slots`.
+
+The top bar's prefill trace used to ride the per-call watch (`llm.prefill.watch`), which only
+sees what one code path chooses to narrate: a streamed router turn that has been silent for
+`_FIRST_DELAY_S`, and a load's warm-up. The owner read an uploaded image and saw nothing
+(2026-12-15; the box's record had the 4 s read at NULL), and asked for EVERYTHING that gets
+prefilled, wherever it is routed. So this reads the engine itself, at the bottom of the stack:
+every busy slot of every ready model that has not decoded a token yet is prefilling, whichever
+process sent it — a chat turn, the worker's background job, a probe, a coder call, a
+non-streamed completion.
+
+The speed is per slot (`PrefillRate`, timed between the moments its exact counter moved) and
+summed across slots, since two prefills at once is how fast the box is reading. A slot is
+tracked by its `id_task`, so a new request in the same slot is timed afresh.
+
+Timing a prefill this reader did not see start: if the counter is still 0 it starts now. If it
+has already moved and the same model's slots were read successfully a moment ago without this
+task prefilling, the task started after that read, so that read is its origin — which can only
+UNDERSTATE the speed. Otherwise the read is a baseline and a rate waits for the counter to
+move once. Continuity is per model: a model whose read failed, or that was not ready, has no
+earlier read to vouch for it.
+
+SAMPLED IN THE BACKGROUND, never on the frame path. llama-server answers `/slots` between
+batches, so during a big model's prefill a read can take a whole batch (~2.4 s on the 120B) —
+exactly when there is something to show. The vitals frame takes the latest reading without
+waiting; the sampler runs while frames keep asking and stops a few seconds after they stop,
+so a box nobody is watching is not read at all. Models are read concurrently, so one slow
+model cannot hold the others back. Each slot's reading is timed at the moment its reply
+landed, which is right after the batch it reports finished.
+
+Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
+reports no speed rather than raising into the stream that carries it."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections.abc import Awaitable, Callable, Mapping
+
+import structlog
+
+from jbrain.llm.local_gateway import STATE_READY
+from jbrain.llm.prefill import PrefillRate, is_prefilling
+
+log = structlog.get_logger()
+
+# Reads llama-swap's `/running` as name -> state, or None when the read failed
+# (`LocalGatewayClient.running_states`).
+StatesReader = Callable[[], Awaitable[Mapping[str, str] | None]]
+# Reads one model's `/slots`, refusing any model the given snapshot does not call ready
+# (`LocalGatewayClient.slots_if_ready`).
+ReadySlotsReader = Callable[[str, Mapping[str, str]], Awaitable[list[dict[str, object]]]]
+
+# Pace of the sampler between reads. A read that takes longer (a batch in flight) sets the
+# pace itself.
+_PERIOD_S = 1.0
+# One model's `/slots` read. Over a 120B batch (~2.4 s), with room; the per-call watch's
+# `_READ_TIMEOUT_S` is the same reasoning.
+_READ_TIMEOUT_S = 5.0
+# The sampler stops when no frame has asked for this long. The PWA's stream asks every second
+# while it is open and foregrounded.
+_IDLE_S = 5.0
+# A reading older than this is no reading: the sampler died or is stuck, and an old number
+# would claim the box is still reading.
+_STALE_S = _READ_TIMEOUT_S + 2 * _PERIOD_S
+# How recent a model's previous successful read must be to bound when an unseen prefill
+# began. Over one slow read plus the period, so a busy 120B keeps its continuity.
+_CONTINUOUS_S = _READ_TIMEOUT_S + _PERIOD_S
+
+
+class PrefillMeter:
+    def __init__(
+        self,
+        states: StatesReader,
+        read: ReadySlotsReader,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._states = states
+        self._read = read
+        self._clock = clock
+        self._value: float | None = None
+        self._value_at: float | None = None
+        self._asked_at = 0.0
+        self._task: asyncio.Task[None] | None = None
+        # (model, slot id) -> (id_task, its rate)
+        self._tracks: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
+        # model -> when its slots were last read successfully
+        self._last_read: dict[str, float] = {}
+
+    def reading(self) -> float | None:
+        """Tokens/sec the box is prefilling at, summed over its slots, or None. Never waits:
+        it hands back the sampler's latest and keeps the sampler running."""
+        now = self._clock()
+        self._asked_at = now
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._run())
+        if self._value_at is None or now - self._value_at > _STALE_S:
+            return None
+        return self._value
+
+    async def aclose(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+
+    async def _run(self) -> None:
+        while self._clock() - self._asked_at <= _IDLE_S:
+            try:
+                self._value = await self.read_slots_once()
+            except Exception:  # noqa: BLE001 — an instrument may never fail the stream
+                log.info("llm.prefill_meter_unavailable", exc_info=True)
+                self._value = None
+            self._value_at = self._clock()
+            await asyncio.sleep(_PERIOD_S)
+        # Nobody watching: what continuity there was is gone by the time anyone asks again.
+        self._tracks.clear()
+        self._last_read.clear()
+        self._value = None
+        self._value_at = None
+
+    async def read_slots_once(self) -> float | None:
+        """One pass over every ready model. Public so a test can drive it step by step."""
+        states = await self._states()
+        if states is None:
+            self._tracks.clear()
+            self._last_read.clear()
+            return None
+        ready = sorted(name for name, state in states.items() if state == STATE_READY)
+        results = await asyncio.gather(
+            *(self._read_model(model, states) for model in ready), return_exceptions=True
+        )
+        total = 0.0
+        for model, result in zip(ready, results, strict=True):
+            if isinstance(result, BaseException):
+                log.info("llm.prefill_meter_slots_failed", model=model, error=repr(result))
+                self._forget(model)
+                continue
+            slots, at = result
+            total += self._observe_model(model, slots, at)
+            self._last_read[model] = at
+        for model in set(self._last_read) - set(ready):
+            self._forget(model)
+        return total if total > 0 else None
+
+    async def _read_model(
+        self, model: str, states: Mapping[str, str]
+    ) -> tuple[list[dict[str, object]], float]:
+        async with asyncio.timeout(_READ_TIMEOUT_S):
+            slots = await self._read(model, states)
+        return slots, self._clock()
+
+    def _forget(self, model: str) -> None:
+        self._last_read.pop(model, None)
+        for key in [key for key in self._tracks if key[0] == model]:
+            del self._tracks[key]
+
+    def _observe_model(self, model: str, slots: list[dict[str, object]], at: float) -> float:
+        previous = self._last_read.get(model)
+        continuous = previous is not None and at - previous <= _CONTINUOUS_S
+        total = 0.0
+        seen: set[tuple[str, object]] = set()
+        for slot in slots:
+            if not is_prefilling(slot):
+                continue
+            processed = slot.get("n_prompt_tokens_processed")
+            if not isinstance(processed, int):
+                continue
+            key = (model, slot.get("id"))
+            seen.add(key)
+            task = slot.get("id_task")
+            track = self._tracks.get(key)
+            if track is None or track[0] != task:
+                if processed == 0:
+                    rate = PrefillRate(at)
+                elif continuous and previous is not None:
+                    rate = PrefillRate(previous)
+                else:
+                    rate = PrefillRate(at, processed)
+                track = (task, rate)
+                self._tracks[key] = track
+            reading = track[1].observe(processed, at)
+            if reading is not None:
+                total += reading
+        for key in [key for key in self._tracks if key[0] == model and key not in seen]:
+            del self._tracks[key]
+        return total

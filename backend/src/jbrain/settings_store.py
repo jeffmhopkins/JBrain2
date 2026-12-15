@@ -367,6 +367,11 @@ MOLTBOOK_NIGHT_HOUR_DEFAULT = 3
 # the owner turns the behavior off with GROWBOT_PRIORITY_KEY (Settings).
 GROWBOT_PRIORITY_KEY = "growbot_priority"
 GROWBOT_PRIORITY_DEFAULT = True
+# Auto-approve jerv's plans (owner, 2026-12-15: "a toggle that auto approves plans"). On, a
+# plan jerv writes is approved as it is saved and a rewrite that changes its work is approved
+# again, so it runs across turns without a tap. Off unless the owner stored an explicit true:
+# the tap is the guard against a web page talking jerv into work, and only they may drop it.
+PLANS_AUTO_APPROVE_KEY = "plans_auto_approve"
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
 GROWBOT_AWAKE_S = 180.0
 # Whether Jerv may use JControl at all (owner, 2026-12-08: "keep it paired but disable tool
@@ -1285,6 +1290,10 @@ class SqlSettingsStore:
         """Whether a talking creature pauses the worker's background model work. On unless
         the owner stored an explicit `false`."""
         return await self.get(ctx, GROWBOT_PRIORITY_KEY, GROWBOT_PRIORITY_DEFAULT) is not False
+
+    async def plans_auto_approve(self, ctx: SessionContext) -> bool:
+        """Whether jerv's plans are approved as they are saved (the owner's Settings toggle)."""
+        return await self.get(ctx, PLANS_AUTO_APPROVE_KEY, False) is True
 
     async def growbot_awake(self, ctx: SessionContext, now: float | None = None) -> bool:
         """Whether a creature is talking now (its lane's last stamp has not run out) and the

@@ -149,6 +149,7 @@ const STEP_LABELS: Record<string, string> = {
   read_appointments: "Read your appointments",
   read_plan: "Read the plan",
   plan: "Updated the plan",
+  update_task: "Updated a task",
   task_note: "Noted a task's findings",
   save_report: "Saved a research report",
   news_briefing: "Wrote the news briefing",
@@ -183,6 +184,7 @@ const STEP_LABELS: Record<string, string> = {
   generate_image: "Painted a picture",
   generate_music: "Composed a track",
   make_loop: "Made a seamless loop",
+  track_lyrics: "Checked a song's lyrics",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
@@ -493,6 +495,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   add_list_item: ["body"],
   manage_appointment: ["action", "title"],
   plan: ["title"],
+  update_task: ["task_id", "progress"],
   task_note: ["task_id"],
   save_report: ["question"],
   news_briefing: ["preset"],
@@ -587,6 +590,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "sdr_stop",
   // takes no arguments: it reports the box's image and music models
   "generation_models",
+  // a track's id says nothing on its own; the brief carries how many lines were sung
+  "track_lyrics",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",

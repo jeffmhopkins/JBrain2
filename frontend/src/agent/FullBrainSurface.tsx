@@ -321,16 +321,28 @@ export function AgentTranscript({
     chatResizeRo.current = null;
     chatMutations.current?.disconnect();
     chatMutations.current = null;
+    // Each turn is observed too, not just the box: a Thought or Worked body opens by
+    // transitioning its height, an image swaps its placeholder for the picture, and a
+    // retried render re-lays its card. None of that is a DOM mutation past the first
+    // frame, so the view stopped short of the trace's foot (owner, 2026-12-15).
+    let ro: ResizeObserver | null = null;
     if (el && typeof ResizeObserver !== "undefined") {
-      const ro = new ResizeObserver(() => {
+      ro = new ResizeObserver(() => {
         if (stickRef.current) snapToFoot(el, lastTopRef);
       });
       ro.observe(el);
+      for (const child of el.children) ro.observe(child);
       chatResizeRo.current = ro;
     }
     if (el && typeof MutationObserver !== "undefined") {
       let queued = false;
-      const mo = new MutationObserver(() => {
+      const mo = new MutationObserver((records) => {
+        for (const r of records) {
+          if (r.target !== el) continue;
+          for (const n of r.addedNodes) if (n instanceof Element) ro?.observe(n);
+          // An observer holds what it watches: a swapped-out turn would stay in memory.
+          for (const n of r.removedNodes) if (n instanceof Element) ro?.unobserve(n);
+        }
         if (queued || !stickRef.current) return;
         queued = true;
         requestAnimationFrame(() => {
@@ -1613,9 +1625,6 @@ function Bubble({
   );
 }
 
-// How much of a draft call's arguments the live preview shows: the last few lines.
-const DRAFT_PREVIEW_CHARS = 600;
-
 // The common JSON string escapes, undone so markup or prose in an argument reads as written.
 function unescapeJsonText(raw: string): string {
   return raw.replace(/\\(["\\/nrt])/g, (_, c: string) =>
@@ -1627,7 +1636,9 @@ function unescapeJsonText(raw: string): string {
 // long its arguments have grown, and their last few lines. Gone once the call is whole (its
 // step joins the trace where it was called) or the turn settles.
 function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
-  const preview = unescapeJsonText(draft.tail.slice(-DRAFT_PREVIEW_CHARS));
+  // The whole kept tail, not a sliding cut: the window scrolls through it, and a front that
+  // moved on every chunk rewrapped every line in view.
+  const preview = unescapeJsonText(draft.tail);
   // The tail is its own four-line window inside the trace, kept on its newest line, so a
   // long argument doesn't push the reasoning out of view (owner, 2026-12-15).
   const tail = useRef<HTMLSpanElement>(null);

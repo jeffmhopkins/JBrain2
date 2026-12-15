@@ -228,6 +228,30 @@ async def test_only_the_library_columns_take_an_update(maker: async_sessionmaker
             )
 
 
+async def test_the_lyric_check_takes_an_update_and_a_non_owner_reaches_none(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0313: the lyric check joins the column-level grant; the owner-only policy
+    still keeps a non-owner's write from reaching the row."""
+    owner = await _owner_ctx(maker)
+    repo = GeneratedMusicRepo()
+    async with scoped_session(maker, owner) as session:
+        row = await repo.insert(session, **_row())
+        music_id = str(row.id)
+        assert row.lyric_check is None
+    async with scoped_session(maker, NON_OWNER) as session:
+        assert await repo.set_lyric_check(session, music_id, {"state": "done"}) is None
+    async with scoped_session(maker, owner) as session:
+        stored = await repo.set_lyric_check(
+            session, music_id, {"state": "done", "coverage": 0.75, "lines": []}
+        )
+        assert stored is not None and stored.lyric_check == {
+            "state": "done",
+            "coverage": 0.75,
+            "lines": [],
+        }
+
+
 # ---------- the routes ----------
 
 
@@ -341,6 +365,7 @@ def test_generate_list_serve_and_delete(
         "language",
         "mediaType",
         "loopBars",
+        "lyricCheck",
         "title",
         "starred",
         "tags",
@@ -353,7 +378,7 @@ def test_generate_list_serve_and_delete(
         [],
         True,
     )
-    assert (track["lyrics"], track["language"]) == ("", "en")
+    assert (track["lyrics"], track["language"], track["lyricCheck"]) == ("", "en", None)
     assert (track["mediaType"], track["loopBars"]) == ("audio/mpeg", None)
     assert (track["bpm"], track["keyscale"], track["timesignature"]) == (70, "A minor", "4")
     assert fake.last_music is not None and fake.last_music.duration_s == 30.0

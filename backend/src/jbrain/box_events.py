@@ -221,7 +221,7 @@ _SETTLE = """
 # far below where the first ended. A bar that walks backwards is wrong whatever caused it, and
 # the row is the one place both publishers meet.
 # `prefill_tps` is NOT clamped that way, and is overwritten rather than kept: it is a speed, and
-# the publisher (`llm.prefill._PrefillRate`) already holds its last reading between counter
+# the publisher (`llm.prefill.PrefillRate`) already holds its last reading between counter
 # moves. A publish without one is a CURRENT "no prefill speed" — a restarted counter not yet
 # timed, a weights read, a load's closing tick after its warm-up — and keeping the old value
 # would show a finished prefill's speed as if it were still reading.

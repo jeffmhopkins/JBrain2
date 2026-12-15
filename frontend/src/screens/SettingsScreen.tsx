@@ -146,6 +146,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   const [brainStream, setBrainStream] = useState<boolean | null>(null);
   const [growbotPriority, setGrowbotPriority] = useState<boolean | null>(null);
   const [browseLoop, setBrowseLoop] = useState<"fast" | "b1" | null>(null);
+  const [plansAutoApprove, setPlansAutoApprove] = useState<boolean | null>(null);
   // Read the streamed wall-display turns aloud (on-box TTS). Off by default;
   // null until the server answers. Companion to the stream toggle above.
   const [brainReadAloud, setBrainReadAloud] = useState<boolean | null>(null);
@@ -230,6 +231,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
         // On unless the server says off, so an older server that omits it shows the default.
         setGrowbotPriority(s.growbot_priority !== false);
         setBrowseLoop(s.browse_loop ?? "fast");
+        setPlansAutoApprove(s.plans_auto_approve === true);
         applyReadAloud(s);
         setLexicon(s.pronunciation_lexicon ?? {});
         if (s.owner_timezone) setTimezone(s.owner_timezone);
@@ -250,6 +252,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
           setBrainStream(false);
           setGrowbotPriority(true);
           setBrowseLoop("fast");
+          setPlansAutoApprove(false);
           setBrainReadAloud(false);
           setBrainAnswerVoice("kokoro-af_heart");
           setBrainEngine("piper");
@@ -626,6 +629,11 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   function pickBrowseLoop(loop: "fast" | "b1") {
     setBrowseLoop(loop); // optimistic
     void api.updateSettings({ browse_loop: loop }).catch(() => {});
+  }
+
+  function pickPlansAutoApprove(on: boolean) {
+    setPlansAutoApprove(on); // optimistic
+    void api.updateSettings({ plans_auto_approve: on }).catch(() => setPlansAutoApprove(!on));
   }
 
   function pickUpdateFlag(key: keyof UpdateFlags, on: boolean) {
@@ -1646,6 +1654,30 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                       onClick={() => pickBrowseLoop(loop)}
                     >
                       {label}
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <section className="settings-card">
+                <h2 className="settings-label">Auto-approve plans</h2>
+                <p className="settings-meta">
+                  on, a plan the assistant writes is approved as it saves it and keeps going on its
+                  own, one task per turn, with no Approve tap. a change to the plan's tasks is
+                  approved the same way. the tap is what stops a web page from talking the assistant
+                  into new work, so leave it off unless you watch the plans it runs. off by default.
+                </p>
+                <div className="theme-picker" aria-label="Auto-approve plans">
+                  {[true, false].map((on) => (
+                    <button
+                      key={on ? "on" : "off"}
+                      type="button"
+                      aria-pressed={plansAutoApprove === on}
+                      className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
+                      disabled={plansAutoApprove === null}
+                      onClick={() => pickPlansAutoApprove(on)}
+                    >
+                      {on ? "On" : "Off"}
                     </button>
                   ))}
                 </div>
