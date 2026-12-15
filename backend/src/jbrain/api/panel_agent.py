@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.agents import MINECRAFT_DAVE_AGENT
+from jbrain.agent.loop import AWAITING_APPROVAL
 from jbrain.agent.session import PANEL_PLACEHOLDER_TITLE, AgentSessionRepo
 from jbrain.api.brain import apply_pronunciation
 from jbrain.api.deps import DebugDep, OwnerDep, PanelDep
@@ -87,6 +88,7 @@ BUSY_STREAM = "I'm still on your last question. Ask me again once it's answered.
 FAILED = "Sorry, I couldn't finish that just now. Try me again?"
 ASKED = " I've put a question for you in the app."
 STAGED = " It's waiting for your OK in the app."
+PLANNED = " The plan is waiting for your approval in the app."
 MORE = " More in the app."
 
 
@@ -419,6 +421,8 @@ def settle(started: Started, agent: PanelAgent) -> Answer:
     suffix = ""
     if stop == AWAITING_OWNER:
         suffix = ASKED
+    elif stop == AWAITING_APPROVAL:
+        suffix = PLANNED
     elif acc is not None and any("proposal" in step for step in acc.tool_steps()):
         suffix = STAGED
     if not prose and not suffix:
@@ -478,6 +482,8 @@ def waiting(acc: Any, agent: PanelAgent) -> str:
                     asked = asked[:_QUESTION_CHARS].rsplit(" ", 1)[0] + "…"
                 return f"{name} asks: {asked} Answer it in the app."
         return f"{name} has a question for you. Answer it in the app."
+    if acc.stop_reason == AWAITING_APPROVAL:
+        return f"{name} wrote a plan. Approve it in the app."
     for step in steps:
         proposal = step.get("proposal")
         if proposal:

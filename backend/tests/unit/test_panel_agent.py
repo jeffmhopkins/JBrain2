@@ -460,6 +460,9 @@ def test_what_waits_is_said_in_words() -> None:
         "Jerv wants to make a change"
     )
     assert panel_agent.waiting(_acc("Done."), "jerv") == ""
+    # A turn that ended on a plan draft points at the app's approval.
+    planned = _acc("", "awaiting_approval", [{"name": "plan"}])
+    assert panel_agent.waiting(planned, "jerv") == "Jerv wrote a plan. Approve it in the app."
 
 
 def test_jt1_keeps_its_condensed_words_while_jt2_gets_the_whole_answer(
