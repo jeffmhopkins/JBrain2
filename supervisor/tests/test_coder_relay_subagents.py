@@ -404,3 +404,70 @@ async def test_the_agent_is_started_with_the_tap_s_port(tmp_path: Path) -> None:
     assert first.task is not None and first.task.done()
     await agent.stop()
     assert agent.tap is None
+
+
+def test_a_resumed_task_maps_its_child_to_the_new_call() -> None:
+    ev = relay.SubagentEvents()
+    ev.handle(_task())
+    (again,) = _params(ev.handle(_task(call="call_again")))
+    assert again["toolCallId"] == "call_again" and again["update"]["depth"] == 1
+    ev.handle(_part("prt_x", "text"))
+    ev.handle(_assistant())
+    (said,) = _params(ev.handle(_delta("prt_x", "hi")))
+    assert said["toolCallId"] == "call_again"
+
+
+def test_a_delta_naming_its_part_or_message_oddly_writes_nothing() -> None:
+    ev = relay.SubagentEvents()
+    ev.handle(_task())
+    assert ev.handle(_delta(["prt_x"], "x")) == []  # type: ignore[arg-type]
+    assert ev.handle(_delta("prt_x", "x", msg={"a": 1})) == []  # type: ignore[arg-type]
+
+
+async def test_an_unexpected_failure_keeps_the_tap_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(relay, "TAP_RETRY_S", 0.01)
+    tap = relay.SubagentTap(1, relay.ReplayBuffer(1 << 20))
+    calls = 0
+
+    async def broken() -> None:
+        nonlocal calls
+        calls += 1
+        raise TypeError("bug")
+
+    monkeypatch.setattr(tap, "_read_once", broken)
+    tap.start()
+    await _until(lambda: calls >= 2)
+    await tap.stop()
+
+
+async def test_a_chunk_over_the_event_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(relay, "TAP_EVENT_LIMIT", 16)
+    reader = asyncio.StreamReader()
+    reader.feed_data(b"ff\r\n")
+    with pytest.raises(ValueError, match="chunk"):
+        async for _ in relay._body(reader, True):
+            pass
+
+
+async def test_a_crlf_split_across_reads_still_ends_an_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(relay, "TAP_RETRY_S", 0.01)
+    event = _sse(_task()).replace(b"\n", b"\r\n")
+    # Chunks of 7 bytes split the event's CRLFs at every offset somewhere.
+    answer = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + _chunked(
+        event + event[:-1]
+    )
+    server, _ = await _serve([answer])
+    port = server.sockets[0].getsockname()[1]
+    buffer = relay.ReplayBuffer(1 << 20)
+    tap = relay.SubagentTap(port, buffer)
+    tap.start()
+    await _until(lambda: buffer.next_seq == 2)
+    await tap.stop()
+    server.close()
+    await server.wait_closed()

@@ -859,9 +859,15 @@ class SubagentEvents:
         call = part.get("callID")
         if not isinstance(child, str) or not isinstance(call, str):
             return []
-        if child in self.children:
+        known = self.children.get(child)
+        if known is not None and known[1] == call:
             return []
-        if session in self.children:
+        if known is not None:
+            # A resumed task (`task_id`): OpenCode reuses the child session under a new
+            # call, which it now answers.
+            root, _, depth = known
+            self.children.remember(child, (root, call, depth))
+        elif session in self.children:
             root, root_call, depth = self.children[session]
             self.children.remember(child, (root, root_call, depth + 1))
         else:
@@ -880,9 +886,12 @@ class SubagentEvents:
         session = props.get("sessionID")
         if not isinstance(session, str) or session not in self.children:
             return []
-        if props.get("field") != "text" or props.get("messageID") not in self.assistant:
+        msg, part = props.get("messageID"), props.get("partID")
+        if not isinstance(msg, str) or not isinstance(part, str):
             return []
-        kind = self.parts.get((session, props.get("partID")))
+        if props.get("field") != "text" or msg not in self.assistant:
+            return []
+        kind = self.parts.get((session, part))
         delta = _str(props.get("delta"), TAP_TEXT)
         if kind not in ("text", "reasoning") or not delta:
             return []
@@ -921,6 +930,8 @@ async def _body(reader: asyncio.StreamReader, chunked: bool):
         size = int(size_line.split(b";")[0].strip() or b"0", 16)
         if size == 0:
             return
+        if size > TAP_EVENT_LIMIT:
+            raise ValueError("a chunk over the event limit")
         data = await reader.readexactly(size + 2)
         yield data[:-2]
 
@@ -961,6 +972,8 @@ class SubagentTap:
                 log.debug("subagent tap: %s", exc)
             except asyncio.LimitOverrunError:
                 log.warning("subagent tap: an event line over its limit")
+            except Exception:  # noqa: BLE001 - a hostile stream must not stop the tap
+                log.warning("subagent tap failed", exc_info=True)
             await asyncio.sleep(TAP_RETRY_S)
 
     async def _read_once(self) -> None:
@@ -979,8 +992,13 @@ class SubagentTap:
             headers = await _read_head(reader)
             chunked = "chunked" in headers.get("transfer-encoding", "").lower()
             pending = bytearray()
+            carry = b""
             async for data in _body(reader, chunked):
-                pending += data.replace(b"\r\n", b"\n")
+                # A CR that ends a read waits for the next one, so a CRLF split across
+                # two reads is still read as one line end.
+                data = carry + data
+                carry = b"\r" if data.endswith(b"\r") else b""
+                pending += data[: len(data) - len(carry)].replace(b"\r\n", b"\n")
                 while (end := pending.find(b"\n\n")) >= 0:
                     block = bytes(pending[:end])
                     del pending[: end + 2]

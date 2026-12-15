@@ -118,6 +118,9 @@ MAX_SUBAGENT_DEPTH: Final = 4
 MAX_PERSONA: Final = 40
 SUBAGENT_ANSWER_TAIL: Final = 16 * 1024
 SUBAGENT_PERSONA: Final = "subagent"
+# OpenCode's ACP names a `task` call's kind `think`. Its `tool_call` is sent as the call's
+# input starts, well before the child session exists, so a child's start always finds it.
+TASK_CALL: Final = "coder.think"
 # A child step's row word, by its ACP kind (the fan shows the kind, then what it touched).
 SUBAGENT_STEP: Final = {
     "read": "read",
@@ -387,15 +390,24 @@ class Translator:
         return []
 
     def _subagent_started(self, call: str, child: str, update: dict[str, Any]) -> list[ChatEvent]:
-        if child in self.children or call in self.resulted:
+        if self.children.get(child) == call or call in self.resulted:
             return []
-        if len(self.children) >= MAX_SUBAGENTS:
+        if self.calls[call][0] != TASK_CALL:
+            # Only a `task` call starts a child: a fan never hangs off a command or a read.
+            self.skipped["subagent"] += 1
+            return []
+        if child not in self.children and len(self.children) >= MAX_SUBAGENTS:
             self.skipped["subagents"] += 1
             return []
         depth = update.get("depth")
         if not isinstance(depth, int) or isinstance(depth, bool):
             depth = 1
+        # A known child under a new call is a resumed task (`task_id`): OpenCode reuses the
+        # child session, and its row starts over under the call that resumed it.
         self.children[child] = call
+        self.children_done.discard(child)
+        self.child_steps.pop(child, None)
+        self.child_answers.pop(child, None)
         persona = _text(update.get("agent"), MAX_PERSONA) or SUBAGENT_PERSONA
         label = _text(update.get("title"), MAX_TITLE) or persona
         return [

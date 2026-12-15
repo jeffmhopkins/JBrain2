@@ -222,3 +222,25 @@ async def test_a_call_settles_only_its_own_children() -> None:
     (mine, result) = t.interrupted()
     assert isinstance(mine, SubagentDoneEvent) and mine.child_id == CHILD
     assert isinstance(result, ToolResultEvent) and result.tool_call_id == CALL
+
+
+async def test_only_a_task_call_starts_a_child() -> None:
+    t = await _with_task()
+    await t.feed({"sessionUpdate": "tool_call", "toolCallId": "ex", "kind": "execute"})
+    assert t.feed_subagent(_sub(_started(), call="ex")) == []
+    assert t.skipped["subagent"] == 1
+
+
+async def test_a_resumed_task_starts_its_child_over_under_the_new_call() -> None:
+    t = await _with_task()
+    t.feed_subagent(_sub(_started()))
+    t.feed_subagent(_sub(_chunk("agent_message_chunk", "first")))
+    await t.feed({"sessionUpdate": "tool_call_update", "toolCallId": CALL, "status": "completed"})
+    await t.feed({"sessionUpdate": "tool_call", "toolCallId": "again", "kind": "think"})
+    (spawned, _) = t.feed_subagent(_sub(_started(), call="again"))
+    assert isinstance(spawned, SubagentSpawnedEvent) and spawned.tool_call_id == "again"
+    t.feed_subagent(_sub(_chunk("agent_message_chunk", "second"), call="again"))
+    (done, _) = await t.feed(
+        {"sessionUpdate": "tool_call_update", "toolCallId": "again", "status": "completed"}
+    )
+    assert isinstance(done, SubagentDoneEvent) and done.summary == "second"

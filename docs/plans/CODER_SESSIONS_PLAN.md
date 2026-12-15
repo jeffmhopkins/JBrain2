@@ -1688,7 +1688,11 @@ Each model call names its OpenCode session (`x-opencode-session-id`, and a child
 own agent on `coder:<sid>`, `coder-small` on `coder:<sid>:small`, and a child on one of two
 `coder:<sid>:sub<n>` keys (least recently used reused), so a subagent or a title call no
 longer overwrites the agent's cached context, and a sandbox naming endless children still
-claims at most four conversation slots.
+claims at most four conversation slots. That is more pressure on the shared pool than one
+key: with several live sessions, their side keys can push idle jerv conversations out of
+their slots sooner (a dirty one is saved first, so it costs a restore, never the context).
+A resumed task (`task_id`, OpenCode reusing the child session) starts its row over under
+the call that resumed it.
 
 The three new events land in both unions (`backend/src/jbrain/agent/contracts.py`,
 `frontend/src/agent/types.ts`), in `TranscriptAccumulator` and in the share renderer, in C3
