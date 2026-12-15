@@ -639,6 +639,16 @@ class GeneralKnowledgeEvent(BaseModel):
     type: Literal["general_knowledge"] = "general_knowledge"
 
 
+class LoopStoppedEvent(BaseModel):
+    """The router stopped a round that was repeating itself (`llm/repetition.py`). With
+    `retrying` the loop runs the round again once, with a note to the model (its looped
+    answer text, if any, has already moved to the thinking trace); without it the turn ends
+    as `repetition`, the second loop in one turn. Either way the PWA tells the owner."""
+
+    type: Literal["loop_stopped"] = "loop_stopped"
+    retrying: bool
+
+
 class HistoryCompactedEvent(BaseModel):
     """This turn's render moved the replay floor (`history_replay.advance_floor`): older
     results went to stubs, so the prompt no longer extends the last one and the engine
@@ -670,6 +680,7 @@ ChatEvent = Annotated[
     | DoneEvent
     | VerdictEvent
     | GeneralKnowledgeEvent
-    | HistoryCompactedEvent,
+    | HistoryCompactedEvent
+    | LoopStoppedEvent,
     Field(discriminator="type"),
 ]

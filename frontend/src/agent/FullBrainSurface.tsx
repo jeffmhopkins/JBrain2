@@ -1097,7 +1097,9 @@ function Bubble({
     !message.reasoning &&
     livePreviews.length === 0 &&
     liveStatuses.length === 0 &&
-    !hasLiveFan
+    !hasLiveFan &&
+    // A loop stop is told on the turn even before any answer.
+    !message.loops
   ) {
     return null;
   }
@@ -1107,7 +1109,9 @@ function Bubble({
     !message.text &&
     message.tools.length === 0 &&
     message.views.length === 0 &&
-    !message.reasoning
+    !message.reasoning &&
+    !message.loops &&
+    message.stopReason !== "repetition"
   ) {
     return null;
   }
@@ -1376,6 +1380,15 @@ function Bubble({
   // A turn answered from the model's own knowledge with no retrieval carries a calm
   // neutral provenance chip.
   const generalKnowledge = message.generalKnowledge === true;
+  // A round the router stopped for looping is a failure the owner is told about on the turn
+  // itself (owner, 2026-12-15), whether the retry recovered it or the turn ended on it.
+  const loopNote =
+    (message.loops ?? 0) > 0 || message.stopReason === "repetition" ? (
+      <LoopNote
+        gaveUp={message.stopReason === "repetition"}
+        retrying={message.streaming && message.stopReason === undefined}
+      />
+    ) : null;
 
   // A settled spawn turn whose fan was interrupted before it produced a roster (a Stop,
   // a dropped connection, a timeout: the spawn step persisted failed with no
@@ -1439,7 +1452,11 @@ function Bubble({
     const otherViews = viewsToRender.filter((v) => !ANALYSIS_VIEWS.has(v.view));
     const lastAnalysis = analysisViews.length - 1;
     const hasOtherReply =
-      otherViews.length > 0 || staged !== undefined || interruptedSpawn || generalKnowledge;
+      otherViews.length > 0 ||
+      staged !== undefined ||
+      interruptedSpawn ||
+      generalKnowledge ||
+      loopNote !== null;
     return (
       <>
         {message.text.trim() !== "" && (
@@ -1486,6 +1503,7 @@ function Bubble({
             {stagedAffordance}
             {interruptedSpawn && <InterruptedSubagentsNote />}
             {generalKnowledge && <GeneralKnowledgeNote />}
+            {loopNote}
           </div>
         )}
         {standaloneFanBlocks}
@@ -1540,6 +1558,7 @@ function Bubble({
       {stagedAffordance}
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
+      {loopNote}
       {activityLine}
     </>
   );
@@ -1549,7 +1568,11 @@ function Bubble({
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
-    stagedAffordance !== null || interruptedSpawn || generalKnowledge || activityLine !== null;
+    stagedAffordance !== null ||
+    interruptedSpawn ||
+    generalKnowledge ||
+    loopNote !== null ||
+    activityLine !== null;
   if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
   return (
     <>
@@ -2238,6 +2261,26 @@ function GeneralKnowledgeNote(): ReactNode {
         <path d="M12 8h.01" />
       </svg>
       From general knowledge — not your notes
+    </p>
+  );
+}
+
+// A round the router stopped for repeating itself (`loop_stopped`). The amber warning
+// register (DESIGN.md: warning=amber): it is a failure on the turn, retried or final.
+function LoopNote({ gaveUp, retrying }: { gaveUp: boolean; retrying: boolean }): ReactNode {
+  const text = gaveUp
+    ? "Stopped: the model got stuck repeating itself again. Try asking again, or in smaller pieces."
+    : retrying
+      ? "The model got stuck repeating itself. Stopped it and trying that step again…"
+      : "The model got stuck repeating itself once; that step was stopped and redone.";
+  return (
+    <p className="fb-genknow fb-loopnote" role="note">
+      <svg className="fb-genknow-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 2 20h20L12 3Z" />
+        <path d="M12 10v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      {text}
     </p>
   );
 }

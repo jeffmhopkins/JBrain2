@@ -191,6 +191,10 @@ export interface TranscriptMessage {
   /** The tool call being written now (`tool_call_delta`), shown as it grows; cleared when
    * the whole call lands as `tool_call`, or when the turn settles. Live-only. */
   draftCall?: DraftCall | undefined;
+  /** Rounds the router stopped for repeating themselves this turn (`loop_stopped`): each is
+   * reported on the turn (`LoopNote`), the first retried, a second ending the turn. Live-only;
+   * a reopened turn that ended on a loop says so through `stopReason`. */
+  loops?: number;
   /** Reflexion's flag on this turn — absent until a `verdict` event lands. */
   verdict?: Verdict;
   /** Neutral provenance: the turn answered from the model's own knowledge with no
@@ -344,6 +348,11 @@ export function applyEvent(
       // (ActivityLine), so a call landing after answer text still opens Worked.
       break;
     }
+    case "loop_stopped":
+      next.loops = (next.loops ?? 0) + 1;
+      // The looped round's call never ran; its draft goes with it.
+      next.draftCall = undefined;
+      break;
     case "tool_call":
       next.draftCall = undefined;
       next.tools = [

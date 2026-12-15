@@ -358,6 +358,8 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
     ...(t.attachments?.length ? { attachments: t.attachments } : {}),
     ...(typeof t.elapsed_ms === "number" ? { elapsedMs: t.elapsed_ms } : {}),
     ...(t.plan?.length ? { plan: t.plan } : {}),
+    // Only a loop stop replays: it is the one failure the bubble itself reports (`LoopNote`).
+    ...(t.stop_reason === "repetition" ? { stopReason: t.stop_reason } : {}),
   };
 }
 
