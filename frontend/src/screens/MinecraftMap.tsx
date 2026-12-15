@@ -1111,6 +1111,7 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
     setDim("overworld");
     setSel(null);
     setPlayers(null);
+    setPlayersFailed(false);
     setStructs(null);
     setMarks(null);
     setWorldSpawn(null);
@@ -1123,8 +1124,8 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
     needsFit.current = true;
   }
 
-  // The Map row can be tapped before the worlds list has come back; the map then opened on
-  // slot1 and stayed there, saying the loaded world wasn't loaded.
+  // The Map row can be tapped before the worlds list is back: move to the loaded world once
+  // the host knows it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only the host's answer moves it.
   useEffect(() => {
     if (slotSettled.current || host.startSlot === null) return;
