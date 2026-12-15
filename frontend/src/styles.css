@@ -39307,8 +39307,40 @@ button.plan-task-head {
   align-items: center;
   gap: 8px;
 }
-.tv-music-sp {
-  flex: 1;
+/* The music card's actions hold one row at phone width (owner, 2026-12-15): the chips share
+   the row and may shrink, and their icons show only when the row is wide enough to keep the
+   labels. */
+.tv-music-acts.fit {
+  container-type: inline-size;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.tv-music-acts.fit .tv-music-chip {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 10px;
+  gap: 5px;
+}
+.tv-music-acts.fit .tv-music-chip span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-music-acts.fit .tv-music-chip svg {
+  display: none;
+  flex: none;
+}
+@container (min-width: 460px) {
+  .tv-music-acts.fit .tv-music-chip svg {
+    display: block;
+  }
+}
+@container (max-width: 335px) {
+  .tv-music-acts.fit .tv-music-chip {
+    padding: 0 7px;
+    font-size: var(--fs-micro);
+  }
 }
 .tv-music-chip {
   display: inline-flex;
@@ -39329,6 +39361,7 @@ button.plan-task-head {
   background: var(--mu-tint);
 }
 .tv-music-more {
+  flex: none;
   width: 44px;
   height: 44px;
   display: grid;

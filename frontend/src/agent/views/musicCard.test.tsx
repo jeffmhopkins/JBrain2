@@ -136,7 +136,9 @@ describe("generated_music card", () => {
     vi.mocked(api.fetchMusicAudio).mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(await screen.findByRole("button", { name: /Download failed/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Download failed/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("opens a seamless loop with Loop on and downloads it as FLAC", async () => {
@@ -163,7 +165,7 @@ describe("generated_music card", () => {
     show(card());
     await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalledWith(id));
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
     expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
     expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
   });
@@ -171,14 +173,16 @@ describe("generated_music card", () => {
   it("shows a track already added as in the library", async () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
     show(card());
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
   });
 
   it("says so when the add fails, and lets it be tried again", async () => {
     vi.spyOn(api, "fileGeneratedMusic").mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("draws a cover on demand and shows it on the card", async () => {
