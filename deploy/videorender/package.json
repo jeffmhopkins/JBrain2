@@ -1,9 +1,11 @@
 {
   "name": "jbrain-videorender",
   "private": true,
-  "description": "The videorender sidecar's pinned HyperFrames CLI (docs/plans/HTML_VIDEO_PLAN.md).",
+  "description": "The videorender sidecar's pinned HyperFrames CLI, GSAP and d3 (docs/plans/HTML_VIDEO_PLAN.md).",
   "engines": { "node": ">=22.19.0" },
   "dependencies": {
+    "d3": "7.9.2",
+    "gsap": "3.14.2",
     "hyperframes": "0.10.44"
   }
 }

@@ -7,8 +7,9 @@
 # Internal-only AND egress-free: compose puts it on a network declared `internal: true` that
 # only the api shares. Its root filesystem is read-only; each job works in a scratch volume
 # that is wiped per job and at boot. Nothing here may need the internet at run time: fonts
-# are installed, GSAP ships inside the HyperFrames package, and telemetry, update checks and
-# optional installs are off (server.py's child environment).
+# are installed, GSAP (core and plugins) and d3 are npm-pinned beside HyperFrames and copied
+# into every project, and telemetry, update checks and optional installs are off (server.py's
+# child environment).
 #
 # The Playwright Noble base is for Chrome's ~80 runtime libraries, the same reason
 # htmlrender uses it. Its bundled browsers are removed; the browser is the Chrome for Testing
@@ -83,7 +84,12 @@ RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CH
         && test -s /tmp/shots/at-0.5s.png && test -s /tmp/shots/at-1s.png \
         && rm -rf /tmp/shots /tmp/smoke/shots' \
     && rm -rf /tmp/smoke /tmp/smoke.mp4 /tmp/.cache /tmp/.config \
-    && python -c "import server; assert server._gsap_source(), 'GSAP missing'"
+    && python -c "import server; \
+files = server.bundled_files(); \
+want = [server.GSAP_PATH, server.D3_PATH] + [f'vendor/gsap/{p}.min.js' for p in server.GSAP_PLUGINS]; \
+missing = [w for w in want if w not in files]; \
+assert not missing, f'bundled libraries missing: {missing}'; \
+assert files[server.GSAP_PATH].parent.parent.name == 'gsap', 'GSAP is not our pinned package'"
 
 EXPOSE 8000
 

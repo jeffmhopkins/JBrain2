@@ -69,16 +69,77 @@ MIN_FREE_BYTES = int(os.environ.get("VIDEORENDER_MIN_FREE_GB", "8")) * 1024**3
 MAX_ONE_SHOTS = 2
 DISK_CHECK_SECONDS = 2.0
 QUALITIES = {"draft": "draft", "standard": "looks"}
-# GSAP ships inside the HyperFrames package (vendored, so the box needs no CDN). Every
-# project gets it at a fixed path, so a page loads `vendor/gsap.min.js` and the api never
-# ships a copy. Globbed rather than pinned: the version moves with HyperFrames' own.
+# Libraries every project gets at fixed paths, so a page loads `vendor/gsap.min.js` (and
+# whichever plugins it wants) and the api never ships a copy. GSAP and d3 are pinned in our
+# own package.json so core and plugins are always one version; GSAP is the release
+# HyperFrames vendors, and its vendored copy is the fallback if ours is ever missing.
 GSAP_PATH = "vendor/gsap.min.js"
+GSAP_PLUGINS = (
+    "SplitText",
+    "DrawSVGPlugin",
+    "MorphSVGPlugin",
+    "MotionPathPlugin",
+    "CustomEase",
+    "CustomWiggle",
+    "Physics2DPlugin",
+    "TextPlugin",
+    "ScrambleTextPlugin",
+)
+D3_PATH = "vendor/d3.min.js"
+_GSAP_OWN = "gsap/dist/gsap.min.js"
 _GSAP_GLOB = "hyperframes/dist/vendor/npm/gsap@*/dist/gsap.min.js"
+_D3_OWN = "d3/dist/d3.min.js"
+
+
+def _node_modules() -> Path:
+    return Path(CLI).parent.parent  # node_modules/.bin/hyperframes -> node_modules
 
 
 def _gsap_source() -> Path | None:
-    modules = Path(CLI).parent.parent  # node_modules/.bin/hyperframes -> node_modules
+    modules = _node_modules()
+    own = modules / _GSAP_OWN
+    if own.is_file():
+        return own
     return next(iter(sorted(modules.glob(_GSAP_GLOB))), None)
+
+
+def bundled_files() -> dict[str, Path]:
+    """Each bundled file present in the image, by its path in a project. Plugins come from
+    beside whichever core was found, so a page can never mix two GSAP versions."""
+    files: dict[str, Path] = {}
+    gsap = _gsap_source()
+    if gsap is not None:
+        files[GSAP_PATH] = gsap
+        for name in GSAP_PLUGINS:
+            plugin = gsap.parent / f"{name}.min.js"
+            if plugin.is_file():
+                files[f"vendor/gsap/{name}.min.js"] = plugin
+    d3 = _node_modules() / _D3_OWN
+    if d3.is_file():
+        files[D3_PATH] = d3
+    return files
+
+
+def _package_version(file: Path) -> str | None:
+    """`<pkg>/dist/x.js` -> the package's version: HyperFrames' vendored copies carry it in the
+    directory name (`gsap@3.14.2`), npm packages in their package.json."""
+    package = file.parent.parent
+    if "@" in package.name:
+        return package.name.rpartition("@")[2]
+    try:
+        return str(json.loads((package / "package.json").read_text())["version"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def bundled_libs() -> dict[str, object]:
+    files = bundled_files()
+    gsap, d3 = files.get(GSAP_PATH), files.get(D3_PATH)
+    return {
+        "gsap": _package_version(gsap) if gsap else None,
+        "d3": _package_version(d3) if d3 else None,
+        "plugins": [name for name in GSAP_PLUGINS if f"vendor/gsap/{name}.min.js" in files],
+    }
 
 
 # Only what the CLI needs, so nothing of ours leaks into a page's environment. Telemetry,
@@ -204,6 +265,7 @@ async def healthz() -> dict[str, object]:
         "ok": True,
         "cli": Path(CLI).exists(),
         "gsap": _gsap_source() is not None,
+        "libs": bundled_libs(),
         "busy": busy is not None,
         # So a caller that lost track of a render (an api restart) can still stop it.
         "busy_job": busy.id if busy else None,
@@ -253,17 +315,18 @@ def unpack(tar_path: Path, dest: Path) -> None:
     seconds = video_seconds(index.read_text(errors="replace"))
     if seconds > MAX_VIDEO_SECONDS:
         raise HTTPException(413, f"video is {seconds:g} s; the most is {MAX_VIDEO_SECONDS:g} s")
-    gsap = _gsap_source()
-    if gsap is not None:
-        target = dest / GSAP_PATH
+    # The project's own file at a bundled path is never used: the image's copy replaces it,
+    # and a project that blocks the path (a file where `vendor/` goes) is refused.
+    for rel, source in bundled_files().items():
+        target = dest / rel
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.is_dir():
                 shutil.rmtree(target)
             target.unlink(missing_ok=True)
-            shutil.copyfile(gsap, target)
+            shutil.copyfile(source, target)
         except OSError as exc:
-            raise HTTPException(400, f"project's {GSAP_PATH} cannot be replaced") from exc
+            raise HTTPException(400, f"project's {rel} cannot be replaced") from exc
 
 
 # The CLI's progress stages that count video frames (hyperframes 0.10.44: capture and encode;
