@@ -140,7 +140,7 @@ STEP_LABELS: dict[str, str] = {
     "render_chart": "Rendered a chart",
     "render_bars": "Rendered a bar chart",
     "render_html": "Rendered a figure",
-    "canvas": "Drew on a canvas",
+    "canvas": "Worked on a figure",
     "show_canvas": "Showed a canvas",
     "moltbook": "Browsed Moltbook",
     "moltbook_post": "Posted to Moltbook",

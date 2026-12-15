@@ -1,6 +1,6 @@
 # Agent Canvas — Draw, Annotate, Crop — Design Spec
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** W0✅(measured) W1✅ W1b✅ W2✅ W3✅ W4✅ W5✅ W6◻️ W7✅ · **§10 decisions 1–6 ratified by the owner 2026-08-16**
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** W0✅(measured) W1✅ W1b✅ W2✅ W3✅ W4✅ W5✅ W6◻️ W7✅ · **§10 decisions 1–6 ratified by the owner 2026-08-16**
 
 > **W0's measurement is DONE (2026-08-17).** Probed on the live box against
 > `qwen3.8-27b-q4`: the base is **`norm_1000`**, now pinned in `agent/grounding.py` for
@@ -13,6 +13,10 @@
 >
 > W1b added a capability the plan did not originally scope: a general-purpose HTML→PNG renderer
 > (§3b), which is now the sanctioned path for any tool wanting rich visual output.
+> **Superseded in part (2026-12-15):** `docs/plans/FIGURE_TOOL_PLAN.md` folded `render_html` (W7)
+> and `show_canvas` (W3) into `canvas`; §10.1's separate publish verb is reopened and replaced by
+> `show: true`. The sections below are the record of how they were built.
+>
 > **W7 (2026-08-21) cashed that in**: `render_html` is the standalone caller §3b predicted —
 > markup in, an image card out, no photograph and no retained scene — and it is deliberately
 > NOT model-gated, because the gate exists for grounding coordinates and this tool has none.
@@ -629,7 +633,7 @@ per wave, exactly one PR per wave, CI green before merge.
   the silent undercount the detector exists to prevent.
 - Still zero new backend dependencies and zero new containers.
 
-### W7 — `render_html`, the standalone caller of §3b ✅
+### W7 — `render_html`, the standalone caller of §3b ✅ (retired into `canvas`, FIGURE_TOOL_PLAN F2)
 - `agent/htmltools.py` + the `render_html.tool` sidecar: one call renders model-authored
   HTML and shows it, persisted as a `provenance="html"` chat image so `analyze_image` can
   resolve it by id in later turns. `HTML_RENDER_BUDGET` in `loop.py` caps it per turn — one
@@ -691,7 +695,7 @@ per wave, exactly one PR per wave, CI green before merge.
 
 | # | Decision | Chosen |
 |---|---|---|
-| 10.1 | Publish verb | **Separate `show_canvas`** |
+| 10.1 | Publish verb | **Separate `show_canvas`** (reopened 2026-12-15: `show: true` on `canvas`, FIGURE_TOOL_PLAN) |
 | 10.2 | Scene home | **`ToolArtifactRepo`** |
 | 10.3 | Model allowlist | **`qwen3.8-27b` + `qwen3.8-27b-q4` only** |
 | 10.4 | Loop budget | **3 looks / 10 calls / 12 crops** |

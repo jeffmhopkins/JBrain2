@@ -206,7 +206,7 @@ const STEP_LABELS: Record<string, string> = {
   render_chart: "Rendered a chart",
   render_bars: "Rendered a bar chart",
   render_html: "Rendered a figure",
-  canvas: "Drew on a canvas",
+  canvas: "Worked on a figure",
   show_canvas: "Showed a canvas",
   // Moltbook (jmolt) + its observer
   moltbook: "Browsed Moltbook",
@@ -523,6 +523,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   remove_external_video: ["url"],
   render_chart: ["title"],
   render_bars: ["title"],
+  // A caption is given only on the call that shows the figure, so the row names the card.
+  canvas: ["caption"],
   render_html: ["caption"],
   show_canvas: ["caption"],
   moltbook: ["action", "query", "name"],
@@ -617,7 +619,6 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "crop_regions",
   "ocr",
   "transcribe",
-  "canvas",
   "moltbook_vote",
   "spawn_subagent",
   "decompose_research",
