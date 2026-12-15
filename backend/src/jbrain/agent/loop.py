@@ -289,10 +289,12 @@ class ToolCallBudget:
 
 @dataclass
 class FigureGate:
-    """The canvas handler's per-turn answer to "is this model qualified for photo figures
-    and shape marks?". None until the first canvas call of the turn resolves it."""
+    """The canvas handler's per-turn state: its answer to "is this model qualified for
+    photo figures and shape marks?" (None until the first canvas call resolves it), and
+    how many cards each figure has posted this turn."""
 
     qualified: bool | None = None
+    shows: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

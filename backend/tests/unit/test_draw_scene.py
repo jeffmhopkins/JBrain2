@@ -657,7 +657,9 @@ def test_marks_can_still_be_deleted_and_html_used_when_not_allowed() -> None:
 def test_edit_ops_need_a_known_id(name: str) -> None:
     scene, _ = _apply([{"op": "rect", "x": 1, "y": 1, "w": 5, "h": 5}])
     _, report = apply_ops(scene, [{"op": name}, {"op": name, "id": "e9"}])
-    assert f"{name} needs the id" in report.skipped[0]
+    # The refusal names the ids that exist, so the retry can pick one (live, Jerv sent a
+    # `resize` with `width` and no `id` twice in one figure).
+    assert f"{name} needs `id`" in report.skipped[0] and "(e1)" in report.skipped[0]
     assert "no mark 'e9' on this canvas — marks are: e1" in report.skipped[1]
 
 

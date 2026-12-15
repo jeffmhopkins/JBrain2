@@ -135,6 +135,8 @@ UNQUALIFIED = (
     ' the picture in an html component as <img src="jbrain-image:<id>">.'
 )
 
+# Cards one figure may post in a turn: the checked show, and one corrected re-show.
+SHOWS_PER_FIGURE = 2
 # The caption is stored as the card's prompt and read back to the model; a sentence is enough.
 MAX_CAPTION_CHARS = 300
 CLIPPED_NOTE = (
@@ -475,6 +477,10 @@ def build_canvas_handlers(
             shot = await _render(ctx, scene)
 
         card: ToolOutput | None = None
+        held = _held_show(show, ops, scene, ctx)
+        if held:
+            show = False
+            text += held
         if show:
             caption = str(arguments.get("caption", "")).strip()[:MAX_CAPTION_CHARS]
             shown = await _show(ctx, scene, shot, caption)
@@ -506,7 +512,7 @@ def build_canvas_handlers(
         elif isinstance(shot, _Shot) and question:
             text += await _look(ctx, scene, shot, question)
 
-        if card is None:
+        if card is None and not held:
             text += (
                 "\n\nNothing has been shown to the owner yet — pass show: true (with a"
                 f" caption) on the canvas_id {scene.canvas_id} call that finishes the figure."
@@ -562,6 +568,12 @@ def build_canvas_handlers(
             return "the figure is empty — add something before showing it."
         if isinstance(shot, str) or shot is None:
             return shot or "the figure did not render."
+        shown_before = ctx.figure_gate.shows.get(scene.canvas_id, 0)
+        if shown_before >= SHOWS_PER_FIGURE:
+            return (
+                f"this figure has been shown {shown_before} times this turn — that is the"
+                " cap. Say what still needs fixing instead."
+            )
         budget = ctx.canvas_show_budget
         if budget is not None and budget.exhausted:
             return (
@@ -584,6 +596,7 @@ def build_canvas_handlers(
             return str(exc)
         if budget is not None:
             budget.used += 1
+        ctx.figure_gate.shows[scene.canvas_id] = shown_before + 1
         if page:
             # Name the CSS page the image was shot from, not only its 2x pixels: a model
             # checking an overlay against its own markup otherwise rescales every position
@@ -596,10 +609,10 @@ def build_canvas_handlers(
         else:
             size = ""
         summary = (
-            f"Shown to the owner (image_id {row.id}{size}). It stays editable: keep going on"
-            f" canvas_id {scene.canvas_id} and pass show: true again to show the corrected"
-            " version. Describe in a sentence what it shows; do not paste a link and do not"
-            " read it back."
+            f"Shown to the owner (image_id {row.id}{size}). Each show posts a new card, so"
+            " this is the version the owner has: do not show it again this turn unless you"
+            " find a real fault, fixed and checked. Describe in a sentence what it shows; do"
+            " not paste a link and do not read it back."
         )
         if shot.clipped:
             summary += f"\n{CLIPPED_NOTE}"
@@ -607,6 +620,24 @@ def build_canvas_handlers(
         return ToolOutput(summary, view=chat_image_view(row), result_brief=brief)
 
     return {"canvas": canvas_tool}
+
+
+def _held_show(show: bool, ops: list, scene: Scene, ctx: ToolContext) -> str:
+    """Why a `show` is held back, or "" to let it through.
+
+    A model that can see is shown each render, so a show that lands with unseen changes
+    on a placed figure is held: it checks the render first, then shows with no ops (a
+    free call). Live, Jerv passed show with every resize and posted six cards of one
+    figure, two with the text cut off (the owner, 2026-12-14). A flowing card is measured
+    to fit and a blind model has nothing to check with, so both still show in one go."""
+    if not (show and ops and ctx.can_see_images) or scene.flowing:
+        return ""
+    return (
+        "\n\nNot shown yet: these changes haven't been checked. Look at the render attached"
+        " here: nothing cut off, overlapping or misplaced? Fix what is off without show."
+        f" When it is right, call canvas_id {scene.canvas_id} with show: true and no ops"
+        " (that call is free) to post the one card."
+    )
 
 
 def _new_page(arguments: dict, canvas_id: str) -> tuple[Scene, str] | str:

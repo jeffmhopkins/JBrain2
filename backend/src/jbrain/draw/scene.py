@@ -426,7 +426,8 @@ def _edit_one(
     """`move`, `resize`, `set` and `edit`: each rewrites exactly one element by id."""
     target = str(raw.get("id", "")).strip()
     if not target:
-        raise _OpRejected(f'{name} needs the id of an existing mark (e.g. "e3")')
+        known = ", ".join(e.id for e in elements) or "none"
+        raise _OpRejected(f"{name} needs `id`: one of this figure's elements ({known})")
     index = next((i for i, e in enumerate(elements) if e.id == target), None)
     if index is None:
         known = ", ".join(e.id for e in elements) or "none"
@@ -455,7 +456,8 @@ def _edit_one(
 def _delete(elements: list[Element], raw: dict[str, Any]) -> tuple[list[Element], str]:
     target = str(raw.get("id", "")).strip()
     if not target:
-        raise _OpRejected('delete needs the id of an existing mark (e.g. "e3")')
+        known = ", ".join(e.id for e in elements) or "none"
+        raise _OpRejected(f"delete needs `id`: one of this figure's elements ({known})")
     kept = [e for e in elements if e.id != target]
     if len(kept) == len(elements):
         known = ", ".join(e.id for e in elements) or "none"
