@@ -196,12 +196,16 @@ class Job:
     finished: float | None = None
     proc: asyncio.subprocess.Process | None = None
     log_tail: list[str] = field(default_factory=list)
-    # What the render wrote, when the delivery pass replaced it with a smaller file.
-    source_bytes: int | None = None
 
     @property
     def output(self) -> Path:
         return self.dir / "out.mp4"
+
+    @property
+    def source(self) -> Path:
+        """The render's own file, kept when the delivery pass re-encoded `output` for
+        streaming: the download is the full quality the owner asked for."""
+        return self.dir / "source.mp4"
 
     @property
     def poster(self) -> Path:
@@ -217,7 +221,9 @@ class JobOut(BaseModel):
     error: str
     elapsed_s: float
     size_bytes: int | None = None
+    # Set only when a full-quality original sits beside the streaming file.
     source_bytes: int | None = None
+    has_source: bool = False
 
 
 log = logging.getLogger("videorender")
@@ -593,8 +599,9 @@ def delivery_command(info: MediaInfo, source: Path, target: Path) -> list[str] |
 
 
 async def _deliver(job: Job, *, deadline: float) -> None:
-    """Re-encode a render too heavy to stream, or move its index to the front, in place. Any
-    failure keeps the render's own file: a working video beats none."""
+    """Re-encode a render too heavy to stream, keeping its own file as `source` for the
+    download, or move a light one's index to the front in place. Any failure keeps the
+    render's own file as the only one: a working video beats none."""
     info = await probe_media(job.output)
     if info is None:
         log.warning("videorender.deliver_unprobed job=%s", job.id)
@@ -628,10 +635,14 @@ async def _deliver(job: Job, *, deadline: float) -> None:
         if job.proc.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
             why = _brief(err.decode(errors="replace")) or f"ffmpeg exited {job.proc.returncode}"
             return
-        source = job.output.stat().st_size
-        os.replace(target, job.output)
         if "-c:v" in cmd:
-            job.source_bytes = source
+            os.replace(job.output, job.source)
+        try:
+            os.replace(target, job.output)
+        except OSError:
+            if job.source.is_file():
+                os.replace(job.source, job.output)
+            raise
     except Exception as exc:  # noqa: BLE001 - the render's file still stands
         if job.state != "cancelled":
             why = repr(exc)
@@ -666,6 +677,7 @@ async def _make_poster(job: Job) -> None:
 def _out(job: Job) -> JobOut:
     end = job.finished or time.monotonic()
     size = job.output.stat().st_size if job.state == "done" and job.output.is_file() else None
+    source = job.source.stat().st_size if size is not None and job.source.is_file() else None
     return JobOut(
         id=job.id,
         state=job.state,
@@ -675,7 +687,8 @@ def _out(job: Job) -> JobOut:
         error=job.error,
         elapsed_s=round(end - job.started, 1),
         size_bytes=size,
-        source_bytes=job.source_bytes if size is not None else None,
+        source_bytes=source,
+        has_source=source is not None,
     )
 
 
@@ -740,6 +753,16 @@ async def job_output(job_id: str) -> FileResponse:
     if job.state != "done":
         raise HTTPException(409, f"job is {job.state}")
     return FileResponse(job.output, media_type="video/mp4")
+
+
+@app.get("/jobs/{job_id}/source")
+async def job_source(job_id: str) -> FileResponse:
+    job = _job(job_id)
+    if job.state != "done":
+        raise HTTPException(409, f"job is {job.state}")
+    if not job.source.is_file():
+        raise HTTPException(404, "no original: the output is the render's own file")
+    return FileResponse(job.source, media_type="video/mp4")
 
 
 @app.get("/jobs/{job_id}/poster")

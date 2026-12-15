@@ -59,6 +59,9 @@ class RenderJob:
     error: str
     elapsed_s: float
     size_bytes: int | None
+    # The render's own file, kept beside a lighter streaming `output` when the sidecar's
+    # delivery pass re-encoded it. None when the output is the render's own file.
+    source_bytes: int | None = None
 
 
 def remote_references(html: str) -> list[str]:
@@ -90,6 +93,7 @@ def pack_project(files: dict[str, bytes]) -> bytes:
 
 def _job(data: dict[str, object]) -> RenderJob:
     size = data.get("size_bytes")
+    source = data.get("source_bytes") if data.get("has_source") else None
     return RenderJob(
         id=str(data["id"]),
         state=str(data["state"]),
@@ -99,6 +103,7 @@ def _job(data: dict[str, object]) -> RenderJob:
         error=str(data.get("error", "")),
         elapsed_s=float(str(data.get("elapsed_s", 0.0))),
         size_bytes=int(str(size)) if size is not None else None,
+        source_bytes=int(str(source)) if source is not None else None,
     )
 
 
@@ -163,10 +168,19 @@ class VideoRenderClient:
 
     async def stream_output(self, job_id: str) -> AsyncGenerator[bytes, None]:
         """The MP4 in chunks, for passing a long video on without holding it in memory."""
+        async for chunk in self._stream(f"/jobs/{job_id}/output"):
+            yield chunk
+
+    async def stream_source(self, job_id: str) -> AsyncGenerator[bytes, None]:
+        """The render's own full-quality MP4, when `RenderJob.source_bytes` says one exists."""
+        async for chunk in self._stream(f"/jobs/{job_id}/source"):
+            yield chunk
+
+    async def _stream(self, path: str) -> AsyncGenerator[bytes, None]:
         try:
             async with (
                 self._client() as client,
-                client.stream("GET", f"/jobs/{job_id}/output") as resp,
+                client.stream("GET", path) as resp,
             ):
                 if resp.status_code >= 400:
                     await resp.aread()

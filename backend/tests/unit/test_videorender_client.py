@@ -54,6 +54,8 @@ class _Sidecar:
             return httpx.Response(200, json=self._job(state))
         if path == "/jobs/j1/output":
             return httpx.Response(200, content=b"ftyp" + b"v" * 70_000)
+        if path == "/jobs/j1/source":
+            return httpx.Response(200, content=b"ftyp" + b"o" * 90_000)
         if path == "/jobs/j1/poster":
             return httpx.Response(200, content=b"jpeg")
         if path == "/jobs/j1" and request.method == "DELETE":
@@ -80,6 +82,8 @@ class _Sidecar:
             "error": "boom" if state == "failed" else "",
             "elapsed_s": 1.0,
             "size_bytes": 70_004 if state == "done" else None,
+            "source_bytes": 90_004 if state == "done" else None,
+            "has_source": state == "done",
         }
 
 
@@ -136,6 +140,8 @@ def test_the_client_speaks_the_sidecar_api() -> None:
         sidecar.polls = 1
         done = await client.status("j1")
         assert done.state == "done" and done.size_bytes == 70_004
+        assert done.source_bytes == 90_004
+        assert len(b"".join([c async for c in client.stream_source("j1")])) == 90_004
         assert (await client.output("j1")).startswith(b"ftyp")
         assert b"".join([c async for c in client.stream_output("j1")]).startswith(b"ftyp")
         assert await client.poster("j1") == b"jpeg"

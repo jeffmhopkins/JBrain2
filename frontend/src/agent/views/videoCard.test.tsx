@@ -20,6 +20,7 @@ function card(over: Partial<GeneratedVideoStatus> = {}): GeneratedVideoStatus {
     height: 1080,
     fps: 30,
     size_bytes: 12 * 1024 * 1024,
+    source_size_bytes: null,
     quality: "standard",
     recipe: "slideshow",
     error: null,
@@ -84,11 +85,20 @@ describe("generated_video card", () => {
     expect(api.getGeneratedVideo).not.toHaveBeenCalled();
   });
 
-  it("downloads through a link to the video route", () => {
+  it("downloads through the download route, one file when the stream is the render", () => {
     show(card());
-    const link = screen.getByRole("link", { name: /Download/ });
-    expect(link.getAttribute("href")).toBe(`/api/videos/${ID}/video`);
+    const link = screen.getByRole("link", { name: "Download" });
+    expect(link.getAttribute("href")).toBe(`/api/videos/${ID}/download`);
     expect(link.getAttribute("download")).toBe("starport-at-dusk.mp4");
+    expect(screen.getByText("12.0 MB")).toBeInTheDocument();
+  });
+
+  it("streams the lighter file and offers the full-quality original by its size", () => {
+    const { container } = show(card({ source_size_bytes: 371 * 1024 * 1024 }));
+    expect(container.querySelector("video")?.getAttribute("src")).toBe(`/api/videos/${ID}/video`);
+    const link = screen.getByRole("link", { name: "Download original · 371 MB" });
+    expect(link.getAttribute("href")).toBe(`/api/videos/${ID}/download`);
+    expect(screen.getByText("12.0 MB stream")).toBeInTheDocument();
   });
 
   it("polls a render in flight until it is ready, then swaps the player in", async () => {

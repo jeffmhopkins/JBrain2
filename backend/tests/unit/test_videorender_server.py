@@ -646,11 +646,15 @@ def _probe(server: types.ModuleType, data: bytes, tmp_path: Path) -> Any:
 def test_a_render_too_heavy_to_stream_is_re_encoded_in_place(
     client: TestClient, server: types.ModuleType, clips: dict[str, Path], tmp_path: Path
 ) -> None:
-    """The kaleidoscope's 65 Mbps would not play on the owner's phone."""
+    """The kaleidoscope's 65 Mbps would not play on the owner's phone. The render's own file
+    stays beside it, for the download."""
     before = server.moov_first(clips["heavy"]), clips["heavy"].stat().st_size
     job, video = _render(client, server, clips["heavy"])
     assert job["state"] == "done" and job["stage"] == "done"
-    assert job["source_bytes"] == before[1]
+    assert job["source_bytes"] == before[1] and job["has_source"] is True
+    original = client.get(f"/jobs/{job['id']}/source")
+    assert original.status_code == 200
+    assert original.content == clips["heavy"].read_bytes()
     assert job["size_bytes"] == len(video) < before[1] // 4
     info = _probe(server, video, tmp_path)
     assert info is not None
@@ -658,6 +662,9 @@ def test_a_render_too_heavy_to_stream_is_re_encoded_in_place(
     assert info.faststart
     assert not (server.SCRATCH / job["id"] / "deliver.mp4").exists()
     assert (server.SCRATCH / job["id"] / "poster.jpg").is_file()
+    # The api's delete, once it has stored both, takes both.
+    assert client.delete(f"/jobs/{job['id']}").status_code == 200
+    assert not (server.SCRATCH / job["id"]).exists()
 
 
 @needs_ffmpeg
@@ -667,7 +674,8 @@ def test_a_streamable_render_is_left_alone(
     job, video = _render(client, server, clips["light"])
     assert job["state"] == "done"
     assert video == clips["light"].read_bytes()
-    assert job["source_bytes"] is None
+    assert job["source_bytes"] is None and job["has_source"] is False
+    assert client.get(f"/jobs/{job['id']}/source").status_code == 404
 
 
 @needs_ffmpeg
@@ -677,6 +685,8 @@ def test_a_light_render_with_its_index_last_is_only_remuxed(
     assert not server.moov_first(clips["light_moov_last"])
     job, video = _render(client, server, clips["light_moov_last"])
     assert job["state"] == "done" and job["source_bytes"] is None
+    # A remux is the same picture: the one file is the stream and the download.
+    assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
     out = tmp_path / "out.mp4"
     out.write_bytes(video)
     assert server.moov_first(out)
@@ -781,6 +791,27 @@ def test_the_disk_guard_stops_a_delivery_pass_but_keeps_the_render(
     job, video = _render(client, server, clips["heavy"])
     assert job["state"] == "done" and job["error"] == ""
     assert video == clips["heavy"].read_bytes()
+
+
+@needs_ffmpeg
+def test_a_delivery_file_that_cannot_take_its_place_puts_the_render_back(
+    client: TestClient,
+    server: types.ModuleType,
+    clips: dict[str, Path],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_replace = server.os.replace
+
+    def replace(src: object, dst: object) -> None:
+        if Path(str(src)).name == "deliver.mp4":
+            raise OSError("no space left on device")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(server.os, "replace", replace)
+    job, video = _render(client, server, clips["heavy"])
+    assert job["state"] == "done" and job["has_source"] is False
+    assert video == clips["heavy"].read_bytes()
+    assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
 
 
 def test_the_delivery_cap_scales_with_the_frame(server: types.ModuleType) -> None:
