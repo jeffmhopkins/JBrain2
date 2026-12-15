@@ -39,7 +39,7 @@ class LyricFit:
 
 def counts(lyrics: str) -> tuple[int, int]:
     """(sung lines, section-tag lines) in the lyrics; blank lines count as neither."""
-    lines = [line.strip() for line in lyrics.splitlines()]
+    lines = [line.strip() for line in lyrics.split("\n")]
     tags = sum(1 for line in lines if _TAG_LINE.match(line))
     sung = sum(1 for line in lines if line and not _TAG_LINE.match(line))
     return sung, tags
