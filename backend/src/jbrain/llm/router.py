@@ -99,6 +99,10 @@ TASK_DEFAULTS: dict[str, str] = {
     # small slot, so it never evicts the chat's primed prefix. jerv's own tracks need no call:
     # the make-music tool takes the title jerv gives it mid-turn.
     "music.title": "xai:grok-4.3",
+    # Checking a sung track against its lyrics (music/lyric_check.py): the model settles which
+    # doubtful lines the timed whisper transcript shows were sung. Like the title it follows
+    # agent.turn in the small slot, so it never evicts the chat's primed prefix.
+    "music.lyrics": "xai:grok-4.3",
     # A stray foreign-script word in a streamed answer (agent/script_guard.py): one low-tier
     # one-shot names what the marked run meant. It follows agent.turn in the small slot, so the
     # repair runs on the model the owner is talking to and never evicts the chat's prefix.
@@ -163,6 +167,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "entity.disambiguate": "low",
     "research.title": "low",
     "music.title": "low",
+    "music.lyrics": "low",
     "agent.script_repair": "low",
     # One click per call: medium sent no level, so Flash-Next fell to its template's xhigh and
     # thought for up to a minute per click (BROWSER_AGENT_PLAN.md B1, 2026-10-05).
@@ -223,7 +228,7 @@ _PRIMARY_MODEL_TASK = "agent.turn"
 # box). They keep their OWN reasoning effort, and an explicit per-task pin still wins over the
 # follow (see `_resolve_live`). A prompt that passes a `strength` tier opts out.
 _FOLLOW_PRIMARY_MODEL = frozenset(
-    {"research.title", "music.title", "browse.step", "agent.script_repair"}
+    {"research.title", "music.title", "music.lyrics", "browse.step", "agent.script_repair"}
 )
 
 # Capability tiers (a prompt's `strength:`) → "provider:model". A prompt names a

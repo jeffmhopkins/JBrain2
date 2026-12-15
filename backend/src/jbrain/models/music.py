@@ -1,10 +1,10 @@
-"""Generated music ORM + repo (migrations 0301, 0304, 0305, 0306, 0307). `generated_music` is
+"""Generated music ORM + repo (migrations 0301, 0304, 0305, 0306, 0307, 0313). `generated_music` is
 owner-only, like `generated_images`: one row per track the Music launcher or jerv renders,
 recording the result blob and the musical frame it was asked for (tags, length, BPM, key,
 metre, seed, and the lyrics, blank for an instrumental, with their language) so a track can be
 rendered again. That record is immutable; only the library's own columns (name, star, tags,
-whether the library lists it, its cover) take an UPDATE, and the grant is column-level
-to keep it so.
+whether the library lists it, its cover) and the lyric check take an UPDATE, and the grant is
+column-level to keep it so.
 
 `GeneratedMusicRepo` takes the caller's already-RLS-scoped session, so the owner-only firewall
 is Postgres', not these methods'.
@@ -29,7 +29,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy import cast as sa_cast
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -66,6 +66,9 @@ class GeneratedMusic(Base):
     in_library: Mapped[bool] = mapped_column(Boolean, server_default="true")
     # The owner's on-demand cover art (migration 0307), a PNG blob; None until one is made.
     cover_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # What a sung track was heard to sing (migration 0313, music/lyric_check.py); None until
+    # a check runs.
+    lyric_check: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -220,6 +223,25 @@ class GeneratedMusicRepo:
             update(GeneratedMusic)
             .where(GeneratedMusic.id == key)
             .values(cover_sha256=sha256)
+            .execution_options(synchronize_session=False)
+        )
+        row = await self.get(session, music_id)
+        if row is not None:
+            await session.refresh(row)
+        return row
+
+    async def set_lyric_check(
+        self, session: AsyncSession, music_id: str, result: dict[str, Any]
+    ) -> GeneratedMusic | None:
+        """Store a lyric check's result, replacing any earlier one."""
+        try:
+            key = uuid.UUID(music_id)
+        except (ValueError, AttributeError):
+            return None
+        await session.execute(
+            update(GeneratedMusic)
+            .where(GeneratedMusic.id == key)
+            .values(lyric_check=result)
             .execution_options(synchronize_session=False)
         )
         row = await self.get(session, music_id)

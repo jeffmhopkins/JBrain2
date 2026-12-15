@@ -113,6 +113,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "edit_image",
             "generate_music",
             "make_loop",
+            "track_lyrics",
             "generation_models",
             "transcribe",
             "analyze_video",

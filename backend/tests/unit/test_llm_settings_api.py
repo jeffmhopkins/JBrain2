@@ -87,6 +87,7 @@ def test_get_defaults_grok_and_low_for_empty_store(
         "session.title",
         "research.title",
         "music.title",
+        "music.lyrics",
         "browse.step",
         "agent.script_repair",
     }
