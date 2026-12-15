@@ -23,6 +23,7 @@ from sqlalchemy import (
     delete,
     func,
     select,
+    true,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,7 +59,17 @@ class GeneratedImage(Base):
 
 
 class GeneratedImageRepo:
-    """Persists/reads generated-image rows on a caller-supplied RLS-scoped session."""
+    """Persists/reads generated-image rows on a caller-supplied RLS-scoped session.
+
+    `hidden_models` makes a reader that cannot see rows those models made: the agents' copy
+    (main.py) hides the owner's launcher-only renders (the NSFW klein), so no tool can show,
+    edit, analyze or compose one, whatever id it is handed. Such a row reads as missing."""
+
+    def __init__(self, *, hidden_models: frozenset[str] = frozenset()) -> None:
+        self._hidden = hidden_models
+
+    def _visible(self, row: GeneratedImage | None) -> GeneratedImage | None:
+        return None if row is None or row.model in self._hidden else row
 
     async def insert(
         self,
@@ -97,9 +108,11 @@ class GeneratedImageRepo:
             key = uuid.UUID(image_id)
         except (ValueError, AttributeError):
             return None
-        return (
-            await session.execute(select(GeneratedImage).where(GeneratedImage.id == key))
-        ).scalar_one_or_none()
+        return self._visible(
+            (
+                await session.execute(select(GeneratedImage).where(GeneratedImage.id == key))
+            ).scalar_one_or_none()
+        )
 
     async def get_by_prefix(self, session: AsyncSession, prefix: str) -> GeneratedImage | None:
         """The one row whose id starts with `prefix`, or None when none or several do. A
@@ -110,7 +123,7 @@ class GeneratedImageRepo:
             select(GeneratedImage).where(cast(GeneratedImage.id, Text).like(f"{prefix}%")).limit(2)
         )
         found = list(rows.scalars().all())
-        return found[0] if len(found) == 1 else None
+        return self._visible(found[0]) if len(found) == 1 else None
 
     async def list(self, session: AsyncSession, *, limit: int) -> list[GeneratedImage]:
         """The owner's GENERATED rows newest-first (the gallery). RLS-scoped: an owner session
@@ -121,6 +134,7 @@ class GeneratedImageRepo:
         rows = await session.execute(
             select(GeneratedImage)
             .where(GeneratedImage.provenance.is_(None))
+            .where(GeneratedImage.model.not_in(self._hidden) if self._hidden else true())
             .order_by(GeneratedImage.created_at.desc())
             .limit(limit)
         )

@@ -145,6 +145,12 @@ async def test_generate_defaults_to_square(monkeypatch) -> None:
         ({"prompt": "x", "resolution": "tiny", "seed": "lucky"}, "`seed` must be a whole"),
         ({"prompt": "x", "resolution": "tiny", "seed": True}, "`seed` must be a whole"),
         ({"prompt": "x", "resolution": "tiny", "model": "xl"}, "`model` must be standard or hd"),
+        # The owner's launcher-only model is no tool argument at all.
+        (
+            {"prompt": "x", "resolution": "tiny", "model": "flux2-klein-9b-nsfw"},
+            "`model` must be standard or hd",
+        ),
+        ({"prompt": "x", "resolution": "tiny", "model": "nsfw"}, "`model` must be standard or hd"),
     ],
 )
 async def test_generate_refuses_bad_arguments_without_rendering(monkeypatch, args, said) -> None:

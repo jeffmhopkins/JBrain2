@@ -129,12 +129,23 @@ if not wanted:
 
 # Refuse rather than fill the disk the database and the backups share: the next update
 # retries once there is room. Sized from the catalog estimate plus a margin for hf staging.
-# Counted once per distinct file set: generate and edit share the same three klein files, and
-# summing both would ask twice the disk and refuse forever on a box that has room.
+# Counted once per distinct base file set: generate and edit share the same three klein files,
+# and an entry that is a base plus a LoRA shares the base, so summing them would ask twice the
+# disk and refuse forever on a box that has room. A missing LoRA (well under 1 GB) adds 1 GB.
 sets = {}
+loras = set()
 for m in missing_models:
-    sets.setdefault(frozenset((f["dest_subdir"], f["repo_path"]) for f in m["files"]), m["size_gb"])
-need_gb = sum(sets.values()) + 5
+    base = frozenset((f["dest_subdir"], f["repo_path"]) for f in m["files"] if f["dest_subdir"] != "loras")
+    have_base = all(
+        os.path.exists(os.path.join(root, d, os.path.basename(r))) for d, r in base
+    )
+    if base and not have_base:
+        sets.setdefault(base, m["size_gb"])
+    for f in m["files"]:
+        dest = os.path.join(root, f["dest_subdir"], os.path.basename(f["repo_path"]))
+        if f["dest_subdir"] == "loras" and not os.path.exists(dest):
+            loras.add(dest)
+need_gb = sum(sets.values()) + len(loras) + 5
 free_gb = shutil.disk_usage(root).free / 1024**3
 if free_gb < need_gb:
     print(f"[image-models] NOT ENOUGH DISK: need ~{need_gb:.0f} GB, {free_gb:.0f} GB free", flush=True)
