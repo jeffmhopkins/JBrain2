@@ -55,6 +55,7 @@ from jbrain.video.audio_data import (
     jb_audio_js,
     jb_fx_js,
 )
+from jbrain.video.recipes import with_track
 from jbrain.videorender import (
     MAX_PROJECT_BYTES,
     QUALITIES,
@@ -281,6 +282,7 @@ async def build_project(
             raise VideoProjectError(f"{part.what} is over 100 MB")
         total += len(data)
         files[part.path] = data
+    html, _ = with_track(html, manifest)
     if manifest and manifest.get("track"):
         files[JB_AUDIO_PATH] = jb_audio if jb_audio is not None else _helper()
         html = inject_audio_scripts(html)

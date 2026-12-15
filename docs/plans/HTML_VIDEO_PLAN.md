@@ -494,4 +494,6 @@ move gently from t on a 120 BPM grid. The page loads the file itself; nothing in
 `check_video` lists the libraries with a short example page, and Jerv's prompt says to reach
 for them before hand-writing effects. The prompt also has Jerv paint a video's set of pictures
 from its first one (`edit_image` with the first as source, keeping characters and style), the
-way RPG scenes keep their faces, since separate `generate_image` calls drew different girls.
+way RPG scenes keep their faces, since separate `generate_image` calls drew different girls. A hand-written song page that left out its `<audio>` rendered mute, so `build_project` now adds
+the chat's track from 0 s (`recipes.with_track`) to any page that plays no audio of its own,
+and `check_video` says so.

@@ -48,6 +48,7 @@ from jbrain.video.recipes import (
     build_recipe,
     nearest_recipe,
     outline_from_html,
+    with_track,
 )
 from jbrain.video.render import (
     MAX_HTML_BYTES,
@@ -529,6 +530,12 @@ def build_video_make_handlers(
             return str(exc)
         left = MAX_REVISIONS - draft.rounds
         head = f"Draft {draft.id} stored ({left} revision{'s' if left != 1 else ''} left)."
+        if with_track(page, manifest.manifest if manifest else None)[1]:
+            head += (
+                " The page played no audio, so the chat's track plays from 0 s"
+                ' (`<audio id="track">` is added at render); give the page its own `<audio>`'
+                " to change that."
+            )
         try:
             files = await build_project(page, manifest.manifest if manifest else None, blobs)
             packed = pack_project(files)

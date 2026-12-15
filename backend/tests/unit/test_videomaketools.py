@@ -756,3 +756,19 @@ async def test_read_videos_copies_do_not_count_toward_the_hourly_bound() -> None
         assert "holds its page" in await rig.call("read_video", {"video_id": str(row.id)})
     assert {d.origin for d in rig.drafts.rows.values()} == {"read"}
     assert "stored" in await rig.call("check_video", {"html": PAGE}, see=False)
+
+
+async def test_a_page_that_forgot_the_track_is_told_it_plays_anyway() -> None:
+    rig = _rig()
+    track = {
+        "name": "song.mp3",
+        "sha256": await rig.blobs.put(b"mp3"),
+        "audio_data_sha256": await rig.blobs.put(b"window.__audio={}"),
+        "duration_s": 70.0,
+    }
+    rig.assets.add({"pictures": [], "clips": [], "narration": [], "track": track})
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "The page played no audio, so the chat's track plays from 0 s" in out
+    page = PAGE.replace("</div></body>", '<audio src="assets/song.mp3"></audio></div></body>')
+    out = await rig.call("check_video", {"html": page})
+    assert "played no audio" not in out
