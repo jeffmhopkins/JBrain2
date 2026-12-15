@@ -136,7 +136,9 @@ describe("generated_music card", () => {
     vi.mocked(api.fetchMusicAudio).mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(await screen.findByRole("button", { name: /Download failed/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Download failed/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("opens a seamless loop with Loop on and downloads it as FLAC", async () => {
@@ -178,7 +180,9 @@ describe("generated_music card", () => {
     vi.spyOn(api, "fileGeneratedMusic").mockRejectedValue(new Error("offline"));
     show(card());
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toHaveTextContent(
+      "Retry",
+    );
   });
 
   it("draws a cover on demand and shows it on the card", async () => {

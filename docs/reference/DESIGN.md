@@ -2269,7 +2269,7 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
 - **Playback** carries the same star beside the title (outline, amber filled when starred),
   the tags under it, and **Share** among the actions.
 - **jerv's tracks** (the `generated_music` chat card) are not in the library until the card's
-  **Add to library** chip adds one; the chip then shows a check (named *In library*).
+  **Add to library** chip adds one; the chip then reads *Library* with a check (named *In library*).
 - **States**: *Not installed* (the music model's catalog row in the image settings is not enabled)
   locks the form and offers **Install music model**, which opens LLM Settings → On-box models →
   Image models — never a terminal step. *No room* (a 503) is an amber card showing the backend's

@@ -193,7 +193,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
       </div>
       {/* One row on a phone (owner, 2026-12-15): short visible labels, the full action in the
           accessible name, and the icons only once the row has room for them. */}
-      <div className="tv-music-acts">
+      <div className="tv-music-acts fit">
         <button
           type="button"
           className={`tv-music-chip${loop ? " on" : ""}`}
