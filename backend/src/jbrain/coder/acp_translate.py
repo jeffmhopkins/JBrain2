@@ -327,19 +327,19 @@ class Translator:
         runner's `count_completion`). Its prose starts a new paragraph, as after a tool:
         each step's narration otherwise ran on into the last one's. A compaction step opens
         the summary row; the next step of any other kind closes it."""
-        events: list[ChatEvent] = []
         self.tool_since_text = True
         if self.compact_id is not None and not compaction:
-            events.append(self.end_compaction())
-        if compaction and self.compact_id is None:
-            if len(self.calls) >= MAX_CALLS_PER_TURN:
-                raise TurnCapExceeded
-            self.compactions += 1
-            self.compact_id = f"{COMPACT_ID}{self.compactions}"
-            self.summary = ""
-            self.calls[self.compact_id] = (COMPACT_TOOL, {"title": "", "locations": []})
-            events.append(ToolCallEvent(id=self.compact_id, name=COMPACT_TOOL, arguments={}))
-        return self._charge(events)
+            return [self.end_compaction()]
+        if not compaction or self.compact_id is not None:
+            return []
+        if len(self.calls) >= MAX_CALLS_PER_TURN:
+            raise TurnCapExceeded
+        self.compactions += 1
+        call_id = f"{COMPACT_ID}{self.compactions}"
+        opened = self._charge([ToolCallEvent(id=call_id, name=COMPACT_TOOL, arguments={})])
+        self.compact_id, self.summary = call_id, ""
+        self.calls[call_id] = (COMPACT_TOOL, {"title": "", "locations": []})
+        return opened
 
     def end_compaction(self) -> ToolResultEvent:
         assert self.compact_id is not None
@@ -350,7 +350,9 @@ class Translator:
 
     def finish(self) -> list[ChatEvent]:
         """A turn that ended cleanly while compacting: its summary row is done."""
-        return self._charge([self.end_compaction()]) if self.compact_id is not None else []
+        # Uncharged, like the close in `step`: the text in it was charged as it came, and a
+        # raise here would leave the turn's close half done.
+        return [self.end_compaction()] if self.compact_id is not None else []
 
     def _text_delta(self, text: str) -> TextDelta:
         """OpenCode streams each stretch of prose between tool calls with no break of its

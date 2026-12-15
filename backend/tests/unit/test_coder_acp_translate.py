@@ -703,3 +703,16 @@ async def test_folded_text_counts_toward_the_turn_cap() -> None:
     t.step(compaction=True)
     with pytest.raises(TurnCapExceeded):
         await t.feed(_text("agent_thought_chunk", "x" * 501))
+
+
+async def test_a_summary_at_the_cap_still_closes_its_row() -> None:
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    await t.feed(_text("agent_message_chunk", "x" * (500 - t.size)))
+    (result,) = t.finish()
+    assert isinstance(result, ToolResultEvent) and result.ok
+    t = Translator(cap=500)
+    t.step(compaction=True)
+    await t.feed(_text("agent_message_chunk", "x" * (500 - t.size)))
+    (closed,) = t.step(compaction=False)
+    assert isinstance(closed, ToolResultEvent)
