@@ -286,6 +286,21 @@ def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
     assert not app.state.jcode_llm_swap_lock.locked()
 
 
+def test_a_subagent_call_is_placed_on_its_own_key_and_its_usage_named() -> None:
+    usage = {"prompt_tokens": 70, "completion_tokens": 3}
+    chunks = [b'data: {"choices":[],"usage":' + json.dumps(usage).encode() + b"}\n\n"]
+    app, session, _ = _app(upstream=Upstream(chunks))
+    headers = {
+        **AUTH,
+        "x-opencode-session-id": "ses_child",
+        "x-opencode-parent-session-id": "ses_root",
+    }
+    r = _client(app).post(URL, json=_body(stream=True), headers=headers)
+    assert r.status_code == 200
+    assert app.state.kv_prefix.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk:sub0", 0)]
+    assert session.stats.usage[0]["child"] == "ses_child"
+
+
 def test_a_non_streamed_completion_is_scrubbed_whole() -> None:
     body = {
         "choices": [{"message": {"content": "ok"}}],
@@ -796,6 +811,15 @@ def test_a_compaction_call_is_told_to_the_runner_as_one() -> None:
     payload = {**_body(), "messages": [system, {"role": "user", "content": "summarize"}]}
     assert _client(app).post(URL, json=payload, headers=SESSION_AUTH).status_code == 200
     assert runner.steps == [(False, True)]
+    # A subagent child's call runs beside the session's steps, never as one.
+    child = {
+        **SESSION_AUTH,
+        "x-opencode-session-id": "ses_child",
+        "x-opencode-parent-session-id": "ses_root",
+    }
+    app.state.jcode_llm_client_factory = Upstream([json.dumps(body).encode()]).factory
+    assert _client(app).post(URL, json=_body(), headers=child).status_code == 200
+    assert runner.steps[-1] == (True, False)
 
 
 def test_a_completion_the_model_server_answers_busy_is_not_charged() -> None:

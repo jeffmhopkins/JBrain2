@@ -220,6 +220,13 @@ interface Props {
   modelLoad?: ModelLoad | null | undefined;
 }
 
+// Our own snap is the baseline the next scroll is measured from, so a reader's move up
+// reads as one even when the browser coalesced the snap's own scroll event away.
+function snapToFoot(el: HTMLElement, lastTop: { current: number }): void {
+  el.scrollTop = el.scrollHeight;
+  lastTop.current = el.scrollTop;
+}
+
 /** The transcript itself — the scrolling column of turns plus the live status line
  * beneath it. Split out of `FullBrainSurface` so the note screen's Thread tab renders
  * the SAME agent transcript the home conversation surface does (the violet Thought chip,
@@ -254,9 +261,15 @@ export function AgentTranscript({
     if (!el) return;
     // Any move up lets go, even inside the slack: the follow re-pins every frame while the
     // reveal types, so a slow finger drag would otherwise never get clear of the foot.
+    // Only the reader lets go, though (owner, 2026-12-15: a Coder reply ran on below the
+    // fold). Content that shrinks (a trace folding as the answer starts) clamps scrollTop
+    // down, but onto the foot exactly; and content that grows between a snap and its
+    // scroll event leaves the view short of the foot without anyone having moved.
     const movedUp = el.scrollTop < lastTopRef.current - 1;
     lastTopRef.current = el.scrollTop;
-    stickRef.current = !movedUp && el.scrollHeight - el.scrollTop - el.clientHeight <= 64;
+    const fromFoot = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (movedUp && fromFoot > 1) stickRef.current = false;
+    else if (fromFoot <= 64) stickRef.current = true;
   }
 
   // A fresh session snaps to its newest turn regardless of where the last one
@@ -274,7 +287,7 @@ export function AgentTranscript({
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run per transcript change; the effect reads the DOM.
   useLayoutEffect(() => {
     const el = chatRef.current;
-    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
+    if (el && stickRef.current) snapToFoot(el, lastTopRef);
   }, [fb.messages]);
 
   // The status line below the chat (AgentStatusLine) appears, swaps, and hides on
@@ -307,7 +320,7 @@ export function AgentTranscript({
     chatMutations.current = null;
     if (el && typeof ResizeObserver !== "undefined") {
       const ro = new ResizeObserver(() => {
-        if (stickRef.current) el.scrollTop = el.scrollHeight;
+        if (stickRef.current) snapToFoot(el, lastTopRef);
       });
       ro.observe(el);
       chatResizeRo.current = ro;
@@ -319,7 +332,7 @@ export function AgentTranscript({
         queued = true;
         requestAnimationFrame(() => {
           queued = false;
-          if (stickRef.current) el.scrollTop = el.scrollHeight;
+          if (stickRef.current) snapToFoot(el, lastTopRef);
         });
       });
       mo.observe(el, { childList: true, subtree: true, characterData: true });
@@ -1227,7 +1240,9 @@ function Bubble({
           fan={t.fan}
           running={message.streaming}
           onStop={onStop}
-          onOpen={onOpenSession}
+          // A Coder task call's children are OpenCode sessions inside the sandbox, not
+          // jerv sessions: there is nothing here to open.
+          onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
         />
       ),
   );
@@ -2640,7 +2655,11 @@ function StepRow({
             <CoderPlanCard entries={step.todos} />
           </div>
         ) : step.name === "coder.execute" && !grouped ? (
-          <CoderTerminal steps={[step]} />
+          // In the clip like every other rung: the closed row is a zero-height grid track,
+          // and the terminal's own padding and border would show through it as a sliver.
+          <div className="fb-step-di">
+            <CoderTerminal steps={[step]} />
+          </div>
         ) : (
           <div className="fb-step-di">
             {/* The tool's OWN view, above the fixed cascade — the one rung a tool can fill
@@ -2735,8 +2754,26 @@ export function CoderTerminal({ steps }: { steps: readonly ToolStep[] }): ReactN
   const [full, setFull] = useState(false);
   // Roughly what the clamped block shows; past it, offer the rest.
   const lines = steps.reduce((n, s) => n + 1 + (s.summary?.split("\n").length ?? 0), 0);
+  // A terminal shows its newest output (owner, 2026-12-15): the block opens at the bottom
+  // and follows what a running command prints, until the reader scrolls up to read back.
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const stick = useRef(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per output change; the effect reads the DOM.
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [steps, full]);
   return (
-    <div className={`fb-term${full ? " full" : ""}`} role="log" aria-label="Commands">
+    <div
+      ref={boxRef}
+      className={`fb-term${full ? " full" : ""}`}
+      role="log"
+      aria-label="Commands"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
+      }}
+    >
       {steps.map((s) => {
         const command = typeof s.args?.title === "string" ? s.args.title : s.inline;
         const out = s.summary?.replace(/<\/?mark>/g, "").replace(/\s+$/, "");

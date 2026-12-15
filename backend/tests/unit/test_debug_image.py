@@ -104,6 +104,26 @@ async def test_probe_is_refused_by_the_budget_like_any_render(tmp_path: Path) ->
     assert exc.value.status_code == 503 and "6.0 GB free above" in str(exc.value.detail)
 
 
+async def test_probe_refuses_a_launcher_only_model(tmp_path: Path) -> None:
+    """The probe hands its PNG to a token holder; the NSFW model is the owner's screen alone."""
+    request, _, _ = _request(tmp_path)
+    body = debug_image.ProbeRequest(model="flux2-klein-9b-nsfw", include_png=True)
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_probe(body, request, PRINCIPAL)
+    assert exc.value.status_code == 400 and "Image screen only" in str(exc.value.detail)
+
+
+async def test_the_edit_probe_refuses_the_nsfw_edit(tmp_path: Path) -> None:
+    """The edit probe takes uploaded bytes, which the NSFW edit never may."""
+    request, _, _ = _request(tmp_path)
+    body = debug_image.EditProbeRequest(
+        prompt="x", images_base64=["aGk="], model="flux2-klein-9b-nsfw-edit"
+    )
+    with pytest.raises(HTTPException) as exc:
+        await debug_image.image_edit_probe(body, request, PRINCIPAL)
+    assert exc.value.status_code == 400 and "Image screen only" in str(exc.value.detail)
+
+
 async def test_probe_maps_the_other_failures(tmp_path: Path) -> None:
     request, _, _ = _request(tmp_path)
     with pytest.raises(HTTPException) as exc:
@@ -141,6 +161,8 @@ async def test_status_reports_models_and_the_room_above_the_floor(tmp_path: Path
         "flux2-klein-4b-edit": True,
         # The helper provisions the 4B's files only.
         "flux2-klein-9b": False,
+        "flux2-klein-9b-nsfw": False,
+        "flux2-klein-9b-nsfw-edit": False,
         "flux2-klein-9b-edit": False,
         "ace-step-1.5-turbo": False,
         "ace-step-1.5-xl-turbo": False,

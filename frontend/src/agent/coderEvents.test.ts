@@ -81,6 +81,69 @@ describe("Coder events in the live reducer", () => {
   });
 });
 
+describe("A Coder task call's subagent", () => {
+  it("streams the child's steps and answer into the call's fan, then settles it", () => {
+    const m = run([
+      call("t1", "think", [], "Find the slot map"),
+      {
+        type: "subagent_spawned",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        persona: "explore",
+        label: "Find the slot map",
+        depth: 1,
+      },
+      {
+        type: "subagent_progress",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        phase: "working",
+        step: 0,
+        tree_spent: 0,
+        tree_budget: 0,
+      },
+      {
+        type: "subagent_delta",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        channel: "reasoning",
+        text: "hm",
+      },
+      {
+        type: "subagent_tool",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        name: "read",
+        arg: "a.py",
+        ok: true,
+      },
+      {
+        type: "subagent_delta",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        channel: "answer",
+        text: "here",
+      },
+      {
+        type: "subagent_done",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        ok: true,
+        stop_reason: "done",
+        summary: "here",
+        tree_spent: 0,
+        tree_budget: 0,
+      },
+    ]);
+    const child = m.tools[0]?.fan?.children[0];
+    expect(child).toMatchObject({ persona: "explore", status: "done", summary: "here" });
+    expect(child?.liveTrace).toEqual([
+      { kind: "reasoning", text: "hm" },
+      { kind: "tool", name: "read", arg: "a.py", ok: true },
+    ]);
+  });
+});
+
 describe("Coder turns from storage", () => {
   it("puts a stored diff on its step and a snapshot's plan on the turn", () => {
     const turn: TranscriptTurn = {

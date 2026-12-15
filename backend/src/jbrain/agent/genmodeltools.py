@@ -124,7 +124,8 @@ def _line(model: ImageModel, installed: bool) -> str:
 def report(render: ImageRenderService) -> str:
     """The model-facing report. Ordered by the catalog, which is stable, so two calls on the
     same box read the same."""
-    images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit")]
+    # A launcher-only model is the owner's, never jerv's: it is not named to him at all.
+    images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit") and not m.launcher_only]
     music = [m for m in catalog.CATALOG if m.kind == "music"]
     parts = ["Image models (generate_image, edit_image; pick with the `model` argument):"]
     for m in images:

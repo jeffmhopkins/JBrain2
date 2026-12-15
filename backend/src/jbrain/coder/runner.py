@@ -46,7 +46,13 @@ from typing import Any, Final, Protocol
 
 import websockets
 
-from jbrain.agent.contracts import ChatEvent, DoneEvent, TextDelta, UsageEvent
+from jbrain.agent.contracts import (
+    ChatEvent,
+    DoneEvent,
+    SubagentUsageEvent,
+    TextDelta,
+    UsageEvent,
+)
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.run_bus import announce
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -55,6 +61,7 @@ from jbrain.coder.acp_client import (
     FROM_NOW,
     LINE_CAP,
     MAX_QUEUE,
+    SUBAGENT,
     AcpConnection,
     AcpError,
     AgentGone,
@@ -221,6 +228,8 @@ class _Turn:
     acp_id: str | None = None
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     end_reason: str = ""
+    # The turn's translator, once it is driven: a subagent's usage needs its child map,
+    # and a main completion's start is a step of it (`count_completion`).
     translator: Translator | None = None
 
 
@@ -343,7 +352,8 @@ class CoderRunner:
         """The model began answering one of the session's completions: charge the turn, or
         the after-window. Counted then, not when the completion ends, so one the sandbox
         abandons mid-stream is charged too. A main-model one is also the turn's next step
-        (`Translator.step`); `coder-small` (titles) runs beside the steps, not as one."""
+        (`Translator.step`); `small` is one that runs beside the steps (a `coder-small`
+        title, a subagent child's call), not as one."""
         self.busy.pop(sid, None)
         turn = self.turns.get(sid)
         if turn is not None:
@@ -369,6 +379,20 @@ class CoderRunner:
         prompt = usage.get("prompt_tokens")
         output = usage.get("completion_tokens")
         if not isinstance(prompt, int) or not isinstance(output, int):
+            return
+        child = usage.get("child")
+        if child is not None:
+            # A subagent's call fills its own context, not the session's: its fan row's
+            # meter, once the relay has said which task call the child answers.
+            call = turn.translator.children.get(child) if turn.translator else None
+            if call is not None:
+                used = SubagentUsageEvent(
+                    tool_call_id=call,
+                    child_id=child,
+                    used=prompt + output,
+                    context_window=context_window(turn.model),
+                )
+                self._emit(turn, [used])
             return
         event = UsageEvent(
             input_tokens=prompt,
@@ -522,7 +546,10 @@ class CoderRunner:
             if turn.acp_id is None or params.get("sessionId") != turn.acp_id:
                 return
             try:
-                events = await translator.feed(params.get("update"))
+                if SUBAGENT in params:
+                    events = translator.feed_subagent(params[SUBAGENT])
+                else:
+                    events = await translator.feed(params.get("update"))
             except TurnCapExceeded:
                 self._end(turn, "truncated")
                 return

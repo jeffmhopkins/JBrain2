@@ -20,7 +20,9 @@ twice a turn's 48 MiB raw cap), so an api that restarts mid-turn reconnects and 
 the whole turn from the sequence it started at. Lines over 8 MiB (an ACP diff carries
 whole files, far past asyncio's 64 KiB default) are dropped and marked. One `/relay`
 client at a time: a new one replaces the old, which is how a restarted api takes over
-from a socket the old process left half-open.
+from a socket the old process left half-open. The agent is started on a loopback port the
+relay picks, and the relay's `SubagentTap` reads its event stream for the `task` calls'
+child sessions, which OpenCode's ACP never forwards (`_jbrain/subagent` notifications).
 
 In a desktop session (`CODER_DESKTOP=1`, C6b) the relay also keeps the desktop launcher
 running, hands the agent the config overlay that adds the desktop's MCP server, and serves
@@ -47,6 +49,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -178,6 +181,9 @@ class Config:
     model: str = ""
     context: int | None = None
     apt_restore: str = "/usr/local/bin/coder-apt-restore"
+    # Off in tests that fake the agent; `main` turns it on: the agent then serves its
+    # HTTP API on a loopback port the relay picks, and `SubagentTap` reads its events.
+    subagent_tap: bool = False
 
 
 class HttpError(Exception):
@@ -589,6 +595,7 @@ class Agent:
         self.generation = 0
         self.boot = secrets.token_hex(8)
         self._starting: asyncio.Task[None] | None = None
+        self.tap: SubagentTap | None = None
 
     @property
     def running(self) -> bool:
@@ -612,8 +619,17 @@ class Agent:
         overlay = agent_overlay(self.config)
         if overlay is not None:
             env["OPENCODE_CONFIG_CONTENT"] = overlay
+        argv = list(self.config.acp)
+        port = free_loopback_port() if self.config.subagent_tap else None
+        if port is not None:
+            # `opencode acp` always serves its HTTP API (its ACP side is a client of
+            # it); a known port lets the tap read the child sessions' events there too.
+            argv += ["--port", str(port), "--hostname", TAP_HOST]
+        if self.tap is not None:
+            await self.tap.stop()
+            self.tap = None
         self.proc = await asyncio.create_subprocess_exec(
-            *self.config.acp,
+            *argv,
             cwd=cwd,
             env=env,
             stdin=asyncio.subprocess.PIPE,
@@ -630,6 +646,9 @@ class Agent:
         started = relay_event(event="started", generation=self.generation)
         self.buffer.append(KIND_RELAY, started)
         self.pump = asyncio.create_task(self._pump(self.proc, self.err_pump, tail))
+        if port is not None:
+            self.tap = SubagentTap(port, self.buffer)
+            self.tap.start()
 
     async def _pump(
         self,
@@ -693,6 +712,326 @@ class Agent:
             await asyncio.gather(self.pump, return_exceptions=True)
         if self.err_pump is not None:
             self.err_pump.cancel()
+        if self.tap is not None:
+            await self.tap.stop()
+            self.tap = None
+
+
+# The subagent tap. OpenCode's ACP forwards only its own sessions' events, so a
+# `task` call's child session works unseen: the chat got the call and, minutes later,
+# its answer. The tap reads the agent's own event stream (`GET /global/event`, the one
+# its ACP side reads) and forwards each child's steps as `_jbrain/subagent`
+# notifications, numbered in the same replay buffer as the agent's lines, so a
+# reconnecting api replays them too.
+TAP_HOST = "127.0.0.1"
+TAP_PATH = "/global/event"
+TAP_RETRY_S = 1.0
+TAP_CONNECT_TIMEOUT_S = 5.0
+TAP_HEAD_LIMIT = 16 * 1024
+# One event at most: a tool part carries its whole output, far past what is read of it.
+TAP_EVENT_LIMIT = ACP_LINE_LIMIT
+# What the tap remembers at once (children, parts, messages): far more than a turn has.
+TAP_MEMORY = 4096
+TAP_TITLE = 300
+TAP_TEXT = 64 * 1024
+SUBAGENT_METHOD = "_jbrain/subagent"
+TASK_TOOL = "task"
+_TOOL_KINDS = {
+    "bash": "execute",
+    "shell": "execute",
+    "webfetch": "fetch",
+    "edit": "edit",
+    "apply_patch": "edit",
+    "patch": "edit",
+    "write": "edit",
+    "grep": "search",
+    "glob": "search",
+    "read": "read",
+    "task": "think",
+}
+
+
+def free_loopback_port() -> int:
+    """A port free on loopback now, for the agent to bind. Another process could take it
+    first; the agent then fails to start and the next client starts it again."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((TAP_HOST, 0))
+        return s.getsockname()[1]
+
+
+def _str(value: object, cap: int) -> str:
+    return value[:cap] if isinstance(value, str) else ""
+
+
+def _tool_title(tool: str, state: dict) -> str:
+    """What the step was about: OpenCode's own title for it, else its main input."""
+    title = _str(state.get("title"), TAP_TITLE)
+    if title:
+        return title
+    raw = state.get("input")
+    args = raw if isinstance(raw, dict) else {}
+    for key in ("filePath", "command", "pattern", "url", "path", "description"):
+        value = _str(args.get(key), TAP_TITLE)
+        if value:
+            return value
+    return tool[:TAP_TITLE]
+
+
+class _Bounded(dict):
+    """A dict that forgets its oldest entries past `TAP_MEMORY`."""
+
+    def remember(self, key: object, value: object) -> None:
+        self[key] = value
+        while len(self) > TAP_MEMORY:
+            del self[next(iter(self))]
+
+
+class SubagentEvents:
+    """OpenCode events in, `_jbrain/subagent` lines out. Pure: the tap feeds it."""
+
+    def __init__(self) -> None:
+        # child session -> (root session, the root's task call id, depth)
+        self.children = _Bounded()
+        # (session, part id) -> part type, for the deltas that name only the part
+        self.parts = _Bounded()
+        # assistant message ids, so a delta is forwarded only from the model's own text
+        self.assistant = _Bounded()
+        self.done_tools = _Bounded()
+
+    def handle(self, event: object) -> list[bytes]:
+        if not isinstance(event, dict):
+            return []
+        kind = event.get("type")
+        props = event.get("properties")
+        if not isinstance(props, dict):
+            return []
+        if kind == "message.updated":
+            info = props.get("info")
+            if isinstance(info, dict) and info.get("role") == "assistant":
+                msg = info.get("id")
+                if isinstance(msg, str):
+                    self.assistant.remember(msg, True)
+            return []
+        if kind == "message.part.updated":
+            part = props.get("part")
+            return self._part(part) if isinstance(part, dict) else []
+        if kind == "message.part.delta":
+            return self._delta(props)
+        return []
+
+    def _line(self, child: str, update: dict) -> bytes:
+        root, call, _depth = self.children[child]
+        params = {
+            "sessionId": root,
+            "toolCallId": call,
+            "child": child,
+            "update": update,
+        }
+        msg = {"jsonrpc": "2.0", "method": SUBAGENT_METHOD, "params": params}
+        return json.dumps(msg, separators=(",", ":")).encode()
+
+    def _part(self, part: dict) -> list[bytes]:
+        session = part.get("sessionID")
+        part_id = part.get("id")
+        kind = part.get("type")
+        if not isinstance(session, str) or not isinstance(part_id, str):
+            return []
+        if isinstance(kind, str):
+            self.parts.remember((session, part_id), kind)
+        if kind != "tool":
+            return []
+        state = part.get("state")
+        tool = part.get("tool")
+        if not isinstance(state, dict) or not isinstance(tool, str):
+            return []
+        lines: list[bytes] = []
+        if tool == TASK_TOOL:
+            lines += self._task(session, part, state)
+        if session in self.children and state.get("status") in ("completed", "error"):
+            call = part.get("callID")
+            key = (session, call)
+            if isinstance(call, str) and key not in self.done_tools:
+                self.done_tools.remember(key, True)
+                update = {
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call[:200],
+                    "kind": _TOOL_KINDS.get(tool, "other"),
+                    "title": _tool_title(tool, state),
+                    "status": (
+                        "completed" if state["status"] == "completed" else "failed"
+                    ),
+                }
+                lines.append(self._line(session, update))
+        return lines
+
+    def _task(self, session: str, part: dict, state: dict) -> list[bytes]:
+        """A `task` call that names its child session: the child is mapped to the call
+        it answers (a nested one's to its root's), and announced once."""
+        meta = state.get("metadata")
+        child = meta.get("sessionId") if isinstance(meta, dict) else None
+        call = part.get("callID")
+        if not isinstance(child, str) or not isinstance(call, str):
+            return []
+        known = self.children.get(child)
+        if known is not None and known[1] == call:
+            return []
+        if known is not None:
+            # A resumed task (`task_id`): OpenCode reuses the child session under a new
+            # call, which it now answers.
+            root, _, depth = known
+            self.children.remember(child, (root, call, depth))
+        elif session in self.children:
+            root, root_call, depth = self.children[session]
+            self.children.remember(child, (root, root_call, depth + 1))
+        else:
+            self.children.remember(child, (session, call, 1))
+        raw = state.get("input")
+        args = raw if isinstance(raw, dict) else {}
+        update = {
+            "sessionUpdate": "subagent_started",
+            "agent": _str(args.get("subagent_type"), 80),
+            "title": _str(args.get("description"), TAP_TITLE),
+            "depth": self.children[child][2],
+        }
+        return [self._line(child, update)]
+
+    def _delta(self, props: dict) -> list[bytes]:
+        session = props.get("sessionID")
+        if not isinstance(session, str) or session not in self.children:
+            return []
+        msg, part = props.get("messageID"), props.get("partID")
+        if not isinstance(msg, str) or not isinstance(part, str):
+            return []
+        if props.get("field") != "text" or msg not in self.assistant:
+            return []
+        kind = self.parts.get((session, part))
+        delta = _str(props.get("delta"), TAP_TEXT)
+        if kind not in ("text", "reasoning") or not delta:
+            return []
+        update = {
+            "sessionUpdate": (
+                "agent_message_chunk" if kind == "text" else "agent_thought_chunk"
+            ),
+            "content": {"type": "text", "text": delta},
+        }
+        return [self._line(session, update)]
+
+
+async def _read_head(reader: asyncio.StreamReader) -> dict[str, str]:
+    raw = await reader.readuntil(b"\r\n\r\n")
+    if len(raw) > TAP_HEAD_LIMIT:
+        raise ValueError("head over its limit")
+    lines = raw.decode("latin-1").split("\r\n")
+    if not lines[0].startswith("HTTP/1.") or lines[0].split(" ")[1:2] != ["200"]:
+        raise ValueError(f"event stream answered {lines[0][:80]!r}")
+    headers = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(":")
+        if name:
+            headers[name.strip().lower()] = value.strip()
+    return headers
+
+
+async def _body(reader: asyncio.StreamReader, chunked: bool):
+    """The response body as it arrives, de-chunked when it is chunked."""
+    if not chunked:
+        while chunk := await reader.read(READ_CHUNK):
+            yield chunk
+        return
+    while True:
+        size_line = await reader.readuntil(b"\r\n")
+        size = int(size_line.split(b";")[0].strip() or b"0", 16)
+        if size == 0:
+            return
+        if size > TAP_EVENT_LIMIT:
+            raise ValueError("a chunk over the event limit")
+        data = await reader.readexactly(size + 2)
+        yield data[:-2]
+
+
+def sse_data(block: bytes) -> bytes | None:
+    """The `data:` of one SSE event (its lines joined), or None when it has none."""
+    parts = []
+    for line in block.split(b"\n"):
+        line = line.rstrip(b"\r")
+        if line.startswith(b"data:"):
+            parts.append(line[5:].removeprefix(b" "))
+    return b"\n".join(parts) if parts else None
+
+
+class SubagentTap:
+    """Reads the agent's event stream for as long as the agent runs, reconnecting while
+    the agent starts (its server comes up after the process)."""
+
+    def __init__(self, port: int, buffer: ReplayBuffer) -> None:
+        self.port = port
+        self.buffer = buffer
+        self.events = SubagentEvents()
+        self.task: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self.task = asyncio.create_task(self._run())
+
+    async def stop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                await self._read_once()
+            except (OSError, ValueError, asyncio.IncompleteReadError) as exc:
+                log.debug("subagent tap: %s", exc)
+            except asyncio.LimitOverrunError:
+                log.warning("subagent tap: an event line over its limit")
+            except Exception:  # noqa: BLE001 - a hostile stream must not stop the tap
+                log.warning("subagent tap failed", exc_info=True)
+            await asyncio.sleep(TAP_RETRY_S)
+
+    async def _read_once(self) -> None:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(TAP_HOST, self.port, limit=TAP_EVENT_LIMIT),
+            TAP_CONNECT_TIMEOUT_S,
+        )
+        try:
+            writer.write(
+                (
+                    f"GET {TAP_PATH} HTTP/1.1\r\nHost: {TAP_HOST}:{self.port}\r\n"
+                    "Accept: text/event-stream\r\nAccept-Encoding: identity\r\n\r\n"
+                ).encode()
+            )
+            await writer.drain()
+            headers = await _read_head(reader)
+            chunked = "chunked" in headers.get("transfer-encoding", "").lower()
+            pending = bytearray()
+            carry = b""
+            async for data in _body(reader, chunked):
+                # A CR that ends a read waits for the next one, so a CRLF split across
+                # two reads is still read as one line end.
+                data = carry + data
+                carry = b"\r" if data.endswith(b"\r") else b""
+                pending += data[: len(data) - len(carry)].replace(b"\r\n", b"\n")
+                while (end := pending.find(b"\n\n")) >= 0:
+                    block = bytes(pending[:end])
+                    del pending[: end + 2]
+                    self._feed(block)
+                if len(pending) > TAP_EVENT_LIMIT:
+                    raise ValueError("an event over its limit")
+        finally:
+            writer.close()
+
+    def _feed(self, block: bytes) -> None:
+        data = sse_data(block)
+        if data is None:
+            return
+        try:
+            envelope = json.loads(data)
+        except ValueError:
+            return
+        payload = envelope.get("payload") if isinstance(envelope, dict) else None
+        for line in self.events.handle(payload):
+            self.buffer.append(KIND_AGENT, line)
 
 
 def desktop_overlay(config: Config) -> str | None:
@@ -1316,11 +1655,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error("usage: coder-relay [--check]")
         return 2
     desktop = os.environ.get("CODER_DESKTOP") == "1"
-    context = parse_context(os.environ.get("CODER_CONTEXT"))
     config = Config(
         desktop=DESKTOP_ARGV if desktop else (),
         model=os.environ.get("CODER_MODEL", ""),
-        context=context,
+        context=parse_context(os.environ.get("CODER_CONTEXT")),
+        subagent_tap=True,
     )
     asyncio.run(run(config))
     return 0

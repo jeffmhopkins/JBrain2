@@ -182,10 +182,11 @@ describe("CoderSessionScreen", () => {
   it("opens the session's own chat and renders its plan, Worked rows and diff", async () => {
     const d = deps();
     const { container } = render(
-      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />,
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} onOpenVitals={vi.fn()} />,
     );
     expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
+    expect(screen.getByRole("button", { name: /^Box vitals/ })).toBeInTheDocument();
     // One chat UI with jerv's: no Coder-only view to switch to.
     expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();
@@ -217,6 +218,36 @@ describe("CoderSessionScreen", () => {
     fireEvent.click(screen.getByText("Edited a file"));
     expect(container.querySelector(".cdiff-ln.add")).toHaveTextContent("new");
     expect(container.querySelector(".cdiff-ln.del")).toHaveTextContent("old");
+  });
+
+  it("keeps a lone command's terminal inside its closed step's clip", async () => {
+    const turns: TranscriptTurn[] = [
+      { role: "user", content: "log", tools: [] },
+      {
+        role: "assistant",
+        content: "Done.",
+        tools: [
+          {
+            id: "x1",
+            name: "coder.execute",
+            ok: true,
+            args: { title: "git log" },
+            summary: "abc",
+            sources: [],
+          },
+        ],
+      },
+    ];
+    const d = stubFullBrainDeps({
+      listSessions: vi.fn(async () => [CHAT]),
+      getTranscript: vi.fn(async () => turns),
+    });
+    render(<CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Worked/ }));
+    const term = screen.getByRole("log", { name: "Commands" });
+    // The clip is what hides a closed step's detail; outside it the block's own padding
+    // and border showed as a sliver under every command row.
+    expect(term.parentElement).toHaveClass("fb-step-di");
   });
 
   it("reads the desktop's steps as what the agent did on screen, in the answer's foot", async () => {
