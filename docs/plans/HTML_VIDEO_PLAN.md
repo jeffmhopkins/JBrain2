@@ -492,4 +492,6 @@ t - k/fps rather than keeping state, grain is seeded per frame, and canvas work 
 `JBFX.drawLoop`, which composes with the timeline's own `onUpdate`. Without a track the drawers
 move gently from t on a 120 BPM grid. The page loads the file itself; nothing injects it.
 `check_video` lists the libraries with a short example page, and Jerv's prompt says to reach
-for them before hand-writing effects.
+for them before hand-writing effects. The prompt also has Jerv paint a video's set of pictures
+from its first one (`edit_image` with the first as source, keeping characters and style), the
+way RPG scenes keep their faces, since separate `generate_image` calls drew different girls.
