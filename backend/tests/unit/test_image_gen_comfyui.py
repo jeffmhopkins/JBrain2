@@ -315,8 +315,10 @@ async def test_http_error_raises_image_gen_error() -> None:
 PID = "abc123"
 
 
-def _prog(value: int, total: int, prompt_id: str = PID) -> str:
-    data = {"value": value, "max": total, "prompt_id": prompt_id}
+def _prog(value: int, total: int, prompt_id: str = PID, node: str | None = None) -> str:
+    data: dict[str, object] = {"value": value, "max": total, "prompt_id": prompt_id}
+    if node is not None:
+        data["node"] = node
     return json.dumps({"type": "progress", "data": data})
 
 
@@ -373,6 +375,23 @@ async def test_drive_ws_ignores_another_runs_messages() -> None:
     assert ticks == [5]  # the foreign prompt_id's progress was skipped
 
 
+async def test_drive_ws_drops_the_decoders_tile_ticks() -> None:
+    # The tiled VAE decode reports its own 1..N progress after the sampler ends; relayed, it
+    # restarted the live card at "step 1 / 40". Only the sampler node's ticks pass.
+    ticks: list[tuple[int, int]] = []
+    frames: list[str | bytes] = [
+        _prog(2, 4, node="17"),
+        _prog(4, 4, node="17"),
+        _prog(1, 40, node="18"),
+        _prog(40, 40, node="18"),
+        _executing_null(),
+    ]
+    await _bare()._drive_ws(
+        _FakeWs(frames), PID, lambda s, t, p: ticks.append((s, t)), samplers=frozenset({"17"})
+    )
+    assert ticks == [(2, 4), (4, 4)]
+
+
 async def test_drive_ws_raises_interrupted_on_stop() -> None:
     frames: list[str | bytes] = [
         _prog(5, 20),
@@ -404,10 +423,13 @@ def test_ws_url_swaps_scheme_and_carries_client_id() -> None:
 async def test_generate_over_websocket_drives_progress_and_returns_final() -> None:
     # End-to-end live path against a real loopback ws server (scripted frames) + a
     # mocked HTTP transport for /prompt + /history + /view.
+    # The template's sampler is node 11 and its tiled decode node 12: the decode's tile
+    # count must not reach the callback.
     frames: list[str | bytes] = [
-        _prog(5, 20),
+        _prog(5, 20, node="11"),
         _preview_frame(b"jpg"),
-        _prog(20, 20),
+        _prog(20, 20, node="11"),
+        _prog(3, 40, node="12"),
         _executing_null(),
     ]
 

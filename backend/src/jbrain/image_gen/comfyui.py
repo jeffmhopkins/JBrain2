@@ -41,6 +41,14 @@ OnProgress = Callable[[int, int, bytes | None], None]
 # event type 1 is PREVIEW_IMAGE.
 _WS_PREVIEW_EVENT = 1
 
+# The node classes whose progress IS the sampler's step count. Other nodes report progress
+# on the same socket message (the tiled VAE decode counts its tiles, 1..40 on a 1 MP edit),
+# and relaying those made the live card restart its bar from "step 1 / 40" right after the
+# sampler finished — so only these nodes' ticks reach `on_progress`.
+_SAMPLER_CLASSES = frozenset(
+    {"SamplerCustomAdvanced", "SamplerCustom", "KSampler", "KSamplerAdvanced"}
+)
+
 # A FLUX.2 klein render is seconds of sampling, but a cold one first reads ~16 GB of weights
 # and the old Qwen-Image graphs took minutes; budget generously so a slow load never times
 # out mid-render. The poll loop returns as soon as the image lands, so a large ceiling costs
@@ -479,7 +487,14 @@ class ComfyUiImageGen:
                 self._ws_url(client_id), open_timeout=self._timeout
             ) as ws:
                 prompt_id = await self._submit(workflow, client_id=client_id)
-                await asyncio.wait_for(self._drive_ws(ws, prompt_id, on_progress), limit)
+                samplers = frozenset(
+                    node_id
+                    for node_id, node in workflow.items()
+                    if node.get("class_type") in _SAMPLER_CLASSES
+                )
+                await asyncio.wait_for(
+                    self._drive_ws(ws, prompt_id, on_progress, samplers=samplers), limit
+                )
         except ImageGenError:
             raise  # interrupt / execution error already shaped
         except TimeoutError as exc:
@@ -490,7 +505,12 @@ class ComfyUiImageGen:
         return await self._await(prompt_id, output, limit)
 
     async def _drive_ws(
-        self, ws: AsyncIterable[str | bytes], prompt_id: str, on_progress: OnProgress
+        self,
+        ws: AsyncIterable[str | bytes],
+        prompt_id: str,
+        on_progress: OnProgress,
+        *,
+        samplers: frozenset[str] = frozenset(),
     ) -> None:
         """Relay sampling progress: emit `on_progress` once per sampler step with the
         latest preview, and return when our prompt finishes (executing → node null).
@@ -500,7 +520,8 @@ class ComfyUiImageGen:
         approximation, not the full VAE) and sends a progress + b_preview frame every
         step over /ws, so relaying each one is just a base64 + SSE — no extra render
         cost. We only suppress a repeat at the same step so a duplicate message isn't a
-        redundant tick."""
+        redundant tick. With `samplers`, a tick from any other node (the decode) is dropped;
+        a tick naming no node is kept, as older ComfyUI builds omit it."""
         last_value = -1
         preview: bytes | None = None
         async for raw in ws:
@@ -519,6 +540,9 @@ class ComfyUiImageGen:
                 continue
             mtype = msg.get("type")
             if mtype == "progress":
+                node = data.get("node")
+                if samplers and node is not None and str(node) not in samplers:
+                    continue
                 total = int(data.get("max") or 0)
                 value = int(data.get("value") or 0)
                 if total > 0 and value != last_value:

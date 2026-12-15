@@ -6,6 +6,7 @@ import {
   AgentStatusLine,
   CoderTerminal,
   FullBrainSurface,
+  renderProgress,
   resolveSelectionClamp,
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
@@ -917,6 +918,70 @@ describe("FullBrainSurface", () => {
     expect(media?.querySelector(".tv-genimg")).not.toBeNull();
     // The Worked disclosure rides the reply bubble (the turn still ran one tool).
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
+  });
+
+  it("runs one steady bar from the sampler's steps into the finish", async () => {
+    // The sampler's steps fill the bar's first stretch; once the last one lands the card
+    // says "finishing…" and keeps creeping on, never restarting at "step 1".
+    let release: () => void = () => {};
+    const atLastStep = new Promise<void>((r) => {
+      release = r;
+    });
+    let next: () => void = () => {};
+    const midway = new Promise<void>((r) => {
+      next = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "g1", name: "edit_image", arguments: { prompt: "a duck" } };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "g1",
+        step: 2,
+        total: 4,
+        preview: "data:image/jpeg;base64,AAA",
+      };
+      await midway;
+      yield {
+        type: "tool_progress",
+        tool_call_id: "g1",
+        step: 4,
+        total: 4,
+        preview: "data:image/jpeg;base64,BBB",
+      };
+      await atLastStep;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "add a duck" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByText("step 2 of 4");
+    expect(screen.getByText("43%")).toBeInTheDocument();
+    next();
+    await screen.findByText("finishing…");
+    const pct = Number.parseInt(document.querySelector(".fb-genprev-pct")?.textContent ?? "", 10);
+    expect(pct).toBeGreaterThanOrEqual(85);
+    release();
+  });
+
+  it("maps sampler steps and the finish onto one rising bar and a falling blur", () => {
+    const start = renderProgress(0, 4, 0);
+    const mid = renderProgress(2, 4, 0);
+    const last = renderProgress(4, 4, 0);
+    const later = renderProgress(4, 4, 5000);
+    const much = renderProgress(4, 4, 600_000);
+    expect([start.pct, mid.pct, last.pct]).toEqual([0, 42.5, 85]);
+    expect(later.pct).toBeGreaterThan(last.pct);
+    // The creep never claims done: only the final image ends the card.
+    expect(much.pct).toBeLessThanOrEqual(99);
+    expect(start.blur).toBeGreaterThan(mid.blur);
+    // The latent preview never goes crisp: it bottoms out at the floor the final view's
+    // placeholder holds, so the hand-off doesn't jump.
+    expect(last.blur).toBe(later.blur);
+    expect(last.blur).toBeGreaterThan(0);
+    // No step count yet is the "preparing" state.
+    expect(renderProgress(0, 0, 0).pct).toBe(0);
   });
 
   it("tucks the Thinking/Worked foot inside the analysis card as one unified component", async () => {

@@ -16152,7 +16152,7 @@ button.small {
   inset: 0;
   height: 100%;
   object-fit: cover;
-  transition: opacity 0.35s ease;
+  transition: opacity 0.9s ease;
 }
 .fb-shell .tv-genimg-ph {
   position: absolute;
@@ -16160,8 +16160,14 @@ button.small {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: blur(8px);
-  transform: scale(1.06);
+  /* blur is inline (PREVIEW_BLUR_FLOOR), matching the live card's last frame; the same
+     hair of scale keeps the blur's soft edge off the frame */
+  transform: scale(1.04);
+  transition: opacity 0.9s ease;
+  pointer-events: none;
+}
+.fb-shell .tv-genimg-ph.gone {
+  opacity: 0;
 }
 .fb-shell .tv-genimg-skeleton {
   position: absolute;
@@ -16476,7 +16482,8 @@ button.small {
 .fb-shell .fb-genprev-stage {
   position: absolute;
   inset: 0;
-  transition: filter 0.45s ease;
+  /* ticks land seconds apart, so a long glide keeps the sharpening continuous */
+  transition: filter 1.6s ease-out;
 }
 .fb-shell .fb-genprev-img {
   position: absolute;
@@ -16547,7 +16554,7 @@ button.small {
   display: block;
   height: 100%;
   background: var(--amber);
-  transition: width 0.45s ease;
+  transition: width 0.6s ease-out;
 }
 /* The bracket states (preparing / finalizing) have no percent to show, so the bar
    runs an indeterminate amber stripe sliding left→right instead of a fixed width. */
@@ -16697,6 +16704,15 @@ button.small {
   position: absolute;
   inset: 0;
   clip-path: inset(0 0 0 var(--pos, 50%));
+}
+/* A fresh edit opens on the whole AFTER, then the wipe glides to the middle once. Only
+   then: a transition on a drag would make the handle lag the finger. */
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-after {
+  transition: clip-path 1.1s ease-in-out;
+}
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-handle,
+.fb-shell .tv-genimg-cmpwrap.revealing .tv-genimg-thumb {
+  transition: left 1.1s ease-in-out;
 }
 .fb-shell .tv-genimg-lbl {
   position: absolute;
