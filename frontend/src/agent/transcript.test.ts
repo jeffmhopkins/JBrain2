@@ -134,8 +134,8 @@ describe("applyEvent reducer", () => {
       chars: 16,
       tail: '{"html": "<h1>Hi',
     });
-    // Writing a call is not thinking.
-    expect(ms[0]?.thinking).toBe(false);
+    // The draft leaves the thinking state alone (the reasoning before it set it).
+    expect(ms[0]?.thinking).toBe(true);
     // A second call in the round starts its own draft.
     ms = applyEvent(ms, { type: "tool_call_delta", index: 1, name: "show", text: "{", chars: 1 });
     expect(ms[0]?.draftCall).toEqual({ index: 1, name: "show", chars: 1, tail: "{" });
