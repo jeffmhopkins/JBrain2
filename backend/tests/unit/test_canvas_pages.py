@@ -713,3 +713,45 @@ async def test_one_figure_posts_at_most_two_cards_a_turn(monkeypatch) -> None:
     # A new turn starts a new count.
     again = await canvas({"canvas_id": canvas_id, "show": True}, _ctx(can_see_images=True))
     assert isinstance(again, ToolOutput) and len(persisted) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_shown_figure_is_never_nudged_to_show_again(monkeypatch) -> None:
+    canvas, _r, _p = _build(monkeypatch)
+    ctx = _ctx(can_see_images=True)
+    first = await canvas({"height": 600, "ops": [_PLACED]}, ctx)
+    canvas_id = first.split()[1]
+    await canvas({"canvas_id": canvas_id, "show": True}, ctx)
+    edited = await canvas(
+        {"canvas_id": canvas_id, "ops": [{"op": "move", "id": "e1", "dx": 5}]}, ctx
+    )
+    assert "Nothing has been shown" not in edited and "already has" in edited
+    await canvas({"canvas_id": canvas_id, "show": True}, ctx)
+    capped = await canvas({"canvas_id": canvas_id, "show": True}, ctx)
+    assert "shown 2 times" in capped and "Nothing has been shown" not in capped
+
+
+@pytest.mark.asyncio
+async def test_a_photo_figure_s_show_with_changes_is_held_too(monkeypatch) -> None:
+    canvas, _r, persisted = _build(monkeypatch)
+    out = await canvas(
+        {
+            "on_attachment_id": "att-1",
+            "ops": [{"op": "rect", "x": 1, "y": 1, "w": 9, "h": 9}],
+            "show": True,
+        },
+        _ctx(can_see_images=True),
+    )
+    assert persisted == [] and "Not shown yet" in out
+
+
+@pytest.mark.asyncio
+async def test_a_show_whose_ops_all_failed_is_not_held(monkeypatch) -> None:
+    canvas, _r, persisted = _build(monkeypatch)
+    ctx = _ctx(can_see_images=True)
+    first = await canvas({"height": 600, "ops": [_PLACED]}, ctx)
+    canvas_id = first.split()[1]
+    out = await canvas(
+        {"canvas_id": canvas_id, "ops": [{"op": "resize", "w": 10}], "show": True}, ctx
+    )
+    assert "Not shown yet" not in out and len(persisted) == 1

@@ -477,7 +477,7 @@ def build_canvas_handlers(
             shot = await _render(ctx, scene)
 
         card: ToolOutput | None = None
-        held = _held_show(show, ops, scene, ctx)
+        held = _held_show(show and bool(report.applied) and isinstance(shot, _Shot), scene, ctx)
         if held:
             show = False
             text += held
@@ -513,10 +513,17 @@ def build_canvas_handlers(
             text += await _look(ctx, scene, shot, question)
 
         if card is None and not held:
-            text += (
-                "\n\nNothing has been shown to the owner yet — pass show: true (with a"
-                f" caption) on the canvas_id {scene.canvas_id} call that finishes the figure."
-            )
+            if ctx.figure_gate.shows.get(scene.canvas_id):
+                text += (
+                    "\n\nThe owner already has this figure's last shown version; these"
+                    " changes are not shown."
+                )
+            else:
+                text += (
+                    "\n\nNothing has been shown to the owner yet — pass show: true (with a"
+                    f" caption) on the canvas_id {scene.canvas_id} call that finishes the"
+                    " figure."
+                )
         if card is not None:
             return ToolOutput(text, view=card.view, result_brief=card.result_brief, images=pictures)
         return ToolOutput(text, images=pictures) if pictures else text
@@ -622,15 +629,16 @@ def build_canvas_handlers(
     return {"canvas": canvas_tool}
 
 
-def _held_show(show: bool, ops: list, scene: Scene, ctx: ToolContext) -> str:
-    """Why a `show` is held back, or "" to let it through.
+def _held_show(show_changes: bool, scene: Scene, ctx: ToolContext) -> str:
+    """Why a `show` is held back, or "" to let it through. `show_changes` is a show on a
+    call whose ops changed the figure and whose render came back.
 
     A model that can see is shown each render, so a show that lands with unseen changes
     on a placed figure is held: it checks the render first, then shows with no ops (a
     free call). Live, Jerv passed show with every resize and posted six cards of one
     figure, two with the text cut off (the owner, 2026-12-14). A flowing card is measured
     to fit and a blind model has nothing to check with, so both still show in one go."""
-    if not (show and ops and ctx.can_see_images) or scene.flowing:
+    if not (show_changes and ctx.can_see_images) or scene.flowing:
         return ""
     return (
         "\n\nNot shown yet: these changes haven't been checked. Look at the render attached"

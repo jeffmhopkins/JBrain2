@@ -102,7 +102,7 @@ params:
       description: "pixels (default) or norm1000. With norm1000, every x, y, x2, y2, w, h, dx and dy in this call runs 0-1000 across the area you place in (x and w across, y and h down, 0,0 top-left) whatever its pixel size. Text size and stroke stay pixels."
     show:
       type: boolean
-      description: Post the figure to the owner as a card. Nothing reaches the owner without it, and every show is a new card in the chat, so show each figure ONCE, when it is right. A card with no height can show in the call that writes it. A placed figure (a height, or a photo) shows on its own call with no ops, after you have checked the render; a show sent with ops is held back until you have.
+      description: Post the figure to the owner as a card. Nothing reaches the owner without it, and every show is a new card in the chat, so show each figure ONCE, when it is right. A card with no height can show in the call that writes it. If you can see the render, a placed figure (a height, or a photo) shows on its own call with no ops, after you have checked it; a show sent with changes is held back until you have.
     caption:
       type: string
       description: A short caption for the card when you show it, e.g. "Three plans compared".
@@ -164,8 +164,9 @@ coordinates. You get twelve calls and six cards per turn.
 
 **Showing: once, when it is right.** Nothing reaches the owner until a call passes
 `show: true`, and every show is another card in the chat, so drafts stay private: draft,
-check the render, fix, check again, and only then show. A placed figure shows on a call of
-its own — `canvas_id` and `show: true`, no ops — so what you show is what you last saw. Show
+check the render, fix, check again, and only then show. If you can see the render, a placed
+figure shows on a call of its own — `canvas_id` and `show: true`, no ops — so what you show
+is what you last saw. Show
 a figure again only for a real fault you have since fixed and checked. The app renders the
 card itself; never paste a link or read the figure back in prose — say in a sentence what
 it shows.
