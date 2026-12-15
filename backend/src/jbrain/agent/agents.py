@@ -155,6 +155,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "make_video",
         "check_video",
         "read_video",
+        # Watch a render or an attached video in jerv's own context, a span at a time. Hidden
+        # on a turn whose model cannot take video; dropped from the registry without ffmpeg.
+        "watch_video",
         "analyze_stream",
         # The radio pair (SDR_RADIO_PLAN.md D7): tune the owner's USB SDR and release
         # it. `web`-gated for the same reason as transcribe/analyze_video — an on-box

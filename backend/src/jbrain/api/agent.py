@@ -1501,6 +1501,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the same per-turn provider so the tool array is computed once (loop.py builds it
     # before the step loop, so nothing can be armed mid-turn anyway).
     canvas_hidden = await canvas_hidden_tools(router, model_override, profile.tools or frozenset())
+    # Whether the resolved agent.turn model (incl. the per-conversation override) can see
+    # images. Resolved ONCE here: it both drops the bytes for a text-only model AND words
+    # each attachment note (build_attachment_content) so a vision model is told to look
+    # directly instead of being primed to delegate to analyze_image.
+    can_see_images = await router.supports_vision("agent.turn", spec_override=model_override)
+    model_sees_video = can_see_images and await router.supports_video(
+        "agent.turn", spec_override=model_override
+    )
     hidden_provider = compose_hidden_tools(canvas_hidden)
     conversation_key = await _disk_conversation_key(request, owner_ctx, session, profile)
     loop = AgentLoop(
@@ -1528,14 +1536,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # read as missing, so it is silently skipped rather than reaching the turn (Decision:
     # skip, not 4xx — a stray id must never break the conversation).
     attachment_ctx = read_context(principal.id, attachment_scopes(session.domain_scopes))
-    # Whether the resolved agent.turn model (incl. the per-conversation override) can see
-    # images. Resolved ONCE here: it both drops the bytes for a text-only model AND words
-    # each attachment note (build_attachment_content) so a vision model is told to look
-    # directly instead of being primed to delegate to analyze_image.
-    can_see_images = await router.supports_vision("agent.turn", spec_override=model_override)
     # A picture a tool returns (a JControl screenshot) goes to a model that can see it, beside
-    # the call's result, rather than through analyze_image's separate vision call.
+    # the call's result, rather than through analyze_image's separate vision call; a clip
+    # (watch_video, offered only then) only to one that takes video.
     loop.see_tool_images(can_see_images)
+    loop.see_tool_videos(model_sees_video)
     # Record WHAT this turn was asked to do, now that the route is resolved — the run
     # row was opened before any of it was known. This is the provenance the vitals
     # detail surface reads to answer "which model is answering, set up how". Wrapped
@@ -1559,11 +1564,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # (NATIVE_VIDEO_PLAN §5); every clip in view at once shares one token budget, this turn's
     # first. Anything over it stays a reference analyze_video reads in its own call.
     inline_videos = get_inline_videos(request)
-    can_see_video = (
-        inline_videos is not None
-        and can_see_images
-        and await router.supports_video("agent.turn", spec_override=model_override)
-    )
+    can_see_video = inline_videos is not None and model_sees_video
     video_budget = INLINE_VIDEO_BUDGET_TOKENS
     live_clips: list[InlineClip] = []
     if inline_videos is not None and can_see_video:

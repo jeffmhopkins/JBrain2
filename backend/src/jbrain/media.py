@@ -18,10 +18,11 @@ event loop by the caller (a worker job).
 """
 
 import asyncio
+import contextlib
 import io
 import shutil
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -78,6 +79,15 @@ def _native_video_scale(max_edge: int) -> str:
     return f"scale=w='if(gte(iw,ih),{keep},-2)':h='if(gte(iw,ih),-2,{keep_h})'"
 
 
+@dataclass(frozen=True)
+class NativeClip:
+    """A probed clip and, when it is short enough to send whole, its transcoded body.
+    `data` is None for a clip over the limit or of unknown length (the caller reads stills)."""
+
+    seconds: float | None
+    data: bytes | None
+
+
 async def transcode_for_native_video(
     src: Path | str,
     *,
@@ -115,28 +125,96 @@ async def transcode_for_native_video(
             "matroska",
             str(out),
         ]
-        try:
-            rc, _, stderr = await run_media_proc(cmd, timeout_s=_TRANSCODE_TIMEOUT_S)
-        except TimeoutError as exc:
-            raise TranscodeError(f"transcode timed out after {_TRANSCODE_TIMEOUT_S:g}s") from exc
-        except OSError as exc:
-            raise TranscodeError(f"ffmpeg could not start: {exc}") from exc
-        if rc != 0:
-            tail = stderr.decode("utf-8", "replace")[-500:]
-            raise TranscodeError(f"ffmpeg exited {rc}: {tail}")
-        data = _read_if_present(out)
-        if not data:
-            raise TranscodeError("ffmpeg produced no output")
-        return data
+        return await _transcode(cmd, out)
 
 
-@dataclass(frozen=True)
-class NativeClip:
-    """A probed clip and, when it is short enough to send whole, its transcoded body.
-    `data` is None for a clip over the limit or of unknown length (the caller reads stills)."""
+async def _transcode(cmd: list[str], out: Path) -> bytes:
+    try:
+        rc, _, stderr = await run_media_proc(cmd, timeout_s=_TRANSCODE_TIMEOUT_S)
+    except TimeoutError as exc:
+        raise TranscodeError(f"transcode timed out after {_TRANSCODE_TIMEOUT_S:g}s") from exc
+    except OSError as exc:
+        raise TranscodeError(f"ffmpeg could not start: {exc}") from exc
+    if rc != 0:
+        tail = stderr.decode("utf-8", "replace")[-500:]
+        raise TranscodeError(f"ffmpeg exited {rc}: {tail}")
+    data = _read_if_present(out)
+    if not data:
+        raise TranscodeError("ffmpeg produced no output")
+    return data
 
-    seconds: float | None
-    data: bytes | None
+
+def watch_clip_command(
+    src: Path | str,
+    out: Path | str,
+    *,
+    start_s: float,
+    seconds: float,
+    fps: int,
+    max_edge: int,
+    grid: int,
+) -> list[str]:
+    """The ffmpeg argv for `watch_video`'s clip of `src`: `seconds` from `start_s`, sampled at
+    `fps`, each frame capped to `max_edge`, then `grid` x `grid` consecutive frames tiled into
+    one picture (1 = untiled), and every output frame stretched to one second.
+
+    The engine samples every clip at its server-wide 1 fps (`slot_roles.VIDEO_FPS`), so a
+    one-frame-per-second copy is how any other rate reaches it: the engine lands on each frame
+    we chose. Tiling is what makes a small size cheaper: the engine sizes each frame pair up to
+    its image token floor, so a 480 px frame alone costs what a 1080p one does, while sixteen of
+    them in one 1920x1080 tile cost one frame's share. The seek and length are input options,
+    so they count source time, not the stretched output's. No audio: the model cannot hear."""
+    tile = f",tile={grid}x{grid}" if grid > 1 else ""
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        *INPUT_PROTOCOLS,
+        "-ss",
+        f"{start_s:g}",
+        "-t",
+        f"{seconds:g}",
+        "-i",
+        str(src),
+        "-an",
+        "-vf",
+        f"fps={fps},{_native_video_scale(max_edge)}{tile},setpts=N/TB",
+        "-r",
+        "1",
+        "-c:v",
+        "mjpeg",
+        "-q:v",
+        "4",
+        "-f",
+        "matroska",
+        str(out),
+    ]
+
+
+async def transcode_watch_clip(
+    src: Path, *, start_s: float, seconds: float, fps: int, max_edge: int, grid: int
+) -> NativeClip:
+    """`watch_clip_command`'s clip of the local file `src`, with its length as sent: its frame
+    count, since every frame is one second of it. Raises `TranscodeError` on any failure."""
+    with tempfile.TemporaryDirectory(prefix="jbrain-watch-") as tmp:
+        out = Path(tmp) / "clip.mkv"
+        cmd = watch_clip_command(
+            src, out, start_s=start_s, seconds=seconds, fps=fps, max_edge=max_edge, grid=grid
+        )
+        data = await _transcode(cmd, out)
+        frames = await probe_duration_s(out)
+    return NativeClip(seconds=frames, data=data)
+
+
+@contextlib.contextmanager
+def staged_video(video: bytes) -> Iterator[Path]:
+    """`video` as a temporary local file for ffprobe and ffmpeg, removed on exit."""
+    with tempfile.TemporaryDirectory(prefix="jbrain-stage-") as tmp:
+        src = Path(tmp) / "in"
+        src.write_bytes(video)
+        yield src
 
 
 async def native_clip(video: bytes, *, max_seconds: float, fps: float) -> NativeClip:

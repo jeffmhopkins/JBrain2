@@ -59,7 +59,7 @@ from jbrain.agent.reflexion import (
     verify_grounding,
 )
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
-from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
 from jbrain.agent.transcript_accumulator import RoundRecord
 from jbrain.agent.tree import TreeState
 from jbrain.agent.url_provenance import SeenSites, seeded, without_echoes
@@ -70,6 +70,7 @@ from jbrain.llm import (
     LlmMessage,
     LlmRouter,
     LlmTurn,
+    LlmVideo,
     ReasoningChunk,
     TextChunk,
     ToolCall,
@@ -392,6 +393,12 @@ class ToolContext:
     # Whether a picture a tool returns (`ToolOutput.images`) reaches this turn's model, so the
     # tool can word its text for a model that sees it or one that must ask analyze_image.
     can_see_images: bool = False
+    # Whether a clip a tool returns (`ToolOutput.videos`) reaches this turn's model: a route
+    # that takes video natively. `watch_video` refuses without it.
+    can_see_video: bool = False
+    # The charges of the clips `watch_video` returned this turn: each stays in view for the
+    # turn's later steps, so their sum is bounded, not only each one.
+    watched_video_tokens: list[int] = field(default_factory=list)
     # The owner's own messages in this chat, for a tool that must tell the owner's words from
     # text it read elsewhere (JControl types only what the owner wrote, unless they confirm).
     owner_words: tuple[str, ...] = ()
@@ -540,6 +547,7 @@ class ToolOutput(str):
     recorded_args: dict[str, Any] | None
     result_brief: str
     images: tuple[LlmImage, ...]
+    videos: tuple[LlmVideo, ...]
 
     def __new__(
         cls,
@@ -557,6 +565,7 @@ class ToolOutput(str):
         recorded_args: dict[str, Any] | None = None,
         result_brief: str = "",
         images: tuple[LlmImage, ...] = (),
+        videos: tuple[LlmVideo, ...] = (),
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -587,6 +596,9 @@ class ToolOutput(str):
         # Pictures for the model itself, beside the text: sent only when the loop's route can
         # see (`AgentLoop.see_tool_images`), otherwise dropped and the text alone goes.
         out.images = images
+        # A clip for the model itself, sent only when the route takes video
+        # (`AgentLoop.see_tool_videos`), otherwise dropped.
+        out.videos = videos
         return out
 
 
@@ -923,6 +935,7 @@ class AgentLoop:
         # pair it keeps a chat's calls in the slot holding its live cache (never written out).
         self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
         self._tool_images = False
+        self._tool_videos = False
         self._owner_words: tuple[str, ...] = ()
 
     def hear_owner(self, texts: Sequence[str]) -> None:
@@ -933,6 +946,11 @@ class AgentLoop:
         """Let pictures a tool returns ride its result to the model: only for a vision route."""
         self._tool_images = on
 
+    def see_tool_videos(self, on: bool) -> None:
+        """Let a clip a tool returns ride its result to the model: only for a native-video
+        route."""
+        self._tool_videos = on
+
     def reveal(self, names: Collection[str]) -> None:
         """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
         self._revealed = frozenset(names) & ON_REQUEST
@@ -942,6 +960,8 @@ class AgentLoop:
         the runtime provider's (none when no provider is wired). Never raises — a provider
         failure must not break a turn, so it degrades to hiding only the on-request tools."""
         on_request = ON_REQUEST - self._revealed
+        if not self._tool_videos:
+            on_request |= VIDEO_ONLY
         if self._hidden_tools_provider is None:
             return on_request
         try:
@@ -1157,6 +1177,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            can_see_video=self._tool_videos,
             owner_words=self._owner_words,
             depth=depth,
             agent_tools=allowed,
@@ -1455,6 +1476,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            can_see_video=self._tool_videos,
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
@@ -2051,6 +2073,7 @@ class AgentLoop:
             agent_session_id=agent_session_id,
             model_override=self._model_override,
             can_see_images=self._tool_images,
+            can_see_video=self._tool_videos,
             owner_words=self._owner_words,
             here=here,
             here_as_of=here_as_of,
@@ -2378,6 +2401,7 @@ class AgentLoop:
             content=str(observation),
             is_error=False,
             images=out.images if out and tool_ctx.can_see_images else (),
+            videos=out.videos if out and tool_ctx.can_see_video else (),
         )
         if tool_ctx.seen_sites is not None:
             # What the tool returned is provenance for the next fetch: the model now has these
