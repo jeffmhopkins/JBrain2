@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectArtifacts } from "./artifacts";
+import { collectArtifacts, isMine } from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
@@ -68,6 +68,28 @@ describe("collectArtifacts", () => {
       assistant(view("video_analysis", { attachment_id: "v", filename: "clip.mp4" })),
     ]);
     expect(got.map((a) => [a.key, a.origin])).toEqual([["video:v", "made"]]);
+    // It stands for the owner's own clip, so it keeps the upload's mark.
+    expect(got.map(isMine)).toEqual([true]);
+  });
+
+  it("marks what the owner sent, and only that, as theirs", () => {
+    const got = collectArtifacts([
+      userMessage("files", [
+        { id: "p", filename: "dog.jpg", media_type: "image/jpeg", size_bytes: 1 },
+        { id: "s", filename: "memo.m4a", media_type: "audio/mp4", size_bytes: 1 },
+      ]),
+      assistant(
+        view("generated_image", { image_id: "g1" }),
+        // An analysis of a clip this chat never received is jerv's alone.
+        view("video_analysis", { attachment_id: "elsewhere", filename: "x.mp4" }),
+      ),
+    ]);
+    expect(got.map((a) => [a.key, isMine(a)])).toEqual([
+      ["video:elsewhere", false],
+      ["img:g1", false],
+      ["att:s", true],
+      ["att:p", true],
+    ]);
   });
 
   it("takes reports and crop sets, and ignores views that are not things", () => {

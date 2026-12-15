@@ -20,14 +20,16 @@ import {
   ImageIcon,
   MusicIcon,
   NoteIcon,
+  PersonSolidIcon,
   PlaySolidIcon,
   SpeakerIcon,
   VideoIcon,
 } from "../components/icons";
-import { type Artifact, collectArtifacts } from "./artifacts";
+import { type Artifact, collectArtifacts, isMine } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
 import { ToolView } from "./views/registry";
+import { MAX_WAVE_BYTES, loadPeaks } from "./waveform";
 
 interface Props {
   messages: readonly TranscriptMessage[];
@@ -97,8 +99,61 @@ function videoThumb(a: Artifact, ready: boolean): VideoThumb | null {
   return null;
 }
 
+// Where an audio tile's sound is fetched from, for its waveform: an upload by its
+// attachment id, jerv's track by its music id. A loop or report has none.
+function waveSource(a: Artifact): { kind: "att" | "music"; id: string } | null {
+  if (a.kind !== "audio") return null;
+  if (!("view" in a))
+    return (a.sizeBytes ?? 0) > MAX_WAVE_BYTES ? null : { kind: "att", id: a.attachmentId };
+  const id = a.view.data.music_id;
+  return a.view.view === "generated_music" && typeof id === "string" && id
+    ? { kind: "music", id }
+    : null;
+}
+
+/** The sound's shape as bars, centred on a midline, in the card's own tint. */
+function Waveform({ peaks }: { peaks: readonly number[] }): ReactNode {
+  const h = 20;
+  return (
+    <svg
+      className="art-card-wave"
+      viewBox={`0 0 ${peaks.length} ${h}`}
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {peaks.map((p, i) => {
+        // A floor, so a silent stretch still draws a line rather than a gap.
+        const bar = Math.max(0.08, p) * h;
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the bars are positional and fixed
+          <rect key={i} x={i + 0.2} y={(h - bar) / 2} width={0.6} height={bar} rx={0.3} />
+        );
+      })}
+    </svg>
+  );
+}
+
+/** Whether `el` has come on screen (and stays true once it has). With no observer (an
+ * old engine, a test DOM) everything counts as seen. */
+function useSeen(el: Element | null): boolean {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setSeen(true);
+      return;
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) setSeen(true);
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [el, seen]);
+  return seen;
+}
+
 function origin(a: Artifact): string {
-  return a.origin === "made" ? "made in this chat" : "you attached";
+  return isMine(a) ? "you attached" : "made in this chat";
 }
 
 function RowIcon({ a }: { a: Artifact }): ReactNode {
@@ -281,6 +336,27 @@ function ArtifactTile({
       clearTimeout(timer);
     };
   }, [renderId, settled]);
+  const wave = waveSource(a);
+  const waveKind = wave?.kind ?? "";
+  const waveId = wave?.id ?? "";
+  const [peaks, setPeaks] = useState<number[] | null>(null);
+  const [tileEl, setTileEl] = useState<HTMLElement | null>(null);
+  // Fetched only once the tile scrolls into view: a waveform costs the whole file, and a
+  // long chat's tracks below the fold shouldn't download the moment the panel opens.
+  const seen = useSeen(waveId ? tileEl : null);
+  useEffect(() => {
+    setPeaks(null);
+    if (!waveId || !seen) return;
+    let live = true;
+    const fetchBlob = () =>
+      waveKind === "music" ? api.fetchMusicAudio(waveId) : api.fetchChatAttachment(waveId);
+    loadPeaks(`${waveKind}:${waveId}`, fetchBlob).then((p) => {
+      if (live && p && p.length > 0) setPeaks(p);
+    });
+    return () => {
+      live = false;
+    };
+  }, [waveKind, waveId, seen]);
   // A still that won't load (an old frame pruned, a clip the browser can't open) falls
   // back to the glyph card rather than an empty box; keyed by its src, so a new src tries.
   const [badSrc, setBadSrc] = useState("");
@@ -290,7 +366,7 @@ function ArtifactTile({
     if (Number.isFinite(d) && d > 0) setLearned(d);
   };
   const made = "made" in a && a.made ? a.made : "";
-  const tag = a.origin === "upload" ? "yours" : made;
+  const mine = isMine(a);
   // A card's kind is visible text the label would otherwise hide from a screen reader.
   const kind = src ? made : KIND_LABEL[a.kind];
   const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
@@ -350,17 +426,30 @@ function ArtifactTile({
       <span className="art-card-ic" aria-hidden="true">
         <RowIcon a={a} />
       </span>
-      <span className="art-card-title">{a.title}</span>
+      <span className={`art-card-title${peaks ? " art-card-title-short" : ""}`}>{a.title}</span>
+      {peaks && <Waveform peaks={peaks} />}
       <span className="art-card-kind">{KIND_LABEL[a.kind]}</span>
     </span>
   );
-  // Pictures only: on a card the pill would sit over its glyph, and the label says it.
-  const tagEl = src && tag ? <span className="art-tile-tag">{tag}</span> : null;
+  // What the owner sent wears a person mark on every kind (owner, 2026-12-15: "a little
+  // emoji of a generic person … to signify it's mine", picked over a "yours" pill for its
+  // width). A glyph card's sits top-right, clear of its glyph; a picture's and a video's
+  // top-left, clear of a caption or a length.
+  const end = !src && !thumb ? " art-tile-tag-end" : "";
+  const tagEl = mine ? (
+    <span className={`art-tile-tag art-tile-mark${end}`}>
+      <PersonSolidIcon size={12} />
+    </span>
+  ) : made ? (
+    <span className={`art-tile-tag${end}`}>{made}</span>
+  ) : null;
+  const cls = `art-tile${mine ? " art-tile-mine" : ""}`;
   // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
   if (a.kind === "file" && !("view" in a)) {
     return (
       <a
-        className="art-tile"
+        ref={setTileEl}
+        className={cls}
         style={style}
         aria-label={label}
         href={chatAttachmentUrl(a.attachmentId)}
@@ -375,7 +464,8 @@ function ArtifactTile({
   return (
     <button
       type="button"
-      className="art-tile"
+      ref={setTileEl}
+      className={cls}
       style={style}
       aria-label={label}
       onClick={() => onTap(a)}

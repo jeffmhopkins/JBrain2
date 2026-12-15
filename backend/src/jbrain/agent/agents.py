@@ -144,6 +144,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "generate_music",
         # Cut a seamless loop of whole bars from a track (or a new one): the loop toolkit.
         "make_loop",
+        # Which lyric lines a sung track sang, and when (music/lyric_check.py).
+        "track_lyrics",
         # Which models the four above run on, read before researching how to prompt them.
         "generation_models",
         "transcribe",

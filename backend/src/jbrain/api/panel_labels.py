@@ -120,6 +120,7 @@ STEP_LABELS: dict[str, str] = {
     "edit_image": "Edited a picture",
     "generate_music": "Composed a track",
     "make_loop": "Made a seamless loop",
+    "track_lyrics": "Checked a song's lyrics",
     "generation_models": "Checked the generation models",
     "analyze_video": "Analyzed a video",
     "video_assets": "Gathered video assets",

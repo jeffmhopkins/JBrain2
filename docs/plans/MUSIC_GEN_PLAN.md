@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-15 (jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 (a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -232,12 +232,28 @@ the length it is given and drops the rest without a word. Two halves:
   length when the lyrics need more than 1.2 times it (or more than the longest track holds),
   with the shortest length that fits and how many lines the asked length holds. 6/8 counts
   three quarter beats a bar, as the launcher does.
-- **After rendering (planned).** Transcribe the sung track with the on-box whisper (word times
-  and confidence), line its words up against the lyrics, let the language model settle the
-  doubtful lines (sung, changed or skipped), and store the per-line timing and a coverage score
-  on the row. The card and the launcher show the coverage and the skipped lines, and jerv reads
-  the timed lyrics through a tool. Vocal separation before whisper is measured on the box first
-  and added only if whisper on the full mix is not good enough.
+- **After rendering (built).** Once a sung track is stored (the launcher's job, or jerv's
+  `generate_music`), `music/lyric_checker.py` checks it in the background: the on-box whisper
+  transcribes it with word times and confidence, and `music/lyric_check.py` lines the heard
+  words up against the lyrics (a global alignment with a fuzzy word match, so a repeated chorus
+  pairs with its own pass). A line most of whose words were heard is sung, one with none is
+  skipped, the rest changed. The doubtful lines (and sung ones heard unsurely) go to the
+  `music.lyrics` one-shot, which follows `agent.turn` in the small slot, with the numbered heard
+  words around each; it settles each as sung, changed or skipped and names the heard words
+  that are the line. Its answer is kept only inside the window of words each line was shown,
+  in order, with no two lines sharing a word, and a failure keeps the alignment's verdicts. One
+  check runs at a time (they share the one whisper), and the alignment is banded, so 4000
+  characters of Japanese aligned character by character take about a second. The result (each line's status, times, confidence and heard words,
+  the heard words themselves, and the share of lines sung) is stored in
+  `generated_music.lyric_check` (migration 0313, in the column-level UPDATE grant). The library
+  carries a summary without the heard words; `GET /api/music/generated/{id}/lyrics` has it all,
+  and `POST` there checks again. jerv's `track_lyrics` reads it (waiting up to 90 s for a check
+  still running), and `generate_music`'s result tells jerv to read it before calling a song
+  complete. A loop gets no check of its own. Whisper is left loaded afterwards (its gateway
+  frees it on its idle timer, and the room's voice turns share it).
+- **Still to come.** The card and the launcher showing the coverage and the skipped lines, and
+  lyrics that follow the playhead (GUI gate: mocks first). Vocal separation before whisper is
+  measured on the box first and added only if whisper on the full mix is not good enough.
 
 ## 1. Model choice
 

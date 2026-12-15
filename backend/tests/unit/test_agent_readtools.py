@@ -1550,6 +1550,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "949901068e2e1c681f00fae6f3a0afc15f2d69540ca487a5d8610347fb8e1469",
         ),
+        "track_lyrics.tool": (
+            "track_lyrics",
+            1,
+            "160a54467b8f521a38c66667d6fc1fa35e7f72505aec074db0bd3c8f086e4abf",
+        ),
         "generation_models.tool": (
             "generation_models",
             1,
