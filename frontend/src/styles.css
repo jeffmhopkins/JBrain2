@@ -39247,6 +39247,68 @@ button.plan-task-head {
   }
 }
 
+/* ============================================================================
+   generated_video — jerv's chat video card (HTML_VIDEO_PLAN §6, no mock: the music
+   card's mould). The player full width at the video's own shape, then the title, the
+   meta line and the music card's chips; a render in flight shows the task card's bar.
+   Tokens only.
+   ============================================================================ */
+.tv-video {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px;
+}
+.tv-video-player {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.tv-video-render {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tv-video-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+}
+.tv-video-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.tv-video-meta b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+.tv-video-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.tv-video-acts a.tv-music-chip {
+  text-decoration: none;
+}
+.tv-video-note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.tv-video-note.bad {
+  color: var(--rose);
+}
+.fb-shell .bubble.ai:has(.tv-video) {
+  width: 100%;
+}
+
 /* The shared picture sheet (components/PictureEditor.tsx): an RPG portrait and a track's
    cover. The picture large, then Keep / Discard, the change box, and Paint / Choose. */
 .pic {

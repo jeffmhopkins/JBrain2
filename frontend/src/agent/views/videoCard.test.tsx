@@ -1,0 +1,211 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, type GeneratedVideoStatus, type ShareItem, api } from "../../api/client";
+import { ShareModeContext } from "../shareMode";
+import { ToolView } from "./registry";
+import { VIDEO_POLL_MS } from "./videoCard";
+
+const ID = "0a1b2c3d-0000-4000-8000-0000000000aa";
+
+function card(over: Partial<GeneratedVideoStatus> = {}): GeneratedVideoStatus {
+  return {
+    video_id: ID,
+    title: "Starport at dusk",
+    status: "ready",
+    progress: 1,
+    frames_done: 900,
+    frames_total: 900,
+    duration_s: 30,
+    width: 1920,
+    height: 1080,
+    fps: 30,
+    size_bytes: 12 * 1024 * 1024,
+    quality: "standard",
+    recipe: "slideshow",
+    error: null,
+    ...over,
+  };
+}
+
+function show(data: GeneratedVideoStatus) {
+  return render(
+    <ToolView
+      payload={{
+        view: "generated_video",
+        surface: "inline",
+        data: data as unknown as Record<string, unknown>,
+        refs: [],
+      }}
+    />,
+  );
+}
+
+const shareItem: ShareItem = {
+  id: "s1",
+  slug: "abc",
+  title: "Starport at dusk",
+  kind: "video",
+  filename: "starport.mp4",
+  media_type: "video/mp4",
+  size_bytes: 1,
+  url: "https://box.example/s/abc/",
+  created_at: "",
+  last_viewed_at: null,
+  view_count: 0,
+};
+
+describe("generated_video card", () => {
+  beforeEach(() => {
+    vi.spyOn(api, "getGeneratedVideo").mockRejectedValue(new Error("not asked in this test"));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, "share");
+    Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("plays a ready video from the owner routes, with its poster and frame", () => {
+    const { container } = show(card());
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video?.getAttribute("src")).toBe(`/api/videos/${ID}/video`);
+    expect(video?.getAttribute("poster")).toBe(`/api/videos/${ID}/poster`);
+    expect(video?.hasAttribute("controls")).toBe(true);
+    expect(video?.hasAttribute("playsinline")).toBe(true);
+    expect(screen.getByText("Starport at dusk")).toBeInTheDocument();
+    expect(screen.getByText("0:30", { selector: "b" })).toBeInTheDocument();
+    expect(screen.getByText("1920×1080")).toBeInTheDocument();
+    expect(screen.getByText("12.0 MB")).toBeInTheDocument();
+    expect(screen.getByText("full quality")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Render full quality/ })).toBeNull();
+    expect(api.getGeneratedVideo).not.toHaveBeenCalled();
+  });
+
+  it("downloads through a link to the video route", () => {
+    show(card());
+    const link = screen.getByRole("link", { name: /Download/ });
+    expect(link.getAttribute("href")).toBe(`/api/videos/${ID}/video`);
+    expect(link.getAttribute("download")).toBe("starport-at-dusk.mp4");
+  });
+
+  it("polls a render in flight until it is ready, then swaps the player in", async () => {
+    vi.useFakeTimers();
+    const get = vi
+      .spyOn(api, "getGeneratedVideo")
+      .mockResolvedValueOnce(card({ status: "rendering", progress: 0.5, frames_done: 450 }))
+      .mockResolvedValueOnce(card());
+    const { container } = show(
+      card({ status: "rendering", progress: 0.1, frames_done: 90, duration_s: null }),
+    );
+    expect(container.querySelector("video")).toBeNull();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("10");
+    expect(screen.getByText(/frame 90 of 900/)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
+    });
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("50");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS);
+    });
+    expect(container.querySelector("video")).not.toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledWith(ID);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VIDEO_POLL_MS * 3);
+    });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it("says why a render failed, and offers no player or actions", () => {
+    const { container } = show(
+      card({ status: "failed", error: "the box restarted mid-render", size_bytes: null }),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("the box restarted mid-render");
+    expect(container.querySelector("video")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Download/ })).toBeNull();
+  });
+
+  it("re-renders a draft at full quality and follows the new render in place", async () => {
+    const NEW = "0a1b2c3d-0000-4000-8000-0000000000bb";
+    const full = vi.spyOn(api, "renderVideoFullQuality").mockResolvedValue(
+      card({
+        video_id: NEW,
+        status: "rendering",
+        progress: 0,
+        frames_done: 0,
+        quality: "standard",
+      }),
+    );
+    const { container } = show(card({ quality: "draft", width: 960, height: 540 }));
+    expect(screen.getByText("draft")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Render full quality/ }));
+    await waitFor(() => expect(screen.getByRole("progressbar")).toBeInTheDocument());
+    expect(full).toHaveBeenCalledWith(ID);
+    expect(container.querySelector("video")).toBeNull();
+  });
+
+  it("says why a full render couldn't start", async () => {
+    vi.spyOn(api, "renderVideoFullQuality").mockRejectedValue(
+      new ApiError(409, "Another render is running."),
+    );
+    show(card({ quality: "draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Render full quality/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Another render is running.");
+  });
+
+  it("shares by a JShare link, copied when there is no share sheet", async () => {
+    const share = vi.spyOn(api, "shareGeneratedVideo").mockResolvedValue(shareItem);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }));
+    expect(await screen.findByText("Link copied")).toBeInTheDocument();
+    expect(share).toHaveBeenCalledWith(ID);
+    expect(writeText).toHaveBeenCalledWith("https://box.example/s/abc/");
+  });
+
+  it("hands the link to the phone's share sheet when there is one", async () => {
+    vi.spyOn(api, "shareGeneratedVideo").mockResolvedValue(shareItem);
+    const sheet = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { value: sheet, configurable: true });
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }));
+    await waitFor(() =>
+      expect(sheet).toHaveBeenCalledWith({
+        title: "Starport at dusk",
+        url: "https://box.example/s/abc/",
+      }),
+    );
+  });
+
+  it("says when the link couldn't be made", async () => {
+    vi.spyOn(api, "shareGeneratedVideo").mockRejectedValue(new Error("down"));
+    show(card());
+    fireEvent.click(screen.getByRole("button", { name: /Share/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't make the link.");
+  });
+
+  it("is withheld from a shared chat", () => {
+    render(
+      <ShareModeContext.Provider value={true}>
+        <ToolView
+          payload={{
+            view: "generated_video",
+            surface: "inline",
+            data: card() as unknown as Record<string, unknown>,
+            refs: [],
+          }}
+        />
+      </ShareModeContext.Provider>,
+    );
+    expect(screen.getByText("Video not included in shared chats")).toBeInTheDocument();
+    expect(document.querySelector("video")).toBeNull();
+  });
+});

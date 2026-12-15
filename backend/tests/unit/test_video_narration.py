@@ -1,0 +1,169 @@
+"""`jbrain.video.narration`: lines spoken through a faked `/tts`, and where they start."""
+
+from __future__ import annotations
+
+import io
+import struct
+
+import httpx
+import numpy as np
+import pytest
+import soundfile as sf
+
+from jbrain.api.panel_agent import Voice
+from jbrain.video import narration as nar
+
+
+def kokoro_wav(seconds: float, rate: int = 24000, subtype: str = "PCM_16") -> bytes:
+    buf = io.BytesIO()
+    sf.write(buf, np.zeros(int(seconds * rate), np.float32), rate, format="WAV", subtype=subtype)
+    return buf.getvalue()
+
+
+VOICE = Voice(params={"voice": "af_heart", "speed": "1.1"}, lexicon={"Titusville": "Tight us"})
+
+
+async def test_lines_speak_in_the_owner_voice() -> None:
+    seen: list[dict[str, str]] = []
+
+    async def fetch(params: dict[str, str]) -> bytes:
+        seen.append(params)
+        return kokoro_wav(0.5 * len(seen))
+
+    lines = ["  Welcome to Titusville. ", "Goodbye."]
+    clips = await nar.synthesize(lines, voice=VOICE, fetch=fetch)
+    assert [c.text for c in clips] == ["Welcome to Titusville.", "Goodbye."]
+    assert [c.duration_s for c in clips] == [0.5, 1.0]
+    assert clips[0].wav[:4] == b"RIFF"
+    assert seen[0] == {"text": "Welcome to Tight us.", "voice": "af_heart", "speed": "1.1"}
+
+
+async def test_through_the_tts_service() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/tts"
+        assert request.url.params["text"] == "Hello."
+        return httpx.Response(200, content=kokoro_wav(1.25, subtype="FLOAT"))
+
+    real = httpx.AsyncClient
+
+    def client(**kw: object) -> httpx.AsyncClient:
+        return real(transport=httpx.MockTransport(handler), **kw)  # type: ignore[arg-type]
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(nar.httpx, "AsyncClient", client)
+    try:
+        clips = await nar.synthesize(["Hello."], voice=None, tts_url="http://tts-stt:8000/")
+    finally:
+        mp.undo()
+    assert clips[0].duration_s == 1.25
+
+
+async def test_a_failing_service() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    real = httpx.AsyncClient
+    mp = pytest.MonkeyPatch()
+    mp.setattr(
+        nar.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),  # type: ignore[arg-type]
+    )
+    try:
+        with pytest.raises(nar.NarrationError, match="HTTPStatusError"):
+            await nar.synthesize(["Hello."], voice=None, tts_url="http://tts")
+    finally:
+        mp.undo()
+
+    async def not_a_wav(_: dict[str, str]) -> bytes:
+        return b"<html>"
+
+    with pytest.raises(nar.NarrationError, match="ValueError"):
+        await nar.synthesize(["Hello."], voice=None, fetch=not_a_wav)
+
+
+async def test_refusals() -> None:
+    assert await nar.synthesize([], voice=None) == []
+    with pytest.raises(nar.NarrationError, match="empty"):
+        await nar.synthesize(["Hi.", "  "], voice=None, tts_url="http://tts")
+    with pytest.raises(nar.NarrationError, match="characters"):
+        await nar.synthesize(["x" * (nar.LINE_CHARS + 1)], voice=None, tts_url="http://tts")
+    with pytest.raises(nar.NarrationError, match="at most"):
+        await nar.synthesize(["Hi."] * (nar.MAX_LINES + 1), voice=None, tts_url="http://tts")
+    with pytest.raises(nar.NarrationError, match="no speech service"):
+        await nar.synthesize(["Hi."], voice=None)
+
+
+def test_wav_duration() -> None:
+    assert nar.wav_duration_s(kokoro_wav(2.0, rate=22050)) == 2.0
+    # A LIST chunk before the data, and an odd-length chunk's pad byte.
+    fmt = struct.pack("<HHIIHH", 1, 2, 8000, 32000, 4, 16)
+    data = b"\0" * 16000
+    body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt
+    body += b"LIST" + struct.pack("<I", 3) + b"abc\0"
+    body += b"data" + struct.pack("<I", len(data)) + data
+    assert nar.wav_duration_s(b"RIFF" + struct.pack("<I", len(body)) + body) == 0.5
+    # A streamed WAV whose data chunk claims more than it holds.
+    streamed = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt
+    streamed += b"data" + struct.pack("<I", 0xFFFFFFFF) + data
+    assert nar.wav_duration_s(b"RIFF" + struct.pack("<I", 0) + streamed) == 0.5
+    with pytest.raises(ValueError, match="not a WAV"):
+        nar.wav_duration_s(b"RIFF")
+    with pytest.raises(ValueError, match="no fmt"):
+        nar.wav_duration_s(b"RIFF\0\0\0\0WAVE")
+
+
+BEATS = [round(0.5 * i, 3) for i in range(1, 120)]  # 120 BPM from 0.5 s, a 60 s video
+BARS = BEATS[::4]
+
+
+def test_lines_spread_and_land_on_bars() -> None:
+    starts = nar.suggest_starts(
+        [2.0, 2.0, 2.0], total_s=60.0, beats=BEATS, downbeats=BARS, confidence=0.9
+    )
+    # Aims at 9, 29 and 49 s: the bars nearest are 8.5, 28.5 and 48.5 (bars at 0.5 + 2k).
+    assert starts == [8.5, 28.5, 48.5]
+
+
+def test_low_confidence_uses_beats() -> None:
+    starts = nar.suggest_starts(
+        [2.0, 2.0, 2.0], total_s=60.0, beats=BEATS, downbeats=BARS, confidence=0.3
+    )
+    assert starts == [9.0, 29.0, 49.0]
+
+
+def test_crowded_lines_never_overlap() -> None:
+    durations = [7.0, 5.5, 6.0, 6.5]
+    starts = nar.suggest_starts(
+        durations, total_s=30.0, beats=BEATS, downbeats=BARS, confidence=0.9
+    )
+    for (a, da), b in zip(zip(starts, durations, strict=True), starts[1:], strict=False):
+        assert b >= a + da + nar.MIN_GAP_S
+    assert all(s in BEATS for s in starts)
+    assert starts[-1] + durations[-1] <= 30.0
+
+
+def test_bars_too_coarse_fall_back_to_beats() -> None:
+    # A bar would push the second line past the end; a beat still fits it.
+    starts = nar.suggest_starts(
+        [2.0, 2.0], total_s=6.4, beats=BEATS, downbeats=BARS, confidence=0.9
+    )
+    assert starts == [0.5, 4.0]  # no bar lies between 2.75 and 4.4, where the second fits
+
+
+def test_no_grid_and_overflow() -> None:
+    assert nar.suggest_starts([1.0, 1.0], total_s=10.0, beats=[], downbeats=[], confidence=0) == [
+        2.0,
+        7.0,
+    ]
+    # Lines longer than the video run past its end rather than over each other.
+    starts = nar.suggest_starts([6.0, 6.0], total_s=8.0, beats=[], downbeats=[], confidence=0)
+    assert starts == [0.0, 6.25]
+    assert nar.suggest_starts([], total_s=5.0, beats=BEATS, downbeats=BARS, confidence=1) == []
+
+
+def test_suggest_refusals() -> None:
+    with pytest.raises(ValueError, match="total_s"):
+        nar.suggest_starts([1.0], total_s=0, beats=[], downbeats=[], confidence=0)
+    with pytest.raises(ValueError, match="negative"):
+        nar.suggest_starts([-1.0], total_s=5, beats=[], downbeats=[], confidence=0)

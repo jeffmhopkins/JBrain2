@@ -1,0 +1,255 @@
+// generated_video — jerv's generate_video card (docs/plans/HTML_VIDEO_PLAN.md §6): a player
+// card in generated_music's mould, with no mock gate (owner: no UI design work here). The
+// player with its poster, then the title, length, size and quality, and Download, Share and,
+// on a draft, Render full quality. A render still running shows a progress bar that polls the
+// status route until it lands, then swaps the player in. Data-only slots, the V1 contract's
+// status dict: the MP4 and poster come from the owner-only routes by id (invariant #9).
+
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  ApiError,
+  type GeneratedVideoStatus,
+  api,
+  generatedVideoPosterUrl,
+  generatedVideoUrl,
+  shareLink,
+} from "../../api/client";
+import { DownloadIcon, ShareIcon, ZapIcon } from "../../components/icons";
+import { fmtTime } from "../../screens/MusicPlayer";
+
+export const VIDEO_POLL_MS = 2000;
+// A blip is not a failure: the render runs on the box regardless. Only a run of misses means
+// the row is gone (deleted, or the box can't be reached), and then the card says so.
+const MAX_POLL_FAILURES = 5;
+
+function statusOf(data: Record<string, unknown>): GeneratedVideoStatus | null {
+  const id = typeof data.video_id === "string" ? data.video_id : "";
+  if (!id) return null;
+  const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const opt = (v: unknown): number | null =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+  const status = data.status === "ready" || data.status === "failed" ? data.status : "rendering";
+  return {
+    video_id: id,
+    title: str(data.title) ?? "",
+    status,
+    progress: Math.min(1, Math.max(0, num(data.progress))),
+    frames_done: num(data.frames_done),
+    frames_total: num(data.frames_total),
+    duration_s: opt(data.duration_s),
+    width: num(data.width),
+    height: num(data.height),
+    fps: num(data.fps),
+    size_bytes: opt(data.size_bytes),
+    quality: data.quality === "draft" ? "draft" : "standard",
+    recipe: str(data.recipe),
+    error: str(data.error),
+  };
+}
+
+function fmtSize(bytes: number): string {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+function fileStem(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-|-$/g, "") || "video"
+  );
+}
+
+async function copyText(value: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function GeneratedVideoCard({ data }: { data: Record<string, unknown> }): ReactNode {
+  const initial = statusOf(data);
+  const [video, setVideo] = useState<GeneratedVideoStatus | null>(initial);
+  const [lost, setLost] = useState(false);
+  const [upgrading, setUpgrading] = useState<"idle" | "busy">("idle");
+  const [sharing, setSharing] = useState(false);
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const failures = useRef(0);
+
+  const id = video?.video_id ?? "";
+  const rendering = video?.status === "rendering";
+
+  useEffect(() => {
+    if (!id || !rendering) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    failures.current = 0;
+    const tick = async () => {
+      try {
+        const next = await api.getGeneratedVideo(id);
+        if (!alive) return;
+        failures.current = 0;
+        setVideo(next);
+        if (next.status !== "rendering") return;
+      } catch {
+        if (!alive) return;
+        failures.current += 1;
+        if (failures.current >= MAX_POLL_FAILURES) {
+          setLost(true);
+          return;
+        }
+      }
+      timer = setTimeout(tick, VIDEO_POLL_MS);
+    };
+    timer = setTimeout(tick, VIDEO_POLL_MS);
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [id, rendering]);
+
+  if (!video) return null;
+
+  async function renderFull(v: GeneratedVideoStatus): Promise<void> {
+    setUpgrading("busy");
+    setNote(null);
+    try {
+      const next = await api.renderVideoFullQuality(v.video_id);
+      setLost(false);
+      setVideo(next);
+    } catch (err) {
+      setNote({
+        text:
+          err instanceof ApiError && err.message ? err.message : "The full render couldn't start.",
+        bad: true,
+      });
+    }
+    setUpgrading("idle");
+  }
+
+  async function share(v: GeneratedVideoStatus): Promise<void> {
+    setSharing(true);
+    setNote(null);
+    let url: string;
+    try {
+      url = shareLink(await api.shareGeneratedVideo(v.video_id));
+    } catch {
+      setSharing(false);
+      setNote({ text: "Couldn't make the link.", bad: true });
+      return;
+    }
+    setSharing(false);
+    if (typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: v.title || "Video", url });
+        return;
+      } catch {
+        // A canceled share sheet is not an error; fall back to the clipboard.
+      }
+    }
+    setNote(
+      (await copyText(url)) ? { text: "Link copied", bad: false } : { text: url, bad: false },
+    );
+  }
+
+  const meta = [
+    video.duration_s != null && video.duration_s > 0 ? fmtTime(video.duration_s) : "",
+    video.width && video.height ? `${video.width}×${video.height}` : "",
+    video.size_bytes ? fmtSize(video.size_bytes) : "",
+    video.quality === "draft" ? "draft" : "full quality",
+  ].filter(Boolean);
+
+  const pct = Math.round(video.progress * 100);
+
+  return (
+    <div className="tv-video">
+      {video.status === "ready" && (
+        // biome-ignore lint/a11y/useMediaCaption: a rendered piece has no caption track to offer
+        <video
+          key={video.video_id}
+          className="tv-video-player"
+          src={generatedVideoUrl(video.video_id)}
+          poster={generatedVideoPosterUrl(video.video_id)}
+          controls
+          playsInline
+          preload="metadata"
+        />
+      )}
+      {video.status === "rendering" && (
+        <div className="tv-video-render">
+          {/* biome-ignore lint/a11y/useFocusableInteractive: a progressbar is a live status
+              region, not a focus target — it announces progress, it isn't operated. */}
+          <div
+            className="tv-task-bar"
+            role="progressbar"
+            aria-label="Rendering"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+          >
+            <div className="tv-task-fill" style={{ width: `${pct}%` }} />
+          </div>
+          <div className="tv-video-meta">
+            <span>
+              {lost ? "Lost track of the render" : `Rendering ${pct}%`}
+              {!lost && video.frames_total > 0
+                ? ` · frame ${video.frames_done} of ${video.frames_total}`
+                : ""}
+            </span>
+          </div>
+        </div>
+      )}
+      {video.title && <div className="tv-video-title">{video.title}</div>}
+      {video.status === "failed" && (
+        <p className="tv-video-note bad" role="alert">
+          {video.error || "The render failed."}
+        </p>
+      )}
+      <div className="tv-video-meta">
+        {meta.map((m, i) => (i === 0 ? <b key={m}>{m}</b> : <span key={m}>{m}</span>))}
+      </div>
+      {video.status === "ready" && (
+        <div className="tv-video-acts">
+          <a
+            className="tv-music-chip"
+            href={generatedVideoUrl(video.video_id)}
+            download={`${fileStem(video.title)}.mp4`}
+          >
+            <DownloadIcon size={16} /> Download
+          </a>
+          <button
+            type="button"
+            className="tv-music-chip"
+            disabled={sharing}
+            onClick={() => void share(video)}
+          >
+            <ShareIcon size={16} /> {sharing ? "Sharing…" : "Share"}
+          </button>
+          {video.quality === "draft" && (
+            <button
+              type="button"
+              className="tv-music-chip"
+              disabled={upgrading === "busy"}
+              onClick={() => void renderFull(video)}
+            >
+              <ZapIcon size={16} /> {upgrading === "busy" ? "Starting…" : "Render full quality"}
+            </button>
+          )}
+        </div>
+      )}
+      {note && (
+        <p
+          className={`tv-video-note${note.bad ? " bad" : ""}`}
+          role={note.bad ? "alert" : "status"}
+        >
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+}

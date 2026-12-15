@@ -67,6 +67,7 @@ import {
 import { type InlineMapHandle, type TrailLegData, renderPlace, renderTrail } from "./locationMap";
 import { MinecraftMapCard } from "./minecraftMapCard";
 import { GeneratedMusicCard } from "./musicCard";
+import { GeneratedVideoCard } from "./videoCard";
 
 export interface ViewProps {
   data: Record<string, unknown>;
@@ -4380,6 +4381,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   generated_image: GeneratedImage,
   // jerv's generate_music track: the launcher's player in a chat frame (musicCard.tsx).
   generated_music: GeneratedMusicCard,
+  // jerv's generate_video render: a player card in the music card's mould (videoCard.tsx).
+  generated_video: GeneratedVideoCard,
   transcript: Transcript,
   video_analysis: VideoAnalysisView,
   task_status: TaskStatusView,

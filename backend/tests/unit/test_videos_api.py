@@ -1,0 +1,316 @@
+"""`api/videos.py` and `GET /api/debug/video/renders` over HTTP: status, the MP4 with Range
+(iOS seeks with it), the poster, delete, full quality and share, and another principal's id a
+404. The repo enforces "RLS" by principal (tests/unit/test_video_render_service.FakeVideos);
+the real policy is pinned in tests/integration/test_generated_videos_pg.py."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import Iterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from jbrain.api import debug_video, videos
+from jbrain.api.deps import current_debug_principal, get_settings, owner_only
+from jbrain.auth.service import PrincipalInfo
+from jbrain.db.session import SessionContext
+from jbrain.jshare.store import ShareItem
+from jbrain.models.video import GeneratedVideo
+from jbrain.storage import FsBlobStore
+from jbrain.video import render
+from jbrain.video.render import VideoRenderService
+from jbrain.video.view import video_view
+from jbrain.videorender import VideoRenderClient
+from tests.unit.test_video_project import PAGE
+from tests.unit.test_video_render_service import CHAT, FakeAssets, FakeSidecar, FakeVideos
+
+OWNER = PrincipalInfo(id="owner-1", kind="owner", label="owner")
+MP4 = bytes(range(256)) * 40  # 10240 bytes
+
+
+@dataclass
+class FakeSession:
+    ctx: SessionContext
+
+
+@asynccontextmanager
+async def _scoped(_maker: object, ctx: SessionContext):
+    yield FakeSession(ctx)
+
+
+class _Share:
+    def __init__(self) -> None:
+        self.added: dict[str, Any] | None = None
+        self.unpublished: list[tuple[str, str]] = []
+
+    async def find_or_add(self, maker: object, ctx: object, **kw: Any) -> ShareItem:
+        self.added = kw
+        fields = {"id": "item-1", "site_root": "", "last_viewed_at": None, "view_count": 0}
+        return ShareItem(**fields, created_at=datetime(2026, 12, 15, tzinfo=UTC), **kw)
+
+    async def delete_by_blob(self, maker: object, ctx: object, sha: str, kind: str) -> int:
+        self.unpublished.append((sha, kind))
+        return 1
+
+
+@dataclass
+class Rig:
+    client: TestClient
+    videos: FakeVideos
+    blobs: FsBlobStore
+    share: _Share
+    service: VideoRenderService
+    sidecar: FakeSidecar
+    mp4: str
+    poster: str
+
+
+@pytest.fixture
+def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
+    for module in (videos, debug_video, render):
+        monkeypatch.setattr(module, "scoped_session", _scoped)
+    share = _Share()
+    monkeypatch.setattr(videos.jshare_store, "find_or_add", share.find_or_add)
+    monkeypatch.setattr(videos.jshare_store, "delete_by_blob", share.delete_by_blob)
+
+    async def _base(_request: object, _settings: object) -> str:
+        return "https://box.example"
+
+    monkeypatch.setattr(videos.jshare_api, "share_base", _base)
+
+    blobs = FsBlobStore(tmp_path)
+    repo = FakeVideos()
+    sidecar = FakeSidecar()
+    service = VideoRenderService(
+        object(),  # type: ignore[arg-type]
+        blobs,
+        VideoRenderClient("http://videorender", transport=httpx.MockTransport(sidecar.handler)),
+        videos=repo,  # type: ignore[arg-type]
+        assets=FakeAssets(),  # type: ignore[arg-type]
+        poll_s=0.01,
+    )
+    app = FastAPI()
+    app.include_router(videos.router, prefix="/api")
+    app.include_router(debug_video.router, prefix="/api")
+    app.state.session_maker = object()
+    app.state.blob_store = blobs
+    app.state.generated_video_repo = repo
+    app.state.video_render = service
+    app.dependency_overrides[owner_only] = lambda: OWNER
+    app.dependency_overrides[current_debug_principal] = lambda: OWNER
+    app.dependency_overrides[get_settings] = lambda: SimpleNamespace()
+
+    async def _put() -> tuple[str, str]:
+        return await blobs.put(MP4), await blobs.put(b"\xff\xd8jpeg")
+
+    mp4, poster = asyncio.run(_put())
+    with TestClient(app) as client:
+        yield Rig(client, repo, blobs, share, service, sidecar, mp4, poster)
+
+
+def _ready(rig: Rig, **over: Any) -> GeneratedVideo:
+    # The debug route's principal is the console's synthetic owner; route tests use owner-1.
+    values: dict[str, Any] = {
+        "status": "ready",
+        "blob_sha256": rig.mp4,
+        "poster_sha256": rig.poster,
+        "duration_s": 3.0,
+        "size_bytes": len(MP4),
+        "progress": 1.0,
+        "frames_done": 90,
+        "frames_total": 90,
+    }
+    values.update(over)
+    return rig.videos.add(**values)
+
+
+def test_status_is_the_contract_dict(rig: Rig) -> None:
+    row = _ready(rig, recipe="slideshow")
+    body = rig.client.get(f"/api/videos/{row.id}").json()
+    assert body == {
+        "video_id": str(row.id),
+        "title": "Beach day",
+        "status": "ready",
+        "progress": 1.0,
+        "frames_done": 90,
+        "frames_total": 90,
+        "duration_s": 3.0,
+        "width": 1280,
+        "height": 720,
+        "fps": 30,
+        "size_bytes": len(MP4),
+        "quality": "draft",
+        "recipe": "slideshow",
+        "error": None,
+    }
+    view = video_view(row)
+    assert (view.view, view.surface, view.data) == ("generated_video", "inline", body)
+    assert not any("http" in str(v) or "/api/" in str(v) for v in body.values())
+
+
+def test_another_principals_video_is_a_404_on_every_route(rig: Rig) -> None:
+    theirs = _ready(rig, principal="someone-else")
+    for method, path in (
+        ("GET", ""),
+        ("GET", "/video"),
+        ("GET", "/poster"),
+        ("DELETE", ""),
+        ("POST", "/full-quality"),
+        ("POST", "/share"),
+    ):
+        resp = rig.client.request(method, f"/api/videos/{theirs.id}{path}")
+        assert resp.status_code == 404, (method, path)
+    assert theirs.id in rig.videos.rows
+    assert rig.client.get("/api/videos/not-a-uuid").status_code == 404
+
+
+def test_the_video_is_served_whole_and_by_range(rig: Rig) -> None:
+    row = _ready(rig)
+    whole = rig.client.get(f"/api/videos/{row.id}/video")
+    assert whole.status_code == 200 and whole.content == MP4
+    assert whole.headers["content-type"] == "video/mp4"
+    assert whole.headers["accept-ranges"] == "bytes"
+    assert whole.headers["x-content-type-options"] == "nosniff"
+
+    part = rig.client.get(f"/api/videos/{row.id}/video", headers={"Range": "bytes=100-199"})
+    assert part.status_code == 206
+    assert part.content == MP4[100:200]
+    assert part.headers["content-range"] == f"bytes 100-199/{len(MP4)}"
+    # iOS's opening probe.
+    probe = rig.client.get(f"/api/videos/{row.id}/video", headers={"Range": "bytes=0-1"})
+    assert probe.status_code == 206 and probe.content == MP4[:2]
+
+
+def test_a_video_still_rendering_has_no_file_yet(rig: Rig) -> None:
+    row = rig.videos.add()
+    assert rig.client.get(f"/api/videos/{row.id}/video").status_code == 404
+    assert rig.client.get(f"/api/videos/{row.id}/poster").status_code == 404
+
+
+def test_the_poster_is_a_jpeg(rig: Rig) -> None:
+    row = _ready(rig)
+    resp = rig.client.get(f"/api/videos/{row.id}/poster")
+    assert resp.status_code == 200 and resp.headers["content-type"] == "image/jpeg"
+
+
+def test_delete_removes_the_row_and_its_share(rig: Rig) -> None:
+    row = _ready(rig)
+    assert rig.client.delete(f"/api/videos/{row.id}").status_code == 204
+    assert row.id not in rig.videos.rows
+    assert rig.share.unpublished == [(rig.mp4, "video")]
+    # The bytes stay: content-addressed and keep-all.
+    assert rig.blobs.path_for(rig.mp4).is_file()
+
+
+def test_delete_keeps_the_share_while_another_video_holds_the_bytes(rig: Rig) -> None:
+    row = _ready(rig)
+    _ready(rig)
+    assert rig.client.delete(f"/api/videos/{row.id}").status_code == 204
+    assert rig.share.unpublished == []
+
+
+def test_delete_of_a_running_render_stops_it(rig: Rig) -> None:
+    row = rig.videos.add()
+    stopped: list[uuid.UUID] = []
+
+    async def _cancel(video_id: uuid.UUID) -> None:
+        stopped.append(video_id)
+
+    rig.service.cancel = _cancel  # type: ignore[method-assign]
+    assert rig.client.delete(f"/api/videos/{row.id}").status_code == 204
+    assert stopped == [row.id]
+
+
+def test_full_quality_renders_a_draft_again_as_a_new_video(rig: Rig) -> None:
+    async def _page() -> str:
+        return await rig.blobs.put(PAGE.encode())
+
+    page = asyncio.run(_page())
+    draft = _ready(rig, html_sha256=page)
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["video_id"] != str(draft.id)
+    assert (body["quality"], body["status"], body["title"]) == (
+        "standard",
+        "rendering",
+        "Beach day",
+    )
+    standard = _ready(rig, quality="standard")
+    assert rig.client.post(f"/api/videos/{standard.id}/full-quality").status_code == 409
+
+
+def test_full_quality_of_a_page_that_is_gone_is_a_409(rig: Rig) -> None:
+    draft = _ready(rig, html_sha256="0" * 64)
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 409 and "no longer stored" in resp.json()["detail"]
+
+
+def test_full_quality_needs_the_renderer(rig: Rig) -> None:
+    draft = _ready(rig)
+    rig.client.app.state.video_render = None  # type: ignore[attr-defined]
+    assert rig.client.post(f"/api/videos/{draft.id}/full-quality").status_code == 409
+
+
+def test_share_publishes_the_videos_own_bytes(rig: Rig) -> None:
+    row = _ready(rig, title="Beach Day / 2026!")
+    resp = rig.client.post(f"/api/videos/{row.id}/share")
+    assert resp.status_code == 200
+    assert rig.share.added is not None
+    assert rig.share.added["kind"] == "video" and rig.share.added["media_type"] == "video/mp4"
+    assert rig.share.added["blob_sha256"] == rig.mp4
+    assert rig.share.added["filename"] == "beach-day-2026.mp4"
+    assert rig.share.added["size_bytes"] == len(MP4)
+
+
+def test_a_video_not_ready_cannot_be_shared(rig: Rig) -> None:
+    row = rig.videos.add()
+    assert rig.client.post(f"/api/videos/{row.id}/share").status_code == 409
+
+
+def test_the_debug_route_lists_renders_with_their_sidecar_state(rig: Rig) -> None:
+    rig.videos.add(principal="debug-console", sidecar_job_id="lost")
+    _ready(rig, principal="debug-console")
+    _ready(rig)  # not the console's context: RLS-like, hidden
+    body = rig.client.get("/api/debug/video/renders").json()
+    renders = body["renders"]
+    assert len(renders) == 2
+    rendering = next(r for r in renders if r["status"] == "rendering")
+    assert rendering["sidecar_state"] == "gone"
+    assert rendering["sidecar_job_id"] == "lost"
+    assert rendering["agent_session_id"] == str(CHAT)
+    ready = next(r for r in renders if r["status"] == "ready")
+    assert ready["sidecar_state"] is None and ready["in_process"] is None
+
+
+def test_full_quality_is_refused_while_the_same_copy_still_renders(rig: Rig) -> None:
+    async def _page() -> str:
+        return await rig.blobs.put(PAGE.encode())
+
+    page = asyncio.run(_page())
+    draft = _ready(rig, html_sha256=page)
+    rig.videos.add(html_sha256=page, quality="standard")  # the first press, still rendering
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 409 and resp.json()["detail"] == render.ALREADY
+
+
+def test_full_quality_is_refused_when_the_queue_is_full(rig: Rig) -> None:
+    async def _page() -> str:
+        return await rig.blobs.put(PAGE.encode())
+
+    draft = _ready(rig, html_sha256=asyncio.run(_page()))
+    for _ in range(render.MAX_LIVE):
+        rig.service._live[uuid.uuid4()] = object()  # type: ignore[assignment]
+    resp = rig.client.post(f"/api/videos/{draft.id}/full-quality")
+    assert resp.status_code == 409 and resp.json()["detail"] == render.QUEUE_FULL
+    rig.service._live.clear()

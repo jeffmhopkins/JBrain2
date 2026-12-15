@@ -85,6 +85,23 @@ describe("collectArtifacts", () => {
     ]);
   });
 
+  it("lists a rendered video once, apart from an uploaded clip's analysis", () => {
+    const got = collectArtifacts([
+      userMessage("what's in this", [
+        { id: "v", filename: "clip.mp4", media_type: "video/mp4", size_bytes: 1 },
+      ]),
+      assistant(view("video_analysis", { attachment_id: "v", filename: "clip.mp4" })),
+      assistant(view("generated_video", { video_id: "r1", title: "Starport at dusk" })),
+      assistant(view("generated_video", { video_id: "r1", title: "Starport at dusk" })),
+      assistant(view("generated_video", { video_id: "r2" }), view("generated_video", {})),
+    ]);
+    expect(got.map((a) => [a.key, a.kind, a.title])).toEqual([
+      ["genvideo:r2", "video", "Video"],
+      ["genvideo:r1", "video", "Starport at dusk"],
+      ["video:v", "video", "clip.mp4"],
+    ]);
+  });
+
   it("keeps a rendered page apart from the picture it was laid over", () => {
     // The box's "Frog Makeup Photo Edit" chat: an edit, then a page captioning it.
     const got = collectArtifacts([
