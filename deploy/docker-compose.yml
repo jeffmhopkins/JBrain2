@@ -1242,8 +1242,9 @@ services:
   # - `read_only` root + a scratch volume (a render's frames do not fit in RAM) + a tmpfs
   #   `/tmp`; server.py wipes scratch at startup and after every job.
   # - `cap_drop: ALL` + `no-new-privileges` + a non-root user + `pids_limit`.
-  # It holds no database URL, no blob volume, no secrets. CPU is shared by `nice` and
-  # VIDEORENDER_WORKERS rather than a `cpus` cap (Docker refuses a cap above the host's
+  # It holds no database URL, no blob volume, no secrets. CPU is shared by `nice` and the
+  # worker count (VIDEORENDER_WORKERS by default; a job may ask for 1-12, never more than
+  # the cores) rather than a `cpus` cap (Docker refuses a cap above the host's
   # cores); mem_limit is overridable because a 1080p render is the heaviest thing on the
   # box after the models. Lengths are capped at VIDEORENDER_MAX_VIDEO_SECONDS, and a render
   # that leaves under VIDEORENDER_MIN_FREE_GB of disk is stopped.
