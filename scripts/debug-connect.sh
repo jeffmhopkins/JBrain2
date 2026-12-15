@@ -67,7 +67,7 @@
 #   scripts/debug-connect.sh image                     # image gen: installed, reachable, room
 #   scripts/debug-connect.sh image-service start|stop  # the comfyui service
 #   scripts/debug-connect.sh image-provision [status]  # download the image model, start comfyui
-#   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] "prompt"
+#   scripts/debug-connect.sh image-probe [--resolution tiny|small|medium|large] [--aspect A] [--model ID] "prompt"
 #     (One real render beside whatever is loaded, nothing stored; prints its memory cost.)
 #   scripts/debug-connect.sh props <model_id>          # engine's own build / n_ctx / total_slots
 #   scripts/debug-connect.sh slots <model_id>          # per-slot state; is speculation drafting?
@@ -773,25 +773,27 @@ except Exception: print("")')
     esac
     ;;
 
-  image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] "prompt" — one render, nothing stored
+  image-probe) # [--resolution tiny|small|medium|large] [--aspect A] [--seed N] [--model ID] "prompt" — one render, nothing stored
     # The progressive co-load test's instrument: run it tiny → small → medium → large and read each
     # result's free_before_gb / min_free_gb / peak_gb before trusting the catalog's coload_gb.
-    RES="tiny" ASPECT="" SEED=""
+    RES="tiny" ASPECT="" SEED="" MODEL=""
     while [ "${1:-}" != "" ]; do
       case "$1" in
         --resolution) RES="$2"; shift 2 ;;
         --aspect) ASPECT="$2"; shift 2 ;;
         --seed) SEED="$2"; shift 2 ;;
+        --model) MODEL="$2"; shift 2 ;;
         --) shift; break ;;
         -*) echo "unknown flag: $1" >&2; exit 2 ;;
         *) break ;;
       esac
     done
-    body="$(RES="$RES" ASPECT="$ASPECT" SEED="$SEED" PROMPT="$*" python3 -c '
+    body="$(RES="$RES" ASPECT="$ASPECT" SEED="$SEED" MODEL="$MODEL" PROMPT="$*" python3 -c '
 import json, os
 b = {"prompt": os.environ["PROMPT"] or "a red flower on a white table", "resolution": os.environ["RES"]}
 if os.environ["ASPECT"]: b["aspect"] = os.environ["ASPECT"]
 if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
+if os.environ["MODEL"]: b["model"] = os.environ["MODEL"]
 print(json.dumps(b))')"
     _call POST /api/debug/image/probe "$body" | _pp
     ;;

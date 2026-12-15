@@ -23,7 +23,9 @@ from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.image_gen import catalog
 from jbrain.image_gen.catalog import ImageModel
 from jbrain.image_gen.render import (
+    EDIT_HD_MODEL,
     EDIT_MODEL,
+    GEN_HD_MODEL,
     GEN_MODEL,
     MUSIC_MAX_S,
     MUSIC_MIN_S,
@@ -46,6 +48,13 @@ NOTES: dict[str, str] = {
         'prompt names the change ("make it night, wet street reflections"), and up to two '
         "reference images can steer it."
     ),
+    GEN_HD_MODEL: (
+        "FLUX.2 [klein] 9B, the larger klein: a 9B transformer with a Qwen3-8B text encoder, "
+        "the same prose prompting and 4 steps, finer detail, faces and prompt following than "
+        "the 4B, run quantized (GGUF Q6_K). Slower and heavier: use it when the owner asks for "
+        "high-def or a finished piece, not for portraits in bulk. Non-commercial license."
+    ),
+    EDIT_HD_MODEL: "The FLUX.2 [klein] 9B weights through the same reference-latent edit graph.",
     MUSIC_MODEL: (
         "ACE-Step 1.5 turbo (ACE Studio and StepFun). A Qwen3-0.6B encoder reads the style "
         "caption, a Qwen3-1.7B planner writes the audio codes from caption, lyrics and the "
@@ -60,7 +69,14 @@ NOTES: dict[str, str] = {
     ),
 }
 
-# Which tool argument picks each music model: musicmaketools._MODELS inverted, a test pins it.
+# Which tool argument picks each model: imagemaketools._model and musicmaketools._MODELS
+# inverted; a test pins them.
+_IMAGE_ARG = {
+    GEN_MODEL: "standard (the default)",
+    EDIT_MODEL: "standard (the default)",
+    GEN_HD_MODEL: "hd",
+    EDIT_HD_MODEL: "hd",
+}
 _MUSIC_ARG = {MUSIC_MODEL: "standard (the default)", "ace-step-1.5-xl-turbo": "xl"}
 
 _RESEARCH = (
@@ -110,8 +126,9 @@ def report(render: ImageRenderService) -> str:
     same box read the same."""
     images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit")]
     music = [m for m in catalog.CATALOG if m.kind == "music"]
-    parts = ["Image models (generate_image, edit_image):"]
-    parts += [_line(m, render.installed(m.id)) for m in images]
+    parts = ["Image models (generate_image, edit_image; pick with the `model` argument):"]
+    for m in images:
+        parts.append(f"{_line(m, render.installed(m.id))} model={_IMAGE_ARG.get(m.id, m.id)}.")
     parts.append(
         "generate_image sizes: tiny 512, small 768, medium 1024, large 1280 px on the long "
         "edge; aspects square, portrait 3:4, landscape 4:3, tall 9:16, wide 16:9. edit_image "

@@ -100,11 +100,15 @@ _EDIT_BINDING = _Binding(
 
 # A model id -> its (template, binding). The render service passes the recorded model id;
 # an unknown id raises (below) rather than running the wrong graph.
+# The 9B templates are the 4B graphs with GGUF loaders in nodes 1 and 2, so the bindings are
+# shared.
 _GEN_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b": (_GEN_TEMPLATE, _GEN_BINDING),
+    "flux2-klein-9b": ("flux2_klein_9b.json", _GEN_BINDING),
 }
 _EDIT_GRAPHS: dict[str, tuple[str, _Binding]] = {
     "flux2-klein-4b-edit": (_EDIT_TEMPLATE, _EDIT_BINDING),
+    "flux2-klein-9b-edit": ("flux2_klein_9b_edit.json", _EDIT_BINDING),
 }
 
 # ACE-Step's graph is one KSampler, with the music's own knobs on its text encoder: the tags,
