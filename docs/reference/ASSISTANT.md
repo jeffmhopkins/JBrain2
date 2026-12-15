@@ -811,8 +811,8 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   references resolve through `chat_images.resolve_source` (an image from this chat or an
   attachment, RLS-scoped). They are wired only when ComfyUI is configured
   (`settings.comfyui_url`, which builds the render core), so a box without it drops the
-  pair while `analyze_image` stays. The result is a chat image, and **`render_html`
-  inlines one** wherever the markup says `jbrain-image:<image_id>` (an `<img src>` or a CSS
+  pair while `analyze_image` stays. The result is a chat image, and **a `canvas` page
+  inlines one** (before FIGURE_TOOL_PLAN F2, `render_html` did) wherever the markup says `jbrain-image:<image_id>` (an `<img src>` or a CSS
   `url()`), re-encoded to a bounded JPEG (WebP when it is really translucent), up to four
   a page and a 6 MB request in all: klein
   cannot draw exact text or charts, so jerv paints a background and lays the words over it

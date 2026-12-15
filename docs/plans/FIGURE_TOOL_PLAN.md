@@ -1,6 +1,6 @@
 # One figure tool: `canvas` absorbs `render_html` and `show_canvas`
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** F0⏭️ F1✅ F2✅ F3◻️ F4◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** F0⏭️ F1✅ F2✅ F3✅ F4◻️
 
 On 2026-12-14 the owner decided to merge Jerv's two figure tools into one that does what
 both do now: "best of all the worlds". A figure is made of components, each with an id,
@@ -420,7 +420,13 @@ as they would in one document. The on-box check stays in F4. Tests: `test_canvas
 - **Review:** a code review and a security review (the gate and the attachment path),
   per CLAUDE.md 12.
 
-### F3 — Labels and docs
+### F3 — Labels and docs ✅
+
+**Shipped, simpler than planned.** `stepLabel` takes only a tool name, so instead of
+teaching both label maps to read arguments, a `canvas` step reads "Worked on a figure" and
+the collapsed row shows its `caption` (given only on the call that shows the card), so a
+shown figure reads "Worked on a figure · the caption". `panel_labels.py` matches. The docs
+listed below are updated.
 
 - **Labels.** A canvas call that showed reads "Made a figure" with its caption, and a
   draft reads "Drew on a canvas". `stepLabel` (`toolSummary.ts`) and
