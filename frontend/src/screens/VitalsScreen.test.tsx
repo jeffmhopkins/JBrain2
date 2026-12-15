@@ -1321,16 +1321,36 @@ describe("formatChip", () => {
 describe("withFreshCalls", () => {
   const p = (at: number) => ({ at_ms: at, end_ms: at + 5, prefill_tps: 400, decode_tps: 40 });
 
+  const done = (over: Partial<ModelCall>): ModelCall =>
+    call({ model: "m", status: "ok", output_tokens: 400, decode_tps: 30, ...over });
+
   it("adds the lead model's calls that finished since the speed read, and nothing older", () => {
     const listed = [
-      call({ id: "a", model: "m", started_ms: 200, ended_ms: 210, decode_tps: 30 }),
-      call({ id: "b", model: "m", started_ms: 50, ended_ms: 60, decode_tps: 30 }),
-      call({ id: "c", model: "other", started_ms: 300, ended_ms: 310, decode_tps: 30 }),
-      call({ id: "d", model: "m", started_ms: 400, ended_ms: null, decode_tps: 30 }),
+      done({ id: "a", started_ms: 200, ended_ms: 210 }),
+      done({ id: "b", started_ms: 50, ended_ms: 60 }),
+      done({ id: "c", model: "other", started_ms: 300, ended_ms: 310 }),
+      done({ id: "d", started_ms: 400, ended_ms: null }),
     ];
     const merged = withFreshCalls([p(100)], listed, "m");
     expect(merged.map((x) => x.at_ms)).toEqual([100, 200]);
-    expect(merged[1]).toMatchObject({ end_ms: 210, decode_tps: 30 });
+    expect(merged[1]).toMatchObject({ end_ms: 210, decode_tps: 30, prefill_tps: null });
+  });
+
+  it("holds a call to the speed read's own bar, so it never flickers in for one poll", () => {
+    const listed = [
+      done({ id: "failed", started_ms: 200, ended_ms: 210, status: "error" }),
+      done({ id: "tiny", started_ms: 300, ended_ms: 310, output_tokens: 5 }),
+      done({
+        id: "cached",
+        started_ms: 400,
+        ended_ms: 410,
+        output_tokens: 5,
+        input_tokens: 5000,
+        cached_tokens: 4990,
+        prefill_tps: 900,
+      }),
+    ];
+    expect(withFreshCalls([p(100)], listed, "m")).toEqual([p(100)]);
   });
 });
 

@@ -944,10 +944,11 @@ async def attribution(
     }
 
 
-# The most calls a model's speed points carry, thinned evenly across the window (every
-# k-th call) so a busy model's line still spans the whole range: a newest-N cut left a
-# week's line covering its last twenty minutes. Two or more a column on the widest grid,
-# few enough that the graph's poll stays small.
+# The most calls a model's speed points carry, thinned evenly across the window so a busy
+# model's line still spans the whole range (a newest-N cut left a week's line covering its
+# last twenty minutes): the window is cut into this many bins on the wall clock and each
+# bin keeps its newest call. Bins on the clock, not every k-th call, so a poll keeps the
+# same calls as the last one and the line holds still; the newest call is always kept.
 _SPEED_POINTS = 400
 
 
@@ -1039,19 +1040,20 @@ async def speed(
             await session.execute(
                 text(
                     f"""
-                    WITH r AS ({rate}), timed AS (
+                    WITH r AS ({rate}), binned AS (
                         SELECT model, started_at, ended_at, prefill_tps, decode_tps,
-                               row_number() OVER (PARTITION BY model
-                                                  ORDER BY started_at) - 1 AS k,
-                               count(*) OVER (PARTITION BY model) AS n
+                               date_bin(make_interval(secs => :bin), started_at,
+                                        timestamptz 'epoch') AS bin
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
+                    ), kept AS (
+                        SELECT DISTINCT ON (model, bin)
+                               model, started_at, ended_at, prefill_tps, decode_tps
+                        FROM binned ORDER BY model, bin, started_at DESC
                     )
-                    SELECT model, started_at, ended_at, prefill_tps, decode_tps FROM timed
-                    WHERE k % ceil(n::float / :most)::int = 0
-                    ORDER BY model, started_at
+                    SELECT * FROM kept ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
-                {**params, "most": _SPEED_POINTS},
+                {**params, "bin": seconds / _SPEED_POINTS},
             )
         ).all()
         slowest = (

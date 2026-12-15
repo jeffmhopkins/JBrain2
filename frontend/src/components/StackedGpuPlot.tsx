@@ -43,7 +43,7 @@ export interface PlotLine {
 const HEIGHT = 100;
 
 /** Chips closer than this (percent of the plot's height, about a chip's own height) are
- *  pushed apart around their midpoint so neither covers the other. */
+ *  pushed apart so neither covers the other. */
 const CHIP_GAP = 16;
 
 /** Each chip's centre, kept a chip's height apart and inside the plot. Spaced top down from

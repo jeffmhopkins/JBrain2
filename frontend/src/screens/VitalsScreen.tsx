@@ -518,12 +518,18 @@ export function withFreshCalls(
   const fresh: SpeedPoint[] = [];
   for (const c of listed) {
     if (!c.local || c.model !== model || c.ended_ms === null || c.started_ms <= newest) continue;
-    if (c.prefill_tps === null && c.decode_tps === null) continue;
+    // The speed read's own bar for timing a call, so a call joins here only if the next
+    // read will keep it: a failed call or a few tokens' noisy rate would flicker in and out.
+    if (c.status !== "ok") continue;
+    const fresh_in = (c.input_tokens ?? 0) - (c.cached_tokens ?? 0);
+    const prefill = fresh_in >= 32 ? c.prefill_tps : null;
+    const decode = (c.output_tokens ?? 0) >= 16 ? c.decode_tps : null;
+    if (prefill === null && decode === null) continue;
     fresh.push({
       at_ms: c.started_ms,
       end_ms: c.ended_ms,
-      prefill_tps: c.prefill_tps,
-      decode_tps: c.decode_tps,
+      prefill_tps: prefill,
+      decode_tps: decode,
     });
   }
   return fresh.length === 0 ? points : [...points, ...fresh.sort((a, b) => a.at_ms - b.at_ms)];

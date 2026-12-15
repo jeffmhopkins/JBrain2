@@ -560,8 +560,9 @@ fast it read and wrote.
   prefill, from cache, first word. The range's five slowest calls (by decode) fold into
   the calls list behind *Show the slowest calls*. The speed read polls with the range,
   every 5 s at the fastest, and keeps a few hundred calls per model **thinned evenly across
-  the window** (every k-th), never the newest N, which on a busy box cut a week's line to its
-  last twenty minutes; calls the faster call list shows finished since that read join the
+  the window** (the newest call in each of a few hundred bins on the wall clock, so a poll
+  keeps the calls the last one kept and the line holds still), never the newest N, which on
+  a busy box cut a week's line to its last twenty minutes; calls the faster call list shows finished since that read join the
   line, so a call never drops out between the two polls.
 - **A load says so in the chat too, on the line above the composer** [decided]. The same
   reading, deliberately duplicated onto the conversation surface's status line
