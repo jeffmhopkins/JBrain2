@@ -59,6 +59,10 @@ _APPROVED: dict[str, set[str]] = {
     # admits and budgets nothing: the target's load still passes the ledger and the device
     # pre-flight like every other load.
     "api/engine.py": {"read_memory_gb", "sample"},
+    # MEASUREMENT ONLY — the debug video probe records free memory before and during a render
+    # so HTML_VIDEO_PLAN.md V0 can size the renderer. It admits, refuses and budgets nothing:
+    # the renderer is a capped container outside the model ledger.
+    "api/debug_video.py": {"read_memory_gb"},
 }
 
 # `read_page_cache_gb` is here because it was MISSED, and the miss was in the load path: the
