@@ -93,6 +93,16 @@ describe("lyric check panel", () => {
     expect(lineAt(LINES, 20000)).toBeUndefined();
   });
 
+  it("hands over to the next line at its real start, not after the last one's tail", () => {
+    const back: LyricLine[] = [
+      line({ n: 0, start_ms: 1000, end_ms: 4000 }),
+      line({ n: 1, start_ms: 4000, end_ms: 7000 }),
+    ];
+    expect(lineAt(back, 3900)?.n).toBe(0);
+    expect(lineAt(back, 4200)?.n).toBe(1);
+    expect(lineAt(back, 7400)?.n).toBe(1);
+  });
+
   it("says how many lines were sung and opens the timed sheet", async () => {
     const { p, seek } = player();
     render(<LyricCheckPanel track={TRACK} player={p} onNewSeed={() => undefined} />);
@@ -201,6 +211,22 @@ describe("lyric check panel", () => {
       vi.advanceTimersByTime(3100);
     });
     expect(await screen.findByRole("button", { name: /Lyrics 67%/ })).toBeInTheDocument();
+  });
+
+  it("asks again when the very first read fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "getMusicLyrics")
+      .mockRejectedValueOnce(new ApiError(502, "bad gateway"))
+      .mockResolvedValue({ version: 1, state: "running" });
+    render(<LyricCheckPanel track={TRACK} player={player().p} />);
+    await waitFor(() => expect(api.getMusicLyrics).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(3100);
+    });
+    expect(await screen.findByText("Checking lyrics")).toBeInTheDocument();
   });
 
   it("stops polling once done and on unmount", async () => {

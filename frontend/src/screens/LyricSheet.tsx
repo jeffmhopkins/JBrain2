@@ -89,8 +89,9 @@ export function useLyricCheck(
             setCheck(null);
             return;
           }
-          // A blip mid-check: keep what is shown and ask again.
-          if (latest.current?.state === "running") again();
+          // A blip mid-check, or before the first answer: keep what is shown and ask again.
+          const shown = latest.current;
+          if (shown === null || shown.state === "running") again();
         },
       );
     };
@@ -125,15 +126,17 @@ function counts(lines: LyricLine[]): { skipped: number; percent: number } {
   return { skipped, percent };
 }
 
-/** The line playing at `ms`, if any. */
+/** The line playing at `ms`, if any: one sung at that moment, else the nearest whose padding
+ * covers it, so back-to-back lines hand over at the real start, not after the tail. */
 export function lineAt(lines: LyricLine[], ms: number): LyricLine | undefined {
-  return lines.find(
-    (l) =>
-      l.start_ms !== null &&
-      l.end_ms !== null &&
-      ms >= l.start_ms - LEAD_MS &&
-      ms <= l.end_ms + TAIL_MS,
-  );
+  const timed = lines.filter((l) => l.start_ms !== null && l.end_ms !== null);
+  const sung = timed.find((l) => ms >= (l.start_ms ?? 0) && ms <= (l.end_ms ?? 0));
+  if (sung) return sung;
+  let near: LyricLine | undefined;
+  for (const l of timed) {
+    if (ms >= (l.start_ms ?? 0) - LEAD_MS && ms <= (l.end_ms ?? 0) + TAIL_MS) near = l;
+  }
+  return near;
 }
 
 export function LyricCheckPanel({
