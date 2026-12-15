@@ -9,14 +9,16 @@ place that folds the event stream into that shape, so the two callers cannot dri
 emptier record — see tasks/runner.py).
 """
 
+import base64
 import copy
+import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from jbrain.agent.contracts import ChatEvent
-from jbrain.llm import LlmTurn, ToolCall
+from jbrain.llm import LlmImage, LlmTurn, ToolCall
 
 # A Coder `task` call's children, as the stored turn keeps them (`_subagent`).
 CODER_PREFIX = "coder."
@@ -47,9 +49,16 @@ class RoundRecord:
     # The call's own counts as the engine reported them: the prompt it read and what it wrote.
     input_tokens: int = 0
     output_tokens: int = 0
+    # The pictures each call's result showed the model (`ToolOutput.images`), by call id.
+    images: Mapping[str, Sequence[LlmImage]] = field(default_factory=dict)
 
     @classmethod
-    def of(cls, turn: LlmTurn, suffixes: Mapping[str, str] | None = None) -> "RoundRecord":
+    def of(
+        cls,
+        turn: LlmTurn,
+        suffixes: Mapping[str, str] | None = None,
+        images: Mapping[str, Sequence[LlmImage]] | None = None,
+    ) -> "RoundRecord":
         return cls(
             turn.text,
             turn.reasoning,
@@ -58,6 +67,7 @@ class RoundRecord:
             suffixes or {},
             turn.usage.input_tokens,
             turn.usage.output_tokens,
+            images or {},
         )
 
     @classmethod
@@ -90,6 +100,10 @@ class TranscriptAccumulator:
     # The turn's model rounds exactly as they were sent back to the model (`wire`).
     _rounds: list[dict[str, Any]] = field(default_factory=list)
     _suffixes: dict[str, str] = field(default_factory=dict)
+    # Each result's pictures as {media_type, sha} by call id, and their bytes by digest until
+    # the caller stores them (`tool_image_blobs`): the wire keeps digests, never bytes.
+    _images: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    _image_blobs: dict[str, bytes] = field(default_factory=dict)
     _final: dict[str, str] | None = None
     # The last recorded call's real (input, output) tokens, when the engine reported them.
     _usage: tuple[int, int] | None = None
@@ -331,22 +345,46 @@ class TranscriptAccumulator:
         ]
         self._rounds.append({**said, "calls": calls})
         self._suffixes.update({k: v for k, v in record.suffixes.items() if v})
+        for call_id, pictures in record.images.items():
+            refs: list[dict[str, str]] = []
+            for picture in pictures:
+                try:
+                    data = base64.b64decode(picture.data, validate=True)
+                except ValueError:
+                    data = b""
+                if not data or base64.b64encode(data).decode() != picture.data:
+                    # Text the replay could not re-encode byte for byte: no record, so the next
+                    # turn diverges here once, as every turn did before pictures were kept.
+                    refs = []
+                    break
+                sha = hashlib.sha256(data).hexdigest()
+                self._image_blobs[sha] = data
+                refs.append({"media_type": picture.media_type, "sha": sha})
+            if refs:
+                self._images[call_id] = refs
+
+    def tool_image_blobs(self) -> dict[str, bytes]:
+        """The bytes of every picture the wire names, by digest, for the blob store."""
+        return dict(self._image_blobs)
 
     def wire(self, turn_input: dict[str, list[str]] | None = None) -> dict[str, Any] | None:
         """The turn as the model was sent it, for an exact replay on later turns
         (`agent/history_replay.py`): each round's text, thinking, model and calls (arguments
         as serialized), the model-only suffix of any result, the final round, and
         `turn_input` — the turn's own user-side messages (`head` before an image anchor,
-        `tail` after it). None when a round went unrecorded: the replay then rebuilds the
-        turn from its prose, as for a turn stored before this existed — and so is a turn with a
-        result no recorded round accounts for (a producer that reports no rounds, or a round
-        cut mid-dispatch)."""
+        `tail` after it) — and `images`, the digests of the pictures each result showed the
+        model, stored by the caller from `tool_image_blobs`. None when a round went
+        unrecorded: the replay then rebuilds the turn from its prose, as for a turn stored
+        before this existed — and so is a turn with a result no recorded round accounts for (a
+        producer that reports no rounds, or a round cut mid-dispatch)."""
         recorded = {c["id"] for r in self._rounds for c in r["calls"]}
         if not self._recording or not self._resulted <= recorded:
             return None
         record: dict[str, Any] = {"v": 1, "rounds": [dict(r) for r in self._rounds]}
         if self._suffixes:
             record["suffixes"] = dict(self._suffixes)
+        if self._images:
+            record["images"] = {k: [dict(r) for r in v] for k, v in self._images.items()}
         if self._final is not None:
             record["final"] = dict(self._final)
         if self._usage is not None:

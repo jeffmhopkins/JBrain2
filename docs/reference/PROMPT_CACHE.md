@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-15 — the RPG table's GM and seat calls extend a kept chat instead of rebuilding one message, so they reuse their whole last prompt. Prior: earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-15 — a picture a tool showed the model (a generated image, `check_video`'s stills, a JControl screenshot) is kept by digest and shown again on the next turn, so a follow-up extends the prompt instead of re-reading from that turn's first picture. Prior: the RPG table's GM and seat calls extend a kept chat instead of rebuilding one message, so they reuse their whole last prompt. Prior: earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -391,12 +391,22 @@ transcript reopen defers the column). A turn stored without a
 usable record (older turns, the buffered reflexion path, a round cut mid-dispatch) replays from
 its prose, and so diverges once.
 
-**A picture a tool returned is a second, accepted divergence.** A tool's `ToolOutput.images`
-(a JControl screenshot) ride its result for the rest of that turn, but are not recorded in
-`wire`: the next turn replays the result's text only (which says the picture is no longer
-attached), so its prompt diverges at that turn's first such result and re-reads from there.
-Keeping several MB of screen per step in the record, and re-encoding it every turn, would cost
-more than one re-read after a turn that looked at a screen.
+**A picture a tool returned is replayed too (2026-12-15).** A tool's `ToolOutput.images` (a
+generated image, `check_video`'s stills, a JControl screenshot) ride its result as one user
+message after the round's `tool` messages. Until 2026-12-15 they were not recorded, so the next
+turn replayed the result's text alone and its prompt diverged at that turn's FIRST such result.
+Measured on the box (the Twin Pizzas chat): a 12-step video turn with 7 generated images and
+4 stills ended at 107k tokens; the follow-up's prompt came out 23k shorter, diverged at the
+turn's first image, found no context checkpoint that early (the slot keeps only its newest
+eight) and re-read ~84k tokens from zero. Now the loop reports each result's pictures with its
+round (`RoundRecord.images`), the record names them by sha256 (`wire.images`, call id →
+`[{media_type, sha}]`), the api puts the bytes in the blob store as the turn is saved
+(`blob_refs` lists the column), and the exact replay reads them back (`history_replay.
+image_digests`, `build(images=…)`) and shows them again, byte for byte. Only on the exact path,
+only to a route that can see, and only for turns at or after the replay floor: a compacted turn
+replays stubs and no pictures, which is part of that one deliberate re-read. A picture that
+cannot be read (a pruned blob) drops its result's whole set, so that turn diverges once as it
+used to. Their tokens are in the turns' real counts, so compaction sizes the prompt with them.
 
 **The ONE deliberate divergence is compaction — rare and deep.** When the boundary
 (`agent_sessions.replay_floor_seq`) moves, the turns it passes re-render compact (stubbed

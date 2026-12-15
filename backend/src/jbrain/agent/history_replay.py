@@ -28,7 +28,7 @@ calibrated estimate that drifts, which would move the boundary on its own.
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -39,6 +39,7 @@ from jbrain.agent.transcript_store import TurnRecord
 from jbrain.agent.url_provenance import SeenSites
 from jbrain.llm import (
     AssistantMessage,
+    LlmImage,
     LlmMessage,
     ToolCall,
     ToolResult,
@@ -461,10 +462,57 @@ def _round_text(content: str, at: int, end: int) -> str:
     return text.removeprefix(PROSE_BREAK) if at > 0 else text
 
 
-def _exact_messages(turn: TurnRecord, wire: dict[str, Any]) -> tuple[LlmMessage, ...]:
-    """The turn's rounds exactly as the model was sent them, then its final answer."""
+def _image_refs(wire: dict[str, Any]) -> dict[str, list[tuple[str, str]]]:
+    """Each result's recorded pictures as (media type, digest), by call id; malformed entries
+    are left out, which replays that result without its pictures."""
+    record = wire.get("images")
+    if not isinstance(record, dict):
+        return {}
+    out: dict[str, list[tuple[str, str]]] = {}
+    for call_id, refs in record.items():
+        if not isinstance(refs, list):
+            continue
+        pairs = [
+            (r["media_type"], r["sha"])
+            for r in refs
+            if isinstance(r, dict) and _str(r.get("media_type")) and _str(r.get("sha"))
+        ]
+        if pairs and len(pairs) == len(refs):
+            out[str(call_id)] = pairs
+    return out
+
+
+def image_digests(turns: Sequence[TurnRecord], floor: int) -> set[str]:
+    """The digests of every tool picture an exact render from `floor` replays, so the caller
+    can read their bytes before `build`."""
+    out: set[str] = set()
+    for turn in turns:
+        wire = _wire(turn) if turn.seq >= floor else None
+        if wire is not None:
+            out.update(sha for refs in _image_refs(wire).values() for _, sha in refs)
+    return out
+
+
+def _shown(
+    refs: Sequence[tuple[str, str]] | None, images: Mapping[str, str]
+) -> tuple[LlmImage, ...]:
+    """A result's pictures as the model was shown them, or none when any one is unreadable:
+    a partial set is a different prompt anyway, and fewer pictures cost less to re-read."""
+    if not refs or any(sha not in images for _, sha in refs):
+        return ()
+    return tuple(LlmImage(media_type=kind, data=images[sha]) for kind, sha in refs)
+
+
+def _exact_messages(
+    turn: TurnRecord, wire: dict[str, Any], images: Mapping[str, str]
+) -> tuple[LlmMessage, ...]:
+    """The turn's rounds exactly as the model was sent them, then its final answer. A result
+    that showed the model pictures shows them again (`images`, by digest): without them the
+    next turn's prompt diverged at the first such result, and a hybrid model re-read the chat
+    from its start."""
     steps = {str(s["id"]): s for s in turn.tools if _replayable(s)}
     suffixes = wire.get("suffixes") or {}
+    pictures = _image_refs(wire)
     out: list[LlmMessage] = []
     for r in wire["rounds"]:
         calls = tuple(
@@ -492,6 +540,9 @@ def _exact_messages(turn: TurnRecord, wire: dict[str, Any]) -> tuple[LlmMessage,
                             else str(steps[c.id].get("summary") or "") + str(suffixes.get(c.id, ""))
                         ),
                         is_error=steps[c.id].get("ok") is False,
+                        images=(
+                            () if c.name in NEVER_REPLAYED else _shown(pictures.get(c.id), images)
+                        ),
                     )
                     for c in calls
                 )
@@ -560,13 +611,20 @@ def _users(texts: Sequence[str]) -> tuple[LlmMessage, ...]:
     return tuple(UserMessage(text=t) for t in texts)
 
 
-def build(turns: Sequence[TurnRecord], floor: int, *, exact: bool = False) -> list[Entry]:
+def build(
+    turns: Sequence[TurnRecord],
+    floor: int,
+    *,
+    exact: bool = False,
+    images: Mapping[str, str] | None = None,
+) -> list[Entry]:
     """Every earlier turn, oldest first. Results of turns before `floor` are stubbed.
 
     `exact` (a local route) replays each recorded turn at or after `floor` exactly as it was
     sent — its own user-side messages included, on the user turn before it (or on itself when
-    no user turn was stored, the deferred auto-resume). Off, every turn replays from its prose,
-    the shape a cloud provider has always been sent."""
+    no user turn was stored, the deferred auto-resume), and the pictures its results showed the
+    model, from `images` (base64 by digest, `image_digests`; none for a route that cannot see).
+    Off, every turn replays from its prose, the shape a cloud provider has always been sent."""
     entries: list[Entry] = []
     for index, turn in enumerate(turns):
         nxt = turns[index + 1] if index + 1 < len(turns) else None
@@ -586,7 +644,7 @@ def build(turns: Sequence[TurnRecord], floor: int, *, exact: bool = False) -> li
             if wire is None:
                 messages = _assistant_messages(turn, full=turn.seq >= floor)
             else:
-                messages = _exact_messages(turn, wire)
+                messages = _exact_messages(turn, wire, images or {})
                 own = _input(wire)
                 if own is not None and (index == 0 or turns[index - 1].role != "user"):
                     messages = (*_users(own[0]), *_users(own[1]), *messages)

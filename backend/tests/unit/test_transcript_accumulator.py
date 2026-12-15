@@ -16,7 +16,7 @@ from jbrain.agent.contracts import (
     ViewPayload,
 )
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-from jbrain.llm import ToolCall
+from jbrain.llm import LlmImage, ToolCall
 
 
 def test_records_text_and_reasoning_offsets_at_the_tool_call() -> None:
@@ -309,3 +309,30 @@ def test_the_snapshot_carries_the_diffs_and_plan_as_stored() -> None:
     acc.feed(_diff("b.py", 2))
     assert [d["data"]["path"] for d in snap["tools"][0]["diffs"]] == ["a.py"]
     assert snap["plan"] == acc.plan
+
+
+def test_the_wire_record_names_each_results_pictures_by_digest() -> None:
+    import base64
+    import hashlib
+
+    acc = TranscriptAccumulator()
+    _resulted(acc, "c1", "c2")
+    still = LlmImage("image/jpeg", base64.b64encode(b"a still").decode())
+    odd = LlmImage("image/png", "YSBzdGlsbA")  # unpadded: re-encoding it would differ
+    calls = (_call("c1"), _call("c2"))
+    acc.record_round(RoundRecord("", "t", "m", calls, images={"c1": (still,), "c2": (odd,)}))
+    wire = acc.wire()
+    assert wire is not None
+    sha = hashlib.sha256(b"a still").hexdigest()
+    # Digests only in the record; the bytes go to the blob store.
+    assert wire["images"] == {"c1": [{"media_type": "image/jpeg", "sha": sha}]}
+    assert acc.tool_image_blobs() == {sha: b"a still"}
+
+
+def test_a_turn_with_no_pictures_records_none() -> None:
+    acc = TranscriptAccumulator()
+    _resulted(acc, "c1")
+    acc.record_round(RoundRecord("", "t", "m", (_call("c1"),)))
+    wire = acc.wire()
+    assert wire is not None and "images" not in wire
+    assert acc.tool_image_blobs() == {}

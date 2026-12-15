@@ -23,7 +23,7 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
-    THIS_TURN_ONLY,
+    PICTURE_LIFETIME,
     model_view,
     resolve_source,
     vision_read_spec,
@@ -234,7 +234,7 @@ def build_image_handlers(
             # transcription pass is what it cannot match by eye.
             description, has_text = (
                 f"The image is attached{_size_note(source_bytes)}: look at it yourself to"
-                f" answer: {prompt}." + THIS_TURN_ONLY,
+                f" answer: {prompt}." + PICTURE_LIFETIME,
                 await _detect_text(source_bytes, media_type),
             )
         else:

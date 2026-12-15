@@ -26,8 +26,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
+    PICTURE_LIFETIME,
     PROVENANCE_COMPARE,
-    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -131,7 +131,7 @@ def build_compare_handlers(
         if seen:
             text = (
                 f"The {len(seen)} images are attached in the order given (the first is image"
-                f" 1). Compare them yourself to answer: {prompt}." + THIS_TURN_ONLY
+                f" 1). Compare them yourself to answer: {prompt}." + PICTURE_LIFETIME
             )
             return await _shown(text, prompt, resolved, ctx, show, seen)
         upright = await asyncio.gather(
