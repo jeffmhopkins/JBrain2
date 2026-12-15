@@ -26,6 +26,7 @@ from jbrain.agent.contracts import (
     FactWriteRef,
     GeneralKnowledgeEvent,
     JobEnqueuedEvent,
+    LoopStoppedEvent,
     NoteSource,
     ProposalRef,
     ReasoningDelta,
@@ -119,6 +120,18 @@ _USAGE_FLUSH_S = 0.5
 # A tool call's arguments reach the PWA in slices at most this often: a long argument is one
 # token a frame otherwise, and only its growth needs showing, not each token.
 _ARGS_FLUSH_S = 0.25
+
+# How many times one owner's turn re-runs a round the router stopped for repeating itself
+# (owner, 2026-12-15): once, with `_LOOP_NUDGE`; a second loop ends the turn.
+_LOOP_RETRIES = 1
+# Sent after the turn's messages on the retried round only, so the rounds the chat stores and
+# replays (and the prompt cache's prefix) are the same as if the loop never happened.
+_LOOP_NUDGE = (
+    "(A note from the app, not from the owner: your last attempt at this step got stuck "
+    "repeating the same text and was stopped before anything ran. Do the step again and take "
+    "a different path: do not repeat earlier lines, and write each tool call's arguments "
+    "once, short and complete.)"
+)
 _CHARS_PER_TOKEN = 4
 
 
@@ -1489,12 +1502,16 @@ class AgentLoop:
         prose = _ProseBreaks()
         tool_results: list[str] = []
         guard = await self._script_guard(conversation, tool_results)
+        loop_retries = 0
+        nudge = False
 
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
             prose.mark()
             # Whether this round followed some answer, for a reclassified round to put back.
             round_written = prose.written
+            # Where this round's answer text starts, for a looped round to take back.
+            round_parts = len(answer_parts)
             # On the local route we can't classify this round's content until its stop_reason
             # arrives (a tool call is signaled only at the end). Its chunks still stream live as
             # answer; `round_text` tracks them so a tool-call round can reclassify them to thinking.
@@ -1514,16 +1531,18 @@ class AgentLoop:
             # In-process and bounded (agent/prompt_capture.py) — an assembled prompt is
             # a verbatim copy of everything the turn retrieved, so it is deliberately
             # not written to a table that backups would then carry.
+            sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
+            nudge = False
             record_prompt(
                 run_id,
                 system=system_prompt,
-                messages=[_prompt_message(m) for m in messages],
+                messages=[_prompt_message(m) for m in sent],
                 tools=[t.name for t in tools],
             )
             async for part in self._router.converse_stream(
                 self._task,
                 system=system_prompt,
-                messages=messages,
+                messages=sent,
                 tools=tools,
                 max_tokens=TURN_MAX_TOKENS,
                 fill_slot=True,
@@ -1644,7 +1663,31 @@ class AgentLoop:
                     slot=self._slot_name,
                 )
 
+            # A retry needs a step and budget left: a looping round is usually a long one,
+            # and one that can't rerun ends the turn as the loop it was.
+            if (
+                turn.stop_reason == "repetition"
+                and loop_retries < _LOOP_RETRIES
+                and _step < self._g.max_steps - 1
+                and cost < self._g.max_cost_tokens
+                and not self._tree_exhausted(tree, depth)
+            ):
+                # The round looped and nothing of it ran. Its answer text, if it wrote any, is
+                # not an answer: it moves to the thinking trace, and the round runs again with
+                # a note telling the model what happened. It is never recorded as a round.
+                loop_retries += 1
+                looped = "".join(answer_parts[round_parts:])
+                del answer_parts[round_parts:]
+                prose.written = round_written
+                if looped:
+                    yield ReasoningReclassify(text=looped)
+                yield LoopStoppedEvent(retrying=True)
+                log.warning("agent.loop_retry", task=self._task, run_id=run_id)
+                nudge = True
+                continue
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
+                if turn.stop_reason == "repetition":
+                    yield LoopStoppedEvent(retrying=False)
                 if on_round is not None:
                     on_round(RoundRecord.answer(turn))
                 async for ev in self._finish(

@@ -257,6 +257,9 @@ class TurnOut(BaseModel):
     elapsed_ms: int | None = None
     # A Coder assistant turn's latest plan, the card a reopened chat shows; null otherwise.
     plan: list[dict[str, Any]] | None = None
+    # Why an assistant turn's run ended ("end_turn", "repetition", "budget", ...), so a
+    # reopened failed turn still shows its failure; null for user turns and run-less turns.
+    stop_reason: str | None = None
 
 
 @router.get("/{session_id}/transcript")
@@ -278,6 +281,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
         reasoning=t.reasoning,
         elapsed_ms=t.elapsed_ms,
         plan=t.plan,
+        stop_reason=t.stop_reason,
         attachments=[
             TurnAttachmentOut(
                 id=a.id,

@@ -105,6 +105,9 @@ class TurnRecord:
     wire: dict[str, Any] | None = None
     # A Coder turn's latest plan, replayed on reopen; None for every other turn.
     plan: list[dict[str, Any]] | None = None
+    # Why the assistant turn's run ended (`app.runs.stop_reason`), so a reopened turn that
+    # failed (a loop, a budget) still says so; None for user turns and run-less turns.
+    stop_reason: str | None = None
 
 
 class AgentTranscript:
@@ -282,7 +285,7 @@ class AgentTranscript:
         query = (
             # One outer join to the turn's run for its start — no per-turn round-trip; a
             # turn whose run aged out (SET NULL) or never had one just reads no span.
-            select(AgentTurn, Run.started_at)
+            select(AgentTurn, Run.started_at, Run.stop_reason)
             .outerjoin(Run, Run.id == AgentTurn.run_id)
             .where(AgentTurn.session_id == uuid.UUID(session_id))
             .order_by(AgentTurn.seq)
@@ -295,7 +298,7 @@ class AgentTranscript:
         # session replays the files on the turn that carried them.
         by_turn: dict[str, list[AttachmentInfo]] = {}
         if self._attachments is not None:
-            user_turn_ids = [str(r.id) for r, _ in rows if r.role == "user"]
+            user_turn_ids = [str(r.id) for r, _, _ in rows if r.role == "user"]
             by_turn = await self._attachments.list_for_turns(ctx, user_turn_ids)
         return [
             TurnRecord(
@@ -310,6 +313,7 @@ class AgentTranscript:
                 seq=r.seq,
                 wire=r.wire if with_wire else None,
                 plan=r.plan,
+                stop_reason=stop_reason if r.role == "assistant" else None,
             )
-            for r, started_at in rows
+            for r, started_at, stop_reason in rows
         ]

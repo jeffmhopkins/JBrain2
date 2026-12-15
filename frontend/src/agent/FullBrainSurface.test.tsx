@@ -1693,6 +1693,48 @@ describe("FullBrainSurface", () => {
     };
   }
 
+  it("tells the owner on the turn when a looped round was retried, and when a loop ended it", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "sing" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "reasoning_delta", text: "plan it" }));
+    act(() => s.push({ type: "loop_stopped", retrying: true }));
+    await screen.findByText(/stuck repeating itself\. Stopped it and trying that step again/);
+    act(() => s.push({ type: "text_delta", text: "The song." }));
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+    await screen.findByText(/stuck repeating itself once; that step was stopped and redone/);
+  });
+
+  it("says a turn ended on a second loop", async () => {
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "sing" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    act(() => s.push({ type: "loop_stopped", retrying: true }));
+    act(() => s.push({ type: "loop_stopped", retrying: false }));
+    act(() => s.push({ type: "done", stop_reason: "repetition" }));
+    await screen.findByText(/Stopped: the model got stuck repeating itself again/);
+  });
+
+  it("still says so when a turn that ended on a loop is reopened", async () => {
+    const getTranscript = vi.fn(async () => [
+      { role: "user" as const, content: "sing", tools: [], reasoning: "" },
+      {
+        role: "assistant" as const,
+        content: "",
+        reasoning: "plan it",
+        tools: [],
+        stop_reason: "repetition",
+      },
+    ]);
+    render(<Harness d={deps({ getTranscript })} />);
+    await screen.findByText(/Stopped: the model got stuck repeating itself again/);
+  });
+
   it("opens the trace for a call being written after the answer, then Worked when it lands", async () => {
     // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
     // the turn in "thinking": the trace opens for the draft, and the landed call opens Worked.

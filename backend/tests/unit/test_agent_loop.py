@@ -18,6 +18,7 @@ from jbrain.agent.contracts import (
     EntityRef,
     GeneralKnowledgeEvent,
     JobEnqueuedEvent,
+    LoopStoppedEvent,
     NoteSource,
     ProposalRef,
     ReasoningDelta,
@@ -2871,3 +2872,66 @@ def test_tool_argument_slices_are_batched_per_call() -> None:
         ToolCallDelta(index=1, name="show", text="{}", chars=2),
     ]
     assert stream.flush() == []
+
+
+async def test_a_looped_round_is_retried_once_with_a_note() -> None:
+    """Owner, 2026-12-15: a round the router stops for looping runs again once, with a note
+    to the model; its looped text goes to the thinking trace and is never stored as a round."""
+    turns = [
+        LlmTurn("la la la", (), "repetition", LlmUsage(10, 5)),
+        LlmTurn("the song", (), "end_turn", LlmUsage(10, 3)),
+    ]
+    router, fake = stream_router_with(turns, stream_chunks=[["la la la"], ["the song"]])
+    rounds: list[Any] = []
+    loop = AgentLoop(router, registry_with())
+    events = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="sing")],
+            on_round=rounds.append,
+        )
+    ]
+    assert ReasoningReclassify(text="la la la") in events
+    assert LoopStoppedEvent(retrying=True) in events
+    assert DoneEvent(stop_reason="end_turn") in events
+    # Only the retried call carries the note; the stored rounds are the answer alone.
+    first, second = fake.stream_calls[0]["messages"], fake.stream_calls[1]["messages"]
+    assert second[:-1] == first
+    assert isinstance(second[-1], UserMessage) and "stuck repeating" in second[-1].text
+    assert [r.text for r in rounds] == ["the song"]
+    acc = TranscriptAccumulator()
+    for e in events:
+        acc.feed(e)
+    assert acc.answer_text == "the song"
+
+
+async def test_a_second_loop_in_a_turn_ends_it() -> None:
+    turns = [
+        LlmTurn("", (), "repetition", LlmUsage(10, 5)),
+        LlmTurn("", (), "repetition", LlmUsage(10, 5)),
+    ]
+    router, fake = stream_router_with(turns)
+    events = await collect(AgentLoop(router, registry_with()))
+    assert [e for e in events if isinstance(e, LoopStoppedEvent)] == [
+        LoopStoppedEvent(retrying=True),
+        LoopStoppedEvent(retrying=False),
+    ]
+    assert DoneEvent(stop_reason="repetition") in events
+    assert len(fake.stream_calls) == 2
+
+
+@pytest.mark.parametrize(
+    "guardrails",
+    [Guardrails(max_steps=1), Guardrails(max_cost_tokens=15)],
+    ids=["last-step", "over-budget"],
+)
+async def test_a_loop_with_no_room_to_retry_ends_the_turn(guardrails: Guardrails) -> None:
+    router, fake = stream_router_with([LlmTurn("", (), "repetition", LlmUsage(10, 5))])
+    events = await collect(AgentLoop(router, registry_with(), guardrails=guardrails))
+    assert [e for e in events if isinstance(e, LoopStoppedEvent)] == [
+        LoopStoppedEvent(retrying=False)
+    ]
+    assert DoneEvent(stop_reason="repetition") in events
+    assert len(fake.stream_calls) == 1

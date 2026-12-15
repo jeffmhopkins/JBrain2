@@ -143,6 +143,16 @@ describe("applyEvent reducer", () => {
     expect(ms[0]?.draftCall).toBeUndefined();
   });
 
+  it("counts each looped round and drops its draft call", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "tool_call_delta", index: 0, name: "plan", text: "{", chars: 1 });
+    ms = applyEvent(ms, { type: "loop_stopped", retrying: true });
+    expect(ms[0]?.loops).toBe(1);
+    expect(ms[0]?.draftCall).toBeUndefined();
+    ms = applyEvent(ms, { type: "loop_stopped", retrying: false });
+    expect(ms[0]?.loops).toBe(2);
+  });
+
   it("drops a draft call when the round turns out to be an answer", () => {
     let ms: TranscriptMessage[] = [streaming()];
     ms = applyEvent(ms, { type: "tool_call_delta", index: 0, name: "canvas", text: "{", chars: 1 });

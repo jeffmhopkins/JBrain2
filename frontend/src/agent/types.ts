@@ -129,6 +129,12 @@ export interface ToolCallDelta {
   text: string;
   chars: number;
 }
+/** The router stopped a round that was repeating itself. `retrying`: the loop runs it again
+ * once with a note to the model; otherwise the turn ends as `repetition` (a second loop). */
+export interface LoopStoppedEvent {
+  type: "loop_stopped";
+  retrying: boolean;
+}
 export interface ToolCallEvent {
   type: "tool_call";
   id: string;
@@ -379,6 +385,7 @@ export type ChatEvent =
   | VerdictEvent
   | GeneralKnowledgeEvent
   | HistoryCompactedEvent
+  | LoopStoppedEvent
   | SubagentSpawnedEvent
   | SubagentProgressEvent
   | SubagentUsageEvent
@@ -462,6 +469,9 @@ export interface TranscriptTurn {
   /** A Coder turn's latest plan, from the live-run snapshot
    * (`TranscriptAccumulator.render_snapshot`) or the stored turn. Null for other turns. */
   plan?: PlanEntry[] | null;
+  /** Why an assistant turn's run ended ("end_turn", "repetition", "budget", …), so a reopened
+   * failed turn still shows its failure. Null/absent for user turns and run-less turns. */
+  stop_reason?: string | null;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload

@@ -11488,6 +11488,15 @@ button.small {
   stroke-linejoin: round;
 }
 
+/* a round stopped for looping: the same pill, in the warning register (amber) */
+.fb-shell .fb-loopnote {
+  background: var(--amber-tint);
+  border-radius: 10px;
+}
+.fb-shell .fb-loopnote .fb-genknow-ic {
+  stroke: var(--amber);
+}
+
 /* entities a step resolved — a tappable chip row inside the Worked step detail,
    standing in for the raw ids (which retreat to the "raw result" rung) */
 .fb-shell .toolwork-ents {

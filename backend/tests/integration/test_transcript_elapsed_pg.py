@@ -88,3 +88,24 @@ async def test_load_serves_assistant_elapsed_ms_from_the_run_start(
     # RLS-scoped: another principal reads none of the owner's transcript or runs.
     token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
     assert await transcript.load(token, chat.id) == []
+
+
+async def test_load_serves_the_assistant_turns_run_stop_reason(
+    maker: async_sessionmaker,
+) -> None:
+    """A reopened turn that ended on a loop still says so: its run's stop reason rides along."""
+    owner = await _owner(maker)
+    chat = await AgentSessionRepo(maker).create(
+        owner, domain_scopes=["general"], title="t", agent="jerv"
+    )
+    runlog = AgentRunLog(maker)
+    transcript = AgentTranscript(maker)
+    looped = await runlog.start(owner, session_id=chat.id, prompt_version="v")
+    await transcript.record_exchange(
+        owner, session_id=chat.id, run_id=looped, user_text="q", assistant_text="", tools=[]
+    )
+    await runlog.finish(
+        owner, looped, status="done", stop_reason="repetition", step_count=2, cost_tokens=10
+    )
+    turns = await transcript.load(owner, chat.id)
+    assert [(t.role, t.stop_reason) for t in turns] == [("user", None), ("assistant", "repetition")]

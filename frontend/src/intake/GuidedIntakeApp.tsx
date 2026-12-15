@@ -82,6 +82,16 @@ export function GuidedIntakeApp(): JSX.Element {
             if (last?.who === "guide") next[next.length - 1] = { ...last, text: last.text + delta };
             return next;
           });
+        } else if (ev.type === "reasoning_reclassify") {
+          // A looped round's text is withdrawn before the step is redone.
+          const gone = ev.text;
+          setMessages((m) => {
+            const next = [...m];
+            const last = next[next.length - 1];
+            if (last?.who === "guide" && gone && last.text.endsWith(gone))
+              next[next.length - 1] = { ...last, text: last.text.slice(0, -gone.length) };
+            return next;
+          });
         }
       }
     } catch (e) {
