@@ -763,6 +763,9 @@ def test_narration_keeps_the_model_s_own_notes_and_repeats_off_the_table() -> No
     t.sealed = len(t.transcript)
     t.narrate("Dr. Vey nods. I'll check the book's notes on him. Nova waits.")
     assert t.transcript[-1]["text"] == "Dr. Vey nods. Nova waits."
+    t.sealed = len(t.transcript)
+    t.narrate("Right behind you, the door opens. Let me check my notes. Rain.")
+    assert t.transcript[-1]["text"] == "Right behind you, the door opens. Rain."
     # A long sentence before the note is narration, and stays; only the note goes.
     t.sealed = len(t.transcript)
     t.narrate(

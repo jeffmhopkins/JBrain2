@@ -78,7 +78,10 @@ _PLANNING_PARA: Final = re.compile(
 # Anyone's quoted words, double or single: the note may be theirs.
 _SPOKEN: Final = re.compile(r'["“”‘]|(?:^|\s)[\'’]')
 # A lead-in that is itself the referee talking to itself, cut with the note after it.
-_META_LEAD: Final = re.compile(r"^(?:That's|That’s|This is|Here's|Here’s|OK|Okay|Right|Hmm)\b")
+_META_LEAD: Final = re.compile(
+    r"^(?:(?:OK|Okay|Right|Hmm)[,.!]|(?:That's|That’s|This is|Here's|Here’s)\b.{0,30}$)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 SIDES: Final = 6
 GOAL_MIN: Final = 6

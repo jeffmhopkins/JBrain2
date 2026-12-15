@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from jbrain.llm.types import LlmTurn, ToolCall
-from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner, _spoken
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner, _spoken, _unmet
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
@@ -1430,3 +1430,21 @@ async def test_old_crew_rows_lose_their_faction_and_unmet_names() -> None:
     await settle(r)
     seen = llm.sheets[0]
     assert "Gul" in seen and "Hive" not in seen and "Haris" not in seen
+
+
+@pytest.mark.parametrize(
+    ("known", "hidden"),
+    [
+        ("Unmet.", True),
+        ("unknown", True),
+        ("None", True),
+        ("Not met yet", True),
+        ("Haven't met yet.", True),
+        ("", False),
+        ("Unknown to most, he runs the dock.", False),
+        ("Never met him in person, but seen his broadcasts.", False),
+    ],
+)
+def test_only_a_known_that_is_just_not_met_counts_as_unmet(known: str, hidden: bool) -> None:
+    # An empty known hides someone through npc_add's own check, not this one.
+    assert _unmet(known) is hidden
