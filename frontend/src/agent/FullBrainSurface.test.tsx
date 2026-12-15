@@ -388,6 +388,48 @@ describe("FullBrainSurface", () => {
     expect(getPlan).not.toHaveBeenCalled();
   });
 
+  it("keeps an older plan's draft card out when a newer plan is drafted", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
+    const card = (id: string): TranscriptTurn => ({
+      role: "assistant",
+      content: `Plan ${id}.`,
+      tools: [
+        {
+          id: `c-${id}`,
+          name: "write_plan",
+          ok: true,
+          sources: [],
+          view: {
+            view: "plan_card",
+            surface: "inline",
+            data: {
+              plan_id: id,
+              session_id: "s1",
+              body: `# ${id}\n- [ ] go`,
+              status: "not_approved",
+            },
+            refs: [],
+          },
+        },
+      ],
+    });
+    const { container } = render(
+      <Harness
+        d={deps({
+          listSessions: vi.fn(async () => [session({ plan_status: "not_approved" })]),
+          getTranscript: vi.fn(async () => [card("A"), card("B")]),
+        })}
+      />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("Plan B.")).toBeInTheDocument();
+    const cards = container.querySelectorAll(".plan-card");
+    expect(cards).toHaveLength(1);
+    expect(
+      screen.getByText("Plan B.").closest(".bubble")?.querySelector(".plan-card"),
+    ).not.toBeNull();
+  });
+
   it("drops a plan_card re-emitted on a continuation step turn", async () => {
     const getPlan = vi.spyOn(api, "getPlan");
     render(
@@ -945,7 +987,14 @@ describe("FullBrainSurface", () => {
       yield { type: "done", stop_reason: "end_turn" };
     }
     vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
-    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    const { container } = render(
+      <Harness
+        d={deps({
+          chat: answer,
+          listSessions: vi.fn(async () => [session({ plan_status: "not_approved" })]),
+        })}
+      />,
+    );
     await waitFor(() => screen.getByLabelText("Conversation"));
     fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
     fireEvent.click(screen.getByRole("button", { name: "send" }));

@@ -419,6 +419,11 @@ export function AgentTranscript({
       )
     : null;
 
+  // Past its draft, a plan lives behind the composer pill only (owner, 2026-12-15). The
+  // session's `plan_status` is its LATEST plan's, so the one card that may show is the last
+  // plan drafted in the chat, and only while that status is still `not_approved`.
+  const draftPlanId = fb.active?.plan_status === "not_approved" ? latestPlanId(fb.messages) : null;
+
   return (
     <div className="fullbrain">
       {fb.active ? (
@@ -452,10 +457,7 @@ export function AgentTranscript({
                   void fb.send(msg, { deferredOutcome: true });
                 }}
                 onPlanChanged={fb.reloadSessions}
-                // Past its draft, a plan lives behind the composer pill only (owner,
-                // 2026-12-15): the chat drops its card the moment the session's plan leaves
-                // `not_approved`, however it was approved, and on reopen.
-                planSettled={!!fb.active?.plan_status && fb.active.plan_status !== "not_approved"}
+                draftPlanId={draftPlanId}
                 chatBusy={fb.busy}
                 onStop={fb.stop}
                 onOpenSession={fb.requestOpen}
@@ -921,11 +923,12 @@ function Bubble({
   readAloud,
   ask,
   noteDomainCode,
-  planSettled,
+  draftPlanId = null,
 }: {
   message: TranscriptMessage;
-  /** The session's plan is past its draft: plan cards leave the chat for the composer pill. */
-  planSettled?: boolean | undefined;
+  /** The plan whose draft card may show: the session's latest plan while it awaits
+   * approval, else null. Every other plan card stays out of the chat. */
+  draftPlanId?: string | null | undefined;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenProposal?: ((proposalId: string) => void) | undefined;
   /** Refresh the home stream after an inline enact wrote a note. */
@@ -1205,13 +1208,13 @@ function Bubble({
     .filter((v) => !(liveFanActive && v.view === "subagent_synthesis"))
     // A step view renders in its own step, never here — see STEP_VIEWS.
     .filter((v) => !STEP_VIEWS.has(v.view))
-    // A plan_card is a DRAFT's card: it stands in the chat only while the plan waits for the
-    // owner's approval. Once approved it goes, and the working plan lives behind the
-    // composer pill and its popover alone (owner, 2026-12-15). The cards jerv emits on later
-    // CONTINUATION step turns (frozen `in_work` payloads) never show, so they can't stack
-    // down the chat either.
-    .filter((v) => v.view !== "plan_card" || (v.data.status === "not_approved" && !planSettled))
-    .filter((v) => v.view !== "plan_card" || v.data.status === "not_approved")
+    // A plan_card is a DRAFT's card: only the session's latest plan, only while it waits for
+    // the owner's approval. Once approved it goes, and the working plan lives behind the
+    // composer pill and its popover alone (owner, 2026-12-15); an older plan's card never
+    // returns when a newer one is drafted.
+    .filter(
+      (v) => v.view !== "plan_card" || (draftPlanId !== null && v.data.plan_id === draftPlanId),
+    )
     // jerv may work a draft inside one turn, each `plan` / `task_note` emitting the card
     // again: show ONE card per plan, where it first appeared, carrying the latest write. Later
     // copies are dropped (they always come after it, so no other view's position shifts).
@@ -1303,6 +1306,7 @@ function Bubble({
     })),
   ];
   const runs = answerRuns(shownText, anchored, spot);
+  const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
   const lastText = runs.findLastIndex((r) => r.kind === "text");
   const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
     if (r.kind === "text") {
@@ -1329,6 +1333,7 @@ function Bubble({
             });
           }}
           streaming={message.streaming && i === lastText}
+          calcMarkers={calcMarkers}
           marks={markNodes(r.base, r.text.length)}
         />
       );
@@ -1532,8 +1537,9 @@ function Bubble({
     </>
   );
   // The foot needs a prose bubble to close: a turn that is still only thinking, or one
-  // that ends on a picture, gets one of its own — as a group, so the bubble keeps its key
-  // when prose later fills it and the open disclosure isn't remounted shut.
+  // that ends on a picture, gets one of its own — as a group, so a thinking-only bubble keeps
+  // its key when prose fills it and the open disclosure isn't remounted shut. (When a picture
+  // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
   const hasFoot =
     stagedAffordance !== null || interruptedSpawn || generalKnowledge || activityLine !== null;
@@ -1564,6 +1570,18 @@ function Bubble({
       {standaloneFanBlocks}
     </>
   );
+}
+
+/** The plan_id of the last plan_card the chat holds. */
+function latestPlanId(messages: readonly TranscriptMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const views = messages[i]?.views ?? [];
+    for (let j = views.length - 1; j >= 0; j--) {
+      const v = views[j];
+      if (v?.view === "plan_card" && typeof v.data.plan_id === "string") return v.data.plan_id;
+    }
+  }
+  return null;
 }
 
 // A card set into the answer at its call's point (`answerRuns`): an image render still in
