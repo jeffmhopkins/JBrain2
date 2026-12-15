@@ -16,7 +16,7 @@ from jbrain.llm import engine as engines
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, INTERACTIVE_WAIT_S, KvPoolGuard
 from jbrain.llm.openai_compat import OpenAiCompatClient
-from jbrain.llm.router import FILL_SLOT_MAX_TOKENS, context_window_for_spec
+from jbrain.llm.router import FILL_SLOT_MAX_TOKENS, TOOL_ARGS_MAX_CHARS, context_window_for_spec
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotCapError, SlotRole
 from jbrain.llm.types import (
     LlmMessage,
@@ -754,3 +754,47 @@ async def test_a_templated_tool_argument_is_not_taken_for_a_loop() -> None:
     final = parts[-1]
     assert isinstance(final, LlmTurn) and final.stop_reason == "tool_use"
     assert final.tool_calls == (call,)
+
+
+class _EndlessPageClient(FakeLlmClient):
+    """Writes page HTML into one call's arguments that never repeats and never closes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed = False
+        self.sent = 0
+
+    async def converse_stream(self, **kwargs: Any) -> AsyncIterator[StreamPart]:  # type: ignore[override]
+        self.stream_calls.append(kwargs)
+        try:
+            yield ToolCallChunk(index=0, name="check_video", text='{"html": "')
+            while self.sent < 100_000:
+                self.sent += 1
+                yield ToolCallChunk(
+                    index=0,
+                    name="check_video",
+                    text=f'<path d=\\"M{self.sent} {self.sent * 7 % 113}\\"/>',
+                )
+            yield LlmTurn("", (), "max_tokens", LlmUsage(10, 10))
+        finally:
+            self.closed = True
+
+
+async def test_a_tool_argument_that_never_closes_is_stopped() -> None:
+    fake = _EndlessPageClient()
+    parts = [
+        p
+        async for p in _router(fake, guard=_guard()).converse_stream(
+            "agent.turn",
+            system="s",
+            messages=[UserMessage("hi")],
+            max_tokens=16_384,
+            fill_slot=True,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn) and final.stop_reason == "max_tokens"
+    assert final.tool_calls == ()
+    assert fake.closed
+    streamed = sum(len(p.text) for p in parts if isinstance(p, ToolCallChunk))
+    assert TOOL_ARGS_MAX_CHARS < streamed < TOOL_ARGS_MAX_CHARS + 100

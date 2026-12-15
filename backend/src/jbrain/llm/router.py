@@ -378,6 +378,11 @@ RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 # Twice the base budget, because the base cut a 4-page SVG comic off mid-thought; at ~35
 # tokens a second on the box that is about a quarter of an hour at the very worst.
 FILL_SLOT_MAX_TOKENS = 32_768
+# The most one tool call's arguments may run to in a slot-filling chat step, in characters
+# (~12k tokens). A page Jerv writes by hand is a fraction of it; past it the call is an
+# argument that never closes, which twice decoded 25-30k tokens of page HTML before anyone
+# pressed Stop (2026-12-15). Stopped as `max_tokens`, so the call never runs.
+TOOL_ARGS_MAX_CHARS = 48_000
 
 
 def resolve_tasks(overrides: Mapping[str, str]) -> dict[str, tuple[str, str]]:
@@ -1793,6 +1798,7 @@ class LlmRouter:
             # token until the server's own count settles it.
             written = 0
             argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
+            call_chars: dict[int, int] = {}  # each tool call's arguments so far, by index
             # Only a stream let run past the base budget is watched: below it the cap stops a
             # loop soon enough, and the watch costs a string compare per thousand characters.
             watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
@@ -1841,6 +1847,7 @@ class LlmRouter:
                         # argument read as 549 written and 0.7 t/s on the vitals page.
                         written += len(part.text)
                         argued += len(part.text)
+                        call_chars[part.index] = call_chars.get(part.index, 0) + len(part.text)
                         call.progress(written // 4)
                     yield part
                     if watch is None or isinstance(part, LlmTurn):
@@ -1850,14 +1857,24 @@ class LlmRouter:
                         if isinstance(part, ToolCallChunk) and args_watch is not None
                         else watch.feed(part.text)
                     )
-                    if looping or pin.out_of_room():
+                    overlong = (
+                        isinstance(part, ToolCallChunk)
+                        and call_chars[part.index] > TOOL_ARGS_MAX_CHARS
+                    )
+                    if looping or overlong or pin.out_of_room():
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
                             await _aclose(upstream)
                         dropped = True
                         stop: StopReason = "repetition" if looping else "max_tokens"
-                        log.warning("llm.stream_stopped", task=task, model=model, stop=stop)
+                        log.warning(
+                            "llm.stream_stopped",
+                            task=task,
+                            model=model,
+                            stop=stop,
+                            overlong_tool_args=overlong,
+                        )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
                             text=text,
