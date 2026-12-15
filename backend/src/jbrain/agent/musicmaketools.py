@@ -234,7 +234,8 @@ def build_music_make_handlers(
                 row = await repo.get(session, key)
             if row is None:
                 return f"No track {music_id}."
-        return lyrics_report(row.lyric_check, words=bool(arguments.get("words")))
+        report = lyrics_report(row.lyric_check, words=bool(arguments.get("words")))
+        return ToolOutput(report, result_brief=lyrics_brief(row.lyric_check))
 
     handlers: dict[str, ToolHandler] = {
         "generate_music": generate_music_tool,
@@ -255,6 +256,16 @@ def _clock(ms: int | None) -> str:
     if ms is None:
         return "-"
     return f"{ms // 60000}:{(ms % 60000) / 1000:04.1f}"
+
+
+def lyrics_brief(found: dict | None) -> str:
+    """The step row's few words: the share of lines sung, and how many were skipped."""
+    if not found or found.get("state") != "done":
+        return "not checked"
+    lines = found.get("lines") or []
+    skipped = sum(1 for ln in lines if ln.get("status") == "skipped")
+    sung = f"{round(float(found.get('coverage') or 0) * 100)}% sung"
+    return f"{sung} · {skipped} skipped" if skipped else sung
 
 
 def lyrics_report(found: dict | None, *, words: bool = False) -> str:

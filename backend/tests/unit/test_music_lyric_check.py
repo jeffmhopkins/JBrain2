@@ -594,3 +594,10 @@ def test_an_unanswered_line_out_of_order_loses_its_span() -> None:
     placed = lyric_check._in_order(verdicts, {1: ("sung", 60, 70)})
     assert placed[1] == ("sung", 60, 70)
     assert placed[2] == ("changed", None, None)
+
+
+def test_the_step_row_brief() -> None:
+    assert musicmaketools.lyrics_brief(None) == "not checked"
+    done = {"state": "done", "coverage": 0.5, "lines": [{"status": "sung"}, {"status": "skipped"}]}
+    assert musicmaketools.lyrics_brief(done) == "50% sung · 1 skipped"
+    assert musicmaketools.lyrics_brief({**done, "coverage": 1, "lines": []}) == "100% sung"
