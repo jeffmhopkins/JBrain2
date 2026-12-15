@@ -529,3 +529,21 @@ async def test_cloud_clients_refuse_a_video_before_sending() -> None:
     assert seen == []
     # A typed bad-response, so existing handlers that catch the family still do.
     assert issubclass(LlmVideoUnsupportedError, LlmBadResponseError)
+
+
+async def test_cloud_clients_refuse_a_tool_results_clip_before_sending() -> None:
+    from jbrain.llm.errors import LlmVideoUnsupportedError
+    from jbrain.llm.types import LlmVideo, ToolResult, ToolResultMessage
+
+    seen: list[httpx.Request] = []
+    clip = LlmVideo("video/x-matroska", "VklE", seconds=2.0)
+    messages = [ToolResultMessage(results=[ToolResult("c1", "ok", videos=[clip])])]
+    xai = OpenAiCompatClient(
+        "https://api.x.ai/v1", "k", provider="xai", transport=capture_transport(seen, OPENAI_OK)
+    )
+    anthropic = AnthropicClient("k", transport=capture_transport(seen, ANTHROPIC_OK))
+    with pytest.raises(LlmVideoUnsupportedError, match="xai: video input is not supported"):
+        await xai.converse(model="m", system="s", messages=messages, tools=[])
+    with pytest.raises(LlmVideoUnsupportedError, match="anthropic: video input"):
+        await anthropic.converse(model="m", system="s", messages=messages, tools=[])
+    assert seen == []

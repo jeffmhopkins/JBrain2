@@ -90,6 +90,7 @@ def _message_repr(m: LlmMessage) -> dict[str, Any]:
                     "content": r.content,
                     "is_error": r.is_error,
                     **({"images": _image_digest(r.images)} if r.images else {}),
+                    **({"videos": _video_digest(r.videos)} if r.videos else {}),
                 }
                 for r in m.results
             ],

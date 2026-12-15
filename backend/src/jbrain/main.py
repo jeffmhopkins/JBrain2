@@ -78,6 +78,7 @@ from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.videoassettools import build_video_asset_handlers
 from jbrain.agent.videomaketools import build_video_make_handlers
 from jbrain.agent.videotools import build_video_handlers
+from jbrain.agent.videowatchtools import build_video_watch_handlers
 from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers
@@ -1521,6 +1522,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 assets=video_assets_repo,
                 drafts=VideoDraftRepo(),
                 videos=app.state.generated_video_repo,
+            )
+        # jerv's own watch of a render or an attached video (agent/videowatchtools.py): needs
+        # ffmpeg to cut the span; renders only where the sidecar makes them.
+        if ffmpeg_available():
+            video_handlers |= build_video_watch_handlers(
+                blobs=app.state.blob_store,
+                attachments=app.state.turn_attachments,
+                maker=maker if app.state.video_render.enabled else None,
+                videos=app.state.generated_video_repo if app.state.video_render.enabled else None,
             )
         # A short chat video jerv's own model watches inline (NATIVE_VIDEO_PLAN §5); the same
         # ffmpeg gate, since the clip is transcoded once and cached on its attachment row.

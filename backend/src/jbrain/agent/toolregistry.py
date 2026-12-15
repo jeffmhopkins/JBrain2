@@ -90,6 +90,9 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # a background run, a sub-agent or any loop built without a reveal can never see it.
 # `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
 ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol"})
+# Tools whose result is a clip for the model to watch: offered only on a loop told its route
+# takes video (`AgentLoop.see_tool_videos`), since anywhere else they could only refuse.
+VIDEO_ONLY: frozenset[str] = frozenset({"watch_video"})
 
 
 class ToolRegistryError(ValueError):

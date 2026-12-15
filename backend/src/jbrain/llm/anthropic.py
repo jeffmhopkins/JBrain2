@@ -87,6 +87,8 @@ def _anthropic_message(msg: LlmMessage) -> dict[str, Any]:
         )
         return {"role": "assistant", "content": blocks}
     # ToolResultMessage — tool results are carried on a user-role turn.
+    if any(r.videos for r in msg.results):
+        raise LlmVideoUnsupportedError("anthropic: video input is not supported")
     return {
         "role": "user",
         "content": [

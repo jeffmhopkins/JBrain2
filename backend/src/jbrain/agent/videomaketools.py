@@ -327,16 +327,21 @@ def _scene(scene: dict[str, object]) -> str:
     return line
 
 
-def _rendered(row: GeneratedVideo) -> ToolOutput:
+def _rendered(row: GeneratedVideo, *, can_watch: bool = False) -> ToolOutput:
     size = f"{row.width}x{row.height}"
     if row.status == "ready":
         text = (
             f"Video made and shown (video_id {row.id}, {_clock(row.duration_s)}, {size},"
             f" {row.quality}). The owner can play, download and share it from the card"
             + ("; a draft-quality card also offers Full quality" if row.quality == "draft" else "")
-            + ". You cannot watch it: describe it from what you asked for, and do not paste a"
-            " link. To change it, read_video gives a draft to edit, or make_video again with"
-            " other params."
+            + (
+                ". You can watch it with watch_video to check how it came out; do not paste a link."
+                if can_watch
+                else ". You cannot watch it: describe it from what you asked for, and do not"
+                " paste a link."
+            )
+            + " To change it, read_video gives a draft to edit, or make_video again with other"
+            " params."
         )
         brief = f"{_clock(row.duration_s)} · {size}"
     elif row.status == "rendering":
@@ -500,7 +505,7 @@ def build_video_make_handlers(
             return _start_failed(exc)
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "frames")
-        return _rendered(await follow(ctx, row))
+        return _rendered(await follow(ctx, row), can_watch="watch_video" in ctx.agent_tools)
 
     async def check_video_tool(arguments: dict, ctx: ToolContext) -> str:
         chat = _chat(ctx)
@@ -673,7 +678,7 @@ def build_video_make_handlers(
         if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
             return "video_id must be a video id from this chat, or its first 8+ characters."
         async with scoped_session(maker, ctx.session) as session:
-            row = await _find_video(session, videos, wanted, chat)
+            row = await find_chat_video(session, videos, wanted, chat)
             if isinstance(row, str):
                 return row
             found = await assets.get(session, row.manifest_id) if row.manifest_id else None
@@ -730,7 +735,7 @@ async def _page(blobs: BlobStore, sha: str) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-async def _find_video(
+async def find_chat_video(
     session: AsyncSession, videos: GeneratedVideoRepo, wanted: str, chat: uuid.UUID
 ) -> GeneratedVideo | str:
     """The chat's video by full id or prefix. RLS makes every row the owner's; the chat check

@@ -64,12 +64,13 @@ from jbrain.llm import (
     LlmRouter,
     LlmTurn,
     LlmUsage,
+    LlmVideo,
     ToolCall,
     ToolCallChunk,
     ToolResultMessage,
     UserMessage,
 )
-from jbrain.llm.slot_roles import SlotRole
+from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
 from jbrain.models.note_conversation import state_for_stop
 
 OWNER = SessionContext(principal_kind="owner")
@@ -2834,6 +2835,59 @@ async def test_a_tools_pictures_reach_the_model_only_when_it_can_see(can_see: bo
     fed_back = fake.converse_calls[1]["messages"][-1].results[0]
     assert fed_back.content == f"seen={can_see}"
     assert len(fed_back.images) == (1 if can_see else 0)
+
+
+@pytest.mark.parametrize("can_watch", [True, False])
+async def test_a_tools_clip_reaches_the_model_only_when_it_takes_video(can_watch: bool) -> None:
+    async def clip(args: dict, ctx: ToolContext) -> ToolOutput:
+        video = LlmVideo("video/x-matroska", "aGk=", seconds=4.0)
+        return ToolOutput(f"video={ctx.can_see_video}", videos=(video,))
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "clip", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, fake = router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("clip", clip)))
+    loop.see_tool_videos(can_watch)
+    await run(loop)
+    fed_back = fake.converse_calls[1]["messages"][-1].results[0]
+    assert fed_back.content == f"video={can_watch}"
+    assert len(fed_back.videos) == (1 if can_watch else 0)
+
+
+async def test_a_tool_sees_the_charge_of_the_clips_the_turn_already_carries() -> None:
+    seen: list[int] = []
+
+    async def watch(args: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.riding_video_tokens)
+        return "watched"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "watch_video", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("watch_video", watch)))
+    loop.see_tool_videos(True)
+    clip = LlmVideo("video/x-matroska", "aGk=", seconds=20.0)
+    await loop.run(
+        session=OWNER, scopes=("general",), conversation=[UserMessage(text="q", videos=(clip,))]
+    )
+    assert seen == [video_tokens_charge(20.0)]
+
+
+@pytest.mark.parametrize("can_watch", [True, False])
+async def test_watch_video_is_offered_only_to_a_loop_that_takes_video(can_watch: bool) -> None:
+    async def watch(args: dict, ctx: ToolContext) -> str:
+        return "watched"
+
+    router, fake = router_with([LlmTurn("done", (), "end_turn", LlmUsage(1, 1))])
+    loop = AgentLoop(router, registry_with(make_tool("watch_video", watch)))
+    loop.see_tool_videos(can_watch)
+    await run(loop)
+    offered = [t.name for t in fake.converse_calls[0]["tools"]]
+    assert ("watch_video" in offered) is can_watch
 
 
 async def test_a_streamed_chat_step_asks_to_fill_its_slot() -> None:

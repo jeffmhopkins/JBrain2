@@ -313,6 +313,23 @@ refuses on these bounds: it renders whatever draft exists.
 - a draft first when a free-form page is new and long
 - say up front when it will take more than a couple of minutes
 
+**Watching a video** (owner, 2026-12-15: "watch the whole video, find a cut that is a little
+funky and then zoom in for 3 seconds at full resolution"). `watch_video`
+(`agent/videowatchtools.py`) puts a span of a render or of an attached video in Jerv's own
+context as a clip, on the result's new `ToolOutput.videos` / `ToolResult.videos`, which the
+adapter sends as an `input_video` part beside the tool messages, as it already does for a
+tool's pictures. It is offered only on a loop whose model takes video natively
+(`toolregistry.VIDEO_ONLY`). The engine samples every clip at 1 fps and scales each frame
+pair up to its image token floor, so neither a rate nor a smaller size can be asked of it:
+ffmpeg makes both in the clip. It samples the span at 1 to 8 fps, tiles consecutive frames
+into one picture (`low`, the default, puts 16 frames of 480 px in a 4x4 grid; `medium` 4 of
+960 px; `full` one of up to 1920 px) and stretches each picture to one second
+(`setpts=N/TB`, `-r 1`, no audio), so the engine lands on each. The charge stays
+`video_tokens_charge` on the clip's own length, 4,096 per pair; a call may use 64k, a turn
+two calls' worth and a chat 8 calls an hour. At 4 fps that is about 120 s at low, 30 s at
+medium and 7 s at full (3.7 s at 8 fps). A span over the budget is refused with what fits,
+and the result says how a frame (and a grid cell) maps back to the video's time.
+
 ## 6. Storage, the card, and sharing
 
 **Tables**
