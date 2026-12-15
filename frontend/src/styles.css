@@ -17095,25 +17095,25 @@ button.small {
   left: auto;
   right: calc(5px * var(--font-scale));
 }
-/* What the owner sent: a steel edge (the Full Brain hue) and a steel-tinted tag, so their
-   own photos and recordings read apart from what jerv made at a glance. The border stays
-   1px, which the row math (flex-basis + 2px) assumes; a 2px ring laid over the border
-   and the picture's edge thickens it (an inset shadow on the tile would paint under
-   the picture). */
+/* What the owner sent: a 2px steel edge (the Full Brain hue) and a filled tag, so their
+   own photos and recordings read apart from what jerv made. The border stays 1px for the
+   row math (flex-basis + 2px); the second pixel is a ring over the picture's edge, since
+   an inset shadow on the tile itself would paint under the picture. */
 .fb-shell .art-tile-mine {
   border-color: var(--steel);
 }
 .fb-shell .art-tile-mine::after {
   content: "";
   position: absolute;
-  inset: -1px;
+  inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 2px var(--steel);
+  box-shadow: inset 0 0 0 1px var(--steel);
   pointer-events: none;
 }
+/* Fixed dark ink, as on every steel fill: the light theme's --bg would wash out. */
 .fb-shell .art-tile-mine .art-tile-tag {
   background: var(--steel);
-  color: var(--bg);
+  color: #0e0f11;
   font-weight: 600;
 }
 .fb-shell .art-viewer audio,

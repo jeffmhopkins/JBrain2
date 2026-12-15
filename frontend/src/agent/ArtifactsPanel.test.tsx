@@ -288,6 +288,43 @@ describe("ArtifactsPanel", () => {
     expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
   });
 
+  it("keeps the owner's mark on the analysis that stands for their clip", () => {
+    render(
+      <ArtifactsPanel
+        messages={[
+          userMessage("what's in this", [
+            { id: "v9", filename: "cat.mov", media_type: "video/quicktime", size_bytes: 1 },
+          ]),
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "video_analysis",
+                surface: "inline" as const,
+                data: {
+                  attachment_id: "v9",
+                  source: "chat",
+                  filename: "cat.mov",
+                  duration_ms: 5000,
+                  frames: [{ t_ms: 0, caption: "a cat", thumb_id: "f0" }],
+                },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "cat.mov · video · you attached · 0:05" });
+    expect(tile).toHaveClass("art-tile-mine");
+    expect(tile.querySelector(".art-tile-tag")?.textContent).toBe("yours");
+    // A still that won't load falls back to the glyph card, and the tag moves off its glyph.
+    fireEvent.error(tile.querySelector("img") as HTMLImageElement);
+    expect(tile.querySelector(".art-tile-tag-end")?.textContent).toBe("yours");
+  });
+
   it("waits out a render still running, then gains its poster and length", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const status = vi

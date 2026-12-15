@@ -1969,8 +1969,7 @@ audio, amber video, green report, steel crop set, neutral file), its title on up
 lines and its kind beneath. **What the owner sent reads as theirs** (⟲ owner, 2026-12-15:
 *"with a different border or with a little tag that says it was mine … Pictures, audio
 video etc"*): every upload, of any kind, and the analysis that absorbs an uploaded clip,
-wears a steel edge (the Full Brain hue, a 2px ring over the tile's 1px border) and a
-filled steel *yours* tag, top-left on a picture or video (clear of a caption at the bottom
+wears a 2px steel edge (the Full Brain hue) and a filled steel *yours* tag in dark ink, top-left on a picture or video (clear of a caption at the bottom
 edge and a length top-right) and top-right on a glyph card (clear of its glyph). A rendered
 page or canvas carries a *page* / *canvas* tag, top-left, in the plain scrim. A tap opens or plays the thing where
 it stands: a still in the `Lightbox`, which pages through the shelf's other stills in the panel's order (a sideways swipe at fit scale, the side buttons or the arrow keys; no wrap; a `2 / 5` counter at the top; zoomed in, one finger pans instead), and a swipe down closes the viewer and nothing beneath it, as on every `Lightbox`; a track, report, crop set or analysis on its own
