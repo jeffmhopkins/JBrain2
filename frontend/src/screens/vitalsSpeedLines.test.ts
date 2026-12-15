@@ -84,6 +84,17 @@ describe("buildSpeedLines", () => {
     expect(decode.d).toMatch(/^M1\.00,[\d.]+L2\.00,/);
   });
 
+  it("keeps a call ending on a column's edge out of the next column", () => {
+    const { decode } = buildSpeedLines([pt(10_000, 20_000, null, 40)], [], grid, 100_000);
+    expect(decode.d).toMatch(/^M1\.00,[\d.]+L2\.00,/);
+  });
+
+  it("draws a window of zero speeds on the floor, not as NaN", () => {
+    const { decode } = buildSpeedLines([pt(0, 9000, null, 0)], [], grid, 100_000);
+    expect(decode.d).not.toContain("NaN");
+    expect(decode.lastY).toBe(100);
+  });
+
   it("leaves out calls that ended before the graph begins", () => {
     const { decode } = buildSpeedLines([pt(-30_000, -20_000, null, 40)], [], grid, 100_000);
     expect(decode).toEqual({ d: "", live: "", last: null, lastY: null });
@@ -96,5 +107,7 @@ describe("speedDuring", () => {
     expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(30);
     expect(speedDuring(points, 20_000, 30_000)?.decode_tps).toBe(40);
     expect(speedDuring(points, 40_000, 50_000)).toBeNull();
+    // A call that ended on the column's left edge did not run in it.
+    expect(speedDuring([pt(0, 10_000, 400, 40)], 10_000, 20_000)).toBeNull();
   });
 });

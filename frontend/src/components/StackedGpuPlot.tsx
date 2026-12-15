@@ -46,20 +46,23 @@ const HEIGHT = 100;
  *  pushed apart around their midpoint so neither covers the other. */
 const CHIP_GAP = 16;
 
-function chipTops(lines: PlotLine[]): Map<string, number> {
+/** Each chip's centre, kept a chip's height apart and inside the plot. Spaced top down from
+ *  the plot's first chip slot, then the stack is lifted as one if it runs off the bottom,
+ *  so the clamp never squeezes two chips back together. */
+export function chipTops(lines: PlotLine[]): Map<string, number> {
+  const lo = CHIP_GAP / 2;
+  const hi = 100 - CHIP_GAP / 2;
   const placed = lines
     .filter((l) => l.chip !== null && l.chipY !== null)
-    .map((l) => ({ key: l.key, y: l.chipY as number }))
+    .map((l) => ({ key: l.key, y: Math.min(hi, Math.max(lo, l.chipY as number)) }))
     .sort((a, b) => a.y - b.y);
-  for (let i = 1; i < placed.length; i++) {
-    const a = placed[i - 1];
-    const b = placed[i];
-    if (a === undefined || b === undefined || b.y - a.y >= CHIP_GAP) continue;
-    const mid = (a.y + b.y) / 2;
-    a.y = mid - CHIP_GAP / 2;
-    b.y = mid + CHIP_GAP / 2;
-  }
-  return new Map(placed.map((p) => [p.key, Math.min(100, Math.max(0, p.y))]));
+  placed.forEach((p, i) => {
+    const prev = placed[i - 1];
+    if (prev !== undefined && p.y - prev.y < CHIP_GAP) p.y = prev.y + CHIP_GAP;
+  });
+  const over = (placed[placed.length - 1]?.y ?? hi) - hi;
+  if (over > 0) for (const p of placed) p.y = Math.max(lo, p.y - over);
+  return new Map(placed.map((p) => [p.key, p.y]));
 }
 
 export function StackedGpuPlot({

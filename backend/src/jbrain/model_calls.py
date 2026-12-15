@@ -944,8 +944,10 @@ async def attribution(
     }
 
 
-# The most calls a model's speed points carry: enough for a week of a busy model to draw as a
-# line, few enough that the graph's poll stays small.
+# The most calls a model's speed points carry, thinned evenly across the window (every
+# k-th call) so a busy model's line still spans the whole range: a newest-N cut left a
+# week's line covering its last twenty minutes. Two or more a column on the widest grid,
+# few enough that the graph's poll stays small.
 _SPEED_POINTS = 400
 
 
@@ -990,8 +992,9 @@ async def speed(
 ) -> dict[str, Any]:
     """Prefill and decode speed per model over the trailing window: each model's medians,
     cache reuse and time to first token, each timeable call's own speeds over its own span
-    (the newest few hundred), and the slowest calls by decode speed. Calls too small to time
-    (a handful of tokens) are left out of the speeds but still counted.
+    (a few hundred at most, thinned evenly across the window), and the slowest calls by
+    decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
+    but still counted.
 
     Points, not per-bucket medians: a bucket that held one call drew as a lone dot and an
     empty one as a gap, so a quiet window read as fragments. `buckets` is accepted and
@@ -1039,11 +1042,13 @@ async def speed(
                     WITH r AS ({rate}), timed AS (
                         SELECT model, started_at, ended_at, prefill_tps, decode_tps,
                                row_number() OVER (PARTITION BY model
-                                                  ORDER BY started_at DESC) AS k
+                                                  ORDER BY started_at) - 1 AS k,
+                               count(*) OVER (PARTITION BY model) AS n
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
                     )
                     SELECT model, started_at, ended_at, prefill_tps, decode_tps FROM timed
-                    WHERE k <= :most ORDER BY model, started_at
+                    WHERE k % ceil(n::float / :most)::int = 0
+                    ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
                 {**params, "most": _SPEED_POINTS},

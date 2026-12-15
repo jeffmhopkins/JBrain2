@@ -14,7 +14,14 @@ import type {
   VitalsRangeHistory,
 } from "../api/client";
 import { perSecond } from "../hostVitals";
-import { VitalsScreen, buildColumns, columnGrid, formatElapsed } from "./VitalsScreen";
+import {
+  VitalsScreen,
+  buildColumns,
+  columnGrid,
+  formatChip,
+  formatElapsed,
+  withFreshCalls,
+} from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
@@ -1259,7 +1266,7 @@ describe("the speed lines on the graph", () => {
     // The cloud model is busier but holds no GPU: its 96 t/s is nowhere on the graph.
     expect(container.querySelector(".plot-chip.speed-decode")).toHaveTextContent("39");
     expect(container.querySelector(".plot-chip.speed-prefill")).toHaveTextContent("400");
-    // The medians the Speed tab held, in one row under the graph.
+    // The model's medians, in one row under the graph.
     const row = container.querySelector(".vitals-speed-row");
     expect(row).toHaveTextContent("Decode38 t/s");
     expect(row).toHaveTextContent("Prefill420 t/s");
@@ -1299,6 +1306,31 @@ describe("the speed lines on the graph", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Show the slowest calls/ }));
 
     expect(screen.getByText("Campaign GM")).toBeInTheDocument();
+  });
+});
+
+describe("formatChip", () => {
+  it("fits a chip at any speed", () => {
+    expect(formatChip(38.4)).toBe("38");
+    expect(formatChip(999.7)).toBe("1.0k");
+    expect(formatChip(1540)).toBe("1.5k");
+    expect(formatChip(12_400)).toBe("12k");
+  });
+});
+
+describe("withFreshCalls", () => {
+  const p = (at: number) => ({ at_ms: at, end_ms: at + 5, prefill_tps: 400, decode_tps: 40 });
+
+  it("adds the lead model's calls that finished since the speed read, and nothing older", () => {
+    const listed = [
+      call({ id: "a", model: "m", started_ms: 200, ended_ms: 210, decode_tps: 30 }),
+      call({ id: "b", model: "m", started_ms: 50, ended_ms: 60, decode_tps: 30 }),
+      call({ id: "c", model: "other", started_ms: 300, ended_ms: 310, decode_tps: 30 }),
+      call({ id: "d", model: "m", started_ms: 400, ended_ms: null, decode_tps: 30 }),
+    ];
+    const merged = withFreshCalls([p(100)], listed, "m");
+    expect(merged.map((x) => x.at_ms)).toEqual([100, 200]);
+    expect(merged[1]).toMatchObject({ end_ms: 210, decode_tps: 30 });
   });
 });
 

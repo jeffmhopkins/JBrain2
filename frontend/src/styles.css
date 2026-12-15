@@ -29278,7 +29278,7 @@ button.task-band:active {
 /* No padding at the top: a section heading sticks to the SCROLLPORT's edge, so any
    padding above it is a band that rows scroll through in plain sight before they reach
    the heading's background. The first card carries that spacing instead. */
-/* ---- Box vitals v2 (docs/mocks/vitals-v2/, mock A + C's Speed tab) ---------------- */
+/* ---- Box vitals v2 (docs/mocks/vitals-v2/ mock A, docs/mocks/vitals-speed-lines/ C) ------ */
 
 .vitals-headline {
   display: flex;
@@ -30207,7 +30207,7 @@ button.task-band:active {
   color: var(--text-3);
 }
 
-/* The medians the Speed tab used to hold, one row under the range picker. */
+/* The lines' model's medians over the range, one row under the range picker. */
 .vitals-speed-row {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

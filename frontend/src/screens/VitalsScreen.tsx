@@ -23,6 +23,7 @@ import {
   type ModelCall,
   type ModelCalls,
   type ModelSpeed,
+  type SpeedPoint,
   type TurnDetail as TurnDetailPayload,
   type VitalsRangeHistory,
   api,
@@ -349,13 +350,24 @@ function VitalsPlot({
   // The lines follow one model, the busiest on the GPU: two models' speeds on one line
   // would read as the box speeding up and slowing down when it only switched models.
   const lead = speed?.models.find((m) => m.local) ?? null;
-  const points = lead?.points ?? [];
+  const running = (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model);
+  const points = withFreshCalls(lead?.points ?? [], calls?.calls ?? [], lead?.model ?? null);
   const speedLines = buildSpeedLines(
     points,
-    (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model),
+    running,
     { startMs, stepMs, n: columns.length },
     now - offset,
   );
+  // The tip reads what the line drew, a running call included.
+  const tipPoints = [
+    ...points,
+    ...running.map((c) => ({
+      at_ms: c.started_ms,
+      end_ms: now - offset,
+      prefill_tps: c.prefill_tps,
+      decode_tps: c.decode_tps,
+    })),
+  ];
   const lines: PlotLine[] = [
     { key: "prefill", className: "speed-prefill", ...plotLine(speedLines.prefill) },
     { key: "decode", className: "speed-decode", ...plotLine(speedLines.decode) },
@@ -400,7 +412,7 @@ function VitalsPlot({
                 </div>
               ) : null,
             )}
-        {lead !== null && <TipSpeed at={speedDuring(points, t0, t1)} />}
+        {lead !== null && <TipSpeed at={speedDuring(tipPoints, t0, t1)} />}
         {col.gpu !== null && col.gpu >= 20 && held < col.gpu / 2 && (
           <div className="dim">mostly not a model call or a render (a load)</div>
         )}
@@ -486,9 +498,35 @@ function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chip
   };
 }
 
-/** A chip holds three characters at most, so a thousands-fast prefill reads in k. */
+/** A chip holds four characters at most, so a thousands-fast prefill reads in k. */
 export function formatChip(tps: number): string {
-  return Math.round(tps) >= 1000 ? `${(tps / 1000).toFixed(1)}k` : `${Math.round(tps)}`;
+  if (Math.round(tps) < 1000) return `${Math.round(tps)}`;
+  return tps >= 9950 ? `${Math.round(tps / 1000)}k` : `${(tps / 1000).toFixed(1)}k`;
+}
+
+/** The speed read polls every few seconds and the call list every second, so a call that
+ *  just finished has left the running list before the speed read has it: without this it
+ *  would drop out of the line for a poll. Only calls newer than the read's newest point
+ *  are added, so the read's thinning is not undone. */
+export function withFreshCalls(
+  points: SpeedPoint[],
+  listed: ModelCall[],
+  model: string | null,
+): SpeedPoint[] {
+  if (model === null) return points;
+  const newest = points[points.length - 1]?.at_ms ?? Number.NEGATIVE_INFINITY;
+  const fresh: SpeedPoint[] = [];
+  for (const c of listed) {
+    if (!c.local || c.model !== model || c.ended_ms === null || c.started_ms <= newest) continue;
+    if (c.prefill_tps === null && c.decode_tps === null) continue;
+    fresh.push({
+      at_ms: c.started_ms,
+      end_ms: c.ended_ms,
+      prefill_tps: c.prefill_tps,
+      decode_tps: c.decode_tps,
+    });
+  }
+  return fresh.length === 0 ? points : [...points, ...fresh.sort((a, b) => a.at_ms - b.at_ms)];
 }
 
 function TipSpeed({
@@ -510,7 +548,7 @@ function TipSpeed({
   );
 }
 
-/** The medians the Speed tab held, for the model the lines follow. */
+/** The range's medians for the model the lines follow. */
 function SpeedRow({ model }: { model: ModelSpeed }) {
   return (
     <div className="vitals-speed-row">

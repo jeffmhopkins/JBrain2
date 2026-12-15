@@ -60,9 +60,16 @@ export function buildSpeedLines(
     const weight = new Array<number>(grid.n).fill(0);
     const sum = new Array<number>(grid.n).fill(0);
     const live = new Array<boolean>(grid.n).fill(false);
+    const gridEnd = grid.startMs + grid.n * grid.stepMs;
     for (const s of spans) {
+      if (s.end <= grid.startMs || s.at >= gridEnd) continue;
       const first = Math.max(0, Math.floor((s.at - grid.startMs) / grid.stepMs));
-      const lastCol = Math.min(grid.n - 1, Math.floor((s.end - grid.startMs) / grid.stepMs));
+      // A call ending on a column's edge never ran in that column; one of no length still
+      // lands in the column it started in.
+      const lastCol = Math.min(
+        grid.n - 1,
+        Math.max(first, Math.ceil((s.end - grid.startMs) / grid.stepMs) - 1),
+      );
       for (let i = first; i <= lastCol; i++) {
         const c0 = grid.startMs + i * grid.stepMs;
         // A call too short to measure against the column still counts, at a sliver.
@@ -78,7 +85,8 @@ export function buildSpeedLines(
     });
     if (cols.length === 0) return { d: "", live: "", last: null, lastY: null };
 
-    const top = Math.max(...cols.map((c) => c.v)) * 1.1;
+    // Floored, so a window of zero speeds draws on the floor rather than as NaN.
+    const top = Math.max(...cols.map((c) => c.v), 1) * 1.1;
     const y = (v: number) => (100 - (v / top) * BAND[kind]).toFixed(2);
     let d = "";
     let dashed = "";
@@ -120,7 +128,7 @@ export function buildSpeedLines(
 export function speedDuring(points: SpeedPoint[], t0: number, t1: number): SpeedPoint | null {
   for (let i = points.length - 1; i >= 0; i--) {
     const p = points[i];
-    if (p !== undefined && p.at_ms < t1 && p.end_ms >= t0) return p;
+    if (p !== undefined && p.at_ms < t1 && p.end_ms > t0) return p;
   }
   return null;
 }
