@@ -24,6 +24,8 @@ import asyncio
 import contextlib
 import json
 import random
+import re
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -71,6 +73,7 @@ from jbrain.rpg.table import (
     CREW_SEATS,
     HUMAN_KINDS,
     SPEECH_MAX,
+    TALK_REPLY_MAX,
     TALK_TO,
     TEXT_MAX,
     THOUGHT_MAX,
@@ -83,7 +86,9 @@ from jbrain.rpg.table import (
 )
 from jbrain.rpg.traveller import (
     adventure,
+    backstory,
     business,
+    creation,
     encounters,
     facts,
     narration_check,
@@ -93,6 +98,8 @@ from jbrain.rpg.traveller import (
 from jbrain.rpg.traveller import play as traveller
 from jbrain.rpg.traveller import ship as traveller_ship
 from jbrain.rpg.traveller.books import PLAYER_VISIBLE, BookError
+from jbrain.rpg.traveller.careers import Rules as LifeRules
+from jbrain.rpg.traveller.careers import rules_from_rules_pack
 from jbrain.rpg.traveller.play import NotPlayableError, TravellerTable
 from jbrain.rpg.traveller.referee import REFEREE_TOOLS
 from jbrain.rpg.tuning import NONE as NO_TUNING
@@ -174,6 +181,26 @@ _RETRY_NUDGE: Final = (
 REFEREE_ROUNDS: Final = 12
 # Referee turns in a row with the whole crew down before the game pauses for the owner.
 DOWN_TURNS_MAX: Final = 4
+# An AI player speaks up out of character after every this many of the GM's beats outside a
+# fight: the real table's players joked and planned between beats, and the first all-AI game
+# had none of it in 71 minutes (2026-12-14).
+TABLE_TALK_EVERY: Final = 3
+_QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
+_QUOTE_MARKS: Final = re.compile(r'["“”]')
+
+
+def _spoken(text: str, *, as_turn: bool) -> str:
+    """A crewmate's reply as words alone, its quote marks gone. One given through declare may
+    be written as a whole seat turn, quoted lines and an action: then its quoted lines are the
+    reply. Plain text is all speech, since a quote in it may be someone else's words."""
+    quoted = _QUOTED_LINE.findall(text) if as_turn else []
+    if quoted:
+        return " ".join(q.strip() for q in quoted)
+    return _QUOTE_MARKS.sub("", text).strip()
+
+
+# How far back a seat's lines count when the quietest AI player is picked to speak up.
+TALK_LOOKBACK: Final = 40
 # One book section is a page; a read of several (a search's hits) stays under this.
 BOOK_READ_MAX: Final = 12_000
 BOOK_HITS: Final = 6
@@ -246,6 +273,7 @@ class Conversant(Protocol):
         messages: Sequence[LlmMessage],
         tools: Sequence[LlmTool] = ...,
         max_tokens: int = ...,
+        strength: str | None = None,
         slot_role: SlotRole | None = None,
         chat_key: str | None = None,
         effort_override: str | None = None,
@@ -889,6 +917,51 @@ class RpgRunner:
             await self._load_facts(ctx, info, table)
         return info
 
+    async def _give_personalities(self, ctx: SessionContext, table: Table, info: _Ctx) -> None:
+        """Draft a personality for each AI-played Traveller who has none, save it to the
+        character (the owner can change it there) and play from it. The first all-AI Death
+        Station game's crew had only a look and a history, and played as tactics alone: half
+        their lines were about guns and cover, and none was a joke (2026-12-14). Tried once a
+        game (`_play` marks it), all at once: a failed draft is not waited on at every resume."""
+        if not isinstance(table, TravellerTable) or info.rules is None:
+            return
+        try:
+            rules = rules_from_rules_pack(info.rules)
+        except Exception:  # noqa: BLE001 — a pack that can't make characters plays without
+            log.warning("rpg.personality_rules_unreadable", exc_info=True)
+            return
+        wanting = [
+            s
+            for s in table.crew()
+            if s.get("kind") == "persona"
+            and isinstance(s.get("character_id"), int)
+            and s["seat"] in info.stories
+            and not str(info.stories[s["seat"]].get("personality") or "").strip()
+        ]
+        await asyncio.gather(*(self._give_personality(ctx, s, rules, info) for s in wanting))
+
+    async def _give_personality(
+        self, ctx: SessionContext, seat: dict[str, Any], rules: LifeRules, info: _Ctx
+    ) -> None:
+        story = info.stories[seat["seat"]]
+        number = int(seat["character_id"])
+        try:
+            path = creation.load(seat["sheet"], rules)
+            drafted = await backstory.draft_personality(
+                self._llm, path, story.get("history"), story.get("look")
+            )
+        except RuleError:
+            return  # a sheet too thin to draft from (no characteristics) plays as it is
+        except Exception as exc:  # noqa: BLE001 — a crew member plays on from their past
+            log.warning("rpg.personality_failed", seat=seat["seat"], error=_said(exc))
+            return
+        found = await self._store.character(ctx, number)
+        if found is None or str(found.story.get("personality") or "").strip():
+            return
+        kept = {**found.story, "personality": drafted}
+        if await self._store.save_character(ctx, number, story=kept, seen=found.updated_at):
+            info.stories[seat["seat"]] = kept
+
     async def _load_facts(self, ctx: SessionContext, info: _Ctx, table: TravellerTable) -> None:
         info.facts = facts.standing(
             await self._store.facts(ctx, info.campaign_id, info.game_id), info.game_id
@@ -1000,12 +1073,20 @@ class RpgRunner:
             return
         info = await self._read_ctx(ctx, row, table)
         table.state["queued"] = False
+        # Marked before the save, so a pause mid-draft never brings the draft back.
+        drafting = isinstance(table, TravellerTable) and not table.state["table"].get(
+            "personalities_tried"
+        )
+        if drafting:
+            table.state["table"]["personalities_tried"] = True
         sent = await self._save(
             ctx, game, table, "playing", sent=len(table.transcript), campaign_id=info.campaign_id
         )
         if table.ended is not None:
             await self._finish(ctx, game, table, info.campaign_id, sent)
             return
+        if drafting:
+            await self._give_personalities(ctx, table, info)
         if (
             not isinstance(table, TravellerTable)
             and not table.state["clocks"]
@@ -1062,6 +1143,13 @@ class RpgRunner:
                 with info.about(gm, f"Narrating turn {budget['turns']} of {row.title}"):
                     await self._gm_turn(ctx, game, table, info, sent)
                     await self._fold_scenes(table)
+                talker = self._talk_due(table)
+                if talker is not None:
+                    # The beat is shown first, so the remark never holds the GM's words back.
+                    sent = await self._save(
+                        ctx, game, table, "playing", sent=sent, campaign_id=info.campaign_id
+                    )
+                    await self._speak_up(ctx, game, table, info, talker)
             else:
                 assert seat is not None
                 who = _called(table.state, seat)
@@ -1073,6 +1161,75 @@ class RpgRunner:
             sent = await self._save(
                 ctx, game, table, "playing", sent=sent, campaign_id=info.campaign_id
             )
+
+    def _talk_due(self, table: Table) -> str | None:
+        """The AI player who speaks up out of character after this GM beat, if one is due:
+        every few beats outside a fight, the quietest in play. Never while a person is up
+        next, who would wait on the call to act; the remark comes at the next beat instead."""
+        if table.ended is not None or table.state["scene"].get("number", 0) == 0:
+            return None
+        if table.state.get("combat") or table.state.get("space"):
+            return None
+        # A crew all down is about to pause, and has nothing to joke about.
+        ais = [s for s in table.in_play() if s["kind"] == "persona"]
+        if not ais:
+            return None
+        marks = table.state["table"]
+        marks["talk_beats"] = int(marks.get("talk_beats") or 0) + 1
+        if marks["talk_beats"] < TABLE_TALK_EVERY or table.actor()[0] in HUMAN_KINDS:
+            return None
+        marks["talk_beats"] = 0
+        recent = Counter(
+            e.get("seat")
+            for e in table.transcript[-TALK_LOOKBACK:]
+            if e.get("t") in ("speech", "talk")
+        )
+        return min(ais, key=lambda s: recent[s["seat"]])["seat"]
+
+    async def _speak_up(
+        self, ctx: SessionContext, game: int, table: Table, info: _Ctx, seat: str
+    ) -> None:
+        """The AI player `seat` says something to the table out of character: a joke, a
+        worry, a plan. Nobody's character hears it, and a line that fails costs nothing."""
+        me = table.seat(seat)
+        notes = await self._table_notes(ctx, info)
+        setting = setting_block(info.setting, hidden=False) if info.setting else ""
+        if isinstance(table, TravellerTable):
+            public = referee.traveller_table_sheet(table.state, notes=notes, brief=info.brief)
+        else:
+            public = table_sheet(table.state, notes=notes, brief=info.brief)
+        story = transcript_text(table.state, table.transcript, TRANSCRIPT_CHARS, fence=True)
+        mind = str(info.stories.get(seat, {}).get("personality") or "").strip()
+        who = f"You play {seat_name(table.state, seat)}." + (
+            f"\nYour character's personality:\n{safe(mind)}\n" if mind else ""
+        )
+        tuning = await self._tuning(ctx)
+        try:
+            with info.about("Table talk", f"{_called(table.state, seat)} speaking up"):
+                turn = await self._llm.converse(
+                    _TASK,
+                    system=tuning.system("table_talk", _TALK_PROMPT)
+                    + f"\n\n{setting}"
+                    + _voice(me.get("persona"), guest=table.had_guest),
+                    messages=[
+                        UserMessage(
+                            f"THE GAME SO FAR\n{story}\n\n{public}\n\n{who} It is a lull"
+                            " between the game master's beats: speak up yourself."
+                        )
+                    ],
+                    tools=[],
+                    max_tokens=TALK_MAX_TOKENS,
+                    slot_role=SlotRole.SCHEDULED,
+                    effort_override=tuning.effort("talk"),
+                )
+        except Exception as exc:  # noqa: BLE001 — a quiet table plays on
+            log.warning("rpg.speak_up_failed", seat=seat, error=_said(exc))
+            return
+        if tuning.show_thinking:
+            table.thought(seat, "talk", turn.reasoning, tuning.effort("talk"))
+        text = tidy(turn.text or "", TALK_REPLY_MAX)
+        if text:
+            table.talk(seat, text, "everyone")
 
     def _seed_clocks(self, table: Table, title: str, info: _Ctx) -> None:
         if info.brief and info.brief.get("clocks"):
@@ -2451,17 +2608,32 @@ class RpgRunner:
         line = args.get("log")
         if decision == "move" and isinstance(character_id, int) and isinstance(line, str):
             await self._keep_log(ctx, info.campaign_id, character_id, line, game, table.had_guest)
-        # Only a line actually said, outside session zero's introductions and a fight's
-        # rounds, where each turn is someone's move and an extra call per move adds up.
+        # Only a line actually said, outside session zero's introductions. Fights too: the
+        # real table's crew shout to each other mid-round ("cover me!"), and the first all-AI
+        # game's fights were the flattest stretch of it (2026-12-14); the ask keeps it short.
+        kind = "combat" if table.state.get("combat") else "space"
+        fight = table.state.get(kind)
+        # One a round in a fight, where nearly every move hails someone and each answer is
+        # another call before the next move. Every fight counts from round 1, so the mark
+        # names the fight too, and goes at the first move outside one.
+        round_no = (
+            [kind, str(fight.get("why") or ""), fight.get("round", 0)]
+            if isinstance(fight, dict)
+            else None
+        )
+        if not fight:
+            table.state["table"].pop("replied_round", None)
         talks = (
             decision == "move"
             and isinstance(args.get("to"), str)
             and str(args.get("text") or "").strip()
             and table.state["scene"].get("number", 0) > 0
-            and not table.state.get("combat")
+            and (not fight or table.state["table"].get("replied_round") != round_no)
         )
         other = table.crewmate(seat, str(args["to"])) if talks else None
         if other is not None and table.seat(other)["kind"] == "persona":
+            if fight:
+                table.state["table"]["replied_round"] = round_no
             await self._crew_reply(ctx, game, table, other, seat, info, tuning)
 
     async def _crew_reply(
@@ -2489,11 +2661,21 @@ class RpgRunner:
         seen = transcript_text(
             table.state, table.transcript, SEAT_TRANSCRIPT_CHARS, fence=table.had_guest
         )
+        # The personality's own voice, not a polite agreement: the first all-AI game's seven
+        # replies all agreed and none was a joke (2026-12-14).
+        size = (
+            "one quick line, a few words: you are in a fight"
+            if table.state.get("combat") or table.state.get("space")
+            else "one to three short spoken lines"
+        )
         ask = (
             f"{seat_name(table.state, to)} just spoke to you. Answer them out loud, in"
-            " character, with one or two short spoken lines: agree, push back, add an idea or"
-            " a joke. Words only: your character does nothing yet, and you say nothing of what"
-            " is there or how anything turns out. Plain text, no quotation marks, no tool."
+            f" character and in your own voice, with {size}. Be who your personality says:"
+            " tease, argue, worry, joke, ask them something back, or disagree outright. Do not"
+            " just agree or repeat their plan. Words only: your character does nothing yet, and"
+            " you say nothing of what is there or how anything turns out. This is a reply, not"
+            " your turn: your turn's rules on actions and quotation marks do not apply. Plain"
+            " text, no quotation marks, no tool."
         )
         try:
             with model_calls.about(
@@ -2523,7 +2705,8 @@ class RpgRunner:
         if tuning.show_thinking:
             table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
         said = (turn.text or "").strip()
-        if not said:
+        as_turn = not said
+        if as_turn:
             # Offered declare, a model may answer through it: its text is the line.
             said = next(
                 (
@@ -2533,7 +2716,7 @@ class RpgRunner:
                 ),
                 "",
             )
-        table.crew_reply(seat, to, said, tuning.cap("speech_max"))
+        table.crew_reply(seat, to, _spoken(said, as_turn=as_turn), tuning.cap("speech_max"))
 
     async def _keep_log(
         self, ctx: SessionContext, campaign: int, character: int, line: str, game: int, guest: bool

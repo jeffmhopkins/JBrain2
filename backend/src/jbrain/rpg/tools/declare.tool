@@ -1,15 +1,15 @@
 ---
 name: declare
-version: 2
+version: 3
 permission: read
 params:
   type: object
   properties:
     text:
       type: string
-      description: 'What your character does and says now, first person, aiming under 40
-        words, with at most two short spoken lines; or a short question to the GM, then what
-        you do. Plain text.'
+      description: 'Your beat, first person, about 60 words at most: what your character
+        does, with up to three short spoken lines in quotation marks, often one to a
+        crewmate; a short question to the GM may come first. Plain text.'
     to:
       type: string
       description: 'Optional: the name of the crewmate your spoken line is for, when you talk

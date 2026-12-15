@@ -91,7 +91,14 @@ class FakeStore:
         return self.characters_.get(number)
 
     async def save_character(self, ctx: SessionContext, number: int, **kw: Any) -> bool:
-        self.saved_sheets.append((number, kw["sheet"]))
+        if kw.get("seen") is not None and kw["seen"] != getattr(
+            self.characters_.get(number), "updated_at", None
+        ):
+            return False  # another write came first, as the real store's guard refuses
+        if "sheet" in kw:
+            self.saved_sheets.append((number, kw["sheet"]))
+        if "story" in kw and number in self.characters_:
+            self.characters_[number] = replace(self.characters_[number], story=kw["story"])
         return True
 
     async def add_game(

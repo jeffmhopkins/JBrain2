@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
 import yaml
 
 from jbrain.llm.types import LlmTurn, ToolCall
-from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner, _spoken
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
@@ -22,6 +23,8 @@ from jbrain.rpg.tuning import Tuning
 from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
+
+MINUTE = timedelta(minutes=1)
 
 SETTING = {
     "id": "far_lanes",
@@ -110,13 +113,17 @@ def world(store: TStore) -> None:
 
 
 def make(
-    llm: Referee, store: TStore, books: Books | None = None, setting: dict[str, Any] = SETTING
+    llm: Referee,
+    store: TStore,
+    books: Books | None = None,
+    setting: dict[str, Any] = SETTING,
+    rules: Any = None,
 ) -> RpgRunner:
     return RpgRunner(
         router=llm,
         store=store,  # type: ignore[arg-type]
         settings={"far_lanes": parse_setting(yaml.safe_dump(setting), private=True)},
-        rules=lambda: Rules(),
+        rules=lambda: rules or Rules(),
         books=lambda: books,
         now=lambda: AT,
     )
@@ -821,7 +828,9 @@ class Talky(Referee):
             said = {"text": 'I pry the panel. "Tolle, watch the hatch?"', "to": "tolle"}
             return turn("", ToolCall("seat", "declare", said))
         # Answers through the tool it was offered: its text is still the line.
-        return turn("", ToolCall("seat", "declare", {"text": '"Watching. Make it quick."'}))
+        # As a whole turn, with an action: only the quoted lines are the answer.
+        said = '"Watching." I lean on the hatch. “Make it quick.”'
+        return turn("", ToolCall("seat", "declare", {"text": said}))
 
 
 async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_referee() -> None:
@@ -838,6 +847,8 @@ async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_refe
     seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
     number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
     store.games_[number]["state"]["scene"]["number"] = 1
+    # A mark left from an earlier fight's round 1 never silences talk outside one.
+    store.games_[number]["state"]["table"]["replied_round"] = 1
     await r.start(CTX, number)
     await settle(r)
     transcript = store.games_[number]["transcript"]
@@ -853,10 +864,41 @@ async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_refe
     assert answered["effort_override"] == "low" and "Ines (s1) just spoke to you" in str(
         answered["messages"][0].text
     )
+    assert "one to three short spoken lines" in answered["messages"][0].text
+    assert "replied_round" not in store.games_[number]["state"]["table"]
     gm = [c for c in llm.calls if "referee of a Traveller game" in c["system"]]
     assert {c["effort_override"] for c in gm} == {"medium"}
     results = [x for batch in llm.results for x in batch]
     assert any(err and "Resolve Ines's action first" in text for text, err in results)
+
+
+async def test_a_crewmate_answers_in_a_fight_too_in_a_few_words() -> None:
+    store = TStore()
+    world(store)
+    llm = Talky(
+        [
+            [
+                call("frame_scene", title="Dock", text="Rain."),
+                call("start_combat", npcs=[{"name": "A"}], why="w"),
+                call("spotlight", seat="s1"),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    # Round 1 of a fight just before, started and ended in one turn with no move outside it:
+    # it never silences this fight's round 1.
+    store.games_[number]["state"]["table"]["replied_round"] = ["combat", "earlier", 1]
+    await r.start(CTX, number)
+    await settle(r)
+    answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
+    assert "one quick line, a few words: you are in a fight" in answered["messages"][0].text
+    # One answer a round: the round is marked, with the fight it belongs to.
+    assert store.games_[number]["state"]["table"]["replied_round"] == ["combat", "w", 1]
+    assert any(e.get("reply_to") == "s1" for e in store.games_[number]["transcript"])
 
 
 async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None:
@@ -1052,3 +1094,220 @@ async def test_the_combat_tools_pass_the_books_options_to_the_engine() -> None:
     assert not got[2][1] and "[damage]" in got[2][0]
     assert not got[3][1] and "20 in all" in got[3][0]
     assert got[4][1] and "extra_targets are for a Blast" in got[4][0]
+
+
+@dataclass
+class Makers:
+    """A pack that can make characters: the starter pack's careers need assignments."""
+
+    async def get(self, ctx: Any, pack_id: str) -> p.RulesPack | None:
+        return p.parse_rules_pack(pack_text(careers=[]))
+
+
+def minded(llm: Referee, store: TStore) -> RpgRunner:
+    return make(llm, store, rules=Makers())
+
+
+@dataclass
+class Minded(Referee):
+    """A referee whose model also drafts personalities, and a seat that reads its sheet."""
+
+    sheets: list[str] = field(default_factory=list)
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        if kw["system"].startswith("You help a player"):
+            self.calls.append(kw)
+            return turn("Wants: a quiet berth. Talks like: dry. Habit: hums. Flaw: proud.")
+        if "playing one Traveller" in kw["system"]:
+            self.sheets.append(kw["messages"][0].text)
+        return await super().converse(task, **kw)
+
+
+async def test_an_ai_traveller_with_no_personality_gets_one_before_play() -> None:
+    store = TStore()
+    world(store)
+    store.characters_[1] = replace(store.characters_[1], story={"history": "Ex-scout."})
+    llm = Minded([[call("spotlight", seat="s1")], [call("end_game", summary="x")]])
+    r = minded(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    drafted = [c for c in llm.calls if c["system"].startswith("You help a player")]
+    # Only the AI seat: the owner's Traveller is his to describe.
+    assert len(drafted) == 1 and "Ines" in drafted[0]["system"]
+    assert "Ex-scout." in drafted[0]["system"]
+    assert store.characters_[1].story == {
+        "history": "Ex-scout.",
+        "personality": "Wants: a quiet berth. Talks like: dry. Habit: hums. Flaw: proud.",
+    }
+    assert store.characters_[2].story == {}
+    assert llm.sheets and "a quiet berth" in llm.sheets[0], "the seat plays from it at once"
+    # A second game finds it saved and drafts nothing.
+    llm2 = Minded([[call("end_game", summary="x")]])
+    r2 = minded(llm2, store)
+    again = await r2.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[again]["state"]["scene"]["number"] = 1
+    await r2.start(CTX, again)
+    await settle(r2)
+    assert not [c for c in llm2.calls if c["system"].startswith("You help a player")]
+
+
+async def test_a_personality_that_cannot_be_drafted_leaves_the_game_playing() -> None:
+    store = TStore()
+    world(store)
+
+    @dataclass
+    class Down(Referee):
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            if kw["system"].startswith("You help a player"):
+                raise RuntimeError("slot down")
+            return await super().converse(task, **kw)
+
+    llm = Down([[call("end_game", summary="Over.")]])
+    r = minded(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert store.games_[number]["status"] == "done"
+    assert "personality" not in store.characters_[1].story
+
+
+async def test_a_failed_personality_draft_is_not_tried_again_on_resume() -> None:
+    store = TStore()
+    world(store)
+
+    @dataclass
+    class Down(Referee):
+        drafts: int = 0
+
+        async def converse(self, task: str, **kw: Any) -> LlmTurn:
+            if kw["system"].startswith("You help a player"):
+                self.drafts += 1
+                raise RuntimeError("slot down")
+            return await super().converse(task, **kw)
+
+    # The referee hands the owner the spotlight, so the game waits on him.
+    llm = Down([[call("spotlight", seat="s2")], [call("spotlight", seat="s2")]])
+    r = minded(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert llm.drafts == 1 and store.games_[number]["status"] == "waiting"
+    await r.pause(CTX, number)
+    await r.resume(CTX, number)
+    await settle(r)
+    assert llm.drafts == 1
+
+
+def test_a_crewmate_reply_is_its_spoken_words_alone() -> None:
+    turn_like = '"Watching." I lean on the hatch. “Make it quick.”'
+    assert _spoken(turn_like, as_turn=True) == "Watching. Make it quick."
+    # Plain text is all speech: a quote in it may be someone else's words.
+    assert _spoken('Sure, "the captain" said so.', as_turn=False) == "Sure, the captain said so."
+    # Unpaired marks only go; no words are cut.
+    assert _spoken("On it.” Well... maybe.", as_turn=True) == "On it. Well... maybe."
+    assert _spoken('""', as_turn=True) == ""
+
+
+@dataclass
+class Lull(Referee):
+    """The referee narrates on; an AI player who speaks up says so."""
+
+    store: TStore | None = None
+    beat_shown: list[bool] = field(default_factory=list)
+
+    async def converse(self, task: str, **kw: Any) -> LlmTurn:
+        if "speak up yourself" in kw["messages"][0].text:
+            self.calls.append(kw)
+            if self.store is not None:
+                # The GM's beat is already on screen: saved before the remark is asked for.
+                saved = self.store.games_[1]["transcript"]
+                self.beat_shown.append(saved[-1].get("t") == "narration")
+            return turn("Is anyone else worried the lights keep flickering?")
+        return await super().converse(task, **kw)
+
+
+async def test_the_quietest_ai_player_speaks_up_every_few_beats_outside_a_fight() -> None:
+    store = TStore()
+    world(store)
+    store.characters_[2] = replace(store.characters_[2], story={"personality": "Wants: calm."})
+    # A turn with a tool call goes on to another round, so each beat here is its rounds.
+    llm = Lull(
+        [
+            [call("frame_scene", title="Dock", text="Rain.")],
+            [],
+            [],
+            [],
+            [call("start_combat", npcs=[{"name": "A"}], why="w")],
+            [],
+            [],
+            [],
+            [],
+            [call("end_game", summary="x")],
+        ]
+    )
+    llm.store = store
+    r = make(llm, store)
+    seats = [dict(SEATS[0]), {**SEATS[1], "kind": "persona", "persona": "crew"}]
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
+    assert number == 1
+    store.games_[number]["state"]["scene"]["number"] = 1
+    # Ines has had her say already, so Tolle is the quietest.
+    store.games_[number]["transcript"] = [{"t": "speech", "seat": "s1", "text": "Hi.", "at": AT}]
+    await r.start(CTX, number)
+    await settle(r)
+    spoke = [c for c in llm.calls if "speak up yourself" in c["messages"][0].text]
+    # Three beats before the fight, then none during it.
+    assert len(spoke) == 1 and llm.beat_shown == [True]
+    asked = spoke[0]["messages"][0].text
+    assert "You play Tolle (s2).\nYour character's personality:\nWants: calm.\n" in asked
+    assert spoke[0]["tools"] == [] and "talking out of character" in spoke[0]["system"]
+    talk = [e for e in store.games_[number]["transcript"] if e.get("t") == "talk"]
+    assert [(e["seat"], e["to"], e["text"]) for e in talk] == [
+        ("s2", "everyone", "Is anyone else worried the lights keep flickering?")
+    ]
+
+
+async def test_no_ai_player_speaks_up_while_a_person_is_up_next() -> None:
+    store = TStore()
+    world(store)
+    beat = [call("spotlight", seat="s2")]
+    llm = Lull([[call("frame_scene", title="Dock", text="Rain."), *beat]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    store.games_[number]["state"]["table"]["talk_beats"] = 2
+    await r.start(CTX, number)
+    await settle(r)
+    g = store.games_[number]
+    assert g["status"] == "waiting"
+    assert not [c for c in llm.calls if "speak up yourself" in c["messages"][0].text]
+    # Still due: it comes at the next beat that leaves no one waiting.
+    assert g["state"]["table"]["talk_beats"] == 3
+
+
+async def test_a_personality_is_not_saved_over_a_character_changed_meanwhile() -> None:
+    @dataclass
+    class Racing(TStore):
+        async def character(self, ctx: Any, number: int) -> CharacterRow | None:
+            found = await super().character(ctx, number)
+            if found is not None and number == 1:
+                # The owner saves the character just after each read of it.
+                self.characters_[1] = replace(found, updated_at=found.updated_at + MINUTE)
+            return found
+
+    store = Racing()
+    world(store)
+    llm = Minded([[call("spotlight", seat="s1")], [call("end_game", summary="x")]])
+    r = minded(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    assert any(c["system"].startswith("You help a player") for c in llm.calls)
+    assert "personality" not in store.characters_[1].story
+    assert llm.sheets and "a quiet berth" not in llm.sheets[0]
+    assert store.games_[number]["state"]["table"]["personalities_tried"]
