@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from jbrain.llm.types import LlmTurn, ToolCall
-from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner, _spoken
+from jbrain.rpg.runner import DEFAULT_PROMPTS, GameError, RpgRunner, _spoken, _unmet
 from jbrain.rpg.setting import parse_setting
 from jbrain.rpg.store import CampaignRow, CharacterRow, GameRow
 from jbrain.rpg.traveller import pack as p
@@ -1311,3 +1311,140 @@ async def test_a_personality_is_not_saved_over_a_character_changed_meanwhile() -
     assert "personality" not in store.characters_[1].story
     assert llm.sheets and "a quiet berth" not in llm.sheets[0]
     assert store.games_[number]["state"]["table"]["personalities_tried"]
+
+
+async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Dock", text="Rain."),
+                call("npc_add", name="Gul", faction="The Hive", wants="eat", known="A beast."),
+                call("npc_add", name="Haris Slocombe", wants="out", known="Unmet."),
+                call(
+                    "npc_add",
+                    name="Dara Voss",
+                    wants="pay",
+                    known="A pilot.",
+                    met="false",
+                    look="Tall, a shaved head.",
+                ),
+                call("npc_update", npc="dara-voss", known="She hails the crew by radio."),
+                call(
+                    "npc_add",
+                    name="Oto Fenn",
+                    wants="fame",
+                    met=True,
+                    known="Never met him in person, but seen his broadcasts.",
+                ),
+                call("npc_update", npc="haris-slocombe", known="Not yet met."),
+                call("npc_add", name="Gate Guard", wants="order", known=""),
+                call("npc_update", npc="gate-guard", look="A grey uniform."),
+                call("npc_update", npc="gate-guard", known="He waves them through."),
+            ],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    table = {
+        n.body["npc"]: n.body for n in store.notes_ if n.kind == "npc" and n.visibility == "table"
+    }
+    hidden = {
+        n.body["npc"]: n.body for n in store.notes_ if n.kind == "npc" and n.visibility == "gm"
+    }
+    # The faction is the referee's alone; the crew learns it through known.
+    assert "faction" not in table["gul"] and hidden["gul"]["faction"] == "The Hive"
+    # Someone not yet met, by known or by met, is not on the crew's roster at all...
+    assert "haris-slocombe" not in table and "haris-slocombe" in hidden
+    # ...until what the crew learns puts them there, with the look kept for them.
+    assert table["dara-voss"]["known"] == "She hails the crew by radio."
+    assert table["dara-voss"]["look"] == "Tall, a shaved head."
+    # Said met, they are on it whatever their known says.
+    assert "oto-fenn" in table
+    # A look given while they were hidden is theirs once the crew meets them.
+    assert table["gate-guard"] == {
+        "npc": "gate-guard",
+        "name": "Gate Guard",
+        "known": "He waves them through.",
+        "look": "A grey uniform.",
+    }
+    out = [x for batch in llm.results for x in batch]
+    assert any("hidden from the crew until npc_update" in text for text, _ in out)
+
+
+async def test_an_ask_to_someone_the_referee_plays_is_refused_and_one_to_a_title_is_not() -> None:
+    store = TStore()
+    world(store)
+    llm = Referee(
+        [
+            [
+                call("frame_scene", title="Dock", text="Rain."),
+                call("npc_add", name="Haris Slocombe", wants="out", known="A pilot."),
+                call("npc_add", name="Captain Harlow", wants="ship", known="A rival."),
+                call("spotlight", seat="s1", ask="Haris, the spot's yours: take the trade?"),
+                call("spotlight", seat="s1", ask="Okay, Harlow: what now?"),
+            ],
+            [call("spotlight", seat="s1", ask="Captain, the comms light up. What now?")],
+            [call("end_game", summary="x")],
+        ]
+    )
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    got = llm.results[0]
+    assert got[3][1] and "hands the moment to Haris, whom you play" in got[3][0]
+    assert got[4][1] and "Harlow" in got[4][0], "past an opening word"
+    # A title, a place or a nickname opens an ask as it always has.
+    said = [e.get("text") for e in store.games_[number]["transcript"]]
+    assert any("Captain, the comms light up" in str(t) for t in said)
+
+
+async def test_old_crew_rows_lose_their_faction_and_unmet_names() -> None:
+    store = TStore()
+    world(store)
+    from jbrain.rpg.store import NoteRow
+
+    store.notes_ += [
+        NoteRow(
+            90,
+            7,
+            None,
+            "npc",
+            "table",
+            {"npc": "gul", "name": "Gul", "faction": "Hive", "known": "A beast."},
+        ),
+        NoteRow(91, 7, None, "npc", "table", {"npc": "haris", "name": "Haris", "known": "unmet"}),
+    ]
+    llm = Minded([[call("spotlight", seat="s1")], [call("end_game", summary="x")]])
+    r = make(llm, store)
+    number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=SEATS)
+    store.games_[number]["state"]["scene"]["number"] = 1
+    await r.start(CTX, number)
+    await settle(r)
+    seen = llm.sheets[0]
+    assert "Gul" in seen and "Hive" not in seen and "Haris" not in seen
+
+
+@pytest.mark.parametrize(
+    ("known", "hidden"),
+    [
+        ("Unmet.", True),
+        ("unknown", True),
+        ("None", True),
+        ("Not met yet", True),
+        ("Haven't met yet.", True),
+        ("", False),
+        ("Unknown to most, he runs the dock.", False),
+        ("Never met him in person, but seen his broadcasts.", False),
+    ],
+)
+def test_only_a_known_that_is_just_not_met_counts_as_unmet(known: str, hidden: bool) -> None:
+    # An empty known hides someone through npc_add's own check, not this one.
+    assert _unmet(known) is hidden

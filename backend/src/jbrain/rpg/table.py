@@ -66,6 +66,23 @@ _PLANNING: Final = re.compile(
     r"[^.!?\n]*(?:[.!?]+\s*|$)",
     re.IGNORECASE,
 )
+# A whole paragraph of the referee talking to itself about its book, with no one's words in
+# it: "That's a map. The room detail is elsewhere — let me pull the section that describes
+# the ring's rooms." reached the table in the first all-AI Death Station game (2026-12-14).
+_PLANNING_PARA: Final = re.compile(
+    r"\b(?:let me|I'll|I will|I need to|I should|now I)\s+(?:\w+\s+){0,2}?"
+    r"(?:read|check|look up|consult|review|pull|find|open)\b[^.!?\n]{0,200}?"
+    r"\b(?:adventure|section|sections|book|rulebook|notes|pages?)\b",
+    re.IGNORECASE,
+)
+# Anyone's quoted words, double or single: the note may be theirs.
+_SPOKEN: Final = re.compile(r'["“”‘]|(?:^|\s)[\'’]')
+# A lead-in that is itself the referee talking to itself, cut with the note after it.
+_META_LEAD: Final = re.compile(
+    r"^(?:(?:OK|Okay|Right|Hmm)[,.!]|(?:That's|That’s|This is|Here's|Here’s)\b.{0,30}$)",
+    re.IGNORECASE | re.DOTALL,
+)
+
 SIDES: Final = 6
 GOAL_MIN: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
@@ -108,6 +125,24 @@ def _last_word(word: str, text: str) -> re.Match[str] | None:
 
 def _new_id() -> str:
     return secrets.token_hex(6)
+
+
+def _past_planning(paragraph: str) -> str:
+    """A paragraph with the referee's note to itself about its book cut out: the sentence
+    with the note, and a lead-in just before it that is talk to itself too ("That's a map.");
+    the narration around them stays. A paragraph with anyone's quoted words is left whole:
+    the note may be theirs."""
+    found = _PLANNING_PARA.search(paragraph)
+    if found is None or _SPOKEN.search(paragraph):
+        return paragraph
+    ends = [m.end() for m in re.finditer(r"[.!?]+(?:\s+|$)", paragraph[: found.start()])]
+    start = ends[-1] if ends else 0
+    lead = ends[-2] if len(ends) > 1 else 0
+    if ends and _META_LEAD.match(paragraph[lead:start]):
+        start = lead
+    after = re.search(r"[.!?]+(?:\s+|$)", paragraph[found.end() :])
+    stop = found.end() + after.end() if after else len(paragraph)
+    return (paragraph[:start] + paragraph[stop:]).strip()
 
 
 def tidy(text: Any, limit: int) -> str:
@@ -269,7 +304,7 @@ class Table:
         framing and the turn's own words read as two GM messages in a row otherwise. Returns
         the words that reached the table, or None when nothing did."""
         kept = [
-            _PLANNING.sub("", p.strip())
+            _PLANNING.sub("", _past_planning(p.strip()))
             for p in str(text).split("\n")
             if not _PLACEHOLDER.match(p.strip())
         ]

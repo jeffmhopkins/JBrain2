@@ -504,6 +504,8 @@ def _log_roll(table: TravellerTable, seat: str, skill: str, got: Check, *, why: 
         **got.to_dict(),
         "why": why,
         "picked_by": "engine",
+        # Rolled by the rules of the space fight, not called: the referee's pacing skips it.
+        "by_rule": True,
     }
     table._add(entry)
     table.roll_log.append({k: v for k, v in entry.items() if k != "t"})

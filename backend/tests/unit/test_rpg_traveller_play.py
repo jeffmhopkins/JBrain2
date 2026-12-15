@@ -831,3 +831,77 @@ def test_a_line_goes_to_one_crewmate_only_when_the_name_is_theirs_alone() -> Non
     t.state["seats"][3]["sheet"] = traveller("Tolle Brant")
     t.state["seats"][2]["sheet"] = traveller("Tolle Ward")
     assert t.crewmate("s1", "tolle") is None and t.crewmate("s1", "Brant") == "s3"
+
+
+def _check(seat: str, skill: str, *, unskilled: bool = False) -> dict[str, Any]:
+    source = f"{skill} unskilled" if unskilled else f"{skill} 1"
+    return {"t": "roll", "roll": "check", "seat": seat, "skill": skill, "dms": [{"source": source}]}
+
+
+def _move(seat: str, **extra: Any) -> dict[str, Any]:
+    return {"t": "speech", "seat": seat, "text": "I look.", **extra}
+
+
+def test_the_sheet_asks_for_a_check_after_a_stretch_with_none() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    lines = [_check("s1", "Recon"), *[_move("s1"), _move("s2")] * 2]
+    assert "No check in the crew's last 4 moves" in ref.pacing(t.state, lines)
+    # A crewmate's answer and the owner's spoken line are not moves.
+    fewer = [_check("s1", "Recon"), _move("s1"), _move("s2", reply_to="s1"), _move("s2")]
+    assert "No check" not in ref.pacing(t.state, [*fewer, _move("s1", said=True)])
+    # Not in session zero or a fight, where the rounds pace it.
+    t.state["combat"] = {"round": 1}
+    assert ref.pacing(t.state, lines) == ""
+    t.state["combat"] = None
+    t.state["scene"]["number"] = 0
+    assert ref.pacing(t.state, lines) == ""
+
+
+def test_the_sheet_notes_one_skill_or_no_skill_every_time() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    same = [_check("s1", "Recon", unskilled=True), _check("s2", "Recon", unskilled=True)] * 2
+    got = ref.pacing(t.state, same)
+    assert "last 3 checks were all Recon" in got and "None of the last 3 checks used" in got
+    mixed = [_check("s1", "Recon"), _check("s2", "Persuade"), _check("s1", "Education")]
+    assert ref.pacing(t.state, mixed) == ""
+
+
+def test_the_sheet_notes_every_turn_ending_on_an_either_or() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    menu = {"t": "narration", "seat": "gm", "text": "Rain. Push on, or hold here?"}
+    open_end = {"t": "narration", "seat": "gm", "text": "The hatch clicks. What do you do?"}
+    assert "each ended on an either-or" in ref.pacing(t.state, [menu] * 3)
+    assert "either-or" not in ref.pacing(t.state, [menu, menu, open_end])
+
+
+def test_the_pacing_reads_only_this_scene_and_the_referee_s_own_checks() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    engine = {**_check("s1", "Tactics"), "picked_by": "engine", "by_rule": True}
+    # Engine-rolled checks and an earlier scene's checks count for nothing here.
+    old = [_check("s1", "Recon", unskilled=True)] * 3
+    now = [{"t": "scene", "number": 2}, engine, engine, engine]
+    assert ref.pacing(t.state, [*old, *now]) == ""
+    # A characteristic-only check names no skill to move off.
+    bare = [_check("s1", "")] * 3
+    assert "were all" not in ref.pacing(t.state, bare)
+    # An open question with an "or" in it is not a menu.
+    asked = {
+        "t": "narration",
+        "seat": "gm",
+        "text": "What do you do before the guards or drones come?",
+    }
+    assert "either-or" not in ref.pacing(t.state, [asked] * 3)
+
+
+def test_a_check_the_engine_rolls_for_an_ai_seat_still_counts_as_called() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    for _ in range(4):
+        t._add(_move("s2"))
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Plot.")
+    t.state["pending"] = None
+    assert "No check" not in ref.pacing(t.state, t.transcript)
