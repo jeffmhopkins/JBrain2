@@ -320,7 +320,9 @@ head-and-shoulders portraits, and two portraits in one image both held. With no 
 one with a portrait in view and no earlier picture of the place, or a portrait or picture gone
 or damaged since the ask, the plain picture paints as before. NPCs have no portraits: they are painted from
 their looks alone. A game whose setting pack has an `art.look` line paints with it right after
-the house style (`RPG_PACK_ART_PLAN.md` A1); its mood pictures and places come next.
+the house style, a scene the GM frames at one of the pack's painted places starts from that
+place's picture as image 1, and with an image slot free a pack mood picture rides last for its
+colors and light (`RPG_PACK_ART_PLAN.md`).
 
 Pictures live beside the game, never in its transcript: `app.rpg_pictures` (migration 0300,
 owner-only with FORCE RLS) holds one row per picture with the transcript line it shows under

@@ -106,14 +106,46 @@ def test_a_pack_s_look_is_one_line_of_its_art_block() -> None:
     assert s.parse_setting(pack(art={"look": None})).look == ""
 
 
+def test_a_pack_s_mood_and_places_are_words_to_paint() -> None:
+    got = s.parse_setting(
+        traveller(
+            starter_hooks=GOOD["starter_hooks"],
+            art={
+                "mood": [{"id": "feel", "words": " A frozen\n corridor. "}],
+                "places": [
+                    {"id": "hub", "name": "The Hub", "words": "Dead screens.", "chapter": "h"},
+                    {"id": "dock", "name": "The Dock", "words": "An open bay."},
+                ],
+            },
+        )
+    )
+    assert got.art.mood == (s.ArtPiece("feel", "A frozen corridor."),)
+    assert got.art.places == (
+        s.ArtPiece("hub", "Dead screens.", "The Hub", "h"),
+        s.ArtPiece("dock", "An open bay.", "The Dock"),
+    )
+    # Only a Traveller game pins a chapter, so a dice-pool pack's places name none.
+    chaptered = {"places": [{"id": "hub", "name": "Hub", "words": "w", "chapter": "h"}]}
+    with pytest.raises(s.SettingError, match="no chapter"):
+        s.parse_setting(pack(art=chaptered))
+
+
 @pytest.mark.parametrize(
     ("art", "match"),
     [
         ("cold", "`art` must be a mapping"),
         ({"look": 3}, "`look` must be text"),
         ({"look": "x" * (s.ART_LOOK_MAX + 1)}, "at most"),
-        # A pack written for a later wave fails loudly here rather than losing its places.
-        ({"look": "x", "places": []}, "not `places`"),
+        # A key no wave reads fails loudly here rather than being lost.
+        ({"look": "x", "scenes": []}, "not `scenes`"),
+        ({"mood": "x"}, "list of mappings"),
+        ({"mood": [{"id": f"m{i}", "words": "w"} for i in range(3)]}, "at most 2"),
+        ({"mood": [{"id": "Bad Id", "words": "w"}]}, "lower-case"),
+        ({"mood": [{"id": "m1", "words": "w"}, {"id": "m1", "words": "v"}]}, "unique"),
+        ({"mood": [{"id": "m1", "words": "x" * (s.ART_WORDS_MAX + 1)}]}, "at most"),
+        ({"places": [{"id": "hub", "words": "w"}]}, "missing `name`"),
+        ({"places": [{"id": "hub", "name": "x" * 121, "words": "w"}]}, "at most"),
+        ({"places": [{"id": "hub", "name": "Hub", "words": "w", "chapter": "nope"}]}, "no chapter"),
     ],
 )
 def test_a_bad_art_block_is_refused(art: object, match: str) -> None:

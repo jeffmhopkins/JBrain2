@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import itertools
+import json
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -18,6 +19,7 @@ from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.llm.errors import LlmContextOverflowError, LlmToolArgumentsError
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, ToolResultMessage, UserMessage
+from jbrain.rpg import pictures
 from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
@@ -31,7 +33,7 @@ from jbrain.rpg.runner import (
     RpgRunner,
     _asides,
 )
-from jbrain.rpg.setting import load_settings
+from jbrain.rpg.setting import Art, ArtPiece, load_settings
 from jbrain.rpg.store import (
     KINDS_BY_STAGE,
     CampaignRow,
@@ -1938,9 +1940,15 @@ class FakePainter:
     def painting(self, game: int) -> bool:
         return self.busy
 
+    loaded: list[Any] = field(default_factory=list)
+
     async def try_paint(self, ctx: SessionContext, game: int, **kw: Any) -> int | None:
         self.painted.append({"game": game, **kw})
         return len(self.painted)
+
+    async def load_art(self, ctx: SessionContext, setting: Any, *, force: bool = False) -> None:
+        if setting not in self.loaded:
+            self.loaded.append(setting)
 
     async def cancel(self, game: int) -> None:
         self.cancelled.append(game)
@@ -1958,31 +1966,53 @@ async def test_a_game_s_pictures_carry_its_pack_s_look() -> None:
     painter = FakePainter()
     llm = FakeLlm(
         [
-            [call("frame_scene", title="Dock", text="The airlock hisses open.")],
+            [
+                call("frame_scene", title="Dock", text="The airlock hisses open.", place="dock"),
+                call("spotlight", seat="s1"),
+            ],
+            [
+                call("frame_scene", title="Hold", text="A cold hold.", place="nowhere"),
+                call("spotlight", seat="s2"),
+            ],
             [call("end_game", summary="done")],
         ]
     )
     built = load_settings()["kestrel_reach"]
+    art = Art(
+        look="Frost on steel.",
+        places=(ArtPiece("dock", "An open bay.", "The Dock"),),
+    )
     r = RpgRunner(
         router=llm,
         store=store,  # type: ignore[arg-type]
         campaigns=lambda: None,
         pictures=lambda: painter,
         now=lambda: AT,
-        settings={"kestrel_reach": replace(built, look="Frost on steel.")},
+        settings={"kestrel_reach": replace(built, art=art)},
     )
     number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
     await r.start(CTX, number)
     await settle(r)
-    assert painter.painted[0]["look"] == "Frost on steel."
+    first, second = painter.painted
+    assert first["look"] == "Frost on steel." and first["pack"] == "kestrel_reach"
+    # A scene set at a pack place starts from its picture; an id the pack lacks is dropped.
+    token = pictures.scene_place(replace(built, art=art), "dock")
+    assert first["art_place"] == token and second["art_place"] == ""
+    # The state, which the play screen and guests read, keeps a token, never the place's id.
+    state = store.games_[number]["state"]
+    assert "place" not in state["scene"] and "dock" not in json.dumps(state)
+    assert [s.id for s in painter.loaded] == ["kestrel_reach"]
+    # The GM is told the places, by id, in its setting.
+    gm = next(c for c in llm.calls if "game master" in c["system"])
+    assert "- dock: The Dock" in gm["system"]
     # No campaign, or one the store can't read, paints in the house style alone.
-    assert await r._pack_look(CTX, 404) == ""
+    assert await r._pack_setting(CTX, 404) is None
 
     async def broken(ctx: SessionContext, number: int) -> None:
         raise OSError("unreadable")
 
     store.campaign = broken  # type: ignore[method-assign]
-    assert await r._pack_look(CTX, 7) == ""
+    assert await r._pack_setting(CTX, 7) is None
 
 
 def painted_runner(llm: FakeLlm, store: FakeStore, painter: FakePainter) -> RpgRunner:
@@ -2249,7 +2279,8 @@ async def test_only_the_turn_s_own_table_starts_its_pictures_and_a_scene_wins() 
     await r._save(CTX, number, other, "paused", sent=0, campaign_id=7)
     assert painter.painted == []
     # A scene framed after a moment in the same turn takes its place.
-    await r._gm_call(CTX, number, turn, None, "frame_scene", {"title": "Bay", "text": "Cold."})  # type: ignore[arg-type]
+    info = await r._read_ctx(CTX, (await r._load(CTX, number))[0], turn)
+    await r._gm_call(CTX, number, turn, info, "frame_scene", {"title": "Bay", "text": "Cold."})
     await r._save(CTX, number, turn, "paused", sent=0, campaign_id=7)
     assert [p["source"] for p in painter.painted] == ["scene"]
 
