@@ -2349,13 +2349,18 @@ function LiveToolStatus({ tool }: { tool: ToolActivity }): ReactNode {
   const counted = p !== undefined && p.total > 0;
   const pct = counted && p ? Math.round((p.step / p.total) * 100) : 0;
   return (
-    <output className="fb-toolstatus" aria-live="polite">
+    <output className={counted ? "fb-toolstatus is-counted" : "fb-toolstatus"} aria-live="polite">
       <span className="fb-toolstatus-spin" aria-hidden="true" />
       <span className="fb-toolstatus-label">{p?.label ?? "Working…"}</span>
-      {counted && (
-        <span className="fb-toolstatus-bar" aria-hidden="true">
-          <span className="fb-toolstatus-fill" style={{ width: `${pct}%` }} />
-        </span>
+      {counted && p && (
+        <>
+          <span className="fb-toolstatus-bar" aria-hidden="true">
+            <span className="fb-toolstatus-fill" style={{ width: `${pct}%` }} />
+          </span>
+          <span className="fb-toolstatus-count">
+            {p.step.toLocaleString()} / {p.total.toLocaleString()}
+          </span>
+        </>
       )}
     </output>
   );

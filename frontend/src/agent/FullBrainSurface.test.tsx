@@ -1119,6 +1119,31 @@ describe("FullBrainSurface", () => {
     release();
   });
 
+  it("shows a counted phase's done and total beside a bar that takes the row", async () => {
+    // A video render's frames: the owner reads how far along it is, not only a sliver.
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "v1", name: "make_video", arguments: { recipe: "slideshow" } };
+      yield { type: "tool_progress", tool_call_id: "v1", step: 312, total: 1200, label: "frames" };
+      await held;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "make it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByText("312 / 1,200");
+    const status = document.querySelector(".fb-toolstatus");
+    expect(status?.classList.contains("is-counted")).toBe(true);
+    const fill = status?.querySelector<HTMLElement>(".fb-toolstatus-fill");
+    expect(fill?.style.width).toBe("26%");
+    release();
+  });
+
   it("maps sampler steps and the finish onto one rising bar and a falling blur", () => {
     const start = renderProgress(0, 4, 0);
     const mid = renderProgress(2, 4, 0);
