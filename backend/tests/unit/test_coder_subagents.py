@@ -9,12 +9,14 @@ from typing import Any
 
 import pytest
 
+from jbrain.agent import transcript_accumulator as ta
 from jbrain.agent.contracts import (
     SubagentDeltaEvent,
     SubagentDoneEvent,
     SubagentProgressEvent,
     SubagentSpawnedEvent,
     SubagentToolEvent,
+    ToolCallEvent,
     ToolResultEvent,
 )
 from jbrain.coder import acp_translate as tr
@@ -244,3 +246,60 @@ async def test_a_resumed_task_starts_its_child_over_under_the_new_call() -> None
         {"sessionUpdate": "tool_call_update", "toolCallId": "again", "status": "completed"}
     )
     assert isinstance(done, SubagentDoneEvent) and done.summary == "second"
+
+
+def test_a_coder_task_s_children_are_stored_on_its_step() -> None:
+    acc = ta.TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id=CALL, name="coder.think", arguments={}))
+    acc.feed(ToolCallEvent(id="jerv", name="spawn_subagent", arguments={}))
+    for event in (
+        SubagentSpawnedEvent(
+            tool_call_id=CALL, child_id=CHILD, persona="explore", label="Look", depth=1
+        ),
+        SubagentProgressEvent(tool_call_id=CALL, child_id=CHILD, phase="working", step=1),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="reasoning", text="a"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="reasoning", text="b"),
+        SubagentToolEvent(tool_call_id=CALL, child_id=CHILD, name="read", arg="x.py"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="answer", text="ans"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id="ses_late", channel="answer", text="z"),
+        SubagentDoneEvent(tool_call_id=CALL, child_id=CHILD, ok=True),
+        # jerv's children are sessions of their own: their events stay live only.
+        SubagentSpawnedEvent(tool_call_id="jerv", child_id="c", persona="p", label="l", depth=1),
+        SubagentSpawnedEvent(tool_call_id="nowhere", child_id="c", persona="p", label="l", depth=1),
+    ):
+        acc.feed(event)
+    coder, jerv = acc.tool_steps()
+    assert "fan" not in jerv
+    first, late = coder["fan"]["children"]
+    assert first["persona"] == "explore" and first["status"] == "done"
+    assert first["summary"] == "ans" and first["step"] == 1
+    assert first["trace"] == [
+        {"kind": "reasoning", "text": "ab"},
+        {"kind": "tool", "name": "read", "arg": "x.py", "ok": True},
+    ]
+    # A child cut mid-turn is stored stopped, never as still running.
+    assert late["status"] == "failed" and late["answer"] == "z"
+
+
+def test_a_stored_child_s_trace_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ta, "STORED_TRACE", 2)
+    monkeypatch.setattr(ta, "STORED_THOUGHT", 4)
+    acc = ta.TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id=CALL, name="coder.think", arguments={}))
+    for event in (
+        SubagentToolEvent(tool_call_id=CALL, child_id=CHILD, name="read"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="reasoning", text="abc"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="reasoning", text="de"),
+        SubagentToolEvent(tool_call_id=CALL, child_id=CHILD, name="run"),
+        SubagentDeltaEvent(tool_call_id=CALL, child_id=CHILD, channel="reasoning", text="f"),
+        SubagentDoneEvent(tool_call_id=CALL, child_id=CHILD, ok=False, summary="why"),
+    ):
+        acc.feed(event)
+    (child,) = acc.tool_steps()[0]["fan"]["children"]
+    assert child["trace"] == [
+        {"kind": "tool", "name": "read", "arg": "", "ok": True},
+        # "de" would pass the thinking cap and is left out; "f" still fits. The second
+        # tool is past the item cap, so "f" joins the last run of thinking.
+        {"kind": "reasoning", "text": "abcf"},
+    ]
+    assert (child["status"], child["summary"]) == ("failed", "why")

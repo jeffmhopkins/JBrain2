@@ -317,6 +317,26 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
           : tool.view && STEP_VIEWS.has(tool.view.view)
             ? { view: tool.view }
             : {}),
+      ...(tool.fan?.children.length
+        ? {
+            fan: {
+              treeSpent: 0,
+              treeBudget: 0,
+              children: tool.fan.children.map((c) => ({
+                childId: c.child_id,
+                persona: c.persona,
+                label: c.label,
+                depth: c.depth,
+                // A child stored mid-turn never settled: it reads as stopped, not running.
+                status: c.status === "running" ? ("failed" as const) : c.status,
+                phase: c.status === "done" ? "done" : "stopped",
+                ...(c.step ? { step: c.step } : {}),
+                ...(c.trace?.length ? { liveTrace: c.trace } : {}),
+                ...(c.summary ? { summary: c.summary } : {}),
+              })),
+            },
+          }
+        : {}),
       ...(tool.text_offset !== undefined ? { textOffset: tool.text_offset } : {}),
       ...(tool.reasoning_offset !== undefined ? { reasoningOffset: tool.reasoning_offset } : {}),
     })),
