@@ -677,7 +677,7 @@ export function useRetryingImage(src: string): {
 
 function ImageLoadFailed({ onRetry }: { onRetry: () => void }): ReactNode {
   return (
-    <div className="tv-genimg-fail" role="alert">
+    <div className="tv-genimg-fail" role="status">
       <span>Picture didn't load</span>
       <button
         type="button"
@@ -718,7 +718,10 @@ export function EditCompare({
   const before = useRetryingImage(beforeSrc);
   const after = useRetryingImage(afterSrc);
   // A picture that gave up still lifts the placeholder: a notice beats hiding the edit.
-  const ready = (loaded.before || before.failed) && (loaded.after || after.failed);
+  // Latched: a Retry after giving up must not fade the live frame back over a loaded half.
+  const [wasReady, setWasReady] = useState(false);
+  const ready = wasReady || ((loaded.before || before.failed) && (loaded.after || after.failed));
+  if (ready && !wasReady) setWasReady(true);
   const [revealing, setRevealing] = useState(false);
   const touched = useRef(false);
 

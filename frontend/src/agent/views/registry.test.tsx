@@ -1005,7 +1005,7 @@ describe("ToolView registry", () => {
       );
       failBeforeEveryTime(container, 4);
       expect(container.querySelector(".tv-genimg-cmp > .tv-genimg-img")).toBeNull();
-      expect(getByRole("alert")).toHaveTextContent("Picture didn't load");
+      expect(getByRole("status")).toHaveTextContent("Picture didn't load");
       expect(container.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
       fireEvent.click(getByRole("button", { name: "Retry" }));
       const back = container.querySelector(".tv-genimg-cmp > .tv-genimg-img") as HTMLImageElement;
@@ -1014,6 +1014,60 @@ describe("ToolView registry", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a Retry after giving up doesn't fade the live frame back over the loaded half", () => {
+    vi.useFakeTimers();
+    try {
+      const { container, getByRole } = render(<ToolView payload={freshEdit} />);
+      fireEvent.load(
+        container.querySelector(".tv-genimg-after .tv-genimg-img") as HTMLImageElement,
+      );
+      failBeforeEveryTime(container, 4);
+      fireEvent.click(getByRole("button", { name: "Retry" }));
+      expect(container.querySelector(".tv-genimg-ph")?.classList.contains("gone")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a picture that changes mid-retry starts clean, with no stale retry", () => {
+    vi.useFakeTimers();
+    try {
+      const edit = (id: string) =>
+        payload({
+          view: "generated_image",
+          data: { image_id: id, kind: "edit", width: 768, height: 1024 },
+        });
+      const { container, rerender } = render(<ToolView payload={edit("img_a")} />);
+      fireEvent.error(
+        container.querySelector(".tv-genimg-cmp > .tv-genimg-img") as HTMLImageElement,
+      );
+      rerender(<ToolView payload={edit("img_b")} />);
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+      const img = container.querySelector(".tv-genimg-cmp > .tv-genimg-img") as HTMLImageElement;
+      expect(img.getAttribute("src")).toBe("/api/images/generated/img_b/source");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("an edit card follows a mode picked in another tab", () => {
+    const { container } = render(
+      <ToolView
+        payload={payload({
+          view: "generated_image",
+          data: { image_id: "img_a", kind: "edit", width: 768, height: 1024 },
+        })}
+      />,
+    );
+    act(() => {
+      localStorage.setItem("jbrain.editViewMode", "edited");
+      window.dispatchEvent(new StorageEvent("storage", { key: "jbrain.editViewMode" }));
+    });
+    expect(container.querySelector(".tv-genimg-cmp")).toBeNull();
   });
 
   it("tries a failed picture again when the network comes back", () => {
@@ -1049,7 +1103,7 @@ describe("ToolView registry", () => {
           vi.advanceTimersByTime(15000);
         });
       }
-      expect(getByRole("alert")).toHaveTextContent("Picture didn't load");
+      expect(getByRole("status")).toHaveTextContent("Picture didn't load");
       // Not inside the zoom button: a button can't hold a button.
       expect(container.querySelector("button.tv-genimg-frame")).toBeNull();
       fireEvent.click(getByRole("button", { name: "Retry" }));
