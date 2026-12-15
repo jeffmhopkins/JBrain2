@@ -13,7 +13,7 @@
 // render (model not installed, no room, ComfyUI down) surfaces the backend's message
 // with a retry rather than spinning forever.
 
-import { type ChangeEvent, type ReactNode, useEffect, useState } from "react";
+import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Lightbox } from "../agent/views/Lightbox";
 import { EditCompare, ImageFrame } from "../agent/views/registry";
 import {
@@ -213,9 +213,14 @@ export function ImageScreen({
   const [editRender, setEditRender] = useState<RenderState>({ phase: "idle" });
   const [seedCopied, setSeedCopied] = useState(false);
 
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // A new tab opens at its top, not at the scroll the last tab left (the old gallery overlay did).
   function setTab(t: Tab): void {
+    if (t === tab) return;
     setPickMode(false);
     setTabRaw(t);
+    bodyRef.current?.scrollTo?.({ top: 0 });
   }
 
   useEffect(() => {
@@ -455,7 +460,7 @@ export function ImageScreen({
         ))}
       </div>
 
-      <div className="screen-body imgscreen-body">
+      <div className="screen-body imgscreen-body" ref={bodyRef}>
         {tab !== "gallery" && (
           <div className="imgscreen-residency">
             <span>
@@ -617,6 +622,7 @@ export function ImageScreen({
                 onClick={() => {
                   setTabRaw("gallery");
                   setPickMode(true);
+                  bodyRef.current?.scrollTo?.({ top: 0 });
                 }}
               >
                 <ImageIcon size={14} /> pick from gallery

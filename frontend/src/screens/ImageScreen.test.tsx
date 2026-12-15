@@ -488,6 +488,24 @@ describe("ImageScreen tabs", () => {
     expect(screen.getByText("from gallery")).toBeInTheDocument();
   });
 
+  it("an NSFW edit's pick greys out a render the box didn't make", async () => {
+    stubFetch([
+      img({ id: "plain-edit", kind: "edit", width: 768, height: 1344 }),
+      img({ id: "gen", kind: "generate" }),
+    ]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    fireEvent.click(screen.getByRole("button", { name: /pick from gallery/ }));
+    expect(await screen.findByRole("button", { name: /edit render 768×1344/ })).toBeDisabled();
+    // Tapping the tab it is already on keeps the pick going.
+    fireEvent.click(screen.getByRole("tab", { name: /Gallery/ }));
+    fireEvent.click(screen.getByRole("button", { name: /generate render/ }));
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("from gallery")).toBeInTheDocument();
+  });
+
   it("opening the Gallery tab directly views renders, not picks them", async () => {
     stubFetch([img({ id: "seed-1" })]);
     render(<ImageScreen onClose={noop} />);

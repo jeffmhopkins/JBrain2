@@ -25524,7 +25524,6 @@ button.task-band:active {
   margin: 0;
 }
 .imggallery-grid {
-  padding-bottom: calc(40px + env(safe-area-inset-bottom));
   column-count: 2;
   column-gap: 10px;
 }
