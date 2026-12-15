@@ -345,12 +345,13 @@ export interface ModelSpeed {
   cache_reuse: number | null;
   input_tokens: number;
   output_tokens: number;
-  /** The window's newest timeable calls, oldest first, each at its start time. */
+  /** The window's newest timeable calls, oldest first, each over its own span. */
   points: SpeedPoint[];
 }
 
 export interface SpeedPoint {
   at_ms: number;
+  end_ms: number;
   prefill_tps: number | null;
   decode_tps: number | null;
 }

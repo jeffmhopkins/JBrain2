@@ -944,8 +944,8 @@ async def attribution(
     }
 
 
-# The most calls a model's speed points carry: enough for a week of a busy model to read as a
-# cloud, few enough that the tab's poll stays small.
+# The most calls a model's speed points carry: enough for a week of a busy model to draw as a
+# line, few enough that the graph's poll stays small.
 _SPEED_POINTS = 400
 
 
@@ -989,7 +989,7 @@ async def speed(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Prefill and decode speed per model over the trailing window: each model's medians,
-    cache reuse and time to first token, each timeable call's own speeds at its start time
+    cache reuse and time to first token, each timeable call's own speeds over its own span
     (the newest few hundred), and the slowest calls by decode speed. Calls too small to time
     (a handful of tokens) are left out of the speeds but still counted.
 
@@ -1037,12 +1037,12 @@ async def speed(
                 text(
                     f"""
                     WITH r AS ({rate}), timed AS (
-                        SELECT model, started_at, prefill_tps, decode_tps,
+                        SELECT model, started_at, ended_at, prefill_tps, decode_tps,
                                row_number() OVER (PARTITION BY model
                                                   ORDER BY started_at DESC) AS k
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
                     )
-                    SELECT model, started_at, prefill_tps, decode_tps FROM timed
+                    SELECT model, started_at, ended_at, prefill_tps, decode_tps FROM timed
                     WHERE k <= :most ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
@@ -1070,6 +1070,7 @@ async def speed(
         lanes.setdefault(p.model, []).append(
             {
                 "at_ms": _ms(p.started_at),
+                "end_ms": _ms(p.ended_at),
                 "prefill_tps": _f(p.prefill_tps),
                 "decode_tps": _f(p.decode_tps),
             }

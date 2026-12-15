@@ -1,11 +1,11 @@
 // Box vitals: what the box is doing, and who is doing it.
 //
-// Binding mock: docs/mocks/vitals-v2/a-timeline.html (mock A, "who's using the GPU", chosen
-// at the GUI gate with the Speed tab from c-ledger.html). Level 1 is the GPU graph stacked by
-// the feature that held the box's models, over ranges from 15 minutes to 7 days, then one
-// list of model calls, each saying what it is, where it came from, why it ran, and how fast
-// it read (prefill) and wrote (decode). A Speed tab tracks those speeds per model. Tapping a
-// call pushes level 2, that call alone; the run log's agent runs and the box's own events
+// Binding mocks: docs/mocks/vitals-v2/a-timeline.html (mock A, "who's using the GPU") and
+// docs/mocks/vitals-speed-lines/ (mock C, the speed lines). Level 1 is the GPU graph stacked
+// by the feature that held the box's models, over ranges from 15 minutes to 7 days, with the
+// busiest on-box model's prefill and decode speed drawn over it as two lines, then one list
+// of model calls, each saying what it is, where it came from, why it ran, and how fast it
+// read (prefill) and wrote (decode). Tapping a call pushes level 2, that call alone; the run log's agent runs and the box's own events
 // (loads, renders) stay below as the detail behind a turn and the work no call explains.
 //
 // 15m and 1h plot the 1 Hz stream the top bar already holds (hostVitals.ts, seeded from the
@@ -22,11 +22,12 @@ import {
   type LiveTurns,
   type ModelCall,
   type ModelCalls,
+  type ModelSpeed,
   type TurnDetail as TurnDetailPayload,
   type VitalsRangeHistory,
   api,
 } from "../api/client";
-import { type StackedColumn, StackedGpuPlot } from "../components/StackedGpuPlot";
+import { type PlotLine, type StackedColumn, StackedGpuPlot } from "../components/StackedGpuPlot";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import {
   type VitalsSample,
@@ -42,9 +43,11 @@ import {
   CallDetail,
   CallsSection,
   ROW_CAP,
-  SpeedSection,
   callTitle,
+  formatDuration,
+  formatRate,
 } from "./vitalsCalls";
+import { type SpeedLine, buildSpeedLines, speedDuring } from "./vitalsSpeedLines";
 
 /** The ranges, each with how many columns the graph draws and how often its slower reads
  *  poll. `live` ranges plot the browser's own 1 Hz ring; the rest read the box's history. */
@@ -113,7 +116,6 @@ interface VitalsScreenProps {
 
 export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps) {
   const [rangeKey, setRangeKey] = useState<RangeKey>("15m");
-  const [tab, setTab] = useState<"calls" | "speed">("calls");
   const range = RANGES.find((r) => r.key === rangeKey) ?? RANGES[0];
   const moment = Math.min(range.seconds, MOMENT_SECONDS);
   const momentLabel = range.seconds > MOMENT_SECONDS ? "15m" : range.key;
@@ -139,7 +141,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
     range.pollMs,
   );
   const speed = useWindowPoll<CallSpeed | null>(
-    tab === "speed" ? range.seconds : 0,
+    range.seconds,
     api.opsVitalsSpeed,
     null,
     Math.max(range.pollMs, 5000),
@@ -192,37 +194,18 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
           calls={calls}
           attribution={attribution}
           wide={wide}
+          speed={speed}
           gpuNow={roster?.gpu_busy_percent ?? null}
         />
-        {/* biome-ignore lint/a11y/useSemanticElements: a segmented tab switch, not a form group. */}
-        <div className="vitals-tabs" role="group" aria-label="View">
-          {(["calls", "speed"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              className={t === tab ? "on" : ""}
-              aria-pressed={t === tab}
-              onClick={() => setTab(t)}
-            >
-              {t === "calls" ? "Calls" : "Speed"}
-            </button>
-          ))}
-        </div>
-        {tab === "calls" ? (
-          <>
-            <CallsSection calls={calls} rangeLabel={range.key} now={now} onOpen={open} />
-            <BoxEvents events={events} range={momentLabel} />
-            <Roster roster={roster} range={momentLabel} onSelect={onSelectTurn} />
-          </>
-        ) : (
-          <SpeedSection
-            speed={speed}
-            rangeLabel={range.key}
-            edges={columnGrid(range, now - vitalsClockOffset())}
-            now={now}
-            onOpen={open}
-          />
-        )}
+        <CallsSection
+          calls={calls}
+          slowest={speed?.slowest ?? []}
+          rangeLabel={range.key}
+          now={now}
+          onOpen={open}
+        />
+        <BoxEvents events={events} range={momentLabel} />
+        <Roster roster={roster} range={momentLabel} onSelect={onSelectTurn} />
         <StreamHealth />
       </main>
       {shownCall !== null && (
@@ -264,8 +247,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
  *  each second); on the box's clock, so the colors and the call times line up with the ring's
  *  samples whatever the phone's clock says. Each column holds the GPU reading bucketed into
  *  it, split by the features' share of model-busy time. */
-/** The graph's column grid on the box's clock: whole steps, the last column holding now.
- *  The Speed tab's charts take their left and right edges from it, so they line up. */
+/** The graph's column grid on the box's clock: whole steps, the last column holding now. */
 export function columnGrid(
   range: { seconds: number; buckets: number },
   boxNow: number,
@@ -342,6 +324,7 @@ function VitalsPlot({
   calls,
   attribution,
   wide,
+  speed,
   gpuNow,
 }: {
   range: Range;
@@ -349,6 +332,7 @@ function VitalsPlot({
   calls: ModelCalls | null;
   attribution: CallAttribution | null;
   wide: VitalsRangeHistory | null;
+  speed: CallSpeed | null;
   gpuNow: number | null;
 }) {
   const samples = useTickingHistory(range.live ? range.seconds : 0);
@@ -362,6 +346,21 @@ function VitalsPlot({
   const busyMs = (calls?.activities ?? []).reduce((x, a) => x + a.busy_ms, 0);
   const withDay = range.seconds > 86_400;
   const listed = [...(calls?.running ?? []), ...(calls?.calls ?? [])];
+  // The lines follow one model, the busiest on the GPU: two models' speeds on one line
+  // would read as the box speeding up and slowing down when it only switched models.
+  const lead = speed?.models.find((m) => m.local) ?? null;
+  const points = lead?.points ?? [];
+  const speedLines = buildSpeedLines(
+    points,
+    (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model),
+    { startMs, stepMs, n: columns.length },
+    now - offset,
+  );
+  const lines: PlotLine[] = [
+    { key: "prefill", className: "speed-prefill", ...plotLine(speedLines.prefill) },
+    { key: "decode", className: "speed-decode", ...plotLine(speedLines.decode) },
+  ];
+  const hasLines = lines.some((l) => l.d !== "" || l.live !== "");
 
   const tip = (i: number) => {
     const col = columns[i];
@@ -401,6 +400,7 @@ function VitalsPlot({
                 </div>
               ) : null,
             )}
+        {lead !== null && <TipSpeed at={speedDuring(points, t0, t1)} />}
         {col.gpu !== null && col.gpu >= 20 && held < col.gpu / 2 && (
           <div className="dim">mostly not a model call or a render (a load)</div>
         )}
@@ -426,15 +426,29 @@ function VitalsPlot({
           showPeak={!range.live}
           renderTip={tip}
           label={`GPU busy over the last ${range.key}, colored by the feature using it`}
+          lines={lines}
         />
       ) : (
         <p className="vitals-quiet">no readings for this window yet</p>
       )}
-      <div className="vitals-axis">
+      <div className={`vitals-axis${hasLines && readings.length > 0 ? " with-chips" : ""}`}>
         <span>−{range.key}</span>
         <span>now</span>
       </div>
       <Legend calls={calls} />
+      {lead !== null && (
+        <div className="vitals-lines">
+          <span className="speed-prefill">
+            <i />
+            Prefill t/s
+          </span>
+          <span className="speed-decode">
+            <i />
+            Decode t/s
+          </span>
+          <span className="model">{lead.model}</span>
+        </div>
+      )}
       {/* biome-ignore lint/a11y/useSemanticElements: a segmented range picker, not a form group — a fieldset/legend would announce it as one. */}
       <div className="vitals-ranges" role="group" aria-label="Range">
         {RANGES.map((r) => (
@@ -449,14 +463,74 @@ function VitalsPlot({
           </button>
         ))}
       </div>
+      {lead !== null && <SpeedRow model={lead} />}
       <p className="vitals-note">
         {range.live
           ? "One-second samples. "
           : "The box's history, averaged per column; the dotted line is each column's peak. "}
         Colors split the reading by how long each feature held a model or a render; gray is GPU work
         none accounts for, like a model loading.
+        {lead !== null &&
+          " The lines are each call's prefill (the prompt read fresh) and decode (the answer written), each on its own scale; a chip is the newest, dashed while a call runs. The row holds the range's medians."}
       </p>
     </section>
+  );
+}
+
+function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chipY"> {
+  return {
+    d: line.d,
+    live: line.live,
+    chip: line.last === null ? null : formatChip(line.last),
+    chipY: line.lastY,
+  };
+}
+
+/** A chip holds three characters at most, so a thousands-fast prefill reads in k. */
+export function formatChip(tps: number): string {
+  return Math.round(tps) >= 1000 ? `${(tps / 1000).toFixed(1)}k` : `${Math.round(tps)}`;
+}
+
+function TipSpeed({
+  at,
+}: {
+  at: { prefill_tps: number | null; decode_tps: number | null } | null;
+}) {
+  if (at === null || (at.prefill_tps === null && at.decode_tps === null)) return null;
+  return (
+    <div>
+      {at.prefill_tps !== null && (
+        <span className="speed-prefill">prefill {formatRate(at.prefill_tps)}</span>
+      )}
+      {at.prefill_tps !== null && at.decode_tps !== null && " · "}
+      {at.decode_tps !== null && (
+        <span className="speed-decode">decode {formatRate(at.decode_tps)}</span>
+      )}
+    </div>
+  );
+}
+
+/** The medians the Speed tab held, for the model the lines follow. */
+function SpeedRow({ model }: { model: ModelSpeed }) {
+  return (
+    <div className="vitals-speed-row">
+      <div>
+        Decode
+        <b className="speed-decode">{formatRate(model.decode_tps)}</b>
+      </div>
+      <div>
+        Prefill
+        <b className="speed-prefill">{formatRate(model.prefill_tps)}</b>
+      </div>
+      <div>
+        From cache
+        <b>{model.cache_reuse === null ? "—" : `${Math.round(model.cache_reuse * 100)}%`}</b>
+      </div>
+      <div>
+        First word
+        <b>{model.ttft_ms === null ? "—" : formatDuration(model.ttft_ms)}</b>
+      </div>
+    </div>
   );
 }
 

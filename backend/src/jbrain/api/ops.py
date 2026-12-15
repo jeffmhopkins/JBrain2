@@ -1240,8 +1240,9 @@ async def vitals_attribution(
 
 
 class SpeedPointOut(BaseModel):
-    # One timeable call: when it started and its speeds (null where too small to time).
+    # One timeable call: when it ran and its speeds (null where too small to time).
     at_ms: int
+    end_ms: int
     prefill_tps: float | None
     decode_tps: float | None
 
@@ -1276,7 +1277,7 @@ async def vitals_speed(
     seconds: int = 86400,
     buckets: int = 48,
 ) -> SpeedOut:
-    """Prefill and decode speed per model over the window (the vitals Speed tab)."""
+    """Prefill and decode speed per model over the window (the vitals graph's speed lines)."""
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
     found = await model_calls.speed(

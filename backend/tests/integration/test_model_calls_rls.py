@@ -325,6 +325,8 @@ async def test_speed_reads_medians_per_model_and_names_the_slowest(
     # One point per call, oldest first, at its own start time: no buckets to fragment.
     assert [p["decode_tps"] for p in qwen["points"]] == [100.0] * 5
     assert [p["at_ms"] for p in qwen["points"]] == sorted(p["at_ms"] for p in qwen["points"])
+    # Each point spans its call, so the graph can draw it as a step across the time it ran.
+    assert all(p["end_ms"] - p["at_ms"] == 10_000 for p in qwen["points"])
     assert len(found["slowest"]) == 5
 
 
