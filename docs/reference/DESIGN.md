@@ -2751,10 +2751,13 @@ So the annotation layer adds two affordances the UI itself must never need:
 - a **dark outer stroke** under every accent stroke (halo), and
 - a **`--surface`-tinted backing plate at ~85%** behind label text.
 
-On a photo both are always painted. On a canvas **page** the marks are drawn by `draw/page.py`
-in the page's own theme: `tone: auto` takes the theme's ink (`--text` of that theme), the
-halo and plate take the theme's ground, so a dark plate never sits behind dark text; the
-named tones keep their accent colours on both themes. A filled rect stays an ~18% tint, never opaque,
+On a photo both are always painted. On an old blank **sketch** (a figure opened before
+pages existed) they are actively harmful — a dark plate behind dark text is worse contrast
+than no plate — so the compositor paints neither, and `tone: auto` resolves to near-black
+instead of rose. On a canvas **page** the marks are drawn by `draw/page.py` in the page's own
+theme: `tone: auto` takes the theme's ink, `neutral` a theme grey, the plate is the theme's
+ground and the halo a shade darker or lighter, so a dark plate never sits behind dark text;
+the accent tones keep their colours on both themes. A filled rect stays an ~18% tint, never opaque,
 because the point of boxing a thing in a photo is to keep seeing it.
 
 #### Canvas pages — one frame, not two

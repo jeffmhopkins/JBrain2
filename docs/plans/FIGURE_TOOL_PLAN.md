@@ -424,11 +424,12 @@ as they would in one document. The on-box check stays in F4. Tests: `test_canvas
 
 **Shipped, simpler than planned.** `stepLabel` takes only a tool name, so instead of
 teaching both label maps to read arguments, a `canvas` step reads "Worked on a figure" and
-the collapsed row shows its `caption` (given only on the call that shows the card), so a
+the collapsed row shows its `caption` (the tool asks for one on the call that shows the
+card), so a
 shown figure reads "Worked on a figure · the caption". `panel_labels.py` matches. The docs
 listed below are updated.
 
-- **Labels.** A canvas call that showed reads "Made a figure" with its caption, and a
+- **Labels** (as planned; not built, see the note above). A canvas call that showed reads "Made a figure" with its caption, and a
   draft reads "Drew on a canvas". `stepLabel` (`toolSummary.ts`) and
   `api/panel_labels.py` both learn to read `show` and `caption`, `canvas` leaves
   toolSummary's no-argument list, and the label parity test changes from a name map to
