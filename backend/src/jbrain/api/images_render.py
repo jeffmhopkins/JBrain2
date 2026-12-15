@@ -38,6 +38,7 @@ from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.llm_lend import app_lender
 from jbrain.image_gen.render import (
+    GEN_MODELS,
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
@@ -224,7 +225,11 @@ async def _source_by_id(
     # A plain generate is text alone, and an NSFW edit's own source passed this same check, so
     # neither can hold a photo. A plain edit's source may have been an upload, and a
     # provenanced row is a video frame or a fetched web image: both may show a real person.
-    box_made = row.provenance is None and (row.kind == "generate" or row.model in hidden)
+    # A positive check, not only a missing provenance: a future writer that forgets to mark
+    # its row still isn't trusted unless it names one of the text-to-image models.
+    box_made = row.provenance is None and (
+        (row.kind == "generate" and row.model in GEN_MODELS) or row.model in hidden
+    )
     if nsfw and not box_made:
         raise HTTPException(
             status_code=400,

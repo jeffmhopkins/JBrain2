@@ -98,6 +98,8 @@ _SOURCES = [
     (_row(_NSFW_EDIT, "edit"), True, True),
     # A plain edit may have started from an uploaded photo.
     (_row("flux2-klein-9b-edit", "edit"), True, False),
+    # A row that names no text-to-image model is not trusted on a missing provenance alone.
+    (_row("some-future-writer"), True, False),
     # A video frame or a fetched web image.
     (_row("flux2-klein-4b", provenance="video_frame"), True, False),
     (_row(_NSFW), False, False),
