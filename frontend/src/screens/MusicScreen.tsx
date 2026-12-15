@@ -41,6 +41,7 @@ import {
 } from "../components/icons";
 import type { SyncStatus } from "../notes/useNotes";
 import { useArmed } from "../review/useArmed";
+import { LyricCheckPanel } from "./LyricSheet";
 import { MusicLibrary, TITLE_MAX, TrackShareSheet, tidyLyrics, trackName } from "./MusicLibrary";
 import { type TrackPlayer, TrackPlayerView, fmtTime, useTrackPlayer } from "./MusicPlayer";
 import { replaceCover, useCoverUrl } from "./musicCover";
@@ -1528,6 +1529,7 @@ function RenderCard({
         onReuse={onReuse}
         onLoop={onLoop}
       />
+      <LyricCheckPanel key={t.id} track={t} player={player} onNewSeed={() => onNewSeed(t)} />
     </div>
   );
 }
@@ -1613,6 +1615,12 @@ function PlaybackPane({
             <ImageIcon size={15} /> {track.cover ? "Cover" : "Add cover"}
           </button>
         }
+      />
+      <LyricCheckPanel
+        key={track.id}
+        track={track}
+        player={player}
+        onNewSeed={() => onNewSeed(track)}
       />
       {sharing && <TrackShareSheet track={track} onClose={() => setSharing(false)} />}
       {editor.open && (

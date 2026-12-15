@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-15 (a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 (the lyric check's chip and timed lyric sheet on the card and the launcher; a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -251,9 +251,12 @@ the length it is given and drops the rest without a word. Two halves:
   still running), and `generate_music`'s result tells jerv to read it before calling a song
   complete. A loop gets no check of its own. Whisper is left loaded afterwards (its gateway
   frees it on its idle timer, and the room's voice turns share it).
-- **Still to come.** The card and the launcher showing the coverage and the skipped lines, and
-  lyrics that follow the playhead (GUI gate: mocks first). Vocal separation before whisper is
-  measured on the box first and added only if whisper on the full mix is not good enough.
+- **On the card and the launcher (built).** The owner picked mock A of
+  `../mocks/lyric-check/` (2026-12-15): a *Lyrics 82% · 2 skipped* chip under a sung track's
+  player opens a timed lyric sheet that follows the playhead, on jerv's card and on the Music
+  screen's result and Playback (`screens/LyricSheet.tsx`, DESIGN.md "`generated_music`
+  tool-view"). Vocal separation before whisper is measured on the box first and added only
+  if whisper on the full mix is not good enough.
 
 ## 1. Model choice
 
