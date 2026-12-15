@@ -1144,6 +1144,32 @@ describe("FullBrainSurface", () => {
     release();
   });
 
+  it("leaves the count off when the phase's label already carries it", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "a1", name: "analyze_video", arguments: {} };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "a1",
+        step: 12,
+        total: 30,
+        label: "Analyzing frame 12/30",
+      };
+      await held;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "look" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await screen.findByText("Analyzing frame 12/30");
+    expect(document.querySelector(".fb-toolstatus-count")).toBeNull();
+    release();
+  });
+
   it("maps sampler steps and the finish onto one rising bar and a falling blur", () => {
     const start = renderProgress(0, 4, 0);
     const mid = renderProgress(2, 4, 0);

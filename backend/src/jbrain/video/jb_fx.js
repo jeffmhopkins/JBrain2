@@ -84,7 +84,6 @@
     return x - Math.floor(x);
   }
 
-  // Without a track: a slow drifting spectrum tilted toward the bass, kicked on a 120 BPM grid.
   // The track's bands are linear amplitudes over each band's own loud end, so most of a song
   // sits far below 1: read in decibels over RANGE_DB, the way a meter shows them, so a band
   // with anything in it stands up off the floor instead of squashing to nothing.
@@ -93,6 +92,7 @@
     return clamp(1 + (20 * Math.log10(Math.max(v, 1e-6))) / RANGE_DB, 0, 1);
   }
 
+  // Without a track: a slow drifting spectrum tilted toward the bass, kicked on a 120 BPM grid.
   function rawBands(t) {
     var A = track();
     if (A) return A.bandsAt(t).map(heard);
@@ -140,7 +140,7 @@
   // n values in [0, 1] from the 16 bands: cosine resampling, a 3-tap blur across neighbours,
   // `gain`, then a mild curve so the floor stays low and peaks stand out.
   function bands(t, n, smoothing, gain, floor) {
-    var gn = gain === undefined ? 1 : gain, fl = clamp(floor === undefined ? 0.03 : floor, 0, 0.9);
+    var gn = Math.max(0, gain === undefined ? 1 : gain), fl = clamp(floor === undefined ? 0.03 : floor, 0, 0.9);
     n = Math.max(2, n || NB);
     var b = held(rawBands, t, smoothing === undefined ? 0.8 : smoothing), m = b.length - 1;
     var r = new Array(n);
@@ -368,7 +368,9 @@
       var cyc = 2 * Math.pow(1.24, j), ph = t * TAU * (0.04 + 0.05 * j) + j * 1.7;
       s += (v[j] / (1 + Math.abs(j - 4) * 0.3)) * Math.sin(TAU * cyc * x + ph);
     }
-    return Math.tanh(s * k);
+    // The bands now read as a meter does (near half on a typical frame), so the sum is scaled
+    // back to keep loud passages a rounded trace rather than a clipped square.
+    return Math.tanh(s * k * 0.3);
   }
 
   function oscilloscope(target, t, o) {

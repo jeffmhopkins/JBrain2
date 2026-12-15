@@ -78,8 +78,9 @@ examples:
 Write the plan for THIS conversation as tasks, and keep it current as you work. Use it for
 work with several real steps, so the owner can see where you are: mark the task you start
 `active`, mark it `done` with a one-line `result` when it is finished, and record its
-findings with `task_note`. Call it again as each task finishes, beside the next task's first
-call, so the card never lags behind the work. Rewrite the list whenever you learn something that changes it.
+findings with `task_note`. Call it again as each task finishes (in one turn, beside the next
+task's first call; in an approved plan's one-task turn, as its last call), so the card never
+lags behind the work. Rewrite the list whenever you learn something that changes it.
 If the items are not known until an early task finds them, say so in the plan before the
 owner approves it (for example "Profile each candidate found in t1"), so the work it covers
 is already approved; adding tasks later sends the plan back for approval.

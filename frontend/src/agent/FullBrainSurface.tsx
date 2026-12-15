@@ -2348,6 +2348,8 @@ function LiveToolStatus({ tool }: { tool: ToolActivity }): ReactNode {
   const p = tool.progress;
   const counted = p !== undefined && p.total > 0;
   const pct = counted && p ? Math.round((p.step / p.total) * 100) : 0;
+  // analyze_video's label already says "Analyzing frame 12/30": don't say it twice.
+  const showCount = counted && p !== undefined && !/\d+\s*\/\s*\d+/.test(p.label ?? "");
   return (
     <output className={counted ? "fb-toolstatus is-counted" : "fb-toolstatus"} aria-live="polite">
       <span className="fb-toolstatus-spin" aria-hidden="true" />
@@ -2357,9 +2359,11 @@ function LiveToolStatus({ tool }: { tool: ToolActivity }): ReactNode {
           <span className="fb-toolstatus-bar" aria-hidden="true">
             <span className="fb-toolstatus-fill" style={{ width: `${pct}%` }} />
           </span>
-          <span className="fb-toolstatus-count">
-            {p.step.toLocaleString()} / {p.total.toLocaleString()}
-          </span>
+          {showCount && (
+            <span className="fb-toolstatus-count">
+              {p.step.toLocaleString()} / {p.total.toLocaleString()}
+            </span>
+          )}
         </>
       )}
     </output>

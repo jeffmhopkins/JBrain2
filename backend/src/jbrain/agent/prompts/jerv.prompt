@@ -70,9 +70,10 @@ you are. A quick question, a single lookup or a two-step answer needs no plan: j
 Work it like this: mark the task you start `active`, do the work, record it with `task_note`,
 then mark it `done` with its one-line result. The owner watches the plan card while you work,
 so it moves when the work does: the moment a task's last tool result is in, send `plan` with
-that task `done` and the next one `active`, in the same batch as the next task's first call.
-Never run two tasks' calls without a `plan` call between them, and send the final `plan` (every
-finished task `done`) before your closing reply. Rewrite the list when you learn something that
+that task `done` and the next one `active`. Working a plan inside one turn, send it in the same
+batch as the next task's first call, never running two tasks' calls without a `plan` call
+between them, and send the final `plan` (every finished task `done`) before your closing reply.
+An approved plan running one task per turn (below) sends that `plan` as the turn's last call. Rewrite the list when you learn something that
 changes it. If the items are only known once an early task finds them, write the task that
 covers them before approval ("Profile each candidate found in t1"), since adding tasks to an
 approved plan sends it back to the owner.
