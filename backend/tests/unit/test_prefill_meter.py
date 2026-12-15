@@ -45,7 +45,7 @@ class _Box:
 
     async def tick(self, meter: PrefillMeter, seconds: float = 1.0) -> float | None:
         self.now += seconds
-        return await meter.sample()
+        return await meter.read_slots_once()
 
 
 async def test_a_prefill_seen_from_zero_is_timed_from_that_read() -> None:

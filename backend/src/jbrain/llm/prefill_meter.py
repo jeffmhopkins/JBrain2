@@ -108,7 +108,7 @@ class PrefillMeter:
     async def _run(self) -> None:
         while self._clock() - self._asked_at <= _IDLE_S:
             try:
-                self._value = await self.sample()
+                self._value = await self.read_slots_once()
             except Exception:  # noqa: BLE001 — an instrument may never fail the stream
                 log.info("llm.prefill_meter_unavailable", exc_info=True)
                 self._value = None
@@ -120,7 +120,7 @@ class PrefillMeter:
         self._value = None
         self._value_at = None
 
-    async def sample(self) -> float | None:
+    async def read_slots_once(self) -> float | None:
         """One pass over every ready model. Public so a test can drive it step by step."""
         states = await self._states()
         if states is None:
