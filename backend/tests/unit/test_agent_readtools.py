@@ -1754,10 +1754,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
         # with set/resize/edit to change a component without rewriting the figure.
+        # v12: show each figure once, when it is right; a placed figure shows on its own
+        # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         "canvas.tool": (
             "canvas",
-            11,
-            "a3fb9847aeee7ba5b2ae7e17b376c0d69f906f0d646b896a25eb9afe7bf29035",
+            12,
+            "4f28b98c3ff6ec3cff960ebd777a9656882086d8f77e1fe6826b830cb9ec65f7",
         ),
         "crop_regions.tool": (
             "crop_regions",

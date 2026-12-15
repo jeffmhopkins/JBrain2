@@ -420,6 +420,12 @@ as they would in one document. The on-box check stays in F4. Tests: `test_canvas
 - **Review:** a code review and a security review (the gate and the attachment path),
   per CLAUDE.md 12.
 
+**After F2, on the box (2026-12-14):** an overlay turn posted six cards of one figure, passing
+`show` with every resize, two with the card's text cut off. `canvas` v12 holds a seeing
+model's show that carries unchecked changes on a placed figure (it checks the render, then
+shows on a free no-ops call), caps one figure at two cards a turn, and stops inviting a
+re-show; a missing `id` refusal now names the figure's ids.
+
 ### F3 — Labels and docs ✅
 
 **Shipped, simpler than planned.** `stepLabel` takes only a tool name, so instead of

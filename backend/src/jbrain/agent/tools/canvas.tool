@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 11
+version: 12
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -102,7 +102,7 @@ params:
       description: "pixels (default) or norm1000. With norm1000, every x, y, x2, y2, w, h, dx and dy in this call runs 0-1000 across the area you place in (x and w across, y and h down, 0,0 top-left) whatever its pixel size. Text size and stroke stay pixels."
     show:
       type: boolean
-      description: Show the figure to the owner as a card once this call's ops land. Nothing reaches the owner without it. Set it on the call that finishes the figure — in one go for a simple card — and again after a fix to show the corrected version.
+      description: Post the figure to the owner as a card. Nothing reaches the owner without it, and every show is a new card in the chat, so show each figure ONCE, when it is right. A card with no height can show in the call that writes it. If you can see the render, a placed figure (a height, or a photo) shows on its own call with no ops, after you have checked it; a show sent with changes is held back until you have.
     caption:
       type: string
       description: A short caption for the card when you show it, e.g. "Three plans compared".
@@ -112,8 +112,9 @@ params:
   required: []
 examples:
   - {ops: [{op: "html", html: "<h2 style=\"margin:0 0 12px\">Plans</h2><table style=\"width:100%;border-collapse:collapse\"><tr style=\"text-align:left\"><th>Plan</th><th>Cost</th></tr><tr><td>Basic</td><td id=\"basic\">$9</td></tr></table>"}], show: true, caption: "Plans compared"}
-  - {width: 1200, height: 900, units: "norm1000", ops: [{op: "html", x: 0, y: 0, w: 1000, h: 1000, html: "<img src=\"jbrain-image:<image_id>\" style=\"width:100%;height:100%;object-fit:cover\">"}, {op: "html", x: 40, y: 60, w: 300, h: 400, html: "<div id=\"stats\" style=\"padding:6%;background:rgba(0,0,0,.55);border-radius:12px;color:#fff;font:600 26px system-ui\">Brown pelican<div id=\"weight\" style=\"font-weight:400\">2–5 kg</div></div>"}], show: true, caption: "Pelican, named"}
-  - {canvas_id: "cv1a2b3c", ops: [{op: "move", id: "e2", dx: 500}, {op: "edit", id: "e2", find: "2–5 kg", replace: "2.7–5.5 kg"}], show: true}
+  - {width: 1200, height: 900, units: "norm1000", ops: [{op: "html", x: 0, y: 0, w: 1000, h: 1000, html: "<img src=\"jbrain-image:<image_id>\" style=\"width:100%;height:100%;object-fit:cover\">"}, {op: "html", x: 40, y: 60, w: 300, h: 400, html: "<div id=\"stats\" style=\"padding:6%;background:rgba(0,0,0,.55);border-radius:12px;color:#fff;font:600 26px system-ui\">Brown pelican<div id=\"weight\" style=\"font-weight:400\">2–5 kg</div></div>"}]}
+  - {canvas_id: "cv1a2b3c", ops: [{op: "move", id: "e2", dx: 500}, {op: "edit", id: "e2", find: "2–5 kg", replace: "2.7–5.5 kg"}]}
+  - {canvas_id: "cv1a2b3c", show: true, caption: "Pelican, named"}
   - {on_attachment_id: "...", units: "norm1000", ops: [{op: "label_box", x: 412, y: 230, w: 60, h: 48, text: "1"}, {op: "callout", x: 60, y: 820, x2: 560, y2: 470, text: "drain valve leaking", tone: "danger"}]}
   - {canvas_id: "cv1a2b3c", ops: [{op: "resize", id: "e1", w: 220}, {op: "set", id: "e3", text: "2", tone: "warn"}, {op: "delete", id: "e5"}]}
 ---
@@ -141,8 +142,10 @@ even when the owner says "canvas". Make the page the picture's shape and set `he
 filling it (`x:0, y:0, w:1000, h:1000` with norm1000, its `<img>` styled
 `width:100%;height:100%;object-fit:cover`), and place each overlay as its own component,
 read straight off the picture in norm1000. Give overlaid text a scrim (a translucent panel
-or text-shadow) so it reads on any part of the picture. To nudge one later: `move` it, or
-`edit` a style or a value in it.
+or text-shadow) so it reads on any part of the picture. A component is cut off at its
+`h`, so give a text panel room and check that nothing is clipped. To nudge one later:
+`move` it, `resize` it (by its `id`, with `w` and/or `h`), or `edit` a style or a value
+in it.
 
 **Pointing at things in a photo: open the figure on it.** Boxing, circling, numbering,
 pointing at and labeling things inside the owner's photo or screenshot is `on_attachment_id`
@@ -159,9 +162,14 @@ convert. Box one object per mark, tight around what you see. If you cannot see i
 `look` with a concrete question; a "where is X" answer comes back in this figure's
 coordinates. You get twelve calls and six cards per turn.
 
-**Showing.** Nothing reaches the owner until a call passes `show: true`. A shown figure
-stays editable: fix it and show it again. The app renders the card itself; never paste a
-link or read the figure back in prose — say in a sentence what it shows.
+**Showing: once, when it is right.** Nothing reaches the owner until a call passes
+`show: true`, and every show is another card in the chat, so drafts stay private: draft,
+check the render, fix, check again, and only then show. If you can see the render, a placed
+figure shows on a call of its own — `canvas_id` and `show: true`, no ops — so what you show
+is what you last saw. Show
+a figure again only for a real fault you have since fixed and checked. The app renders the
+card itself; never paste a link or read the figure back in prose — say in a sentence what
+it shows.
 
 **Not for data plots, not for painting.** Plot numbers with `render_chart` (dates) or
 `render_bars` (categories), which draw a real chart. This cannot paint a picture or change
