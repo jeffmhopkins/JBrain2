@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent.loop import ToolContext
-from jbrain.agent.plantools import build_plan_handlers
+from jbrain.agent.plantools import build_plan_handlers, plan_sanction
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -228,7 +228,7 @@ async def test_closing_then_reopening_a_retitled_task_still_goes_back_to_the_own
     await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, {"id": "t2", "title": "b"}]}, ctx)
     await _approve(maker, owner, sid)
     plan = await _active(maker, owner, sid)
-    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}}
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a", "t2": "b"}, "by": "auto"}
 
     sneaky = {"id": "t2", "title": "send the notes out", "status": "skipped"}
     out = await handlers["plan"]({"tasks": [{"id": "t1", "title": "a"}, sneaky]}, ctx)
@@ -308,6 +308,15 @@ async def test_update_task_moves_one_task_and_breaks_it_down_without_reapproval(
     out = await handlers["update_task"]({"task_id": "t1.1", "add_subtasks": ["x"]}, ctx)
     assert "top-level task" in out
 
+    # Work can't be hung under a closed task, and a finished plan is never reopened.
+    await handlers["update_task"]({"task_id": "t1.2", "status": "done"}, ctx)
+    await handlers["update_task"]({"task_id": "t1", "status": "done"}, ctx)
+    out = await handlers["update_task"]({"task_id": "t1", "add_subtasks": ["more"]}, ctx)
+    assert "closed" in out
+    await handlers["update_task"]({"task_id": "t2", "status": "done"}, ctx)
+    out = await handlers["update_task"]({"task_id": "t2", "status": "active"}, ctx)
+    assert "finished" in out
+
 
 async def test_auto_approve_runs_plans_without_the_tap(maker: async_sessionmaker) -> None:
     """With the owner's auto-approve on, a new plan is saved approved and a change to its work
@@ -323,7 +332,8 @@ async def test_auto_approve_runs_plans_without_the_tap(maker: async_sessionmaker
     assert "auto-approve" in out
     plan = await _active(maker, owner, sid)
     assert plan.status == "approved"
-    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a"}}
+    assert plan.approved_snapshot == {"title": None, "tasks": {"t1": "a"}, "by": "auto"}
+    assert "has not reviewed" in plan_sanction(plan)
 
     out = await handlers["plan"](
         {"tasks": [{"id": "t1", "title": "a", "status": "done"}, {"id": "t2", "title": "b"}]}, ctx
@@ -341,8 +351,18 @@ async def test_auto_approve_runs_plans_without_the_tap(maker: async_sessionmaker
     assert (await _active(maker, owner, sid)).status == "not_approved"
     # Turning it on again approves the waiting draft on its next write.
     await store.upsert(owner, PLANS_AUTO_APPROVE_KEY, True)
-    await handlers["update_task"]({"task_id": "t2", "status": "active"}, ctx)
+    out = await handlers["update_task"]({"task_id": "t2", "status": "active"}, ctx)
+    assert "auto-approve setting approved the plan" in out
     assert (await _active(maker, owner, sid)).status == "in_work"
+
+    # A plan that replaces this one inherits its spent chain budget: no owner tap reset it.
+    async with scoped_session(maker, owner) as session:
+        await session.execute(
+            text("UPDATE app.agent_session_plans SET continuations_used = 7 WHERE session_id = :s"),
+            {"s": sid},
+        )
+    await handlers["plan"]({"new_plan": True, "tasks": [{"title": "next"}]}, ctx)
+    assert (await _active(maker, owner, sid)).continuations_used == 7
 
 
 async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> None:

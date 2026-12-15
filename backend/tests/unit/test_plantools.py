@@ -12,7 +12,7 @@ import pytest
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.briefs import FEED_TAG
 from jbrain.agent.loop import ToolContext
-from jbrain.agent.plantools import build_plan_handlers, format_notes, plan_text
+from jbrain.agent.plantools import build_plan_handlers, format_notes, plan_sanction, plan_text
 from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
@@ -24,11 +24,13 @@ from jbrain.models.plan import (
     TaskError,
     add_progress,
     approval_snapshot,
+    auto_snapshot,
     first_open_task,
     has_open_checklist_item,
     needs_reapproval,
     normalize_plan_body,
     normalize_tasks,
+    owner_approved,
     plan_has_work,
     render_tasks_body,
     tasks_from_body,
@@ -152,6 +154,55 @@ def test_reapproval_is_needed_only_when_the_approved_work_changes() -> None:
     assert changed(worked, title="Email everyone")
     # A new task's sub-tasks ride on the new task, which already sends it back.
     assert changed([*worked, *normalize_tasks([{"id": "t3", "title": "c", "subtasks": ["d"]}])])
+
+
+def test_breakdowns_never_reopen_closed_work_or_skip_a_legacy_plan() -> None:
+    done = normalize_tasks([{"id": "t1", "title": "a", "status": "done"}])
+    snap = approval_snapshot("T", done)
+    reopened = normalize_tasks(
+        [{"id": "t1", "title": "a", "status": "done", "subtasks": ["more work"]}]
+    )
+    assert needs_reapproval(snap, done, "T", "T", reopened)
+    closed_sub = normalize_tasks(
+        [
+            {
+                "id": "t1",
+                "title": "a",
+                "status": "done",
+                "subtasks": [{"title": "x", "status": "done"}],
+            }
+        ]
+    )
+    assert not needs_reapproval(snap, done, "T", "T", closed_sub)
+    # A plan approved before snapshots: any new sub-task goes back, as before.
+    open_ = normalize_tasks([{"id": "t1", "title": "a"}])
+    with_sub = normalize_tasks([{"id": "t1", "title": "a", "subtasks": ["x"]}])
+    assert needs_reapproval(None, open_, "T", "T", with_sub)
+
+
+def test_an_auto_approved_plan_is_never_called_the_owners_instruction() -> None:
+    tasks = normalize_tasks([{"id": "t1", "title": "a"}])
+    plan = AgentSessionPlan(title="T", body="", tasks=tasks, status="approved", results=[])
+    plan.approved_snapshot = approval_snapshot("T", tasks)
+    assert owner_approved(plan) and "ARE a sanctioned instruction" in plan_sanction(plan)
+    plan.approved_snapshot = auto_snapshot("T", tasks)
+    assert not owner_approved(plan)
+    assert "NOT an owner instruction" in plan_sanction(plan)
+    assert "sanctioned instruction" not in plan_sanction(plan)
+
+
+def test_a_turn_that_only_narrated_did_not_record_its_step() -> None:
+    from jbrain.agent.continuation import _progress
+
+    tasks = normalize_tasks([{"id": "t1", "title": "a", "subtasks": ["b"]}])
+    plan = AgentSessionPlan(title="T", body="", tasks=tasks, status="in_work", results=[])
+    before = _progress(plan)
+    narrated = [dict(t) for t in tasks]
+    add_progress(narrated[0], "halfway")
+    plan.tasks = narrated
+    assert _progress(plan) == before
+    plan.tasks = normalize_tasks([{"id": "t1", "title": "a", "status": "active"}], tasks)
+    assert _progress(plan) != before
 
 
 def test_an_approved_subtask_still_cannot_be_reworded() -> None:

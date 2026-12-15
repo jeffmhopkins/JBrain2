@@ -404,6 +404,19 @@ def added_after_approval(approved: Mapping[str, Any] | None, task_id: str) -> bo
     return approved is not None and task_id not in (approved.get("tasks") or {})
 
 
+def owner_approved(plan: AgentSessionPlan) -> bool:
+    """Whether the owner signed off this plan's tasks themselves, rather than their
+    auto-approve setting letting jerv's own list run unreviewed."""
+    snap = plan.approved_snapshot
+    return not (isinstance(snap, Mapping) and snap.get("by") == "auto")
+
+
+def auto_snapshot(title: str | None, tasks: list) -> dict[str, Any]:
+    """The snapshot the owner's auto-approve setting takes: the same check base, marked so the
+    re-fed plan never calls an unreviewed list the owner's instruction."""
+    return {**approval_snapshot(title, tasks), "by": "auto"}
+
+
 def approval_snapshot(title: str | None, tasks: list) -> dict[str, Any]:
     """What the owner signed off when they tapped Approve: the plan's title and every task's
     and sub-task's id and title. Later rewrites are checked against this, not the previous
@@ -426,7 +439,9 @@ def needs_reapproval(
     retitled. Ticking statuses, writing results and progress, and breaking an approved task
     into sub-tasks of its own do not count (owner, 2026-12-15: "subtasks and status would not
     have to be approved by me"); a sub-task added that way is marked as jerv's own when the
-    plan is re-fed (`format_tasks`), so it never reads as the owner's instruction. An
+    plan is re-fed (`format_tasks`), so it never reads as the owner's instruction. Open work
+    hung under a task already closed does count, so a breakdown can never keep a finished
+    plan's loop going, and a plan approved before snapshots gets no such allowance. An
     approved plan is a sanctioned instruction, so new or reworded work a web page talked jerv
     into must go back past the owner before it runs on its own. A plan approved before
     snapshots existed is checked against its previous write instead, where reopening a closed
@@ -443,7 +458,13 @@ def needs_reapproval(
     before = _index(prior)
     for t in new:
         for item in [t, *(t.get("subtasks") or [])]:
-            if item is not t and item["id"] not in base and t["id"] in base:
+            if (
+                approved is not None
+                and item is not t
+                and item["id"] not in base
+                and t["id"] in base
+                and (t.get("status") not in _CLOSED or item.get("status") in _CLOSED)
+            ):
                 continue
             if base.get(item["id"]) != item["title"]:
                 return True
@@ -612,11 +633,13 @@ class PlanRepo:
         title: str | None = None,
         tasks: list | None = None,
         approved_snapshot: dict | None = None,
+        chain_from: AgentSessionPlan | None = None,
     ) -> AgentSessionPlan:
         """Start a NEW plan for the conversation (its own plan_id, empty results). Creating it
         SUPERSEDES the prior plan: any pending continuation on the session's other plans is
         cleared, so only this new (now active) plan can auto-continue — the session-scoped loop
-        never fires an older plan while a newer one is active."""
+        never fires an older plan while a newer one is active. `chain_from` carries that plan's
+        spent chain budget over, for a plan that starts running with no owner tap to reset it."""
         stmt = (
             pg_insert(AgentSessionPlan)
             .values(
@@ -626,6 +649,16 @@ class PlanRepo:
                 title=title,
                 tasks=tasks,
                 approved_snapshot=approved_snapshot,
+                **(
+                    {
+                        "continuations_used": chain_from.continuations_used or 0,
+                        "chain_tokens": chain_from.chain_tokens or 0,
+                        "chain_started_at": chain_from.chain_started_at,
+                        "background": bool(chain_from.background),
+                    }
+                    if chain_from is not None
+                    else {}
+                ),
             )
             .returning(AgentSessionPlan)
         )
