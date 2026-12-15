@@ -68,7 +68,6 @@ beside the field it bounds.
   "draft": false,
   "fit": "cover",
   "audio": {"music_id": "…", "start_bars": 2, "volume": 1.0, "loop": false},
-  "voice": "kokoro-bf_emma",
   "timing": "bars",
   "default_bars": 4,
   "transition": {"kind": "crossfade", "seconds": 0.8},
@@ -113,8 +112,8 @@ beside the field it bounds.
   things on real ACE-Step output: that the tempo holds across a whole track, and which unit
   the BPM counts in for 6/8 (eighths or dotted quarters). The answer is written beside
   `MUSIC_METRES`.
-- **Narration** (`say` on a still, up to 400 characters, and `voice` from the Kokoro voices
-  `rpg/voice.py` already lists): each line is spoken through the same `tts-stt` call the
+- **Narration** (`say` on a still, up to 400 characters; `voice` defaults to the owner's
+  read-aloud voice and may name another Kokoro voice from the list `rpg/voice.py` uses): each line is spoken through the same `tts-stt` call the
   read-aloud and panel notices use (`panel_agent.tts_params`). It starts 0.3 s after its
   still's change. A still's hold is at least its line's length plus 0.6 s. In bars mode the
   hold rounds up to whole bars, and the result tells Jerv when a line stretched a still.
@@ -262,15 +261,24 @@ chat attachments, so no separate upload route is needed.
      refusal-not-eviction rule intact). The GPU steps hold the render lock one at a time, as
      today, and each made picture and the track are stored as ordinary chat rows, so an edit
      reuses them.
-  2. **Measures.** Takes the track's beat grid and the narration lengths, then fits the
-     holds: whole bars, at least each line, `spread_evenly` when asked.
+  2. **Measures.** Takes the track's length and beat grid (`duration_s`, and the measured
+     tempo and downbeat of §2) and the narration lengths, then fits the holds to the track.
+     When the brief gives no lengths, which is the usual case, the shots share the track's
+     whole bars (after any intro skip), weighted toward shots with narration. The last shot
+     then ends on the track's last bar and nothing is cut off or left silent. Every hold is
+     whole bars and at least its line.
   3. **Renders.** Enqueues the §4 job, waits up to 3 minutes and reports progress as a tool
      step (painting 3 of 8, composing, drawing frames). A longer render returns the card
      running, and it finishes on its own.
   4. **Answers.** Returns the card and a short text result: the length, shots, bar grid
      (measured or not), any still a line stretched, and the spec id for edits.
 
-  `source_video_id` plus changes renders an edit from a stored spec.
+  `source_video_id` plus changes renders an edit from a stored spec. `plan_only: true`
+  stops after step 2 and returns the fitted timeline (track length, bars, each shot's hold
+  in bars and seconds, any line that stretched a shot) without rendering, so Jerv can check
+  or adjust the lengths before it spends a render. `generate_music`'s result and a
+  `generated_music` id's lookup already carry the track's length; the result now adds the
+  measured bar count too.
 - **Director rules** (S3, in the tool's description and Jerv's prompt, `agent-jerv-vNN`):
   how Jerv turns a short ask into a good spec without asking questions back.
   - **Shots.** About one shot per 4 bars at 80–120 BPM. More shots for an upbeat
@@ -327,10 +335,15 @@ chat attachments, so no separate upload route is needed.
 - **Living stills** from LTX-2.3 or Wan 2.2, if a later model gets a clip under about a
   minute on this box. A still would then be a short clip on the same timeline.
 
-## 9. Open questions for the owner
+## 9. Settled with the owner
 
-1. **Narration voice default**: Vesper's narrator voice (`kokoro-bf_emma`), or the voice
-   read-aloud uses?
+- 16:9 is the default shape (2026-12-14).
+- Narration defaults to the owner's read-aloud voice, the one Settings picks for the PWA and
+  the panel notices use (2026-12-14). Jerv names another Kokoro voice only when asked.
+- Jerv directs, with no launcher (2026-12-14).
+- Several photos arrive in one turn. The composer's picker takes several files, and a turn
+  carries up to `MAX_ATTACHMENTS_PER_TURN` (10, `agent/attachment_content.py`) attachments,
+  so four photos in one message work today (checked 2026-12-14).
 
 ## 10. Waves
 
