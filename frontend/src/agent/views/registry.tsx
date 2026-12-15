@@ -4260,8 +4260,8 @@ export function PlanBody({ st }: { st: PlanStateHook }): ReactNode {
 }
 
 /** The `plan_card` tool-view: shown inline only while the plan is a draft (the surface
- * filters it out once approved — the in-work plan then lives behind the omnibox pill's
- * popover). A thin wrapper over the shared plan state + body. */
+ * drops it once the session's plan is approved — the in-work plan then lives behind the
+ * omnibox pill's popover alone). A thin wrapper over the shared plan state + body. */
 function PlanCard({ data, onPlanChanged }: ViewProps): ReactNode {
   const st = usePlanState(
     String(data.session_id ?? ""),

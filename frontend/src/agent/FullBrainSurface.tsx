@@ -35,6 +35,7 @@ import { QuestionBlock } from "./QuestionBlock";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
+import { type Anchored, type AnswerRun, answerRuns } from "./answerRuns";
 import {
   type AskedQuestion,
   type SentOutcome,
@@ -58,7 +59,6 @@ import {
   type CiteTarget,
   Markdown,
   markSpots,
-  snapBreak,
   stripModelCitations,
 } from "./markdown";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
@@ -82,7 +82,7 @@ import {
   nextAutoSection,
   reconcileFoot,
 } from "./transcript";
-import type { ChatAttachment, EntityRef, ProposalRef, WebSource } from "./types";
+import type { ChatAttachment, EntityRef, ProposalRef, ViewPayload, WebSource } from "./types";
 import type { FullBrain } from "./useFullBrain";
 import { usePacedText } from "./usePacedText";
 import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
@@ -419,6 +419,11 @@ export function AgentTranscript({
       )
     : null;
 
+  // Past its draft, a plan lives behind the composer pill only (owner, 2026-12-15). The
+  // session's `plan_status` is its LATEST plan's, so the one card that may show is the last
+  // plan drafted in the chat, and only while that status is still `not_approved`.
+  const draftPlanId = fb.active?.plan_status === "not_approved" ? latestPlanId(fb.messages) : null;
+
   return (
     <div className="fullbrain">
       {fb.active ? (
@@ -452,6 +457,7 @@ export function AgentTranscript({
                   void fb.send(msg, { deferredOutcome: true });
                 }}
                 onPlanChanged={fb.reloadSessions}
+                draftPlanId={draftPlanId}
                 chatBusy={fb.busy}
                 onStop={fb.stop}
                 onOpenSession={fb.requestOpen}
@@ -917,8 +923,12 @@ function Bubble({
   readAloud,
   ask,
   noteDomainCode,
+  draftPlanId = null,
 }: {
   message: TranscriptMessage;
+  /** The plan whose draft card may show: the session's latest plan while it awaits
+   * approval, else null. Every other plan card stays out of the chat. */
+  draftPlanId?: string | null | undefined;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenProposal?: ((proposalId: string) => void) | undefined;
   /** Refresh the home stream after an inline enact wrote a note. */
@@ -1114,7 +1124,8 @@ function Bubble({
   // Where the model stopped to use a tool, the answer says so (inline-tool-marks.html). Only
   // offsets inside the text revealed so far: a mark never runs ahead of the paced prose.
   // One parse of the text for every tool's spot (`markSpots`), not one per tool.
-  const markGroups = toolMarks(message.tools, shownText.length, markSpots(shownText));
+  const spot = markSpots(shownText);
+  const markGroups = toolMarks(message.tools, shownText.length, spot);
   const markNodes = (base: number, length: number) =>
     markGroups
       .filter((g) => g.offset > base && g.offset <= base + length)
@@ -1197,16 +1208,13 @@ function Bubble({
     .filter((v) => !(liveFanActive && v.view === "subagent_synthesis"))
     // A step view renders in its own step, never here — see STEP_VIEWS.
     .filter((v) => !STEP_VIEWS.has(v.view))
-    // The plan_card is kept inline ONLY on the ORIGINAL turn that drafted the plan — the
-    // one where the owner reads it and approves. That card (emitted while the plan was a
-    // `not_approved` draft) stays put and, being live, reconciles to show the plan's current
-    // state (Approved → Working → Complete) as its anchored record in the transcript. The
-    // plan_cards jerv emits on later CONTINUATION step turns (each `plan` tick, emitted
-    // while `in_work`) are dropped — the working plan lives behind the composer pill's popover
-    // and the status-line countdown, so those would only stack down the chat and crowd other
-    // tool views. Keyed off the VIEW's own frozen payload status, so the decision is per-card
-    // (which turn emitted it) rather than the single live session status.
-    .filter((v) => v.view !== "plan_card" || v.data.status === "not_approved")
+    // A plan_card is a DRAFT's card: only the session's latest plan, only while it waits for
+    // the owner's approval. Once approved it goes, and the working plan lives behind the
+    // composer pill and its popover alone (owner, 2026-12-15); an older plan's card never
+    // returns when a newer one is drafted.
+    .filter(
+      (v) => v.view !== "plan_card" || (draftPlanId !== null && v.data.plan_id === draftPlanId),
+    )
     // jerv may work a draft inside one turn, each `plan` / `task_note` emitting the card
     // again: show ONE card per plan, where it first appeared, carrying the latest write. Later
     // copies are dropped (they always come after it, so no other view's position shifts).
@@ -1221,7 +1229,9 @@ function Bubble({
       for (const w of message.views) {
         if (w.view === "plan_card" && w.data.plan_id === v.data.plan_id) latest = w;
       }
-      return latest;
+      // It keeps the FIRST copy's call, so the card stays where it first appeared.
+      if (latest === v || v.tool_call_id === undefined) return latest;
+      return { ...latest, tool_call_id: v.tool_call_id };
     })
     .map((v) => {
       if (v.view !== "generated_image") return v;
@@ -1263,20 +1273,47 @@ function Bubble({
     fanBlocks.length > 0 && liveStatuses.some((t) => isDeepResearchProgress(t.name));
   const standaloneFanBlocks = nestFanInDr ? null : fanBlocks;
 
-  // The answer side: the prose, any tool-result views, and the proposal affordance.
-  const answer = (
-    <>
-      {message.plan && message.plan.length > 0 && <CoderPlanCard entries={message.plan} />}
-      {calc && (
-        <ComputationPopover
-          target={calc.target}
-          anchor={calc.anchor}
-          onClose={() => setCalc(null)}
-        />
-      )}
-      {message.text && (
+  // The answer side: the prose cut where its tools ran, each tool's card (a live image
+  // preview, a phase status, a finished view) set at its own call's point (`answerRuns`).
+  const callIndex = new Map(message.tools.map((t, i) => [t.id, i]));
+  const callOffset = (id: string | undefined) =>
+    id === undefined ? undefined : message.tools[callIndex.get(id) ?? -1]?.textOffset;
+  const callOrder = (id: string | undefined) => callIndex.get(id ?? "") ?? Number.POSITIVE_INFINITY;
+  // Keyed by call, not list position: a view that joins mid-list (the synthesis roster once
+  // the live fan stands down) must not remount the cards after it, an audio player mid-play.
+  const viewKeys = new Map<string, number>();
+  const viewKey = (v: ViewPayload, i: number) => {
+    const base = v.tool_call_id ? `v-${v.tool_call_id}-${v.view}` : `v-${i}`;
+    const n = viewKeys.get(base) ?? 0;
+    viewKeys.set(base, n + 1);
+    return n === 0 ? base : `${base}-${n}`;
+  };
+  const anchored: Anchored<AnswerItem>[] = [
+    ...livePreviews.map((t) => ({
+      at: t.textOffset,
+      order: callOrder(t.id),
+      item: { kind: "preview" as const, key: `p-${t.id}`, tool: t },
+    })),
+    ...liveStatuses.map((t) => ({
+      at: t.textOffset,
+      order: callOrder(t.id),
+      item: { kind: "status" as const, key: `s-${t.id}`, tool: t },
+    })),
+    ...viewsToRender.map((v, i) => ({
+      at: callOffset(v.tool_call_id),
+      order: callOrder(v.tool_call_id),
+      item: { kind: "view" as const, key: viewKey(v, i), payload: v },
+    })),
+  ];
+  const runs = answerRuns(shownText, anchored, spot);
+  const calcMarkers = (shownText.match(/\[=\d+\]/g) ?? []).length;
+  const lastText = runs.findLastIndex((r) => r.kind === "text");
+  const renderRun = (r: AnswerRun<AnswerItem>, i: number) => {
+    if (r.kind === "text") {
+      return (
         <Markdown
-          text={shownText}
+          key={`t-${r.base}`}
+          text={r.text}
           onCite={onCite}
           cites={citeTargets}
           entities={entities}
@@ -1295,34 +1332,44 @@ function Bubble({
                 bubble?.querySelector(`[data-calc="${n}"]`) ?? (el.isConnected ? el : null),
             });
           }}
-          streaming={message.streaming}
-          marks={markNodes(0, shownText.length)}
+          streaming={message.streaming && i === lastText}
+          calcMarkers={calcMarkers}
+          marks={markNodes(r.base, r.text.length)}
         />
-      )}
-      {livePreviews.map((t) => (
-        <GeneratingPreview key={t.id} tool={t} />
-      ))}
-      {liveStatuses.map((t) =>
-        isDeepResearchProgress(t.name) ? (
-          <DeepResearchProgress key={t.id} tool={t} fan={nestFanInDr ? fanBlocks : undefined} />
-        ) : (
-          <LiveToolStatus key={t.id} tool={t} />
-        ),
-      )}
-      {viewsToRender.map((v, i) => (
-        <ToolView
-          // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
-          key={i}
-          payload={v}
-          onOpenSession={onOpenSession}
-          onDeferredComplete={onDeferredComplete}
-          onPlanChanged={onPlanChanged}
-          readAloud={readAloud}
+      );
+    }
+    const it = r.item;
+    if (it.kind === "preview") return <GeneratingPreview key={it.key} tool={it.tool} />;
+    if (it.kind === "status") {
+      return isDeepResearchProgress(it.tool.name) ? (
+        <DeepResearchProgress
+          key={it.key}
+          tool={it.tool}
+          fan={nestFanInDr ? fanBlocks : undefined}
         />
-      ))}
-      {stagedAffordance}
-    </>
-  );
+      ) : (
+        <LiveToolStatus key={it.key} tool={it.tool} />
+      );
+    }
+    return (
+      <ToolView
+        key={it.key}
+        payload={it.payload}
+        onOpenSession={onOpenSession}
+        onDeferredComplete={onDeferredComplete}
+        onPlanChanged={onPlanChanged}
+        readAloud={readAloud}
+      />
+    );
+  };
+  // A picture stands as its own chat message (a frameless media bubble), so a turn with
+  // images reads preamble, image, more prose, image… rather than one bubble with pictures
+  // in it. Everything else rides the prose bubble it falls in.
+  const isMedia = (r: AnswerRun<AnswerItem>) =>
+    r.kind === "item" &&
+    (r.item.kind === "preview" ||
+      (r.item.kind === "view" && r.item.payload.view === "generated_image"));
+  const hasMedia = runs.some(isMedia);
 
   // A turn answered from the model's own knowledge with no retrieval carries a calm
   // neutral provenance chip.
@@ -1374,91 +1421,6 @@ function Bubble({
       />
     ) : null;
 
-  // An image turn reads as THREE messages — preamble, image, reply — not one bubble,
-  // so the picture stands as its own chat message. The split point is the prose length
-  // when the image tool was called (recorded live + persisted, so reopen splits the
-  // same). The paced reveal slices cleanly: the reply stays empty until the typewriter
-  // passes the split, then fills in.
-  const imageTool = message.tools.find((t) => IMAGE_TOOL_NAMES.has(t.name));
-  const imageViews = viewsToRender.filter((v) => v.view === "generated_image");
-  // The same safe boundary an inline tool mark takes (`snapBreak`): an image called in the
-  // middle of a table or a list splits after it, never through it.
-  const rawSplit = imageTool?.textOffset;
-  const splitAt =
-    rawSplit !== undefined && rawSplit <= shownText.length
-      ? snapBreak(shownText, rawSplit).at
-      : rawSplit;
-  if (splitAt !== undefined && (livePreviews.length > 0 || imageViews.length > 0)) {
-    const preText = shownText.slice(0, splitAt);
-    const postText = shownText.slice(splitAt);
-    const otherViews = viewsToRender.filter((v) => v.view !== "generated_image");
-    const hasReply =
-      postText.trim() !== "" ||
-      otherViews.length > 0 ||
-      staged !== undefined ||
-      activityLine !== null;
-    return (
-      <>
-        {preText.trim() !== "" && (
-          <div className="bubble ai">
-            <Markdown
-              text={preText}
-              entities={entities}
-              onEntity={onOpenEntity}
-              streaming={message.streaming}
-              marks={markNodes(0, preText.length)}
-            />
-          </div>
-        )}
-        {livePreviews.map((t) => (
-          <div className="bubble ai bubble-media" key={`p-${t.id}`}>
-            <GeneratingPreview tool={t} />
-          </div>
-        ))}
-        {imageViews.map((v, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
-          <div className="bubble ai bubble-media" key={`v-${i}`}>
-            <ToolView
-              payload={v}
-              onOpenSession={onOpenSession}
-              onDeferredComplete={onDeferredComplete}
-              onPlanChanged={onPlanChanged}
-            />
-          </div>
-        ))}
-        {hasReply && (
-          <div className="bubble ai">
-            {postText.trim() !== "" && (
-              <Markdown
-                text={postText}
-                onCite={onCite}
-                cites={citeTargets}
-                entities={entities}
-                onEntity={onOpenEntity}
-                streaming={message.streaming}
-                marks={markNodes(splitAt, postText.length)}
-              />
-            )}
-            {otherViews.map((v, i) => (
-              <ToolView
-                // biome-ignore lint/suspicious/noArrayIndexKey: views append in order
-                key={i}
-                payload={v}
-                onOpenSession={onOpenSession}
-                onDeferredComplete={onDeferredComplete}
-                onPlanChanged={onPlanChanged}
-              />
-            ))}
-            {stagedAffordance}
-            {generalKnowledge && <GeneralKnowledgeNote />}
-            {activityLine}
-          </div>
-        )}
-        {standaloneFanBlocks}
-      </>
-    );
-  }
-
   // A self-contained analysis card (video_analysis / task_status) is full-bleed and brings
   // its own frame, so — like an image turn — it stands as its own frameless media bubble,
   // flush in the conversation. The turn's "Thinking / Worked" foot is tucked INSIDE that
@@ -1466,7 +1428,7 @@ function Bubble({
   // as a SINGLE component, not a card with a separate disclosure box floating beneath it. The
   // turn's prose and any OTHER reply views/affordances still ride their own normal bubbles.
   const analysisViews = viewsToRender.filter((v) => ANALYSIS_VIEWS.has(v.view));
-  if (analysisViews.length > 0) {
+  if (analysisViews.length > 0 && !hasMedia) {
     const otherViews = viewsToRender.filter((v) => !ANALYSIS_VIEWS.has(v.view));
     const lastAnalysis = analysisViews.length - 1;
     const hasOtherReply =
@@ -1548,19 +1510,86 @@ function Bubble({
     />
   ) : null;
 
+  // The prose bubbles and media bubbles in answer order; the turn's foot (proposals, notes,
+  // the Thinking / Worked line) closes the last prose bubble, or one of its own after a
+  // closing picture. The structure is the same with or without pictures, so the first image
+  // to land doesn't remount the cards already on screen.
+  const groups: (
+    | { media: true; key: string; node: ReactNode }
+    | { media: false; nodes: ReactNode[] }
+  )[] =
+    message.plan && message.plan.length > 0
+      ? [{ media: false, nodes: [<CoderPlanCard key="plan" entries={message.plan} />] }]
+      : [];
+  runs.forEach((r, i) => {
+    const node = renderRun(r, i);
+    const open = groups.at(-1);
+    if (isMedia(r)) groups.push({ media: true, key: r.kind === "item" ? r.item.key : "", node });
+    else if (open && !open.media) open.nodes.push(node);
+    else groups.push({ media: false, nodes: [node] });
+  });
+  const foot = (
+    <>
+      {stagedAffordance}
+      {interruptedSpawn && <InterruptedSubagentsNote />}
+      {generalKnowledge && <GeneralKnowledgeNote />}
+      {activityLine}
+    </>
+  );
+  // The foot needs a prose bubble to close: a turn that is still only thinking, or one
+  // that ends on a picture, gets one of its own — as a group, so a thinking-only bubble keeps
+  // its key when prose fills it and the open disclosure isn't remounted shut. (When a picture
+  // lands the foot moves to the bubble after it, and remounts there, as it always did.)
+  const last = groups.at(-1);
+  const hasFoot =
+    stagedAffordance !== null || interruptedSpawn || generalKnowledge || activityLine !== null;
+  if (last === undefined || (last.media && hasFoot)) groups.push({ media: false, nodes: [] });
   return (
     <>
-      <div className="bubble ai">
-        {answer}
-        {interruptedSpawn && <InterruptedSubagentsNote />}
-        {generalKnowledge && <GeneralKnowledgeNote />}
-        {activityLine}
-      </div>
+      {calc && (
+        <ComputationPopover
+          target={calc.target}
+          anchor={calc.anchor}
+          onClose={() => setCalc(null)}
+        />
+      )}
+      {groups.map((g, i) =>
+        g.media ? (
+          <div className="bubble ai bubble-media" key={g.key}>
+            {g.node}
+          </div>
+        ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: bubbles append in answer order
+          <div className="bubble ai" key={`b-${i}`}>
+            {g.nodes}
+            {i === groups.length - 1 && foot}
+          </div>
+        ),
+      )}
       {questionBlock}
       {standaloneFanBlocks}
     </>
   );
 }
+
+/** The plan_id of the last plan_card the chat holds. */
+function latestPlanId(messages: readonly TranscriptMessage[]): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const views = messages[i]?.views ?? [];
+    for (let j = views.length - 1; j >= 0; j--) {
+      const v = views[j];
+      if (v?.view === "plan_card" && typeof v.data.plan_id === "string") return v.data.plan_id;
+    }
+  }
+  return null;
+}
+
+// A card set into the answer at its call's point (`answerRuns`): an image render still in
+// flight, a phase status, or a finished tool view.
+type AnswerItem =
+  | { kind: "preview"; key: string; tool: ToolActivity }
+  | { kind: "status"; key: string; tool: ToolActivity }
+  | { kind: "view"; key: string; payload: ViewPayload };
 
 // One item in the interleaved "Thinking" trace: a run of reasoning text, or a tool
 // call dropped in at the point it happened (mirrors a sub-agent's ChildTrace).

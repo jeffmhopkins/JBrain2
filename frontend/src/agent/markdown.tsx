@@ -1265,8 +1265,13 @@ export function Markdown({
   streaming = false,
   harmonyCitations = false,
   marks,
+  calcMarkers,
 }: {
   text: string;
+  /** How many `[=n]` markers the WHOLE message carries, when its prose is cut into several
+   * pieces around tool cards: a piece holding one of two markers must not read as the
+   * message's only one (`soleCalc`). Absent = this text is the whole message. */
+  calcMarkers?: number | undefined;
   /** Tap handler for a `[^n]` source citation. */
   onCite?: ((n: number) => void) | undefined;
   /** The turn's citation targets, positional with `[^n]` — a web target renders as
@@ -1316,8 +1321,8 @@ export function Markdown({
   // pointing at the wrong call.
   const calcCount = calcs?.length ?? 0;
   const soleCalc = useMemo(
-    () => calcCount === 1 && (text.match(/\[=\d+\]/g) ?? []).length === 1,
-    [calcCount, text],
+    () => calcCount === 1 && (calcMarkers ?? (text.match(/\[=\d+\]/g) ?? []).length) === 1,
+    [calcCount, calcMarkers, text],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: `markAt` is the marks' identity
   const blocks = useMemo(() => {
