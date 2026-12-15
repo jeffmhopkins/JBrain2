@@ -133,13 +133,23 @@ class VideoRenderClient:
     async def health(self) -> dict[str, object]:
         return (await self._call("GET", "/healthz")).json()
 
-    async def start(self, project: bytes, *, fps: int = 30, quality: str = "standard") -> RenderJob:
+    async def start(
+        self,
+        project: bytes,
+        *,
+        fps: int = 30,
+        quality: str = "standard",
+        workers: int | None = None,
+    ) -> RenderJob:
         if quality not in QUALITIES:
             raise VideoRenderError(f"quality must be one of {sorted(QUALITIES)}")
+        params: dict[str, str | int] = {"fps": fps, "quality": quality}
+        if workers is not None:
+            params["workers"] = workers
         resp = await self._call(
             "POST",
             "/jobs",
-            params={"fps": fps, "quality": quality},
+            params=params,
             content=project,
             headers={"content-type": "application/x-tar"},
         )

@@ -148,7 +148,8 @@ no terminal step.
   `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-10g}`.
   The CLI runs in its own process group, and a cancel or timeout kills the whole group
   (Chrome workers and ffmpeg included). At most two lint or snapshot runs beside a render.
-- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) for V0. No
+- **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (4) by default; a job may ask for 1 to 12 workers
+  (never more than the container's cores). No
   `cpus` cap: Docker refuses one above the host's core count. A `cpuset` away from
   llama.cpp's and Kokoro's cores is decided from V0's tokens-per-second measurement.
 - **Scratch.** A named volume (`videorender_scratch`); each job's project, temp files and
@@ -401,4 +402,23 @@ synthetic project (`jbrain.video_probe`). Found while building it:
   could not reach a public IP. The sidecar's port has no token, because the page cannot reach
   loopback (`PRODUCER_RESTRICT_PAGE_NETWORK`) and nothing else shares the network.
 
-Still to do for V0: the on-box numbers above, the carved-narration check, and the go.
+**Measured on the box (2026-12-15, 4 workers, Qwen4 resident).** 1080p30 at `looks`
+quality through the probe:
+
+| Video | Render | Speed | Free memory dip | File |
+|---|---|---|---|---|
+| 30 s | 13.1 s | 2.3× real time | (model warming) | 29 MB |
+| 2 min | 51.6 s | 2.3× | 4.0 GB | 118 MB |
+| 10 min | 196 s | 3.1× | 3.9 GB | 591 MB |
+
+- The chat model (Qwen4 35B-A3B, 700 output tokens) took 16.2-17.1 s idle and 18.2-23.2 s
+  during a render: it keeps 70-90% of its speed. No `cpuset` is needed for V1.
+- The egress test from inside a page (`fetch`, both `no-cors` and CORS, and an `<img>`) to
+  `api`, the sidecar's own port, `127.0.0.1`, `db`, `169.254.169.254`, a public IP, Google
+  Fonts, npm and PostHog: every one failed, and neither the sidecar's nor the api's log shows
+  a single request from the page (canary paths were searched for and absent).
+- About 8 Mbit/s at `looks` makes a 10-minute video 591 MB, too much to send to a phone as
+  is. V1 picks the delivery bitrate (a lower quality, or a CRF re-encode for long videos).
+
+Still to do for V0: 8 workers against 4 (the probe takes `workers` now), the
+carved-narration check, and the go.
