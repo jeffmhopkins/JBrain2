@@ -476,6 +476,16 @@
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+/* The box vitals strip every screen's header carries; it holds its width, and the title
+   gives way first. */
+.coder-vitals {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.coder-bar .coder-vitals {
+  margin-left: auto;
+}
 .coder-ib {
   min-width: 40px;
   min-height: 40px;

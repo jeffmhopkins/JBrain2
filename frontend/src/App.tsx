@@ -869,7 +869,13 @@ export function App() {
       {/* Code mode (jcode) is a self-contained full-screen overlay (its own back
           bar + internal list↔session navigation), like Tasks/Automations. */}
       {card === "jcode" && <JcodeScreen onClose={climbFromCard} />}
-      {card === "coder" && <CoderScreen onClose={climbFromCard} />}
+      {card === "coder" && (
+        <CoderScreen
+          onClose={climbFromCard}
+          onOpenVitals={() => openCard("vitals")}
+          syncStatus={notes.syncStatus}
+        />
+      )}
       {card === "jlaunch" && <JlaunchScreen onClose={climbFromCard} />}
       {card === "petcontrol" && <ControlScreen onClose={climbFromCard} />}
       {/* One surface, two doors: the jpanel tile opens it on Messages, the Endpoints tile

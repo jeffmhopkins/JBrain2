@@ -182,10 +182,11 @@ describe("CoderSessionScreen", () => {
   it("opens the session's own chat and renders its plan, Worked rows and diff", async () => {
     const d = deps();
     const { container } = render(
-      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} />,
+      <CoderSessionScreen initial={row()} onClose={vi.fn()} fbDeps={d} onOpenVitals={vi.fn()} />,
     );
     expect(await screen.findByText("Find the loop")).toBeInTheDocument();
     expect(d.getTranscript).toHaveBeenCalledWith("chat-1");
+    expect(screen.getByRole("button", { name: /^Box vitals/ })).toBeInTheDocument();
     // One chat UI with jerv's: no Coder-only view to switch to.
     expect(screen.queryByRole("button", { name: "Detail" })).toBeNull();
     expect(screen.getByText("in progress")).toBeInTheDocument();

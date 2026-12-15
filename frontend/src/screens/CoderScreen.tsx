@@ -23,7 +23,9 @@ import {
 } from "../coder/format";
 import type { CoderSession, NetworkMode } from "../coder/types";
 import { Sheet } from "../components/Sheet";
+import { TopBarVitals } from "../components/TopBarVitals";
 import { ChevronLeftIcon, CodeIcon } from "../components/icons";
+import type { SyncStatus } from "../notes/useNotes";
 import { CoderSessionScreen } from "./CoderSessionScreen";
 
 // How often the list re-reads while a row is still starting or being erased.
@@ -41,7 +43,16 @@ function detailOf(err: unknown): string {
   return err instanceof ApiError || err instanceof Error ? err.message : "Something went wrong";
 }
 
-export function CoderScreen({ onClose }: { onClose: () => void }) {
+export function CoderScreen({
+  onClose,
+  onOpenVitals,
+  syncStatus = "synced",
+}: {
+  onClose: () => void;
+  /** The box vitals strip in the header opens the Vitals screen, as on every other screen. */
+  onOpenVitals?: () => void;
+  syncStatus?: SyncStatus;
+}) {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [bucket, setBucket] = useState<Bucket>("today");
   const [newOpen, setNewOpen] = useState(false);
@@ -105,6 +116,8 @@ export function CoderScreen({ onClose }: { onClose: () => void }) {
           setOpenSid(null);
           void refresh();
         }}
+        onOpenVitals={onOpenVitals}
+        syncStatus={syncStatus}
       />
     );
   }
@@ -121,6 +134,9 @@ export function CoderScreen({ onClose }: { onClose: () => void }) {
           <ChevronLeftIcon size={18} /> Back
         </button>
         <h2 className="coder-bar-title">Coder</h2>
+        <span className="coder-vitals">
+          <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />
+        </span>
       </header>
       <div className="coder-segwrap">
         <div className="coder-seg" role="tablist" aria-label="When">
