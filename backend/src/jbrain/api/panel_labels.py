@@ -276,6 +276,7 @@ ING: dict[str, str] = {
     "Updated": "Updating",
     "Used": "Using",
     "Voted": "Voting",
+    "Watched": "Watching",
     "Worked": "Working",
     "Wrote": "Writing",
 }
