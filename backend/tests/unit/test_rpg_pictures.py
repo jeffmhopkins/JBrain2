@@ -17,6 +17,7 @@ from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import GEN_MODEL, ModelNotInstalledError, NoRoomError
 from jbrain.rpg import pictures
 from jbrain.rpg.pictures import (
+    NO_TEXT,
     STYLE,
     WORDS_MAX,
     PictureBusyError,
@@ -106,16 +107,93 @@ async def drain(p: ScenePainter) -> None:
     await asyncio.gather(*p._tasks.values(), return_exceptions=True)
 
 
-def test_the_prompt_is_the_place_and_what_is_seen_cut_at_a_sentence_then_the_style() -> None:
-    got = picture_prompt("  The airlock\n hisses open. ", place="Dock nine")
-    assert got == f"Dock nine. The airlock hisses open. {STYLE}"
+def test_the_prompt_is_the_style_the_place_and_what_is_seen_cut_at_a_sentence() -> None:
+    got = picture_prompt("  The airlock\n hisses open. ", place="Dock nine, in orbit.")
+    assert got == f"{STYLE} Dock nine, in orbit. The airlock hisses open. {NO_TEXT}"
     long = " ".join(f"Sentence number {i} is here." for i in range(80))
-    cut = picture_prompt(long)
-    body = cut[: -len(STYLE) - 1]
+    body = picture_prompt(long)[len(STYLE) + 1 : -len(NO_TEXT) - 1]
     assert len(body) <= WORDS_MAX and body.endswith(".")
     # One run-on sentence past the cap is still cut, not dropped.
-    assert len(picture_prompt("x" * 2000)) == WORDS_MAX + 1 + len(STYLE)
-    assert picture_prompt("", place="Bay") == f"Bay {STYLE}"
+    assert len(picture_prompt("x" * 2000)) == len(STYLE) + 1 + WORDS_MAX + 1 + len(NO_TEXT)
+    assert picture_prompt("", place="Bay") == f"{STYLE} Bay {NO_TEXT}"
+    # A place the words already hold is not said twice.
+    assert picture_prompt("Bay two is dark.", place="Bay two") == (
+        f"{STYLE} Bay two is dark. {NO_TEXT}"
+    )
+
+
+def test_the_people_named_are_painted_from_their_looks() -> None:
+    looks = {
+        "Morgan Tanner": "Fifty, long blonde hair, a parrot on her shoulder.",
+        "Tate Winchester": "Thick-chested, shaved head, gray beard. " + "Scarred. " * 60,
+        "Dalglee Hahsh": "A short amphibian with blue-gray skin and yellow stripes.",
+        "Nova Vasquez": "Lean, dark hair in a knot.",
+    }
+    got = picture_prompt("Morgan holds the raft while Tate covers the door.", people=looks)
+    assert "Morgan Tanner: Fifty, long blonde hair" in got
+    assert "Tate Winchester: Thick-chested" in got
+    # Nobody unnamed, and a long look cut short.
+    assert "Hahsh" not in got and "Nova" not in got
+    assert len(got.split("Tate Winchester: ")[1].split(f" {NO_TEXT}")[0]) <= pictures.LOOK_MAX
+    # A name inside another word is not that person; the place counts as seen.
+    assert "Nova" not in picture_prompt("A supernova glares.", people=looks)
+    assert "Dalglee Hahsh:" in picture_prompt("x", place="Hahsh's table", people=looks)
+    many = {f"Person{i} Name": "Tall." for i in range(6)}
+    named = picture_prompt(" ".join(many), people=many)
+    assert named.count(": Tall.") == pictures.PEOPLE_MAX
+
+
+def test_what_a_narration_shows_drops_talk_questions_and_notices() -> None:
+    said = (
+        'Hahsh slides a chit across the table. "Air/raft at the north pad in one hour."'
+        " \u201cThree hours up.\u201d The strip lights buzz. Nova, do you volunteer?"
+    )
+    assert pictures.visible(said) == "Hahsh slides a chit across the table. The strip lights buzz."
+    assert pictures.visible("(The session ends here, at its budget. Resume to play on.)") == ""
+    assert pictures.visible('"Only talk."') == ""
+
+
+@dataclass
+class LookStore:
+    characters: dict[int, Any] = field(default_factory=dict)
+    npcs: list[Any] = field(default_factory=list)
+
+    async def character(self, ctx: SessionContext, number: int) -> Any:
+        return self.characters.get(number)
+
+    async def notes(self, ctx: SessionContext, campaign: int, kind: str | None = None) -> Any:
+        assert kind == "npc"
+        return self.npcs
+
+
+async def test_the_look_book_holds_the_crew_and_the_people_the_table_has_seen() -> None:
+    @dataclass
+    class Char:
+        story: dict[str, Any]
+
+    @dataclass
+    class Note:
+        visibility: str
+        body: dict[str, Any]
+
+    store = LookStore(
+        characters={21: Char({"look": "Thin, gray hair."}), 22: Char({"history": "x"})},
+        npcs=[
+            Note("table", {"name": "Haris", "known": "Bald, a torn ear.", "look": "Bald."}),
+            Note("table", {"name": "Hahsh", "known": "Blue-gray, striped."}),
+            Note("gm", {"name": "Secret", "known": "Hidden."}),
+        ],
+    )
+    state = {
+        "seats": [
+            {"seat": "gm"},
+            {"seat": "s1", "character_id": 21, "sheet": {"name": "Gort"}},
+            {"seat": "s2", "character_id": 22, "sheet": {"name": "Nova"}},
+            {"seat": "s3", "character_id": 99, "sheet": {"name": "Gone"}},
+        ]
+    }
+    book = await pictures.look_book(store, CTX, 7, state)  # type: ignore[arg-type]
+    assert book == {"Gort": "Thin, gray hair.", "Haris": "Bald.", "Hahsh": "Blue-gray, striped."}
 
 
 async def test_a_picture_paints_in_the_background_and_lands_as_a_webp() -> None:
@@ -131,7 +209,8 @@ async def test_a_picture_paints_in_the_background_and_lands_as_a_webp() -> None:
     render.gate.set()  # type: ignore[union-attr]
     await drain(p)
     row = store.rows[number]
-    assert row["status"] == "ready" and row["at"] == 4 and row["prompt"].startswith("Dock. Dust.")
+    assert row["status"] == "ready" and row["at"] == 4
+    assert row["prompt"].startswith(f"{STYLE} Dock Dust.")
     assert render.asked[0]["aspect"] == "wide" and render.asked[0]["resolution"] == "small"
     assert blobs.kept[row["key"]][:4] == b"RIFF" and not p.painting(3)
 

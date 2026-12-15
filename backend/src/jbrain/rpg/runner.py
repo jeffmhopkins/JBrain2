@@ -47,7 +47,7 @@ from jbrain.llm.types import (
     ToolResultMessage,
     UserMessage,
 )
-from jbrain.rpg import engine, snapshots
+from jbrain.rpg import engine, pictures, snapshots
 from jbrain.rpg.engine import HiddenRoll, RuleError
 from jbrain.rpg.personas import GM_PERSONA, can_gm, can_play, voice_text
 from jbrain.rpg.seat_links import LinkDeadError
@@ -140,6 +140,14 @@ GM_TOOLS: Final = (
 _PAINTING: Final = "The picture is being painted for the players. Go on; never describe it again."
 # The GM's picture tool, added to either ruleset's list only while a game's pictures are on.
 PICTURE_TOOL: Final = "show_picture"
+# Calls that bring something new into view, each painted from the turn's newest narration
+# unless the GM asked for its own picture: in the first all-AI Death Station game the GM never
+# called show_picture, and the third scene ran 65 minutes with no picture (2026-12-14).
+_AUTO_PICTURE: Final = frozenset({"npc_add", "start_combat", "start_space_combat"})
+# Past this many GM narrations since the last picture, the newest one is painted.
+QUIET_BEATS: Final = 8
+# The statuses a game is in play in, the only ones the quiet-beats fallback paints in.
+_LIVE: Final = frozenset({"playing", "waiting"})
 _TOOLS: Final[dict[str, LlmTool]] = {
     name: LlmTool(name=f.spec.name, description=f.description, input_schema=f.spec.params)
     for name, f in ((p.stem, load_tool(p)) for p in sorted((_DIR / "tools").glob("*.tool")))
@@ -529,6 +537,9 @@ class RpgRunner:
         # lines would show under whatever line later took that place.
         # Kept with the table the turn played on, so only that table's save starts them.
         self._queued_pictures: dict[int, tuple[Table, list[dict[str, Any]]]] = {}
+        # The transcript line each game's last picture was asked under, for the quiet-beats
+        # fallback; a game not seen since boot counts from where it is.
+        self._painted_at: dict[int, int] = {}
         self._rng = rng
         self._now = now
         self._slot = asyncio.Lock()
@@ -752,7 +763,7 @@ class RpgRunner:
             status=status,
             sessions=sessions,
         )
-        await self._start_pictures(ctx, game, table)
+        await self._start_pictures(ctx, game, table, campaign_id, status)
         events: list[dict[str, Any]] = [
             {"index": i, "entry": e} for i, e in enumerate(table.transcript) if i >= sent
         ]
@@ -1299,6 +1310,8 @@ class RpgRunner:
                 result, error = await self._gm_call(
                     ctx, game, table, info, call.name, call.arguments
                 )
+                if not error and call.name in _AUTO_PICTURE:
+                    self._queue_picture(game, table, at=-1, source="moment", words="", auto=True)
                 results.append(ToolResult(call.id, result, is_error=error))
                 if table.pending is not None or table.ended is not None:
                     break
@@ -1365,6 +1378,10 @@ class RpgRunner:
             match name:
                 case "frame_scene":
                     framed = table.frame_scene(a.get("title", ""), a.get("text", ""))
+                    look = " ".join(str(a.get("picture") or "").split())[: pictures.WORDS_MAX]
+                    # Where the scene is, for every later picture in it: its moments are
+                    # painted in this place, not in one the model guesses from the title.
+                    table.state["scene"]["look"] = look or pictures.visible(a.get("text", ""))
                     await self._scene_picture(ctx, game, table, a)
                     return framed, False
                 case "spotlight":
@@ -1435,7 +1452,8 @@ class RpgRunner:
     async def _scene_picture(
         self, ctx: SessionContext, game: int, table: Table, args: dict[str, Any]
     ) -> None:
-        """A new scene is a new place: paint it under its framing, when the game wants one."""
+        """A new scene is a new place: paint it under its framing, when the game wants one,
+        from the GM's own `picture` of it, else what its framing shows."""
         painter = self._pictures()
         if painter is None or not await painter.wanted(ctx, game):
             return
@@ -1444,8 +1462,7 @@ class RpgRunner:
             table,
             at=len(table.transcript) - 1,
             source="scene",
-            words=str(args.get("text", "")),
-            place=str(args.get("title", "")),
+            words=str(table.state["scene"].get("look") or ""),
         )
 
     async def _show_picture(
@@ -1460,41 +1477,82 @@ class RpgRunner:
         painter = self._pictures()
         if painter is None or not await painter.wanted(ctx, game):
             return "Pictures are off for this game; go on without one.", False
-        if painter.painting(game) or game in self._queued_pictures:
+        queued = self._queued_pictures.get(game, (table, []))[1]
+        if painter.painting(game) or any(not q.get("auto") for q in queued):
             return "A picture is already coming; go on without another.", False
-        scene = table.state.get("scene") or {}
-        self._queue_picture(
-            game,
-            table,
-            at=max(0, len(table.transcript) - 1),
-            source="moment",
-            words=what,
-            place=str(scene.get("title") or ""),
-        )
+        self._queue_picture(game, table, at=-1, source="moment", words=what)
         return _PAINTING, False
 
     def _queue_picture(self, game: int, table: Table, **request: Any) -> None:
-        """One picture a turn. A new scene takes the place of a moment asked before it: the
-        place the crew is now in is the better picture."""
+        """One picture a turn, the best one: a new scene takes the place of a moment asked
+        before it (the place the crew is now in is the better picture), and the GM's own
+        moment takes the place of one a call would paint by itself. `at` -1 is the turn's
+        newest line once it is saved; `words` empty is that line's narration."""
         _, queued = self._queued_pictures.get(game, (table, []))
         if request["source"] == "scene":
             queued = [q for q in queued if q["source"] != "moment"]
+        elif not request.get("auto"):
+            queued = [q for q in queued if not q.get("auto")]
+        elif queued:
+            return
         self._queued_pictures[game] = (table, [*queued, request])
 
-    async def _start_pictures(self, ctx: SessionContext, game: int, table: Table) -> None:
+    async def _start_pictures(
+        self, ctx: SessionContext, game: int, table: Table, campaign_id: int, status: str
+    ) -> None:
         """Start the pictures the GM asked for, now that their lines are saved, and only from
         the table that turn played on: another route's save of a freshly loaded table (after a
-        failed turn, before its queue is dropped) must not anchor them to its own lines."""
+        failed turn, before its queue is dropped) must not anchor them to its own lines. With
+        none asked, a game in play and quiet for `QUIET_BEATS` narrations paints its newest
+        one; a game paused, ended or with its pictures off only counts again from here."""
         held = self._queued_pictures.get(game)
-        if held is None or held[0] is not table:
+        if held is not None and held[0] is not table:
             return
-        del self._queued_pictures[game]
+        self._queued_pictures.pop(game, None)
         painter = self._pictures()
         if painter is None:
             return
-        for request in held[1]:
-            if request["at"] < len(table.transcript):
-                await painter.try_paint(ctx, game, **request)
+        transcript = table.transcript
+        requests = list(held[1]) if held is not None else []
+        seen = game in self._painted_at
+        last = self._painted_at.setdefault(game, len(transcript) - 1)
+        live = status in _LIVE and table.ended is None
+        if not requests and live and _narrations_since(transcript, last) >= QUIET_BEATS:
+            requests = [{"at": -1, "source": "moment", "words": "", "auto": True}]
+        if not requests or painter.painting(game):
+            return
+        if any(r.get("auto") for r in requests) and not await painter.wanted(ctx, game):
+            # Counted again from here, so a game with its pictures off is not asked every save.
+            self._painted_at[game] = len(transcript) - 1
+            return
+        try:
+            people = await pictures.look_book(self._store, ctx, campaign_id, table.state)
+        except Exception:  # noqa: BLE001 — a picture paints without looks rather than not at all
+            log.warning("rpg.look_book_failed", game=game, exc_info=True)
+            people = {}
+        scene = table.state.get("scene") or {}
+        for request in requests:
+            at = request["at"] if request["at"] >= 0 else _newest_narration(transcript)
+            if not 0 <= at < len(transcript):
+                continue
+            if request.get("auto") and seen and at <= last:
+                # A call with no narration of its own: the line it found is already painted.
+                continue
+            words = request["words"] or pictures.visible(transcript[at].get("text", ""))
+            place = "" if request["source"] == "scene" else str(scene.get("look") or "")
+            if not (words or place):
+                continue
+            number = await painter.try_paint(
+                ctx,
+                game,
+                at=at,
+                source=request["source"],
+                words=words,
+                place=place,
+                people=people,
+            )
+            if number is not None:
+                self._painted_at[game] = at
 
     async def _referee_call(
         self,
@@ -2142,7 +2200,11 @@ class RpgRunner:
             info.campaign_id,
             kind="npc",
             visibility="table",
-            body={**common, "known": str(a.get("known", "")).strip()[:1000]},
+            body={
+                **common,
+                "known": str(a.get("known", "")).strip()[:1000],
+                **({"look": look} if (look := str(a.get("look") or "").strip()[:600]) else {}),
+            },
             game=game,
         )
         return f"{name} is on the roster as [{key}]."
@@ -2179,9 +2241,13 @@ class RpgRunner:
                         mine.append(rested)
                 if _remember(body, a, guest, info.game_id, table):
                     mine.append("remembers")
-            elif a.get("known"):
-                body["known"] = str(a["known"]).strip()[:1000]
-                mine.append("known")
+            else:
+                if a.get("known"):
+                    body["known"] = str(a["known"]).strip()[:1000]
+                    mine.append("known")
+                if look := str(a.get("look") or "").strip()[:600]:
+                    body["look"] = look
+                    mine.append("look")
             changed += mine
             if body != n.body:
                 # A memory carries its own guest tag (M5), so a guest's line alone leaves the
@@ -2201,7 +2267,18 @@ class RpgRunner:
                 info.campaign_id,
                 kind="npc",
                 visibility="table",
-                body=_guest_tagged({**common, "known": known}, guest),
+                body=_guest_tagged(
+                    {
+                        **common,
+                        "known": known,
+                        **(
+                            {"look": look}
+                            if (look := str(a.get("look") or "").strip()[:600])
+                            else {}
+                        ),
+                    },
+                    guest,
+                ),
                 game=hidden.game_id,
             )
             changed.append("known")
@@ -3308,3 +3385,26 @@ def _asides(notes: Sequence[NoteRow]) -> str:
         "\nThe player's private questions to you this game (no other seat saw them). When they"
         " act on one, run it as you told them:\n" + "\n".join(lines)
     )
+
+
+def _shows(e: Mapping[str, Any]) -> bool:
+    """A GM narration that shows something: not a runner's notice ("(The session ends here,
+    at its budget.)"), which is written as the GM's narration, nor a line of pure talk."""
+    return (
+        e.get("t") == "narration"
+        and e.get("seat", "gm") == "gm"
+        and bool(pictures.visible(str(e.get("text") or "")))
+    )
+
+
+def _newest_narration(transcript: Sequence[dict[str, Any]]) -> int:
+    """The newest GM narration still standing that shows something, or -1."""
+    gone = taken_back(transcript)
+    for i in range(len(transcript) - 1, -1, -1):
+        if i not in gone and _shows(transcript[i]):
+            return i
+    return -1
+
+
+def _narrations_since(transcript: Sequence[dict[str, Any]], at: int) -> int:
+    return sum(1 for e in transcript[at + 1 :] if _shows(e))

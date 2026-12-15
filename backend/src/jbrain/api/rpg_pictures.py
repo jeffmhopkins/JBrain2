@@ -20,7 +20,13 @@ from pydantic import BaseModel, Field, StrictBool
 
 from jbrain.api.deps import DebugDep, OwnerDep
 from jbrain.db.session import SessionContext
-from jbrain.rpg.pictures import PictureBusyError, PicturesUnavailableError, ScenePainter
+from jbrain.rpg.pictures import (
+    PictureBusyError,
+    PicturesUnavailableError,
+    ScenePainter,
+    look_book,
+    visible,
+)
 from jbrain.rpg.store import PictureRow, SqlRpg
 from jbrain.rpg.table import taken_back
 
@@ -95,12 +101,16 @@ def _out(game: int, p: PictureRow) -> PictureOut:
 
 
 def _asked_words(transcript: list[dict[str, Any]]) -> str:
-    """The GM's newest words still standing: what "Picture this" means with nothing typed."""
+    """What the GM's newest words still standing show: what "Picture this" means with nothing
+    typed. A runner's notice or a line that is all talk shows nothing, so the one before it is
+    painted instead (on the box the budget notice was painted as flowers, 2026-12-14)."""
     gone = taken_back(transcript)
     for i in range(len(transcript) - 1, -1, -1):
         e = transcript[i]
         if i not in gone and e.get("t") == "narration" and e.get("seat") == "gm":
-            return str(e.get("text") or "")
+            seen = visible(str(e.get("text") or ""))
+            if seen:
+                return seen
     return ""
 
 
@@ -157,13 +167,18 @@ def _routes(r: APIRouter, who: Callable[..., SessionContext], debug: bool) -> No
             raise HTTPException(422, "There is nothing to picture yet: the GM hasn't spoken.")
         scene = row.state.get("scene") or {}
         try:
+            people = await look_book(store, ctx, row.campaign_id, row.state)
+        except Exception:  # noqa: BLE001 — a picture paints without looks rather than not at all
+            people = {}
+        try:
             number = await painter.paint(
                 ctx,
                 game,
                 at=max(0, len(transcript) - 1),
                 source="asked",
                 words=words,
-                place=str(scene.get("title") or ""),
+                place=str(scene.get("look") or ""),
+                people=people,
             )
         except PictureBusyError as exc:
             raise HTTPException(409, str(exc)) from None

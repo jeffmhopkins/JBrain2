@@ -1,6 +1,6 @@
 # Sci-fi RPG: Jerv runs a game on the drill engine
 
-> **Status:** In progress · **Last verified:** 2026-12-14 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** R0✅ R1✅ R2◻️ R3🟡 R4◻️ R5✅
 
 The owner, after the crisis drills (`CRISIS_DRILL_PLAN.md`), asked (2026-12-08) for a
 role-playing game the local agent runs: science fiction, not D&D, "not too mathy, but there
@@ -274,15 +274,37 @@ Three things ask for one, each through the shared render core (`image_gen/render
 [klein], wide at the 768 preset, 768×448, beside the language model or refused, never evicting
 it):
 
-- **A new scene.** Every `frame_scene` paints its framing (title and text), under the framing
-  line. A new scene is the GM's new place, so this is the "picture per location".
+- **A new scene.** Every `frame_scene` paints its place, under the framing line: the GM's own
+  `picture` of it (where it is, in orbit or aboard or on a surface, the light, what is in
+  view), else what its framing text shows. That picture becomes the scene's `look`, and every
+  later picture in the scene is painted in that place. A new scene is the GM's new place, so
+  this is the "picture per location".
 - **A big moment.** While a game's pictures are on, the GM (either ruleset) is offered
-  `show_picture(what)`: a ship first seen, a wreck, the moment everything changes. Its
-  description tells it to use it rarely and never for a scene it just framed. It is not in the
-  tool list at all when pictures are off or the box can't paint, so the GM never narrates a
-  picture that will not come.
+  `show_picture(what)`, and both GM prompts name it: whenever a person, creature, ship or room
+  that matters first comes into view, one a turn at most, never for a scene it just framed. It
+  is not in the tool list at all when pictures are off or the box can't paint, so the GM never
+  narrates a picture that will not come.
+- **Something new comes into view by itself.** `npc_add`, `start_combat` and
+  `start_space_combat` each paint the turn's newest narration unless the GM asked for its own
+  picture that turn, and a game in play with no picture for `QUIET_BEATS` (8) GM narrations
+  paints its newest one. A runner's notice and a line of pure talk neither count nor paint, a
+  call with no new narration of its own paints nothing, and `npc_update` can set a `look`. The first all-AI Death Station game (2026-12-14) never called `show_picture`, and
+  its third scene ran 65 minutes with no picture.
 - **The owner asks.** *Picture this*, under the GM's newest words on the play screen, paints
-  those words (or `what`, from the API), whatever the game's switch says.
+  what those words show (or `what`, from the API), whatever the game's switch says. A runner's
+  notice or a line that is all talk shows nothing, so the line before it is painted.
+
+What the painter is asked for (`rpg/pictures.py` `picture_prompt`) is built, never the raw
+narration: the house style first (the crew portraits' own painterly look, owner 2026-12-14:
+"I like the style it painted the characters in"), the scene's place, what is seen with its
+spoken lines and its questions to the players dropped (`visible`), then the look of each person
+named in it, up to three (`look_book`: each crew member's saved look, and each NPC's table-row
+`look` from `npc_add`, else what the crew knows of them), and a line forbidding lettering. Never
+the scene's title. In that game a title, "The Silent Calendula", was painted as calendula
+flowers, a ship in orbit as an airliner in a hangar, and a line that was all dialogue as two
+strangers in a diner; the same four, re-rendered on the box from prompts built this way, each
+showed the right place and people (2026-12-14). Keeping one room or face the same from picture
+to picture (an edit of the place's first picture with portraits as references) is not built.
 
 Pictures live beside the game, never in its transcript: `app.rpg_pictures` (migration 0300,
 owner-only with FORCE RLS) holds one row per picture with the transcript line it shows under

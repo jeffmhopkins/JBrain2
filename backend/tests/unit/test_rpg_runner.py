@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import itertools
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +22,7 @@ from jbrain.rpg import runner as runner_mod
 from jbrain.rpg.engine import new_character
 from jbrain.rpg.personas import CREW_PERSONA, GM_PERSONA, personas
 from jbrain.rpg.runner import (
+    QUIET_BEATS,
     SCENE_GROWTH,
     SCENES_FOLD_AT,
     Answer,
@@ -487,7 +488,15 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
                     why="debris",
                 ),
             ],
-            [call("npc_update", npc="ivo-brask", known="he lied", notes="owes them")],
+            [
+                call(
+                    "npc_update",
+                    npc="ivo-brask",
+                    known="he lied",
+                    notes="owes them",
+                    look="Tall, a burn scar.",
+                )
+            ],
             [call("purse", change="gain", amount=4), call("end_game", summary="They got paid.")],
         ],
         seat_answers={"choose_roll": {"push": True}},
@@ -513,6 +522,9 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
     npcs = [n for n in store.notes_ if n.kind == "npc"]
     assert {n.visibility for n in npcs} == {"gm", "table"}
     assert next(n for n in npcs if n.visibility == "table").body["known"] == "he lied"
+    # How he looks is the table's, for the painter, never the GM's hidden row.
+    assert next(n for n in npcs if n.visibility == "table").body["look"] == "Tall, a burn scar."
+    assert "look" not in next(n for n in npcs if n.visibility == "gm").body
     assert next(n for n in npcs if n.visibility == "gm").body["notes"] == "owes them"
     # Which voice reads him is the GM's own note, never the crew's.
     assert next(n for n in npcs if n.visibility == "gm").body["voice"] == "male"
@@ -1958,11 +1970,13 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
     await settle(r)
     transcript = store.games_[number]["transcript"]
     scene, moment = painter.painted
-    # The scene's picture shows under its framing, painted from the framing's own words.
-    assert scene["source"] == "scene" and scene["place"] == "Dock nine"
+    # The scene's picture shows under its framing, painted from the framing's own words, and
+    # never from its title ("The Silent Calendula" came out as flowers, 2026-12-14).
+    assert scene["source"] == "scene" and scene["place"] == ""
     assert scene["words"] == "The airlock hisses open."
     assert transcript[scene["at"]]["text"].startswith("The airlock hisses open.")
-    assert moment["source"] == "moment" and moment["place"] == "Dock nine"
+    # A moment is painted in the scene's place.
+    assert moment["source"] == "moment" and moment["place"] == "The airlock hisses open."
     assert moment["words"].startswith("A hauler's broken spine")
     assert moment["at"] > scene["at"]
     gm_calls = [c for c in llm.calls if "game master" in c["system"]]
@@ -1976,6 +1990,113 @@ async def test_a_new_scene_and_a_big_moment_are_painted_while_pictures_are_on() 
     assert any("being painted" in s for s in said(1))
     await r.shutdown()
     assert painter.stopped
+
+
+async def test_a_scene_s_own_picture_is_its_place_and_a_newcomer_is_painted_in_it() -> None:
+    store = FakeStore()
+    world(store)
+    store.characters_[1] = replace(store.characters_[1], story={"look": "Wiry, a pilot's jacket."})
+    painter = FakePainter()
+    llm = FakeLlm(
+        [
+            [
+                call(
+                    "frame_scene",
+                    title="The Silent Calendula",
+                    text='Rook eases the raft in. "Steady," he says.',
+                    picture="In orbit, black space: a white ship with a turning ring.",
+                ),
+                call("spotlight", seat="s1"),
+            ],
+            # Someone new comes into view, and the GM asks for no picture of its own.
+            [
+                call(
+                    "npc_add", name="Haris", wants="out", known="A voice.", look="Bald, torn ear."
+                ),
+                call("spotlight", seat="s2"),
+            ],
+            # The GM's own picture takes the place of the one the call would paint.
+            [
+                call("npc_add", name="Sela", wants="x", known="y"),
+                call("show_picture", what="Rook and a gray-braided woman at the hatch."),
+                call("spotlight", seat="s1"),
+            ],
+            [call("end_game", summary="done")],
+        ]
+    )
+    r = painted_runner(llm, store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    await r.start(CTX, number)
+    await settle(r)
+    transcript = store.games_[number]["transcript"]
+    scene, newcomer, asked = painter.painted
+    ring = "In orbit, black space: a white ship with a turning ring."
+    assert scene["source"] == "scene" and scene["words"] == ring and scene["place"] == ""
+    assert newcomer["source"] == "moment" and newcomer["place"] == ring
+    # Painted from the turn's own narration, under it.
+    assert transcript[newcomer["at"]]["text"] == "The lights flicker."
+    assert newcomer["words"] == "The lights flicker."
+    assert newcomer["people"]["Haris"] == "Bald, torn ear."
+    assert newcomer["people"]["Rook"] == "Wiry, a pilot's jacket."
+    assert asked["words"].startswith("Rook and a gray-braided woman")
+    assert painter.painted[1:] == [newcomer, asked]
+
+
+async def test_a_game_quiet_for_too_many_beats_paints_its_newest_narration() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter()
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, table = await r._load(CTX, number)
+
+    async def beat(text: str, status: str = "playing") -> None:
+        table.narrate(text)
+        await r._save(CTX, number, table, status, sent=0, campaign_id=7)
+
+    await beat("The hold is cold.")
+    for i in range(QUIET_BEATS - 1):
+        await beat(f"Beat {i}.")
+    # Neither a runner's notice nor a paused game counts or paints.
+    await beat("(The session ends here, at its budget. Resume to play on.)", "paused")
+    await beat('"Only talk."')
+    assert painter.painted == []
+    await beat('A hatch grinds open on a red-lit lab. "Who\'s there?"')
+    (quiet,) = painter.painted
+    assert quiet["source"] == "moment" and quiet["at"] == len(table.transcript) - 1
+    assert quiet["words"] == "A hatch grinds open on a red-lit lab."
+    # It counts again from there; a game whose pictures are off paints nothing.
+    painter.on = False
+    for i in range(QUIET_BEATS + 2):
+        await beat(f"Later {i}.")
+    assert len(painter.painted) == 1
+    # Nor does one paused or over, however long it has been quiet.
+    painter.on = True
+    for i in range(QUIET_BEATS + 2):
+        await beat(f"Paused {i}.", "paused")
+    assert len(painter.painted) == 1
+
+
+async def test_a_newcomer_with_pictures_off_or_no_new_narration_paints_nothing() -> None:
+    store = FakeStore()
+    world(store)
+    painter = FakePainter(on=False)
+    r = painted_runner(FakeLlm([]), store, painter)
+    number = await r.create_game(CTX, 7, kind="starter", title="x", seats=seats())
+    _row, table = await r._load(CTX, number)
+    table.narrate("A woman with a gray braid steps out.")
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
+    assert painter.painted == []
+    painter.on = True
+    table.narrate("A man in a torn coat follows her.")
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
+    assert [p["words"] for p in painter.painted] == ["A man in a torn coat follows her."]
+    # A second newcomer the same beat, with nothing newly narrated, is not painted again.
+    r._queue_picture(number, table, at=-1, source="moment", words="", auto=True)
+    await r._save(CTX, number, table, "playing", sent=0, campaign_id=7)
+    assert len(painter.painted) == 1
 
 
 async def test_pictures_off_offers_no_picture_tool_and_paints_nothing() -> None:
