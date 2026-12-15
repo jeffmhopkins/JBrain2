@@ -55,6 +55,20 @@
   --location: #6fb6b1;
   --location-tint: rgba(111, 182, 177, 0.13);
 
+  /* Box vitals lanes — the GPU graph's six features. The muted accents sat at one
+     lightness and chroma, so steel, green and teal ran together in a stacked column
+     (owner, 2026-12-15). These step brightness as well as hue (the owner's pick of three
+     mocks, `docs/mocks/vitals-lane-colors/`), so the four busiest lanes, chat, jobs,
+     images and music, are the furthest apart, and every pair, touching or not, clears the
+     color-blind and normal-vision separation checks. Light deepens each to clear 3:1 on
+     --bg and --surface. See DESIGN.md "Vitals lane colors". */
+  --lane-chat: #2f5fd0;
+  --lane-jobs: #c7e26b;
+  --lane-images: #e0469a;
+  --lane-music: #45d4e8;
+  --lane-games: #f0903c;
+  --lane-coder: #b07cf5;
+
   /* Syntax highlighting — the closed token set every code listing colors with (chat code
      blocks and the code_run view). Named by role so a listing never reaches for an accent
      directly. Dark uses the accents as-is; light deepens them (below). See
@@ -157,6 +171,12 @@
   --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
   --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
   --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+  --lane-chat: #1946b5;
+  --lane-jobs: #81980f;
+  --lane-images: #94055e;
+  --lane-music: #018492;
+  --lane-games: #9b540b;
+  --lane-coder: #9560d6;
   --map-void: #1e2024;
   --map-halo: rgba(8, 9, 11, 0.85);
   --map-plate: rgba(255, 255, 255, 0.92);
