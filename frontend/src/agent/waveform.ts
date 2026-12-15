@@ -5,15 +5,16 @@
 /** Bars a tile draws: dense enough to read as the sound's shape at a tile's width. */
 export const WAVE_BARS = 48;
 
-// Decoded PCM is what costs: ~30 min of a 64 kbps memo, which at the low decode rate
-// below is tens of MB of floats. Past this a file keeps its plain glyph card. Checked
-// before the fetch where the size is known (an upload's), and again on the bytes.
-export const MAX_WAVE_BYTES = 15 * 1024 * 1024;
+// Decoded PCM is what costs, and some engines decode at the file's own rate before
+// resampling, so the peak is the full-rate PCM: ~20 min of a 64 kbps memo is a few
+// hundred MB for a moment. Past this a file keeps its plain glyph card. Checked before
+// the fetch where the size is known (an upload's), and again on the bytes.
+export const MAX_WAVE_BYTES = 10 * 1024 * 1024;
 
 // A stalled tunnel must not hold the queue (and every tile behind it) for the page's life.
-const JOB_MS = 20_000;
+const FETCH_MS = 20_000;
 
-// 48 bars need nothing like 48 kHz: decoding at a low rate cuts the PCM several-fold.
+// 48 bars need nothing like 48 kHz: the buffer kept after a low-rate decode is small.
 // Older WebKit refuses offline rates under 22.05 kHz, hence the second try.
 const DECODE_RATES = [8000, 22050];
 
@@ -42,7 +43,10 @@ export function peaksOf(channels: readonly Float32Array[], bars = WAVE_BARS): nu
 // An offline context never claims the audio hardware, so there is nothing to close and
 // no per-page context limit (iOS) to run into.
 function offlineContext(): OfflineAudioContext | null {
-  const Ctor = window.OfflineAudioContext;
+  const Ctor =
+    window.OfflineAudioContext ??
+    (window as unknown as { webkitOfflineAudioContext?: typeof OfflineAudioContext })
+      .webkitOfflineAudioContext;
   if (!Ctor) return null;
   for (const rate of DECODE_RATES) {
     try {
@@ -72,26 +76,29 @@ const cache = new Map<string, Promise<number[] | null>>();
 // at once the moment the panel opens.
 let queue: Promise<unknown> = Promise.resolve();
 
+// The fetch alone is timed: a slow but moving decode is not a stall. A fetch that lands
+// after its deadline is dropped, never decoded, so it can't run beside the next job.
+function withDeadline<T>(p: Promise<T>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), FETCH_MS);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
 async function job(fetchBlob: () => Promise<Blob>): Promise<Outcome> {
-  let blob: Blob;
+  let blob: Blob | null;
   try {
-    blob = await fetchBlob();
+    blob = await withDeadline(fetchBlob());
   } catch {
     return "retry";
   }
+  if (!blob) return "retry";
   try {
     return (await decodePeaks(blob)) ?? "undrawable";
   } catch {
     return "undrawable";
   }
-}
-
-function withDeadline(p: Promise<Outcome>): Promise<Outcome> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<Outcome>((resolve) => {
-    timer = setTimeout(() => resolve("retry"), JOB_MS);
-  });
-  return Promise.race([p, late]).finally(() => clearTimeout(timer));
 }
 
 /** The sound's bars, or null when it can't be had (too big, undecodable, offline). Each
@@ -100,7 +107,7 @@ function withDeadline(p: Promise<Outcome>): Promise<Outcome> {
 export function loadPeaks(key: string, fetchBlob: () => Promise<Blob>): Promise<number[] | null> {
   const hit = cache.get(key);
   if (hit) return hit;
-  const run = queue.then(() => withDeadline(job(fetchBlob)));
+  const run = queue.then(() => job(fetchBlob));
   queue = run;
   const result = run.then((o) => {
     if (o === "retry") cache.delete(key);

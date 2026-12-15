@@ -87,14 +87,26 @@ describe("loadPeaks", () => {
   });
 
   it("forgets a fetch that failed or stalled, so the next look tries again", async () => {
-    stubDecoder(new Float32Array([1]));
+    const { decodeAudioData } = stubDecoder(new Float32Array([1]));
     expect(await loadPeaks("t:flaky", () => Promise.reject(new Error("offline")))).toBeNull();
     expect(await loadPeaks("t:flaky", async () => sound())).not.toBeNull();
     vi.useFakeTimers();
-    const stalled = loadPeaks("t:stall", () => new Promise<Blob>(() => {}));
+    let land: (b: Blob) => void = () => {};
+    const stalled = loadPeaks(
+      "t:stall",
+      () =>
+        new Promise<Blob>((r) => {
+          land = r;
+        }),
+    );
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await stalled).toBeNull();
     vi.useRealTimers();
+    // Bytes that arrive after the deadline are dropped, never decoded beside the next job.
+    const decodes = decodeAudioData.mock.calls.length;
+    land(sound());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(decodeAudioData.mock.calls.length).toBe(decodes);
     // The queue moved on, and the stalled sound is asked for again.
     expect(await loadPeaks("t:stall", async () => sound())).not.toBeNull();
   });
