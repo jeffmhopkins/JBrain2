@@ -1484,6 +1484,39 @@ OpenCode compacts. Because the base config now says the model takes images, the 
 decoder runs as `/usr/bin/python3 -I`, and each session has at most 12 new images
 re-encoded a minute, so one session cannot hold the supervisor's two decoder slots.
 
+#### Plan mode (2026-12-15)
+
+OpenCode lists its primary agents as ACP session modes: `build` (its default) and `plan`, its
+no-edit agent, which OpenCode tells it is in plan mode every turn and tells again when it
+moves back to build. The chat's mode bar over the composer picks one per turn (Build by
+default, the pick kept per session on the device), and the turn carries it (`/chat`'s
+`coder_mode`, the debug turn's `mode`). The runner sends `session/set_mode` before every
+prompt, not only on a change: OpenCode keeps a session's mode in memory only and sends no
+`current_mode_update`, so after an agent restart or a reload its mode is unknown until it is
+set. A refused `plan` interrupts the turn rather than letting it build; a refused `build` is
+logged and the turn runs. Once a plan turn has answered, **Build this plan** switches to Build
+and sends the approval. OpenCode's own `plan_exit` question is CLI-only, so the approval is
+ours.
+
+The plan agent's limits are in the image's config, not only its prompt, and they are a
+guardrail against an early edit, not a security boundary (the gVisor sandbox, the egress
+fence and the model route's allowlist are that). OpenCode merges the user's `permission` over
+each agent's own, so the base config's `"permission": "allow"` was undoing plan's `edit: deny`
+and its `task` limit. `agent.plan.permission` in `deploy/coder/opencode.json` denies `edit`
+(which hides edit, write and apply_patch from the model), `task` (a subagent takes its own
+agent's permissions, which are build's, so plan could otherwise delegate the edit), the
+background-command server's `shell_start` and `shell_send`, the desktop's click, drag, key and
+type, and every `bash` command but a list of reading ones (`ls`, `cat`, `rg`, `git
+log`/`diff`/`show`/`status` and the like), with any command holding a `>` and the writing or
+program-running flags of those (`--output`, `rg --pre`) denied (`git grep`, `tree` and `file`
+are left out: their writing flags can be spelled past a pattern). The
+bash list is best-effort: OpenCode matches each simple command, so a redirect on a compound
+command (`{ cat a; } > f`) is not seen. Plan still has `read`, `grep`, `glob`, `todowrite`,
+`skill`, `webfetch`, the jbrain tools and `shell_read`/`shell_list`/`shell_stop`. The tool
+recorder runs a plan-mode turn too and fails if the plan agent is sent a tool or schema the
+build agent is not, or any of the hidden ones; the plan set is a subset, so the route's
+allowlist is unchanged.
+
 #### C6b — progress
 
 *In progress. Part 1 built (2026-12-13): the switch. Part 2 built (2026-12-13): screenshots reach the model, and the PWA switch.*
@@ -1660,7 +1693,7 @@ types a secret into a page there, is outside what the box can fence.
 | …with diff content | `tool_view` with a **new** `diff` payload (path, old, new; capped) | the diff view |
 | …with terminal content | `tool_result` summary = the output's tail | the row's result |
 | `plan` | **new** `plan` event (entries with status) | the plan card |
-| `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` | none (consumed, logged) | — |
+| `user_message_chunk` (only during `session/load`), `available_commands_update`, `current_mode_update` (never sent by the pinned OpenCode; the runner sets the mode every turn instead, see Plan mode) | none (consumed, logged) | — |
 | `session/prompt` result `stopReason` | `done` | end of turn; `refusal`/`max_tokens` shown as the turn's note |
 | proxy usage (not ACP) | `usage` | context meter and sheet |
 | relay `_jbrain/subagent` `subagent_started` (not ACP) | `subagent_spawned` + `subagent_progress` | a row in the live sub-agent fan under the `task` call |

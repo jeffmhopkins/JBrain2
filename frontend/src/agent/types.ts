@@ -579,7 +579,13 @@ export interface ChatRequest {
   deferred_outcome?: boolean;
   /** The owner pressed Compact now: this turn trims the chat to its keep level first. */
   compact?: boolean;
+  /** A Coder chat's Plan/Build toggle: OpenCode's no-edit plan agent, or its build agent.
+   * Coder chats only; every other chat ignores it. */
+  coder_mode?: CoderMode;
 }
+
+/** The OpenCode agent a Coder turn runs as (its ACP session mode). */
+export type CoderMode = "build" | "plan";
 
 // --- Proposals (the review inbox; /api/proposals) ---
 

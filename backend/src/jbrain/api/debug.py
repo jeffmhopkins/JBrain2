@@ -3877,6 +3877,8 @@ async def coder_session_delete(request: Request, sid: str, _p: DebugDep) -> JobS
 
 class CoderTurnIn(BaseModel):
     message: str = Field(min_length=1, max_length=20_000)
+    # The PWA's Plan/Build toggle (OpenCode's ACP session mode); None keeps the agent's own.
+    mode: Literal["build", "plan"] | None = None
 
 
 _CODER_TURN_EVENTS = 2000
@@ -4073,7 +4075,7 @@ async def coder_session_turn(
     limits = await deps.limits()
     try:
         run_id, live = await runner.start_turn(
-            owner, row.session_id, body.message, max_live=limits.max_live
+            owner, row.session_id, body.message, max_live=limits.max_live, mode=body.mode
         )
     except coder_runner.TurnRefused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from None

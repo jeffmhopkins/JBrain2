@@ -650,36 +650,6 @@
 }
 
 /* the held-turn line and the stopped card */
-.coder-planline {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 6px 14px;
-  font: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  text-align: left;
-  border: 0;
-  border-top: 1px solid var(--border);
-  background: var(--bg);
-  cursor: pointer;
-}
-.coder-planline b {
-  font-weight: 500;
-  color: var(--text);
-}
-.coder-planline-now {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.coder-planline-n {
-  flex: none;
-}
 .coder-held {
   flex: none;
   display: flex;
@@ -781,4 +751,119 @@
   width: 100%;
   border: 0;
   background: var(--bg);
+}
+/* The row over the composer: the Build | Plan toggle and the plan's progress chip share one
+   line, so a phone keeps its transcript; on a stopped session the chip stands alone. */
+.coder-modebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+.coder-modeseg {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.coder-modeseg button {
+  min-height: 44px;
+  min-width: 58px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  cursor: pointer;
+}
+.coder-modeseg button.on {
+  background: var(--steel-tint);
+  border-color: var(--steel);
+  color: var(--steel-text);
+}
+/* Plan is the read-only agent, and read-only is amber (DESIGN.md mode coding). */
+.coder-modeseg button.on.plan {
+  background: var(--amber-tint);
+  border-color: var(--amber);
+  color: var(--warn-text);
+}
+.coder-modehint {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-micro);
+  line-height: 1.35;
+  color: var(--text-2);
+}
+.coder-buildplan {
+  flex: 1;
+  min-width: 0;
+}
+.coder-planline {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px 0 10px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--text);
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.coder-planring {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.coder-planring .trk {
+  stroke: var(--border);
+}
+.coder-planring .arc {
+  stroke: var(--green);
+}
+.coder-planring.all {
+  transform: none;
+}
+.coder-planring.all .arc {
+  fill: var(--green);
+}
+.coder-planring path {
+  stroke: var(--surface);
+  stroke-width: 1.8;
+}
+.coder-planline-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.coder-planline-now.all {
+  color: var(--text-2);
+}
+.coder-planline-n {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }

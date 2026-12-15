@@ -47,6 +47,10 @@ DESKTOP_OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_desktop_
 # apply_patch on a model id containing "gpt-" (tool/registry.ts), so a box model named
 # that way would need its own recording.
 RECORD_MODEL = "qwen3.8-flash-next"
+# What the plan agent (the Plan toggle) must not be sent: the tools that write a file, start a
+# command, or hand the work to a subagent (whose own permissions are build's) — `agent.plan` in
+# opencode.json denies them, which hides them from the model.
+PLAN_HIDDEN = frozenset({"edit", "write", "apply_patch", "shell_start", "shell_send", "task"})
 
 
 def _load(name: str) -> ModuleType:
@@ -166,6 +170,13 @@ def record(opencode: Path, out: Path) -> dict[str, Any]:
         raise SystemExit("a repo's skills or agents changed the tool schemas")
     bodies = plain + extras
     tools, fn_keys = tools_of(bodies)
+    # The Plan toggle's agent must send only tools already recorded, schemas unchanged (the
+    # route matches both), and none that write: `agent.plan` in opencode.json hides them.
+    plan_tools = tools_of(_run_once(fake, smoke, opencode, dockerfile, False, mode="plan"))[0]
+    if any(tools.get(name) != schema for name, schema in plan_tools.items()):
+        raise SystemExit("the plan agent sent a tool the build agent does not")
+    if PLAN_HIDDEN & plan_tools.keys():
+        raise SystemExit(f"the plan agent can write: {sorted(PLAN_HIDDEN & plan_tools.keys())}")
     mcp = json.loads(MCP_TOOLS.read_text())["tools"]
     missing = [t["name"] for t in mcp if not any(n.endswith(t["name"]) for n in tools)]
     if missing:
@@ -193,6 +204,7 @@ def _run_once(
     dockerfile: str,
     extras: bool,
     desktop: bool = False,
+    mode: str | None = None,
 ) -> list[dict[str, Any]]:
     """One ACP turn in a fresh home and repo; the completion bodies OpenCode sent."""
     with tempfile.TemporaryDirectory(prefix="coder-record-") as tmp:
@@ -235,6 +247,8 @@ def _run_once(
         try:
             smoke.initialize(client)
             new = client.request("session/new", {"cwd": str(repo), "mcpServers": []})
+            if mode is not None:
+                client.request("session/set_mode", {"sessionId": new["sessionId"], "modeId": mode})
             res = smoke.prompt(client, new["sessionId"], "Reply with OK.")
         finally:
             client.close()
