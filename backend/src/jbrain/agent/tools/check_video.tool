@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -52,7 +52,13 @@ data-duration="S" data-width="W" data-height="H">`; timed elements have `class="
 data-start and data-duration; `<script src="vendor/gsap.min.js"></script>` in the head and
 one paused GSAP timeline registered as `window.__timelines.main` (or CSS animations). No
 timers, no Math.random, no network, no http links. Fonts by installed name ("Noto Sans",
-"DejaVu Sans", "Noto Serif"). Assets only as `assets/<name>` from video_assets.
+"DejaVu Sans", "DejaVu Serif"; "Noto Serif" fails the lint). Assets only as `assets/<name>`
+from video_assets.
+
+Numbers come from a tool, not your thinking. Before you write the page or a revision, make one
+`run_python` call for every number it needs (positions, sizes, path points, timings, easing keyframes) and
+copy its output in. Never estimate a text's width: lay text out with CSS (flexbox, centering,
+`text-align`) so no width is needed, and let the stills show whether it fits.
 
 The loop is bounded: a draft takes 3 revisions (two lint fixes and one after the stills), and
 a chat starts at most 6 drafts and takes at most 3 rounds of stills an hour. Past either,
