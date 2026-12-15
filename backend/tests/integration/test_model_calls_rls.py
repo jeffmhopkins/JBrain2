@@ -325,7 +325,45 @@ async def test_speed_reads_medians_per_model_and_names_the_slowest(
     # One point per call, oldest first, at its own start time: no buckets to fragment.
     assert [p["decode_tps"] for p in qwen["points"]] == [100.0] * 5
     assert [p["at_ms"] for p in qwen["points"]] == sorted(p["at_ms"] for p in qwen["points"])
+    # Each point spans its call, so the graph can draw it as a step across the time it ran.
+    assert all(p["end_ms"] - p["at_ms"] == 10_000 for p in qwen["points"])
     assert len(found["slowest"]) == 5
+
+
+async def test_speed_thins_a_busy_models_points_across_the_whole_window(
+    wired: async_sessionmaker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """More calls than the cap: one per bin of the clock is kept, so the graph's line
+    spans the window instead of only its newest stretch, and holds still between polls."""
+    monkeypatch.setattr(model_calls, "_SPEED_POINTS", 4)
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller, model,"
+                " status, input_tokens, cached_tokens, output_tokens, prompt_ms, decode_ms,"
+                " kind) SELECT cast(:now AS timestamptz) - make_interval(secs => 60 * g),"
+                " :now - make_interval(secs => 60 * g) + interval '10 seconds',"
+                " :now - make_interval(secs => 60 * g) + interval '1 second',"
+                " 'assistant', 'thin', 'ok', 5000, 1000, 100, 1000, 1000,"
+                " 'Chat ' || g FROM generate_series(1, 10) g"
+            ),
+            {"now": now},
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=600, buckets=6, now=now)
+    (thin,) = found["models"]
+    starts = [p["at_ms"] for p in thin["points"]]
+    # Ten calls a minute apart, ten minutes cut into 150 s bins on the clock: one call a
+    # bin (a window's ends can each clip into a fifth), spread over the whole window, and
+    # the newest call always kept.
+    assert 3 <= len(starts) <= 5
+    assert starts[0] <= model_calls._ms(now - timedelta(seconds=420))
+    assert starts[-1] == model_calls._ms(now - timedelta(seconds=60))
+    # A poll a few seconds later keeps the calls it kept before (less any that aged out).
+    later = await model_calls.speed(
+        wired, OWNER, seconds=600, buckets=6, now=now + timedelta(seconds=5)
+    )
+    assert set(p["at_ms"] for p in later["models"][0]["points"]) <= set(starts)
 
 
 async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(

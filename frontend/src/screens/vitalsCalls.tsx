@@ -1,16 +1,14 @@
 // Box vitals: the model calls, each saying what it is, where it came from, why it ran, and
-// how fast it read and wrote (docs/mocks/vitals-v2/, mock A; the Speed tab from mock C).
+// how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
+// on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
 import { type ReactNode, useEffect, useState } from "react";
 
 import {
-  type CallSpeed,
   type CallTrace,
   type ModelCall,
   type ModelCallGroup,
   type ModelCalls,
-  type ModelSpeed,
-  type SpeedPoint,
   api,
 } from "../api/client";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
@@ -305,17 +303,21 @@ function More({
  *  the window, then, on request, the newest calls one by one. */
 export function CallsSection({
   calls,
+  slowest,
   rangeLabel,
   now,
   onOpen,
 }: {
   calls: ModelCalls | null;
+  /** The range's slowest on-box calls by decode speed, slowest first. */
+  slowest: ModelCall[];
   rangeLabel: string;
   now: number;
   onOpen: (call: ModelCall) => void;
 }) {
   const [all, setAll] = useState(false);
   const [each, setEach] = useState(false);
+  const [slow, setSlow] = useState(false);
   if (calls === null) return <p className="vitals-quiet">reading the model calls…</p>;
   const total = calls.groups.reduce((n, g) => n + g.calls, 0);
   const groups = [...calls.groups].sort(
@@ -381,6 +383,18 @@ export function CallsSection({
           </button>
           {each &&
             calls.calls.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)}
+          {slowest.length > 0 && (
+            <button
+              type="button"
+              className="vitals-more"
+              aria-expanded={slow}
+              onClick={() => setSlow((v) => !v)}
+            >
+              <span>{slow ? "Hide the slowest calls" : "Show the slowest calls"}</span>
+              <span className="hint">by decode speed</span>
+            </button>
+          )}
+          {slow && slowest.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)}
         </section>
       )}
       <p className="vitals-note">
@@ -624,154 +638,5 @@ function Field({ k, v, mono = false }: { k: string; v: string; mono?: boolean })
       <span className="k">{k}</span>
       <span className={`v${mono ? " mono" : ""}`}>{v}</span>
     </div>
-  );
-}
-
-// ---- the Speed tab ----------------------------------------------------------
-
-/** One speed per call across the same window as the graph above, its own scale (never two
- *  measures on one axis): a dot at each call's start time and a dashed line at the median.
- *  Dots, not bucketed medians: a bucket holding one call drew a lone tick and an empty one a
- *  gap, so a quiet window read as fragments, and the buckets moved as it polled. */
-function SpeedDots({
-  points,
-  pick,
-  median,
-  startMs,
-  endMs,
-  color,
-  label,
-}: {
-  points: SpeedPoint[];
-  pick: (p: SpeedPoint) => number | null;
-  median: number | null;
-  startMs: number;
-  endMs: number;
-  color: string;
-  label: string;
-}) {
-  const shown = points
-    .map((p) => ({ at: p.at_ms, v: pick(p) }))
-    .filter((p): p is { at: number; v: number } => p.v !== null && p.at >= startMs);
-  const top = Math.max(...shown.map((p) => p.v), median ?? 0, 1) * 1.15;
-  const y = (v: number) => 40 - (v / top) * 38;
-  const x = (at: number) => ((at - startMs) / Math.max(endMs - startMs, 1)) * 100;
-  return (
-    <div className="vc-speed-chart">
-      <span className="lbl">{label}</span>
-      {shown.length > 0 && <span className="top">top {formatRate(Math.round(top / 1.15))}</span>}
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={label}>
-        {median !== null && shown.length > 0 && (
-          <line x1={0} x2={100} y1={y(median)} y2={y(median)} className="median" />
-        )}
-        {shown.map((p, i) => (
-          <line
-            key={`${p.at}-${i}`}
-            x1={x(p.at)}
-            x2={x(p.at)}
-            y1={y(p.v)}
-            y2={y(p.v)}
-            className="dot"
-            style={{ stroke: color }}
-          />
-        ))}
-        <line x1={0} x2={100} y1={40} y2={40} className="base" />
-      </svg>
-    </div>
-  );
-}
-
-function ModelSpeedCard({
-  model,
-  startMs,
-  endMs,
-}: {
-  model: ModelSpeed;
-  startMs: number;
-  endMs: number;
-}) {
-  return (
-    <section className="card vc-speed">
-      <div className="vc-speed-head">
-        <b>{model.model}</b>
-        <span>
-          {model.local ? "on the GPU" : "cloud"} · {formatCount(model.calls)} calls
-        </span>
-      </div>
-      <div className="vc-metrics">
-        <Metric k="Decode, median" v={formatRate(model.decode_tps)} />
-        <Metric k="Prefill, median" v={formatRate(model.prefill_tps)} />
-        <Metric
-          k="From cache"
-          v={model.cache_reuse === null ? "—" : `${Math.round(model.cache_reuse * 100)}%`}
-        />
-        <Metric k="First word" v={model.ttft_ms === null ? "—" : formatDuration(model.ttft_ms)} />
-        <Metric k="Read" v={formatCount(model.input_tokens)} />
-        <Metric k="Written" v={formatCount(model.output_tokens)} />
-      </div>
-      {model.points.length > 0 && (
-        <>
-          <SpeedDots
-            label="Decode, each call (dashed: median)"
-            points={model.points}
-            pick={(p) => p.decode_tps}
-            median={model.decode_tps}
-            startMs={startMs}
-            endMs={endMs}
-            color="var(--amber)"
-          />
-          <SpeedDots
-            label="Prefill, each call"
-            points={model.points}
-            pick={(p) => p.prefill_tps}
-            median={model.prefill_tps}
-            startMs={startMs}
-            endMs={endMs}
-            color="var(--steel)"
-          />
-        </>
-      )}
-    </section>
-  );
-}
-
-export function SpeedSection({
-  speed,
-  rangeLabel,
-  edges,
-  now,
-  onOpen,
-}: {
-  speed: CallSpeed | null;
-  rangeLabel: string;
-  /** The graph's column grid on the box's clock, so these charts share its edges. */
-  edges: { startMs: number; endMs: number };
-  now: number;
-  onOpen: (call: ModelCall) => void;
-}) {
-  if (speed === null) return <p className="vitals-quiet">reading the speeds…</p>;
-  if (speed.models.length === 0) {
-    return <p className="vitals-quiet">No finished model calls in the last {rangeLabel}.</p>;
-  }
-  return (
-    <>
-      {speed.models.map((m) => (
-        <ModelSpeedCard key={m.model} model={m} startMs={edges.startMs} endMs={edges.endMs} />
-      ))}
-      {speed.slowest.length > 0 && (
-        <>
-          <div className="vitals-sec-head">Slowest calls, last {rangeLabel}</div>
-          <section className="vc-list">
-            {speed.slowest.map((c) => (
-              <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />
-            ))}
-          </section>
-        </>
-      )}
-      <p className="vitals-note">
-        Medians over finished calls big enough to time. Prefill counts only the prompt read fresh; a
-        prompt served from cache costs almost nothing.
-      </p>
-    </>
   );
 }
