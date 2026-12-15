@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,7 +14,7 @@ params:
       description: "Comma-separated style tags, in this order: genre, mood, instruments, timbre, era or reference, production, rhythm (e.g. \"ambient, sci-fi, calm, warm analog pads, distant chimes, soft sub pulse, spacious reverb, slow evolving\"). Never put BPM, key or time signature here: they have their own arguments."
     seconds:
       type: number
-      description: "Length in seconds, 10 to 480 (default 60). It renders at about 2x real time once warm, so 60 s takes about 30 s. Very long tracks (past 4 min) can repeat or wander, and the box may refuse one that will not fit beside the language model."
+      description: "Length in seconds, 10 to 480 (default 60; for a song, leave it out and the length is sized to the lyrics). It renders at about 2x real time once warm, so 60 s takes about 30 s. Very long tracks (past 4 min) can repeat or wander, and the box may refuse one that will not fit beside the language model."
     bpm:
       type: integer
       description: "Tempo, 40 to 200 (optional; default 90). Ambient beds sit around 60-90, tension 100-130, combat 130-170."
@@ -64,3 +64,7 @@ arguments, never in the prompt.
 You cannot hear the result. Describe it from what you asked for, and offer a new seed or a
 changed prompt if the owner wants another take. If the box is short on memory the tool refuses
 with the numbers and nothing is unloaded: tell the owner, and offer a shorter track.
+
+A song needs room for its words: about two bars a sung line. ACE-Step silently drops lines that
+do not fit, so a `seconds` too short for the lyrics is refused with the length they need; leave
+`seconds` out for a song unless the owner asked for a length.

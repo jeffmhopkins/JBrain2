@@ -172,8 +172,19 @@ export interface DraftCall {
   tail: string;
 }
 
-/** How much of a draft call's arguments the transcript keeps for its live preview. */
-export const DRAFT_TAIL_CHARS = 2000;
+/** How much of a draft call's arguments the transcript keeps for its live preview. Past it,
+ * the front half is dropped at once, so the window reflows rarely: trimming a little off the
+ * front on every delta rewrapped the whole wrapped paragraph each time, and the owner saw the
+ * window's four lines replaced instead of scrolling (2026-12-15). */
+export const DRAFT_TAIL_CHARS = 24_000;
+
+function trimDraft(tail: string): string {
+  if (tail.length <= DRAFT_TAIL_CHARS) return tail;
+  const kept = tail.slice(-DRAFT_TAIL_CHARS / 2);
+  // Start on a line the argument began, when it has one, so the kept text reads whole.
+  const line = kept.search(/\\n|\n/);
+  return line >= 0 && line < 2000 ? kept.slice(line).replace(/^(\\n|\n)/, "") : kept;
+}
 
 export interface TranscriptMessage {
   role: "user" | "assistant";
@@ -336,13 +347,22 @@ export function applyEvent(
       next.thinking = next.text === "";
       break;
     case "tool_call_delta": {
-      const same = next.draftCall?.index === event.index;
-      const tail = (same ? (next.draftCall?.tail ?? "") : "") + event.text;
+      const prev = next.draftCall;
+      const same = prev?.index === event.index;
+      // A round's next call goes on in the same window under a line naming it, rather than
+      // replacing the window: two calls written back to back looked like one whose lines
+      // were wiped (owner, 2026-12-15).
+      const lead = !prev
+        ? ""
+        : same
+          ? prev.tail
+          : `${prev.tail}\n\n· ${event.name || "next call"}\n`;
+      const tail = lead + event.text;
       next.draftCall = {
         index: event.index,
         name: event.name || (same ? (next.draftCall?.name ?? "") : ""),
         chars: event.chars,
-        tail: tail.length > DRAFT_TAIL_CHARS ? tail.slice(-DRAFT_TAIL_CHARS) : tail,
+        tail: trimDraft(tail),
       };
       // `thinking` is left as it is: the trace shows the draft and opens for it on its own
       // (ActivityLine), so a call landing after answer text still opens Worked.
