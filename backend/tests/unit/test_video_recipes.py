@@ -827,3 +827,27 @@ def test_a_clip_shot_shows_only_inside_its_own_time(transition: str) -> None:
     assert data[0][4] == -1 and data[2][4] == -1
     assert "if(s[0]>0){gsap.set(q,{autoAlpha:0});tl.set(q,{autoAlpha:1},s[0]);}" in page.html
     assert "tl.set(q,{autoAlpha:0},s[4])" in page.html
+
+
+@pytest.mark.parametrize(
+    ("color", "pair"),
+    [
+        ("purple and cyan", ("purple", "cyan")),
+        ("#a855f7 to #22d3ee", ("#a855f7", "#22d3ee")),
+        ("rgb(1, 2, 3), teal", ("rgb(1, 2, 3)", "teal")),
+        (["red", "blue"], ("red", "blue")),
+        ("teal", ("teal", "teal")),
+    ],
+)
+def test_spectrum_blends_two_colors_the_owner_names(color: object, pair: tuple[str, str]) -> None:
+    # On the box Jerv was refused twice for "purple and cyan" before settling on one.
+    page = build_recipe(
+        "spectrum", {"color": color}, _manifest(track=_track()), width=640, height=360
+    )
+    assert f'"{pair[0]}"' in page.html and f'"{pair[1]}"' in page.html
+
+
+@pytest.mark.parametrize("color", ["red, green, blue", "linear-gradient(red, blue)", ""])
+def test_spectrum_refuses_what_is_not_one_or_two_colors(color: str) -> None:
+    with pytest.raises(RecipeError, match="one or two CSS colors"):
+        build_recipe("spectrum", {"color": color}, _manifest(track=_track()), width=640, height=360)
