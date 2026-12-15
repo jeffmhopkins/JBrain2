@@ -4301,6 +4301,37 @@ export interface GeneratedMusicOut {
   inLibrary: boolean;
   /** Whether it has cover art (`fetchMusicCover`), made only when the owner asks. */
   cover: boolean;
+  /** The lyric check's summary, without its heard words (`getMusicLyrics` has those); null
+   *  for a track never checked. */
+  lyricCheck?: LyricCheck | null;
+}
+
+/** One lyric line and what became of it in the render (music/lyric_check.py). Times are ms
+ *  into the track, null for a line never heard; `heard` is what the speech recognizer heard. */
+export interface LyricLine {
+  n: number;
+  text: string;
+  section: string;
+  status: "sung" | "changed" | "skipped";
+  start_ms: number | null;
+  end_ms: number | null;
+  confidence: number;
+  heard: string;
+}
+
+/** A track's lyric check: `running` while the box listens, `none` before any check, `failed`
+ *  with the owner's words in `error`. Keys are the stored JSON's own (snake case). */
+export interface LyricCheck {
+  version: number;
+  state: "none" | "running" | "done" | "failed";
+  checked_at?: string;
+  /** The share of lines sung or changed, 0 to 1. */
+  coverage?: number;
+  /** "model" when the language model settled the doubtful lines. */
+  by?: "model" | "alignment";
+  lines?: LyricLine[];
+  words?: { t: string; s: number; e: number; c: number }[];
+  error?: string;
 }
 
 /** What the library may change about a track (`PATCH /api/music/generated/{id}`); an absent
@@ -10118,6 +10149,21 @@ export const api = {
   async fetchChatAttachment(id: string): Promise<Blob> {
     const response = await request(chatAttachmentUrl(id));
     return response.blob();
+  },
+
+  /** A track's whole lyric check (`state: none` before any). */
+  async getMusicLyrics(id: string): Promise<LyricCheck> {
+    const response = await request(`/api/music/generated/${encodeURIComponent(id)}/lyrics`);
+    return (await response.json()) as LyricCheck;
+  },
+
+  /** Check a track's lyrics again, in the background; poll `getMusicLyrics`. */
+  async checkMusicLyrics(id: string): Promise<LyricCheck> {
+    const response = await request(
+      `/api/music/generated/${encodeURIComponent(id)}/lyrics`,
+      jsonInit("POST", {}),
+    );
+    return (await response.json()) as LyricCheck;
   },
 
   async fetchMusicAudio(id: string): Promise<Blob> {

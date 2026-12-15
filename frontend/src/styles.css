@@ -39480,6 +39480,185 @@ button.plan-task-head {
   overflow-wrap: anywhere;
   color: var(--text-2);
 }
+/* The lyric check (screens/LyricSheet.tsx, docs/mocks/lyric-check pick A): a chip with the
+   share of lines sung, opening a timed lyric sheet that follows the playhead. Teal when every
+   line was sung, amber when some were skipped. Shared by the chat card and the launcher. */
+.lyc {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lyc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lyc-pill {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+button.lyc-pill {
+  cursor: pointer;
+}
+.lyc-pill.ok {
+  color: var(--teal);
+  border-color: color-mix(in srgb, var(--teal) 40%, transparent);
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+}
+.lyc-pill.warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-tint);
+}
+.lyc-caret {
+  display: inline-flex;
+  transition: transform 0.15s;
+}
+.lyc-caret.open {
+  transform: rotate(180deg);
+}
+.lyc-spin {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--text-3);
+  border-top-color: var(--teal);
+  animation: lyc-spin 1s linear infinite;
+}
+@keyframes lyc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lyc-why {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.lyc-again {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.lyc-sheet {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.lyc-sec {
+  padding: 8px 8px 2px;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.lyc-line {
+  display: flex;
+  width: 100%;
+  gap: 10px;
+  align-items: baseline;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.lyc-line:disabled {
+  cursor: default;
+}
+.lyc-line.now {
+  background: color-mix(in srgb, var(--teal) 13%, transparent);
+}
+.lyc-tm {
+  flex: none;
+  width: 36px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.lyc-tx {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lyc-line.skip {
+  color: var(--amber);
+}
+.lyc-line.skip .lyc-words {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--amber) 60%, transparent);
+}
+.lyc-tag {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-micro);
+  vertical-align: 1px;
+  color: var(--text-2);
+}
+.lyc-line.skip .lyc-tag {
+  color: var(--amber);
+}
+.lyc-heard {
+  display: block;
+  font-size: var(--fs-micro);
+  font-style: italic;
+  color: var(--text-3);
+}
+.lyc-retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  font-size: var(--fs-secondary);
+}
+.lyc-retry .lyc-again {
+  margin-left: auto;
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+}
+.lyc-pill:focus-visible,
+.lyc-again:focus-visible,
+.lyc-line:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lyc-caret,
+  .lyc-spin {
+    transition: none;
+    animation: none;
+  }
+}
 .fb-shell .bubble.ai:has(.tv-music) {
   width: 100%;
 }
