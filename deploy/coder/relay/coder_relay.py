@@ -103,8 +103,11 @@ DESKTOP_CONFIG_CAP = 16 * 1024
 # the supervisor sets): the image's config names a fixed 64k, which compacted a session
 # every ~32k tokens on a slot that holds far more. Bounded as the supervisor bounds it.
 CONTEXT_RANGE = range(4096, (1 << 20) + 1)
-# The image config's own output limit, restated: the overlay replaces `limit` whole.
+# The image config's output limit, kept to a quarter of a small window: OpenCode compacts
+# once a prompt passes the window less the output, so 32k of a 32k window is every step.
 CONTEXT_OUTPUT = 32768
+# Checked as the supervisor checks it before it is a key in the agent's config.
+MODEL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # A launcher that ran this long before it died starts its backoff again.
 DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
@@ -171,7 +174,8 @@ class Config:
     # Empty without the desktop; `main` sets both from CODER_DESKTOP.
     desktop: tuple[str, ...] = ()
     desktop_config: str = DESKTOP_CONFIG
-    # The model's window for OpenCode; None keeps the image config's.
+    # The session model and its window for OpenCode; no window keeps the image config's.
+    model: str = ""
     context: int | None = None
     apt_restore: str = "/usr/local/bin/coder-apt-restore"
 
@@ -734,10 +738,13 @@ def agent_overlay(config: Config) -> str | None:
     """OPENCODE_CONFIG_CONTENT: the desktop's overlay, and the model's real window. The
     desktop's text goes as it was read when there is no window to add."""
     desktop = desktop_overlay(config)
-    if config.context is None:
+    if config.context is None or not MODEL_NAME_RE.fullmatch(config.model):
         return desktop
-    limit = {"context": config.context, "output": CONTEXT_OUTPUT}
-    window = {"provider": {"jbrain": {"models": {"{env:CODER_MODEL}": {"limit": limit}}}}}
+    # The model named outright: nothing shows OpenCode expands `{env:…}` in this overlay
+    # as it does in the config file, and an unexpanded key would set a model no one runs.
+    output = min(CONTEXT_OUTPUT, config.context // 4)
+    limit = {"context": config.context, "output": output}
+    window = {"provider": {"jbrain": {"models": {config.model: {"limit": limit}}}}}
     return json.dumps(_merge(json.loads(desktop) if desktop else {}, window))
 
 
@@ -1310,7 +1317,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     desktop = os.environ.get("CODER_DESKTOP") == "1"
     context = parse_context(os.environ.get("CODER_CONTEXT"))
-    asyncio.run(run(Config(desktop=DESKTOP_ARGV if desktop else (), context=context)))
+    config = Config(
+        desktop=DESKTOP_ARGV if desktop else (),
+        model=os.environ.get("CODER_MODEL", ""),
+        context=context,
+    )
+    asyncio.run(run(config))
     return 0
 
 

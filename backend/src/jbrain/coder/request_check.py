@@ -421,6 +421,8 @@ COMPACTION_ASKS = (
     "Create a new anchored summary from the conversation history",
     "Construct a new summary that combines both.",
 )
+# How that user prompt opens, so an owner's message quoting an ask is not one.
+COMPACTION_HEAD = "Here is the conversation so far:"
 
 
 def _text_of(content: object) -> str:
@@ -439,7 +441,10 @@ def is_compaction(messages: list[dict[str, Any]]) -> bool:
     if system is not None and _text_of(system["content"]).lstrip().startswith(COMPACTION_SYSTEM):
         return True
     last = messages[-1]
-    return last["role"] == "user" and any(a in _text_of(last["content"]) for a in COMPACTION_ASKS)
+    if last["role"] != "user":
+        return False
+    text = _text_of(last["content"])
+    return text.lstrip().startswith(COMPACTION_HEAD) and any(a in text for a in COMPACTION_ASKS)
 
 
 def check_completion(

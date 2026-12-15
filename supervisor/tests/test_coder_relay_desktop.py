@@ -433,24 +433,40 @@ def test_the_window_is_read_within_the_supervisor_s_bounds(
 
 
 WINDOW = {"limit": {"context": 1 << 20, "output": 32768}}
+MODEL = "qwen4-35b-a3b"
 
 
 def test_the_window_alone_overlays_the_session_model(tmp_path: Path) -> None:
-    got = relay.agent_overlay(config(tmp_path, context=1 << 20))
-    assert json.loads(got) == {
-        "provider": {"jbrain": {"models": {"{env:CODER_MODEL}": WINDOW}}}
-    }
+    got = relay.agent_overlay(config(tmp_path, model=MODEL, context=1 << 20))
+    assert json.loads(got) == {"provider": {"jbrain": {"models": {MODEL: WINDOW}}}}
+
+
+def test_a_small_window_keeps_room_for_the_prompt(tmp_path: Path) -> None:
+    got = relay.agent_overlay(config(tmp_path, model=MODEL, context=32768))
+    limit = json.loads(got)["provider"]["jbrain"]["models"][MODEL]["limit"]
+    assert limit == {"context": 32768, "output": 8192}
 
 
 def test_the_window_merges_into_the_desktop_overlay(tmp_path: Path) -> None:
     got = relay.agent_overlay(
-        config(tmp_path, desktop=("x",), desktop_config=str(OVERLAY), context=1 << 20)
+        config(
+            tmp_path,
+            desktop=("x",),
+            desktop_config=str(OVERLAY),
+            model=MODEL,
+            context=1 << 20,
+        )
     )
     data = json.loads(got)
-    model = data["provider"]["jbrain"]["models"]["{env:CODER_MODEL}"]
-    assert model["limit"] == WINDOW["limit"]
-    assert model["modalities"] == {"input": ["text", "image"], "output": ["text"]}
+    models = data["provider"]["jbrain"]["models"]
+    assert models[MODEL] == WINDOW
+    assert models["{env:CODER_MODEL}"]["modalities"]["input"] == ["text", "image"]
     assert "desktop" in data["mcp"]
+
+
+@pytest.mark.parametrize("model", ["", "-bad", "a/b"])
+def test_no_window_without_a_checked_model(tmp_path: Path, model: str) -> None:
+    assert relay.agent_overlay(config(tmp_path, model=model, context=1 << 20)) is None
 
 
 def test_no_window_and_no_desktop_is_no_overlay(tmp_path: Path) -> None:

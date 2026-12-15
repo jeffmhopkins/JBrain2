@@ -682,6 +682,9 @@ class CoderRunner:
         status: str,
     ) -> None:
         ctx = owner_ctx(turn.owner_id)
+        # A completion starting from here (the after-window) is no step of this turn: its
+        # row would follow the turn's `done` and never close.
+        turn.translator = None
         if status != "done":
             self.deps.registry.abort_streams(turn.sid)
         # A normal end leaves its streams (OpenCode's title call) to finish inside the

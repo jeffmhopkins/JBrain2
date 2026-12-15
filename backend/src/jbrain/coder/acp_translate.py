@@ -101,7 +101,7 @@ WRITE_TOOL: Final = "write"
 ASK_TOOL: Final = "jbrain_ask"
 # OpenCode's context compaction, shown as one row (the frontend's `coder.compact` label)
 # whose result is the summary, rather than as the reply it would otherwise stream as. Its id
-# is one no ACP tool call has, so a sandbox's own call cannot collide with it.
+# prefix is refused on an ACP call (`_tool_id`), so a sandbox's own call cannot take it.
 COMPACT_TOOL: Final = "coder.compact"
 COMPACT_ID: Final = "jbrain-compaction-"
 # How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
@@ -140,7 +140,12 @@ def _locations(value: object) -> list[str]:
 
 
 def _tool_id(value: object) -> str | None:
-    if isinstance(value, str) and 0 < len(value) <= MAX_ID and value.isprintable():
+    if (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_ID
+        and value.isprintable()
+        and not value.startswith(COMPACT_ID)
+    ):
         return value
     return None
 
@@ -276,6 +281,13 @@ class Translator:
             raise TurnCapExceeded
         return events
 
+    def _swallow(self, text: str) -> None:
+        """Folded text still counts toward the turn's cap: a sandbox that fakes a
+        compaction and streams on must be cut as one that streams prose is."""
+        self.size += len(text)
+        if self.size > self.cap:
+            raise TurnCapExceeded
+
     async def feed(self, update: object) -> list[ChatEvent]:
         """The chat events for one `session/update`'s `update` object."""
         if not isinstance(update, dict):
@@ -285,6 +297,7 @@ class Translator:
         if kind == "agent_message_chunk":
             text = _content_text(update.get("content"))
             if self.compact_id is not None:
+                self._swallow(text)
                 # One past the cap, so `end_compaction`'s `tail` still sees a cut.
                 self.summary = (self.summary + text)[-(OUTPUT_TAIL + 1) :]
                 return []
@@ -292,6 +305,7 @@ class Translator:
         if kind == "agent_thought_chunk":
             text = _content_text(update.get("content"))
             if self.compact_id is not None:
+                self._swallow(text)
                 return []
             return self._charge([ReasoningDelta(text=text)]) if text else []
         if kind == "tool_call":
@@ -336,7 +350,7 @@ class Translator:
 
     def finish(self) -> list[ChatEvent]:
         """A turn that ended cleanly while compacting: its summary row is done."""
-        return [self.end_compaction()] if self.compact_id is not None else []
+        return self._charge([self.end_compaction()]) if self.compact_id is not None else []
 
     def _text_delta(self, text: str) -> TextDelta:
         """OpenCode streams each stretch of prose between tool calls with no break of its

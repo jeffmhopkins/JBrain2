@@ -486,12 +486,18 @@ def test_only_the_newest_images_are_kept() -> None:
                 {
                     "role": "user",
                     "content": [
-                        {"type": "text", "text": f"<conversation/>\n{rc.COMPACTION_ASKS[1]}"}
+                        {
+                            "type": "text",
+                            "text": f"{rc.COMPACTION_HEAD}\n<c/>\n{rc.COMPACTION_ASKS[1]}",
+                        }
                     ],
                 },
             ],
             True,
         ),
+        # An owner's message quoting the ask is not OpenCode's prompt.
+        ([{"role": "user", "content": f"why does it say {rc.COMPACTION_ASKS[0]}?"}], False),
+        ([{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}], False),
         # The ask quoted earlier in the chat is not this call being a compaction.
         (
             [
