@@ -163,7 +163,7 @@ describe("generated_music card", () => {
     show(card());
     await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalledWith(id));
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
     expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
     expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
   });
@@ -171,7 +171,7 @@ describe("generated_music card", () => {
   it("shows a track already added as in the library", async () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
     show(card());
-    expect(await screen.findByText("In library")).toBeInTheDocument();
+    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
   });
 
   it("says so when the add fails, and lets it be tried again", async () => {
