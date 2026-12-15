@@ -2920,3 +2920,18 @@ async def test_a_second_loop_in_a_turn_ends_it() -> None:
     ]
     assert DoneEvent(stop_reason="repetition") in events
     assert len(fake.stream_calls) == 2
+
+
+@pytest.mark.parametrize(
+    "guardrails",
+    [Guardrails(max_steps=1), Guardrails(max_cost_tokens=15)],
+    ids=["last-step", "over-budget"],
+)
+async def test_a_loop_with_no_room_to_retry_ends_the_turn(guardrails: Guardrails) -> None:
+    router, fake = stream_router_with([LlmTurn("", (), "repetition", LlmUsage(10, 5))])
+    events = await collect(AgentLoop(router, registry_with(), guardrails=guardrails))
+    assert [e for e in events if isinstance(e, LoopStoppedEvent)] == [
+        LoopStoppedEvent(retrying=False)
+    ]
+    assert DoneEvent(stop_reason="repetition") in events
+    assert len(fake.stream_calls) == 1

@@ -1531,14 +1531,14 @@ class AgentLoop:
             # In-process and bounded (agent/prompt_capture.py) — an assembled prompt is
             # a verbatim copy of everything the turn retrieved, so it is deliberately
             # not written to a table that backups would then carry.
+            sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
+            nudge = False
             record_prompt(
                 run_id,
                 system=system_prompt,
-                messages=[_prompt_message(m) for m in messages],
+                messages=[_prompt_message(m) for m in sent],
                 tools=[t.name for t in tools],
             )
-            sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
-            nudge = False
             async for part in self._router.converse_stream(
                 self._task,
                 system=system_prompt,
@@ -1663,7 +1663,15 @@ class AgentLoop:
                     slot=self._slot_name,
                 )
 
-            if turn.stop_reason == "repetition" and loop_retries < _LOOP_RETRIES:
+            # A retry needs a step and budget left: a looping round is usually a long one,
+            # and one that can't rerun ends the turn as the loop it was.
+            if (
+                turn.stop_reason == "repetition"
+                and loop_retries < _LOOP_RETRIES
+                and _step < self._g.max_steps - 1
+                and cost < self._g.max_cost_tokens
+                and not self._tree_exhausted(tree, depth)
+            ):
                 # The round looped and nothing of it ran. Its answer text, if it wrote any, is
                 # not an answer: it moves to the thinking trace, and the round runs again with
                 # a note telling the model what happened. It is never recorded as a round.

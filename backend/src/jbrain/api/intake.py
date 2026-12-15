@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from jbrain import model_calls
 from jbrain.agent.agents import agent_for_intake
-from jbrain.agent.contracts import TextDelta, UsageEvent
+from jbrain.agent.contracts import ReasoningReclassify, TextDelta, UsageEvent
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.toolregistry import ToolRegistry
@@ -505,6 +505,12 @@ async def intake_chat(
                 ):
                     if isinstance(ev, TextDelta):
                         answer.append(ev.text)
+                    elif isinstance(ev, ReasoningReclassify):
+                        # A looped round's text is withdrawn before the retry; keep it out of
+                        # the stored transcript too (the page drops it from the screen).
+                        said = "".join(answer)
+                        if ev.text and said.endswith(ev.text):
+                            answer[:] = [said[: -len(ev.text)]]
                     elif isinstance(ev, UsageEvent):
                         cost += ev.input_tokens + ev.output_tokens
                     yield f"data: {ev.model_dump_json()}\n\n".encode()

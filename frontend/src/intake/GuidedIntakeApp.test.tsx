@@ -62,6 +62,22 @@ describe("GuidedIntakeApp", () => {
     expect(confirm).toHaveBeenCalledWith("Carol");
   });
 
+  it("drops a looped round's text when the step is redone", async () => {
+    vi.spyOn(api, "intakeRedeem").mockResolvedValue(CONFIG);
+    vi.spyOn(api, "intakeChat").mockImplementation(async function* (): AsyncGenerator<ChatEvent> {
+      yield { type: "text_delta", text: "la la la" };
+      yield { type: "reasoning_reclassify", text: "la la la" };
+      yield { type: "loop_stopped", retrying: true };
+      yield { type: "text_delta", text: "What is your email?" };
+      yield { type: "done", stop_reason: "end_turn" };
+    } as typeof api.intakeChat);
+    render(<GuidedIntakeApp />);
+    fireEvent.change(await screen.findByLabelText(/Your name/), { target: { value: "Carol" } });
+    fireEvent.click(screen.getByRole("button", { name: /Begin interview/ }));
+    expect(await screen.findByText("What is your email?")).toBeInTheDocument();
+    expect(screen.queryByText(/la la la/)).not.toBeInTheDocument();
+  });
+
   it("shows the dead-link state when there is no secret", async () => {
     url.secret = null;
     render(<GuidedIntakeApp />);
