@@ -1589,10 +1589,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "358ebfa8562aabab208b23355e3b01b4780faf9d0a8067a4814445663ce675b0",
         ),
+        # v3: a page's numbers come from one run_python call; "DejaVu Serif", not "Noto Serif".
         "check_video.tool": (
             "check_video",
-            2,
-            "5ae6a0a5056e9f8bf8cd5e0319bdfe654cfab05e581bc628569540fc373cf8b2",
+            3,
+            "35b41e978db7d94313925e0715d55b0256adc31e1476e98c2a54040ba412ab2f",
         ),
         "read_video.tool": (
             "read_video",

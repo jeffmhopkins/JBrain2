@@ -374,15 +374,6 @@ def _colors(p: _Params, key: str) -> tuple[str, str] | None:
     return first, last
 
 
-def _color(p: _Params, key: str) -> str:
-    value = p.p.get(key)
-    if value is None:
-        return ""
-    if not isinstance(value, str) or not _COLOR.match(value.strip()):
-        raise RecipeError(f"{key} must be a CSS color like #8ad8ff or teal.")
-    return value.strip()
-
-
 # ---------------------------------------------------------------------------------------------
 # Time grids
 
