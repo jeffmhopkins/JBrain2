@@ -60,7 +60,7 @@
      (owner, 2026-12-15: "they kind of mush together"). These are a validated categorical
      set (lightness band, chroma floor, CVD and normal-vision separation for each pair that
      touches in the stack's order), so they keep their hue family but stand apart. Light
-     uses the same hues stepped for the light surface. See DESIGN.md "Vitals detail". */
+     deepens the same hues to clear 3:1 on its surface. See DESIGN.md "Vitals lane colors". */
   --lane-chat: #338ced;
   --lane-games: #d28e05;
   --lane-images: #e24d8b;
@@ -171,11 +171,11 @@
   --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
   --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
   --lane-chat: #257de0;
-  --lane-games: #f2a600;
-  --lane-images: #ee7fac;
+  --lane-games: #b87d00;
+  --lane-images: #d6407c;
   --lane-jobs: #008a17;
   --lane-coder: #6a4ce2;
-  --lane-music: #00b894;
+  --lane-music: #00987a;
   --map-void: #1e2024;
   --map-halo: rgba(8, 9, 11, 0.85);
   --map-plate: rgba(255, 255, 255, 0.92);

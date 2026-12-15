@@ -194,11 +194,11 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
 | Token | Dark | Light | Lane |
 |---|---|---|---|
 | `--lane-chat` | `#338CED` | `#257DE0` | Chat & assistant |
-| `--lane-games` | `#D28E05` | `#F2A600` | Games & creatures |
-| `--lane-images` | `#E24D8B` | `#EE7FAC` | Images |
+| `--lane-games` | `#D28E05` | `#B87D00` | Games & creatures |
+| `--lane-images` | `#E24D8B` | `#D6407C` | Images |
 | `--lane-jobs` | `#0AAC23` | `#008A17` | Background jobs |
 | `--lane-coder` | `#9887EF` | `#6A4CE2` | Coder |
-| `--lane-music` | `#00A888` | `#00B894` | Music |
+| `--lane-music` | `#00A888` | `#00987A` | Music |
 
 ## Typography
 
