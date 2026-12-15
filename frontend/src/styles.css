@@ -16693,30 +16693,26 @@ button.small {
   color: var(--steel);
 }
 
-/* Artifacts panel (left swipe in a chat): a conversation's images, audio, reports and
-   files. Stills sit in a square-tile grid (a shelf you scan by eye); everything else is a
-   row whose glyph tint says what it is (steel image, violet audio, amber video, green
-   report, neutral file). */
-.fb-shell .art-sect {
-  font-size: var(--fs-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  margin: calc(6px * var(--font-scale)) calc(2px * var(--font-scale)) 0;
-}
-/* A masonry of two columns: each still keeps its own shape, whole and uncropped (a
-   rendered page's caption or stat panel sits at its edge, and a square crop cut exactly
-   that off; a letterboxed square wasted most of a tall page's tile). */
+/* Artifacts panel (left swipe in a chat): everything a conversation made or was given,
+   on ONE shelf in the chat's order, newest first, read row by row (owner 2026-12-15:
+   "mix the types together always in chronological order"). Justified rows: each tile
+   grows in proportion to its shape (`flex-grow` = width / height, set inline), so a row
+   shares one height and every picture keeps its own aspect ratio, whole and uncropped.
+   What isn't a picture is a square card whose glyph tint says what it is (violet audio,
+   amber video, green report, steel crop set, neutral file). */
 .fb-shell .art-grid {
-  columns: 2;
-  column-gap: calc(6px * var(--font-scale));
+  --art-row-h: calc(120px * var(--font-scale));
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .art-grid-end {
+  flex-grow: 10;
 }
 .fb-shell .art-tile {
   position: relative;
   display: block;
-  width: 100%;
-  margin: 0 0 calc(6px * var(--font-scale));
-  break-inside: avoid;
+  min-width: 0;
   padding: 0;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -16724,20 +16720,63 @@ button.small {
   background: var(--surface-2);
   color: var(--text-2);
   font: inherit;
+  text-align: left;
+  text-decoration: none;
 }
 .fb-shell .art-tile img {
   width: 100%;
   height: auto;
   display: block;
 }
-.fb-shell .art-tile-set {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.fb-shell .art-card {
   aspect-ratio: 1 / 1;
-  padding: calc(6px * var(--font-scale));
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(10px * var(--font-scale));
+}
+.fb-shell .art-card-ic {
+  display: grid;
+  place-items: center;
+  width: calc(32px * var(--font-scale));
+  height: calc(32px * var(--font-scale));
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text-2);
+  flex: none;
+}
+.fb-shell .art-audio .art-card-ic {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.fb-shell .art-video .art-card-ic {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.fb-shell .art-report .art-card-ic {
+  background: var(--green-tint);
+  color: var(--green);
+}
+.fb-shell .art-image .art-card-ic {
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.fb-shell .art-card-title {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   font-size: var(--fs-micro);
-  text-align: center;
+  line-height: 1.35;
+  color: var(--text);
+}
+.fb-shell .art-card-kind {
+  font-size: calc(10px * var(--font-scale));
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 /* Top-left: a page's caption sits at its bottom edge, and the tag must not cover it. */
 .fb-shell .art-tile-tag {
@@ -16749,62 +16788,6 @@ button.small {
   border-radius: 999px;
   background: var(--scrim);
   color: var(--text);
-}
-.fb-shell .art-row {
-  display: flex;
-  align-items: center;
-  gap: calc(12px * var(--font-scale));
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale));
-  text-align: left;
-  color: var(--text);
-  font: inherit;
-  text-decoration: none;
-  min-width: 0;
-}
-.fb-shell .art-ic {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: calc(36px * var(--font-scale));
-  height: calc(36px * var(--font-scale));
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--text-2);
-}
-.fb-shell .art-ic.art-image {
-  background: var(--steel-tint);
-  color: var(--steel);
-}
-.fb-shell .art-ic.art-audio {
-  background: var(--violet-tint);
-  color: var(--violet);
-}
-.fb-shell .art-ic.art-video {
-  background: var(--amber-tint);
-  color: var(--amber);
-}
-.fb-shell .art-ic.art-report {
-  background: var(--green-tint);
-  color: var(--green);
-}
-.fb-shell .art-text {
-  display: flex;
-  flex-direction: column;
-  gap: calc(2px * var(--font-scale));
-  min-width: 0;
-}
-.fb-shell .art-title {
-  font-size: var(--fs-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.fb-shell .art-meta {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
 }
 .fb-shell .art-viewer audio,
 .fb-shell .art-viewer video {

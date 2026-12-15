@@ -8,7 +8,14 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { chatAttachmentUrl, generatedImageUrl } from "../api/client";
-import { FileIcon, MusicIcon, NoteIcon, SpeakerIcon, VideoIcon } from "../components/icons";
+import {
+  FileIcon,
+  ImageIcon,
+  MusicIcon,
+  NoteIcon,
+  SpeakerIcon,
+  VideoIcon,
+} from "../components/icons";
 import { type Artifact, collectArtifacts } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
@@ -38,12 +45,15 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
   if (a.kind === "audio") return "view" in a ? <MusicIcon size={18} /> : <SpeakerIcon size={18} />;
   if (a.kind === "video") return <VideoIcon size={18} />;
   if (a.kind === "report") return <NoteIcon size={18} />;
+  if (a.kind === "image") return <ImageIcon size={18} />;
   return <FileIcon size={18} />;
 }
 
 export function ArtifactsPanel({ messages, onClose, shown = true }: Props): ReactNode {
   const artifacts = useMemo(() => collectArtifacts(messages), [messages]);
   const [open, setOpen] = useState<Artifact | null>(null);
+  // Uploads' shapes, learned as their pictures load (the payload carries none).
+  const [ratios, setRatios] = useState<Record<string, number>>({});
   // The stills as they stood when one was opened full screen, and which: the viewer pages
   // through them in the panel's order. A snapshot, so a still the chat makes while the
   // viewer is open can't shift the newest-first list under the picture being looked at.
@@ -65,8 +75,6 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
       }),
     [stills],
   );
-  const media = artifacts.filter((a) => a.kind === "audio" || a.kind === "video");
-  const docs = artifacts.filter((a) => a.kind === "report" || a.kind === "file");
 
   const tap = (a: Artifact) => {
     const at = gallery.findIndex((g) => g.key === a.key);
@@ -119,60 +127,24 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
             here.
           </div>
         )}
-        {stills.length > 0 && (
-          <>
-            <div className="art-sect">Images</div>
-            <div className="art-grid">
-              {stills.map((a) => {
-                const src = stillSrc(a);
-                return (
-                  <button
-                    type="button"
-                    key={a.key}
-                    className="art-tile"
-                    aria-label={`${a.title} · ${"made" in a && a.made ? `${a.made} · ` : ""}${origin(a)}`}
-                    onClick={() => tap(a)}
-                  >
-                    {src ? (
-                      <img
-                        src={src}
-                        alt=""
-                        loading="lazy"
-                        style={
-                          "width" in a && a.width && a.height
-                            ? { aspectRatio: `${a.width} / ${a.height}` }
-                            : undefined
-                        }
-                      />
-                    ) : (
-                      <span className="art-tile-set">{a.title}</span>
-                    )}
-                    {a.origin === "upload" ? (
-                      <span className="art-tile-tag">yours</span>
-                    ) : "made" in a && a.made ? (
-                      <span className="art-tile-tag">{a.made}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </>
-        )}
-        {media.length > 0 && (
-          <>
-            <div className="art-sect">Audio &amp; video</div>
-            {media.map((a) => (
-              <ArtifactRow key={a.key} a={a} onTap={tap} />
+        {artifacts.length > 0 && (
+          // One shelf in the chat's own order, newest first and read row by row: a track
+          // made between two pictures sits between them (owner, 2026-12-15).
+          <div className="art-grid">
+            {artifacts.map((a) => (
+              <ArtifactTile
+                key={a.key}
+                a={a}
+                ratio={ratios[a.key] ?? knownRatio(a)}
+                onTap={tap}
+                onRatio={(r) =>
+                  setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))
+                }
+              />
             ))}
-          </>
-        )}
-        {docs.length > 0 && (
-          <>
-            <div className="art-sect">Reports &amp; files</div>
-            {docs.map((a) => (
-              <ArtifactRow key={a.key} a={a} onTap={tap} />
-            ))}
-          </>
+            {/* Soaks up the last row's slack, so its tiles keep their row height. */}
+            <span className="art-grid-end" aria-hidden="true" />
+          </div>
         )}
       </div>
       {lightbox && shown && lightbox.items[lightbox.at] && (
@@ -188,34 +160,86 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
   );
 }
 
-function ArtifactRow({ a, onTap }: { a: Artifact; onTap: (a: Artifact) => void }): ReactNode {
-  const inner = (
-    <>
-      <span className={`art-ic art-${a.kind}`} aria-hidden="true">
+// A still's width over its height, when the payload says it; an upload's is learned
+// when its picture loads. Everything that isn't a picture is a square.
+function knownRatio(a: Artifact): number {
+  if (a.kind !== "image" || "view" in a) return 1;
+  return "width" in a && a.width && a.height ? a.width / a.height : 1;
+}
+
+function ArtifactTile({
+  a,
+  ratio,
+  onTap,
+  onRatio,
+}: {
+  a: Artifact;
+  ratio: number;
+  onTap: (a: Artifact) => void;
+  onRatio: (ratio: number) => void;
+}): ReactNode {
+  const src = stillSrc(a);
+  const made = "made" in a && a.made ? a.made : "";
+  const tag = a.origin === "upload" ? "yours" : made;
+  const label = `${a.title} · ${made ? `${made} · ` : ""}${origin(a)}`;
+  // Justified rows: a tile grows in proportion to its shape, so every tile in a row
+  // shares one height and each keeps its own aspect ratio, uncropped.
+  const style = { flexGrow: ratio, flexBasis: `calc(${ratio} * var(--art-row-h))` };
+  const inner = src ? (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      style={{ aspectRatio: `${ratio}` }}
+      onLoad={(e) => {
+        const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+        if (w > 0 && h > 0) onRatio(w / h);
+      }}
+    />
+  ) : (
+    <span className={`art-card art-${a.kind}`}>
+      <span className="art-card-ic" aria-hidden="true">
         <RowIcon a={a} />
       </span>
-      <span className="art-text">
-        <span className="art-title">{a.title}</span>
-        <span className="art-meta">{origin(a)}</span>
-      </span>
-    </>
+      <span className="art-card-title">{a.title}</span>
+      <span className="art-card-kind">{KIND_LABEL[a.kind]}</span>
+    </span>
   );
+  const tagEl = tag ? <span className="art-tile-tag">{tag}</span> : null;
   // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
   if (a.kind === "file" && !("view" in a)) {
     return (
       <a
-        className="art-row"
+        className="art-tile"
+        style={style}
+        aria-label={label}
         href={chatAttachmentUrl(a.attachmentId)}
         target="_blank"
         rel="noreferrer"
       >
         {inner}
+        {tagEl}
       </a>
     );
   }
   return (
-    <button type="button" className="art-row" onClick={() => onTap(a)}>
+    <button
+      type="button"
+      className="art-tile"
+      style={style}
+      aria-label={label}
+      onClick={() => onTap(a)}
+    >
       {inner}
+      {tagEl}
     </button>
   );
 }
+
+const KIND_LABEL: Record<Artifact["kind"], string> = {
+  image: "crops",
+  audio: "audio",
+  video: "video",
+  report: "report",
+  file: "file",
+};
