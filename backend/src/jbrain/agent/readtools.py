@@ -32,9 +32,7 @@ from jbrain.agent.appointmenttools import (
 )
 from jbrain.agent.archivisttools import build_archivist_memory_handlers
 from jbrain.agent.asktools import build_ask_owner_handlers
-from jbrain.agent.bartools import build_bar_handlers
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.charttools import build_chart_handlers
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
@@ -1273,12 +1271,6 @@ def build_registry(
             **build_appointment_handlers(appointments),
             **build_appointment_write_handlers(proposals, appointments),
             **build_lab_handlers(maker),
-            # The generic charting tools: chart_measurements (grounded, reads app.facts
-            # under RLS, cited) and render_chart (the model passes a general series).
-            **build_chart_handlers(maker),
-            # render_bars: the categorical twin of render_chart — a model-supplied
-            # breakdown/ranking rendered as the general-domain `bar_chart` view.
-            **build_bar_handlers(),
             **build_memory_handlers(memory),
             **build_proposal_handlers(proposals),
             **build_intake_link_handlers(proposals),

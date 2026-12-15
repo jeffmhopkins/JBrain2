@@ -36,7 +36,8 @@ _FORWARD: set[str] = set()
 
 # Tools that no longer exist but still appear in old chats, which keep their step labels and
 # collapsed-row arguments (JERV_PLANS_AND_TASKS_PLAN.md P4 keeps old chats readable;
-# FIGURE_TOOL_PLAN F2 folded the two old figure tools into `canvas`).
+# FIGURE_TOOL_PLAN F2 folded the two old figure tools into `canvas`, which later took over
+# the data-only chart tools too).
 _RETIRED = {
     "deep_research",
     "deepest_research",
@@ -44,6 +45,9 @@ _RETIRED = {
     "decompose_research",
     "render_html",
     "show_canvas",
+    "chart_measurements",
+    "render_chart",
+    "render_bars",
 }
 
 
@@ -167,7 +171,6 @@ _AUTHORS_BRIEF = {
     "jcontrol",
     "calculate",
     "canvas",
-    "chart_measurements",
     "check_list_item",
     "compare_images",
     "create_list",
@@ -275,8 +278,6 @@ _AUTHORS_BRIEF = {
     "remove_external_video",
     "remove_list_item",
     "remove_research_report",
-    "render_bars",
-    "render_chart",
     "request_rebuild",
     "research_report",
     "run_python",

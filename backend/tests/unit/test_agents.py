@@ -133,8 +133,6 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # whose CONTENTS are untrusted radio traffic from anyone in range.
             "aprs_recent",
             "grab_frame",
-            "render_bars",
-            "render_chart",
             "fetch_image",
             "compare_images",
             "canvas",
@@ -180,14 +178,10 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
     assert jerv.extra_tools == frozenset()
 
 
-def test_jerv_holds_both_ungrounded_chart_tools() -> None:
-    """`render_bars` and `render_chart` both plot only numbers the model passes (their
-    handlers never read the session), so both are safe for the KB-blind jerv. They ship as a
-    pair: `render_bars`' own description steers to `render_chart` for a time series, so
-    holding one without the other pointed jerv at a tool it could not call."""
-    assert {"render_bars", "render_chart"} <= JERV_TOOLS
-    # The GROUNDED chart tool stays out — it reads app.facts under the session's scopes.
-    assert "chart_measurements" not in JERV_TOOLS
+def test_retired_chart_tools_are_gone_from_jerv() -> None:
+    """Charts are `canvas` pages now; the data-only chart tools were retired, and a grant
+    naming one would point jerv at a tool no handler serves."""
+    assert not {"render_bars", "render_chart", "chart_measurements"} & JERV_TOOLS
 
 
 def test_curator_holds_its_extra_tools_via_the_grant_only() -> None:

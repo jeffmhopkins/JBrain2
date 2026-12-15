@@ -954,9 +954,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "manage_appointment",
         "read_labs",
         "read_encounters",
-        "chart_measurements",
-        "render_chart",
-        "render_bars",
         "recall",
         "memory_read",
         "memory_edit",
@@ -1265,21 +1262,6 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "d0eb90ac9c6e5953509d9ada921025adb5e3509a679880d6852c90e11c3b0cdc",
         ),
-        "chart_measurements.tool": (
-            "chart_measurements",
-            1,
-            "2adc7c45631bfdfac9e2f52942f8731213e1514b653ca73877002d7db22a5d28",
-        ),
-        "render_chart.tool": (
-            "render_chart",
-            4,
-            "4fe620e5e3c24814cb5eb97058f8a8361d025cbe4946ebb542ff0319d36539ea",
-        ),
-        "render_bars.tool": (
-            "render_bars",
-            6,
-            "1af35a6141e6623e5688b92a7531efff9e01c8c7a282ed5802c88fd847352f84",
-        ),
         "read_encounters.tool": (
             "read_encounters",
             1,
@@ -1541,8 +1523,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # 2026-12-15).
         "generate_image.tool": (
             "generate_image",
-            3,
-            "edfdf1640a482b1555fcc64f5ac12bed6fd00db1c14bfe97f49f704a648acde0",
+            4,
+            "07953f79e0f0dfc673af1cdc546c3c449c0d68b4123cced79fe9bf2c84f65f2f",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1640,8 +1622,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "query_server_metrics.tool": (
             "query_server_metrics",
-            2,
-            "11edd0bdd760adca0afff188586a09df9d519f4886ad16eeea1588aae3c02cf6",
+            3,
+            "d83fc779eae615c2243c77a06e3b230ae208d6818d17206a73f49e1d4bb930cd",
         ),
         "weather.tool": (
             "weather",
@@ -1802,8 +1784,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         "canvas.tool": (
             "canvas",
-            12,
-            "4f28b98c3ff6ec3cff960ebd777a9656882086d8f77e1fe6826b830cb9ec65f7",
+            13,
+            "790fa306eb1c0aef965289003aa7505fbd72e3dc1c43e19e4ae527ae0fcf63e4",
         ),
         "crop_regions.tool": (
             "crop_regions",

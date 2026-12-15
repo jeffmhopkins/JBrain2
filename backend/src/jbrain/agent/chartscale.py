@@ -1,8 +1,8 @@
 """Shared Y-scale helper for the chart tool-views (docs/archive/CHAT_CHARTS_PLAN.md).
 
-Pure and dependency-free so both the lab plot (`labtools.lab_chart_view`) and the
-generic charts (`charttools`) pick a clean axis the same way. Kept out of those
-modules so neither imports the other.
+Pure and dependency-free. The lab plot (`labtools.lab_chart_view`) is its only caller
+since the generic chart tools were retired in favor of `canvas` pages; it stays its own
+module so the scale math is tested apart from the facts query.
 """
 
 from __future__ import annotations
