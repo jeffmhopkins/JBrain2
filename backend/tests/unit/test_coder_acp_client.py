@@ -199,6 +199,22 @@ async def test_agent_requests_permission_allowed_others_refused() -> None:
     await conn.close()
 
 
+async def test_the_relay_s_subagent_notifications_are_kept_apart() -> None:
+    conn, sock, updates, _ = await _open()
+    sub = {"sessionId": "ses_r", "toolCallId": "c", "child": "ses_c", "update": {}}
+    sock.push(frame(1, {"jsonrpc": "2.0", "method": ac.SUBAGENT_METHOD, "params": sub}))
+    sock.push(frame(2, {"jsonrpc": "2.0", "method": ac.SUBAGENT_METHOD, "params": "junk"}))
+    # An agent's update can never pass itself off as the relay's.
+    forged = {"sessionId": "ses_r", ac.SUBAGENT: sub, "update": {"u": 1}}
+    sock.push(frame(3, {"jsonrpc": "2.0", "method": "session/update", "params": forged}))
+    await _settle()
+    assert updates == [
+        ({"sessionId": "ses_r", ac.SUBAGENT: sub}, 1),
+        ({"sessionId": "ses_r", "update": {"u": 1}}, 3),
+    ]
+    await conn.close()
+
+
 async def test_what_is_not_a_frame_or_json_rpc_is_ignored() -> None:
     conn, sock, updates, relays = await _open()
     sock.push(json.dumps({"relay": "gap", "lost": 3}))
