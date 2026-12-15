@@ -1,8 +1,15 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ArtifactsPanel, fmtLength } from "./ArtifactsPanel";
 import { streamingAssistant, userMessage } from "./transcript";
+import { loadPeaks } from "./waveform";
+
+// No decoder in jsdom: a tile's waveform comes from the loader, which waveform.test covers.
+vi.mock("./waveform", async (orig) => ({
+  ...(await orig<typeof import("./waveform")>()),
+  loadPeaks: vi.fn(() => Promise.resolve(null)),
+}));
 
 const messages = [
   userMessage("look", [
@@ -68,12 +75,22 @@ describe("ArtifactsPanel", () => {
       "lab.pdf · file · you attached",
       "dog.jpg · you attached",
     ]);
-    // What isn't a picture is a square card saying what it is, with no tag over its glyph.
+    // What isn't a picture is a square card saying what it is; the owner's own wears
+    // person mark clear of its glyph, top-right, and the owner's edge.
     const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
     expect(memo.querySelector(".art-card-kind")?.textContent).toBe("audio");
-    expect(memo.querySelector(".art-tile-tag")).toBeNull();
+    expect(memo.querySelector(".art-tile-mark.art-tile-tag-end svg")).not.toBeNull();
+    expect(memo).toHaveClass("art-tile-mine");
     const dog = screen.getByRole("button", { name: "dog.jpg · you attached" });
-    expect(dog.querySelector(".art-tile-tag")?.textContent).toBe("yours");
+    const dogTag = dog.querySelector(".art-tile-tag");
+    expect(dogTag).toHaveClass("art-tile-mark");
+    expect(dogTag).not.toHaveClass("art-tile-tag-end");
+    expect(dog).toHaveClass("art-tile-mine");
+    expect(screen.getByText("lab.pdf").closest("a")).toHaveClass("art-tile-mine");
+    // What jerv made has neither.
+    const report = screen.getByRole("button", { name: "Why foxes? · report · made in this chat" });
+    expect(report).not.toHaveClass("art-tile-mine");
+    expect(report.querySelector(".art-tile-tag")).toBeNull();
     // A file the panel can't show opens in a new tab, like its chat chip.
     const pdf = screen.getByText("lab.pdf").closest("a");
     expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");
@@ -260,6 +277,11 @@ describe("ArtifactsPanel", () => {
     // A bare upload has no served still: the clip itself, paused early, learns its shape.
     const upload = tile("walk.mp4 · video · you attached");
     expect(upload.querySelector(".art-video-length")).toBeNull();
+    // The owner's clip wears the mark top-left, clear of its length top-right.
+    expect(upload).toHaveClass("art-tile-mine");
+    expect(upload.querySelector(".art-tile-mark")).not.toBeNull();
+    expect(upload.querySelector(".art-tile-tag-end")).toBeNull();
+    expect(made).not.toHaveClass("art-tile-mine");
     const clip = upload.querySelector("video") as HTMLVideoElement;
     expect(clip).toHaveAttribute("src", "/api/chat-attachments/v1#t=0.1");
     Object.defineProperty(clip, "videoWidth", { value: 720 });
@@ -271,6 +293,107 @@ describe("ArtifactsPanel", () => {
     // A poster that won't load falls back to the glyph card.
     fireEvent.error(made.querySelector("img") as HTMLImageElement);
     expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
+  });
+
+  it("draws an audio tile's waveform from its own sound", async () => {
+    const fetchUpload = vi.spyOn(api, "fetchChatAttachment").mockResolvedValue(new Blob(["x"]));
+    const fetchTrack = vi.spyOn(api, "fetchMusicAudio").mockResolvedValue(new Blob(["y"]));
+    vi.mocked(loadPeaks).mockImplementation(async (key, fetchBlob) => {
+      await fetchBlob();
+      return key === "att:s1" ? [0.2, 1, 0.5] : [1, 0.4];
+    });
+    render(
+      <ArtifactsPanel
+        messages={[
+          userMessage("memo", [
+            { id: "s1", filename: "memo.m4a", media_type: "audio/mp4", size_bytes: 1 },
+          ]),
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "generated_music",
+                surface: "inline" as const,
+                data: { music_id: "m1", prompt: "lofi" },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
+    const track = screen.getByRole("button", { name: "lofi · audio · made in this chat" });
+    await waitFor(() => expect(memo.querySelectorAll(".art-card-wave rect")).toHaveLength(3));
+    await waitFor(() => expect(track.querySelectorAll(".art-card-wave rect")).toHaveLength(2));
+    expect(fetchUpload).toHaveBeenCalledWith("s1");
+    expect(fetchTrack).toHaveBeenCalledWith("m1");
+    // The title gives up a line to the wave.
+    expect(memo.querySelector(".art-card-title")).toHaveClass("art-card-title-short");
+  });
+
+  it("keeps a plain card when the sound can't be read", async () => {
+    vi.mocked(loadPeaks).mockResolvedValue(null);
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
+    await waitFor(() => expect(loadPeaks).toHaveBeenCalledWith("att:a3", expect.any(Function)));
+    // Let the loader's answer land before looking.
+    await act(async () => {});
+    expect(memo.querySelector(".art-card-wave")).toBeNull();
+  });
+
+  it("skips the waveform of an upload too big to decode, without fetching it", () => {
+    vi.mocked(loadPeaks).mockClear();
+    render(
+      <ArtifactsPanel
+        messages={[
+          userMessage("long", [
+            { id: "big", filename: "meeting.m4a", media_type: "audio/mp4", size_bytes: 9e9 },
+          ]),
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(vi.mocked(loadPeaks).mock.calls).toEqual([]);
+  });
+
+  it("keeps the owner's mark on the analysis that stands for their clip", () => {
+    render(
+      <ArtifactsPanel
+        messages={[
+          userMessage("what's in this", [
+            { id: "v9", filename: "cat.mov", media_type: "video/quicktime", size_bytes: 1 },
+          ]),
+          {
+            ...streamingAssistant(),
+            streaming: false,
+            views: [
+              {
+                view: "video_analysis",
+                surface: "inline" as const,
+                data: {
+                  attachment_id: "v9",
+                  source: "chat",
+                  filename: "cat.mov",
+                  duration_ms: 5000,
+                  frames: [{ t_ms: 0, caption: "a cat", thumb_id: "f0" }],
+                },
+                refs: [],
+              },
+            ],
+          },
+        ]}
+        onClose={vi.fn()}
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "cat.mov · video · you attached · 0:05" });
+    expect(tile).toHaveClass("art-tile-mine");
+    expect(tile.querySelector(".art-tile-mark")).not.toBeNull();
+    // A still that won't load falls back to the glyph card, and the tag moves off its glyph.
+    fireEvent.error(tile.querySelector("img") as HTMLImageElement);
+    expect(tile.querySelector(".art-tile-mark.art-tile-tag-end")).not.toBeNull();
   });
 
   it("waits out a render still running, then gains its poster and length", async () => {

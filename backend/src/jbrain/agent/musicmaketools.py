@@ -52,6 +52,7 @@ from jbrain.image_gen.render import (
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
 from jbrain.music import loop as looper
 from jbrain.music import loop_store, lyric_fit
+from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.title import clean_title
 from jbrain.storage import BlobStore
 
@@ -86,9 +87,12 @@ def build_music_make_handlers(
     blob_store: BlobStore,
     repo: GeneratedMusicRepo,
     maker: async_sessionmaker[AsyncSession],
+    *,
+    lyric_checker: LyricChecker | None = None,
 ) -> dict[str, ToolHandler]:
     """Wire the handlers to the shared render core (main.py builds these only when the ComfyUI
-    gate built `render`, so a box without on-box generation drops both tools)."""
+    gate built `render`, so a box without on-box generation drops these tools). `track_lyrics`
+    is wired only with a lyric checker, which needs the box's whisper."""
 
     async def generate_music_tool(arguments: dict, ctx: ToolContext) -> str:
         try:
@@ -119,7 +123,10 @@ def build_music_make_handlers(
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
-        return _shown(row)
+        checking = lyric_checker is not None and lyric_checker.wants(row)
+        if checking and lyric_checker is not None:
+            lyric_checker.start(ctx.session, str(row.id))
+        return _shown(row, checking=checking)
 
     async def make_loop_tool(arguments: dict, ctx: ToolContext) -> str:
         source_id = str(arguments.get("source_music_id") or "").strip()
@@ -199,7 +206,111 @@ def build_music_make_handlers(
             )
         return _shown_loop(row, made.score, made.start_s)
 
-    return {"generate_music": generate_music_tool, "make_loop": make_loop_tool}
+    async def track_lyrics_tool(arguments: dict, ctx: ToolContext) -> str:
+        assert lyric_checker is not None  # only wired with one
+        music_id = str(arguments.get("music_id") or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", music_id):
+            return "Give the music_id of a sung track from this chat (generate_music's result)."
+        async with scoped_session(maker, ctx.session) as session:
+            row = await repo.get(session, music_id) or await repo.get_by_prefix(
+                session, music_id.lower()
+            )
+        if row is None:
+            return f"No track {music_id}. Use a music_id a generate_music result gave."
+        if not lyric_checker.wants(row):
+            return "That track has no lyrics to check (an instrumental, or a loop)."
+        key = str(row.id)
+        if row.lyric_check is None and not lyric_checker.running(key):
+            lyric_checker.start(ctx.session, key)
+        if lyric_checker.running(key):
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(0, 0, None, "Listening to the track's lyrics")
+            if not await lyric_checker.wait(key, _LYRICS_WAIT_S):
+                return (
+                    "The lyric check is still listening to the track (it takes about a minute"
+                    " for three minutes of music). Call track_lyrics again shortly."
+                )
+            async with scoped_session(maker, ctx.session) as session:
+                row = await repo.get(session, key)
+            if row is None:
+                return f"No track {music_id}."
+        report = lyrics_report(row.lyric_check, words=bool(arguments.get("words")))
+        return ToolOutput(report, result_brief=lyrics_brief(row.lyric_check))
+
+    handlers: dict[str, ToolHandler] = {
+        "generate_music": generate_music_tool,
+        "make_loop": make_loop_tool,
+    }
+    if lyric_checker is not None:
+        handlers["track_lyrics"] = track_lyrics_tool
+    return handlers
+
+
+# A tool call holds the turn; past this the model is told to ask again.
+_LYRICS_WAIT_S = 90.0
+# An 8 min song is a couple of thousand words; more than this is a transcript gone wild.
+_WORDS_CAP = 2500
+
+
+def _clock(ms: int | None) -> str:
+    if ms is None:
+        return "-"
+    return f"{ms // 60000}:{(ms % 60000) / 1000:04.1f}"
+
+
+def lyrics_brief(found: dict | None) -> str:
+    """The step row's few words: the share of lines sung, and how many were skipped."""
+    if not found or found.get("state") != "done":
+        return "not checked"
+    lines = found.get("lines") or []
+    skipped = sum(1 for ln in lines if ln.get("status") == "skipped")
+    sung = f"{round(float(found.get('coverage') or 0) * 100)}% sung"
+    return f"{sung} · {skipped} skipped" if skipped else sung
+
+
+def lyrics_report(found: dict | None, *, words: bool = False) -> str:
+    """The stored check as the model reads it: coverage, then each line with its status,
+    times (m:ss.s) and confidence, and the heard words when asked for."""
+    if not found or found.get("state") == "none":
+        return "This track's lyrics have not been checked yet."
+    if found.get("state") == "failed":
+        return f"The lyric check failed: {found.get('error') or 'unknown reason'}"
+    lines = found.get("lines") or []
+    skipped = [ln for ln in lines if ln.get("status") == "skipped"]
+    changed = [ln for ln in lines if ln.get("status") == "changed"]
+    coverage = round(float(found.get("coverage") or 0) * 100)
+    head = (
+        f"Lyric check: {coverage}% of {len(lines)} lines sung"
+        f" ({len(changed)} changed, {len(skipped)} skipped)."
+        " Times are when each line is sung (m:ss.s), from the box's speech recognizer;"
+        " confidence is its certainty (0-1), lower on sung words than on speech."
+    )
+    if found.get("by") == "alignment":
+        head += " The language model did not review the doubtful lines, so treat them loosely."
+    if skipped:
+        head += (
+            " If the owner wants every line, offer another take (a new seed), or a longer"
+            " track if the song is tight for its length."
+        )
+    rows = [head, "", "line | section | status | start | end | confidence | text | heard"]
+    for ln in lines:
+        heard = ln.get("heard") or ""
+        rows.append(
+            f"L{ln.get('n')} | {ln.get('section') or '-'} | {ln.get('status')} |"
+            f" {_clock(ln.get('start_ms'))} | {_clock(ln.get('end_ms'))} |"
+            f" {float(ln.get('confidence') or 0):.2f} | {ln.get('text')} |"
+            f" {heard if heard != ln.get('text') else '(as written)'}"
+        )
+    if words:
+        heard = found.get("words") or []
+        rows += ["", "Heard words (start-end, confidence):"]
+        rows += [
+            f"{_clock(w.get('s'))}-{_clock(w.get('e'))} {w.get('t')} ({float(w.get('c') or 0):.2f})"
+            for w in heard[:_WORDS_CAP]
+        ]
+        if len(heard) > _WORDS_CAP:
+            rows.append(f"(the first {_WORDS_CAP} of {len(heard)} words)")
+    return "\n".join(rows)
 
 
 class _Invalid(ValueError):
@@ -504,7 +615,7 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
     )
 
 
-def _shown(row: GeneratedMusic) -> ToolOutput:
+def _shown(row: GeneratedMusic, *, checking: bool = False) -> ToolOutput:
     metre = _METRE_LABELS.get(row.timesignature, row.timesignature)
     sung = f"sung in {row.language}" if row.lyrics else "instrumental"
     summary = (
@@ -516,6 +627,13 @@ def _shown(row: GeneratedMusic) -> ToolOutput:
         " generate_music again with the same seed and a changed prompt, or a new seed for a"
         " different take."
     )
+    if checking:
+        summary += (
+            " The box is listening to the track to check it sang every lyric line (about a"
+            " minute for three minutes of music): call track_lyrics with this music_id for"
+            " which lines were sung or skipped and when, before you tell the owner it is"
+            " complete."
+        )
     return ToolOutput(
         summary,
         view=music_view(row),

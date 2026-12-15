@@ -407,8 +407,13 @@ function loadFromFrame(value: unknown): ModelLoad | null {
     kind: kind === "prefill" ? "prefill" : "model_load",
     // Same treatment as `model`: an empty string would put a blank where a phrase goes.
     reading: typeof reading === "string" && reading !== "" ? reading : null,
-    tps: typeof tps === "number" && Number.isFinite(tps) && tps > 0 ? tps : null,
+    tps: rate(tps),
   };
+}
+
+/** A tokens/sec figure, or null for anything that is not a positive finite number. */
+function rate(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 /** Extra seconds asked for around a backfill's hole, absorbing clock skew and the
@@ -465,10 +470,14 @@ function openStream(): void {
         gpu_busy_percent?: unknown;
         samples?: unknown;
         loading?: unknown;
+        prefill_tps?: unknown;
       };
       const busy = fromFrame(frame.gpu_busy_percent);
       const load = loadFromFrame(frame.loading);
-      remember(busy, frame.samples, Date.now(), load?.tps ?? null);
+      // The box-wide reading (every route, read off the engine's slots) when the box sends
+      // one; an older box only had the narrated prefill row's.
+      const prefill = "prefill_tps" in frame ? rate(frame.prefill_tps) : (load?.tps ?? null);
+      remember(busy, frame.samples, Date.now(), prefill);
       publish(busy, load);
     } catch {
       // A malformed frame must not kill the stream — the next tick is a second away.

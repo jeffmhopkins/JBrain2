@@ -17,7 +17,7 @@
 import { useEffect, useReducer } from "react";
 
 import { useTokenRate } from "../agent/tokenMeter";
-import { latestVitals, perSecond, useGpuBusy, useModelLoad } from "../hostVitals";
+import { latestVitals, perSecond, useGpuBusy } from "../hostVitals";
 import type { SyncStatus } from "../notes/useNotes";
 
 /** Seconds of history on the axis. */
@@ -65,14 +65,18 @@ interface VitalsProps {
 export function TopBarVitals({ syncStatus, onOpen }: VitalsProps) {
   const { percent: gpu, state: gauge } = useGpuBusy();
   const tps = useTokenRate();
-  const prefill = useModelLoad()?.tps ?? null;
   const [gpuHistory, tpsHistory, prefillHistory] = useVitalsHistory();
+  // The newest second of the prefill channel IS the current reading: it is the box-wide
+  // meter's, carried on every frame, so the readout and the trace cannot disagree.
+  const prefill = prefillHistory[prefillHistory.length - 1] ?? null;
 
   const hasGpu = gpu !== null;
   const live = tps !== null;
   // Decode wins the readout when both are live (a sub-agent streaming while another turn
   // prefills): it is the rate the owner is reading words at. The trace still draws both.
-  const reading = !live && prefill !== null;
+  // Not on a stalled stream: the ring freezes at its newest second, and a frozen prefill
+  // figure would claim the box is still reading when we have stopped being told.
+  const reading = !live && prefill !== null && gauge !== "unknown";
   // Three states, not two. "no gpu" is a claim about the BOX, so it is reserved for
   // the box actually saying so; a stream that is merely down says nothing at all
   // rather than accusing the hardware of being absent.

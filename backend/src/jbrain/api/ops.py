@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from jbrain.llm.prefill_meter import PrefillMeter
+
 import httpx
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
@@ -673,10 +675,20 @@ async def _read_load_in_flight(request: Request) -> dict[str, object] | None:
         # a different sentence and belongs to a different line.
         "reading": row["detail"] if row["kind"] == box_events.PREFILL else None,
         # The prefill's speed in tokens/sec, measured off llama-server's exact counter
-        # (`llm.prefill._PrefillRate`) — the top bar's prefill trace. Null until it has moved
+        # (`llm.prefill.PrefillRate`) — the top bar's prefill trace. Null until it has moved
         # twice, and through a load's weights read, which is not a prefill.
         "tps": row.get("prefill_tps"),
     }
+
+
+async def _prefill_tps(request: Request) -> float | None:
+    """The box-wide prefill speed, or None — including on a box with no local gateway. Never
+    waits on the engine: the meter samples in the background (`llm.prefill_meter`)."""
+    meter = cast("PrefillMeter | None", getattr(request.app.state, "prefill_meter", None))
+    if meter is None:
+        return None
+    reading = meter.reading()
+    return None if reading is None else round(reading, 1)
 
 
 @router.get("/vitals")
@@ -715,6 +727,7 @@ async def vitals_frames(
     disconnected: Callable[[], Awaitable[bool]],
     frame: Callable[[int | None], dict[str, object]],
     loading: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
+    prefill: Callable[[], Awaitable[float | None]] | None = None,
 ) -> AsyncIterator[bytes]:
     """SSE frames of host vitals, one per `_VITALS_PERIOD_S`, until the client goes.
 
@@ -747,6 +760,10 @@ async def vitals_frames(
         if samples:
             sent_ms = int(samples[-1]["at_ms"])
         payload["loading"] = await loading() if loading else None
+        # The box's prefill speed this second, from every route (`llm.prefill_meter`); null
+        # when nothing is reading a prompt. Its own key rather than inside `loading`, which
+        # only exists while a load or a narrated prefill row is open.
+        payload["prefill_tps"] = await prefill() if prefill else None
         yield f"data: {json.dumps(payload)}\n\n".encode()
         await asyncio.sleep(seconds_to_next_tick(_VITALS_PERIOD_S))
 
@@ -1358,6 +1375,7 @@ async def vitals_stream(request: Request) -> StreamingResponse:
             request.is_disconnected,
             lambda after: _vitals_frame(request, after),
             lambda: _load_in_flight(request),
+            lambda: _prefill_tps(request),
         ),
         media_type="text/event-stream",
         headers={

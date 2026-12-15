@@ -183,6 +183,7 @@ const STEP_LABELS: Record<string, string> = {
   generate_image: "Painted a picture",
   generate_music: "Composed a track",
   make_loop: "Made a seamless loop",
+  track_lyrics: "Checked a song's lyrics",
   generation_models: "Checked the generation models",
   edit_image: "Edited a picture",
   analyze_video: "Analyzed a video",
@@ -587,6 +588,8 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "sdr_stop",
   // takes no arguments: it reports the box's image and music models
   "generation_models",
+  // a track's id says nothing on its own; the brief carries how many lines were sung
+  "track_lyrics",
   // the console log's tail is a count, and the config read takes nothing
   "mc_server_log",
   "mc_server_config",

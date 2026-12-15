@@ -280,6 +280,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "agent.vision": SlotRole.SMALL,
     "research.title": SlotRole.SMALL,
     "music.title": SlotRole.SMALL,
+    "music.lyrics": SlotRole.SMALL,
     "agent.script_repair": SlotRole.SMALL,
     # The browse sub-agent's own slot: its pages never enter jerv's interactive prefix, and a
     # research agent's turn never evicts a run mid-way (docs/plans/BROWSER_AGENT_PLAN.md B1).
