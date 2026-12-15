@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
+import time
 import uuid
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -28,8 +30,9 @@ from jbrain.api.image_settings import (
     start_provision,
     toggle_service,
 )
+from jbrain.api.images import MAX_IMAGE_BYTES, sniff_image_type
 from jbrain.image_gen import catalog
-from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
+from jbrain.image_gen.comfyui import MAX_EDIT_IMAGES, ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.gateway import ComfyUiGatewayClient
 from jbrain.image_gen.render import (
     ImageRenderService,
@@ -191,6 +194,81 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
         coload_gb=model.coload_gb if model else 0.0,
         page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
         samples=stats.samples,
+        png_base64=base64.b64encode(png).decode() if body.include_png else None,
+    )
+
+
+# An image's base64 at the upload cap, refused before it is decoded.
+_IMAGE_B64 = -(-MAX_IMAGE_BYTES // 3) * 4
+
+
+class EditProbeRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=4000)
+    # The picture to edit first, then up to two references, each a base64 image the upload
+    # routes take. The output keeps the first one's aspect.
+    images_base64: list[Annotated[str, Field(max_length=_IMAGE_B64)]] = Field(
+        min_length=1, max_length=MAX_EDIT_IMAGES
+    )
+    resolution: str = "small"
+    seed: int | None = None
+    # An edit model's id (`flux2-klein-9b-edit` for the HD klein); none is the standard one.
+    model: str | None = Field(default=None, max_length=64)
+    include_png: bool = True
+
+
+class EditProbeOut(BaseModel):
+    model: str
+    seed: int
+    # From the request to the picture, a wait behind another render included.
+    total_seconds: float
+    png_base64: str | None = None
+
+
+def _image(encoded: str) -> bytes:
+    try:
+        data = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="an image is not valid base64") from None
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="an image is too large")
+    if sniff_image_type(data[:16]) is None:
+        raise HTTPException(status_code=400, detail="an image is not a PNG, JPEG, WebP or GIF")
+    return data
+
+
+@router.post("/edit-probe")
+async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDep) -> EditProbeOut:
+    """One budgeted edit (a picture plus up to two references), not stored: how a scene
+    painted against a character's portrait or an earlier picture of the place is tried before
+    the RPG paints that way (`../plans/SCIFI_RPG_PLAN.md`). The image probe's errors, and like
+    it a cold load can outlast the tunnel's ~100 s edge limit."""
+    request.state.debug_detail = f"image edit probe {len(body.images_base64)} images"
+    render = _render(request)
+    if render is None:
+        raise HTTPException(status_code=409, detail="image hosting is not enabled")
+    first, *extra = [_image(i) for i in body.images_base64]
+    started = time.monotonic()
+    try:
+        png, spec = await render.render_edit(
+            prompt=body.prompt,
+            source_bytes=first,
+            extra_sources=extra,
+            resolution=body.resolution,
+            seed=body.seed,
+            model=body.model,
+        )
+    except (RenderValidationError, ModelNotInstalledError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NoRoomError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ImageGenInterrupted as exc:
+        raise HTTPException(status_code=409, detail="the render was stopped") from exc
+    except ImageGenError as exc:
+        raise HTTPException(status_code=502, detail=f"the image model failed: {exc}") from exc
+    return EditProbeOut(
+        model=spec.model,
+        seed=spec.seed,
+        total_seconds=round(time.monotonic() - started, 1),
         png_base64=base64.b64encode(png).decode() if body.include_png else None,
     )
 

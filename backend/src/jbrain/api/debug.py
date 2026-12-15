@@ -304,6 +304,8 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             # starting/stopping ComfyUI, and one budgeted, unstored render that reports what
             # it cost (`POST /image/probe`). Listed for the same reason as the rest.
             "image.probe",
+            # One unstored edit against up to two references (`POST /image/edit-probe`).
+            "image.edit_probe",
             # A track rendered unstored, reporting its memory and real-time factor
             # (`POST /image/music-probe`, and `/music-probe/start` in the background).
             "image.music_probe",
