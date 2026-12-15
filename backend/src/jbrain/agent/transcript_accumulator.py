@@ -9,6 +9,7 @@ place that folds the event stream into that shape, so the two callers cannot dri
 emptier record — see tasks/runner.py).
 """
 
+import copy
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -25,6 +26,8 @@ SUBAGENT_EVENTS = frozenset(
 STORED_TRACE = 400
 STORED_THOUGHT = 32 * 1024
 STORED_ANSWER = 16 * 1024
+STORED_CHILDREN_PER_STEP = 64
+STORED_CHILDREN = 128
 
 
 @dataclass(frozen=True)
@@ -97,6 +100,9 @@ class TranscriptAccumulator:
     # Running lengths of `answer` and `reasoning` for each tool call's offsets: joining the
     # whole text per call is quadratic, and a hostile Coder sandbox picks the call count.
     _lens: dict[str, tuple[int, int, int]] = field(default_factory=dict)
+    # Thinking kept per stored Coder child, by (call, child), and children stored this turn.
+    _thought: dict[tuple[str, str], int] = field(default_factory=dict)
+    _stored_children: int = 0
 
     def _length(self, key: str, parts: list[str]) -> int:
         """`len("".join(parts))`, counting only the parts appended since the last ask. A
@@ -236,6 +242,12 @@ class TranscriptAccumulator:
         child_id = getattr(event, "child_id", "")
         child = next((c for c in children if c["child_id"] == child_id), None)
         if child is None:
+            # The translator already caps children, but the stored turn holds its own bound.
+            if len(children) >= STORED_CHILDREN_PER_STEP or (
+                self._stored_children >= STORED_CHILDREN
+            ):
+                return
+            self._stored_children += 1
             child = {
                 "child_id": child_id,
                 "persona": "subagent",
@@ -244,7 +256,6 @@ class TranscriptAccumulator:
                 "status": "running",
                 "step": 0,
                 "trace": [],
-                "thought": 0,
             }
             children.append(child)
         if event.type == "subagent_spawned":
@@ -256,9 +267,11 @@ class TranscriptAccumulator:
                 child["answer"] = (child.get("answer", "") + event.text)[-STORED_ANSWER:]
             else:
                 trace = child["trace"]
-                if child["thought"] + len(event.text) > STORED_THOUGHT:
+                key = (tool_call_id, child_id)
+                thought = self._thought.get(key, 0) + len(event.text)
+                if thought > STORED_THOUGHT:
                     return
-                child["thought"] += len(event.text)
+                self._thought[key] = thought
                 if trace and trace[-1]["kind"] == "reasoning":
                     trace[-1]["text"] += event.text
                 elif len(trace) < STORED_TRACE:
@@ -270,7 +283,9 @@ class TranscriptAccumulator:
                 )
         elif event.type == "subagent_done":
             child["status"] = "done" if event.ok else "failed"
-            child["summary"] = event.summary or child.get("answer", "")
+            # The answer so far stands in for a summary the call never sent, once.
+            answer = child.pop("answer", "")
+            child["summary"] = event.summary or answer
 
     @property
     def answer_text(self) -> str:
@@ -294,9 +309,10 @@ class TranscriptAccumulator:
             if s.get("ok") is None:
                 s["ok"] = False
                 s.setdefault("summary", "(interrupted)")
-            for child in s.get("fan", {}).get("children", []):
-                if child["status"] == "running":
-                    child["status"] = "failed"
+                # A cut call's children were cut with it.
+                for child in s.get("fan", {}).get("children", []):
+                    if child["status"] == "running":
+                        child["status"] = "failed"
         return steps
 
     def record_round(self, record: RoundRecord) -> None:
@@ -354,7 +370,11 @@ class TranscriptAccumulator:
         snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
-            "tools": [dict(self._steps[i]) for i in self._order],
+            # A Coder fan's lists grow in place as its children work: copied whole.
+            "tools": [
+                {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
+                for step in (self._steps[i] for i in self._order)
+            ],
             "reasoning": self.reasoning_text,
         }
         if self.plan is not None:

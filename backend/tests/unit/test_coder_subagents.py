@@ -277,7 +277,9 @@ def test_a_coder_task_s_children_are_stored_on_its_step() -> None:
         {"kind": "reasoning", "text": "ab"},
         {"kind": "tool", "name": "read", "arg": "x.py", "ok": True},
     ]
-    # A child cut mid-turn is stored stopped, never as still running.
+    # The answer became the summary, kept once.
+    assert "answer" not in first
+    # The call never returned, so the child it left working is stored stopped.
     assert late["status"] == "failed" and late["answer"] == "z"
 
 
@@ -303,3 +305,31 @@ def test_a_stored_child_s_trace_is_bounded(monkeypatch: pytest.MonkeyPatch) -> N
         {"kind": "reasoning", "text": "abcf"},
     ]
     assert (child["status"], child["summary"]) == ("failed", "why")
+
+
+def test_a_cut_call_s_children_are_stored_stopped_and_a_snapshot_left_live() -> None:
+    acc = ta.TranscriptAccumulator()
+    acc.feed(ToolCallEvent(id=CALL, name="coder.think", arguments={}))
+    acc.feed(SubagentProgressEvent(tool_call_id=CALL, child_id=CHILD, phase="working"))
+    snap = acc.render_snapshot()
+    acc.feed(SubagentToolEvent(tool_call_id=CALL, child_id=CHILD, name="read"))
+    (live,) = snap["tools"][0]["fan"]["children"]
+    # A snapshot is a copy: the child's later steps do not reach one already served.
+    assert live["status"] == "running" and live["trace"] == []
+    (stored,) = acc.tool_steps()[0]["fan"]["children"]
+    assert stored["status"] == "failed"
+
+
+def test_stored_children_are_capped_per_step_and_per_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ta, "STORED_CHILDREN_PER_STEP", 2)
+    monkeypatch.setattr(ta, "STORED_CHILDREN", 3)
+    acc = ta.TranscriptAccumulator()
+    for call in ("a", "b"):
+        acc.feed(ToolCallEvent(id=call, name="coder.think", arguments={}))
+        for i in range(3):
+            acc.feed(SubagentProgressEvent(tool_call_id=call, child_id=f"c{i}", phase="w"))
+    first, second = acc.tool_steps()
+    assert len(first["fan"]["children"]) == 2
+    assert len(second["fan"]["children"]) == 1

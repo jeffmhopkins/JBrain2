@@ -236,6 +236,40 @@ describe("A Coder task call's subagents from storage", () => {
     expect(cut?.liveTrace).toBeUndefined();
     expect(m.tools[1]?.fan).toBeUndefined();
   });
+
+  it("keeps a child working when its step is still in flight (a live turn's snapshot)", () => {
+    const m = fromTurn({
+      role: "assistant",
+      content: "",
+      tools: [
+        {
+          id: "t1",
+          name: "coder.think",
+          ok: null,
+          sources: [],
+          fan: {
+            children: [
+              {
+                child_id: "ses_a",
+                persona: "explore",
+                label: "Look",
+                depth: 1,
+                status: "running",
+                answer: "so far",
+              },
+            ],
+          },
+        },
+        { id: "t2", name: "coder.read", ok: true, sources: [], fan: {} },
+      ],
+    } as TranscriptTurn);
+    expect(m.tools[0]?.fan?.children[0]).toMatchObject({
+      status: "running",
+      phase: "working",
+      liveText: "so far",
+    });
+    expect(m.tools[1]?.fan).toBeUndefined();
+  });
 });
 
 describe("Coder step labels", () => {

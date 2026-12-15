@@ -390,6 +390,8 @@ export interface StoredSubagentChild {
     | { kind: "tool"; name: string; arg: string; ok: boolean }
   )[];
   summary?: string;
+  /** The answer so far, while the child still works (a live turn's snapshot). */
+  answer?: string;
 }
 
 export interface TranscriptTurn {
@@ -428,7 +430,7 @@ export interface TranscriptTurn {
     diffs?: ViewPayload[];
     /** A Coder `task` call's subagents, kept on the step: their work lives nowhere else
      * once the turn ends (a jerv child is a session of its own instead). */
-    fan?: { children: StoredSubagentChild[] };
+    fan?: { children?: StoredSubagentChild[] };
     /** The answer-text length when the tool was called — the split point an image
      * turn replays around (preamble → image → reply). */
     text_offset?: number;
