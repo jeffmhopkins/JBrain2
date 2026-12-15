@@ -1618,7 +1618,7 @@ describe("ToolView registry", () => {
       (text) => ({ text, at: "2026-12-15T20:00:00Z" }),
     );
     const tasks = [
-      { id: "t1", title: "Paint", status: "done" as const, progress: [progress[0]] },
+      { id: "t1", title: "Paint", status: "done" as const, progress: progress.slice(0, 1) },
       { id: "t2", title: "Build the page", status: "active" as const, progress },
     ];
     vi.spyOn(api, "getPlan").mockResolvedValue(
