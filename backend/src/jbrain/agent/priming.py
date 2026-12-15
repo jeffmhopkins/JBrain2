@@ -108,7 +108,7 @@ async def prime_inputs(
     scope and the tools of a turn the owner typed (`agent_for_owner_reply`), which is the turn
     a new chat opens with. A prompt that needs runtime text is `PersonaPrompt`'s."""
     profile = agent_for_owner_reply(agent)
-    # The canvas pair is model-gated (readtools.canvas_hidden_for_model), and this prefix
+    # crop_regions is model-gated (readtools.canvas_hidden_for_model), and this prefix
     # must match the turn's tool block exactly or the KV prefix it primed is useless from
     # the tools block onward. The warm path knows WHICH model it is loading, so the gate
     # is answered exactly rather than guessed; `hidden` is returned so the keeper

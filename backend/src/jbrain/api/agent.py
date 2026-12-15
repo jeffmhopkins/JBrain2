@@ -86,7 +86,7 @@ from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
 from jbrain.agent.sessiontools import UNNAMED_CHAT_BLOCK
 from jbrain.agent.slot_usage import SlotUsageTally
-from jbrain.agent.tool_artifacts import ToolArtifactRepo
+from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.agent.transcript_store import (
@@ -694,7 +694,11 @@ async def _tool_artifact_blocks(
     reused here). Best-effort — a sweep hiccup must never break the turn. Lives in the
     volatile suffix so it does not disturb the cache-stable prefix (constraint #1)."""
     repo = get_tool_artifacts(request)
-    arts = await repo.list_for_session(read_ctx, str(session.id), limit=_MAX_ARTIFACT_REFS)
+    # Figures live in the same table (the canvas's scenes) but are not pages to page
+    # through with read_artifact, and a chat of figures would crowd every real page out.
+    arts = await repo.list_for_session(
+        read_ctx, str(session.id), limit=_MAX_ARTIFACT_REFS, exclude_kinds=(CANVAS_KIND,)
+    )
     if not arts:
         return []
     lines: list[str] = []
@@ -1435,10 +1439,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # budget" while they watch (JERV_PLANNING_TOOL_PLAN.md). This also sizes the spawn-tree
     # budget below (seeded from `max_cost_tokens`), so a supervised fan gets matching headroom.
     guardrails = guardrails_for_effort(effort, scale=profile.budget_multiplier, supervised=True)
-    # Hide the CANVAS pair unless this turn's resolved model is one whose grounding
-    # coordinate base has actually been measured (readtools.CANVAS_MODELS). On a
-    # text-only pick the model can neither aim at a photo nor check what it drew, and on
-    # an unmeasured vision model a wrong base would place every box confidently wrong.
+    # Hide crop_regions unless this turn's resolved model is one whose grounding
+    # coordinate base has actually been measured (readtools.CANVAS_MODELS): on an
+    # unmeasured vision model a wrong base would cut every crop confidently wrong. The
+    # canvas itself is offered to every model and gates photo figures in its handler.
     # Resolved here because this is where the route is already known, and composed into
     # the same per-turn provider so the tool array is computed once (loop.py builds it
     # before the step loop, so nothing can be armed mid-turn anyway).

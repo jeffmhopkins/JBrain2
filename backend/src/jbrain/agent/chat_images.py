@@ -259,7 +259,9 @@ async def resolve_source(
         info = await attachments.get(att_ctx, attachment_id)
     else:
         info = await attachments.get_by_prefix(att_ctx, agent_session_id, prefix)
-    if info is None:
+    # A full id is looked up owner-wide, so the chat is checked here: another chat's
+    # photo is not "in this chat" even where the domain firewall would let it through.
+    if info is None or (info.session_id is not None and info.session_id != agent_session_id):
         return "No attached image with that id is in this chat."
     try:
         return await blobs.get(info.sha256), info.sha256

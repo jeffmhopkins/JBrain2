@@ -1,6 +1,6 @@
 ---
 name: edit_image
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -45,7 +45,7 @@ must stay the same; it keeps the rest of the image as close as it can.
 
 It cannot add readable text or numbers, draw charts, or make precise pixel-exact layout
 changes. For a label or caption on a picture, generated or attached, put the text over it
-with `render_html` (`jbrain-image:<id>`, an attached photo by its full id) instead.
+on a `canvas` page (`jbrain-image:<id>`, an attached photo by its full id) instead.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
 tell the owner and offer a smaller resolution. The result's `image_id` can be edited again.

@@ -35,8 +35,16 @@ _SYNTHETIC = {"queued"}
 _FORWARD: set[str] = set()
 
 # Tools that no longer exist but still appear in old chats, which keep their step labels and
-# collapsed-row arguments (JERV_PLANS_AND_TASKS_PLAN.md P4 keeps old chats readable).
-_RETIRED = {"deep_research", "deepest_research", "deep_produce", "decompose_research"}
+# collapsed-row arguments (JERV_PLANS_AND_TASKS_PLAN.md P4 keeps old chats readable;
+# FIGURE_TOOL_PLAN F2 folded the two old figure tools into `canvas`).
+_RETIRED = {
+    "deep_research",
+    "deepest_research",
+    "deep_produce",
+    "decompose_research",
+    "render_html",
+    "show_canvas",
+}
 
 
 def test_forward_entries_are_deleted_once_their_sidecar_lands() -> None:
@@ -263,7 +271,6 @@ _AUTHORS_BRIEF = {
     "remove_research_report",
     "render_bars",
     "render_chart",
-    "render_html",
     "request_rebuild",
     "research_report",
     "run_python",
@@ -277,7 +284,6 @@ _AUTHORS_BRIEF = {
     "sdr_read",
     "sdr_signal",
     "sdr_stop",
-    "show_canvas",
     "show_external_video",
     "show_research_report",
     "spawn_subagent",

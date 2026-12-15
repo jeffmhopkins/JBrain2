@@ -762,7 +762,8 @@ W0–W5 and W7 shipped; W6 (on-box validation) open.
 **In progress:** One figure tool (build plan: `docs/plans/FIGURE_TOOL_PLAN.md`) — `canvas` absorbs
 `render_html` and `show_canvas`: pages (flowing or fixed) rendered as one 2x document, photo
 figures unchanged, id-addressed components edited by `set`/`resize`/`edit`, shown with `show: true`
-(owner decision 2026-12-14). F1 (the pure scene model) shipped; F0 and F2–F4 open.
+(owner decision 2026-12-14). F1 (the pure scene model) and F2 (the merged tool; `render_html` and
+`show_canvas` retired) shipped; F0 skipped by the owner (2026-12-14); F3 (labels, docs) and F4 open.
 
 **Superseded** (`plans/JERV_PLANS_AND_TASKS_PLAN.md` P4): Candidate profile v2 (build plan: `docs/archive/CANDIDATE_PROFILE_V2_PLAN.md`) — a
 leaner `candidate_profile` twin for a side-by-side A/B, with a deterministic public-records

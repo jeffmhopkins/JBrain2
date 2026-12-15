@@ -13,7 +13,7 @@ sessions can read it, and a scoped session physically cannot stamp or read out o
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import select, update
@@ -27,6 +27,11 @@ from jbrain.models.agent import TurnToolArtifact
 # attachment's (jbrain.agent.attachments.DEFAULT_ATTACHMENT_DOMAIN). An artifact must
 # follow the exact same rule so jerv's empty-scope sessions can read their own artifacts.
 DEFAULT_ARTIFACT_DOMAIN = "general"
+
+
+# The canvas's saved scenes share this table (one row per figure, upserted on its
+# `canvas://` source_url) but are not pages: the cross-turn block leaves them out.
+CANVAS_KIND = "canvas"
 
 
 def artifact_domain(domain_scopes: Sequence[str]) -> str:
@@ -165,21 +170,48 @@ class ToolArtifactRepo:
             )
 
     async def list_for_session(
-        self, ctx: SessionContext, session_id: str, *, limit: int
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        *,
+        limit: int,
+        kinds: Collection[str] | None = None,
+        exclude_kinds: Collection[str] = (),
     ) -> list[ToolArtifact]:
         """The session's artifacts, most recent first, capped — for the cross-turn
-        reference block. RLS-scoped, so an out-of-scope artifact never appears."""
+        reference block. RLS-scoped, so an out-of-scope artifact never appears.
+
+        The kind filters are in the query, before the limit: filtered afterwards, a chat
+        of many figures would push every real page out of the capped list."""
+        query = select(TurnToolArtifact).where(TurnToolArtifact.session_id == uuid.UUID(session_id))
+        if kinds is not None:
+            query = query.where(TurnToolArtifact.kind.in_(list(kinds)))
+        if exclude_kinds:
+            query = query.where(TurnToolArtifact.kind.not_in(list(exclude_kinds)))
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 (
                     await session.execute(
-                        select(TurnToolArtifact)
-                        .where(TurnToolArtifact.session_id == uuid.UUID(session_id))
-                        .order_by(TurnToolArtifact.created_at.desc())
-                        .limit(max(1, limit))
+                        query.order_by(TurnToolArtifact.created_at.desc()).limit(max(1, limit))
                     )
                 )
                 .scalars()
                 .all()
             )
             return [_info(r) for r in rows]
+
+    async def find_by_source(
+        self, ctx: SessionContext, session_id: str, source_url: str
+    ) -> ToolArtifact | None:
+        """The session's artifact for `source_url`, which `remember` keeps unique per
+        session. RLS-scoped: one outside the reader's scopes is simply not found."""
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(TurnToolArtifact).where(
+                        TurnToolArtifact.session_id == uuid.UUID(session_id),
+                        TurnToolArtifact.source_url == source_url,
+                    )
+                )
+            ).scalar_one_or_none()
+            return None if row is None else _info(row)
