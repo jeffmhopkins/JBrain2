@@ -14,7 +14,14 @@ import type {
   VitalsRangeHistory,
 } from "../api/client";
 import { perSecond } from "../hostVitals";
-import { VitalsScreen, buildColumns, columnGrid, formatElapsed } from "./VitalsScreen";
+import {
+  VitalsScreen,
+  buildColumns,
+  columnGrid,
+  formatChip,
+  formatElapsed,
+  withFreshCalls,
+} from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
 const history = vi.hoisted(() => ({
@@ -1184,57 +1191,166 @@ describe("every model call", () => {
   });
 });
 
-describe("the Speed tab", () => {
+describe("the speed lines on the graph", () => {
+  const qwen = (points: CallSpeed["models"][number]["points"]): CallSpeed => ({
+    start_ms: Date.now() - 900_000,
+    models: [
+      {
+        model: "grok-4.3",
+        local: false,
+        calls: 400,
+        prefill_tps: null,
+        decode_tps: 96,
+        ttft_ms: 900,
+        cache_reuse: null,
+        input_tokens: 1,
+        output_tokens: 1,
+        points: [
+          {
+            at_ms: Date.now() - 60_000,
+            end_ms: Date.now() - 50_000,
+            prefill_tps: null,
+            decode_tps: 96,
+          },
+        ],
+      },
+      {
+        model: "qwen3-vl-30b",
+        local: true,
+        calls: 120,
+        prefill_tps: 420,
+        decode_tps: 38,
+        ttft_ms: 1300,
+        cache_reuse: 0.91,
+        input_tokens: 1_000_000,
+        output_tokens: 50_000,
+        points,
+      },
+    ],
+    slowest: [gm()],
+  });
+
   beforeEach(() => {
+    const now = Date.now();
+    history.samples = Array.from({ length: 300 }, (_, i) => ({
+      at: now - (300 - i) * 1000,
+      gpu: 90,
+      tps: null,
+    }));
     opsTurns.mockReset().mockResolvedValue(roster([]));
     opsVitalsCalls.mockReset().mockImplementation(noCalls);
     opsVitalsEvents.mockReset().mockResolvedValue([]);
-    opsVitalsSpeed.mockReset();
+    opsVitalsSpeed.mockReset().mockResolvedValue(null);
   });
 
-  it("is only read while it is open", async () => {
+  it("are read with the range, with no tab to open first", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
-    await waitFor(() => expect(opsVitalsCalls).toHaveBeenCalled());
-    expect(opsVitalsSpeed).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(opsVitalsSpeed).toHaveBeenCalledWith(900));
+    expect(screen.queryByRole("button", { name: "Speed" })).toBeNull();
   });
 
-  it("shows prefill and decode speed per model, and the slowest calls", async () => {
-    opsVitalsSpeed.mockResolvedValue({
-      start_ms: Date.now() - 900_000,
-      models: [
-        {
-          model: "qwen4-35b",
-          local: true,
-          calls: 120,
-          prefill_tps: 420,
-          decode_tps: 38,
-          ttft_ms: 1300,
-          cache_reuse: 0.91,
-          input_tokens: 1_000_000,
-          output_tokens: 50_000,
-          points: [
-            { at_ms: Date.now() - 600_000, prefill_tps: 400, decode_tps: 37 },
-            { at_ms: Date.now() - 300_000, prefill_tps: null, decode_tps: 39 },
-          ],
-        },
-      ],
-      slowest: [gm()],
-    });
+  it("draws the busiest on-box model's prefill and decode over dimmed bars, with chips", async () => {
+    const now = Date.now();
+    opsVitalsSpeed.mockResolvedValue(
+      qwen([
+        { at_ms: now - 200_000, end_ms: now - 190_000, prefill_tps: 400, decode_tps: 37 },
+        { at_ms: now - 100_000, end_ms: now - 90_000, prefill_tps: null, decode_tps: 39 },
+      ]),
+    );
+    const { container } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("qwen3-vl-30b")).toBeInTheDocument();
+    const plot = container.querySelector(".stacked-plot");
+    expect(plot).toHaveClass("with-lines");
+    // The cloud model is busier but holds no GPU: its 96 t/s is nowhere on the graph.
+    expect(container.querySelector(".plot-chip.speed-decode")).toHaveTextContent("39");
+    expect(container.querySelector(".plot-chip.speed-prefill")).toHaveTextContent("400");
+    // The model's medians, in one row under the graph.
+    const row = container.querySelector(".vitals-speed-row");
+    expect(row).toHaveTextContent("Decode38 t/s");
+    expect(row).toHaveTextContent("Prefill420 t/s");
+    expect(row).toHaveTextContent("From cache91%");
+    expect(row).toHaveTextContent("First word1s");
+  });
+
+  it("leads the decode chip with a running call's live speed, drawn dashed", async () => {
+    const now = Date.now();
+    opsVitalsSpeed.mockResolvedValue(
+      qwen([{ at_ms: now - 200_000, end_ms: now - 190_000, prefill_tps: 400, decode_tps: 37 }]),
+    );
+    opsVitalsCalls.mockResolvedValue(
+      calls({ running: [call({ started_ms: now - 20_000, prefill_tps: 510, decode_tps: 24 })] }),
+    );
+    const { container } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    await waitFor(() =>
+      expect(container.querySelector(".plot-chip.speed-decode")).toHaveTextContent("24"),
+    );
+    expect(container.querySelector(".speed-decode path.live")?.getAttribute("d")).not.toBe("");
+  });
+
+  it("draws no lines and no row when no on-box model has a speed", async () => {
+    const { container } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    await waitFor(() => expect(opsVitalsSpeed).toHaveBeenCalled());
+    expect(container.querySelector(".stacked-plot")).not.toHaveClass("with-lines");
+    expect(container.querySelector(".vitals-speed-row")).toBeNull();
+  });
+
+  it("folds the range's slowest calls into the calls list", async () => {
+    opsVitalsSpeed.mockResolvedValue(qwen([]));
+    opsVitalsCalls.mockResolvedValue(calls({ groups: [group()] }));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Speed" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Show the slowest calls/ }));
 
-    expect(await screen.findByText("qwen4-35b")).toBeInTheDocument();
-    expect(screen.getAllByText("420 t/s").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("38 t/s").length).toBeGreaterThan(0);
-    expect(screen.getByText("Slowest calls, last 15m")).toBeInTheDocument();
     expect(screen.getByText("Campaign GM")).toBeInTheDocument();
-    expect(opsVitalsSpeed).toHaveBeenCalledWith(900);
-    // One dot per call that has the speed: two decode, one prefill (the other too small).
-    const decode = screen.getByRole("img", { name: "Decode, each call (dashed: median)" });
-    const prefill = screen.getByRole("img", { name: "Prefill, each call" });
-    expect(decode.querySelectorAll(".dot")).toHaveLength(2);
-    expect(prefill.querySelectorAll(".dot")).toHaveLength(1);
+  });
+});
+
+describe("formatChip", () => {
+  it("fits a chip at any speed", () => {
+    expect(formatChip(38.4)).toBe("38");
+    expect(formatChip(999.7)).toBe("1.0k");
+    expect(formatChip(1540)).toBe("1.5k");
+    expect(formatChip(12_400)).toBe("12k");
+  });
+});
+
+describe("withFreshCalls", () => {
+  const p = (at: number) => ({ at_ms: at, end_ms: at + 5, prefill_tps: 400, decode_tps: 40 });
+
+  const done = (over: Partial<ModelCall>): ModelCall =>
+    call({ model: "m", status: "ok", output_tokens: 400, decode_tps: 30, ...over });
+
+  it("adds the lead model's calls that finished since the speed read, and nothing older", () => {
+    const listed = [
+      done({ id: "a", started_ms: 200, ended_ms: 210 }),
+      done({ id: "b", started_ms: 50, ended_ms: 60 }),
+      done({ id: "c", model: "other", started_ms: 300, ended_ms: 310 }),
+      done({ id: "d", started_ms: 400, ended_ms: null }),
+    ];
+    const merged = withFreshCalls([p(100)], listed, "m");
+    expect(merged.map((x) => x.at_ms)).toEqual([100, 200]);
+    expect(merged[1]).toMatchObject({ end_ms: 210, decode_tps: 30, prefill_tps: null });
+  });
+
+  it("holds a call to the speed read's own bar, so it never flickers in for one poll", () => {
+    const listed = [
+      done({ id: "failed", started_ms: 200, ended_ms: 210, status: "error" }),
+      done({ id: "tiny", started_ms: 300, ended_ms: 310, output_tokens: 5 }),
+      done({
+        id: "cached",
+        started_ms: 400,
+        ended_ms: 410,
+        output_tokens: 5,
+        input_tokens: 5000,
+        cached_tokens: 4990,
+        prefill_tps: 900,
+      }),
+    ];
+    expect(withFreshCalls([p(100)], listed, "m")).toEqual([p(100)]);
   });
 });
 
@@ -1317,7 +1433,7 @@ describe("buildColumns", () => {
     expect(columns[1]?.parts[4]).toBe(90);
   });
 
-  it("gives the Speed tab the graph's own edges", () => {
+  it("ends the grid at the column holding now, on whole steps", () => {
     expect(columnGrid({ seconds: 600, buckets: 2 }, at + 1)).toEqual({
       startMs: at - 300_000,
       stepMs: 300_000,

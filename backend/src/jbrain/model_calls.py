@@ -946,8 +946,11 @@ async def attribution(
     }
 
 
-# The most calls a model's speed points carry: enough for a week of a busy model to read as a
-# cloud, few enough that the tab's poll stays small.
+# The most calls a model's speed points carry, thinned evenly across the window so a busy
+# model's line still spans the whole range (a newest-N cut left a week's line covering its
+# last twenty minutes): the window is cut into this many bins on the wall clock and each
+# bin keeps its newest call. Bins on the clock, not every k-th call, so a poll keeps the
+# same calls as the last one and the line holds still; the newest call is always kept.
 _SPEED_POINTS = 400
 
 
@@ -991,9 +994,10 @@ async def speed(
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Prefill and decode speed per model over the trailing window: each model's medians,
-    cache reuse and time to first token, each timeable call's own speeds at its start time
-    (the newest few hundred), and the slowest calls by decode speed. Calls too small to time
-    (a handful of tokens) are left out of the speeds but still counted.
+    cache reuse and time to first token, each timeable call's own speeds over its own span
+    (a few hundred at most, thinned evenly across the window), and the slowest calls by
+    decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
+    but still counted.
 
     Points, not per-bucket medians: a bucket that held one call drew as a lone dot and an
     empty one as a gap, so a quiet window read as fragments. `buckets` is accepted and
@@ -1038,17 +1042,20 @@ async def speed(
             await session.execute(
                 text(
                     f"""
-                    WITH r AS ({rate}), timed AS (
-                        SELECT model, started_at, prefill_tps, decode_tps,
-                               row_number() OVER (PARTITION BY model
-                                                  ORDER BY started_at DESC) AS k
+                    WITH r AS ({rate}), binned AS (
+                        SELECT model, started_at, ended_at, prefill_tps, decode_tps,
+                               date_bin(make_interval(secs => :bin), started_at,
+                                        timestamptz 'epoch') AS bin
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
+                    ), kept AS (
+                        SELECT DISTINCT ON (model, bin)
+                               model, started_at, ended_at, prefill_tps, decode_tps
+                        FROM binned ORDER BY model, bin, started_at DESC
                     )
-                    SELECT model, started_at, prefill_tps, decode_tps FROM timed
-                    WHERE k <= :most ORDER BY model, started_at
+                    SELECT * FROM kept ORDER BY model, started_at
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
-                {**params, "most": _SPEED_POINTS},
+                {**params, "bin": seconds / _SPEED_POINTS},
             )
         ).all()
         slowest = (
@@ -1072,6 +1079,7 @@ async def speed(
         lanes.setdefault(p.model, []).append(
             {
                 "at_ms": _ms(p.started_at),
+                "end_ms": _ms(p.ended_at),
                 "prefill_tps": _f(p.prefill_tps),
                 "decode_tps": _f(p.decode_tps),
             }

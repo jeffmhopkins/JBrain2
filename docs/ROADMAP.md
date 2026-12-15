@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-14
+> **Status:** Living · **Last verified:** 2026-12-15
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -794,7 +794,8 @@ jcode sandbox. R0–R4 shipped; R5 (on-box sign-off against the live sidecar) op
 
 **Shipped:** Box vitals v2 (archived plan: `docs/archive/BOX_VITALS_V2_PLAN.md`) — every model
 call on the vitals screen says what it is, where it came from and why, with tokens and
-prefill/decode speed; the graph is stacked by feature and ranges to seven days, with a Speed tab.
+prefill/decode speed; the graph is stacked by feature and ranges to seven days, with the busiest
+on-box model's prefill and decode speed drawn over it as two lines (the Speed tab they replaced).
 Open from it: a call's page could show the time it waited for a slot and the other calls in the
 same turn, once calls record queue time and a turn id.
 
