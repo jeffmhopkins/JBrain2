@@ -31,8 +31,10 @@ import {
   generatedImageUrl,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { TopBarVitals } from "../components/TopBarVitals";
 import { WriteHelp, type WriteHelpMode } from "../components/WriteHelp";
 import { ChevronLeftIcon, ImageIcon, PlusIcon, XIcon } from "../components/icons";
+import type { SyncStatus } from "../notes/useNotes";
 import { useArmed } from "../review/useArmed";
 
 // Mirrors the backend's presets (jbrain.image_gen.render): the long edge is the
@@ -167,10 +169,18 @@ function reducedMotion(): boolean {
   );
 }
 
-export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
-  const [tab, setTab] = useState<"generate" | "edit">("generate");
+export function ImageScreen({
+  onClose,
+  onOpenVitals,
+  syncStatus = "synced",
+}: {
+  onClose: () => void;
+  onOpenVitals?: () => void;
+  syncStatus?: SyncStatus;
+}): ReactNode {
+  const [tab, setTabRaw] = useState<Tab>("generate");
   const [gallery, setGallery] = useState<GeneratedImageOut[]>([]);
-  const [galleryOpen, setGalleryOpen] = useState(false);
+  // Edit's "pick from gallery" opens the Gallery tab to choose a source; leaving it ends that.
   const [pickMode, setPickMode] = useState(false);
   const [lightbox, setLightbox] = useState<GeneratedImageOut | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
@@ -202,6 +212,11 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
   const [genRender, setGenRender] = useState<RenderState>({ phase: "idle" });
   const [editRender, setEditRender] = useState<RenderState>({ phase: "idle" });
   const [seedCopied, setSeedCopied] = useState(false);
+
+  function setTab(t: Tab): void {
+    setPickMode(false);
+    setTabRaw(t);
+  }
 
   useEffect(() => {
     let stale = false;
@@ -267,8 +282,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     // Only the NSFW edit takes an NSFW render, so picking one switches it on.
     if (isNsfw(g)) setEditCfg((c) => ({ ...c, hd: true, nsfw: true }));
     setTab("edit");
-    setGalleryOpen(false);
-    setPickMode(false);
     setLightbox(null);
   }
 
@@ -415,58 +428,51 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
           <ChevronLeftIcon size={22} />
           <span className="screen-title">Image</span>
         </button>
+        {/* Music's header (owner, 2026-12-15): the house GPU chart linking to Box vitals. The
+            gallery shortcut became the Gallery tab, and the always-on readiness dot said
+            nothing the engine banner doesn't. */}
         <div className="imgscreen-nav-right">
-          <span
-            className="imgscreen-dot"
-            role="status"
-            aria-label="ComfyUI ready, renders beside the language model"
-            title="ComfyUI ready · renders beside the LLM"
-          />
-          <button
-            type="button"
-            className="icon-btn imgscreen-gallery-btn"
-            onClick={() => {
-              setPickMode(false);
-              setGalleryOpen(true);
-            }}
-            aria-label={`Open gallery (${gallery.length} renders)`}
-          >
-            <ImageIcon size={20} />
-            {gallery.length > 0 && <span className="imgscreen-badge">{gallery.length}</span>}
-          </button>
+          <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />
         </div>
       </header>
       <EngineBanner />
+      {/* Music's tab strip: the house segmented control, one panel per tab. */}
+      <div className="seg-row imgtabs" role="tablist" aria-label="Image">
+        {TABS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            className={`seg${tab === id ? " seg-on" : ""}`}
+            onClick={() => setTab(id)}
+          >
+            {TAB_LABEL[id]}
+            {id === "gallery" && gallery.length > 0 && (
+              <span className="imgtabs-cnt"> {gallery.length}</span>
+            )}
+          </button>
+        ))}
+      </div>
 
       <div className="screen-body imgscreen-body">
-        <div className="imgscreen-residency">
-          <span>
-            <b>renders on-box</b> · FLUX.2 klein (4B, or 9B for HD), beside the language model
-          </span>
-        </div>
+        {tab !== "gallery" && (
+          <div className="imgscreen-residency">
+            <span>
+              <b>renders on-box</b> · FLUX.2 klein (4B, or 9B for HD), beside the language model
+            </span>
+          </div>
+        )}
 
-        <div className="imgseg" role="tablist" aria-label="Generate or edit">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "generate"}
-            className={tab === "generate" ? "on" : ""}
-            onClick={() => setTab("generate")}
-          >
-            Generate
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "edit"}
-            className={tab === "edit" ? "on" : ""}
-            onClick={() => setTab("edit")}
-          >
-            Edit
-          </button>
-        </div>
-
-        {tab === "generate" ? (
+        {tab === "gallery" ? (
+          <GalleryPane
+            gallery={gallery}
+            pickMode={pickMode}
+            pickBoxMadeOnly={nsfwEdit(editCfg)}
+            onPick={useRenderAsSource}
+            onOpen={setLightbox}
+          />
+        ) : tab === "generate" ? (
           <section className="imgpanel" aria-label="Generate">
             <div className="imgfield">
               <label htmlFor="genPrompt">prompt</label>
@@ -609,8 +615,8 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                 type="button"
                 className="imgpick"
                 onClick={() => {
+                  setTabRaw("gallery");
                   setPickMode(true);
-                  setGalleryOpen(true);
                 }}
               >
                 <ImageIcon size={14} /> pick from gallery
@@ -721,20 +727,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
           </section>
         )}
       </div>
-
-      {galleryOpen && (
-        <GalleryOverlay
-          gallery={gallery}
-          pickMode={pickMode}
-          pickBoxMadeOnly={nsfwEdit(editCfg)}
-          onClose={() => {
-            setGalleryOpen(false);
-            setPickMode(false);
-          }}
-          onPick={useRenderAsSource}
-          onOpen={setLightbox}
-        />
-      )}
 
       {lightbox && (
         <LightboxCard
@@ -1068,15 +1060,13 @@ function RenderResult({
   );
 }
 
-// The gallery shortcut: a full-screen scrollable IMAGE-ONLY 2-col masonry, newest
-// first, a kind badge per tile, a live count. In pick mode a tap sets the edit
-// source directly; otherwise it opens the lightbox. Empty = one sentence with the
-// action inline.
-function GalleryOverlay({
+// The Gallery tab: an IMAGE-ONLY 2-col masonry, newest first, a kind badge per tile. Reached
+// from Edit's "pick from gallery", a tap sets the edit source directly; otherwise it opens the
+// lightbox. Empty = one sentence.
+function GalleryPane({
   gallery,
   pickMode,
   pickBoxMadeOnly,
-  onClose,
   onPick,
   onOpen,
 }: {
@@ -1084,28 +1074,11 @@ function GalleryOverlay({
   pickMode: boolean;
   // An NSFW edit's pick: only what the box generated is tappable.
   pickBoxMadeOnly: boolean;
-  onClose: () => void;
   onPick: (g: GeneratedImageOut) => void;
   onOpen: (g: GeneratedImageOut) => void;
 }): ReactNode {
   return (
-    <div className="imggallery" aria-label="Gallery">
-      <header className="imggallery-nav">
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onClose}
-          aria-label="Back to image screen"
-        >
-          <ChevronLeftIcon size={22} />
-        </button>
-        <span className="screen-title">Gallery</span>
-        <span className="imggallery-count">{gallery.length}</span>
-        <span className="imggallery-sp" />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close gallery">
-          <XIcon size={20} />
-        </button>
-      </header>
+    <section className="imggallery" aria-label="Gallery">
       <p className="imggallery-hint">
         {pickMode
           ? "tap a render to use it as the edit source"
@@ -1132,7 +1105,7 @@ function GalleryOverlay({
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -1197,3 +1170,11 @@ function LightboxCard({
     </div>
   );
 }
+
+type Tab = "generate" | "edit" | "gallery";
+const TABS: Tab[] = ["generate", "edit", "gallery"];
+const TAB_LABEL: Record<Tab, string> = {
+  generate: "Generate",
+  edit: "Edit",
+  gallery: "Gallery",
+};
