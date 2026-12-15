@@ -495,6 +495,7 @@ def test_only_the_newest_images_are_kept() -> None:
             ],
             True,
         ),
+        ([{"role": "system", "content": "x"}, {"role": "user", "content": None}], False),
         # An owner's message quoting the ask is not OpenCode's prompt.
         ([{"role": "user", "content": f"why does it say {rc.COMPACTION_ASKS[0]}?"}], False),
         ([{"role": "user", "content": "x"}, {"role": "assistant", "content": "y"}], False),
