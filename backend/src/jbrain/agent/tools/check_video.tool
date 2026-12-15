@@ -68,7 +68,8 @@ for SplitText, DrawSVGPlugin, MorphSVGPlugin, MotionPathPlugin, CustomEase, Cust
 one way to drive a canvas), `JBFX.canvas(el)`, `JBFX.clear(ctx)`, `JBFX.spectrum(ctx, t,
 {style: "bars"|"ring"|"wave", colors: [c1, c2], x, y, w, h})`, `oscilloscope` (mode "wave" or
 "lissajous"), `waveform`, `meter`, `graticule`, `glow`, `grain(ctx, t)`, `scanlines`,
-`vignette`, `kenBurns(el, tl, {...})`, `onBeats`/`onBars(tl, (time, i) => tween)`,
+`vignette`, `kenBurns(el, tl, {...})`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return
+`gsap.to`, never `tl.to`),
 `pulse(el, tl, {on: "beat"})`, `fitText(el)`, `typewriter(el, tl, {start, cps})`, `rng(seed)`
 and `noise1`/`noise2`. They follow the track when there is one and move gently when not.
 Reach for these before hand-writing canvas drawing or text effects:
@@ -78,11 +79,11 @@ Reach for these before hand-writing canvas drawing or text effects:
     data-duration="30"></div><h1 id="title" class="clip" data-start="0" data-duration="30">Night Drive</h1>
     <script>gsap.registerPlugin(SplitText);
     const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
+    tl.to({}, {duration: 30}, 0);
     const ctx = JBFX.canvas("#viz");
     JBFX.drawLoop(tl, (t) => { JBFX.clear(ctx); JBFX.spectrum(ctx, t, {style: "ring"});
       JBFX.vignette(ctx); JBFX.grain(ctx, t); });
-    tl.from(new SplitText("#title", {type: "chars"}).chars, {opacity: 0, y: 40, stagger: 0.04}, 0.5);
-    tl.to({}, {duration: 30}, 0);</script>
+    tl.from(new SplitText("#title", {type: "chars"}).chars, {opacity: 0, y: 40, stagger: 0.04}, 0.5);</script>
 
 The loop is bounded: a draft takes 3 revisions (two lint fixes and one after the stills), and
 a chat starts at most 6 drafts and takes at most 3 rounds of stills an hour. Past either,

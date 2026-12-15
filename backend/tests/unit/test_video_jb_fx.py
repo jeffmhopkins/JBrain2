@@ -283,3 +283,25 @@ console.log(JSON.stringify({calls: first, at2: typed(2), at0: typed(0), end: typ
     assert got["at0"] == ["", "Hello there"]
     assert got["end"] == ["Hello there", ""]
     assert got["mid"] == got["at2"]  # seeking back types the same text again
+
+
+@needs_node
+def test_a_fresh_timeline_takes_its_length_from_the_root(tmp_path: Path) -> None:
+    # Pages call the helpers before padding the timeline out, so its own length is still 0.
+    got = _run(
+        tmp_path,
+        """
+document.querySelector = () => ({getAttribute: (k) => (k === "data-duration" ? "4" : null)});
+let refused = "";
+try { const tl = makeTl(0); JBFX.onBeats(tl, () => tl); } catch (e) { refused = e.message; }
+log.length = 0;
+const ctx = makeCanvas(640, 360).getContext();
+JBFX.waveform(ctx, 0, {window_s: 0});
+console.log(JSON.stringify({beats: JBFX.onBeats(makeTl(0), () => {}), refused,
+  nan: JSON.stringify(log).includes("null")}));
+""",
+        with_track=False,
+    )
+    assert got["beats"] == [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]
+    assert "gsap.to" in got["refused"]
+    assert not got["nan"]

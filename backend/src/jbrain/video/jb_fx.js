@@ -109,7 +109,9 @@
 
   function beatPhase(t) {
     var A = track();
-    return A ? A.beatPhase(t) : synPhase(t, 60 / SYN_BPM);
+    // A track with no beat grid at all still gets the gentle 120 BPM pulse onBeats uses.
+    if (!A || (!(A.beats && A.beats.length) && !(A.bpm > 0))) return synPhase(t, 60 / SYN_BPM);
+    return A.beatPhase(t);
   }
 
   // Stateless smoothing (lifted from the spectrum recipe): each band is the peak of the last
@@ -162,8 +164,17 @@
     return [w || 1920, h || 1080];
   }
 
+  // The root's declared length, so helpers called before the timeline is padded out still
+  // see the whole video.
+  function rootDuration() {
+    var r = root.document && root.document.querySelector("[data-composition-id]");
+    return (r && +r.getAttribute("data-duration")) || 0;
+  }
+
   function canvas(target, o) {
     var e = el(target), cv = e;
+    // A drawer handed a selector must not resize back a canvas sized with explicit options.
+    if (!o && e.__jbfxCanvas) return e.__jbfxCanvas.getContext("2d");
     if (!e.getContext) {
       cv = e.__jbfxCanvas;
       if (!cv) {
@@ -380,7 +391,7 @@
   }
 
   function waveform(target, t, o) {
-    var ctx = ctxOf(target), b = box(ctx, o), win = opt(o, "window_s", 6);
+    var ctx = ctxOf(target), b = box(ctx, o), win = Math.max(0.1, opt(o, "window_s", 6));
     var color = opt(o, "color", "#7fe3ff"), fill = opt(o, "fill", color), glow = opt(o, "glow", 1);
     var mirror = opt(o, "mirror", true), gain = opt(o, "gain", 1), head = opt(o, "head", true);
     var f = fps();
@@ -581,7 +592,7 @@
 
   function span(tl) {
     var d = tl && typeof tl.duration === "function" ? tl.duration() : 0, A = track();
-    return Math.max(d, A ? A.duration : 0);
+    return Math.max(d, A ? A.duration : 0, rootDuration());
   }
 
   function grid(kind, every, from, to, tl) {
@@ -610,6 +621,8 @@
     );
     for (var i = 0; i < times.length; i++) {
       var r = fn(times[i], i);
+      // tl.to returns tl itself, which GSAP would append at the end instead of on the beat.
+      if (r && r === tl) throw new Error("JBFX.onBeats/onBars: return gsap.to(...), not tl.to(...)");
       if (r && typeof r.totalDuration === "function" && tl && tl.add) tl.add(r, times[i]);
     }
     return times;
