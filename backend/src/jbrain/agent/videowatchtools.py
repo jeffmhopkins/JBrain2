@@ -56,6 +56,7 @@ MAX_WATCHES_PER_HOUR = 8
 _MAX_SOURCE_BYTES = 500 * 1024 * 1024
 _NO_CHAT = "Videos are watched in a chat; this turn has none."
 _NO_VIDEO = "No video with that id is in this chat."
+_TOO_LARGE = "That video is too large to watch (over 500 MB)."
 
 Transcoder = Callable[..., Awaitable[media.NativeClip]]
 
@@ -204,6 +205,8 @@ def build_video_watch_handlers(
             return row
         if row.status != "ready" or not row.blob_sha256:
             return f"Video {row.id} is {row.status}, not ready: there is nothing to watch yet."
+        if (row.size_bytes or 0) > _MAX_SOURCE_BYTES:
+            return _TOO_LARGE
         try:
             data = await blobs.get(row.blob_sha256)
         except FileNotFoundError:
@@ -218,12 +221,12 @@ def build_video_watch_handlers(
         att_ctx = await attachments.session_read_context(ctx.session, str(chat))
         info = await attachments.get(att_ctx, wanted) if att_ctx is not None else None
         # RLS scopes an attachment by domain, not chat: the chat check keeps it to this one.
-        if info is None or info.session_id not in (None, str(chat)):
+        if info is None or info.session_id != str(chat):
             return _NO_VIDEO
         if not is_video_media_type(info.media_type):
             return "That attachment is not a video."
         if info.size_bytes > _MAX_SOURCE_BYTES:
-            return "That video is too large to watch (over 500 MB)."
+            return _TOO_LARGE
         try:
             data = await blobs.get(info.sha256)
         except FileNotFoundError:
@@ -263,7 +266,7 @@ def build_video_watch_handlers(
             source = await attachment_source(ctx, chat, attachment_id)
         if isinstance(source, str):
             return source
-        with media.staged_video(source.data) as path:
+        async with media.staged_video(source.data) as path:
             duration = source.duration or await probe(path)
             if not duration:
                 return f"The length of {source.label} cannot be read, so it cannot be watched."
@@ -272,14 +275,22 @@ def build_video_watch_handlers(
             except _Invalid as exc:
                 return str(exc)
             seconds = end - start
-            left = TURN_BUDGET_TOKENS - sum(ctx.watched_video_tokens)
+            # Clips attached to or carried into this turn ride every step alongside the watches.
+            left = TURN_BUDGET_TOKENS - ctx.riding_video_tokens - sum(ctx.watched_video_tokens)
             refusal = over_budget(seconds, fps, size, min(CALL_BUDGET_TOKENS, left))
             if refusal is not None:
                 return refusal
             edge, grid = SIZES[size]
             try:
+                # The charge comes from the clip ffmpeg makes: never more frames than were checked.
                 clip = await transcode(
-                    path, start_s=start, seconds=seconds, fps=fps, max_edge=edge, grid=grid
+                    path,
+                    start_s=start,
+                    seconds=seconds,
+                    fps=fps,
+                    max_edge=edge,
+                    grid=grid,
+                    max_frames=clip_seconds(seconds, fps, size),
                 )
             except media.TranscodeError as exc:
                 log.warning("agent.watch_video.transcode_failed", error=str(exc))

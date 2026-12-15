@@ -22,7 +22,7 @@ import contextlib
 import io
 import shutil
 import tempfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import AsyncIterator, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -153,17 +153,23 @@ def watch_clip_command(
     fps: int,
     max_edge: int,
     grid: int,
+    max_frames: int,
 ) -> list[str]:
     """The ffmpeg argv for `watch_video`'s clip of `src`: `seconds` from `start_s`, sampled at
     `fps`, each frame capped to `max_edge`, then `grid` x `grid` consecutive frames tiled into
-    one picture (1 = untiled), and every output frame stretched to one second.
+    one picture (1 = untiled), every output frame stretched to one second, and no more than
+    `max_frames` of them, the count the caller budgeted.
 
     The engine samples every clip at its server-wide 1 fps (`slot_roles.VIDEO_FPS`), so a
     one-frame-per-second copy is how any other rate reaches it: the engine lands on each frame
     we chose. Tiling is what makes a small size cheaper: the engine sizes each frame pair up to
     its image token floor, so a 480 px frame alone costs what a 1080p one does, while sixteen of
     them in one 1920x1080 tile cost one frame's share. The seek and length are input options,
-    so they count source time, not the stretched output's. No audio: the model cannot hear."""
+    so they count source time, not the stretched output's. No audio: the model cannot hear.
+
+    `round=up` puts sample k at exactly start + k/fps, the time the model is told it shows; the
+    default rounds to nearest and lands half a sample late. The times are fixed-point because
+    `:g` writes 1e-05 (which ffmpeg misreads) and drops a long video's milliseconds."""
     tile = f",tile={grid}x{grid}" if grid > 1 else ""
     return [
         "ffmpeg",
@@ -173,16 +179,18 @@ def watch_clip_command(
         "-y",
         *INPUT_PROTOCOLS,
         "-ss",
-        f"{start_s:g}",
+        f"{start_s:.3f}",
         "-t",
-        f"{seconds:g}",
+        f"{seconds:.3f}",
         "-i",
         str(src),
         "-an",
         "-vf",
-        f"fps={fps},{_native_video_scale(max_edge)}{tile},setpts=N/TB",
+        f"fps={fps}:round=up,{_native_video_scale(max_edge)}{tile},setpts=N/TB",
         "-r",
         "1",
+        "-frames:v",
+        str(max_frames),
         "-c:v",
         "mjpeg",
         "-q:v",
@@ -194,26 +202,41 @@ def watch_clip_command(
 
 
 async def transcode_watch_clip(
-    src: Path, *, start_s: float, seconds: float, fps: int, max_edge: int, grid: int
+    src: Path,
+    *,
+    start_s: float,
+    seconds: float,
+    fps: int,
+    max_edge: int,
+    grid: int,
+    max_frames: int,
 ) -> NativeClip:
     """`watch_clip_command`'s clip of the local file `src`, with its length as sent: its frame
     count, since every frame is one second of it. Raises `TranscodeError` on any failure."""
     with tempfile.TemporaryDirectory(prefix="jbrain-watch-") as tmp:
         out = Path(tmp) / "clip.mkv"
         cmd = watch_clip_command(
-            src, out, start_s=start_s, seconds=seconds, fps=fps, max_edge=max_edge, grid=grid
+            src,
+            out,
+            start_s=start_s,
+            seconds=seconds,
+            fps=fps,
+            max_edge=max_edge,
+            grid=grid,
+            max_frames=max_frames,
         )
         data = await _transcode(cmd, out)
         frames = await probe_duration_s(out)
     return NativeClip(seconds=frames, data=data)
 
 
-@contextlib.contextmanager
-def staged_video(video: bytes) -> Iterator[Path]:
-    """`video` as a temporary local file for ffprobe and ffmpeg, removed on exit."""
+@contextlib.asynccontextmanager
+async def staged_video(video: bytes) -> AsyncIterator[Path]:
+    """`video` as a temporary local file for ffprobe and ffmpeg, removed on exit. Written off
+    the event loop: a source may be hundreds of megabytes."""
     with tempfile.TemporaryDirectory(prefix="jbrain-stage-") as tmp:
         src = Path(tmp) / "in"
-        src.write_bytes(video)
+        await asyncio.to_thread(src.write_bytes, video)
         yield src
 
 

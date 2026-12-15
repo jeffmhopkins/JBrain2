@@ -87,6 +87,7 @@ from jbrain.llm.slot_roles import (
     SlotPin,
     SlotRole,
     conversation_pin,
+    message_video_tokens,
     role_for,
     slot_pin,
 )
@@ -399,6 +400,9 @@ class ToolContext:
     # The charges of the clips `watch_video` returned this turn: each stays in view for the
     # turn's later steps, so their sum is bounded, not only each one.
     watched_video_tokens: list[int] = field(default_factory=list)
+    # The charge of the clips the turn's conversation already carries (attached inline, or
+    # carried from earlier turns): they share the context with what `watch_video` adds.
+    riding_video_tokens: int = 0
     # The owner's own messages in this chat, for a tool that must tell the owner's words from
     # text it read elsewhere (JControl types only what the owner wrote, unless they confirm).
     owner_words: tuple[str, ...] = ()
@@ -1187,6 +1191,7 @@ class AgentLoop:
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
+            riding_video_tokens=message_video_tokens(messages),
         )
         # A caller can swap the system prompt (the wiki Editor uses its own persona); existing
         # callers pass nothing and keep the Full Brain prompt — fully backward-compatible.
@@ -1493,6 +1498,7 @@ class AgentLoop:
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
+            riding_video_tokens=message_video_tokens(messages),
         )
         cost = 0
         consecutive_errors = 0
@@ -2086,6 +2092,7 @@ class AgentLoop:
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
+            riding_video_tokens=message_video_tokens(messages),
         )
         events: list[ChatEvent] = []
         answer_parts: list[str] = []

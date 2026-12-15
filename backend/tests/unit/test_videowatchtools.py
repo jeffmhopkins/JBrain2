@@ -4,6 +4,7 @@ the per-turn and per-chat bounds, and the clip reaching the model's message."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import uuid
 from contextlib import asynccontextmanager
@@ -11,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 from jbrain import media
@@ -51,7 +53,7 @@ class Attachments:
     def __init__(self) -> None:
         self.rows: dict[str, AttachmentInfo] = {}
 
-    def add(self, sha: str, *, chat: uuid.UUID = CHAT, media_type: str = "video/mp4") -> str:
+    def add(self, sha: str, *, chat: uuid.UUID | None = CHAT, media_type: str = "video/mp4") -> str:
         key = str(uuid.uuid4())
         self.rows[key] = AttachmentInfo(
             id=key,
@@ -60,7 +62,7 @@ class Attachments:
             size_bytes=10,
             sha256=sha,
             domain_code="general",
-            session_id=str(chat),
+            session_id=str(chat) if chat else None,
         )
         return key
 
@@ -80,13 +82,16 @@ class Rig:
     cuts: list[dict[str, Any]] = field(default_factory=list)
     now: list[float] = field(default_factory=lambda: [0.0])
 
-    def ctx(self, *, chat: uuid.UUID | None = CHAT, video: bool = True) -> ToolContext:
+    def ctx(
+        self, *, chat: uuid.UUID | None = CHAT, video: bool = True, riding: int = 0
+    ) -> ToolContext:
         return ToolContext(
             session=OWNER,
             scopes=(),
             agent_session_id=str(chat) if chat else None,
             can_see_images=True,
             can_see_video=video,
+            riding_video_tokens=riding,
         )
 
     async def call(self, args: dict[str, Any], ctx: ToolContext | None = None) -> str:
@@ -176,9 +181,9 @@ def test_the_timing_note_maps_a_frame_back_to_the_video() -> None:
 @pytest.mark.parametrize(
     ("size", "fps", "start", "seconds", "vf"),
     [
-        ("low", 4, 0.0, 20.0, "fps=4,{scale480},tile=4x4,setpts=N/TB"),
-        ("medium", 2, 5.0, 3.5, "fps=2,{scale960},tile=2x2,setpts=N/TB"),
-        ("full", 8, 11.5, 3.0, "fps=8,{scale1920},setpts=N/TB"),
+        ("low", 4, 0.0, 20.0, "fps=4:round=up,{scale480},tile=4x4,setpts=N/TB"),
+        ("medium", 2, 5.0, 3.5, "fps=2:round=up,{scale960},tile=2x2,setpts=N/TB"),
+        ("full", 8, 11.5, 3.0, "fps=8:round=up,{scale1920},setpts=N/TB"),
     ],
 )
 def test_the_command_trims_scales_tiles_and_stretches_to_one_fps(
@@ -186,7 +191,14 @@ def test_the_command_trims_scales_tiles_and_stretches_to_one_fps(
 ) -> None:
     edge, grid = videowatchtools.SIZES[size]
     cmd = media.watch_clip_command(
-        "/in", "/out.mkv", start_s=start, seconds=seconds, fps=fps, max_edge=edge, grid=grid
+        "/in",
+        "/out.mkv",
+        start_s=start,
+        seconds=seconds,
+        fps=fps,
+        max_edge=edge,
+        grid=grid,
+        max_frames=7,
     )
 
     def arg(flag: str) -> str:
@@ -196,10 +208,18 @@ def test_the_command_trims_scales_tiles_and_stretches_to_one_fps(
     assert arg("-vf") == vf.format(**scale)
     # Seek and length are input options: they count the source's seconds, not the stretch's.
     assert cmd.index("-ss") < cmd.index("-i") and cmd.index("-t") < cmd.index("-i")
-    assert arg("-ss") == f"{start:g}" and arg("-t") == f"{seconds:g}"
+    assert arg("-ss") == f"{start:.3f}" and arg("-t") == f"{seconds:.3f}"
+    assert arg("-frames:v") == "7"
     assert arg("-protocol_whitelist") == "file,pipe" and "-an" in cmd
     assert arg("-r") == "1" and arg("-c:v") == "mjpeg" and arg("-f") == "matroska"
     assert cmd[-1] == "/out.mkv"
+
+
+def test_the_seek_is_fixed_point_never_an_exponent() -> None:
+    cmd = media.watch_clip_command(
+        "/in", "/o", start_s=1e-05, seconds=7261.0004, fps=1, max_edge=480, grid=1, max_frames=1
+    )
+    assert cmd[cmd.index("-ss") + 1] == "0.000" and cmd[cmd.index("-t") + 1] == "7261.000"
 
 
 @pytest.mark.skipif(not media.ffmpeg_available(), reason="ffmpeg/ffprobe not installed")
@@ -214,14 +234,71 @@ async def test_a_real_clip_has_one_frame_per_tile_at_one_fps(tmp_path: Path) -> 
     )  # fmt: skip
     assert rc == 0
     full = await media.transcode_watch_clip(
-        src, start_s=1.0, seconds=3.0, fps=4, max_edge=1920, grid=1
+        src, start_s=1.0, seconds=3.0, fps=4, max_edge=1920, grid=1, max_frames=13
     )
     assert full.data and full.seconds == 12.0
     # 6 s at 4 fps is 24 frames: one full 4x4 tile and one padded.
     low = await media.transcode_watch_clip(
-        src, start_s=0.0, seconds=6.0, fps=4, max_edge=480, grid=4
+        src, start_s=0.0, seconds=6.0, fps=4, max_edge=480, grid=4, max_frames=2
     )
     assert low.data and low.seconds == 2.0
+    # The clip never runs past the frames its charge was checked for.
+    capped = await media.transcode_watch_clip(
+        src, start_s=1.0, seconds=3.0, fps=4, max_edge=480, grid=1, max_frames=5
+    )
+    assert capped.seconds == 5.0
+
+
+_SOURCE_FPS = 24
+
+
+async def _frame_lumas(path: Path, size: int = 16) -> list[float]:
+    """Each frame's mean luma, read back through ffmpeg as raw gray pixels."""
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-i", str(path), "-vf", f"scale={size}:{size}",
+        "-f", "rawvideo", "-pix_fmt", "gray", "-",
+        stdout=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    raw, _ = await proc.communicate()
+    assert proc.returncode == 0
+    pixels = np.frombuffer(raw, dtype=np.uint8).reshape(-1, size * size)
+    return [float(p.mean()) for p in pixels]
+
+
+@pytest.mark.skipif(not media.ffmpeg_available(), reason="ffmpeg/ffprobe not installed")
+@pytest.mark.parametrize("fps", [1, 4])
+async def test_frame_k_shows_the_moment_the_timing_note_names(tmp_path: Path, fps: int) -> None:
+    # Source frame i is a flat gray of luma 2*i, so a frame's brightness says its time.
+    src = tmp_path / "ramp.mkv"
+    frames = 120
+    ramp = np.repeat(np.arange(frames, dtype=np.uint8) * 2, 64 * 64).tobytes()
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray",
+        "-s", "64x64", "-r", str(_SOURCE_FPS), "-i", "-",
+        "-c:v", "ffv1", "-pix_fmt", "gray", str(src),
+        stdin=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    await proc.communicate(ramp)
+    assert proc.returncode == 0
+    start, seconds = 1.25, 3.0
+    clip = await media.transcode_watch_clip(
+        src,
+        start_s=start,
+        seconds=seconds,
+        fps=fps,
+        max_edge=480,
+        grid=1,
+        max_frames=clip_seconds(seconds, fps, "full"),
+    )
+    assert clip.data
+    out = tmp_path / "clip.mkv"
+    out.write_bytes(clip.data)
+    lumas = await _frame_lumas(out)
+    assert len(lumas) >= int(seconds * fps)
+    for k, luma in enumerate(lumas):
+        shown = luma / 2 / _SOURCE_FPS
+        # MJPEG costs a little luma; one source frame is 1/24 s.
+        assert abs(shown - (start + k / fps)) <= 1 / _SOURCE_FPS + 0.01, (k, shown)
 
 
 # ---- the tool ---------------------------------------------------------------------------------
@@ -232,7 +309,9 @@ async def test_a_render_is_watched_whole_at_low_and_four_fps_by_default() -> Non
     row = await _render(rig)
     out = await rig.call({"video_id": str(row.id)[:8]})
     assert isinstance(out, ToolOutput)
-    assert rig.cuts == [{"start_s": 0.0, "seconds": 20.0, "fps": 4, "max_edge": 480, "grid": 4}]
+    assert rig.cuts == [
+        {"start_s": 0.0, "seconds": 20.0, "fps": 4, "max_edge": 480, "grid": 4, "max_frames": 6}
+    ]
     (video,) = out.videos
     assert base64.b64decode(video.data) == CLIP
     assert video.media_type == media.NATIVE_VIDEO_MEDIA_TYPE and video.seconds == 6.0
@@ -247,7 +326,9 @@ async def test_a_zoom_at_full_size_takes_only_its_span() -> None:
     out = await rig.call(
         {"video_id": str(row.id), "start_s": 11.5, "end_s": 14.5, "size": "full", "fps": "8"}
     )
-    assert rig.cuts == [{"start_s": 11.5, "seconds": 3.0, "fps": 8, "max_edge": 1920, "grid": 1}]
+    assert rig.cuts == [
+        {"start_s": 11.5, "seconds": 3.0, "fps": 8, "max_edge": 1920, "grid": 1, "max_frames": 25}
+    ]
     assert "Frame k (from 0) is at 11.5 + k/8 s" in out
     # An end past the video is its end.
     await rig.call({"video_id": str(row.id), "start_s": 18, "end_s": 99, "size": "full"})
@@ -275,6 +356,16 @@ async def test_a_turns_watches_share_one_budget() -> None:
     assert isinstance(await rig.call({**span, "end_s": 10}), ToolOutput)
 
 
+async def test_a_clip_already_riding_the_turn_shares_its_budget() -> None:
+    rig = _rig()
+    row = await _render(rig, duration_s=120.0)
+    span = {"video_id": str(row.id), "start_s": 0, "end_s": 10, "size": "medium"}
+    near = videowatchtools.TURN_BUDGET_TOKENS - slot_roles.IMAGE_TOKENS_CHARGE
+    out = await rig.call(span, rig.ctx(riding=near))
+    assert f"this turn's watching has {slot_roles.IMAGE_TOKENS_CHARGE} left" in out
+    assert rig.cuts == []
+
+
 async def test_a_chat_has_its_watches_an_hour() -> None:
     rig = _rig()
     row = await _render(rig)
@@ -296,12 +387,15 @@ async def test_another_chats_render_is_a_miss() -> None:
     assert rig.cuts == []
 
 
-async def test_a_render_not_ready_or_lost_is_a_sentence() -> None:
+async def test_a_render_not_ready_lost_or_too_large_is_a_sentence() -> None:
     rig = _rig()
     rendering = await _render(rig, status="rendering")
     assert "rendering, not ready" in await rig.call({"video_id": str(rendering.id)})
     lost = await _render(rig, blob_sha256="e" * 64)
     assert "no longer stored" in await rig.call({"video_id": str(lost.id)})
+    huge = await _render(rig, size_bytes=600 * 1024 * 1024)
+    assert "too large to watch" in await rig.call({"video_id": str(huge.id)})
+    assert rig.cuts == []
 
 
 async def test_an_attached_video_is_probed_and_kept_to_its_chat() -> None:
@@ -316,6 +410,10 @@ async def test_an_attached_video_is_probed_and_kept_to_its_chat() -> None:
     assert (
         await rig.call({"source_attachment_id": theirs}) == "No video with that id is in this chat."
     )
+    # A file tied to no chat is not this chat's either.
+    loose = rig.attachments.add(sha, chat=None)
+    miss = "No video with that id is in this chat."
+    assert await rig.call({"source_attachment_id": loose}) == miss
     photo = rig.attachments.add(sha, media_type="image/png")
     assert "not a video" in await rig.call({"source_attachment_id": photo})
     assert "attached in this chat" in await rig.call({"source_attachment_id": "nope"})
