@@ -45,6 +45,7 @@ from jbrain.llm.types import (
     AssistantMessage,
     LlmMessage,
     LlmTool,
+    LlmTurn,
     ToolResult,
     ToolResultMessage,
     UserMessage,
@@ -187,6 +188,12 @@ DOWN_TURNS_MAX: Final = 4
 # fight: the real table's players joked and planned between beats, and the first all-AI game
 # had none of it in 71 minutes (2026-12-14).
 TABLE_TALK_EVERY: Final = 3
+# How much a kept chat may grow past its opening message, in characters, before the next call
+# opens it afresh (one full read): each call adds its new lines and the sheet as it stands, so
+# a chat kept for ever would carry every earlier sheet.
+CHAT_GROWTH_MAX: Final = 60_000
+# Chats kept at once, the oldest dropped past it: a few games' GM and seats.
+CHATS_KEPT: Final = 48
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
 # An ask that opens by speaking to someone by name ("Haris, the spot's yours").
@@ -231,6 +238,17 @@ _UNMET: Final = re.compile(
     r" not) met(?: yet)?|(?:not|none|nothing) yet)\W*",
     re.I,
 )
+
+
+def _chars(message: LlmMessage) -> int:
+    """A message's size in characters, for a kept chat's growth."""
+    if isinstance(message, UserMessage):
+        return len(message.text)
+    if isinstance(message, AssistantMessage):
+        return len(message.text) + sum(len(json.dumps(c.arguments)) for c in message.tool_calls)
+    if isinstance(message, ToolResultMessage):
+        return sum(len(r.content) for r in message.results)
+    return 0
 
 
 def _unmet(known: Any) -> bool:
@@ -545,6 +563,24 @@ def _voice(persona: str | None, *, guest: bool = False) -> str:
 
 
 @dataclass
+class _Chat:
+    """A GM's or AI seat's conversation as its last call left it, so the next call's prompt
+    is that call's prompt with only new messages after it. Qwen4 is a hybrid model: it reuses
+    a slot's cache only from a context checkpoint, all taken near the end of the last prompt,
+    so a prompt rebuilt each call (the game so far, then the sheet, then the ask) diverged
+    where the old sheet began and was read again past the system prompt every time. In the
+    first all-AI Death Station game a seat reused 1,531 of its 4-9k tokens on every call and
+    the referee 24,719 of its 32-40k (docs/reference/PROMPT_CACHE.md, "A follow-up is an
+    exact extension")."""
+
+    # What the chat was opened with: its system prompt, its tools and its fixed block.
+    identity: tuple[str, ...]
+    # The transcript text it has read so far: a new call reads only what follows it.
+    seen: str
+    messages: list[LlmMessage]
+
+
+@dataclass
 class _Ctx:
     """What one run of a game reads once: the setting, the roster stories, the campaign."""
 
@@ -637,6 +673,8 @@ class RpgRunner:
         # Table talk being answered, a task per game at a time, and the games reserved for one.
         self._talks: dict[int, asyncio.Task[None]] = {}
         self._talking: set[int] = set()
+        # Each GM's and AI seat's chat as its last call left it, by chat key (`_chat`).
+        self._chats: dict[str, _Chat] = {}
         # A campaign's story fold in flight (TRAVELLER_TABLE_MEMORY_PLAN.md §4), one at a time
         # each, off the write-back so the owner's End never waits on a model call.
         self._folds: dict[int, asyncio.Task[None]] = {}
@@ -1405,7 +1443,18 @@ class RpgRunner:
             + list(info.facts)
         )
         ref = isinstance(table, TravellerTable)
+        # The chapter's text is fixed for the chat: it opens it, read once, not with each sheet.
+        static = ""
         if ref:
+            static = (
+                adventure.adventure_text(
+                    info.adventure.body if info.adventure is not None else None,
+                    info.sections,
+                    _section_key,
+                )
+                if info.books and info.source
+                else ""
+            )
             sheet = referee.referee_sheet(
                 table.state,
                 kind=info.kind,
@@ -1416,13 +1465,6 @@ class RpgRunner:
                 books=info.books,
                 sections=info.sections,
                 stories=info.stories,
-                adventure=adventure.adventure_text(
-                    info.adventure.body if info.adventure is not None else None,
-                    info.sections,
-                    _section_key,
-                )
-                if info.books and info.source
-                else "",
             )
         else:
             sheet = gm_sheet(
@@ -1445,7 +1487,9 @@ class RpgRunner:
                 f" the game: {safe(last.get('why'))} Say your turn again from the last line"
                 " before them, put right.\n\n" + ask
             )
-        messages: list[LlmMessage] = [UserMessage(f"THE GAME SO FAR\n{story}\n\n{sheet}\n\n{ask}")]
+        tuning = await self._tuning(ctx)
+        system = self._gm_system(table, info, tuning)
+        key = f"rpg-gm-{game}"
         if ref:
             # Shown once on this sheet: this turn's narration is judged afresh.
             table.state["table"].pop("off_book", None)
@@ -1455,7 +1499,21 @@ class RpgRunner:
         painter = self._pictures()
         if painter is not None and await painter.wanted(ctx, game):
             tools.append(_TOOLS[PICTURE_TOOL])
-        tuning = await self._tuning(ctx)
+        messages = self._chat(
+            key, system=system, tools=tools, seen=story, tail=f"{sheet}\n\n{ask}", static=static
+        )
+
+        def keep(closing: LlmTurn | None = None) -> None:
+            self._keep_chat(
+                key,
+                system=system,
+                tools=tools,
+                seen=story,
+                messages=messages,
+                closing=closing,
+                static=static,
+            )
+
         # Session zero's preamble is the one long speech a GM makes; the cap stays a safety net.
         opening = table.state["scene"].get("number", 0) == 0
         table.narration_max = max(tuning.cap("narration_max"), OPENING_MAX if opening else 0)
@@ -1464,20 +1522,22 @@ class RpgRunner:
         # The narration check (M6): what this turn said, the tools it called and the text that
         # backs a figure, from the rolls since the referee last spoke and this turn's results.
         # The sheet backs a credit figure too: a balance or a price it shows is not news.
-        check = _NarrationCheck(_since_referee(table), _dead_names(notes), sheet) if ref else None
+        backing = f"{static}\n{sheet}" if static else sheet
+        check = _NarrationCheck(_since_referee(table), _dead_names(notes), backing) if ref else None
         rounds = REFEREE_ROUNDS if ref else GM_ROUNDS
+        closing: LlmTurn | None = None
         for round_no in range(rounds):
             # A retry after a turn that ran out of room thinks less and is told why.
             asked = _nudged(messages) if cut else messages
             try:
                 turn = await self._llm.converse(
                     _TASK,
-                    system=self._gm_system(table, info, tuning),
+                    system=system,
                     messages=asked,
                     tools=tools,
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
-                    chat_key=f"rpg-gm-{game}",
+                    chat_key=key,
                     effort_override=RETRY_EFFORT if cut else tuning.effort("gm"),
                 )
             except LlmToolArgumentsError as exc:
@@ -1522,6 +1582,7 @@ class RpgRunner:
                     messages += [AssistantMessage(text=text)] if text else []
                     messages.append(UserMessage(note))
                     continue
+                closing = turn
                 break
             results = []
             for call in calls:
@@ -1553,7 +1614,9 @@ class RpgRunner:
                 if check is not None:
                     # The spotlight has moved on: too late to correct, so only logged.
                     check.run(game, final=True)
+                keep()
                 return
+        keep(closing)
         if check is not None:
             check.run(game, final=True)
         if table.pending is None and table.ended is None:
@@ -2665,28 +2728,38 @@ class RpgRunner:
         }
         tuning = await self._tuning(ctx)
         turn = None
+        system = (
+            tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+            if ref
+            else tuning.system("player", _PLAYER_PROMPT)
+        ) + _voice(me.get("persona"), guest=table.had_guest)
+        offered = [_TOOLS[tool]]
+        key = f"rpg-seat-{game}-{seat}"
+        sent = self._chat(
+            key, system=system, tools=offered, seen=seen, tail=f"{sheet}\n\n{asks[decision]}"
+        )
         try:
             turn = await self._llm.converse(
                 _TASK,
-                system=(
-                    tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
-                    if ref
-                    else tuning.system("player", _PLAYER_PROMPT)
-                )
-                + _voice(me.get("persona"), guest=table.had_guest),
-                messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{asks[decision]}")],
-                tools=[_TOOLS[tool]],
+                system=system,
+                messages=sent,
+                tools=offered,
                 max_tokens=SEAT_MAX_TOKENS,
                 # Each AI seat keeps its own warm slot, as the GM does: unkeyed, every seat
                 # shared the scheduled role's one slot with the box's scheduled work and read
                 # its whole transcript again each turn. Research, as the GM's, because a keyed
                 # call on the scheduled role would take that role's warm jerv slot.
                 slot_role=SlotRole.RESEARCH,
-                chat_key=f"rpg-seat-{game}-{seat}",
+                chat_key=key,
                 effort_override=tuning.effort("seat"),
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
             log.warning("rpg.seat_turn_failed", seat=seat, error=_said(exc), exc_info=True)
+            self._chats.pop(key, None)
+        else:
+            self._keep_chat(
+                key, system=system, tools=offered, seen=seen, messages=sent, closing=turn
+            )
         args: dict[str, Any] = {}
         text = ""
         if turn is not None:
@@ -2771,30 +2844,35 @@ class RpgRunner:
             " your turn: your turn's rules on actions and quotation marks do not apply. Plain"
             " text, no quotation marks, no tool."
         )
+        system = (
+            tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
+            if ref
+            else tuning.system("player", _PLAYER_PROMPT)
+        ) + _voice(me.get("persona"), guest=table.had_guest)
+        # The seat turn's own tools and chat, so the reply extends that chat's prompt and the
+        # seat's warm slot reuses it instead of reading the game again.
+        offered = [_TOOLS["declare"]]
+        key = f"rpg-seat-{game}-{seat}"
+        sent = self._chat(key, system=system, tools=offered, seen=seen, tail=f"{sheet}\n\n{ask}")
         try:
             with model_calls.about(
                 kind="Table talk", purpose=f"{_called(table.state, seat)} answering a crewmate"
             ):
                 turn = await self._llm.converse(
                     _TASK,
-                    system=(
-                        tuning.system("traveller", _TRAVELLER_PLAYER_PROMPT)
-                        if ref
-                        else tuning.system("player", _PLAYER_PROMPT)
-                    )
-                    + _voice(me.get("persona"), guest=table.had_guest),
-                    messages=[UserMessage(f"THE GAME SO FAR\n{seen}\n\n{sheet}\n\n{ask}")],
-                    # The seat turn's own tools, so the prompt matches that turn's up to the ask
-                    # and the seat's warm slot reuses it instead of reading the game again.
-                    tools=[_TOOLS["declare"]],
+                    system=system,
+                    messages=sent,
+                    tools=offered,
                     max_tokens=REPLY_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
-                    chat_key=f"rpg-seat-{game}-{seat}",
+                    chat_key=key,
                     effort_override=tuning.effort("seat"),
                 )
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing
             log.warning("rpg.crew_reply_failed", seat=seat, error=_said(exc), exc_info=True)
+            self._chats.pop(key, None)
             return
+        self._keep_chat(key, system=system, tools=offered, seen=seen, messages=sent, closing=turn)
         _note_context(table, seat, turn, tuning.effort("seat"))
         if tuning.show_thinking:
             table.thought(seat, "reply", turn.reasoning, tuning.effort("seat"))
@@ -2849,6 +2927,66 @@ class RpgRunner:
                     f"The ask hands the moment to {lead.group(1)}, whom you play: they answer"
                     " in your narration. Hand off to a Traveller by name."
                 )
+
+    def _chat(
+        self,
+        key: str,
+        *,
+        system: str,
+        tools: Sequence[LlmTool],
+        seen: str,
+        tail: str,
+        static: str = "",
+    ) -> list[LlmMessage]:
+        """The messages for a call on chat `key`: the kept chat and one new message with the
+        lines since it last read and `tail` (the sheet as it stands and the ask), or a fresh
+        opening when the chat is new, changed, cut or grown past `CHAT_GROWTH_MAX`. `static`
+        opens a fresh chat before the transcript, so a block fixed for the chat (the
+        adventure's text) is read once, not with every sheet."""
+        held = self._chats.get(key)
+        identity = (system, *(t.name for t in tools), static)
+        if (
+            held is not None
+            and held.identity == identity
+            and seen.startswith(held.seen)
+            and sum(_chars(m) for m in held.messages[1:]) + len(seen) - len(held.seen)
+            <= CHAT_GROWTH_MAX
+        ):
+            new = seen[len(held.seen) :].strip("\n")
+            went = f"The game went on:\n{new}" if new else "Nothing new has happened."
+            return [
+                *held.messages,
+                UserMessage(
+                    f"{went}\n\nAs it stands now (this replaces every earlier sheet):\n{tail}"
+                ),
+            ]
+        head = f"{static}\n\n" if static else ""
+        return [UserMessage(f"{head}THE GAME SO FAR\n{seen}\n\n{tail}")]
+
+    def _keep_chat(
+        self,
+        key: str,
+        *,
+        system: str,
+        tools: Sequence[LlmTool],
+        seen: str,
+        messages: Sequence[LlmMessage],
+        closing: LlmTurn | None = None,
+        static: str = "",
+    ) -> None:
+        """Keeps chat `key` as its last call left it: `messages` as sent, then `closing`, the
+        answer that ended it, if it is not in them yet. A tool call it made is answered "Done."
+        so the next message follows a whole exchange."""
+        kept = list(messages)
+        if closing is not None and (closing.text or closing.tool_calls):
+            calls = list(closing.tool_calls or ())
+            kept.append(AssistantMessage(text=closing.text or "", tool_calls=calls))
+            if calls:
+                kept.append(ToolResultMessage([ToolResult(c.id, "Done.") for c in calls]))
+        self._chats.pop(key, None)
+        self._chats[key] = _Chat((system, *(t.name for t in tools), static), seen, kept)
+        while len(self._chats) > CHATS_KEPT:
+            self._chats.pop(next(iter(self._chats)))
 
     async def _table_notes(self, ctx: SessionContext, info: _Ctx) -> list[Any]:
         shown = [

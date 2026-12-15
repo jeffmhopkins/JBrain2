@@ -1,6 +1,6 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-13 — earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-15 — the RPG table's GM and seat calls extend a kept chat instead of rebuilding one message, so they reuse their whole last prompt. Prior: earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
@@ -242,6 +242,15 @@ over every slot.
   conversation files only exist for the chat role: the RPG table's per-game GM and seat chats
   and the drill worlds run in the research and scheduled roles, so their saved prefix comes back
   but their history is re-read when their slot was reclaimed.
+- **The RPG table keeps its chats running (2026-12-15).** Each GM and seat call used to send one
+  rebuilt message (story, then sheet, then ask), so the next call's new story lines diverged where
+  the old sheet began, after every checkpoint: in game 11 every referee turn reused only its
+  24.7k learned prefix and every seat call only 1.5k. `RpgRunner._chat` now keeps each key's
+  messages (in memory, the 48 most recent) and sends the next call as the kept chat plus one
+  message with the story lines since and the current sheet, an exact extension. The adventure
+  text rides the chat's opening once instead of every sheet. It starts over when the prompt, the
+  tools or that fixed block change, when the story is no longer an extension (a take-back, a
+  fold) or past 60k characters of growth.
 - **Slot count and saved files.** `-np` is in the fingerprint and the restore gate's key, so
   each change of the slot count (8 → 9 → 11 → 20) orphans every saved prefix and conversation
   file once and puts the gate back to awaiting its probe; prefixes re-save on the next prime,

@@ -400,10 +400,13 @@ plays on the owner's device only: a guest's seat page is not read aloud yet.
 - **The GM keeps the whole session in a kept slot of its own** (`rpg-gm-{game}`), as the
   drill's world agent now does (`drill/world.py`, PR 2014): with only its last eight answers in
   view, the world contradicted a camera view it had written hours before. Each GM turn is
-  rendered from the transcript (append-only, so the prompt only grows at its end and the slot's
-  cache holds the rest) followed by the state sheet; past 60,000 characters the oldest entries
-  give way to the scene summaries so far. Rebuilding from the transcript is what lets a game
-  resume after a restart with nothing but the store. Between sessions the GM writes a
+  rendered from the transcript followed by the state sheet; past 60,000 characters the oldest
+  entries give way to the scene summaries so far. Between calls the runner keeps each GM and
+  seat chat as sent and adds one message (the story lines since, then the sheet as it stands),
+  so the prompt grows only at its end and the slot's cache holds the rest; the adventure text
+  sits once at the chat's opening. A take-back, a fold, a changed prompt or 60k characters of
+  growth start a fresh chat (`PROMPT_CACHE.md`). Rebuilding from the transcript is what lets a
+  game resume after a restart with nothing but the store. Between sessions the GM writes a
   story-so-far summary that starts the next session's conversation, so a campaign does not
   need one endless context. Persona players keep their own shorter conversations.
 - **The drill world-agent rules carry over**: one clock (the game's own), no invented
