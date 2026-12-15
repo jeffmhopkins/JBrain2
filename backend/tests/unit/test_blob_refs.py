@@ -48,6 +48,25 @@ def test_the_list_covers_the_features_that_can_hold_an_identical_recording() -> 
     assert {"app.turn_attachments", "app.attachments", "app.generated_images"} <= tables
 
 
+def test_the_video_tables_are_in_the_list_with_every_manifest_digest() -> None:
+    """A video's assets are referenced only inside `video_assets.manifest`, so each of the
+    manifest's digest paths must be asked, or a delete elsewhere empties a draft's pictures."""
+    refs = {ref.table: ref.where for ref in BLOB_REFERENCES}
+    videos = refs["app.generated_videos"]
+    for column in ("blob_sha256", "poster_sha256", "html_sha256"):
+        assert f"{column} = :sha" in videos
+    assert "html_sha256 = :sha" in refs["app.video_drafts"]
+    manifest = refs["app.video_assets"]
+    for path in (
+        "$.pictures[*].sha256",
+        "$.clips[*].sha256",
+        "$.track.sha256",
+        "$.track.audio_data_sha256",
+        "$.narration[*].sha256",
+    ):
+        assert f"'{path} ? (@ == $sha)'" in manifest, path
+
+
 def fake(value: object) -> Any:
     """Hand the stand-in below to a function typed for a real `AsyncSession`.
 

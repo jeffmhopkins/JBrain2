@@ -117,6 +117,29 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         "blob_sha256 = :sha OR cover_sha256 = :sha",
         "a track from the Music launcher (or its cover art)",
     ),
+    BlobRef(
+        "app.generated_videos",
+        "blob_sha256 = :sha OR poster_sha256 = :sha OR html_sha256 = :sha",
+        "a rendered video (or its poster, or the page it was rendered from)",
+    ),
+    BlobRef("app.video_drafts", "html_sha256 = :sha", "a draft video page"),
+    # A chat's pictures, clips, track and narration are referenced ONLY inside this
+    # manifest: a delete that looked at columns alone would pull them out from under a
+    # draft, and a full-quality re-render of a draft would lose its pictures.
+    BlobRef(
+        "app.video_assets",
+        " OR ".join(
+            _frames("manifest", path)
+            for path in (
+                "$.pictures[*].sha256",
+                "$.clips[*].sha256",
+                "$.track.sha256",
+                "$.track.audio_data_sha256",
+                "$.narration[*].sha256",
+            )
+        ),
+        "a video's picture, clip, track, narration or audio data",
+    ),
     BlobRef("app.jlaunch_runs", "artifact_sha256 = :sha", "a jlaunch build artifact"),
     # MISSED WHEN 0208 ADDED IT, which is precisely the failure this module's header
     # describes: the migration that adds a blob column must add the row in the same PR, and
