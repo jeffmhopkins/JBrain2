@@ -569,7 +569,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             if adds:
                 if not any(t["id"] == task_id for t in raw):
                     return "Nothing saved: sub-tasks go under a top-level task, one level deep."
-                if target.get("status") in ("done", "skipped") and status in (None, "done"):
+                if (status or target.get("status")) in ("done", "skipped"):
                     return (
                         "Nothing saved: that task is closed; reopen it or break down an open one."
                     )

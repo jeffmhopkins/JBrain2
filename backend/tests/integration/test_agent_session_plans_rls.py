@@ -313,6 +313,10 @@ async def test_update_task_moves_one_task_and_breaks_it_down_without_reapproval(
     await handlers["update_task"]({"task_id": "t1", "status": "done"}, ctx)
     out = await handlers["update_task"]({"task_id": "t1", "add_subtasks": ["more"]}, ctx)
     assert "closed" in out
+    out = await handlers["update_task"](
+        {"task_id": "t1", "status": "skipped", "add_subtasks": ["more"]}, ctx
+    )
+    assert "closed" in out
     await handlers["update_task"]({"task_id": "t2", "status": "done"}, ctx)
     out = await handlers["update_task"]({"task_id": "t2", "status": "active"}, ctx)
     assert "finished" in out
