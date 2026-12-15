@@ -11961,23 +11961,12 @@ button.small {
   color: var(--text-2);
   white-space: pre-wrap;
 }
-/* A tool call still being written: its tool, its size so far and the tail of its
-   arguments, so a long argument shows as it grows. Same register as the thinking trace. */
-.fb-shell .fb-draft-call {
-  margin: calc(6px * var(--font-scale)) 0;
-}
+/* A tool call still being written, at the end of the thinking trace: its row (the
+   inline-tool register, live mark) and then the last lines of its arguments, dimmer than
+   the reasoning around it. */
 .fb-shell .fb-draft-tail {
-  margin: calc(2px * var(--font-scale)) 0 0;
-  padding: calc(8px * var(--font-scale)) calc(11px * var(--font-scale));
-  max-height: calc(120px * var(--font-scale));
-  overflow: hidden;
-  display: flex;
-  flex-direction: column-reverse;
-  background: var(--violet-tint);
-  border-radius: 10px;
-  font: calc(12px * var(--font-scale)) / 1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  display: block;
   color: var(--text-3);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 /* A tool call interleaved into the thinking trace where it happened (mirrors a
@@ -16987,6 +16976,67 @@ button.small {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-3);
+}
+/* A video's tile: a still from it, a centred play badge, and its title over a bottom
+   scrim, so three takes of one title still read apart by their pictures. */
+.fb-shell .art-video-thumb {
+  position: relative;
+  display: block;
+  background: var(--bg);
+}
+.fb-shell .art-video-thumb img,
+.fb-shell .art-video-thumb video {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+}
+.fb-shell .art-video-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: calc(34px * var(--font-scale));
+  height: calc(34px * var(--font-scale));
+  padding-left: calc(2px * var(--font-scale));
+  border-radius: 999px;
+  background: var(--scrim);
+  color: var(--text);
+}
+/* The glyph scales with its badge, so the triangle stays centred at every font scale. */
+.fb-shell .art-video-play svg {
+  width: 50%;
+  height: 50%;
+}
+/* Top-right, as a player's length sits: clear of the title at the foot. */
+.fb-shell .art-video-length {
+  position: absolute;
+  right: calc(5px * var(--font-scale));
+  top: calc(5px * var(--font-scale));
+  font-size: calc(10px * var(--font-scale));
+  font-variant-numeric: tabular-nums;
+  padding: calc(1px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: 999px;
+  background: var(--scrim);
+  color: var(--text);
+}
+.fb-shell .art-video-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: calc(14px * var(--font-scale)) calc(8px * var(--font-scale))
+    calc(6px * var(--font-scale));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 82%, transparent));
+  color: var(--text);
+  font-size: var(--fs-micro);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* Top-left: a page's caption sits at its bottom edge, and the tag must not cover it. */
 .fb-shell .art-tile-tag {
