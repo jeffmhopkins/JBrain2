@@ -720,16 +720,23 @@ class VideoRenderService:
             job = await self._status(job.id)
         return None if live.cancelled else job
 
-    async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+    async def _store(self, chunks: AsyncIterator[bytes]) -> tuple[str, int]:
         size = 0
 
         async def counted() -> AsyncIterator[bytes]:
             nonlocal size
-            async for chunk in self._client.stream_output(job.id):
+            async for chunk in chunks:
                 size += len(chunk)
                 yield chunk
 
-        blob = await self._blobs.put_stream(counted())
+        return await self._blobs.put_stream(counted()), size
+
+    async def _finish(self, video_id: uuid.UUID, live: _Live, job: RenderJob) -> None:
+        blob, size = await self._store(self._client.stream_output(job.id))
+        # The sidecar re-encoded a render too heavy to stream; its own file is the download.
+        source: tuple[str, int] | tuple[None, None] = (None, None)
+        if job.source_bytes is not None:
+            source = await self._store(self._client.stream_source(job.id))
         poster: str | None = None
         try:
             poster = await self._blobs.put(await self._client.poster(job.id))
@@ -747,6 +754,8 @@ class VideoRenderService:
                 blob_sha256=blob,
                 poster_sha256=poster,
                 size_bytes=size,
+                source_sha256=source[0],
+                source_size_bytes=source[1],
                 # Frames over frame rate is the rendered length exactly; no ffprobe needed.
                 duration_s=round(job.total / fps, 3) if job.total else None,
                 frames_done=job.total,

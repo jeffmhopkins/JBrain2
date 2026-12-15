@@ -1,4 +1,4 @@
-"""HTML video ORM + repos (migrations 0309 and 0310, docs/plans/HTML_VIDEO_PLAN.md §6).
+"""HTML video ORM + repos (migrations 0309, 0310 and 0313, docs/plans/HTML_VIDEO_PLAN.md §6).
 
 - `GeneratedVideo`: one render, written while it runs so a restart can find it. What was asked
   for is fixed; only the render outcome and the title take an UPDATE (a column-level grant).
@@ -56,6 +56,9 @@ class GeneratedVideo(Base):
     recipe: Mapped[str | None] = mapped_column(Text, nullable=True)
     blob_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
     poster_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The render's own file when the sidecar re-encoded `blob_sha256` to stream: the download.
+    source_sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
     fps: Mapped[int] = mapped_column(Integer)

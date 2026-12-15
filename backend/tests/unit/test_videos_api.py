@@ -73,6 +73,8 @@ class Rig:
     sidecar: FakeSidecar
     mp4: str
     poster: str
+    # Digests something other than a video still holds (an attachment, say): blob_referenced.
+    held: set[str]
 
 
 @pytest.fixture
@@ -90,6 +92,14 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
 
     blobs = FsBlobStore(tmp_path)
     repo = FakeVideos()
+    held: set[str] = set()
+
+    async def _referenced(_session: object, sha: str) -> bool:
+        cols = ("blob_sha256", "source_sha256", "poster_sha256", "html_sha256")
+        in_videos = any(getattr(r, c) == sha for r in repo.rows.values() for c in cols)
+        return in_videos or sha in held
+
+    monkeypatch.setattr(videos, "blob_referenced", _referenced)
     sidecar = FakeSidecar()
     service = VideoRenderService(
         object(),  # type: ignore[arg-type]
@@ -115,7 +125,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Rig]:
 
     mp4, poster = asyncio.run(_put())
     with TestClient(app) as client:
-        yield Rig(client, repo, blobs, share, service, sidecar, mp4, poster)
+        yield Rig(client, repo, blobs, share, service, sidecar, mp4, poster, held)
 
 
 def _ready(rig: Rig, **over: Any) -> GeneratedVideo:
@@ -149,6 +159,7 @@ def test_status_is_the_contract_dict(rig: Rig) -> None:
         "height": 720,
         "fps": 30,
         "size_bytes": len(MP4),
+        "source_size_bytes": None,
         "quality": "draft",
         "recipe": "slideshow",
         "error": None,
@@ -163,6 +174,7 @@ def test_another_principals_video_is_a_404_on_every_route(rig: Rig) -> None:
     for method, path in (
         ("GET", ""),
         ("GET", "/video"),
+        ("GET", "/download"),
         ("GET", "/poster"),
         ("DELETE", ""),
         ("POST", "/full-quality"),
@@ -203,20 +215,66 @@ def test_the_poster_is_a_jpeg(rig: Rig) -> None:
     assert resp.status_code == 200 and resp.headers["content-type"] == "image/jpeg"
 
 
-def test_delete_removes_the_row_and_its_share(rig: Rig) -> None:
+def _with_original(rig: Rig) -> tuple[GeneratedVideo, bytes]:
+    original = bytes(reversed(MP4)) * 3
+    sha = asyncio.run(rig.blobs.put(original))
+    return _ready(rig, source_sha256=sha, source_size_bytes=len(original)), original
+
+
+def test_the_download_is_the_full_quality_original_as_an_attachment(rig: Rig) -> None:
+    row, original = _with_original(rig)
+    row.title = "Kaleidoscope, à la plage"
+    resp = rig.client.get(f"/api/videos/{row.id}/download")
+    assert resp.status_code == 200 and resp.content == original
+    assert resp.headers["content-type"] == "video/mp4"
+    assert resp.headers["x-content-type-options"] == "nosniff"
+    disposition = resp.headers["content-disposition"]
+    assert disposition.startswith("attachment;")
+    assert "kaleidoscope-%C3%A0-la-plage.mp4" in disposition
+    # The stream stays the lighter delivery file.
+    assert rig.client.get(f"/api/videos/{row.id}/video").content == MP4
+    assert rig.client.get(f"/api/videos/{row.id}").json()["source_size_bytes"] == len(original)
+
+
+def test_without_an_original_the_download_is_the_stream(rig: Rig) -> None:
     row = _ready(rig)
+    resp = rig.client.get(f"/api/videos/{row.id}/download")
+    assert resp.status_code == 200 and resp.content == MP4
+    assert resp.headers["content-disposition"] == 'attachment; filename="beach-day.mp4"'
+
+
+def test_an_original_gone_from_the_store_falls_back_to_the_stream(rig: Rig) -> None:
+    row = _ready(rig, source_sha256="e" * 64, source_size_bytes=5)
+    resp = rig.client.get(f"/api/videos/{row.id}/download")
+    assert resp.status_code == 200 and resp.content == MP4
+
+
+def test_a_video_still_rendering_has_no_download(rig: Rig) -> None:
+    row = rig.videos.add()
+    assert rig.client.get(f"/api/videos/{row.id}/download").status_code == 404
+
+
+def test_delete_removes_the_row_its_share_and_its_files(rig: Rig) -> None:
+    row, _ = _with_original(rig)
+    source = row.source_sha256
+    assert source is not None
     assert rig.client.delete(f"/api/videos/{row.id}").status_code == 204
     assert row.id not in rig.videos.rows
     assert rig.share.unpublished == [(rig.mp4, "video")]
-    # The bytes stay: content-addressed and keep-all.
-    assert rig.blobs.path_for(rig.mp4).is_file()
+    for sha in (rig.mp4, source, rig.poster):
+        assert not rig.blobs.path_for(sha).exists()
 
 
-def test_delete_keeps_the_share_while_another_video_holds_the_bytes(rig: Rig) -> None:
-    row = _ready(rig)
-    _ready(rig)
+def test_delete_keeps_bytes_something_else_still_holds(rig: Rig) -> None:
+    row, _ = _with_original(rig)
+    source = row.source_sha256
+    assert source is not None
+    _ready(rig)  # another video plays the same stream and shows the same poster
+    rig.held.add(source)  # the original was attached to a chat
     assert rig.client.delete(f"/api/videos/{row.id}").status_code == 204
     assert rig.share.unpublished == []
+    for sha in (rig.mp4, source, rig.poster):
+        assert rig.blobs.path_for(sha).is_file()
 
 
 def test_delete_of_a_running_render_stops_it(rig: Rig) -> None:

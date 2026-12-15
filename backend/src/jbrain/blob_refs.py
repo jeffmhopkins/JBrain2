@@ -119,8 +119,8 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
     ),
     BlobRef(
         "app.generated_videos",
-        "blob_sha256 = :sha OR poster_sha256 = :sha OR html_sha256 = :sha",
-        "a rendered video (or its poster, or the page it was rendered from)",
+        "blob_sha256 = :sha OR source_sha256 = :sha OR poster_sha256 = :sha OR html_sha256 = :sha",
+        "a rendered video (or its full-quality original, its poster, or its page)",
     ),
     BlobRef("app.video_drafts", "html_sha256 = :sha", "a draft video page"),
     # A chat's pictures, clips, track and narration are referenced ONLY inside this

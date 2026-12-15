@@ -4082,6 +4082,12 @@ export function generatedVideoUrl(id: string): string {
   return `/api/videos/${encodeURIComponent(id)}/video`;
 }
 
+/** The video as a file to keep: the render's full-quality original when the stream is a
+ *  lighter re-encode of it (`source_size_bytes` set), else the one file. An attachment. */
+export function generatedVideoDownloadUrl(id: string): string {
+  return `/api/videos/${encodeURIComponent(id)}/download`;
+}
+
 export function generatedVideoPosterUrl(id: string): string {
   return `/api/videos/${encodeURIComponent(id)}/poster`;
 }
@@ -4275,6 +4281,8 @@ export interface GeneratedVideoStatus {
   height: number;
   fps: number;
   size_bytes: number | null;
+  /** The full-quality original's size, when the stream (`size_bytes`) is a lighter re-encode. */
+  source_size_bytes: number | null;
   quality: "draft" | "standard";
   recipe: string | null;
   error: string | null;

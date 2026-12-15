@@ -1,5 +1,6 @@
-"""The owner's rendered videos (docs/plans/HTML_VIDEO_PLAN.md §6): status, the MP4, the
-poster, delete, a full-quality re-render of a draft, and a JShare link.
+"""The owner's rendered videos (docs/plans/HTML_VIDEO_PLAN.md §6): status, the MP4 (to
+stream, and to download at full quality), the poster, delete, a full-quality re-render of a
+draft, and a JShare link.
 
 Every route is `OwnerDep` on an RLS-scoped session over the owner-only `generated_videos`
 table (rule 3), so another principal's id is a 404, never a 403. Bytes ride the BlobStore
@@ -19,7 +20,8 @@ from jbrain.api import jshare as jshare_api
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
-from jbrain.db.session import scoped_session
+from jbrain.blob_refs import blob_referenced
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
 from jbrain.models.video import GeneratedVideo, GeneratedVideoRepo
@@ -65,13 +67,18 @@ async def get_video(video_id: str, owner: OwnerDep, request: Request) -> dict[st
     return video_status(await _video(request, owner, video_id))
 
 
-async def _file(request: Request, sha: str | None, media_type: str, what: str) -> FileResponse:
+async def _file(
+    request: Request, sha: str | None, media_type: str, what: str, *, filename: str | None = None
+) -> FileResponse:
+    """A stored blob; with `filename`, as an attachment (Starlette encodes a non-ASCII name
+    the RFC 6266 way)."""
     blobs = _blobs(request)
     if sha is None or not await blobs.exists(sha):
         raise HTTPException(status_code=404, detail=f"no {what}")
     return FileResponse(
         blobs.path_for(sha),
         media_type=media_type,
+        filename=filename,
         headers={**_NOSNIFF, "Cache-Control": "private, max-age=300"},
     )
 
@@ -84,6 +91,20 @@ async def serve_video(video_id: str, owner: OwnerDep, request: Request) -> FileR
     )
 
 
+@router.get("/{video_id}/download")
+async def download_video(video_id: str, owner: OwnerDep, request: Request) -> FileResponse:
+    """The video as a file to keep: the render's full-quality original when the stream is a
+    lighter re-encode of it, else the one file there is."""
+    row = await _video(request, owner, video_id)
+    if row.status != "ready":
+        raise HTTPException(status_code=404, detail="no video")
+    blobs = _blobs(request)
+    sha = row.source_sha256
+    if sha is None or not await blobs.exists(sha):
+        sha = row.blob_sha256
+    return await _file(request, sha, "video/mp4", "video", filename=f"{_file_stem(row.title)}.mp4")
+
+
 @router.get("/{video_id}/poster")
 async def serve_poster(video_id: str, owner: OwnerDep, request: Request) -> FileResponse:
     row = await _video(request, owner, video_id)
@@ -92,8 +113,9 @@ async def serve_poster(video_id: str, owner: OwnerDep, request: Request) -> File
 
 @router.delete("/{video_id}", status_code=204)
 async def delete_video(video_id: str, owner: OwnerDep, request: Request) -> Response:
-    """Delete one video; a running render is stopped first. The blobs stay (keep-all), but the
-    JShare link goes, unless another video still holds the same bytes."""
+    """Delete one video; a running render is stopped first. Its JShare link goes, and so do
+    its files (the stream, the full-quality original, the poster), each unless something
+    else on the box still holds the same bytes: another video, a chat attachment, a link."""
     ctx = ctx_for(owner)
     repo = _repo(request)
     row = await _video(request, owner, video_id)
@@ -107,7 +129,21 @@ async def delete_video(video_id: str, owner: OwnerDep, request: Request) -> Resp
         raise HTTPException(status_code=404, detail="video not found")
     if row.blob_sha256 is not None and not still_held:
         await jshare_store.delete_by_blob(_maker(request), ctx, row.blob_sha256, "video")
+    await _free(request, ctx, (row.blob_sha256, row.source_sha256, row.poster_sha256))
     return Response(status_code=204)
+
+
+async def _free(request: Request, ctx: SessionContext, shas: tuple[str | None, ...]) -> None:
+    """Unlink a deleted video's blobs that nothing still references. Asked after the row and
+    its link are gone, under the owner's context, which sees every domain (blob_refs)."""
+    unused: list[str] = []
+    async with scoped_session(_maker(request), ctx) as session:
+        for sha in dict.fromkeys(s for s in shas if s is not None):
+            if not await blob_referenced(session, sha):
+                unused.append(sha)
+    blobs = _blobs(request)
+    for sha in unused:
+        await blobs.delete(sha)
 
 
 @router.post("/{video_id}/full-quality")

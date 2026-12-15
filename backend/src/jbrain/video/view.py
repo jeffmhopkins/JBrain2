@@ -23,6 +23,8 @@ def video_status(row: GeneratedVideo) -> dict[str, Any]:
         "height": row.height,
         "fps": row.fps,
         "size_bytes": row.size_bytes,
+        # Set only when the stream is a lighter re-encode: the download is then this original.
+        "source_size_bytes": row.source_size_bytes,
         "quality": row.quality,
         "recipe": row.recipe,
         "error": row.error,

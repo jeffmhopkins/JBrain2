@@ -171,7 +171,9 @@ receives owner images", and V0 corrects them. The network fence is why this is a
 - `POST /jobs` takes a project tarball (at most 1 GB) and options (fps, `draft` or
   `standard`, size). It answers `{job_id}`, or 409 while a job runs.
 - `GET /jobs/{id}` returns state, frames done and total, and any error.
-- `GET /jobs/{id}/output` and `GET /jobs/{id}/poster` return the files.
+- `GET /jobs/{id}/output` and `GET /jobs/{id}/poster` return the files, and
+  `GET /jobs/{id}/source` the render's own file when the delivery pass re-encoded it
+  (`has_source` in the job).
 - `DELETE /jobs/{id}` stops a job and wipes it.
 - `POST /lint` and `POST /snapshots` answer in one call each.
 
@@ -335,14 +337,15 @@ and the result says how a frame (and a grid cell) maps back to the video's time.
 **Tables**
 - **`app.generated_videos`** (owner-only RLS with an isolation test). The columns are
   `id`, `agent_session_id`, `title`, `html_sha256`, `manifest_id`, `recipe`, `blob_sha256`,
-  `poster_sha256`, `width`, `height`, `fps`, `duration_s`, `size_bytes`, `quality`,
+  `poster_sha256`, `source_sha256` and `source_size_bytes` (the full-quality original, when
+  the stream is a re-encode), `width`, `height`, `fps`, `duration_s`, `size_bytes`, `quality`,
   `status` (`rendering`, `ready`, `failed`), `progress`, `error`, `sidecar_job_id` and
   `created_at`. A column-level UPDATE grant covers the render outcome and `title`.
 - **`app.video_assets`** (manifests) and **`app.video_drafts`** (`draft_id` → page blob),
   both owner-only with RLS tests.
 
 **Blob references.** `BLOB_REFERENCES` gains:
-- `generated_videos`: `blob_sha256 OR poster_sha256 OR html_sha256`
+- `generated_videos`: `blob_sha256 OR source_sha256 OR poster_sha256 OR html_sha256`
 - `video_drafts`: its page blob
 - `video_assets`: a jsonpath clause over the manifest's picture, clip, track, narration and
   audio-data shas, as the frames entries do
@@ -365,8 +368,11 @@ polls it. Music's jobs are forgotten on a restart; these are not, and that part 
 - `GET /api/videos/{id}` returns status.
 - `/video` is served as a `FileResponse`, so Starlette answers Range requests and iOS can
   seek.
-- `/poster`, `DELETE`, and `POST …/share` (a JShare video item, with JShare's generic
-  advisory lock).
+- `/download` is the same file as an attachment named from the title, or the full-quality
+  original when the stream is a re-encode of it.
+- `/poster`, `DELETE` (the row, its JShare link, and its stream, original and poster blobs
+  unless something else holds the bytes), and `POST …/share` (a JShare video item, with
+  JShare's generic advisory lock).
 
 **Debug** (`api/debug_video.py`):
 - `POST /api/debug/video/probe/start` (202 plus an id) and `GET …/probe/{id}`, since a 60 s
@@ -495,6 +501,23 @@ about two minutes end to end, from `generate_music`, `video_assets` and `make_vi
   as loud as the next), so the slideshow cut evenly, off the beat. Recipes now cut on the bar
   grid whatever the confidence, since every bar line falls on a beat; only narration still
   waits for trusted bars.
+- The delivery bitrate is now capped. HyperFrames' `looks` quality is CRF 16 with no ceiling,
+  so a kaleidoscope page came out 371 MB for 48 s of 1080p (~65 Mbps) and the owner's phone
+  could not stream it. After a render the sidecar probes the MP4 and, over 14 Mbps (scaled by
+  pixel count from 1080p), re-encodes it in place with x264 `veryfast` at CRF 20 under a
+  12 Mbps peak (`-maxrate 12M -bufsize 24M`, scaled the same way), with `+faststart` and the
+  AAC sound copied. That takes 0.5-0.9 s per second of noisy 1080p30 on 4 cores. A lighter
+  file whose index is at the back is only remuxed, though HyperFrames already writes
+  `+faststart`. The job shows the stage `deliver` while this runs and reports the render's own
+  size as `source_bytes`. A pass that fails, runs out of time or meets the disk guard keeps the
+  render's own file.
+- A capped video keeps its original too (the owner: "a streaming quality and a download
+  quality"). The sidecar keeps the render as `source.mp4` beside the re-encoded `out.mp4`; the
+  api stores both blobs, recording the original as `generated_videos.source_sha256` and
+  `source_size_bytes`. The player streams the lighter file, and the card's Download fetches
+  `/download`, labelled *Download original · 371 MB* when there is an original. Under the cap
+  there is one file and the download is the stream. Deleting a video now unlinks its blobs
+  once nothing else references them (`blob_refs`), since an original can be hundreds of MB.
 
 **V4 helper library (2026-12-15).** Jerv was hand-writing canvas drawing, layout math and text
 effects in every free-form page (one podcast intro took ~97k characters of reasoning), so every

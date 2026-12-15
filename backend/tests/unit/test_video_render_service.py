@@ -74,6 +74,8 @@ class FakeVideos:
             "recipe": None,
             "blob_sha256": None,
             "poster_sha256": None,
+            "source_sha256": None,
+            "source_size_bytes": None,
             "width": 1280,
             "height": 720,
             "fps": 30,
@@ -183,12 +185,16 @@ class FakeSidecar:
     # Answers given to GET /jobs/{id} before any scripted state, in turn: status codes.
     status_errors: list[int] = field(default_factory=list)
     output_status: int = 200
+    # The render's own file, as the sidecar keeps it when its delivery pass re-encoded.
+    source: bytes | None = None
     # Called on each job status poll, before it is answered.
     on_status: Any = None
 
     def _out(self, job: FakeJob, step: dict[str, Any]) -> dict[str, Any]:
         base = {"id": job.id, "stage": "capture", "done": 0, "total": 0, "error": ""}
-        return {**base, "elapsed_s": 1.0, "size_bytes": None, **step}
+        kept = self.source is not None and step.get("state") == "done"
+        source = {"source_bytes": len(self.source or b"") if kept else None, "has_source": kept}
+        return {**base, "elapsed_s": 1.0, "size_bytes": None, **source, **step}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")
@@ -216,6 +222,10 @@ class FakeSidecar:
             if self.output_status != 200:
                 return httpx.Response(self.output_status, text="disk error")
             return httpx.Response(200, content=MP4)
+        if len(parts) == 3 and parts[2] == "source":
+            if self.source is None:
+                return httpx.Response(404, json={"detail": "no original"})
+            return httpx.Response(200, content=self.source)
         if len(parts) == 3 and parts[2] == "poster":
             if not self.poster:
                 return httpx.Response(409, json={"detail": "job is done"})
@@ -313,6 +323,29 @@ async def test_a_render_runs_to_ready_with_its_outputs_stored() -> None:
     assert rig.sidecar.jobs[row.sidecar_job_id].deleted
     # The tool was still waiting when it finished: no notification.
     assert rig.service.live(row.id) is None
+
+
+async def test_a_lighter_stream_keeps_the_renders_original_for_download() -> None:
+    """The owner's ask: stream the delivery file, download the full-quality render."""
+    rig = await _rig()
+    original = rig.sidecar.source = b"\x00\x00\x00\x18ftypmp42" + b"o" * 900
+    row = await _start(rig, quality="standard")
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready"
+    assert row.blob_sha256 is not None and rig.blobs.data[row.blob_sha256] == MP4
+    assert row.source_sha256 is not None
+    assert rig.blobs.data[row.source_sha256] == original
+    assert (row.size_bytes, row.source_size_bytes) == (len(MP4), len(original))
+    assert row.sidecar_job_id is not None and rig.sidecar.jobs[row.sidecar_job_id].deleted
+
+
+async def test_a_render_light_enough_to_stream_is_one_file() -> None:
+    rig = await _rig()
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready" and row.blob_sha256 is not None
+    assert (row.source_sha256, row.source_size_bytes) == (None, None)
+    assert len(rig.blobs.data) == 3  # the page, the video, the poster
 
 
 async def test_progress_is_written_while_it_runs() -> None:
@@ -592,6 +625,8 @@ def test_the_fake_sidecar_answers_like_the_real_one() -> None:
         "error",
         "elapsed_s",
         "size_bytes",
+        "source_bytes",
+        "has_source",
     }
 
 
