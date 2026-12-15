@@ -35,17 +35,42 @@ describe("ArtifactsPanel", () => {
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
   });
 
-  it("shelves images as tiles and the rest as rows, under their sections", () => {
+  it("mixes every kind on one shelf in the chat's order, newest first", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     expect(screen.getByText("this chat · 5")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "a fox · made in this chat" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "dog.jpg · you attached" })).toBeInTheDocument();
-    expect(screen.getByText("Audio & video")).toBeInTheDocument();
-    expect(screen.getByText("Reports & files")).toBeInTheDocument();
+    // The assistant turn came after the uploads: its report, then its image (a turn's own
+    // views newest first too), then the owner's files, latest attached first.
+    const order = [...document.querySelectorAll(".art-tile")].map((t) =>
+      t.getAttribute("aria-label"),
+    );
+    expect(order).toEqual([
+      "Why foxes? · report · made in this chat",
+      "a fox · made in this chat",
+      "memo.m4a · audio · you attached",
+      "lab.pdf · file · you attached",
+      "dog.jpg · you attached",
+    ]);
+    // What isn't a picture is a square card saying what it is, with no tag over its glyph.
+    const memo = screen.getByRole("button", { name: "memo.m4a · audio · you attached" });
+    expect(memo.querySelector(".art-card-kind")?.textContent).toBe("audio");
+    expect(memo.querySelector(".art-tile-tag")).toBeNull();
+    const dog = screen.getByRole("button", { name: "dog.jpg · you attached" });
+    expect(dog.querySelector(".art-tile-tag")?.textContent).toBe("yours");
     // A file the panel can't show opens in a new tab, like its chat chip.
     const pdf = screen.getByText("lab.pdf").closest("a");
     expect(pdf).toHaveAttribute("href", "/api/chat-attachments/a2");
     expect(pdf).toHaveAttribute("target", "_blank");
+  });
+
+  it("sizes each tile to its own shape, learning an upload's when it loads", () => {
+    render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    const dog = screen.getByRole("button", { name: "dog.jpg · you attached" });
+    expect(dog.style.flexGrow).toBe("1");
+    const img = dog.querySelector("img") as HTMLImageElement;
+    Object.defineProperty(img, "naturalWidth", { value: 1600 });
+    Object.defineProperty(img, "naturalHeight", { value: 1200 });
+    fireEvent.load(img);
+    expect(dog.style.flexGrow).toBe(String(1600 / 1200));
   });
 
   it("tags a rendered page, and names it in the tile's label", () => {
@@ -77,7 +102,7 @@ describe("ArtifactsPanel", () => {
     const tile = screen.getByRole("button", { name: "this is fine · page · made in this chat" });
     expect(tile.querySelector(".art-tile-tag")?.textContent).toBe("page");
     // Its own shape, held before the picture loads; never a square crop.
-    expect(tile.querySelector("img")?.style.aspectRatio).toBe("1800 / 2378");
+    expect(tile.querySelector("img")?.style.aspectRatio).toBe(String(1800 / 2378));
   });
 
   it("opens a still full-screen", () => {
