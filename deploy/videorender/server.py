@@ -43,6 +43,10 @@ from pydantic import BaseModel
 SCRATCH = Path(os.environ.get("VIDEORENDER_SCRATCH", "/scratch"))
 CLI = os.environ.get("VIDEORENDER_CLI", "/app/node_modules/.bin/hyperframes")
 WORKERS = int(os.environ.get("VIDEORENDER_WORKERS", "4"))
+# A caller may ask for more or fewer capture workers per job (V0 measures 4 against 8 on the
+# box without a .env edit); bounded so one job cannot start dozens of Chromes, nor more
+# than the container has cores. 12 is mirrored in jbrain.api.debug_video.ProbeRequest.
+MAX_WORKERS = min(12, os.cpu_count() or 4)
 # The project as uploaded: pictures, audio and clips included.
 MAX_PROJECT_BYTES = int(os.environ.get("VIDEORENDER_MAX_PROJECT_MB", "1024")) * 1024 * 1024
 MAX_PROJECT_FILES = 2000
@@ -98,6 +102,7 @@ class Job:
     dir: Path
     fps: int
     quality: str
+    workers: int = WORKERS
     state: str = "running"  # running | done | failed | cancelled
     stage: str = "starting"
     done: int = 0
@@ -295,7 +300,7 @@ async def _run_job(job: Job) -> None:
         "-o", str(job.output),
         "--fps", str(job.fps),
         "--quality", QUALITIES[job.quality],
-        "--workers", str(WORKERS),
+        "--workers", str(job.workers),
         "--no-wait",
         # A lint error fails the job in a second instead of a render that cannot succeed.
         "--strict",
@@ -441,6 +446,7 @@ async def start_job(
     request: Request,
     fps: int = Query(30, ge=1, le=60),
     quality: str = Query("standard"),
+    workers: int | None = Query(None, ge=1, le=MAX_WORKERS),
 ) -> JobOut:
     if quality not in QUALITIES:
         raise HTTPException(422, f"quality must be one of {sorted(QUALITIES)}")
@@ -449,7 +455,9 @@ async def start_job(
             raise HTTPException(409, "a render is already running")
         _forget_finished()
         job_id = uuid.uuid4().hex
-        job = Job(id=job_id, dir=SCRATCH / job_id, fps=fps, quality=quality)
+        job = Job(
+            id=job_id, dir=SCRATCH / job_id, fps=fps, quality=quality, workers=workers or WORKERS
+        )
         try:
             await _receive(request, job.dir / "project.tar")
             unpack(job.dir / "project.tar", job.dir / "project")

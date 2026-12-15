@@ -131,6 +131,9 @@ def test_the_client_speaks_the_sidecar_api() -> None:
         job = await client.start(b"tar", fps=24, quality="draft")
         assert (job.id, job.state) == ("j1", "running")
         assert sidecar.params[0] == {"fps": "24", "quality": "draft"}
+        await client.start(b"tar", workers=8)
+        assert sidecar.params[1]["workers"] == "8"
+        sidecar.polls = 1
         done = await client.status("j1")
         assert done.state == "done" and done.size_bytes == 70_004
         assert (await client.output("j1")).startswith(b"ftyp")
@@ -233,11 +236,14 @@ def test_a_probe_renders_the_synthetic_project_and_reports_its_cost() -> None:
     request = _request(_client(sidecar))
 
     async def go() -> None:
-        body = debug_video.ProbeRequest(seconds=4, width=320, height=180, quality="draft")
+        body = debug_video.ProbeRequest(
+            seconds=4, width=320, height=180, quality="draft", workers=6
+        )
         started = await debug_video.start_probe(body, request, PRINCIPAL)
         assert started.state == "building"
         done = await _finish(started.id)
         assert done.state == "done"
+        assert sidecar.params[0]["workers"] == "6" and done.workers == 6
         assert done.size_bytes == 70_004
         assert done.free_before_gb == 21.0 and done.min_free_gb == 21.0
         assert done.realtime_factor is not None and done.render_s is not None
