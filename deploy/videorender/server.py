@@ -366,7 +366,11 @@ async def _follow(job: Job) -> None:
 async def _watch_disk(job: Job) -> None:
     """On a clock, not on output: ffmpeg's encode and a quiet Chrome write without printing."""
     while job.proc is not None and job.proc.returncode is None:
-        if shutil.disk_usage(SCRATCH).free < MIN_FREE_BYTES:
+        try:
+            free = shutil.disk_usage(SCRATCH).free
+        except OSError:  # a failed read must not end the watch for the rest of the render
+            free = MIN_FREE_BYTES
+        if free < MIN_FREE_BYTES:
             job.error = f"stopped: under {MIN_FREE_BYTES // 1024**3} GB of disk left"
             await _kill_group(job.proc)
             return
