@@ -835,10 +835,16 @@ export function App() {
       )}
       {runsOpen && <RunsScreen onClose={() => setRunsOpen(false)} />}
 
-      {/* The image launcher is a self-contained full-screen overlay (its own
-          bespoke top bar — gallery shortcut + residency dot — that the shared
-          TopBar can't carry), so it renders outside the shared subscreen wrapper. */}
-      {card === "image" && <ImageScreen onClose={climbFromCard} />}
+      {/* The image launcher is a self-contained full-screen overlay (its own tab strip
+          under a back bar the shared TopBar can't carry), so it renders outside the shared
+          subscreen wrapper. */}
+      {card === "image" && (
+        <ImageScreen
+          onClose={climbFromCard}
+          onOpenVitals={() => openCard("vitals")}
+          syncStatus={notes.syncStatus}
+        />
+      )}
       {/* Music is the image launcher's sibling: the same self-contained overlay. */}
       {card === "music" && (
         <MusicScreen

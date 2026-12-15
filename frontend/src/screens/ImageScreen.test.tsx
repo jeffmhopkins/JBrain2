@@ -147,17 +147,13 @@ describe("ImageScreen", () => {
   it("a generate adds a tile to the gallery and shows the result meta", async () => {
     stubFetch([img({ id: "seed-1" })], img({ id: "new-render", seed: 555111222 }));
     render(<ImageScreen onClose={noop} />);
-    // The gallery badge starts at the one seeded render.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: /Open gallery \(1 renders\)/ }),
-      ).toBeInTheDocument(),
-    );
+    // The Gallery tab counts the one seeded render.
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     // The result meta surfaces dimensions · model · seed once revealed.
     await waitFor(() => expect(screen.getByText(/seed 555111222/)).toBeInTheDocument());
     // The new render bumps the live count to 2.
-    expect(screen.getByRole("button", { name: /Open gallery \(2 renders\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Gallery 2" })).toBeInTheDocument();
   });
 
   it("use as edit source populates the edit panel from a result", async () => {
@@ -175,7 +171,7 @@ describe("ImageScreen", () => {
   it("shows the empty-gallery state when there are no renders", async () => {
     stubFetch([]);
     render(<ImageScreen onClose={noop} />);
-    fireEvent.click(screen.getByRole("button", { name: /Open gallery/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery" }));
     expect(
       screen.getByText(/nothing rendered yet — generate an image and it lands here\./),
     ).toBeInTheDocument();
@@ -187,12 +183,8 @@ describe("ImageScreen", () => {
       img({ id: "doomed", model: "flux2-klein-4b", seed: 12009654, width: 768, height: 1344 }),
     ]);
     render(<ImageScreen onClose={noop} />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: /Open gallery \(2 renders\)/ }),
-      ).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Open gallery \(2 renders\)/ }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 2" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 2" }));
     // Open the doomed tile's lightbox (the 768×1344 render uniquely identifies it).
     fireEvent.click(screen.getByRole("button", { name: /generate render 768×1344/ }));
     await waitFor(() => expect(screen.getByText(/seed 12009654/)).toBeInTheDocument());
@@ -204,11 +196,7 @@ describe("ImageScreen", () => {
     fireEvent.click(armed);
 
     // The lightbox closes and the live count drops to the one surviving render.
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: /Open gallery \(1 renders\)/ }),
-      ).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
   });
 
   it("surfaces the backend error on a failed render, then retries", async () => {
@@ -255,12 +243,8 @@ describe("ImageScreen", () => {
   it("opens a gallery tile in the lightbox with its meta", async () => {
     stubFetch([img({ id: "seed-1", model: "flux2-klein-4b", seed: 12009654 })]);
     render(<ImageScreen onClose={noop} />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: /Open gallery \(1 renders\)/ }),
-      ).toBeInTheDocument(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: /Open gallery \(1 renders\)/ }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
     fireEvent.click(screen.getByRole("button", { name: /generate render 1024×1024/ }));
     // The lightbox shows the kind badge + meta and the use-as-source action.
     await waitFor(() => expect(screen.getByText(/seed 12009654/)).toBeInTheDocument());
@@ -472,5 +456,63 @@ describe("ImageScreen HD and the language-model unload", () => {
     expect(
       screen.queryByRole("button", { name: "unload the language model and render" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("ImageScreen tabs", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("the header's GPU chart opens Box vitals", () => {
+    stubFetch([]);
+    const open = vi.fn();
+    render(<ImageScreen onClose={noop} onOpenVitals={open} />);
+    expect(screen.queryByRole("button", { name: /Open gallery/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /vitals/i }));
+    expect(open).toHaveBeenCalled();
+  });
+
+  it("pick from gallery opens the Gallery tab and a tap sets the edit source", async () => {
+    stubFetch([img({ id: "seed-1" })]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: /pick from gallery/ }));
+    expect(screen.getByRole("tab", { name: /Gallery/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("tap a render to use it as the edit source")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /generate render/ }));
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("from gallery")).toBeInTheDocument();
+  });
+
+  it("an NSFW edit's pick greys out a render the box didn't make", async () => {
+    stubFetch([
+      img({ id: "plain-edit", kind: "edit", width: 768, height: 1344 }),
+      img({ id: "gen", kind: "generate" }),
+    ]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    fireEvent.click(screen.getByRole("button", { name: /pick from gallery/ }));
+    expect(await screen.findByRole("button", { name: /edit render 768×1344/ })).toBeDisabled();
+    // Tapping the tab it is already on keeps the pick going.
+    fireEvent.click(screen.getByRole("tab", { name: /Gallery/ }));
+    fireEvent.click(screen.getByRole("button", { name: /generate render/ }));
+    expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("from gallery")).toBeInTheDocument();
+  });
+
+  it("opening the Gallery tab directly views renders, not picks them", async () => {
+    stubFetch([img({ id: "seed-1" })]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: /pick from gallery/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Generate" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Gallery/ }));
+    expect(screen.getByText(/tap to view/)).toBeInTheDocument();
   });
 });
