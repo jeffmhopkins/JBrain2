@@ -24989,34 +24989,21 @@ button.task-band:active {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 12px;
 }
-.imgscreen-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--violet);
-  box-shadow: 0 0 0 4px var(--violet-tint);
-  margin: 0 4px;
+.imgtabs {
+  margin: 0 12px 8px;
 }
-.imgscreen-gallery-btn {
-  position: relative;
+/* The picked tab is filled in the image violet, as Music's is in its teal. */
+.imgtabs .seg-on {
+  color: var(--text);
+  background: var(--violet-tint);
+  box-shadow: inset 0 0 0 1px var(--violet);
 }
-.imgscreen-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--violet);
-  color: var(--bg);
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  line-height: 1;
+.imgtabs-cnt {
+  margin-left: 4px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
 }
 
 .imgscreen-residency {
@@ -25037,33 +25024,6 @@ button.task-band:active {
 .imgscreen-residency b {
   color: var(--violet);
   font-weight: 600;
-}
-
-/* segmented Generate | Edit */
-.imgseg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  padding: 3px;
-  margin-bottom: 16px;
-}
-.imgseg button {
-  flex: 1;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  cursor: pointer;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  padding: 10px 4px;
-  border-radius: 11px;
-  transition: background 0.15s, color 0.15s;
-}
-.imgseg button.on {
-  background: var(--violet-tint);
-  color: var(--violet);
 }
 
 .imgfield {
@@ -25555,50 +25515,15 @@ button.task-band:active {
   border-color: var(--rose);
 }
 
-/* gallery overlay — full-screen image-only masonry */
-.imggallery {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  padding-top: env(safe-area-inset-top);
-}
-.imggallery-nav {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  min-height: 56px;
-  border-bottom: 1px solid var(--border);
-}
-.imggallery-nav .screen-title {
-  font-size: var(--fs-screen);
-  font-weight: 600;
-}
-.imggallery-count {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  color: var(--violet);
-  background: var(--violet-tint);
-  border-radius: var(--r-pill);
-  padding: 2px 9px;
-}
-.imggallery-sp {
-  margin-left: auto;
-}
+/* Gallery tab — image-only masonry */
 .imggallery-hint {
   font-size: var(--fs-micro);
   color: var(--text-3);
-  padding: 10px 16px 2px;
+  padding: 2px 4px 8px;
   line-height: 1.4;
   margin: 0;
 }
 .imggallery-grid {
-  padding: 8px 12px calc(40px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-  flex: 1;
   column-count: 2;
   column-gap: 10px;
 }
