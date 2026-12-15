@@ -3,6 +3,7 @@ these check the page text: HyperFrames' required attributes, the cut grid, durat
 escaping, and the outline read back from the page."""
 
 import re
+from typing import cast
 
 import pytest
 
@@ -225,15 +226,16 @@ def test_crossfades_are_centred_on_the_bar() -> None:
     assert _cut_points(page.html, xf) == [10.4, 20.4, 30.4]
 
 
-def test_weak_downbeats_or_no_track_cut_evenly() -> None:
+def test_weak_downbeats_still_cut_on_the_bar_grid_and_no_track_cuts_evenly() -> None:
+    # A four-on-the-floor track hides which beat opens the bar, but every bar line is a beat.
+    track = _track(40, confidence=0.2)
     weak = build_recipe(
-        "slideshow",
-        {"transition": "cut"},
-        _manifest(4, track=_track(40, confidence=0.2)),
-        width=640,
-        height=360,
+        "slideshow", {"transition": "cut"}, _manifest(4, track=track), width=640, height=360
     )
-    assert _starts(weak.html, "picture") == [0, 10, 20, 30]
+    starts = _starts(weak.html, "picture")
+    assert starts[0] == 0
+    bars = cast("list[float]", track["downbeats"])
+    assert all(any(abs(s - d) < 0.01 for d in bars) for s in starts[1:])
     none = build_recipe("slideshow", {"transition": "cut"}, _manifest(3), width=640, height=360)
     assert _starts(none.html, "picture") == [0, 20, 40]
 
@@ -825,3 +827,27 @@ def test_a_clip_shot_shows_only_inside_its_own_time(transition: str) -> None:
     assert data[0][4] == -1 and data[2][4] == -1
     assert "if(s[0]>0){gsap.set(q,{autoAlpha:0});tl.set(q,{autoAlpha:1},s[0]);}" in page.html
     assert "tl.set(q,{autoAlpha:0},s[4])" in page.html
+
+
+@pytest.mark.parametrize(
+    ("color", "pair"),
+    [
+        ("purple and cyan", ("purple", "cyan")),
+        ("#a855f7 to #22d3ee", ("#a855f7", "#22d3ee")),
+        ("rgb(1, 2, 3), teal", ("rgb(1, 2, 3)", "teal")),
+        (["red", "blue"], ("red", "blue")),
+        ("teal", ("teal", "teal")),
+    ],
+)
+def test_spectrum_blends_two_colors_the_owner_names(color: object, pair: tuple[str, str]) -> None:
+    # On the box Jerv was refused twice for "purple and cyan" before settling on one.
+    page = build_recipe(
+        "spectrum", {"color": color}, _manifest(track=_track()), width=640, height=360
+    )
+    assert f'"{pair[0]}"' in page.html and f'"{pair[1]}"' in page.html
+
+
+@pytest.mark.parametrize("color", ["red, green, blue", "linear-gradient(red, blue)", ""])
+def test_spectrum_refuses_what_is_not_one_or_two_colors(color: str) -> None:
+    with pytest.raises(RecipeError, match="one or two CSS colors"):
+        build_recipe("spectrum", {"color": color}, _manifest(track=_track()), width=640, height=360)

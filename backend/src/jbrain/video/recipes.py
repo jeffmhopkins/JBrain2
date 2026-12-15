@@ -29,7 +29,6 @@ from string import Template
 from typing import Any, TypeGuard
 
 from jbrain.video import narration as speech
-from jbrain.video.audio_data import DOWNBEAT_TRUST
 
 RECIPES: tuple[str, ...] = (
     "slideshow",
@@ -178,11 +177,13 @@ def _track_s(track: dict[str, Any] | None) -> float:
 
 
 def _bars_ok(track: dict[str, Any] | None) -> bool:
+    """Whether the track has a bar grid to cut on. Its confidence is not asked: on a steady
+    four-on-the-floor track every beat is as loud as the next, so which beat starts the bar is
+    a guess (0.2 on the box's own 122 BPM synthwave), but a cut every four beats still lands
+    on a beat, and that reads far better than an even spread that ignores the music."""
     if track is None:
         return False
-    conf = track.get("downbeat_confidence")
-    good = isinstance(conf, int | float) and conf >= DOWNBEAT_TRUST
-    return good and len(_floats(track.get("downbeats"))) >= 2
+    return len(_floats(track.get("downbeats"))) >= 2
 
 
 # ---------------------------------------------------------------------------------------------
@@ -345,6 +346,32 @@ def _color_or_picture(p: _Params, key: str, assets: _Assets) -> tuple[str, str]:
     raise RecipeError(
         f"{key} must be a picture in the manifest ({names}) or a CSS color like #20242c."
     )
+
+
+# Two colors in one string: "purple and cyan", "#a855f7 to #22d3ee", "red, blue" (a comma
+# inside rgb(...) is not a separator).
+_TWO_COLORS = re.compile(r"\s+(?:and|to)\s+|\s*,\s*(?![^()]*\))", re.IGNORECASE)
+
+
+def _colors(p: _Params, key: str) -> tuple[str, str] | None:
+    """One color, or two for a blend: the owner says "purple and cyan" and means both."""
+    value = p.p.get(key)
+    if value is None:
+        return None
+    parts = value if isinstance(value, list) else None
+    if isinstance(value, str):
+        parts = [v for v in _TWO_COLORS.split(value.strip()) if v]
+    if not parts or len(parts) > 2:
+        raise RecipeError(
+            f'{key} must be one or two CSS colors, like #8ad8ff or "purple and cyan".'
+        )
+    for part in parts:
+        if not isinstance(part, str) or not _COLOR.match(part.strip()):
+            raise RecipeError(
+                f'{key} must be one or two CSS colors, like #8ad8ff or "purple and cyan".'
+            )
+    first, last = parts[0].strip(), parts[-1].strip()
+    return first, last
 
 
 def _color(p: _Params, key: str) -> str:
@@ -1323,12 +1350,12 @@ def _spectrum(params: dict[str, object], assets: _Assets, f: _Frame) -> tuple[st
         )
     style = p.choice("style", ("bars", "ring", "wave"), "bars")
     kind, value = _color_or_picture(p, "background", assets)
-    color = _color(p, "color")
+    color = _colors(p, "color")
     title = p.text("title", limit=MAX_TITLE)
     length, _ = _length(p, assets, DEFAULT_S)
     u = f.u
     bg_body, bg_js, root_bg = _background(kind, value, assets, f, length, dim=0.42)
-    c1, c2 = (color, color) if color else ("#8ad8ff", "#b48cff")
+    c1, c2 = color or ("#8ad8ff", "#b48cff")
     css = (
         "#cv{position:absolute;left:0;top:0}"
         f"#st{{position:absolute;left:6%;bottom:{_px(6 * u)};max-width:70%;font-weight:700;"

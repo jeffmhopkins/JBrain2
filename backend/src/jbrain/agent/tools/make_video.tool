@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 2
+version: 3
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,7 +14,7 @@ params:
       description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
     params:
       type: object
-      description: "The recipe's options, all optional. slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse, seconds. title_card: title, subtitle, background, style. lyrics: lines. spectrum: style (bars, ring, wave), background, color, title. chart_story: steps. Leave it out for the defaults."
+      description: "The recipe's options, all optional. slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse, seconds. title_card: title, subtitle, background, style. lyrics: lines. spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps. Leave it out for the defaults."
     draft_id:
       type: string
       description: A draft_id check_video or read_video gave in this chat, to render that page as it now stands.

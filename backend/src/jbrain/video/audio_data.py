@@ -41,9 +41,9 @@ BPM_MAX = 180.0
 BEATS_PER_BAR = 4
 # Fewer bars than this cannot tell an accent pattern from chance.
 MIN_BARS = 4
-# The one downbeat confidence at or above which the bars are trusted: recipes cut on them and
-# narration starts on them. Below it the bars are a guess, and a cut on a wrong bar reads worse
-# than an even spread.
+# The downbeat confidence at or above which a bar's first beat is trusted: narration starts on
+# the bars only above it. Recipes cut on the bar grid either way, since every bar line, right
+# phase or not, falls on a beat.
 DOWNBEAT_TRUST = 0.5
 
 # Where T2's project builder puts the two files (docs: v1 contract, "Project layout").

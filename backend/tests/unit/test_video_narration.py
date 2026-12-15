@@ -133,12 +133,11 @@ def test_low_confidence_uses_beats() -> None:
     assert starts == [9.0, 29.0, 49.0]
 
 
-def test_narration_trusts_the_bars_exactly_where_the_cuts_do() -> None:
-    # One threshold for both: at confidence 0.55 the recipes cut on the bar, so a line starts
-    # on one too, and the line between is the same number the recipes read.
-    assert nar.DOWNBEAT_TRUST is recipes.DOWNBEAT_TRUST is audio_data.DOWNBEAT_TRUST
-    track = {"downbeat_confidence": 0.55, "downbeats": BARS}
-    assert recipes._bars_ok(track)
+def test_narration_needs_trusted_bars_but_cuts_take_any_bar_grid() -> None:
+    # A line starting on the wrong beat of a bar is heard; a cut on one is only seen, and it
+    # still falls on a beat. So the recipes cut on any bar grid, and a line waits for trust.
+    assert nar.DOWNBEAT_TRUST is audio_data.DOWNBEAT_TRUST
+    assert recipes._bars_ok({"downbeat_confidence": 0.1, "downbeats": BARS})
     starts = nar.suggest_starts(
         [2.0, 2.0, 2.0], total_s=60.0, beats=BEATS, downbeats=BARS, confidence=0.55
     )
