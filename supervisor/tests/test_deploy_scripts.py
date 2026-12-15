@@ -757,6 +757,33 @@ def test_image_models_sync_prunes_only_retired_weights(tmp_path: Path) -> None:
     assert "all weights present" in result.stdout
 
 
+def test_image_models_sync_sizes_a_missing_lora_by_itself_not_its_base(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A base-plus-LoRA entry whose base is on disk needs room for the LoRA only. Sized
+    by the whole entry, it asked for the base again and refused every update (a review
+    finding)."""
+    (tmp_path / "vae").mkdir()
+    (tmp_path / "vae" / "flux2-vae.safetensors").write_bytes(b"w")
+    lora = {
+        "hf_repo": "r",
+        "repo_path": "Some LoRA.safetensors",
+        "dest_subdir": "loras",
+    }
+    huge = 10.0**9  # GB: no disk has it, so a whole-entry estimate must refuse
+    nsfw = {"id": "x-nsfw", "size_gb": huge, "files": [*_KLEIN["files"], lora]}
+    # Offline, so a download after a passed check fails at once, never reaching out.
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+
+    lora_only = _run_sync(tmp_path, [_KLEIN, nsfw], [nsfw])
+    assert "NOT ENOUGH DISK" not in lora_only.stdout, lora_only.stdout
+
+    (tmp_path / "vae" / "flux2-vae.safetensors").unlink()
+    whole = _run_sync(tmp_path, [_KLEIN, nsfw], [nsfw])
+    assert whole.returncode == 1 and "NOT ENOUGH DISK" in whole.stdout
+
+
 def test_image_models_sync_runs_after_the_engine_is_back_and_is_bounded() -> None:
     """A first ~16 GB download must never hold the LLM offline, nor hang forever."""
     text = (DEPLOY / "update-inner.sh").read_text()

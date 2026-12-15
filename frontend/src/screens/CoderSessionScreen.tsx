@@ -32,6 +32,7 @@ import {
 import type { CoderHold, CoderSession, NetworkMode } from "../coder/types";
 import { Omnibox } from "../components/Omnibox";
 import { Sheet } from "../components/Sheet";
+import { TopBarVitals } from "../components/TopBarVitals";
 import {
   ChatIcon,
   ChevronLeftIcon,
@@ -44,6 +45,7 @@ import {
 import { TerminalPane } from "../jcode/TerminalPane";
 import { coderPtyUrl, coderResize } from "../jcode/terminal";
 import type { SegState } from "../notes/modes";
+import type { SyncStatus } from "../notes/useNotes";
 
 // How often the session is re-read while it is starting or being erased, or while a turn
 // is live (so a hold shows within a beat of the runner knowing it).
@@ -68,9 +70,14 @@ export function CoderSessionScreen({
   initial,
   onClose,
   fbDeps,
+  onOpenVitals,
+  syncStatus = "synced",
 }: {
   initial: CoderSession;
   onClose: () => void;
+  /** The box vitals strip, as every screen's header carries it (owner, 2026-12-15). */
+  onOpenVitals?: (() => void) | undefined;
+  syncStatus?: SyncStatus;
   /** Injected in tests; the live api otherwise. */
   fbDeps?: FullBrainDeps;
 }) {
@@ -226,6 +233,9 @@ export function CoderSessionScreen({
           <CodeIcon size={12} />
           <b>{networkLabel(row.network_mode)}</b> ▾
         </button>
+        <span className="coder-vitals">
+          <TopBarVitals syncStatus={syncStatus} onOpen={onOpenVitals} />
+        </span>
         <button
           type="button"
           className="coder-ib"

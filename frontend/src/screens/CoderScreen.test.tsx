@@ -54,6 +54,14 @@ describe("CoderScreen (list)", () => {
     expect(screen.getAllByRole("button", { name: "Start again" })).toHaveLength(1);
   });
 
+  it("carries the box vitals in its header, opening the Vitals screen", async () => {
+    vi.spyOn(api, "coderSessions").mockResolvedValue([]);
+    const onOpenVitals = vi.fn();
+    render(<CoderScreen onClose={vi.fn()} onOpenVitals={onOpenVitals} />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Box vitals/ }));
+    expect(onOpenVitals).toHaveBeenCalled();
+  });
+
   it("splits Today from Older and hides deleted rows", async () => {
     vi.spyOn(api, "coderSessions").mockResolvedValue([
       row(),

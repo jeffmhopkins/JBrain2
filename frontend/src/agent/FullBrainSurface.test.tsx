@@ -2,9 +2,14 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { type ModelLoad, api } from "../api/client";
-import { AgentStatusLine, FullBrainSurface, resolveSelectionClamp } from "./FullBrainSurface";
+import {
+  AgentStatusLine,
+  CoderTerminal,
+  FullBrainSurface,
+  resolveSelectionClamp,
+} from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
-import { stepLabel } from "./toolSummary";
+import { type ToolStep, stepLabel, toolStep } from "./toolSummary";
 import type { AgentSession, ChatEvent, ChatRequest, ProposalDetail, TranscriptTurn } from "./types";
 import { type ConvMode, type FullBrainDeps, useFullBrain } from "./useFullBrain";
 
@@ -820,6 +825,26 @@ describe("FullBrainSurface", () => {
     chat.appendChild(document.createElement("pre"));
     await new Promise((r) => requestAnimationFrame(() => r(null)));
     expect(chat.scrollTop).toBe(690);
+  });
+
+  it("keeps following when the content, not the reader, moves the view", async () => {
+    render(<Harness d={deps()} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    let height = 1000;
+    Object.defineProperty(chat, "scrollHeight", { get: () => height, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+    chat.scrollTop = 700;
+    fireEvent.scroll(chat);
+
+    // A trace folds: the box clamps scrollTop down, onto the foot exactly.
+    height = 800;
+    chat.scrollTop = 500;
+    fireEvent.scroll(chat);
+    // Content grows past the slack before the snap's scroll event lands.
+    height = 1200;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await waitFor(() => expect(chat.scrollTop).toBe(1200));
   });
 
   it("splits an image turn into preamble, image, and reply bubbles", async () => {
@@ -3377,5 +3402,37 @@ describe("inline tool marks", () => {
     const bubble = mark.closest(".bubble") as HTMLElement;
     expect(bubble.querySelector(".fb-act-body .bt")).not.toBeNull();
     expect([...bubble.querySelectorAll(".bt")].every((b) => b.closest(".fb-step"))).toBe(true);
+  });
+});
+
+describe("CoderTerminal", () => {
+  const run = (summary: string): ToolStep =>
+    toolStep({ id: "x", name: "coder.execute", args: { title: "make" }, summary });
+
+  it("follows a command's newest output until the reader scrolls up", () => {
+    const { rerender } = render(
+      <div className="fb-shell">
+        <CoderTerminal steps={[run("a")]} />
+      </div>,
+    );
+    const box = screen.getByRole("log", { name: "Commands" });
+    let height = 600;
+    Object.defineProperty(box, "scrollHeight", { get: () => height, configurable: true });
+    Object.defineProperty(box, "clientHeight", { value: 300, configurable: true });
+    rerender(
+      <div className="fb-shell">
+        <CoderTerminal steps={[run("a\nb")]} />
+      </div>,
+    );
+    expect(box.scrollTop).toBe(600);
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    height = 900;
+    rerender(
+      <div className="fb-shell">
+        <CoderTerminal steps={[run("a\nb\nc")]} />
+      </div>,
+    );
+    expect(box.scrollTop).toBe(100);
   });
 });
