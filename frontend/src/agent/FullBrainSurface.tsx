@@ -1240,7 +1240,9 @@ function Bubble({
           fan={t.fan}
           running={message.streaming}
           onStop={onStop}
-          onOpen={onOpenSession}
+          // A Coder task call's children are OpenCode sessions inside the sandbox, not
+          // jerv sessions: there is nothing here to open.
+          onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
         />
       ),
   );

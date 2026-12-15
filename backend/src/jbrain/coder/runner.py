@@ -47,7 +47,13 @@ from typing import Any, Final, Protocol
 
 import websockets
 
-from jbrain.agent.contracts import ChatEvent, DoneEvent, TextDelta, UsageEvent
+from jbrain.agent.contracts import (
+    ChatEvent,
+    DoneEvent,
+    SubagentUsageEvent,
+    TextDelta,
+    UsageEvent,
+)
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.run_bus import announce
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -56,6 +62,7 @@ from jbrain.coder.acp_client import (
     FROM_NOW,
     LINE_CAP,
     MAX_QUEUE,
+    SUBAGENT,
     AcpConnection,
     AcpError,
     AgentGone,
@@ -234,6 +241,8 @@ class _Turn:
     mode: str | None = None
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     end_reason: str = ""
+    # The turn's translator, once it is driven: a subagent's usage needs its child map.
+    translator: Translator | None = None
 
 
 class CoderRunner:
@@ -375,6 +384,20 @@ class CoderRunner:
         prompt = usage.get("prompt_tokens")
         output = usage.get("completion_tokens")
         if not isinstance(prompt, int) or not isinstance(output, int):
+            return
+        child = usage.get("child")
+        if child is not None:
+            # A subagent's call fills its own context, not the session's: its fan row's
+            # meter, once the relay has said which task call the child answers.
+            call = turn.translator.children.get(child) if turn.translator else None
+            if call is not None:
+                used = SubagentUsageEvent(
+                    tool_call_id=call,
+                    child_id=child,
+                    used=prompt + output,
+                    context_window=context_window(turn.model),
+                )
+                self._emit(turn, [used])
             return
         event = UsageEvent(
             input_tokens=prompt,
@@ -531,6 +554,7 @@ class CoderRunner:
         acc = TranscriptAccumulator()
         live.acc = acc
         translator = Translator()
+        turn.translator = translator
         ctx = owner_ctx(turn.owner_id)
         stop_reason, status = "error", "error"
         conn: AcpConnection | None = None
@@ -541,7 +565,10 @@ class CoderRunner:
             if turn.acp_id is None or params.get("sessionId") != turn.acp_id:
                 return
             try:
-                events = await translator.feed(params.get("update"))
+                if SUBAGENT in params:
+                    events = translator.feed_subagent(params[SUBAGENT])
+                else:
+                    events = await translator.feed(params.get("update"))
             except TurnCapExceeded:
                 self._end(turn, "truncated")
                 return
