@@ -249,10 +249,50 @@ async def test_ops_vitals_stream_repeats_every_tick(monkeypatch: pytest.MonkeyPa
     # `loading` is present on every frame, null included: an ABSENT key is indistinguishable,
     # to the meter, from one the transport lost.
     assert frames == [
-        b'data: {"gpu_busy_percent": 61.0, "loading": null}\n\n',
-        b'data: {"gpu_busy_percent": 61.0, "loading": null}\n\n',
-        b'data: {"gpu_busy_percent": 88.5, "loading": null}\n\n',
+        b'data: {"gpu_busy_percent": 61.0, "loading": null, "prefill_tps": null}\n\n',
+        b'data: {"gpu_busy_percent": 61.0, "loading": null, "prefill_tps": null}\n\n',
+        b'data: {"gpu_busy_percent": 88.5, "loading": null, "prefill_tps": null}\n\n',
     ]
+
+
+async def test_ops_vitals_stream_carries_the_box_prefill_speed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The top bar's prefill trace reads the box-wide meter off the same frame, whatever
+    route the prefill came through (`llm.prefill_meter`)."""
+    from jbrain.api import ops
+
+    monkeypatch.setattr(ops, "_VITALS_PERIOD_S", 0)
+
+    async def prefill() -> float | None:
+        return 812.5
+
+    frames = [
+        frame
+        async for frame in ops.vitals_frames(
+            _stops_after(1), lambda _after: {"gpu_busy_percent": 90.0}, None, prefill
+        )
+    ]
+    assert b'"prefill_tps": 812.5' in frames[0]
+
+
+async def test_the_prefill_speed_is_null_without_a_meter() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.api import ops
+
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    assert await ops._prefill_tps(request) is None  # type: ignore[arg-type]
+
+
+async def test_the_prefill_speed_is_the_meters_latest_rounded() -> None:
+    from types import SimpleNamespace
+
+    from jbrain.api import ops
+
+    meter = SimpleNamespace(reading=lambda: 812.4567)
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(prefill_meter=meter)))
+    assert await ops._prefill_tps(request) == 812.5  # type: ignore[arg-type]
 
 
 async def test_ops_vitals_stream_carries_the_in_flight_load(
@@ -281,7 +321,7 @@ async def test_ops_vitals_stream_carries_the_in_flight_load(
 
     assert frames == [
         b'data: {"gpu_busy_percent": 94.0, "loading": {"model": "gpt-oss-120b", '
-        b'"at_ms": 1770000000000, "percent": 0.43}}\n\n'
+        b'"at_ms": 1770000000000, "percent": 0.43}, "prefill_tps": null}\n\n'
     ]
 
 

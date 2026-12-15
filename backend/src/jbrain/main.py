@@ -282,6 +282,7 @@ from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.kv_prefix import KvPrefixStore, set_process_store
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.local_gateway import LocalGatewayClient
+from jbrain.llm.prefill_meter import PrefillMeter
 from jbrain.llm.residency import (
     ResidencyCoordinator,
     ResidencyWiring,
@@ -825,6 +826,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             config_regen=lambda: llm_settings_api.regen_gateway_config(settings, settings_store),
             # Lets a finished load drop the page-cache copy of the weights it just read.
             models_dir=settings.local_models_dir,
+        )
+        # The top bar's prefill trace: whatever the engine is reading this second, from every
+        # process and route, read off `/slots` at the bottom of the stack.
+        app.state.prefill_meter = PrefillMeter(
+            app.state.local_gateway.running_states, app.state.local_gateway.slots_if_ready
         )
         # One per process: the router and the jcode proxy both pin slots on a pooled model, so
         # they must share its lock and its record of calls placed but not yet running.
@@ -2246,6 +2252,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
+        meter = getattr(app.state, "prefill_meter", None)
+        if meter is not None:
+            await meter.aclose()
         jpet_loop_task.cancel()
         growbot_upstream_task.cancel()
         # Stop any chat turns still running detached from a (now-gone) SSE response, so

@@ -12,7 +12,6 @@ const gpu = vi.hoisted(() => ({
   value: { percent: null as number | null, state: "unknown" as "reading" | "absent" | "unknown" },
 }));
 const rate = vi.hoisted(() => ({ value: null as number | null }));
-const prefillRate = vi.hoisted(() => ({ value: null as number | null }));
 const ring = vi.hoisted(() => ({
   samples: [] as { at: number; gpu: number | null; tps: number | null; prefill?: number | null }[],
 }));
@@ -20,10 +19,6 @@ const ring = vi.hoisted(() => ({
 vi.mock("../hostVitals", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../hostVitals")>()),
   useGpuBusy: () => gpu.value,
-  useModelLoad: () =>
-    prefillRate.value === null
-      ? null
-      : { model: "m", at_ms: 0, percent: 0.4, kind: "prefill", tps: prefillRate.value },
   latestVitals: (seconds: number) => {
     const newest = ring.samples[ring.samples.length - 1];
     if (newest === undefined) return [];
@@ -51,7 +46,6 @@ describe("TopBarVitals", () => {
     vi.useFakeTimers();
     gpu.value = { percent: null, state: "unknown" };
     rate.value = null;
-    prefillRate.value = null;
     ring.samples = [];
   });
   afterEach(() => vi.useRealTimers());
@@ -270,7 +264,6 @@ describe("TopBarVitals", () => {
   });
   it("draws the prefill speed as its own violet trace and reads it out while nothing streams", () => {
     gpu.value = { percent: 96, state: "reading" };
-    prefillRate.value = 850;
     const { container } = render(<TopBarVitals syncStatus="synced" />);
     for (const value of [null, 820, 850]) {
       ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: value });
@@ -290,19 +283,34 @@ describe("TopBarVitals", () => {
     expect(container.querySelector(".vitals-trace:not(.prefill)")?.getAttribute("d")).toBe("");
   });
 
-  it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
-    prefillRate.value = 1540;
+  it("drops the prefill readout when the stream stalls rather than freezing on it", () => {
+    gpu.value = { percent: 96, state: "reading" };
     const { container, rerender } = render(<TopBarVitals syncStatus="synced" />);
-    expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.5k/s");
-    prefillRate.value = 999.7; // rounds to 1000, so it reads in thousands too
+    ring.samples.push({ at: Date.now(), gpu: 96, tps: null, prefill: 850 });
+    ticks(1);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "prefill");
+
+    gpu.value = { percent: null, state: "unknown" };
     rerender(<TopBarVitals syncStatus="synced" />);
+    expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "idle");
+  });
+
+  it("keeps a thousands-fast prefill inside the readout's three-digit slot", () => {
+    gpu.value = { percent: 90, state: "reading" };
+    const { container } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, prefill: 1540 });
+    ticks(1);
+    expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.5k/s");
+    ring.samples.push({ at: Date.now(), gpu: 90, tps: null, prefill: 999.7 });
+    ticks(1); // rounds to 1000, so it reads in thousands too
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("1.0k/s");
   });
 
   it("gives the readout to the decode rate when both are live", () => {
     rate.value = 31;
-    prefillRate.value = 900;
     const { container } = render(<TopBarVitals syncStatus="synced" />);
+    ring.samples.push({ at: Date.now(), gpu: 90, tps: 31, prefill: 900 });
+    ticks(1);
     expect(container.querySelector(".vitals")).toHaveAttribute("data-turn", "live");
     expect(container.querySelector(".vitals-tps")).toHaveTextContent("31t/s");
   });

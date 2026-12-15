@@ -695,6 +695,31 @@ class LocalGatewayClient:
         body = await self._upstream_get(served_model, "slots", "/slots")
         return body if isinstance(body, list) else []
 
+    async def slots_if_ready(
+        self, served_model: str, states: Mapping[str, str]
+    ) -> list[dict[str, object]]:
+        """`slots`, for a poller that has just read `/running` itself (`llm.prefill_meter`).
+
+        Judged against the CALLER'S snapshot rather than a second `/running` read, and only a
+        model that snapshot calls `ready` passes: `_require_resident` counts `starting` and
+        `stopping` as resident, and reaching a stopping model through the passthrough makes
+        llama-swap relaunch it with no admission check. A 1 Hz poller would cross that window
+        every second the PWA is open, so it gets the strict rule. The caller bounds the wait:
+        llama-server answers `/slots` between batches, so during a big prefill a reply can
+        take a whole batch."""
+        if states.get(served_model) != STATE_READY:
+            raise LocalGatewayError(f"{served_model} is not ready — not reading its /slots")
+        try:
+            async with httpx.AsyncClient(
+                timeout=self._timeout, transport=self._transport
+            ) as client:
+                resp = await client.get(f"{self._root}/upstream/{served_model}/slots")
+                resp.raise_for_status()
+                body = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise LocalGatewayError(str(exc)) from exc
+        return body if isinstance(body, list) else []
+
     async def metrics(self, served_model: str) -> str:
         """llama-server's Prometheus `/metrics` for one RESIDENT model, as raw text.
 

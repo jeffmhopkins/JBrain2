@@ -1287,3 +1287,37 @@ async def test_probe_completion_refuses_an_unpinned_body() -> None:
 
     with pytest.raises(LocalGatewayError, match="id_slot"):
         await _client(handle).probe_completion("m", {"prompt": "x"}, 900.0)
+
+
+async def test_slots_if_ready_reads_a_ready_model_off_the_callers_snapshot() -> None:
+    # The prefill meter's read: judged against the snapshot it just took, with no second
+    # `/running` read in between.
+    paths: list[str] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        paths.append(req.url.path)
+        return httpx.Response(200, json=[{"id": 0, "is_processing": True}])
+
+    gw = _client(handle)
+    slots = await gw.slots_if_ready("qwen", {"qwen": "ready"})
+    assert slots == [{"id": 0, "is_processing": True}]
+    assert paths == ["/upstream/qwen/slots"]
+
+
+@pytest.mark.parametrize("state", ["starting", "stopping", "", None])
+async def test_slots_if_ready_never_reaches_a_model_that_is_not_ready(state: str | None) -> None:
+    # A stopping model reached through the passthrough is relaunched with no admission check;
+    # a 1 Hz poller must never cross that window. A build that reports no state is refused too.
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"reached {req.url.path}")
+
+    gw = _client(handle)
+    states = {} if state is None else {"qwen": state}
+    with pytest.raises(local_gateway.LocalGatewayError):
+        await gw.slots_if_ready("qwen", states)
+
+
+async def test_slots_if_ready_surfaces_a_failed_read_as_a_gateway_error() -> None:
+    gw = _client(lambda req: httpx.Response(502))
+    with pytest.raises(local_gateway.LocalGatewayError):
+        await gw.slots_if_ready("qwen", {"qwen": "ready"})
