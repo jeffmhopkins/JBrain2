@@ -1728,8 +1728,10 @@ function ActivityLine({
   // is open, and tapping a segment switches the view to it (tapping the open one
   // closes it). While the turn is live, `nextAutoSection` picks the body the stream wants
   // open; a section the owner toggles by hand is his for the rest of the turn.
-  const [open, setOpen] = useState<FootSection>(thinking ? "think" : "none");
-  const autoRef = useRef<FootSection>(thinking ? "think" : "none");
+  // A tool call being written streams at the end of the trace, so it opens the trace too.
+  const drafting = draft !== undefined;
+  const [open, setOpen] = useState<FootSection>(thinking || drafting ? "think" : "none");
+  const autoRef = useRef<FootSection>(thinking || drafting ? "think" : "none");
   const ownedRef = useRef<Set<FootSection>>(new Set());
   const toolCountRef = useRef(0);
   const answerLengthRef = useRef(answerLength);
@@ -1764,7 +1766,8 @@ function ActivityLine({
         startRef.current = null;
         setMs((prev) => (prev ?? 0) + (performance.now() - started));
       }
-      signal(streaming ? "text" : "settle");
+      // A call still being written keeps the trace it streams in open.
+      if (!drafting) signal(streaming ? "text" : "settle");
     }
   }, [thinking]);
 
@@ -1785,6 +1788,19 @@ function ActivityLine({
   useEffect(() => {
     if (!streaming) signal("settle");
   }, [streaming]);
+
+  // A tool call being written streams at the end of the trace, so the trace opens for it
+  // whatever the thinking state, and collapses once the call lands if no thinking holds it
+  // open. Declared before the tool-count effect, so a call landing after answer text still
+  // ends on Worked.
+  const draftingRef = useRef(drafting);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a draft starting or ending is the only trigger
+  useEffect(() => {
+    const was = draftingRef.current;
+    draftingRef.current = drafting;
+    if (drafting && !was) signal("think");
+    else if (!drafting && was && !thinking) signal(streaming ? "text" : "settle");
+  }, [drafting]);
 
   // Answer text resuming after an auto-opened Worked collapses it, as text collapses the trace.
   // biome-ignore lint/correctness/useExhaustiveDependencies: answer growth is the only trigger
@@ -1810,10 +1826,10 @@ function ActivityLine({
   // tool re-runs the scroll-to-bottom, even though the body reads the ref's height.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reasoning, tool count and draft growth drive the re-scroll
   useEffect(() => {
-    if (thinking && open === "think" && traceRef.current) {
+    if ((thinking || drafting) && open === "think" && traceRef.current) {
       traceRef.current.scrollTop = traceRef.current.scrollHeight;
     }
-  }, [reasoning, tools.length, draft?.chars, thinking, open]);
+  }, [reasoning, tools.length, draft?.chars, thinking, drafting, open]);
 
   // The Worked list is capped and scrolls like the trace, so a long run of calls never
   // pushes the answer off screen; while live it follows the newest step.
@@ -1845,7 +1861,7 @@ function ActivityLine({
         {formatElapsed(Math.max(1000, shownMs))}
       </span>
     ) : null;
-  const label = thinking ? "Thinking…" : (timed ?? "Thought");
+  const label = thinking || drafting ? "Thinking…" : (timed ?? "Thought");
   // No reasoning to disclose, but a settled turn still says how long it took — as text, not
   // a chip, since there is nothing behind it to open.
   const plainTime = !hasReasoning && !streaming && turnMs !== undefined;
@@ -1857,7 +1873,7 @@ function ActivityLine({
   ]);
   // No top border (and flush to the top) while the line leads a still-thinking
   // bubble with no answer above it yet.
-  const bare = thinking && answerLength === 0;
+  const bare = (thinking || drafting) && answerLength === 0;
 
   return (
     // The line and its disclosure share one foot strip — a single flex child of the
@@ -1881,7 +1897,7 @@ function ActivityLine({
           >
             <BrainGlyph className="fb-act-ic" />
             <span className="fb-act-lab">
-              {thinking && <span className="fb-act-pulse" aria-hidden="true" />}
+              {(thinking || drafting) && <span className="fb-act-pulse" aria-hidden="true" />}
               {label}
             </span>
           </button>

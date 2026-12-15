@@ -1641,6 +1641,31 @@ describe("FullBrainSurface", () => {
     };
   }
 
+  it("opens the trace for a call being written after the answer, then Worked when it lands", async () => {
+    // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
+    // the turn in "thinking": the trace opens for the draft, and the landed call opens Worked.
+    const s = scriptedStream();
+    render(<Harness d={deps({ chat: s.chat })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "find it" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    act(() => s.push({ type: "text_delta", text: "Looking it up." }));
+    await screen.findByText(/Looking it up\./);
+    act(() =>
+      s.push({ type: "tool_call_delta", index: 0, name: "search", text: '{"q": "x"}', chars: 10 }),
+    );
+    const think = await screen.findByRole("button", { name: /Thinking…/ });
+    await waitFor(() => expect(think).toHaveAttribute("aria-expanded", "true"));
+    expect(document.querySelector(".fb-thinking-trace")?.textContent).toContain("Writing search");
+
+    act(() => s.push({ type: "tool_call", id: "c1", name: "search", arguments: { q: "x" } }));
+    const worked = await screen.findByRole("button", { name: /Worked/ });
+    await waitFor(() => expect(worked).toHaveAttribute("aria-expanded", "true"));
+    expect(document.querySelector(".fb-draft-tail")).toBeNull();
+    act(() => s.push({ type: "done", stop_reason: "end_turn" }));
+  });
+
   it("auto-expands Worked for a tool called after the answer, then hands back to the trace", async () => {
     // Owner's spec 2026-10-03: text collapses thinking; a tool called with no thinking
     // first opens Worked on its live step; thinking again switches to the trace; text

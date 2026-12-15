@@ -134,7 +134,7 @@ describe("applyEvent reducer", () => {
       chars: 16,
       tail: '{"html": "<h1>Hi',
     });
-    // Writing a call streams in the thinking trace, which stays live.
+    // The draft leaves the thinking state alone (the reasoning before it set it).
     expect(ms[0]?.thinking).toBe(true);
     // A second call in the round starts its own draft.
     ms = applyEvent(ms, { type: "tool_call_delta", index: 1, name: "show", text: "{", chars: 1 });

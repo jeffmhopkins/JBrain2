@@ -340,9 +340,8 @@ export function applyEvent(
         chars: event.chars,
         tail: tail.length > DRAFT_TAIL_CHARS ? tail.slice(-DRAFT_TAIL_CHARS) : tail,
       };
-      // Writing a call is the model's working, not its reply: it streams in the thinking
-      // trace, which stays open and live until answer text arrives.
-      next.thinking = true;
+      // `thinking` is left as it is: the trace shows the draft and opens for it on its own
+      // (ActivityLine), so a call landing after answer text still opens Worked.
       break;
     }
     case "tool_call":
