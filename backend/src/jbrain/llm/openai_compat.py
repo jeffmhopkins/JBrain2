@@ -39,6 +39,7 @@ from jbrain.llm.types import (
     StreamPart,
     TextChunk,
     ToolCall,
+    ToolCallChunk,
     UserMessage,
     parse_json_payload,
     replayed_steps,
@@ -568,7 +569,8 @@ class OpenAiCompatClient:
                         text_parts.append(content)
                         yield TextChunk(text=content)
                     for tc in delta.get("tool_calls") or ():
-                        self._accumulate_tool_call(calls_by_index, tc)
+                        if chunk := self._accumulate_tool_call(calls_by_index, tc):
+                            yield chunk
                     finish = choice.get("finish_reason")
                     if finish:
                         saw_finish = True
@@ -610,14 +612,21 @@ class OpenAiCompatClient:
         )
 
     @staticmethod
-    def _accumulate_tool_call(buffers: dict[int, dict[str, Any]], delta: dict[str, Any]) -> None:
-        buf = buffers.setdefault(int(delta.get("index", 0)), {"id": "", "name": "", "args": ""})
+    def _accumulate_tool_call(
+        buffers: dict[int, dict[str, Any]], delta: dict[str, Any]
+    ) -> ToolCallChunk | None:
+        """Fold one tool_call delta into its buffer; the argument fragment it carried, if
+        any, comes back as a chunk so the caller can stream it."""
+        index = int(delta.get("index", 0))
+        buf = buffers.setdefault(index, {"id": "", "name": "", "args": ""})
         if delta.get("id"):
             buf["id"] = delta["id"]
         fn = delta.get("function") or {}
         if fn.get("name"):
             buf["name"] = fn["name"]
-        buf["args"] += fn.get("arguments") or ""
+        fragment = fn.get("arguments") or ""
+        buf["args"] += fragment
+        return ToolCallChunk(index=index, name=buf["name"], text=fragment) if fragment else None
 
     def _finish_tool_call(self, buf: dict[str, Any]) -> ToolCall:
         arguments = parse_json_payload(buf["args"] or "{}")

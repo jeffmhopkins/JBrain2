@@ -115,6 +115,19 @@ describe("agentStatus", () => {
     });
   });
 
+  it("names a tool call still being written, with how long it has grown", () => {
+    const s = agentStatus([
+      USER,
+      asst({ draftCall: { index: 0, name: "canvas", chars: 12_345, tail: "<div>" } }),
+    ]);
+    expect(s).toEqual({
+      kind: "tool",
+      label: "Writing",
+      emphasis: "canvas · 12.3k chars",
+      turnKey: "#1",
+    });
+  });
+
   it("names the in-flight tool with a friendly verb + object", () => {
     const s = agentStatus([USER, asst({ tools: [{ id: "c1", name: "search" }] })]);
     expect(s).toEqual({ kind: "tool", label: "Searching", emphasis: "your notes", turnKey: "#1" });

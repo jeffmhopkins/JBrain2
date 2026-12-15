@@ -16,6 +16,7 @@ from jbrain.llm import (
     ReasoningChunk,
     TextChunk,
     ToolCall,
+    ToolCallChunk,
     UserMessage,
 )
 from jbrain.llm.errors import LlmStreamTruncatedError
@@ -79,6 +80,11 @@ async def test_anthropic_stream_text_chunks_then_assembled_tool_turn() -> None:
 
     chunks = [p for p in parts if isinstance(p, TextChunk)]
     assert [c.text for c in chunks] == ["let me ", "check"]
+    # The arguments stream as they are written, named and indexed, before the parsed call.
+    assert [p for p in parts if isinstance(p, ToolCallChunk)] == [
+        ToolCallChunk(index=1, name="search", text='{"q":'),
+        ToolCallChunk(index=1, name="search", text=' "x"}'),
+    ]
 
     *_, final = parts
     assert isinstance(final, LlmTurn)
@@ -143,6 +149,11 @@ async def test_openai_stream_text_chunks_then_assembled_tool_turn() -> None:
     assert body["stream_options"] == {"include_usage": True}
 
     assert [p.text for p in parts if isinstance(p, TextChunk)] == ["let me ", "check"]
+    # The empty opening fragment carries nothing to show; the two real ones stream.
+    assert [p for p in parts if isinstance(p, ToolCallChunk)] == [
+        ToolCallChunk(index=0, name="search", text='{"q": '),
+        ToolCallChunk(index=0, name="search", text='"x"}'),
+    ]
     final = parts[-1]
     assert isinstance(final, LlmTurn)
     assert final.text == "let me check"

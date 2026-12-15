@@ -99,6 +99,7 @@ from jbrain.llm.types import (
     ReasoningChunk,
     Sampling,
     TextChunk,
+    ToolCallChunk,
     ToolResult,
     ToolResultMessage,
     UserMessage,
@@ -477,7 +478,7 @@ class StreamFrame(BaseModel):
     and the two have entirely different causes and fixes."""
 
     at_ms: int
-    kind: str  # "text" | "reasoning" | "final"
+    kind: str  # "text" | "reasoning" | "tool_args" | "final"
     text: str
 
 
@@ -547,6 +548,8 @@ async def _run_stream(
                 frames.append(StreamFrame(at_ms=at, kind="text", text=part.text))
             elif isinstance(part, ReasoningChunk):
                 frames.append(StreamFrame(at_ms=at, kind="reasoning", text=part.text))
+            elif isinstance(part, ToolCallChunk):
+                frames.append(StreamFrame(at_ms=at, kind="tool_args", text=part.text))
         if isinstance(part, LlmTurn):
             final = part
             frames.append(StreamFrame(at_ms=at, kind="final", text=""))

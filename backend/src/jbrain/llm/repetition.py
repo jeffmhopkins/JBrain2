@@ -1,8 +1,9 @@
 """Spot a streamed generation stuck repeating itself.
 
-The owner's chat on a pooled local model runs to its slot's room (`fill_slot`), so a model
-caught in a loop would otherwise generate until the slot is full: hours on a 1M slot, with the
-stuck-turn watchdog never firing because tokens keep arriving. Two signs of a loop are watched.
+The owner's chat on a pooled local model runs past the base budget (`fill_slot`, up to the
+router's `FILL_SLOT_MAX_TOKENS`), so a model caught in a loop would otherwise generate until
+that ceiling, a quarter of an hour on the box, with the stuck-turn watchdog never firing
+because tokens keep arriving. Two signs of a loop are watched.
 
 An exact loop: the tail of the stream equals itself shifted by one period. Output that IS one
 block repeated is stopped whatever the intent: a blank base64 image, a table of identical empty
@@ -21,8 +22,9 @@ until half the window has streamed, so a short answer is never cut on a few sent
 
 Repetitive output whose lines differ (an SVG's shapes at changing coordinates, numbered cases,
 real data) passes both. The trade is accepted; only the owner's chat is watched, and the owner can
-ask again. Tool-call arguments are not streamed as parts, so a loop inside one is not seen here;
-it runs until the call's arguments end, the slot fills, or the owner presses Stop.
+ask again. Tool-call arguments stream as parts and are watched like the rest: a call whose
+arguments became one block repeated is stopped before it runs (2026-12-15, a 30k-token argument
+that decoded unseen until the owner pressed Stop).
 """
 
 from __future__ import annotations

@@ -119,6 +119,16 @@ export interface ReasoningReclassify {
   type: "reasoning_reclassify";
   text: string;
 }
+/** A slice of the arguments of the tool call the model is writing now (raw JSON text), so a
+ * long one shows as it grows instead of the turn going quiet. `chars` is the call's length so
+ * far. Ephemeral: the whole call lands as `tool_call` once written. */
+export interface ToolCallDelta {
+  type: "tool_call_delta";
+  index: number;
+  name: string;
+  text: string;
+  chars: number;
+}
 export interface ToolCallEvent {
   type: "tool_call";
   id: string;
@@ -355,6 +365,7 @@ export type ChatEvent =
   | TextDelta
   | ReasoningDelta
   | ReasoningReclassify
+  | ToolCallDelta
   | ToolCallEvent
   | ToolResultEvent
   | ToolViewEvent

@@ -30,6 +30,7 @@ from jbrain.llm.types import (
     StreamPart,
     TextChunk,
     ToolCall,
+    ToolCallChunk,
     UserMessage,
     parse_json_payload,
 )
@@ -340,8 +341,12 @@ class AnthropicClient:
                         yield TextChunk(text=chunk)
                 elif delta.get("type") == "input_json_delta" and event.get("index") is not None:
                     buf = tools_by_index.get(int(event["index"]))
-                    if buf is not None:
-                        buf["json"] += delta.get("partial_json", "")
+                    fragment = delta.get("partial_json", "")
+                    if buf is not None and fragment:
+                        buf["json"] += fragment
+                        yield ToolCallChunk(
+                            index=int(event["index"]), name=buf["name"], text=fragment
+                        )
             elif kind == "message_delta":
                 reason = event.get("delta", {}).get("stop_reason")
                 if reason:

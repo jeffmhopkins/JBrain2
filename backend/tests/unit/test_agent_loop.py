@@ -24,6 +24,7 @@ from jbrain.agent.contracts import (
     ReasoningReclassify,
     SubagentSpawnedEvent,
     TextDelta,
+    ToolCallDelta,
     ToolCallEvent,
     ToolProgressEvent,
     ToolResultEvent,
@@ -45,6 +46,7 @@ from jbrain.agent.loop import (
     JobRef,
     ToolContext,
     ToolOutput,
+    _ArgsStream,
     _ProseBreaks,
     guardrails_for_effort,
     is_computation,
@@ -62,6 +64,7 @@ from jbrain.llm import (
     LlmTurn,
     LlmUsage,
     ToolCall,
+    ToolCallChunk,
     ToolResultMessage,
     UserMessage,
 )
@@ -1010,6 +1013,8 @@ async def test_run_stream_emits_tool_call_and_result_around_dispatch() -> None:
     assert events == [
         TextDelta(text="let me "),
         TextDelta(text="check"),
+        # The call's arguments show as they are written, before the call itself runs.
+        ToolCallDelta(index=0, name="search", text='{"q": "x"}', chars=10),
         ToolCallEvent(id="c1", name="search", arguments={"q": "x"}),
         ToolResultEvent(tool_call_id="c1", ok=True, summary="found: x"),
         # The stretch after a tool round starts its own paragraph (`_ProseBreaks`).
@@ -2844,3 +2849,25 @@ async def test_a_streamed_chat_step_asks_to_fill_its_slot() -> None:
     router.converse_stream = spy  # type: ignore[method-assign]
     await collect(AgentLoop(router, registry_with()))
     assert seen == [True]
+
+
+def test_tool_argument_slices_are_batched_per_call() -> None:
+    """A long argument is one token a frame from the model; the PWA gets it a few times a
+    second, each slice with the call's true length, and a new call shows at once."""
+    now = [0.0]
+    stream = _ArgsStream(clock=lambda: now[0])
+    first = stream.feed(ToolCallChunk(index=0, name="canvas", text='{"html": "'))
+    assert first == [ToolCallDelta(index=0, name="canvas", text='{"html": "', chars=10)]
+    assert stream.feed(ToolCallChunk(index=0, name="canvas", text="<h1>")) == []
+    assert stream.feed(ToolCallChunk(index=0, name="canvas", text="Hi")) == []
+    now[0] = 0.3
+    assert stream.feed(ToolCallChunk(index=0, name="canvas", text="</h1>")) == [
+        ToolCallDelta(index=0, name="canvas", text="<h1>Hi</h1>", chars=21)
+    ]
+    assert stream.feed(ToolCallChunk(index=0, name="canvas", text='"}')) == []
+    # The next call flushes what the last one held, then opens its own.
+    assert stream.feed(ToolCallChunk(index=1, name="show", text="{}")) == [
+        ToolCallDelta(index=0, name="canvas", text='"}', chars=23),
+        ToolCallDelta(index=1, name="show", text="{}", chars=2),
+    ]
+    assert stream.flush() == []

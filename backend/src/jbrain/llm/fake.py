@@ -1,5 +1,6 @@
 """Canned-response LlmClient for tests — the only LLM tests may call."""
 
+import json
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
@@ -16,6 +17,7 @@ from jbrain.llm.types import (
     Sampling,
     StreamPart,
     TextChunk,
+    ToolCallChunk,
     parse_json_payload,
 )
 
@@ -149,4 +151,7 @@ class FakeLlmClient:
             chunks = [turn.text] if turn.text else []
         for chunk in chunks:
             yield TextChunk(text=chunk)
+        # Each tool call's arguments stream as one fragment, as the providers stream theirs.
+        for index, call in enumerate(turn.tool_calls):
+            yield ToolCallChunk(index=index, name=call.name, text=json.dumps(call.arguments))
         yield turn

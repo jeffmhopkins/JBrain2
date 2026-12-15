@@ -31,6 +31,7 @@ from jbrain.agent.contracts import (
     ReasoningDelta,
     ReasoningReclassify,
     TextDelta,
+    ToolCallDelta,
     ToolCallEvent,
     ToolProgressEvent,
     ToolResultEvent,
@@ -71,6 +72,7 @@ from jbrain.llm import (
     ReasoningChunk,
     TextChunk,
     ToolCall,
+    ToolCallChunk,
     ToolResult,
     ToolResultMessage,
     UserMessage,
@@ -101,9 +103,10 @@ SYSTEM_STRENGTH: str = _SYSTEM.strength
 # not per chain.
 TURN_MAX_TOKENS: int = 16384
 
-# A STREAMED step of the owner's chat on a pooled local model runs to its slot's room instead
-# (`fill_slot`): a fixed cap cut a 4-page SVG comic off after 16,384 tokens of thinking (~4m50s)
-# with no answer, and the owner's Stop is the guard against a runaway. Only streamed: an
+# A STREAMED step of the owner's chat on a pooled local model may run past it (`fill_slot`, to
+# the router's `FILL_SLOT_MAX_TOKENS`): this cap cut a 4-page SVG comic off after 16,384 tokens
+# of thinking (~4m50s) with no answer. The ceiling, the loop watch and the owner's Stop guard a
+# runaway, and the owner sees one as it streams (tool arguments included). Only streamed: an
 # unstreamed call sends nothing until it ends, so a long think would outrun the read timeout.
 
 
@@ -113,6 +116,9 @@ TURN_MAX_TOKENS: int = 16384
 # the prompt base is the last EXACT input we knew, never a char-count guess — so the bar never
 # dips. The exact count still lands in the per-step UsageEvent and corrects the estimate.
 _USAGE_FLUSH_S = 0.5
+# A tool call's arguments reach the PWA in slices at most this often: a long argument is one
+# token a frame otherwise, and only its growth needs showing, not each token.
+_ARGS_FLUSH_S = 0.25
 _CHARS_PER_TOKEN = 4
 
 
@@ -262,6 +268,38 @@ def computation_marker_note(n: int) -> str:
     over rather than described, because the model, told to number its calls, counted a
     `calculate` that was the wrong tool and cited the `run_python` beside it as `[=1]`."""
     return f"\n\nCite a figure from this result as [={n}] (exactly that marker)."
+
+
+class _ArgsStream:
+    """Batches a round's ToolCallChunks into ToolCallDeltas for the PWA, one call at a time."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._index: int | None = None
+        self._name = ""
+        self._pending: list[str] = []
+        self._chars = 0
+        self._last = clock()
+
+    def feed(self, chunk: ToolCallChunk) -> list[ToolCallDelta]:
+        out: list[ToolCallDelta] = []
+        if chunk.index != self._index:
+            out.extend(self.flush())
+            self._index, self._name, self._chars = chunk.index, chunk.name, 0
+            # A new call shows at once, so its card opens on its first slice.
+            self._last = self._clock() - _ARGS_FLUSH_S
+        self._name = chunk.name or self._name
+        self._pending.append(chunk.text)
+        self._chars += len(chunk.text)
+        if self._clock() - self._last >= _ARGS_FLUSH_S:
+            out.extend(self.flush())
+        return out
+
+    def flush(self) -> list[ToolCallDelta]:
+        if self._index is None or not self._pending:
+            return []
+        text, self._pending, self._last = "".join(self._pending), [], self._clock()
+        return [ToolCallDelta(index=self._index, name=self._name, text=text, chars=self._chars)]
 
 
 @dataclass
@@ -1036,7 +1074,7 @@ class AgentLoop:
             elif isinstance(part, ReasoningChunk):
                 if part.text and on_reasoning is not None:
                     on_reasoning(part.text)
-            else:
+            elif isinstance(part, LlmTurn):
                 turn = part
         if turn is None:
             # The adapter always closes a stream with an LlmTurn, and since both of them
@@ -1461,6 +1499,7 @@ class AgentLoop:
             # arrives (a tool call is signaled only at the end). Its chunks still stream live as
             # answer; `round_text` tracks them so a tool-call round can reclassify them to thinking.
             round_text: list[str] = []
+            args_stream = _ArgsStream()
             # Live meter: while this step streams, emit a throttled running estimate — the last
             # KNOWN prompt size (last_real_input, a real figure) plus the tokens generated so far
             # (~chars/4) — so the PWA's context meter climbs during generation, not only at the
@@ -1518,12 +1557,19 @@ class AgentLoop:
                     # disclosure, never added to the answer or the grounding corpus.
                     if part.text:
                         yield ReasoningDelta(text=part.text)
+                elif isinstance(part, ToolCallChunk):
+                    # The arguments of a call being written, shown as they grow; the call
+                    # itself still runs only once the round's turn carries it whole.
+                    for delta in args_stream.feed(part):
+                        yield delta
                 else:
                     turn = part
-                # Throttled live-meter tick: count streamed content (answer + thinking) as
-                # generated tokens on top of the step's prompt. Cheap and best-effort; the
-                # real UsageEvent at step end is the source of truth.
-                if context_window is not None and isinstance(part, (TextChunk, ReasoningChunk)):
+                # Throttled live-meter tick: count streamed content (answer, thinking and tool
+                # arguments) as generated tokens on top of the step's prompt. Cheap and
+                # best-effort; the real UsageEvent at step end is the source of truth.
+                if context_window is not None and isinstance(
+                    part, (TextChunk, ReasoningChunk, ToolCallChunk)
+                ):
                     streamed_chars += len(part.text)
                     now = time.monotonic()
                     if now - last_meter >= _USAGE_FLUSH_S:
@@ -1534,6 +1580,8 @@ class AgentLoop:
                             context_window=context_window,
                             slot=self._slot_name,
                         )
+            for delta in args_stream.flush():
+                yield delta
             # The round's last held stretch streams now, so the round's streamed text is whole
             # before it is classified.
             if tail := await guard.flush():

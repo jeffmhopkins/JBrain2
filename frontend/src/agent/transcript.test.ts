@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  DRAFT_TAIL_CHARS,
   type FootSection,
   type TranscriptMessage,
   applyEvent,
@@ -114,6 +115,50 @@ describe("applyEvent reducer", () => {
     ms = applyEvent(ms, { type: "text_delta", text: "the real answer" });
     expect(ms[0]?.text).toBe("the real answer");
     expect(ms[0]?.reasoning).toBe("analysis: now call search.");
+  });
+
+  it("shows a tool call's arguments as they are written, until the call lands", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, { type: "reasoning_delta", text: "plan" });
+    ms = applyEvent(ms, {
+      type: "tool_call_delta",
+      index: 0,
+      name: "canvas",
+      text: '{"html": "<h1>',
+      chars: 14,
+    });
+    ms = applyEvent(ms, { type: "tool_call_delta", index: 0, name: "", text: "Hi", chars: 16 });
+    expect(ms[0]?.draftCall).toEqual({
+      index: 0,
+      name: "canvas",
+      chars: 16,
+      tail: '{"html": "<h1>Hi',
+    });
+    // Writing a call is not thinking.
+    expect(ms[0]?.thinking).toBe(false);
+    // A second call in the round starts its own draft.
+    ms = applyEvent(ms, { type: "tool_call_delta", index: 1, name: "show", text: "{", chars: 1 });
+    expect(ms[0]?.draftCall).toEqual({ index: 1, name: "show", chars: 1, tail: "{" });
+    ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "canvas", arguments: {} });
+    expect(ms[0]?.draftCall).toBeUndefined();
+  });
+
+  it("keeps only a bounded tail of a runaway argument, with its true length", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    for (let i = 1; i <= 50; i++) {
+      ms = applyEvent(ms, {
+        type: "tool_call_delta",
+        index: 0,
+        name: "canvas",
+        text: "x".repeat(100),
+        chars: i * 100,
+      });
+    }
+    expect(ms[0]?.draftCall?.chars).toBe(5000);
+    expect(ms[0]?.draftCall?.tail.length).toBe(DRAFT_TAIL_CHARS);
+    // A call cut off mid-write (Stop) never lands; settling the turn clears it.
+    ms = applyEvent(ms, { type: "done", stop_reason: "stopped" });
+    expect(ms[0]?.draftCall).toBeUndefined();
   });
 
   it("records each tool's reasoning offset so it interleaves into the thinking trace", () => {

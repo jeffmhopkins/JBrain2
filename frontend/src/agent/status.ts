@@ -2,7 +2,7 @@
 // transcript, for the indicator above the composer. Pure so it's unit-testable;
 // the view (AgentStatusLine in FullBrainSurface) just renders the result.
 
-import type { TranscriptMessage } from "./transcript";
+import type { DraftCall, TranscriptMessage } from "./transcript";
 
 export type AgentStatusKind =
   | "thinking"
@@ -105,6 +105,20 @@ function toolStatus(name: string): AgentStatus {
   return { kind: "tool", label: "Using", emphasis: name };
 }
 
+/** The status of a tool call the model is still writing: "Writing canvas · 12.3k chars". */
+export function draftStatus(draft: DraftCall): AgentStatus {
+  return {
+    kind: "tool",
+    label: "Writing",
+    emphasis: `${draft.name || "a tool call"} · ${charCount(draft.chars)}`,
+  };
+}
+
+/** "840 chars", "12.3k chars". */
+export function charCount(n: number): string {
+  return n < 1000 ? `${n} chars` : `${(n / 1000).toFixed(1)}k chars`;
+}
+
 // A turn that stopped for a guardrail/error reason rather than finishing cleanly.
 const STOP_LABELS: Record<string, string> = {
   budget: "Stopped — hit the budget",
@@ -130,6 +144,9 @@ function phaseStatus(last: TranscriptMessage): AgentStatus {
     // that instead of the generic verb so the owner sees real progress, not a freeze.
     if (running?.progress?.label) return { kind: "tool", label: running.progress.label };
     if (running) return toolStatus(running.name);
+    // A call still being written: its tool and how long it has grown, so a long argument
+    // reads as work moving rather than a frozen "Thinking".
+    if (last.draftCall) return draftStatus(last.draftCall);
     if (last.text) return { kind: "answering", label: "Writing the answer" };
     return { kind: "thinking", label: "Thinking it through" };
   }
