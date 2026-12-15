@@ -110,6 +110,32 @@ async def test_generate_graph_is_the_distilled_klein_graph() -> None:
     assert wf["12"]["class_type"] == "VAEDecodeTiled"
 
 
+async def test_the_hd_graphs_are_the_4b_graphs_on_gguf_loaders() -> None:
+    """The 9B reuses every slot binding of the 4B's graphs: only nodes 1 and 2 change, to the
+    ComfyUI-GGUF loaders naming the quantized files."""
+    import dataclasses
+
+    seen: dict = {}
+    await _client(_recording(seen)).generate(dataclasses.replace(GEN, model="flux2-klein-9b"))
+    wf = seen["wf"]
+    assert wf["1"] == {
+        "inputs": {"unet_name": "flux-2-klein-9b-Q6_K.gguf"},
+        "class_type": "UnetLoaderGGUF",
+        "_meta": {"title": "Load Diffusion Model (GGUF)"},
+    }
+    assert wf["2"]["class_type"] == "CLIPLoaderGGUF"
+    assert wf["2"]["inputs"] == {"clip_name": "Qwen3-8B-Q6_K.gguf", "type": "flux2"}
+    assert wf["4"]["inputs"]["text"] == "a cat" and wf["10"]["inputs"]["noise_seed"] == 42
+    assert wf["9"]["inputs"]["width"] == 768
+
+    edit_seen: dict = {}
+    hd_edit = dataclasses.replace(EDIT, model="flux2-klein-9b-edit")
+    await _client(_recording(edit_seen, [])).edit(hd_edit, b"src")
+    ewf = edit_seen["wf"]
+    assert ewf["1"]["class_type"] == "UnetLoaderGGUF" and ewf["2"]["class_type"] == "CLIPLoaderGGUF"
+    assert ewf["8"]["inputs"]["text"] == "add a hat" and ewf["5"]["inputs"]["megapixels"] == 1.6
+
+
 async def test_generate_unknown_model_raises_rather_than_running_the_wrong_graph() -> None:
     import dataclasses
 

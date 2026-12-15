@@ -286,3 +286,111 @@ describe("ImageScreen engine banner", () => {
     expect(nav?.nextElementSibling?.classList.contains("engine-banners")).toBe(true);
   });
 });
+
+describe("ImageScreen HD and the language-model unload", () => {
+  beforeEach(() => vi.stubGlobal("matchMedia", () => ({ matches: true })));
+  afterEach(() => vi.unstubAllGlobals());
+  // The render route answers from `replies` in turn; every body it got is kept.
+  function stubRender(replies: Response[], hdEnabled = true) {
+    const bodies: Array<Record<string, unknown>> = [];
+    const m = vi.fn<typeof fetch>(async (input, init) => {
+      const path = String(input instanceof Request ? input.url : input);
+      if (path.endsWith("/api/images/generated")) {
+        return new Response("[]", {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (path.endsWith("/api/settings/image")) {
+        const models = [{ id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 }];
+        return new Response(JSON.stringify({ enabled: true, reachable: true, models }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (path.endsWith("/api/images/generate")) {
+        bodies.push(JSON.parse(String(init?.body)));
+        return replies.shift() ?? new Response("{}", { status: 500 });
+      }
+      throw new Error(`Unexpected fetch: ${path}`);
+    });
+    vi.stubGlobal("fetch", m);
+    return bodies;
+  }
+  const ok = () =>
+    new Response(JSON.stringify(img({ id: "hd-1", model: "flux2-klein-9b" })), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  const noRoom = () =>
+    new Response(JSON.stringify({ detail: "Not enough free memory: 20.0 GB free" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  it("HD sends the 9B and standard sends no model", async () => {
+    const bodies = stubRender([ok(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]?.model).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    expect(screen.getByText(/HD · 1024×1024/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]?.model).toBe("flux2-klein-9b");
+    expect(bodies[1]?.freeLlm).toBe(false);
+  });
+
+  it("HD is disabled while its weights aren't on the box", async () => {
+    stubRender([], false);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "HD" })).toBeDisabled());
+    expect(screen.getByText(/HD isn't downloaded yet/)).toBeInTheDocument();
+  });
+
+  it("a no-room refusal offers the unload, and only a yes sends it", async () => {
+    const bodies = stubRender([noRoom(), noRoom(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByText(/20.0 GB free/));
+    // Try again is a plain retry: the yes is never assumed.
+    fireEvent.click(screen.getByRole("button", { name: "try again" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]?.freeLlm).toBe(false);
+    await waitFor(() => screen.getByText(/20.0 GB free/));
+    fireEvent.click(screen.getByRole("button", { name: "unload the language model and render" }));
+    expect(screen.getByText("Unload the language model?")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "unload and render" }));
+    });
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]?.freeLlm).toBe(true);
+    await waitFor(() => expect(screen.getByText(/flux2-klein-9b/)).toBeInTheDocument());
+  });
+
+  it("the unload resends the render that was refused, not the form as it is now", async () => {
+    const bodies = stubRender([noRoom(), ok()]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "HD" }));
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByText(/20.0 GB free/));
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
+    fireEvent.click(screen.getByRole("button", { name: "unload the language model and render" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "unload and render" }));
+    });
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({ model: "flux2-klein-9b", freeLlm: true });
+  });
+
+  it("a failure that isn't about room offers no unload", async () => {
+    stubRender([new Response(JSON.stringify({ detail: "ComfyUI is down" }), { status: 502 })]);
+    render(<ImageScreen onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() => screen.getByRole("button", { name: "try again" }));
+    expect(
+      screen.queryByRole("button", { name: "unload the language model and render" }),
+    ).not.toBeInTheDocument();
+  });
+});

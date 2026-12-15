@@ -2055,6 +2055,28 @@ const IMAGE_SETTINGS: ImageSettings = {
       note: "Same weights as generate; edits with up to 3 reference images.",
     },
     {
+      id: "flux2-klein-9b",
+      label: "FLUX.2 klein 9B · generate",
+      kind: "generate",
+      enabled: true,
+      recommended: true,
+      size_gb: 14.9,
+      disk_gb: 13.9,
+      vram_gb: 15.5,
+      note: "The high-def klein: 9B transformer, Qwen3-8B encoder, GGUF Q6_K.",
+    },
+    {
+      id: "flux2-klein-9b-edit",
+      label: "FLUX.2 klein 9B · edit",
+      kind: "edit",
+      enabled: true,
+      recommended: true,
+      size_gb: 14.9,
+      disk_gb: 13.9,
+      vram_gb: 15.5,
+      note: "The 9B weights through the edit graph.",
+    },
+    {
       id: "ace-step-1.5-turbo",
       label: "ACE-Step 1.5 turbo · music",
       kind: "music",
@@ -4498,6 +4520,7 @@ interface MockGenSpec {
   resolution?: string;
   seed?: number | null;
   sourceImageId?: string | null;
+  model?: string | null;
 }
 
 function mockDims(aspect: string, resolution: string): [number, number] {
@@ -4526,7 +4549,7 @@ function recordRender(kind: "generate" | "edit", spec: MockGenSpec): GeneratedIm
     prompt: spec.prompt ?? "",
     width,
     height,
-    model: kind === "edit" ? "flux2-klein-4b-edit" : "flux2-klein-4b",
+    model: spec.model ?? (kind === "edit" ? "flux2-klein-4b-edit" : "flux2-klein-4b"),
     seed: spec.seed ?? Math.floor(Math.random() * 4_294_967_295),
     created_at: new Date().toISOString(),
   };

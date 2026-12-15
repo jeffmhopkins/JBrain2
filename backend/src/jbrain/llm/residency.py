@@ -984,7 +984,7 @@ class ResidencyCoordinator:
                     return  # already resident — serving it needs no load
             if RENDER_HOLD_NAME in held:
                 raise ResidencyError(
-                    "The language model is unloaded while a music render you approved runs. "
+                    "The language model is unloaded while a render you approved runs. "
                     "It reloads on its own when the render ends."
                 )
             raise ResidencyError(
@@ -1104,7 +1104,7 @@ class ResidencyCoordinator:
         await self._wait_admission()
         held = await self._held_names()
         if RENDER_HOLD_NAME in held:
-            raise ResidencyError("A music render you approved has the box; try when it ends")
+            raise ResidencyError("A render you approved has the box; try when it ends")
         if held:
             raise ResidencyError(
                 f"jcode code mode is holding the box for {sorted(held)}; turn it off to run Coder"

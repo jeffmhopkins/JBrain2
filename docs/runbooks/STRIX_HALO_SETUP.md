@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-13
+> **Status:** Living · **Last verified:** 2026-12-15
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1482,7 +1482,9 @@ image→image (a source plus up to two reference images) through **FLUX.2 [klein
 compose service** — the sibling of the local-LLM gateway. It is **opt-in**: a stock deploy
 never starts it, and JBrain only ever **POSTs a workflow graph** to it over HTTP (no new
 backend dependency). The older Qwen-Image (~58 GB per render) and DreamShaper models were
-retired 2026-12-13; klein is the only model, for both generate and edit.
+retired 2026-12-13; klein is the only family, for both generate and edit. **FLUX.2 [klein] 9B**
+is its HD step up (2026-12-15), switched per render on the Image screen (Standard | HD) and by
+jerv's `model: hd`; see "The HD klein" below.
 
 Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 6.18.4** (Phase 2) and a working GPU stack. Unlike the Vulkan LLM path, ComfyUI's
@@ -1561,6 +1563,27 @@ Measured 2026-12-13 beside Flash-Next (cold ComfyUI each time): peak 21.8 GB at 
 23.0 GB at `large`, free memory never under 28 GB, 20 s and 43 s end to end; warm renders peak
 under 7 GB and take 10-20 s. `coload_gb` is that peak plus 2 GB. The unloaded-LLM half was
 skipped: beside the LLM is the case the budget guards, and it left 22 GB above the floor.
+
+**The HD klein (FLUX.2 [klein] 9B).** A 9B transformer with a Qwen3-8B text encoder, the same
+4-step distilled graph, under BFL's **FLUX Non-Commercial License** (fine for the owner's own box,
+never for a paid service). Its bf16 set is ~35 GB and cannot co-load, so it runs as **GGUF Q6_K**
+through ComfyUI-GGUF's `UnetLoaderGGUF` / `CLIPLoaderGGUF`, which the `kyuz0/amd-strix-halo-comfyui`
+image bundles: the quantized weights stay resident and each layer is dequantized as it runs. The
+files come from unsloth's ungated conversions (BFL's own repo is click-through gated) and are
+recommended, so Ops → Update downloads them:
+
+| File | Subdir | Size |
+|---|---|---|
+| `flux-2-klein-9b-Q6_K.gguf` (`unsloth/FLUX.2-klein-9B-GGUF`) | `diffusion_models` | 7.87 GB |
+| `Qwen3-8B-Q6_K.gguf` (`unsloth/Qwen3-8B-GGUF`) | `text_encoders` | 6.73 GB |
+| `flux2-vae.safetensors` (shared with the 4B) | `vae` | 0.34 GB |
+
+Its `coload_gb` (26 GB) is an **estimate** until measured: run the probe with
+`scripts/debug-connect.sh image-probe --model flux2-klein-9b --resolution tiny` up to `large`
+beside the LLM and set it from the peak plus 2 GB, as for the 4B. A render that still won't fit
+is refused like any other, and the Image screen then offers **unload the language model and
+render** (the Music screen's confirm, `image_gen/llm_lend.py`); the language model reloads on its
+own when that render ends. Switching between 4B and 9B frees the other warm model first.
 
 ✅ **Checkpoint:** `GET /api/debug/image` reports `enabled`, `reachable` and both klein ids
 `installed`; a probe returns a PNG in seconds; the Images launcher renders with the language

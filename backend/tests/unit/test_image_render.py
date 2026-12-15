@@ -21,7 +21,9 @@ from jbrain.image_gen.comfyui import (
 )
 from jbrain.image_gen.fake import FakeImageGen
 from jbrain.image_gen.render import (
+    EDIT_HD_MODEL,
     EDIT_MODEL,
+    GEN_HD_MODEL,
     GEN_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
@@ -89,8 +91,8 @@ def drops(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return seen
 
 
-def _provision(root: Path) -> str:
-    for f in catalog.get(GEN_MODEL).files:  # type: ignore[union-attr]
+def _provision(root: Path, model_id: str = GEN_MODEL) -> str:
+    for f in catalog.get(model_id).files:  # type: ignore[union-attr]
         (root / f.dest_subdir).mkdir(parents=True, exist_ok=True)
         (root / f.dest_subdir / Path(f.repo_path).name).write_bytes(b"w")
     return str(root)
@@ -772,3 +774,71 @@ async def test_to_completion_keeps_a_cancel_that_lands_as_the_work_finishes() ->
 
     with pytest.raises(asyncio.CancelledError):
         await _to_completion(work())
+
+
+async def test_the_hd_model_renders_generate_and_edit_through_its_own_graphs(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    fake = FakeImageGen()
+    svc, repo, _, _ = _service(fake, _provision(tmp_path, GEN_HD_MODEL))
+    row = await svc.generate(
+        _OWNER, prompt="a fox", aspect="square", resolution="large", model=GEN_HD_MODEL
+    )
+    assert row.model == GEN_HD_MODEL and row.steps == 4
+    assert fake.last_gen is not None and fake.last_gen.model == GEN_HD_MODEL
+    await svc.edit(
+        _OWNER,
+        prompt="add a hat",
+        source_bytes=b"s",
+        source_sha="s",
+        resolution="medium",
+        model=EDIT_HD_MODEL,
+    )
+    assert fake.last_edit is not None and fake.last_edit.model == EDIT_HD_MODEL
+    assert repo.inserted is not None and repo.inserted["model"] == EDIT_HD_MODEL
+
+
+async def test_a_model_of_the_wrong_graph_is_refused_before_any_spend(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path, GEN_HD_MODEL))
+    with pytest.raises(RenderValidationError, match="generate model"):
+        await svc.generate(
+            _OWNER, prompt="x", aspect="square", resolution="tiny", model=EDIT_HD_MODEL
+        )
+    with pytest.raises(RenderValidationError, match="edit model"):
+        await svc.edit(
+            _OWNER,
+            prompt="x",
+            source_bytes=b"s",
+            source_sha="s",
+            resolution="tiny",
+            model="ace-step-1.5-turbo",
+        )
+    assert fake.last_gen is None and fake.last_edit is None
+
+
+async def test_a_missing_hd_model_names_itself_and_the_pwa_fix(tmp_path: Path) -> None:
+    """Only the 4B is on the box: HD is refused by name, and the standard model still runs."""
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path))
+    with pytest.raises(ModelNotInstalledError, match=r"klein 9B.*Ops → Update"):
+        await svc.generate(
+            _OWNER, prompt="x", aspect="square", resolution="tiny", model=GEN_HD_MODEL
+        )
+    assert svc.installed(GEN_MODEL) and not svc.installed(GEN_HD_MODEL)
+
+
+async def test_switching_between_4b_and_9b_frees_the_other_warm_model_first(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Different files, so the warm 4B costs the 9B render nothing to free; it must go first or
+    the two would sit in memory together."""
+    root = tmp_path
+    _provision(root)
+    _provision(root, GEN_HD_MODEL)
+    svc, _, _, gateway = _service(FakeImageGen(), str(root), idle_unload_s=300.0)
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny")
+    assert gateway.frees == []  # the 4B stays warm
+    await svc.generate(_OWNER, prompt="x", aspect="square", resolution="tiny", model=GEN_HD_MODEL)
+    assert len(gateway.frees) == 1

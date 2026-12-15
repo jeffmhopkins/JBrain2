@@ -1,6 +1,6 @@
 ---
 name: edit_image
-version: 3
+version: 4
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -25,6 +25,9 @@ params:
       items:
         type: string
       description: "Up to 2 more images (chat image ids or attachment ids) to draw from: a style to match, an object or outfit to put in, a second character to add (optional)."
+    model:
+      type: string
+      description: "standard (default, fast: FLUX.2 klein 4B) or hd (klein 9B: finer detail, faces and prompt following, slower and heavier; only when the owner asks for high-def or best quality)."
     seed:
       type: integer
       description: Reuse a seed to vary an edit while keeping its look (optional).
@@ -33,7 +36,7 @@ examples:
   - {prompt: "add dark aviator sunglasses to the person, keep everything else the same", resolution: "medium", source_attachment_id: "<the attachment's id>"}
   - {prompt: "make it night: deep blue sky with stars, warm window light, same scene", resolution: "small", source_image_id: "<an earlier image_id>"}
 ---
-Edit an image with FLUX.2 [klein] 4B on the owner's box and show the result next to the
+Edit an image with FLUX.2 [klein] (4B, or 9B with `model: hd`) on the owner's box and show the result next to the
 original. Give EXACTLY ONE source: `source_attachment_id` for a photo the owner attached, or
 `source_image_id` for an image from earlier in this chat. Ids appear in the history as
 `source_attachment_id=…` / `source_image_id=…`; never guess one.
@@ -48,4 +51,4 @@ changes. For a label or caption on a picture, generated or attached, put the tex
 on a `canvas` page (`jbrain-image:<id>`, an attached photo by its full id) instead.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
-tell the owner and offer a smaller resolution. The result's `image_id` can be edited again.
+tell the owner and offer a smaller resolution (or the standard model after hd). The result's `image_id` can be edited again.

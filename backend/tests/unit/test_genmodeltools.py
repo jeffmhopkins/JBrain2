@@ -63,3 +63,17 @@ def test_music_arguments_match_the_tool() -> None:
 
     named = {k: v.split(" ")[0] for k, v in genmodeltools._MUSIC_ARG.items()}
     assert named == {v: k for k, v in musicmaketools._MODELS.items()}
+
+
+def test_image_arguments_match_the_tool() -> None:
+    """Each image model's `model=` is what imagemaketools._model maps back to it."""
+    from jbrain.agent import genmodeltools, imagemaketools
+    from jbrain.image_gen.render import EDIT_HD_MODEL, GEN_HD_MODEL
+
+    for model_id, arg in genmodeltools._IMAGE_ARG.items():
+        hd = EDIT_HD_MODEL if model_id.endswith("-edit") else GEN_HD_MODEL
+        assert imagemaketools._model({"model": arg.split(" ")[0]}, hd) == (
+            None if arg.startswith("standard") else model_id
+        )
+    images = {m.id for m in catalog.CATALOG if m.kind in ("generate", "edit")}
+    assert set(genmodeltools._IMAGE_ARG) == images

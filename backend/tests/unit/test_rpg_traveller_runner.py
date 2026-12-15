@@ -912,7 +912,7 @@ async def test_no_crewmate_answers_during_session_zero_s_introductions() -> None
     number = await r.create_game(CTX, 7, kind="starter", title="Open", seats=seats)
     await r.start(CTX, number)
     await settle(r)
-    assert not [c for c in llm.calls if "just spoke to you" in c["messages"][0].text]
+    assert not [c for c in llm.calls if "just spoke to you" in str(c["messages"])]
     assert not [e for e in store.games_[number]["transcript"] if e.get("reply_to")]
 
 

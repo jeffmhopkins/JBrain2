@@ -1,11 +1,11 @@
 """Borrow the language model's memory for a render the owner approved.
 
-A render never evicts the LLM on its own (`render.py`). For a track too big to fit beside it,
-the owner can say yes to unloading it (owner, 2026-12-14: "unload the actual main llm ... have
-the okay from the user and then reload it afterwards"). The lender holds the box so nothing
-loads it back mid-render, unloads it, and once the last lent render ends, however it ended,
-frees ComfyUI's model, releases the hold and has residency put the models back, even with the
-auto-restore switch off.
+A render never evicts the LLM on its own (`render.py`). For a track or an HD picture too big
+to fit beside it, the owner can say yes to unloading it (owner, 2026-12-14: "unload the actual
+main llm ... have the okay from the user and then reload it afterwards"). The lender holds the
+box so nothing loads it back mid-render, unloads it, and once the last lent render ends, however
+it ended, frees ComfyUI's model, releases the hold and has residency put the models back, even
+with the auto-restore switch off.
 
 The hold is a short lapsing time (`settings_store.RENDER_HOLD_KEY`) that a heartbeat pushes on
 while any lent render runs, so it never lapses under a render that queued behind another, and
@@ -18,12 +18,13 @@ import asyncio
 import contextlib
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from typing import Protocol
+from typing import Any, Protocol, cast
 
 import structlog
 
 from jbrain import box_events
 from jbrain.llm.local_gateway import LocalGatewayError
+from jbrain.queue import SYSTEM_CTX
 
 log = structlog.get_logger(__name__)
 
@@ -47,7 +48,8 @@ class _Keeper(Protocol):
 
 
 class LlmLender:
-    """One per API process (music jobs run there). The callables are read per lend, so the
+    """One per API process (music jobs and image renders run there), shared by both launchers so
+    their lends count together. The callables are read per lend, so the
     app's late-wired services are found when the first lend happens."""
 
     def __init__(
@@ -107,7 +109,7 @@ class LlmLender:
         # the model still stopping, must still give it back. Restoring a model that never left
         # costs nothing; the restore skips what is resident.
         self._freed.update(before)
-        with box_events.because("a music render you approved needs the box"):
+        with box_events.because("a render you approved needs the box"):
             for served in sorted(before):
                 try:
                     await gateway.unload(served)
@@ -162,3 +164,24 @@ class LlmLender:
             for served in freed:
                 keeper.note_prefix_lost(served)
         log.info("image_gen.llm_returned", freed=freed)
+
+
+def app_lender(state: Any) -> LlmLender:
+    """The API process's one lender, made on first use from `app.state`: the services it reaches
+    are read per lend, so late-wired ones are found."""
+    lender = getattr(state, "llm_lender", None)
+    if lender is None:
+        store = state.settings_store
+
+        async def set_hold(until: float | None) -> None:
+            await store.set_render_hold(SYSTEM_CTX, until)
+
+        lender = LlmLender(
+            gateway=lambda: getattr(state, "local_gateway", None),
+            set_hold=set_hold,
+            free_renderer=lambda: state.image_render.free_now(),
+            residency=lambda: getattr(state, "residency", None),
+            keeper=lambda: getattr(state, "warm_keeper", None),
+        )
+        state.llm_lender = lender
+    return cast(LlmLender, lender)

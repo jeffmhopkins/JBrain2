@@ -43,10 +43,12 @@ def test_every_model_references_a_real_workflow_template() -> None:
 
 
 def test_recommended_set_is_klein_and_the_music_model() -> None:
-    # Recommended is what Ops → Update syncs, so music installs with no terminal step.
+    # Recommended is what Ops → Update syncs, so music and HD install with no terminal step.
     assert catalog.recommended_ids() == (
         "flux2-klein-4b",
         "flux2-klein-4b-edit",
+        "flux2-klein-9b",
+        "flux2-klein-9b-edit",
         "ace-step-1.5-turbo",
         "ace-step-1.5-xl-turbo",
     )
@@ -71,12 +73,43 @@ def test_each_music_model_is_ace_step_turbo_and_its_template_names_its_files(
     assert loaded == names
 
 
-def test_generate_and_edit_are_the_same_weights() -> None:
+@pytest.mark.parametrize("size", ["4b", "9b"])
+def test_generate_and_edit_are_the_same_weights(size: str) -> None:
     """Edit is a second graph over the same files, so it adds no download."""
-    gen, edit = catalog.get("flux2-klein-4b"), catalog.get("flux2-klein-4b-edit")
+    gen, edit = catalog.get(f"flux2-klein-{size}"), catalog.get(f"flux2-klein-{size}-edit")
     assert gen is not None and edit is not None
     assert gen.files == edit.files
     assert gen.kind == "generate" and edit.kind == "edit"
+
+
+@pytest.mark.parametrize(
+    "model_id", ["flux2-klein-4b", "flux2-klein-4b-edit", "flux2-klein-9b", "flux2-klein-9b-edit"]
+)
+def test_each_klein_template_loads_exactly_its_catalog_files(model_id: str) -> None:
+    """The graph loads weights by file name: a template naming a file the catalog doesn't
+    download fails only on the box, after the owner pressed Generate."""
+    model = catalog.get(model_id)
+    assert model is not None
+    raw = (resources.files("jbrain.image_gen") / "workflows" / model.workflow).read_text()
+    loaded = {
+        v
+        for node in json.loads(raw).values()
+        for k, v in node["inputs"].items()
+        if k in {"unet_name", "clip_name", "vae_name"}
+    }
+    assert loaded == {Path(f.repo_path).name for f in model.files}
+
+
+def test_the_hd_klein_is_gguf_through_the_gguf_loaders() -> None:
+    """The 9B fits only quantized; ComfyUI's stock loaders can't read a .gguf, so the template
+    must use ComfyUI-GGUF's (bundled in the box's ComfyUI image)."""
+    model = catalog.get("flux2-klein-9b")
+    assert model is not None
+    raw = (resources.files("jbrain.image_gen") / "workflows" / model.workflow).read_text()
+    types = {node["class_type"] for node in json.loads(raw).values()}
+    assert {"UnetLoaderGGUF", "CLIPLoaderGGUF"} <= types
+    assert not {"UNETLoader", "CLIPLoader"} & types
+    assert model.size_gb < catalog.get("flux2-klein-4b").size_gb  # type: ignore[union-attr]
 
 
 def test_the_retired_models_are_gone() -> None:

@@ -8,12 +8,14 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from jbrain.api import music_render
+from jbrain.api import images_render, music_render
+from jbrain.image_gen import llm_lend
 from jbrain.image_gen.llm_lend import HOLD_SPAN_S, LlmLender
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
@@ -227,7 +229,7 @@ async def test_residency_refuses_a_load_during_the_render_and_says_why() -> None
         FakeLocalGateway(running=set()),
         ResidencyWiring.inert(enabled=True, free_ram_fraction=0.05, hold_loader=held),
     )
-    with pytest.raises(ResidencyError, match="music render you approved"):
+    with pytest.raises(ResidencyError, match="render you approved"):
         await coord.ensure_room("qwen")
 
 
@@ -270,3 +272,91 @@ async def test_the_route_lends_only_when_the_owner_said_yes(
     assert gw.unloaded == ["qwen"] and render.calls == ["music", "music", "free_now"]
     assert await store.box_hold_names(None) == frozenset()
     assert request.app.state.residency.given == ["qwen"]
+
+
+class _ImageRender(_Render):
+    def __init__(self) -> None:
+        super().__init__()
+        self.models: list[str | None] = []
+
+    def image_model(self, kind: str, model: str | None) -> object:
+        return object()
+
+    async def generate(self, *_: object, model: str | None = None, **__: object) -> object:
+        self.calls.append("generate")
+        self.models.append(model)
+        return _row()
+
+    async def edit(self, *_: object, model: str | None = None, **__: object) -> object:
+        self.calls.append("edit")
+        self.models.append(model)
+        return _row()
+
+
+def _row() -> object:
+    return SimpleNamespace(
+        id="i1",
+        kind="generate",
+        prompt="p",
+        width=1,
+        height=1,
+        model="m",
+        seed=1,
+        created_at=datetime.now(UTC),
+    )
+
+
+async def test_the_image_route_lends_only_when_the_owner_said_yes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The HD picture's unload is the same lend as a long track's: plain renders never touch
+    the language model, and the music and image launchers share one lender."""
+    render, store, gw = _ImageRender(), FakeSettingsStore(), FakeLocalGateway(running={"qwen"})
+    request = _request(gw, store, render)
+    monkeypatch.setattr(images_render, "_render", lambda _r: render)
+    monkeypatch.setattr(images_render, "ctx_for", lambda _o: None)
+    plain = images_render.GenerateImageRequest(prompt="a fox", model="flux2-klein-9b")
+    await images_render.generate_image(plain, object(), request)  # type: ignore[arg-type]
+    assert gw.unloaded == [] and render.calls == ["generate"]
+    assert render.models == ["flux2-klein-9b"]
+
+    lent = images_render.GenerateImageRequest(prompt="a fox", model="flux2-klein-9b", free_llm=True)
+    await images_render.generate_image(lent, object(), request)  # type: ignore[arg-type]
+    assert gw.unloaded == ["qwen"] and render.calls == ["generate", "generate", "free_now"]
+    assert await store.box_hold_names(None) == frozenset()
+    assert request.app.state.residency.given == ["qwen"]
+    assert request.app.state.llm_lender is llm_lend.app_lender(request.app.state)
+
+
+def test_the_image_requests_take_the_wire_names() -> None:
+    gen = images_render.GenerateImageRequest.model_validate(
+        {"prompt": "x", "model": "flux2-klein-9b", "freeLlm": True}
+    )
+    edit = images_render.EditImageRequest.model_validate_json(
+        '{"prompt": "x", "model": "flux2-klein-9b-edit", "freeLlm": true}'
+    )
+    assert gen.free_llm and gen.model == "flux2-klein-9b"
+    assert edit.free_llm and edit.model == "flux2-klein-9b-edit"
+
+
+async def test_a_bad_lent_image_request_is_refused_before_anything_unloads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A yes to unloading must not cost the language model for a render bound to 400."""
+    from fastapi import HTTPException
+
+    from jbrain.image_gen.render import RenderValidationError
+
+    class _Picky(_ImageRender):
+        def image_model(self, kind: str, model: str | None) -> object:
+            raise RenderValidationError(f"model {model!r} isn't an image {kind} model.")
+
+    render, store, gw = _Picky(), FakeSettingsStore(), FakeLocalGateway(running={"qwen"})
+    request = _request(gw, store, render)
+    monkeypatch.setattr(images_render, "_render", lambda _r: render)
+    monkeypatch.setattr(images_render, "ctx_for", lambda _o: None)
+    body = images_render.GenerateImageRequest(prompt="a fox", model="nope", free_llm=True)
+    with pytest.raises(HTTPException) as exc:
+        await images_render.generate_image(body, object(), request)  # type: ignore[arg-type]
+    assert exc.value.status_code == 400
+    assert gw.unloaded == [] and render.calls == []

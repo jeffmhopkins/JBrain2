@@ -88,7 +88,7 @@ async def test_the_referee_sets_changes_and_retires_facts_on_the_sheet() -> None
     assert "Standing facts" not in referee_turns[0]["messages"][0].text
     # The persona seat's own sheet shows the table's facts, never the GM's.
     seat = next(c for c in llm.calls if "playing one Traveller" in c["system"])
-    seen = seat["messages"][0].text
+    seen = str(seat["messages"])
     assert "lab door: cut open" in seen and "vent" not in seen
     assert llm.results[0] == [
         ("[lab door] stands: sealed from inside.", False),

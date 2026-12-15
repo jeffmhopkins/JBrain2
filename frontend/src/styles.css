@@ -39164,6 +39164,32 @@ button.plan-task-head {
   resize: vertical;
 }
 
+/* The Image screen's "unload the language model?" confirm, inside the refusal. */
+.imglend {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.imglend legend {
+  padding: 0;
+  font-weight: 600;
+  color: var(--text);
+}
+.imglend p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.imgstage-error .imgactions {
+  width: 100%;
+  margin-top: 0;
+}
+
 /* The writing help under a launcher's text field (components/WriteHelp.tsx; Music's style and
    lyrics, Image's prompt and edit instruction): a row of compact actions, and the Change box
    that opens under it. */
