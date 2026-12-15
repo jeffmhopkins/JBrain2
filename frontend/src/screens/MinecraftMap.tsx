@@ -387,7 +387,9 @@ export interface MapHost {
   source: MapSource;
   slots: MinecraftSlot[];
   slotOf: (id: string) => MinecraftSlot | null;
-  startSlot: string;
+  /** Null while the owner's worlds are still loading: the map starts on slot1 and moves to
+   *  the loaded world once it's known, unless a world was picked first. */
+  startSlot: string | null;
   running: boolean;
   onlineCount: number;
   nowMs: number;
@@ -419,7 +421,7 @@ export function MapLayer({
         source: OWNER_MAP,
         slots: w.slots,
         slotOf: w.slotOf,
-        startSlot: startSlot ?? w.active?.id ?? "slot1",
+        startSlot: startSlot ?? w.active?.id ?? null,
         running: w.running,
         onlineCount: w.online.length,
         nowMs: w.nowMs,
@@ -443,7 +445,9 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
   const gridEl = useRef<HTMLDivElement>(null);
   const foreground = useForeground();
 
-  const [slot, setSlot] = useState(host.startSlot);
+  const [slot, setSlot] = useState(host.startSlot ?? "slot1");
+  /** The world is settled once the host names one or the owner picks one. */
+  const slotSettled = useRef(host.startSlot !== null);
   const [dim, setDim] = useState<MinecraftDim>(at?.dim ?? "overworld");
   const [snap, setSnap] = useState<Snap>("min");
   const [sel, setSel] = useState<Sel | null>(() =>
@@ -1101,6 +1105,7 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
 
   function changeSlot(id: string) {
     setPicker(false);
+    slotSettled.current = true;
     if (id === slot) return;
     setSlot(id);
     setDim("overworld");
@@ -1117,6 +1122,14 @@ export function MapPage({ host, at }: { host: MapHost; at?: MapIntent | undefine
     setTab("layers");
     needsFit.current = true;
   }
+
+  // The Map row can be tapped before the worlds list has come back; the map then opened on
+  // slot1 and stayed there, saying the loaded world wasn't loaded.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the host's answer moves it.
+  useEffect(() => {
+    if (slotSettled.current || host.startSlot === null) return;
+    changeSlot(host.startSlot);
+  }, [host.startSlot]);
 
   // ---- the timeline ----
 

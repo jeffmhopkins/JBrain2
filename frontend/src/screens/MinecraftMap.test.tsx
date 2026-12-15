@@ -243,6 +243,30 @@ describe("the Minecraft map", () => {
     );
   });
 
+  it("tapped before the worlds come back, it moves to the loaded world when they do", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const serve = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input, init) => {
+      if (new URL(String(input), "http://box").pathname === "/api/minecraft/worlds") await held;
+      return serve?.(input, init) ?? new Response(null, { status: 404 });
+    });
+    render(<MinecraftScreen />);
+    const row = await screen.findByRole("button", { name: /^Map/ });
+    await waitFor(() => expect(row).toHaveTextContent("BlockyFox and Mira_P on the map"));
+    expect(row).not.toHaveTextContent("Castle Hill");
+    fireEvent.click(row);
+    await screen.findByRole("application");
+    await waitFor(() => expect(calls("/api/minecraft/map/info")).toHaveLength(1));
+    release();
+    expect(await screen.findByText("Live · 2 on")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "World: Castle Hill — change" })).toBeInTheDocument();
+    expect(calls("/api/minecraft/map/info").at(-1)).toContain("slot=slot2");
+    expect(calls("/api/minecraft/map/players").at(-1)).toContain("slot=slot2");
+  });
+
   it("a stopped server is never called live, and its players are where they logged off", async () => {
     server = mcStopped();
     render(<MinecraftScreen />);
