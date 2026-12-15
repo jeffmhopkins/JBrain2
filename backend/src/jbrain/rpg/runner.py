@@ -190,11 +190,46 @@ TABLE_TALK_EVERY: Final = 3
 _QUOTED_LINE: Final = re.compile(r'["“]([^"“”]+)["”]')
 _QUOTE_MARKS: Final = re.compile(r'["“”]')
 # An ask that opens by speaking to someone by name ("Haris, the spot's yours").
-_VOCATIVE: Final = re.compile(r"^(?:(?:and|now|so|okay|right),?\s+)?([A-Z][\w'-]+)\s*[,:\u2014]")
+_VOCATIVE: Final = re.compile(r"^(?:(?i:and|now|so|okay|right),?\s+)?([A-Z][\w'-]+)\s*[,:\u2014]")
+# Words an NPC's name may share with how a crew member is addressed ("Captain, the comms
+# light up"): never the name an ask is refused for.
+_TITLES: Final = frozenset(
+    {
+        "captain",
+        "doctor",
+        "doc",
+        "dr",
+        "sergeant",
+        "sarge",
+        "commander",
+        "chief",
+        "mister",
+        "mr",
+        "mrs",
+        "ms",
+        "miss",
+        "lieutenant",
+        "major",
+        "colonel",
+        "agent",
+        "officer",
+        "sir",
+        "madam",
+        "lady",
+        "lord",
+        "the",
+        "professor",
+        "admiral",
+        "pilot",
+        "boss",
+    }
+)
 # A `known` that is only "not met yet": no row for the crew at all. The whole field only, so
 # "never met him in person but seen his broadcasts" is something the crew knows.
 _UNMET: Final = re.compile(
-    r"\s*(?:unmet|not (?:yet )?met|never met|(?:not|none|nothing) yet|nothing)\W*", re.I
+    r"\s*(?:unmet|unknown|none|nothing|not (?:yet )?met(?: yet)?|never met|(?:have|has)(?:n't|"
+    r" not) met(?: yet)?|(?:not|none|nothing) yet)\W*",
+    re.I,
 )
 
 
@@ -2379,6 +2414,16 @@ class RpgRunner:
             hidden["voice"] = a["voice"]
         if isinstance(table, TravellerTable) and isinstance(a.get("stats"), dict):
             hidden["stats"] = traveller.stats_summary(traveller.npc_stats(a["stats"], name))
+        known = str(a.get("known", "")).strip()[:1000]
+        look = str(a.get("look") or "").strip()[:600]
+        met = _flag(a.get("met"))
+        # Someone the crew has not met stays off their roster, name and all, until npc_update
+        # gives what they learn (the same path a pack's cast takes): that run put "Haris
+        # Slocombe, unmet" in front of every seat (2026-12-14).
+        hide = ref and (met is False or (met is None and (not known or _unmet(known))))
+        if hide and look:
+            # Their look waits on the referee's row for the crew's.
+            hidden["look"] = look
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -2386,25 +2431,8 @@ class RpgRunner:
             body=hidden,
             game=game,
         )
-        known = str(a.get("known", "")).strip()[:1000]
-        look = str(a.get("look") or "").strip()[:600]
-        met = _flag(a.get("met"))
-        if ref and (met is False or (met is None and (not known or _unmet(known)))):
-            # Someone the crew has not met stays off their roster, name and all, until
-            # npc_update gives what they learn (the same path a pack's cast takes): that run
-            # put "Haris Slocombe, unmet" in front of every seat (2026-12-14). Their look
-            # waits on the referee's row for the crew's.
-            if look:
-                rows = await self._store.notes(ctx, info.campaign_id, "npc")
-                mine = next(
-                    (n for n in rows if n.visibility == "gm" and n.body.get("npc") == key), None
-                )
-                if mine is not None:
-                    await self._store.save_note(ctx, mine.id, body={**mine.body, "look": look})
-            return (
-                f"{name} is on the roster as [{key}], hidden from the crew until npc_update"
-                " gives what they know of them."
-            )
+        if hide:
+            return f"{name} is on the roster as [{key}], {_HIDDEN_ADD} gives what they know."
         await self._store.add_note(
             ctx,
             info.campaign_id,
@@ -2445,6 +2473,11 @@ class RpgRunner:
                     if a.get(field):
                         body[field] = str(a[field]).strip()[:1000]
                         mine.append(field)
+                look = str(a.get("look") or "").strip()[:600]
+                if look and all(r.visibility == "gm" for r in rows):
+                    # Not met yet: the look waits here for the crew's row.
+                    body["look"] = look
+                    mine.append("look")
                 if isinstance(table, TravellerTable):
                     rested = self._npc_numbers(body, a, table)
                     if rested:
@@ -2811,7 +2844,7 @@ class RpgRunner:
             return
         for n in await self._store.notes(ctx, info.campaign_id, "npc"):
             name = str(n.body.get("name") or "")
-            if who in {w.strip(".,").casefold() for w in name.split()}:
+            if who in {w.strip(".,").casefold() for w in name.split()} - _TITLES:
                 raise TableError(
                     f"The ask hands the moment to {lead.group(1)}, whom you play: they answer"
                     " in your narration. Hand off to a Traveller by name."

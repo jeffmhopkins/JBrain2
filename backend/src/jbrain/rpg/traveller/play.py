@@ -979,6 +979,8 @@ class TravellerTable(Table):
             **got.to_dict(),
             "why": "Tactics as the fight opens",
             "picked_by": "engine",
+            # Rolled by the rules, not called by the referee: its pacing never counts it.
+            "by_rule": True,
         }
         self._add(entry)
         self.roll_log.append({k: v for k, v in entry.items() if k != "t"})

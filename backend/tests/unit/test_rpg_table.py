@@ -756,6 +756,13 @@ def test_narration_keeps_the_model_s_own_notes_and_repeats_off_the_table() -> No
     single = "Haris leans back. 'Let me check my notes,' he says. 'Your section is empty.'"
     t.narrate(single)
     assert t.transcript[-1]["text"] == single, "single quotes are someone's words too"
+    # Typographic apostrophes are not quotes; plain narration before a note stays.
+    t.sealed = len(t.transcript)
+    t.narrate("That’s a map. Let me pull the section on the ring’s rooms. Rain hammers the hull.")
+    assert t.transcript[-1]["text"] == "Rain hammers the hull."
+    t.sealed = len(t.transcript)
+    t.narrate("Dr. Vey nods. I'll check the book's notes on him. Nova waits.")
+    assert t.transcript[-1]["text"] == "Dr. Vey nods. Nova waits."
     # A long sentence before the note is narration, and stays; only the note goes.
     t.sealed = len(t.transcript)
     t.narrate(

@@ -76,9 +76,10 @@ _PLANNING_PARA: Final = re.compile(
     re.IGNORECASE,
 )
 # Anyone's quoted words, double or single: the note may be theirs.
-_SPOKEN: Final = re.compile(r'["“”‘’]|(?:^|\s)\'')
-# The short lead-in a note to itself comes after ("That's a map."), cut with it.
-_LEAD_IN_MAX: Final = 40
+_SPOKEN: Final = re.compile(r'["“”‘]|(?:^|\s)[\'’]')
+# A lead-in that is itself the referee talking to itself, cut with the note after it.
+_META_LEAD: Final = re.compile(r"^(?:That's|That’s|This is|Here's|Here’s|OK|Okay|Right|Hmm)\b")
+
 SIDES: Final = 6
 GOAL_MIN: Final = 6
 _POSITIONS: Final = (Position.CONTROLLED, Position.RISKY, Position.DESPERATE)
@@ -125,15 +126,17 @@ def _new_id() -> str:
 
 def _past_planning(paragraph: str) -> str:
     """A paragraph with the referee's note to itself about its book cut out: the sentence
-    with the note, and a short lead-in just before it ("That's a map."); the narration around
-    them stays. A paragraph with anyone's quoted words is left whole: the note may be theirs."""
+    with the note, and a lead-in just before it that is talk to itself too ("That's a map.");
+    the narration around them stays. A paragraph with anyone's quoted words is left whole:
+    the note may be theirs."""
     found = _PLANNING_PARA.search(paragraph)
     if found is None or _SPOKEN.search(paragraph):
         return paragraph
     ends = [m.end() for m in re.finditer(r"[.!?]+(?:\s+|$)", paragraph[: found.start()])]
     start = ends[-1] if ends else 0
-    if ends and start - (ends[-2] if len(ends) > 1 else 0) <= _LEAD_IN_MAX:
-        start = ends[-2] if len(ends) > 1 else 0
+    lead = ends[-2] if len(ends) > 1 else 0
+    if ends and _META_LEAD.match(paragraph[lead:start]):
+        start = lead
     after = re.search(r"[.!?]+(?:\s+|$)", paragraph[found.end() :])
     stop = found.end() + after.end() if after else len(paragraph)
     return (paragraph[:start] + paragraph[stop:]).strip()

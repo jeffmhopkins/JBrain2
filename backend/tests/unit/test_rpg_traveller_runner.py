@@ -1339,6 +1339,9 @@ async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() 
                     known="Never met him in person, but seen his broadcasts.",
                 ),
                 call("npc_update", npc="haris-slocombe", known="Not yet met."),
+                call("npc_add", name="Gate Guard", wants="order", known=""),
+                call("npc_update", npc="gate-guard", look="A grey uniform."),
+                call("npc_update", npc="gate-guard", known="He waves them through."),
             ],
             [call("end_game", summary="x")],
         ]
@@ -1363,6 +1366,13 @@ async def test_the_crew_s_roster_holds_only_whom_they_have_met_and_no_faction() 
     assert table["dara-voss"]["look"] == "Tall, a shaved head."
     # Said met, they are on it whatever their known says.
     assert "oto-fenn" in table
+    # A look given while they were hidden is theirs once the crew meets them.
+    assert table["gate-guard"] == {
+        "npc": "gate-guard",
+        "name": "Gate Guard",
+        "known": "He waves them through.",
+        "look": "A grey uniform.",
+    }
     out = [x for batch in llm.results for x in batch]
     assert any("hidden from the crew until npc_update" in text for text, _ in out)
 
@@ -1375,7 +1385,9 @@ async def test_an_ask_to_someone_the_referee_plays_is_refused_and_one_to_a_title
             [
                 call("frame_scene", title="Dock", text="Rain."),
                 call("npc_add", name="Haris Slocombe", wants="out", known="A pilot."),
+                call("npc_add", name="Captain Harlow", wants="ship", known="A rival."),
                 call("spotlight", seat="s1", ask="Haris, the spot's yours: take the trade?"),
+                call("spotlight", seat="s1", ask="Okay, Harlow: what now?"),
             ],
             [call("spotlight", seat="s1", ask="Captain, the comms light up. What now?")],
             [call("end_game", summary="x")],
@@ -1387,7 +1399,8 @@ async def test_an_ask_to_someone_the_referee_plays_is_refused_and_one_to_a_title
     await r.start(CTX, number)
     await settle(r)
     got = llm.results[0]
-    assert got[2][1] and "hands the moment to Haris, whom you play" in got[2][0]
+    assert got[3][1] and "hands the moment to Haris, whom you play" in got[3][0]
+    assert got[4][1] and "Harlow" in got[4][0], "past an opening word"
     # A title, a place or a nickname opens an ask as it always has.
     said = [e.get("text") for e in store.games_[number]["transcript"]]
     assert any("Captain, the comms light up" in str(t) for t in said)

@@ -880,7 +880,7 @@ def test_the_sheet_notes_every_turn_ending_on_an_either_or() -> None:
 def test_the_pacing_reads_only_this_scene_and_the_referee_s_own_checks() -> None:
     t = table()
     t.frame_scene("Dock", "Rain.")
-    engine = {**_check("s1", "Tactics"), "picked_by": "engine"}
+    engine = {**_check("s1", "Tactics"), "picked_by": "engine", "by_rule": True}
     # Engine-rolled checks and an earlier scene's checks count for nothing here.
     old = [_check("s1", "Recon", unskilled=True)] * 3
     now = [{"t": "scene", "number": 2}, engine, engine, engine]
@@ -895,3 +895,13 @@ def test_the_pacing_reads_only_this_scene_and_the_referee_s_own_checks() -> None
         "text": "What do you do before the guards or drones come?",
     }
     assert "either-or" not in ref.pacing(t.state, [asked] * 3)
+
+
+def test_a_check_the_engine_rolls_for_an_ai_seat_still_counts_as_called() -> None:
+    t = table()
+    t.frame_scene("Dock", "Rain.")
+    for _ in range(4):
+        t._add(_move("s2"))
+    t.call_for_check("s1", "Star Reading", "INT", 8, "Plot.")
+    t.state["pending"] = None
+    assert "No check" not in ref.pacing(t.state, t.transcript)

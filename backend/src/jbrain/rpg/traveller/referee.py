@@ -228,8 +228,8 @@ def pacing(state: dict[str, Any], transcript: Sequence[dict[str, Any]]) -> str:
     """Notes on the referee's own pacing in this scene, from the transcript: too long with no
     check, the same skill or no skill every time, and every turn ending on an either-or. Each
     is a line the prompt already asks for, which play drifted from. Outside a fight only,
-    where the rounds pace it, and only the referee's own checks: the engine's count for
-    neither."""
+    where the rounds pace it, and only the checks the referee called: a fight's opening
+    Tactics roll, which the rules make, counts for neither."""
     if state["scene"].get("number", 0) == 0 or state.get("combat") or state.get("space"):
         return ""
     opened = max((i for i, e in enumerate(transcript) if e.get("t") == "scene"), default=-1)
@@ -240,7 +240,7 @@ def pacing(state: dict[str, Any], transcript: Sequence[dict[str, Any]]) -> str:
         for i, e in enumerate(scene)
         if e.get("t") == "roll"
         and e.get("roll") == "check"
-        and e.get("picked_by") != "engine"
+        and not e.get("by_rule")
         and e.get("seat") in crew
     ]
     checks = [scene[i] for i in at]
