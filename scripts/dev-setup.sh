@@ -433,4 +433,12 @@ fi
 # by default because nothing in CI runs a browser against it: the backend suite tests its
 # pure halves by path (backend/tests/unit/test_growbot_sim.py). Mentioned per rule #8.
 
+# --- Video renderer sidecar (image-only, NOT bootstrapped here) ---
+# deploy/videorender runs the HyperFrames CLI (npm, pinned by its package-lock.json) with a
+# pinned Chrome headless shell and ffmpeg, all inside deploy/Dockerfile.videorender. Nothing
+# here installs them: the backend suite tests server.py by path with a fake CLI
+# (backend/tests/unit/test_videorender_server.py), and CI's `docker build` of the image runs
+# a real smoke render. To try the real CLI by hand, `npm ci` in deploy/videorender with Node
+# >= 22.19 and set HYPERFRAMES_BROWSER_PATH. Mentioned per rule #8.
+
 log "done"

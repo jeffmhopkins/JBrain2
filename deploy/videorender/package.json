@@ -1,0 +1,9 @@
+{
+  "name": "jbrain-videorender",
+  "private": true,
+  "description": "The videorender sidecar's pinned HyperFrames CLI (docs/plans/HTML_VIDEO_PLAN.md).",
+  "engines": { "node": ">=22.19.0" },
+  "dependencies": {
+    "hyperframes": "0.10.44"
+  }
+}

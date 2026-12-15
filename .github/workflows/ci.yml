@@ -87,6 +87,11 @@ jobs:
               # test that covers it, and the sandbox is the one component where an
               # uncovered change is a containment change.
               - 'deploy/pysandbox/**'
+              # The videorender sidecar, the same arrangement: test_videorender_server.py
+              # loads deploy/videorender/server.py by path and asserts its compose fence.
+              - 'deploy/videorender/**'
+              - 'deploy/Dockerfile.videorender'
+              - 'deploy/chrome/**'
               # The Coder route's recorded tool sets: test_coder_opencode_tools.py hashes the
               # image's OpenCode config and switches, the background-command server, and the
               # desktop's overlay and MCP server, so a PR touching only those must run it, or
@@ -277,6 +282,12 @@ jobs:
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .
         run: docker build -f deploy/Dockerfile.pysandbox .
+      # The videorender sidecar's image, gated for the same reason. Its smoke step renders a
+      # real 2 s page through the pinned HyperFrames and Chrome, so a CLI, browser or ffmpeg
+      # that would fail on the box fails here.
+      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: docker build -f deploy/Dockerfile.videorender .
       # The browser's egress proxy, built as a PR gate for the same reason: the box builds it
       # during Ops -> Update, and its `squid -k parse` step is what rejects a deny list Squid
       # cannot read before it becomes a crash-looping proxy and a browser with no way out.

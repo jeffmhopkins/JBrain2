@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** Scheduled · **Last verified:** 2026-12-14 · **Waves:** V0◻️ V1◻️ V2◻️ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0🟡 V1◻️ V2◻️ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -374,3 +374,21 @@ and the owner asked for no UI design work here.
 | **V3** tuning | real asks through the debug console's agent turn (slideshow, narrated story, lyric video, spectrum visualizer, chart story, a free-form idea) | each recipe ask lands on its first full render, and a free-form one within the bounded loop |
 
 V1 needs V0's go. V2 needs V1. V3 needs V2.
+
+**V0 progress (2026-12-15).** Built: `deploy/videorender/` (server, pinned `hyperframes`
+lockfile, smoke page), `deploy/Dockerfile.videorender` with its own Chrome pin
+(`deploy/chrome/chrome-for-testing-videorender.json`), the compose service on the `video`
+network, the Ops entry, the CI build gate, `test_videorender_server.py` (job API, unpacking,
+child environment, compose fence), and the probe routes in `jbrain.api.debug_video` over a
+synthetic project (`jbrain.video_probe`). Found while building it:
+
+- The CLI refuses to start with under about 1 GB free in its temp dir, so `TMPDIR` is a
+  per-job directory on the scratch volume, not the `/tmp` tmpfs.
+- The sidecar copies HyperFrames' own vendored GSAP into every project at
+  `vendor/gsap.min.js`, so the api never ships a copy and the version moves with the CLI.
+- In a container built from this Dockerfile, on an `internal: true` network with the compose
+  limits, a 14 s 1080p30 probe rendered in 21 s on a 4-core cloud sandbox, and the container
+  could not reach a public IP. The sidecar's port has no token, because the page cannot reach
+  loopback (`PRODUCER_RESTRICT_PAGE_NETWORK`) and nothing else shares the network.
+
+Still to do for V0: the on-box numbers above, the carved-narration check, and the go.

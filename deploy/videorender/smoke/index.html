@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- The image's build smoke test: two seconds of CSS motion and text, no network, no GSAP. -->
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;background:#0e0f11}
+  #root{position:relative;width:640px;height:360px;overflow:hidden;font-family:"Noto Sans",sans-serif}
+  #dot{position:absolute;top:150px;left:40px;width:60px;height:60px;border-radius:50%;background:#6fb6b1;
+    animation:slide 2s linear forwards}
+  #word{position:absolute;left:40px;top:40px;color:#e6e7e9;font-size:40px}
+  @keyframes slide{to{transform:translateX(480px)}}
+</style></head><body>
+<div id="root" data-composition-id="smoke" data-start="0" data-duration="2" data-width="640" data-height="360" data-no-timeline>
+  <div id="word" class="clip" data-start="0" data-duration="2">videorender</div>
+  <div id="dot" class="clip" data-start="0" data-duration="2"></div>
+</div>
+</body></html>

@@ -104,6 +104,7 @@ from jbrain.api import (
     debug_minecraft,
     debug_panel,
     debug_tokens,
+    debug_video,
     devices,
     external_llm,
     family,
@@ -338,6 +339,7 @@ from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
+from jbrain.videorender import VideoRenderClient
 from jbrain.vision import RapidOcrClient
 from jbrain.vitals_ring import VitalsRing, sample_loop
 from jbrain.web import (
@@ -1142,6 +1144,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # other sidecar client; an empty url ⇒ the tool is absent from the registry entirely
         # rather than offered and failing.
         app.state.pysandbox = PySandboxClient(settings.pysandbox_url)
+        # The HTML -> MP4 renderer (docs/plans/HTML_VIDEO_PLAN.md): egress-free like the
+        # two above. V0 reaches it only from the debug probe; empty url => unavailable.
+        app.state.videorender = VideoRenderClient(settings.videorender_url)
         # A YouTube URL through web_fetch reads as a lightweight title+channel+description+
         # captions view (jbrain.web.youtube) — no media download or GPU, unlike analyze_video.
         # Bound to the tested yt-dlp resolver + caption fetcher; the blocking resolve runs off
@@ -2323,6 +2328,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug.router, prefix="/api")
         app.include_router(debug_minecraft.router, prefix="/api")
         app.include_router(debug_image.router, prefix="/api")
+        app.include_router(debug_video.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")

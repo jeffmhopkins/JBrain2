@@ -1,0 +1,239 @@
+"""`/api/debug/video/*` — the `videorender` sidecar, measured from a debug token.
+
+HTML_VIDEO_PLAN.md V0: before Jerv gets a video tool, the renderer's cost on this box is
+measured, and the owner has no terminal (CLAUDE.md #10). So this surface renders a synthetic
+project (`jbrain.video_probe`: generated pictures and a generated track, no owner data) at a
+chosen length and size, samples free memory while it runs, and reports minutes per minute.
+A page can be swapped in (`html`) to try what a model would write against the same assets,
+and lint and snapshots answer for that page without a render.
+
+Nothing is stored: the video stays in the sidecar's scratch until the next render replaces
+it, and is streamed from there on request.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import time
+import uuid
+from collections.abc import AsyncIterator
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from jbrain.api.deps import DebugDep
+from jbrain.host_metrics import read_memory_gb
+from jbrain.video_probe import build_project
+from jbrain.videorender import (
+    VideoRenderClient,
+    VideoRenderError,
+    pack_project,
+    remote_references,
+)
+
+router = APIRouter(prefix="/debug/video")
+
+_POLL_SECONDS = 1.0
+_PROBES_KEPT = 8
+
+
+class ProbeRequest(BaseModel):
+    seconds: float = Field(default=30.0, ge=1.0, le=900.0)
+    width: int = Field(default=1920, ge=160, le=3840)
+    height: int = Field(default=1080, ge=90, le=2160)
+    fps: int = Field(default=30, ge=1, le=60)
+    quality: Literal["draft", "standard"] = "standard"
+    title: str = Field(default="Probe", max_length=80)
+    # A page to render in place of the built-in one, over the same assets
+    # (assets/p0.jpg..p3.jpg, assets/track.wav, vendor/gsap.min.js).
+    html: str | None = Field(default=None, max_length=512_000)
+
+
+class ProbeJob(BaseModel):
+    id: str
+    # building | running | done | failed
+    state: str
+    stage: str = ""
+    done: int = 0
+    total: int = 0
+    seconds: float
+    width: int
+    height: int
+    fps: int
+    render_s: float | None = None
+    # Seconds of video per second of render: above 1 is faster than real time.
+    realtime_factor: float | None = None
+    size_bytes: int | None = None
+    free_before_gb: float | None = None
+    min_free_gb: float | None = None
+    error: str | None = None
+    sidecar_job: str | None = None
+
+
+_PROBES: dict[str, ProbeJob] = {}
+_TASKS: set[asyncio.Task[None]] = set()
+
+
+def _client(request: Request) -> VideoRenderClient:
+    client: VideoRenderClient | None = getattr(request.app.state, "videorender", None)
+    if client is None or not client.enabled:
+        raise HTTPException(status_code=409, detail="video rendering is not configured")
+    return client
+
+
+def _free_gb() -> float | None:
+    mem = read_memory_gb()
+    return round(mem[0] - mem[1], 1) if mem else None
+
+
+def _project(body: ProbeRequest) -> bytes:
+    files = build_project(body.seconds, width=body.width, height=body.height, title=body.title)
+    if body.html is not None:
+        remote = remote_references(body.html)
+        if remote:
+            raise VideoRenderError(
+                f"the page references the internet: {', '.join(remote[:3])}", status=400
+            )
+        files["index.html"] = body.html.encode()
+    return pack_project(files)
+
+
+def _raise(exc: VideoRenderError) -> HTTPException:
+    status = exc.status if exc.status in (400, 404, 409, 413, 422) else 502
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@router.get("/status")
+async def video_status(request: Request, _p: DebugDep) -> dict[str, object]:
+    request.state.debug_detail = "video status"
+    try:
+        return {"configured": True, **(await _client(request).health())}
+    except VideoRenderError as exc:
+        return {"configured": True, "ok": False, "error": str(exc)}
+
+
+@router.post("/probe/start", status_code=202)
+async def start_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> ProbeJob:
+    """Render the probe project in the background; poll `GET /probe/{id}`."""
+    request.state.debug_detail = f"video probe {body.seconds:g}s {body.width}x{body.height}"
+    client = _client(request)
+    if any(p.state in ("building", "running") for p in _PROBES.values()):
+        raise HTTPException(status_code=409, detail="a video probe is already running")
+    probe = ProbeJob(
+        id=uuid.uuid4().hex,
+        state="building",
+        seconds=body.seconds,
+        width=body.width,
+        height=body.height,
+        fps=body.fps,
+    )
+    _PROBES[probe.id] = probe
+    while len(_PROBES) > _PROBES_KEPT:
+        del _PROBES[next(iter(_PROBES))]
+    task = asyncio.create_task(_run(probe, body, client))
+    _TASKS.add(task)
+    task.add_done_callback(_TASKS.discard)
+    return probe
+
+
+async def _run(probe: ProbeJob, body: ProbeRequest, client: VideoRenderClient) -> None:
+    try:
+        project = await asyncio.to_thread(_project, body)
+        probe.free_before_gb = probe.min_free_gb = _free_gb()
+        started = time.monotonic()
+        job = await client.start(project, fps=body.fps, quality=body.quality)
+        probe.state, probe.sidecar_job = "running", job.id
+        while job.state == "running":
+            await asyncio.sleep(_POLL_SECONDS)
+            job = await client.status(job.id)
+            probe.stage, probe.done, probe.total = job.stage, job.done, job.total
+            free = _free_gb()
+            if free is not None and (probe.min_free_gb is None or free < probe.min_free_gb):
+                probe.min_free_gb = free
+        elapsed = time.monotonic() - started
+        probe.render_s = round(elapsed, 1)
+        if job.state != "done":
+            probe.state, probe.error = "failed", job.error or job.state
+            return
+        probe.size_bytes = job.size_bytes
+        probe.realtime_factor = round(body.seconds / elapsed, 3) if elapsed > 0 else None
+        probe.state = "done"
+    except VideoRenderError as exc:
+        probe.state, probe.error = "failed", str(exc)
+    except Exception as exc:  # noqa: BLE001 - a probe that dies must not read as running
+        probe.state, probe.error = "failed", f"{type(exc).__name__}: {exc}"
+
+
+def _probe(probe_id: str) -> ProbeJob:
+    probe = _PROBES.get(probe_id)
+    if probe is None:
+        raise HTTPException(status_code=404, detail="no such probe (it may have aged out)")
+    return probe
+
+
+@router.get("/probe/{probe_id}")
+async def probe_status(probe_id: str, _p: DebugDep) -> ProbeJob:
+    return _probe(probe_id)
+
+
+@router.get("/probe/{probe_id}/video")
+async def probe_video(probe_id: str, request: Request, _p: DebugDep) -> StreamingResponse:
+    """The rendered MP4, streamed from the sidecar (only the newest render is still there)."""
+    probe = _probe(probe_id)
+    if probe.state != "done" or probe.sidecar_job is None:
+        raise HTTPException(status_code=409, detail=f"probe is {probe.state}")
+    chunks = _client(request).stream_output(probe.sidecar_job)
+    try:
+        first = await anext(chunks)
+    except VideoRenderError as exc:
+        raise _raise(exc) from exc
+    except StopAsyncIteration:
+        first = b""
+
+    async def body() -> AsyncIterator[bytes]:
+        yield first
+        async for chunk in chunks:
+            yield chunk
+
+    return StreamingResponse(body(), media_type="video/mp4")
+
+
+class PageRequest(BaseModel):
+    html: str | None = Field(default=None, max_length=512_000)
+    seconds: float = Field(default=10.0, ge=1.0, le=900.0)
+    width: int = Field(default=1920, ge=160, le=3840)
+    height: int = Field(default=1080, ge=90, le=2160)
+    # Snapshot times, in seconds; ignored by lint.
+    at: list[float] = Field(default_factory=lambda: [1.0], min_length=1, max_length=8)
+
+
+def _page_project(body: PageRequest) -> bytes:
+    return _project(
+        ProbeRequest(seconds=body.seconds, width=body.width, height=body.height, html=body.html)
+    )
+
+
+@router.post("/lint")
+async def lint_page(body: PageRequest, request: Request, _p: DebugDep) -> dict[str, object]:
+    """HyperFrames' lint over a page and the probe's assets: what a check loop would see."""
+    request.state.debug_detail = "video lint"
+    try:
+        project = await asyncio.to_thread(_page_project, body)
+        return await _client(request).lint(project)
+    except VideoRenderError as exc:
+        raise _raise(exc) from exc
+
+
+@router.post("/snapshots")
+async def snapshot_page(body: PageRequest, request: Request, _p: DebugDep) -> dict[str, object]:
+    """Stills of a page at chosen times, without a render: what a check loop would look at."""
+    request.state.debug_detail = f"video snapshots x{len(body.at)}"
+    try:
+        project = await asyncio.to_thread(_page_project, body)
+        stills = await _client(request).snapshots(project, body.at)
+    except VideoRenderError as exc:
+        raise _raise(exc) from exc
+    return {"stills": [{"t": t, "png_base64": base64.b64encode(png).decode()} for t, png in stills]}

@@ -6,7 +6,10 @@ releases by months (Playwright bundles a pre-stable branch build; the reader ima
 2024), and a pinned base tag never moves, so the weekly base-image refresh cannot catch them
 up. One pin file means one place to bump when Chrome ships a fix.
 
-Usage: python -I fetch.py chrome|chrome-headless-shell DEST
+Usage: python -I fetch.py chrome|chrome-headless-shell DEST [PIN_FILE]
+
+PIN_FILE (a file in this directory) is for a sidecar whose browser has to match a tool's own pin
+rather than the shared one: `videorender` runs the build HyperFrames is tested against.
 """
 
 from __future__ import annotations
@@ -26,8 +29,8 @@ _BASE = "https://storage.googleapis.com/chrome-for-testing-public"
 _PLATFORMS = {"x86_64": "linux64", "amd64": "linux64", "aarch64": "linux-arm64"}
 
 
-def main(product: str, dest: Path) -> None:
-    pin = json.loads(_PIN.read_text())
+def main(product: str, dest: Path, pin_file: Path | None = None) -> None:
+    pin = json.loads((pin_file or _PIN).read_text())
     plat = _PLATFORMS[platform.machine().lower()]
     name = f"{product}-{plat}"
     want = pin["sha256"][name]
@@ -60,4 +63,8 @@ def main(product: str, dest: Path) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], Path(sys.argv[2]))
+    # A pin named by bare file name only, so a build arg can't point it outside this directory.
+    pin_arg = sys.argv[3] if len(sys.argv) > 3 else _PIN.name
+    if Path(pin_arg).name != pin_arg:
+        sys.exit(f"pin file must be a bare name in {_PIN.parent}, not {pin_arg!r}")
+    main(sys.argv[1], Path(sys.argv[2]), _PIN.with_name(pin_arg))

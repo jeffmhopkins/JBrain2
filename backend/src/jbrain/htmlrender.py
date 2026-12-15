@@ -14,9 +14,9 @@ browser receives an image, and an image cannot execute.
 
 **Two properties callers must not undo.** The sidecar is egress-free by compose
 topology (its network is declared `internal: true`) and aborts every non-`data:`
-request itself, because the markup it renders is untrusted. And it must never be sent
-owner images: render a TRANSPARENT overlay and composite it over the photograph on
-this side, inside the domain firewall.
+request itself, because the markup it renders is untrusted. Owner images it is sent
+(the `render_html` tool inlines chat images as data: URIs) therefore have nowhere to go;
+a caller compositing over a photograph can still render a TRANSPARENT overlay instead.
 
 **Sizing has two modes.** Pass `height` when you are compositing into a rect you
 already sized (the canvas). Omit it for a standalone card and the page is measured and

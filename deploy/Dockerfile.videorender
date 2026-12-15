@@ -1,0 +1,88 @@
+# The `videorender` sidecar: an HTML project in, an MP4 out (docs/plans/HTML_VIDEO_PLAN.md).
+# Jerv writes a video as an animated page; HyperFrames (Apache 2.0, pinned in
+# deploy/videorender/package.json and its lockfile) seeks every animation to each frame's
+# time in headless Chrome and encodes with FFmpeg. server.py is the fenced wrapper the api
+# calls.
+#
+# Internal-only AND egress-free: compose puts it on a network declared `internal: true` that
+# only the api shares. Its root filesystem is read-only; each job works in a scratch volume
+# that is wiped per job and at boot. Nothing here may need the internet at run time: fonts
+# are installed, GSAP ships inside the HyperFrames package, and telemetry, update checks and
+# optional installs are off (server.py's child environment).
+#
+# The Playwright Noble base is for Chrome's ~80 runtime libraries, the same reason
+# htmlrender uses it. Its bundled browsers are removed; the browser is the Chrome for Testing
+# headless shell HyperFrames is tested against, pinned in
+# deploy/chrome/chrome-for-testing-videorender.json (its own pin, because HyperFrames moves
+# its Chrome with its releases: bump the two together, never one alone).
+FROM python:3.12-slim AS chrome
+COPY deploy/chrome/ /chrome/
+RUN python -I /chrome/fetch.py chrome-headless-shell /opt/chrome chrome-for-testing-videorender.json
+
+FROM node:22-bookworm-slim AS node
+
+FROM mcr.microsoft.com/playwright/python:v1.64.1-noble
+
+RUN rm -rf /ms-playwright/chromium* /ms-playwright/firefox-* /ms-playwright/webkit-* \
+    && test -z "$(ls -d /ms-playwright/chromium* 2>/dev/null)"
+
+# Node from the official image (the CLI needs >= 22.19). Copied, not apt-installed, so the
+# version is the one HyperFrames is built for rather than whatever Noble packages.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && node --version
+
+# FFmpeg encodes and mixes audio. The fonts are what text renders in: on Linux, Chrome draws
+# no text without them, and an offline box cannot fetch a webfont, so the set is baked in.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ffmpeg \
+      fonts-dejavu-core \
+      fonts-noto-core \
+      fonts-noto-mono \
+      fonts-noto-color-emoji \
+      fonts-liberation2 \
+ && rm -rf /var/lib/apt/lists/* \
+ && fc-cache -f
+
+COPY --from=chrome /opt/chrome /opt/chrome
+ENV HYPERFRAMES_BROWSER_PATH=/opt/chrome/chrome-headless-shell
+
+WORKDIR /app
+# The lockfile is the pin: `npm ci` installs exactly it, and Puppeteer's own browser download
+# is skipped (the pinned shell above is the only Chrome in the image).
+COPY deploy/videorender/package.json deploy/videorender/package-lock.json ./
+RUN PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
+
+RUN pip install --no-cache-dir \
+      "fastapi==0.136.3" \
+      "starlette==1.3.1" \
+      "uvicorn==0.49.0"
+
+COPY deploy/videorender/server.py ./server.py
+COPY deploy/videorender/smoke/ ./smoke/
+
+# Fail the BUILD, not the first render: lint and render a two-second page with the network
+# already unavailable to it, exactly as on the box. A broken pin, a missing font or a Chrome
+# that cannot start stops here instead of crash-looping after the owner's Ops -> Update.
+RUN useradd --system --uid 10010 --home /nonexistent videorender \
+    && mkdir -p /scratch && chown videorender /scratch
+USER videorender
+RUN HOME=/tmp HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1 HYPERFRAMES_NO_UPDATE_CHECK=1 \
+      HYPERFRAMES_SKIP_SKILLS=1 HYPERFRAMES_NO_OPTIONAL_INSTALL=1 \
+      PRODUCER_RESTRICT_PAGE_NETWORK=true \
+      sh -c 'cp -r /app/smoke /tmp/smoke \
+        && /app/node_modules/.bin/hyperframes render /tmp/smoke -o /tmp/smoke.mp4 \
+             --workers 1 --quality draft --strict --no-wait \
+        && test -s /tmp/smoke.mp4' \
+    && rm -rf /tmp/smoke /tmp/smoke.mp4 /tmp/.cache /tmp/.config \
+    && python -c "import server; assert server._gsap_source(), 'GSAP missing'"
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]
