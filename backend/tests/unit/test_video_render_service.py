@@ -809,7 +809,7 @@ async def test_a_sweep_status_hiccup_neither_fails_nor_drops_a_live_job() -> Non
     """One missed reply from a sidecar busy encoding must not turn a re-attachable render
     into a failed row and a deleted job."""
     rig = await _rig()
-    rig.sidecar.jobs["j1"] = job = FakeJob(
+    rig.sidecar.jobs["j1"] = FakeJob(
         id="j1", script=[_running(1, 2), {"state": "done", "done": 2, "total": 2}]
     )
     rig.sidecar.busy = "j1"
