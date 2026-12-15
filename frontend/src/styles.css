@@ -17002,6 +17002,11 @@ button.small {
   background: var(--scrim);
   color: var(--text);
 }
+/* The glyph scales with its badge, so the triangle stays centred at every font scale. */
+.fb-shell .art-video-play svg {
+  width: 50%;
+  height: 50%;
+}
 /* Top-right, as a player's length sits: clear of the title at the foot. */
 .fb-shell .art-video-length {
   position: absolute;

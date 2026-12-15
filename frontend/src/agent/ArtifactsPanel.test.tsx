@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ArtifactsPanel, fmtLength } from "./ArtifactsPanel";
 import { streamingAssistant, userMessage } from "./transcript";
@@ -30,7 +30,24 @@ const messages = [
   },
 ];
 
+type VideoStatus = Awaited<ReturnType<typeof api.getGeneratedVideo>>;
+
+function renderTurn(data: Record<string, unknown>) {
+  return [
+    {
+      ...streamingAssistant(),
+      streaming: false,
+      views: [{ view: "generated_video", surface: "inline" as const, data, refs: [] }],
+    },
+  ];
+}
+
 describe("ArtifactsPanel", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
   it("says what collects here when the chat has nothing yet", () => {
     render(<ArtifactsPanel messages={[]} onClose={vi.fn()} />);
     expect(screen.getByText(/Nothing here yet/)).toBeInTheDocument();
@@ -181,7 +198,7 @@ describe("ArtifactsPanel", () => {
     // The render's card was stored while it rendered: its length comes from its status.
     const status = vi
       .spyOn(api, "getGeneratedVideo")
-      .mockResolvedValue({ duration_s: 42 } as Awaited<ReturnType<typeof api.getGeneratedVideo>>);
+      .mockResolvedValue({ duration_s: 42, status: "ready" } as VideoStatus);
     const videos = [
       userMessage("clip", [
         { id: "v1", filename: "walk.mp4", media_type: "video/mp4", size_bytes: 10 },
@@ -254,7 +271,56 @@ describe("ArtifactsPanel", () => {
     // A poster that won't load falls back to the glyph card.
     fireEvent.error(made.querySelector("img") as HTMLImageElement);
     expect(made.querySelector(".art-card-kind")?.textContent).toBe("video");
-    status.mockRestore();
+  });
+
+  it("waits out a render still running, then gains its poster and length", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const status = vi
+      .spyOn(api, "getGeneratedVideo")
+      .mockResolvedValueOnce({ status: "rendering", duration_s: null } as VideoStatus)
+      .mockResolvedValue({ status: "ready", duration_s: 8 } as VideoStatus);
+    render(
+      <ArtifactsPanel
+        messages={renderTurn({ video_id: "gv2", title: "Take two", status: "rendering" })}
+        onClose={vi.fn()}
+      />,
+    );
+    // No poster yet (its route 404s mid-render): the glyph card, not a broken picture.
+    const tile = screen.getByRole("button", { name: "Take two · video · made in this chat" });
+    expect(tile.querySelector("img")).toBeNull();
+    expect(tile.querySelector(".art-card-kind")?.textContent).toBe("video");
+    await vi.advanceTimersByTimeAsync(5000);
+    await waitFor(() =>
+      expect(tile.querySelector("img")).toHaveAttribute("src", "/api/videos/gv2/poster"),
+    );
+    expect(tile.querySelector(".art-video-length")?.textContent).toBe("0:08");
+    expect(status).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks nothing of a render whose card already says it finished, and how long", () => {
+    const status = vi.spyOn(api, "getGeneratedVideo");
+    render(
+      <ArtifactsPanel
+        messages={renderTurn({ video_id: "gv3", title: "Done", status: "ready", duration_s: 65 })}
+        onClose={vi.fn()}
+      />,
+    );
+    const tile = screen.getByRole("button", { name: "Done · video · made in this chat · 1:05" });
+    expect(tile.querySelector("img")).toHaveAttribute("src", "/api/videos/gv3/poster");
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it("keeps the card when a render's status can't be read", async () => {
+    const status = vi.spyOn(api, "getGeneratedVideo").mockRejectedValue(new Error("offline"));
+    render(
+      <ArtifactsPanel
+        messages={renderTurn({ video_id: "gv4", title: "Lost" })}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(status).toHaveBeenCalled());
+    const tile = screen.getByRole("button", { name: "Lost · video · made in this chat" });
+    expect(tile.querySelector(".art-card-kind")?.textContent).toBe("video");
   });
 
   it("closes back to the chat", () => {

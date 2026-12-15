@@ -1952,8 +1952,11 @@ thumbnails"*): its tile is a still from it in its own shape, under a centred pla
 its title on one line over a bottom scrim and its length (*0:42*, *1:02:09*) top-right. The still is a rendered video's poster
 (`generated_video`, shaped by the payload's size), an analysis's first sampled frame, or,
 for a bare upload with no served still, the clip itself paused at 0.1 s
-(`preload="metadata"`, shape and length learned from its metadata). The length is the
-payload's, except a render's card stored before it finished asks the video's status once; a still that won't load falls
+(`preload="metadata"`, shape and length learned from its metadata; iOS Safari often loads
+no metadata, so there an upload's tile is dark with no length until uploads get a served
+poster). A render's card is stored when it starts, so a tile whose payload isn't *ready*
+with a length asks the video's status, every 5 s while it renders, and shows the glyph
+card until the poster exists; a still that won't load falls
 back to the card. Anything else is a **square card** with a type-tinted glyph (violet
 audio, amber video, green report, steel crop set, neutral file), its title on up to three
 lines and its kind beneath. An uploaded picture carries a *yours* tag and a rendered page or
