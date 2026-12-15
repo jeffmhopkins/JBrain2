@@ -136,9 +136,14 @@ describe("applyEvent reducer", () => {
     });
     // The draft leaves the thinking state alone (the reasoning before it set it).
     expect(ms[0]?.thinking).toBe(true);
-    // A second call in the round starts its own draft.
+    // A second call in the round goes on in the same window, under its name.
     ms = applyEvent(ms, { type: "tool_call_delta", index: 1, name: "show", text: "{", chars: 1 });
-    expect(ms[0]?.draftCall).toEqual({ index: 1, name: "show", chars: 1, tail: "{" });
+    expect(ms[0]?.draftCall).toEqual({
+      index: 1,
+      name: "show",
+      chars: 1,
+      tail: '{"html": "<h1>Hi\n\n· show\n{',
+    });
     ms = applyEvent(ms, { type: "tool_call", id: "c1", name: "canvas", arguments: {} });
     expect(ms[0]?.draftCall).toBeUndefined();
   });
@@ -162,20 +167,63 @@ describe("applyEvent reducer", () => {
 
   it("keeps only a bounded tail of a runaway argument, with its true length", () => {
     let ms: TranscriptMessage[] = [streaming()];
+    const step = 1000;
+    const tails: string[] = [];
     for (let i = 1; i <= 50; i++) {
       ms = applyEvent(ms, {
         type: "tool_call_delta",
         index: 0,
         name: "canvas",
-        text: "x".repeat(100),
-        chars: i * 100,
+        text: "x".repeat(step),
+        chars: i * step,
       });
+      tails.push(ms[0]?.draftCall?.tail ?? "");
     }
-    expect(ms[0]?.draftCall?.chars).toBe(5000);
-    expect(ms[0]?.draftCall?.tail.length).toBe(DRAFT_TAIL_CHARS);
+    expect(ms[0]?.draftCall?.chars).toBe(50 * step);
+    const tail = ms[0]?.draftCall?.tail ?? "";
+    expect(tail.length).toBeLessThanOrEqual(DRAFT_TAIL_CHARS);
+    // The kept text's front moves in rare big jumps, not on every delta: most deltas only
+    // add to its end, so the preview window scrolls rather than rewraps.
+    const grew = tails.filter((t, i) => i > 0 && t.startsWith(tails[i - 1] ?? "\0")).length;
+    expect(grew).toBeGreaterThan(40);
     // A call cut off mid-write (Stop) never lands; settling the turn clears it.
     ms = applyEvent(ms, { type: "done", stop_reason: "stopped" });
     expect(ms[0]?.draftCall).toBeUndefined();
+  });
+
+  it("writes a round's next call on in the same draft window", () => {
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, {
+      type: "tool_call_delta",
+      index: 0,
+      name: "generate_image",
+      text: '{"prompt":"a dragon"}',
+      chars: 21,
+    });
+    ms = applyEvent(ms, {
+      type: "tool_call_delta",
+      index: 1,
+      name: "generate_music",
+      text: '{"lyrics":"la',
+      chars: 13,
+    });
+    expect(ms[0]?.draftCall).toMatchObject({ index: 1, name: "generate_music", chars: 13 });
+    expect(ms[0]?.draftCall?.tail).toBe('{"prompt":"a dragon"}\n\n· generate_music\n{"lyrics":"la');
+  });
+
+  it("starts a trimmed draft on a line the argument began", () => {
+    const line = `${"a".repeat(99)}\\n`;
+    let ms: TranscriptMessage[] = [streaming()];
+    ms = applyEvent(ms, {
+      type: "tool_call_delta",
+      index: 0,
+      name: "canvas",
+      text: `zz${line.repeat(300)}`,
+      chars: 30_002,
+    });
+    const tail = ms[0]?.draftCall?.tail ?? "";
+    expect(tail.startsWith("a")).toBe(true);
+    expect(tail.length).toBeLessThanOrEqual(DRAFT_TAIL_CHARS / 2);
   });
 
   it("records each tool's reasoning offset so it interleaves into the thinking trace", () => {
