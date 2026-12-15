@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FullBrainSurface } from "../agent/FullBrainSurface";
+import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
@@ -85,6 +85,33 @@ interface Toast {
   message: string;
   /** Single action max (docs/reference/DESIGN.md "Toasts"); here it's the hide undo. */
   action?: { label: string; run: () => void };
+}
+
+// The plan drafts whose pop-up already opened on its own, newest last, so a reload or a
+// return to the chat never pops the same draft again.
+const SEEN_DRAFTS_KEY = "jbrain.planDraftsSeen";
+const SEEN_DRAFTS_MAX = 50;
+
+function seenDrafts(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_DRAFTS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function seenDraft(key: string): boolean {
+  return seenDrafts().includes(key);
+}
+
+function markDraftSeen(key: string): void {
+  try {
+    const next = [...seenDrafts().filter((k) => k !== key), key].slice(-SEEN_DRAFTS_MAX);
+    localStorage.setItem(SEEN_DRAFTS_KEY, JSON.stringify(next));
+  } catch {
+    // Storage full or blocked: the pop-up may open again on a reload, nothing worse.
+  }
 }
 
 export function HomeScreen({
@@ -369,20 +396,41 @@ export function HomeScreen({
   // "complete" state (all steps checked) that the stored status can't, so the pill flips to
   // "plan complete" instead of stalling on "working to plan". `""` when there's no plan keeps
   // the hook inert. `reloadSessions` refreshes the out-of-pill session badges after an action.
-  const planSessionId = conversational && fb.active?.plan_status ? fb.active.id : "";
+  // A plan the turn just wrote counts before the session list catches up, and its write
+  // stamp re-reads the plan, so the pop-up always shows the latest draft.
+  const planWrite = conversational ? latestPlanWrite(fb.messages) : null;
+  const planStatusSeed = fb.active?.plan_status || planWrite?.status || "";
+  const planSessionId = conversational && fb.active && planStatusSeed ? fb.active.id : "";
   const planSt = usePlanState(
     planSessionId,
-    fb.active?.plan_status ? { status: fb.active.plan_status } : undefined,
+    planStatusSeed ? { status: planStatusSeed, stamp: planWrite?.stamp } : undefined,
     fb.reloadSessions,
   );
-  // The pill shows the LIVE derived state once a plan is past the draft stage — a draft
-  // (`not_approved`) shows its card inline in the chat instead, so no pill for it.
-  const pillStatus = planSessionId && planSt.state !== "not_approved" ? planSt.state : null;
+  // The pill shows the plan's LIVE derived state, a draft awaiting approval included: the
+  // plan never shows inline in the chat (owner, 2026-12-15).
+  const pillStatus = planSessionId ? planSt.state : null;
   // Close the plan popover when the conversation changes — it belongs to the session it opened on.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only on session switch
   useEffect(() => {
     setPlanSheet(false);
   }, [planSessionId]);
+  // A draft waiting for approval opens the pop-up by itself, once per write (remembered
+  // across reloads): approval is where the work stops, so the owner is shown it rather than
+  // left to find the pill. Only once the plan has loaded, so the pop-up never opens empty, and
+  // never for a draft whose work is all closed already.
+  const draftKey =
+    planSessionId &&
+    planSt.state === "not_approved" &&
+    planSt.plan.updatedAt &&
+    planSt.steps.length > 0 &&
+    !planSt.allDone
+      ? `${planSessionId}:${planSt.plan.updatedAt}`
+      : "";
+  useEffect(() => {
+    if (!draftKey || seenDraft(draftKey)) return;
+    markDraftSeen(draftKey);
+    setPlanSheet(true);
+  }, [draftKey]);
 
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ViewPayload
-from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.loop import AWAITING_APPROVAL, ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.research_presets import (
     PresetError,
     RenderedPreset,
@@ -111,6 +111,19 @@ def format_plan_results(results: list | None) -> str:
         lines.append(f"### {label}\n{note}" if note else f"### {label}")
     return "\n\n".join(lines)
 
+
+AWAIT_APPROVAL_NOTE = (
+    "The owner is shown it to approve, and your turn ends here: what you already wrote"
+    " stands. Do none of its work until they approve; it then continues on its own."
+)
+_DRAFT_STATUSES = (
+    "a plan waiting for the owner's approval can't be worked yet, so leave every task's"
+    " status as it is (new tasks todo) until they approve."
+)
+_DRAFT_REFUSAL = (
+    "This plan is waiting for the owner's approval, so none of its work can be done yet."
+    " Answer the owner, or change the plan with `plan`; it continues once they approve."
+)
 
 # A task id is cut at 20 characters (`_one_task`); a minted ".NN" must fit after the parent's.
 _MAX_PARENT_ID = 17
@@ -345,6 +358,32 @@ def _settle(
     return status, None, False, False
 
 
+def _moved(prior: list, tasks: list) -> bool:
+    """Whether a rewrite moves any task's status: a new task from todo, a kept one from its
+    stored status."""
+    before = {
+        str(item.get("id")): item.get("status")
+        for t in prior
+        for item in [t, *(t.get("subtasks") or [])]
+    }
+    return any(
+        item["status"] != before.get(item["id"], "todo")
+        for t in tasks
+        for item in [t, *(t.get("subtasks") or [])]
+    )
+
+
+def _unapproved(approved: Mapping[str, Any] | None, tasks: list) -> list:
+    """The tasks and sub-tasks a rewrite adds to or rewords from what the owner approved, flat."""
+    base = (approved or {}).get("tasks") or {}
+    return [
+        {"id": item["id"], "status": item["status"]}
+        for t in tasks
+        for item in [t, *(t.get("subtasks") or [])]
+        if base.get(item["id"]) != item["title"]
+    ]
+
+
 def _started(tasks: list) -> bool:
     return any(
         t["status"] != "todo" or any(st["status"] != "todo" for st in t.get("subtasks") or [])
@@ -405,6 +444,11 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 tasks = normalize_tasks(arguments.get("tasks"), prior)
             except TaskError as exc:
                 return f"Nothing saved: {exc}"
+            draft = not auto and (
+                start_new or (current is not None and current.status == "not_approved")
+            )
+            if draft and _moved(prior or [], tasks):
+                return f"Nothing saved: {_DRAFT_STATUSES}"
             demoted = reapproved = False
             if start_new:
                 saved = await repo.create(
@@ -422,6 +466,9 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 status, snapshot, demoted, reapproved = _settle(
                     current, prior, new_title, tasks, auto
                 )
+                # Going back for approval, the new or reworded work must arrive unworked.
+                if demoted and _moved(prior, _unapproved(current.approved_snapshot, tasks)):
+                    return f"Nothing saved: {_DRAFT_STATUSES}"
                 saved = await repo.update_plan(
                     session,
                     str(current.plan_id),
@@ -433,13 +480,23 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         assert saved is not None
         view = plan_view(saved, ctx.agent_session_id)
         label = _STATUS_LABEL.get(saved.status, saved.status)
-        if demoted:
-            note = (
-                "Saved. The change adds to or rewords work the owner approved, so the plan is"
-                " back to awaiting their approval and will not continue on its own until they"
-                " tap Approve. Tell them what changed."
+        if saved.status == "not_approved":
+            # Nothing is worked before the owner approves (owner, 2026-12-15: "work shouldn't
+            # be allowed to continue until the plan is approved"): the turn ends on the draft,
+            # which the PWA opens for approval.
+            why = (
+                "The change adds to or rewords work the owner approved, so it is back to"
+                " awaiting their approval."
+                if demoted
+                else "It waits for the owner's approval."
             )
-        elif not tasks_open(tasks):
+            return ToolOutput(
+                f"Saved. {why} {AWAIT_APPROVAL_NOTE}",
+                view=view,
+                result_brief=label,
+                halt=AWAITING_APPROVAL,
+            )
+        if not tasks_open(tasks):
             note = "Saved; every task is closed. Write the finished deliverable now if you haven't."
         elif reapproved:
             note = (
@@ -450,11 +507,6 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             note = (
                 "Saved and approved by the owner's auto-approve setting: it continues on its"
                 " own across turns, one task per turn."
-            )
-        elif saved.status == "not_approved":
-            note = (
-                "Saved. You can work it now in this turn. It continues on its own across turns"
-                " only after the owner taps Approve."
             )
         else:
             note = "Saved."
@@ -514,14 +566,14 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
         runs = (
             "The owner's auto-approve setting approved it, so it continues on its own."
             if auto
-            else "You can work it now in this turn; it continues on its own only after the"
-            " owner taps Approve."
+            else f"It waits for the owner's approval. {AWAIT_APPROVAL_NOTE}"
         )
         return ToolOutput(
             f"Saved a new plan from the {name} template ({len(tasks)} tasks). Each task's "
             f"brief is shown with the plan while you work it. {runs}",
             view=plan_view(saved, sid),
             result_brief=label,
+            halt=None if auto else AWAITING_APPROVAL,
         )
 
     async def _auto_approve(ctx: ToolContext) -> bool:
@@ -557,6 +609,8 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 return "There's no task list to update. Write one first with `plan`."
             if not _has_open_work(current):
                 return "This plan is finished. Start new work with `plan`."
+            if current.status == "not_approved" and not auto:
+                return _DRAFT_REFUSAL
             was_draft = current.status == "not_approved"
             prior = plan_tasks(current)
             raw = [{**t, "subtasks": [dict(st) for st in t.get("subtasks") or []]} for t in prior]
@@ -628,6 +682,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             f"Updated {task_id}: {what}.{tail}",
             view=plan_view(saved, ctx.agent_session_id),
             result_brief=f"{task_id}: {what}",
+            halt=AWAITING_APPROVAL if saved.status == "not_approved" else None,
         )
 
     async def _owner_tz(ctx: ToolContext) -> str | None:
@@ -654,6 +709,8 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             current = await repo.get_active(session, ctx.agent_session_id)
             if current is None:
                 return "There's no plan to note on. Write one first with `plan`."
+            if current.status == "not_approved":
+                return _DRAFT_REFUSAL
             if len(current.results or []) >= MAX_NOTES:
                 return f"This plan already holds {MAX_NOTES} notes. Finish it or start a new one."
             ids = {t["id"] for t in plan_tasks(current)} | {

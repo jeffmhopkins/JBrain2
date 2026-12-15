@@ -318,10 +318,8 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("eggs")).toBeInTheDocument();
   });
 
-  // The inline plan_card is a draft's card: it shows only while the session's plan awaits
-  // approval. Once approved, the working plan lives behind the composer pill alone (owner,
-  // 2026-12-15), and the cards jerv re-emits on continuation step turns (frozen `in_work`)
-  // never show.
+  // A plan never shows inline: a draft is approved in the plan pop-up and a working plan lives
+  // behind the composer pill (owner, 2026-12-15).
   const planTurn = (status = "not_approved"): TranscriptTurn[] => [
     { role: "user", content: "make a plan", tools: [] },
     {
@@ -344,19 +342,8 @@ describe("FullBrainSurface", () => {
     },
   ];
 
-  it("shows the inline plan_card while the plan is a draft", async () => {
-    vi.spyOn(api, "getPlan").mockResolvedValue({
-      plan_id: "p1",
-      session_id: "s1",
-      body: "# Trip\n- [ ] book",
-      status: "not_approved",
-      updated_at: "2026-06-12T00:00:00Z",
-      results: [],
-      continuation_due_at: null,
-      awaiting_owner: false,
-      continuations_used: 0,
-      max_continuations: 20,
-    });
+  it("never shows a plan inline, not even a draft awaiting approval", async () => {
+    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
     render(
       <Harness
         d={deps({
@@ -366,9 +353,9 @@ describe("FullBrainSurface", () => {
       />,
     );
     await waitFor(() => screen.getByLabelText("Conversation"));
-    // The draft renders inline with its owner Approve affordance.
-    expect(await screen.findByRole("button", { name: "Approve" })).toBeInTheDocument();
-    expect(document.querySelector(".plan-card")).toBeInTheDocument();
+    expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
+    // The draft is approved in the plan pop-up instead (owner, 2026-12-15).
+    expect(document.querySelector(".plan-card")).not.toBeInTheDocument();
   });
 
   it("drops the draft plan_card once the plan is approved: the composer pill carries it", async () => {
@@ -386,48 +373,6 @@ describe("FullBrainSurface", () => {
     expect(await screen.findByText("Here's the plan.")).toBeInTheDocument();
     expect(document.querySelector(".plan-card")).not.toBeInTheDocument();
     expect(getPlan).not.toHaveBeenCalled();
-  });
-
-  it("keeps an older plan's draft card out when a newer plan is drafted", async () => {
-    vi.spyOn(api, "getPlan").mockRejectedValue(new Error("offline"));
-    const card = (id: string): TranscriptTurn => ({
-      role: "assistant",
-      content: `Plan ${id}.`,
-      tools: [
-        {
-          id: `c-${id}`,
-          name: "write_plan",
-          ok: true,
-          sources: [],
-          view: {
-            view: "plan_card",
-            surface: "inline",
-            data: {
-              plan_id: id,
-              session_id: "s1",
-              body: `# ${id}\n- [ ] go`,
-              status: "not_approved",
-            },
-            refs: [],
-          },
-        },
-      ],
-    });
-    const { container } = render(
-      <Harness
-        d={deps({
-          listSessions: vi.fn(async () => [session({ plan_status: "not_approved" })]),
-          getTranscript: vi.fn(async () => [card("A"), card("B")]),
-        })}
-      />,
-    );
-    await waitFor(() => screen.getByLabelText("Conversation"));
-    expect(await screen.findByText("Plan B.")).toBeInTheDocument();
-    const cards = container.querySelectorAll(".plan-card");
-    expect(cards).toHaveLength(1);
-    expect(
-      screen.getByText("Plan B.").closest(".bubble")?.querySelector(".plan-card"),
-    ).not.toBeNull();
   });
 
   it("drops a plan_card re-emitted on a continuation step turn", async () => {
@@ -1080,7 +1025,7 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByRole("button", { name: "send" }));
     await waitFor(() => expect(screen.getByText("All done.")).toBeInTheDocument());
 
-    // Prose, picture, prose + plan card + prose, picture, closing prose: in the order it ran.
+    // Prose, picture, prose, picture, closing prose, in the order it ran; the plan stays out.
     const bubbles = [...container.querySelectorAll(".bubble.ai")];
     const shape = bubbles.map((b) => {
       if (b.classList.contains("bubble-media")) return "img";
@@ -1095,7 +1040,7 @@ describe("FullBrainSurface", () => {
     expect(shape).toEqual([
       "First shots.",
       "img",
-      "Now the plan. | [plan] | Last shot.",
+      "Now the plan. | Last shot.",
       "img",
       expect.stringMatching(/^All done\./),
     ]);

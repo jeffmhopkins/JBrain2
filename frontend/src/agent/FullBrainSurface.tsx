@@ -434,11 +434,6 @@ export function AgentTranscript({
       )
     : null;
 
-  // Past its draft, a plan lives behind the composer pill only (owner, 2026-12-15). The
-  // session's `plan_status` is its LATEST plan's, so the one card that may show is the last
-  // plan drafted in the chat, and only while that status is still `not_approved`.
-  const draftPlanId = fb.active?.plan_status === "not_approved" ? latestPlanId(fb.messages) : null;
-
   return (
     <div className="fullbrain">
       {fb.active ? (
@@ -472,7 +467,6 @@ export function AgentTranscript({
                   void fb.send(msg, { deferredOutcome: true });
                 }}
                 onPlanChanged={fb.reloadSessions}
-                draftPlanId={draftPlanId}
                 chatBusy={fb.busy}
                 onStop={fb.stop}
                 onOpenSession={fb.requestOpen}
@@ -938,12 +932,8 @@ function Bubble({
   readAloud,
   ask,
   noteDomainCode,
-  draftPlanId = null,
 }: {
   message: TranscriptMessage;
-  /** The plan whose draft card may show: the session's latest plan while it awaits
-   * approval, else null. Every other plan card stays out of the chat. */
-  draftPlanId?: string | null | undefined;
   onOpenNote?: ((noteId: string) => void) | undefined;
   onOpenProposal?: ((proposalId: string) => void) | undefined;
   /** Refresh the home stream after an inline enact wrote a note. */
@@ -1235,31 +1225,10 @@ function Bubble({
     .filter((v) => !(liveFanActive && v.view === "subagent_synthesis"))
     // A step view renders in its own step, never here — see STEP_VIEWS.
     .filter((v) => !STEP_VIEWS.has(v.view))
-    // A plan_card is a DRAFT's card: only the session's latest plan, only while it waits for
-    // the owner's approval. Once approved it goes, and the working plan lives behind the
-    // composer pill and its popover alone (owner, 2026-12-15); an older plan's card never
-    // returns when a newer one is drafted.
-    .filter(
-      (v) => v.view !== "plan_card" || (draftPlanId !== null && v.data.plan_id === draftPlanId),
-    )
-    // jerv may work a draft inside one turn, each `plan` / `task_note` emitting the card
-    // again: show ONE card per plan, where it first appeared, carrying the latest write. Later
-    // copies are dropped (they always come after it, so no other view's position shifts).
-    .filter(
-      (v, i, all) =>
-        v.view !== "plan_card" ||
-        !all.some((w, j) => j < i && w.view === "plan_card" && w.data.plan_id === v.data.plan_id),
-    )
-    .map((v) => {
-      if (v.view !== "plan_card") return v;
-      let latest = v;
-      for (const w of message.views) {
-        if (w.view === "plan_card" && w.data.plan_id === v.data.plan_id) latest = w;
-      }
-      // It keeps the FIRST copy's call, so the card stays where it first appeared.
-      if (latest === v || v.tool_call_id === undefined) return latest;
-      return { ...latest, tool_call_id: v.tool_call_id };
-    })
+    // A plan never shows in the chat: a draft opens the plan pop-up for approval and a working
+    // plan lives behind the composer pill (owner, 2026-12-15: "the component that is inline
+    // with the chat should probably just go away").
+    .filter((v) => v.view !== "plan_card")
     .map((v) => {
       if (v.view !== "generated_image") return v;
       const preview = imagePreviews[nextImagePreview++];
@@ -1663,13 +1632,22 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   );
 }
 
-/** The plan_id of the last plan_card the chat holds. */
-function latestPlanId(messages: readonly TranscriptMessage[]): string | null {
+/** The chat's latest plan write, from the `plan_card` views its plan tools return: which plan
+ * and when. The plan pop-up re-reads the plan on a newer write and opens for a new draft. */
+export function latestPlanWrite(
+  messages: readonly TranscriptMessage[],
+): { planId: string; stamp: string; status: string } | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const views = messages[i]?.views ?? [];
     for (let j = views.length - 1; j >= 0; j--) {
       const v = views[j];
-      if (v?.view === "plan_card" && typeof v.data.plan_id === "string") return v.data.plan_id;
+      if (v?.view === "plan_card" && typeof v.data.plan_id === "string") {
+        return {
+          planId: v.data.plan_id,
+          stamp: typeof v.data.updated_at === "string" ? v.data.updated_at : "",
+          status: typeof v.data.status === "string" ? v.data.status : "",
+        };
+      }
     }
   }
   return null;

@@ -37,6 +37,8 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.loop import (
+    AWAITING_APPROVAL,
+    HELD_RESULT,
     SUPERVISED_MAX_COST_TOKENS,
     SUPERVISED_MAX_STEPS,
     SYSTEM_PROMPT,
@@ -809,6 +811,40 @@ async def test_run_stream_a_halting_tool_ends_the_turn_with_its_own_reason() -> 
     # stands, it is only what comes AFTER that is refused.
     results = [e for e in events if isinstance(e, ToolResultEvent)]
     assert len(results) == 1 and results[0].ok is True
+
+
+@pytest.mark.parametrize("streaming", [True, False])
+async def test_a_plan_draft_holds_the_rest_of_its_round(streaming: bool) -> None:
+    # Owner, 2026-12-15: nothing is worked before the plan is approved. A call sent beside
+    # `plan` in the same message gets a "not run" result and never reaches its handler.
+    ran: list[str] = []
+
+    async def drafts(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        return ToolOutput("saved the draft", halt=AWAITING_APPROVAL)
+
+    async def works(arguments: dict, ctx: ToolContext) -> str:
+        ran.append("work")
+        return "did the work"
+
+    calls = (ToolCall("c1", "draft", {}), ToolCall("c2", "work", {}))
+    turns = [LlmTurn("", calls, "tool_use", LlmUsage(1, 1))]
+    registry = registry_with(
+        make_tool("draft", drafts, permission="mutate"),
+        make_tool("work", works, permission="mutate"),
+    )
+    if streaming:
+        router, _ = stream_router_with(turns)
+        events = await collect(AgentLoop(router, registry))
+        done = [e for e in events if isinstance(e, DoneEvent)]
+        assert done[0].stop_reason == AWAITING_APPROVAL
+        results = [e for e in events if isinstance(e, ToolResultEvent)]
+        assert [r.ok for r in results] == [True, False]
+        assert results[1].summary == HELD_RESULT
+    else:
+        router, _ = router_with(turns)
+        result = await run(AgentLoop(router, registry))
+        assert result.stop_reason == AWAITING_APPROVAL
+    assert ran == []
 
 
 async def test_a_halting_tool_ends_the_non_streaming_turn_too() -> None:

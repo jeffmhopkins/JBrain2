@@ -159,6 +159,8 @@ function phaseStatus(last: TranscriptMessage): AgentStatus {
   // Neither an error nor a finished answer — the turn is over and the next move is the
   // owner's, which is exactly what "waiting" says.
   if (stop === "awaiting_owner") return { kind: "waiting", label: "Waiting on your answer" };
+  // `plan` ended the turn on a draft: nothing is worked until the owner approves it.
+  if (stop === "awaiting_approval") return { kind: "waiting", label: "Waiting on your approval" };
   if (stop && STOP_LABELS[stop]) return { kind: "error", label: STOP_LABELS[stop] };
   // Clean finish — a quiet confirmation with how many tools it used.
   const used = last.tools.filter((t) => t.name !== "queued").length;

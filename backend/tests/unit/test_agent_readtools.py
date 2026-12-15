@@ -1751,8 +1751,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
-            6,
-            "5120b4b5a730b715625fea94717685b493f99094248ab6abdc22f7be768f620b",
+            7,
+            "6b28d2cfb9c1479ca77508449b908254273055d2934304a66b7b93e33109ca31",
         ),
         # v1: one task moved without resending the list — status, a progress line, sub-tasks
         # (owner, 2026-12-15: sub-tasks and statuses need no approval).
