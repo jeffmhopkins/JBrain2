@@ -17,17 +17,15 @@ import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
 import { vitalsClockOffset } from "../hostVitals";
 
 /** The features the page colors by, in a fixed order so a color always means one thing.
- *  The order is also the stack's, bottom up, and was chosen with the colors: every pair that
- *  touches in a column clears the color-blind and normal-vision separation checks. Renders
- *  hold the GPU with no model call behind them; their lanes come from the box's own render
- *  record. */
+ *  The order is also the stack's, bottom up: the four busiest first. Renders hold the GPU
+ *  with no model call behind them; their lanes come from the box's own render record. */
 export const ACTIVITIES = [
   { key: "chat", name: "Chat & assistant", color: "var(--lane-chat)" },
-  { key: "games", name: "Games & creatures", color: "var(--lane-games)" },
-  { key: "images", name: "Images", color: "var(--lane-images)" },
   { key: "jobs", name: "Background jobs", color: "var(--lane-jobs)" },
-  { key: "coder", name: "Coder", color: "var(--lane-coder)" },
+  { key: "images", name: "Images", color: "var(--lane-images)" },
   { key: "music", name: "Music", color: "var(--lane-music)" },
+  { key: "games", name: "Games & creatures", color: "var(--lane-games)" },
+  { key: "coder", name: "Coder", color: "var(--lane-coder)" },
 ] as const;
 
 export function activityColor(key: string): string {
