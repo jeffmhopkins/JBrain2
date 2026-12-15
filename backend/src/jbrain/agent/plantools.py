@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.contracts import ViewPayload
-from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.loop import AWAITING_APPROVAL, ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.research_presets import (
     PresetError,
     RenderedPreset,
@@ -112,8 +112,6 @@ def format_plan_results(results: list | None) -> str:
     return "\n\n".join(lines)
 
 
-# The stop reason a turn ends on when it leaves a plan waiting for the owner's approval.
-AWAITING_APPROVAL = "awaiting_approval"
 AWAIT_APPROVAL_NOTE = (
     "The owner is shown it to approve, and your turn ends here: what you already wrote"
     " stands. Do none of its work until they approve; it then continues on its own."
@@ -375,6 +373,17 @@ def _moved(prior: list, tasks: list) -> bool:
     )
 
 
+def _unapproved(approved: Mapping[str, Any] | None, tasks: list) -> list:
+    """The tasks and sub-tasks a rewrite adds to or rewords from what the owner approved, flat."""
+    base = (approved or {}).get("tasks") or {}
+    return [
+        {"id": item["id"], "status": item["status"]}
+        for t in tasks
+        for item in [t, *(t.get("subtasks") or [])]
+        if base.get(item["id"]) != item["title"]
+    ]
+
+
 def _started(tasks: list) -> bool:
     return any(
         t["status"] != "todo" or any(st["status"] != "todo" for st in t.get("subtasks") or [])
@@ -457,6 +466,9 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
                 status, snapshot, demoted, reapproved = _settle(
                     current, prior, new_title, tasks, auto
                 )
+                # Going back for approval, the new or reworded work must arrive unworked.
+                if demoted and _moved(prior, _unapproved(current.approved_snapshot, tasks)):
+                    return f"Nothing saved: {_DRAFT_STATUSES}"
                 saved = await repo.update_plan(
                     session,
                     str(current.plan_id),
@@ -670,6 +682,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             f"Updated {task_id}: {what}.{tail}",
             view=plan_view(saved, ctx.agent_session_id),
             result_brief=f"{task_id}: {what}",
+            halt=AWAITING_APPROVAL if saved.status == "not_approved" else None,
         )
 
     async def _owner_tz(ctx: ToolContext) -> str | None:
@@ -696,7 +709,7 @@ def build_plan_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, To
             current = await repo.get_active(session, ctx.agent_session_id)
             if current is None:
                 return "There's no plan to note on. Write one first with `plan`."
-            if current.status == "not_approved":
+            if current.status == "not_approved" and not await _auto_approve(ctx):
                 return _DRAFT_REFUSAL
             if len(current.results or []) >= MAX_NOTES:
                 return f"This plan already holds {MAX_NOTES} notes. Finish it or start a new one."

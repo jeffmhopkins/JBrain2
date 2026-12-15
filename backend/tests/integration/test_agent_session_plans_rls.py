@@ -219,6 +219,11 @@ async def test_changing_the_work_of_an_approved_plan_sends_it_back(
     await handlers["plan"]({"tasks": worked}, ctx)
     assert (await _active(maker, owner, sid)).status == "in_work"
 
+    # The new work goes back for approval unworked: it can't arrive already marked done.
+    out = await handlers["plan"](
+        {"tasks": [*worked, {"id": "t3", "title": "email X", "status": "done"}]}, ctx
+    )
+    assert "can't be worked yet" in out
     out = await handlers["plan"]({"tasks": [*worked, {"id": "t3", "title": "email X"}]}, ctx)
     assert "back to awaiting their approval" in out
     assert (await _active(maker, owner, sid)).status == "not_approved"

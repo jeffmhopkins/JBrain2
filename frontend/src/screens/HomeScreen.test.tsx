@@ -738,6 +738,7 @@ describe("HomeScreen read-aloud", () => {
 
 describe("HomeScreen plan approval", () => {
   it("opens the plan pop-up by itself for a draft awaiting approval", async () => {
+    localStorage.clear();
     vi.mocked(api.getActivePlan).mockResolvedValue({
       plan_id: "p1",
       session_id: "s1",
@@ -785,5 +786,7 @@ describe("HomeScreen plan approval", () => {
     expect(await screen.findByText("Book the flights")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    // Remembered, so a reload or a return to the chat doesn't pop the same draft again.
+    expect(localStorage.getItem("jbrain.planDraftsSeen")).toContain("s1:2026-12-15T21:00:00Z");
   });
 });

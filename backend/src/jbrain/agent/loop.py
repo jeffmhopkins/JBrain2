@@ -678,6 +678,14 @@ def _persisted_step(
     return step
 
 
+# A halt that also stops the rest of its round: a plan draft waits for the owner's approval
+# (owner, 2026-12-15: "work shouldn't be allowed to continue until the plan is approved"),
+# so a call the model sent beside `plan` must not run. `ask_owner` keeps finishing its round.
+AWAITING_APPROVAL = "awaiting_approval"
+HOLDING_HALTS = frozenset({AWAITING_APPROVAL})
+HELD_RESULT = "Not run: the turn ended on a plan waiting for the owner's approval."
+
+
 @dataclass(frozen=True)
 class _Dispatched:
     """One tool call's outcome: the result fed back to the model, plus what it
@@ -1303,7 +1311,9 @@ class AgentLoop:
             any_error = False
             halt_seen: str | None = None
             for call in turn.tool_calls:
-                dispatched = await self._dispatch(call, tool_ctx, allowed)
+                dispatched = await self._dispatch(
+                    call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS
+                )
                 results.append(dispatched.model_result)
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
@@ -1742,7 +1752,9 @@ class AgentLoop:
                 # live preview instead of blocking the turn silently. A sentinel put
                 # by the done-callback ends the drain once the tool returns; tools
                 # that report nothing just yield no progress (unchanged behavior).
-                task = asyncio.ensure_future(self._dispatch(call, tool_ctx, allowed))
+                task = asyncio.ensure_future(
+                    self._dispatch(call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS)
+                )
                 # A None sentinel (FIFO after every real item) ends the drain.
                 task.add_done_callback(lambda _t: live_q.put_nowait(None))
                 try:
@@ -2155,7 +2167,9 @@ class AgentLoop:
             halt_seen: str | None = None
             for call in turn.tool_calls:
                 events.append(ToolCallEvent(id=call.id, name=call.name, arguments=call.arguments))
-                dispatched = await self._dispatch(call, tool_ctx, allowed)
+                dispatched = await self._dispatch(
+                    call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS
+                )
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
                 results.append(dispatched.model_result)
@@ -2330,8 +2344,26 @@ class AgentLoop:
             )
 
     async def _dispatch(
-        self, call: ToolCall, tool_ctx: ToolContext, allowed: frozenset[str]
+        self,
+        call: ToolCall,
+        tool_ctx: ToolContext,
+        allowed: frozenset[str],
+        *,
+        held: bool = False,
     ) -> _Dispatched:
+        if held:
+            # An earlier call in this round ended the turn on something the owner must
+            # approve first, so nothing after it runs. Each call still gets its result, so the
+            # tool_use/tool_result pairing the next turn replays stays whole.
+            self._log_call(call, ok=False, duration_ms=0, result_chars=0)
+            return _Dispatched(
+                ToolResult(tool_call_id=call.id, content=HELD_RESULT, is_error=True),
+                (),
+                None,
+                (),
+                None,
+                None,
+            )
         if call.name not in allowed:
             # The allowlist is the dispatch-time boundary, not just a visibility
             # hint: a tool the agent was never offered — a model slip, or a name

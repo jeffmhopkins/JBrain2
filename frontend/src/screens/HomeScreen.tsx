@@ -87,6 +87,33 @@ interface Toast {
   action?: { label: string; run: () => void };
 }
 
+// The plan drafts whose pop-up already opened on its own, newest last, so a reload or a
+// return to the chat never pops the same draft again.
+const SEEN_DRAFTS_KEY = "jbrain.planDraftsSeen";
+const SEEN_DRAFTS_MAX = 50;
+
+function seenDrafts(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SEEN_DRAFTS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function seenDraft(key: string): boolean {
+  return seenDrafts().includes(key);
+}
+
+function markDraftSeen(key: string): void {
+  try {
+    const next = [...seenDrafts().filter((k) => k !== key), key].slice(-SEEN_DRAFTS_MAX);
+    localStorage.setItem(SEEN_DRAFTS_KEY, JSON.stringify(next));
+  } catch {
+    // Storage full or blocked: the pop-up may open again on a reload, nothing worse.
+  }
+}
+
 export function HomeScreen({
   notes,
   actions,
@@ -387,16 +414,21 @@ export function HomeScreen({
   useEffect(() => {
     setPlanSheet(false);
   }, [planSessionId]);
-  // A draft waiting for approval opens the pop-up by itself, once per write: approval is
-  // where the work stops, so the owner is shown it rather than left to find the pill.
-  const autoOpened = useRef("");
+  // A draft waiting for approval opens the pop-up by itself, once per write (remembered
+  // across reloads): approval is where the work stops, so the owner is shown it rather than
+  // left to find the pill. Only once the plan has loaded, so the pop-up never opens empty, and
+  // never for a draft whose work is all closed already.
   const draftKey =
-    planSessionId && planSt.state === "not_approved" && planSt.plan.updatedAt
+    planSessionId &&
+    planSt.state === "not_approved" &&
+    planSt.plan.updatedAt &&
+    planSt.steps.length > 0 &&
+    !planSt.allDone
       ? `${planSessionId}:${planSt.plan.updatedAt}`
       : "";
   useEffect(() => {
-    if (!draftKey || autoOpened.current === draftKey) return;
-    autoOpened.current = draftKey;
+    if (!draftKey || seenDraft(draftKey)) return;
+    markDraftSeen(draftKey);
     setPlanSheet(true);
   }, [draftKey]);
 

@@ -1632,7 +1632,6 @@ function DraftTrace({ draft }: { draft: DraftCall }): ReactNode {
   );
 }
 
-/** The plan_id of the last plan_card the chat holds. */
 /** The chat's latest plan write, from the `plan_card` views its plan tools return: which plan
  * and when. The plan pop-up re-reads the plan on a newer write and opens for a new draft. */
 export function latestPlanWrite(
