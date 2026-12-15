@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.chat_images import (
-    THIS_TURN_ONLY,
+    PICTURE_LIFETIME,
     VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
@@ -739,7 +739,7 @@ def _seen_line(scene: Scene) -> str:
     """What frames the picture a seeing model gets back: how to aim at it, if it can be
     aimed at."""
     if scene.flowing:
-        return "\n\nThe page as it stands is attached; look at it yourself." + THIS_TURN_ONLY
+        return "\n\nThe page as it stands is attached; look at it yourself." + PICTURE_LIFETIME
     pad = scene.background.pad if scene.kind == "page" else 0
     if pad:
         # The picture includes the gutter, but norm1000 runs over the content box inside it.
@@ -748,13 +748,13 @@ def _seen_line(scene: Scene) -> str:
             "\n\nThe figure as it stands is attached; look at it yourself. It includes a"
             f" {pad}px gutter on every side; you place in the {width}x{height} box inside"
             ' it, so with units="norm1000" read positions as fractions of that inner box,'
-            " not of the whole picture." + THIS_TURN_ONLY
+            " not of the whole picture." + PICTURE_LIFETIME
         )
     return (
         "\n\nThe figure as it stands is attached; look at it yourself. To aim, point at what"
         ' you see with units="norm1000": x and w run 0-1000 across the area you place in, y'
         " and h 0-1000 down it (0,0 top-left), whatever its pixel size, so no conversion is"
-        " needed." + THIS_TURN_ONLY
+        " needed." + PICTURE_LIFETIME
     )
 
 

@@ -1831,7 +1831,8 @@ class AgentLoop:
                 idx += 1
             messages.append(ToolResultMessage(results=results))
             if on_round is not None:
-                on_round(RoundRecord.of(turn, suffixes))
+                shown = {r.tool_call_id: tuple(r.images) for r in results if r.images}
+                on_round(RoundRecord.of(turn, suffixes, shown))
 
             if halt_seen is not None:
                 # A tool ENDED the turn (`ask_owner`: the note now waits on the owner).

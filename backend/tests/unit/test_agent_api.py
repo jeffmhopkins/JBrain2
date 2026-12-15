@@ -201,6 +201,13 @@ class FakeChatBlobs:
     async def get(self, sha256):  # type: ignore[no-untyped-def]
         return self.data[sha256]
 
+    async def put(self, data: bytes) -> str:
+        import hashlib
+
+        digest = hashlib.sha256(data).hexdigest()
+        self.data[digest] = data
+        return digest
+
 
 class FakeChatAttachments:
     """Just `get` (RLS modeled by membership) + `bind_to_turn`, recording binds."""
@@ -4808,6 +4815,74 @@ def test_a_local_follow_up_extends_the_previous_turns_last_prompt(
     assert last["chat_template_kwargs"]["preserve_thinking"] is True
 
 
+def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    chat_blobs: FakeChatBlobs,
+) -> None:
+    # The Twin Pizzas chat (2026-12-15): check_video's stills rode their own turn only, so the
+    # follow-up's prompt diverged at them and the engine re-read ~84k tokens from zero.
+    import base64
+
+    from jbrain.llm import LlmImage
+    from jbrain.llm.openai_compat import OpenAiCompatClient
+
+    login(client, repo)
+    _jerv_session(sessions_store)
+    still = LlmImage("image/jpeg", base64.b64encode(b"jpeg bytes of a still").decode())
+
+    async def check(arguments, ctx):  # type: ignore[no-untyped-def]
+        return ToolOutput("2 stills", images=(still, still))
+
+    client.app.state.agent_registry = registry_with_tool("check_video", check)  # type: ignore[attr-defined]
+    call = ToolCall("c1", "check_video", {"id": "v1"})
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (call,), "tool_use", LlmUsage(10, 2), reasoning="Look at it."),
+            LlmTurn("Looks right.", (), "end_turn", LlmUsage(20, 3), reasoning="Fine."),
+            LlmTurn("It is attached.", (), "end_turn", LlmUsage(30, 3), reasoning="Yes."),
+        ]
+    )
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "check the video"})
+    wire = transcript.recorded[-1]["wire"]
+    (ref, again) = wire["images"]["c1"]
+    assert ref == again and ref["media_type"] == "image/jpeg"
+    assert chat_blobs.data[ref["sha"]] == b"jpeg bytes of a still"
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "no music?"})
+    assert len(fake.stream_calls) == 3
+
+    adapter = OpenAiCompatClient("http://gateway/v1", "", provider="local")
+
+    def payload(call: dict) -> dict:
+        return adapter._converse_payload(
+            model=call["model"],
+            system=call["system"],
+            messages=call["messages"],
+            tools=call["tools"],
+            max_tokens=call["max_tokens"],
+            reasoning_effort=call["reasoning_effort"],
+            replay_reasoning=call["replay_reasoning"],
+        )
+
+    last, follow_up = payload(fake.stream_calls[1]), payload(fake.stream_calls[2])
+    n = len(last["messages"])
+    assert any(
+        part.get("type") == "image_url"
+        for m in last["messages"]
+        if isinstance(m["content"], list)
+        for part in m["content"]
+    )
+    assert follow_up["messages"][:n] == last["messages"]
+
+
 def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -4949,7 +5024,14 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
     assert not unrecorded & replayed
 
 
-def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> None:
+def _blob_request(blobs: Any = None) -> Any:
+    from types import SimpleNamespace
+
+    state = SimpleNamespace(blob_store=blobs if blobs is not None else FakeChatBlobs())
+    return SimpleNamespace(app=SimpleNamespace(state=state))
+
+
+async def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> None:
     from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
     from jbrain.api.agent import FULL_HEADROOM_TOKENS, MAX_WIRE_CHARS, _wire_record
 
@@ -4957,7 +5039,7 @@ def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> No
     acc.record_round(RoundRecord("ok", "t", "m"))
     own = {"head": [], "tail": ["q"]}
 
-    def record(**kw: Any) -> dict | None:
+    async def record(**kw: Any) -> dict | None:
         args: dict[str, Any] = {
             "agent": "jerv",
             "stop_reason": "end_turn",
@@ -4965,22 +5047,74 @@ def test_the_record_is_jerv_only_bounded_and_marks_a_turn_at_the_ceiling() -> No
             "context_window": 262_144,
             **kw,
         }
-        return _wire_record(acc, own, **args)
+        return await _wire_record(_blob_request(), acc, own, **args)
 
-    plain = record()
+    plain = await record()
     assert plain is not None and "full" not in plain
-    assert record(agent="curator") is None
+    assert await record(agent="curator") is None
     # Overflowed, or so close to the window that the follow-up could not fit: replay it cut.
-    assert record(stop_reason="context_overflow", context_used=None)["full"] is True  # type: ignore[index]
-    assert record(context_used=262_144 - FULL_HEADROOM_TOKENS)["full"] is True  # type: ignore[index]
+    over = await record(stop_reason="context_overflow", context_used=None)
+    assert over is not None and over["full"] is True
+    near = await record(context_used=262_144 - FULL_HEADROOM_TOKENS)
+    assert near is not None and near["full"] is True
     big = TranscriptAccumulator()
     big.record_round(RoundRecord("ok", "x" * MAX_WIRE_CHARS, "m"))
     assert (
-        _wire_record(
-            big, own, agent="jerv", stop_reason="end_turn", context_used=None, context_window=None
+        await _wire_record(
+            _blob_request(),
+            big,
+            own,
+            agent="jerv",
+            stop_reason="end_turn",
+            context_used=None,
+            context_window=None,
         )
         is None
     )
+
+
+async def test_a_cloud_turns_tool_pictures_are_neither_kept_nor_named() -> None:
+    import base64
+
+    from jbrain.agent.contracts import ToolCallEvent, ToolResultEvent
+    from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
+    from jbrain.api.agent import _wire_record
+    from jbrain.llm import LlmImage
+
+    def turn() -> TranscriptAccumulator:
+        acc = TranscriptAccumulator()
+        acc.feed(ToolCallEvent(id="c1", name="jcontrol", arguments={}))
+        acc.feed(ToolResultEvent(tool_call_id="c1", ok=True, summary="shot"))
+        picture = LlmImage("image/jpeg", base64.b64encode(b"screen").decode())
+        call = ToolCall("c1", "jcontrol", {})
+        acc.record_round(RoundRecord("", "t", "m", (call,), images={"c1": (picture,)}))
+        return acc
+
+    args: dict[str, Any] = {
+        "agent": "jerv",
+        "stop_reason": "end_turn",
+        "context_used": None,
+        "context_window": None,
+    }
+    cloud_blobs, local_blobs = FakeChatBlobs(), FakeChatBlobs()
+    cloud = await _wire_record(_blob_request(cloud_blobs), turn(), None, exact=False, **args)
+    local = await _wire_record(_blob_request(local_blobs), turn(), None, **args)
+    assert cloud is not None and "images" not in cloud and cloud_blobs.data == {}
+    assert (
+        local is not None and "images" in local and list(local_blobs.data.values()) == [b"screen"]
+    )
+
+
+async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
+    from jbrain.api.agent import _tool_images
+
+    blobs = FakeChatBlobs()
+    blobs.data["a" * 64] = b"kept"
+    request = _blob_request(blobs)
+    found = await _tool_images(request, {"a" * 64, "b" * 64}, can_see_images=True)
+    assert found == {"a" * 64: "a2VwdA=="}
+    # A route that cannot see was never shown them.
+    assert await _tool_images(request, {"a" * 64}, can_see_images=False) == {}
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:

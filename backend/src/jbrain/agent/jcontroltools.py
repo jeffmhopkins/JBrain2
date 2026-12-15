@@ -677,10 +677,11 @@ def build_jcontrol_handlers(
             seen = (
                 "it is shown to the owner in the chat" if show else "it is NOT shown to the owner"
             )
-            # This text is replayed on later turns without the picture, so it says so.
+            # A later turn may replay this text without the picture (a cloud route, a compacted
+            # chat), so it says so.
             how = (
-                " It is attached to this result for this turn only, scaled down: look at it"
-                " directly. On a later turn it is no longer attached; call analyze_image with"
+                " It is attached to this result, scaled down: look at it directly. A later turn"
+                " may no longer have it attached; then call analyze_image with"
                 " source_image_id set to its id, or take a new screenshot."
                 if sent
                 else " To read it, call analyze_image with source_image_id set to its id."

@@ -295,12 +295,13 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
     return buf.getvalue()
 
 
-# Said with every picture a tool hands the turn model: the bytes are never stored, so a later
-# turn replays only the result's words (`ToolResult.images`), and it must not be told the
-# picture is still there.
-THIS_TURN_ONLY = (
-    " The picture rides this result for this turn only: put what matters about it in your"
-    " reply, because a later turn gets only these words (re-read it then with analyze_image)."
+# Said with every picture a tool hands the turn model. A later turn on the same local model
+# sees it again (`history_replay`, so the follow-up extends the cached prompt), but a cloud
+# route, another model or a compacted chat replays only the result's words.
+PICTURE_LIFETIME = (
+    " The picture rides this result while this chat stays on this model, until it is compacted:"
+    " put what matters about it in your reply, because then only these words remain (re-read"
+    " it with analyze_image)."
 )
 
 # The long side a tool's picture is shown to a vision-capable turn model at: the encoder's

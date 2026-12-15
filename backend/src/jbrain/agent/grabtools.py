@@ -37,8 +37,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import TurnAttachmentRepo, is_video_media_type
 from jbrain.agent.chat_images import (
+    PICTURE_LIFETIME,
     PROVENANCE_FRAME,
-    THIS_TURN_ONLY,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -213,7 +213,7 @@ def build_grab_frame_handlers(
             )
             if question:
                 summary += f" Answer from it: {question}"
-            summary += THIS_TURN_ONLY
+            summary += PICTURE_LIFETIME
             return ToolOutput(
                 summary,
                 view=chat_image_view(row) if show else None,

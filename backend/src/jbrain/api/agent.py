@@ -14,6 +14,7 @@ never copied note bodies.
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 import time
@@ -1012,7 +1013,8 @@ def _turn_input(
     }
 
 
-def _wire_record(
+async def _wire_record(
+    request: Request,
     acc: TranscriptAccumulator,
     turn_input: dict[str, list[str]] | None,
     *,
@@ -1020,16 +1022,22 @@ def _wire_record(
     stop_reason: str,
     context_used: int | None,
     context_window: int | None,
+    exact: bool = True,
 ) -> dict[str, Any] | None:
     """The turn as the model was sent it, for the exact replay — kept only for the persona
     whose history replays it (jerv), and only within `MAX_WIRE_CHARS`. A turn that ended at
     the slot's ceiling (overflowed, or within `FULL_HEADROOM_TOKENS` of the window) is marked
-    `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead."""
+    `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
+    The pictures its results showed the model go to the blob store, which the wire names by
+    digest, so the next turn shows them again; only on the `exact` (local) route, the one
+    that replays them: a cloud turn's pictures are neither kept nor named."""
     if agent != "jerv":
         return None
     wire = acc.wire(turn_input)
     if wire is None:
         return None
+    if not exact:
+        wire.pop("images", None)
     near_full = (
         context_used is not None
         and context_window is not None
@@ -1039,7 +1047,33 @@ def _wire_record(
         wire["full"] = True
     if len(json.dumps(wire)) > MAX_WIRE_CHARS:
         return None
+    blobs = get_blob_store(request)
+    for data in acc.tool_image_blobs().values() if "images" in wire else ():
+        try:
+            await blobs.put(data)
+        except Exception:  # noqa: BLE001 - the replay shows a result whose picture is gone without it
+            log.warning("agent.tool_image_unstored", exc_info=True)
     return wire
+
+
+async def _tool_images(
+    request: Request, digests: set[str], *, can_see_images: bool
+) -> dict[str, str]:
+    """The stored tool pictures an exact replay shows again, base64 by digest. None for a route that
+    cannot see: it was never shown them. One that cannot be read is left out, and its result
+    replays without its pictures."""
+    if not can_see_images or not digests:
+        return {}
+    blobs = get_blob_store(request)
+    out: dict[str, str] = {}
+    for sha in sorted(digests):
+        try:
+            data = await blobs.get(sha)
+        except Exception:  # noqa: BLE001 - a missing picture costs one re-read, not the turn
+            log.warning("agent.tool_image_unread", sha=sha, exc_info=True)
+            continue
+        out[sha] = base64.b64encode(data).decode()
+    return out
 
 
 async def _disk_conversation_key(
@@ -1115,6 +1149,7 @@ async def _replayed_history(
     pending_chars: int = 0,
     compact_now: bool = False,
     override: CompactOverride | None = None,
+    can_see_images: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
@@ -1122,7 +1157,8 @@ async def _replayed_history(
     failing. `exact` (a local route) replays each recorded turn exactly as it was sent
     (`history_replay.build`) and compacts against `context_window`, the turn's slot cap;
     `pending_chars` is the owner's new message, which the stored rows do not hold yet;
-    `compact_now` is the owner's Compact now; `override` the owner's own levels."""
+    `compact_now` is the owner's Compact now; `override` the owner's own levels;
+    `can_see_images` whether the turn model is shown the pictures earlier results returned."""
     try:
         turns = await get_agent_transcript(request).load(ctx, session_id, with_wire=True)
         sessions = get_agent_sessions(request)
@@ -1139,7 +1175,16 @@ async def _replayed_history(
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
             log.info("agent.replay_floor_advanced", session=session_id, floor=moved)
-        return history_replay.build(turns, moved, exact=exact), moved != floor
+        images = (
+            await _tool_images(
+                request,
+                history_replay.image_digests(turns, moved),
+                can_see_images=can_see_images,
+            )
+            if exact
+            else {}
+        )
+        return history_replay.build(turns, moved, exact=exact, images=images), moved != floor
     except Exception:  # noqa: BLE001 - the owner's turn must never fail on its history
         log.warning("agent.history_replay_unread", session=session_id, exc_info=True)
         return None
@@ -1532,16 +1577,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                 video_budget -= clip.tokens
     # A jerv chat's earlier turns replay their tool calls and results, not just their prose
     # (docs/plans/TOOL_RESULT_REPLAY_PLAN.md); None falls back to the client's text history.
+    exact_route = await _exact_replay(router, model_override)
     replay = (
         await _replayed_history(
             request,
             owner_ctx,
             session.id,
-            exact=await _exact_replay(router, model_override),
+            exact=exact_route,
             context_window=context_window,
             pending_chars=len(body.message),
             compact_now=body.compact,
             override=await _compact_override(request, owner_ctx),
+            can_see_images=can_see_images,
         )
         if session.agent == "jerv"
         else None
@@ -2099,13 +2146,15 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     body.attachment_ids,
                     acc.reasoning_text,
                     omit_user_turn=body.deferred_outcome,
-                    wire=_wire_record(
+                    wire=await _wire_record(
+                        request,
                         acc,
                         turn_input,
                         agent=session.agent,
                         stop_reason=stop_reason,
                         context_used=last_context_used,
                         context_window=context_window,
+                        exact=exact_route,
                     ),
                 )
                 # Persist the turn's context fill so the meter restores on reopen
@@ -2215,13 +2264,15 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             body.attachment_ids,
                             acc.reasoning_text,
                             omit_user_turn=body.deferred_outcome,
-                            wire=_wire_record(
+                            wire=await _wire_record(
+                                request,
                                 acc,
                                 turn_input,
                                 agent=session.agent,
                                 stop_reason=stop_reason,
                                 context_used=last_context_used,
                                 context_window=context_window,
+                                exact=exact_route,
                             ),
                         )
                 with contextlib.suppress(Exception):

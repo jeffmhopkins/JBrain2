@@ -140,6 +140,13 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         ),
         "a video's picture, clip, track, narration or audio data",
     ),
+    # The pictures a jerv turn's tool results showed the model, named only inside the turn's
+    # replay record so the next turn can show them again (agent/history_replay.py).
+    BlobRef(
+        "app.agent_turns",
+        _frames("wire", "$.images.*[*].sha"),
+        "a picture a chat's tool showed the model",
+    ),
     BlobRef("app.jlaunch_runs", "artifact_sha256 = :sha", "a jlaunch build artifact"),
     # MISSED WHEN 0208 ADDED IT, which is precisely the failure this module's header
     # describes: the migration that adds a blob column must add the row in the same PR, and

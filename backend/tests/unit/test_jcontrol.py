@@ -408,8 +408,8 @@ async def test_a_model_that_can_see_gets_the_screenshot_itself(
     assert len(out.images) == 1 and out.images[0].media_type == "image/png"
     assert base64.b64decode(out.images[0].data) == _png()
     # Replayed later without the picture, so the text must not claim it is still there.
-    assert "attached to this result for this turn only" in out
-    assert "On a later turn it is no longer attached" in out
+    assert "It is attached to this result" in out
+    assert "A later turn may no longer have it attached" in out
 
 
 def test_a_huge_screenshot_is_scaled_for_the_model() -> None:

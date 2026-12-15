@@ -6,7 +6,7 @@ import dataclasses
 from jbrain.agent import history_replay as hr
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.transcript_store import TurnRecord
-from jbrain.llm import AssistantMessage, ToolResultMessage, UserMessage
+from jbrain.llm import AssistantMessage, LlmImage, ToolResultMessage, UserMessage
 
 
 def _step(i: str, name: str = "grab_frame", *, offset: int = 0, summary: str = "", ok=True):  # type: ignore[no-untyped-def]
@@ -228,6 +228,76 @@ def test_before_the_floor_an_exact_turn_is_compacted_like_any_other() -> None:
     assert user.messages == (UserMessage(text="what numbers?"),) and user.tail == ()
     assert all(not getattr(x, "reasoning", "") for x in assistant.messages)
     assert assistant.messages[1].results[0].content == hr.STUB  # type: ignore[union-attr]
+
+
+def _pictured() -> list[TurnRecord]:
+    turns = _wired()
+    wire = {
+        **(turns[1].wire or {}),
+        "images": {
+            "b": [
+                {"media_type": "image/jpeg", "sha": "s1"},
+                {"media_type": "image/png", "sha": "s2"},
+            ]
+        },
+    }
+    return [turns[0], dataclasses.replace(turns[1], wire=wire)]
+
+
+def test_a_result_that_showed_pictures_shows_them_again() -> None:
+    turns = _pictured()
+    assert hr.image_digests(turns, 0) == {"s1", "s2"}
+    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    shown = [
+        r.images for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
+    ]
+    assert shown == [(), (LlmImage("image/jpeg", "AAA="), LlmImage("image/png", "BBB=")), ()]
+
+
+def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
+    (_, assistant) = hr.build(_pictured(), 0, exact=True, images={"s1": "AAA="})
+    assert all(
+        r.images == ()
+        for m in assistant.messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+    )
+
+
+def test_a_compacted_turn_names_and_shows_no_pictures() -> None:
+    turns = _pictured()
+    assert hr.image_digests(turns, 3) == set()
+    (_, assistant) = hr.build(turns, 3, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    assert all(
+        r.images == ()
+        for m in assistant.messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+    )
+
+
+def test_a_malformed_picture_record_replays_the_result_without_it() -> None:
+    turns = _pictured()
+    broken = {**(turns[1].wire or {}), "images": {"b": [{"sha": "s1"}], "c": "nope"}}
+    turns[1] = dataclasses.replace(turns[1], wire=broken)
+    assert hr.image_digests(turns, 0) == set()
+    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA="})
+    assert all(
+        r.images == ()
+        for m in assistant.messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+    )
+
+
+def test_a_replayed_picture_counts_toward_the_prompt_size() -> None:
+    plain, pictured = _wired()[1], _pictured()[1]
+    extra = 2 * hr.PICTURE_TOKENS * hr.CHARS_PER_TOKEN
+    assert hr._turn_chars(pictured, exact=True) == hr._turn_chars(plain, exact=True) + extra
+    # Compacting the turn takes its pictures off the estimate too.
+    before, _ = hr.prompt_tokens(_pictured(), 0)
+    after, _ = hr.prompt_tokens(_pictured(), 3)
+    assert before - after >= 2 * hr.PICTURE_TOKENS
 
 
 def test_a_cloud_route_keeps_the_prose_replay() -> None:
