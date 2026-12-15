@@ -436,10 +436,10 @@ def _continuations(transcript: _Transcript) -> PlanContinuationRunner:
 
 async def test_a_plan_continuation_seeds_from_the_transcript_not_the_plan() -> None:
     turns = [TurnRecord(role="user", content="plan a trip using https://owner-site.com", seq=1)]
-    seen = await _continuations(_Transcript(turns))._seen_sites(OWNER, "s1")
-    assert seen is not None and seen.allows("https://owner-site.com/")
+    read = await _continuations(_Transcript(turns))._turns(OWNER, "s1")
+    assert read is not None and transcript_sites(read).allows("https://owner-site.com/")
     # Unreadable: None, and the loop falls back to scanning the conversation.
-    assert await _continuations(_Transcript(None))._seen_sites(OWNER, "s1") is None
+    assert await _continuations(_Transcript(None))._turns(OWNER, "s1") is None
 
 
 async def test_a_reopened_chat_keeps_its_history_sites_and_compacted_ones() -> None:
