@@ -22,7 +22,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain.coder import llm_route
+from jbrain.coder import llm_route, request_check
 from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
 from jbrain.coder.request_check import canonical
 from jbrain.llm import gpu_guard, local_catalog
@@ -749,6 +749,7 @@ class _Runner:
         self.counted: list[str] = []
         self.usage: list[tuple[str, dict[str, Any]]] = []
         self.busy: list[str] = []
+        self.steps: list[tuple[bool, bool]] = []
 
     def note_busy(self, sid: str) -> None:
         self.busy.append(sid)
@@ -760,8 +761,9 @@ class _Runner:
         self.admitted.append(sid)
         return self.refuse
 
-    def count_completion(self, sid: str) -> None:
+    def count_completion(self, sid: str, *, small: bool = False, compaction: bool = False) -> None:
         self.counted.append(sid)
+        self.steps.append((small, compaction))
 
     def on_usage(self, sid: str, usage: dict[str, Any]) -> None:
         self.usage.append((sid, usage))
@@ -796,6 +798,28 @@ def test_a_session_s_usage_reaches_the_runner() -> None:
     assert runner.admitted == ["sessionsid1"] and runner.counted == ["sessionsid1"]
     assert runner.usage[0][0] == "sessionsid1"
     assert runner.usage[0][1]["prompt_tokens"] == 70
+    assert runner.steps == [(False, False)]
+
+
+def test_a_compaction_call_is_told_to_the_runner_as_one() -> None:
+    body = {"choices": [], "usage": {"prompt_tokens": 70, "completion_tokens": 2}}
+    app, _ = _session_app()
+    app.state.jcode_llm_client_factory = Upstream([json.dumps(body).encode()]).factory
+    runner = _Runner()
+    app.state.coder_runner = runner
+    system = {"role": "system", "content": request_check.COMPACTION_SYSTEM}
+    payload = {**_body(), "messages": [system, {"role": "user", "content": "summarize"}]}
+    assert _client(app).post(URL, json=payload, headers=SESSION_AUTH).status_code == 200
+    assert runner.steps == [(False, True)]
+    # A subagent child's call runs beside the session's steps, never as one.
+    child = {
+        **SESSION_AUTH,
+        "x-opencode-session-id": "ses_child",
+        "x-opencode-parent-session-id": "ses_root",
+    }
+    app.state.jcode_llm_client_factory = Upstream([json.dumps(body).encode()]).factory
+    assert _client(app).post(URL, json=_body(), headers=child).status_code == 200
+    assert runner.steps[-1] == (True, False)
 
 
 def test_a_completion_the_model_server_answers_busy_is_not_charged() -> None:

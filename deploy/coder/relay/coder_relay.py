@@ -56,6 +56,7 @@ import sys
 import termios
 import threading
 from collections.abc import Mapping, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
 log = logging.getLogger("coder-relay")
@@ -101,6 +102,15 @@ PREVIEW_PORTS = range(5173, 5200)
 DESKTOP_ARGV = ("/usr/local/bin/coder-desktop",)
 DESKTOP_CONFIG = "/opt/coder/opencode-desktop.json"
 DESKTOP_CONFIG_CAP = 16 * 1024
+# The window OpenCode compacts against, from CODER_CONTEXT (the jcode slot's cap, which
+# the supervisor sets): the image's config names a fixed 64k, which compacted a session
+# every ~32k tokens on a slot that holds far more. Bounded as the supervisor bounds it.
+CONTEXT_RANGE = range(4096, (1 << 20) + 1)
+# The image config's output limit, kept to a quarter of a small window: OpenCode compacts
+# once a prompt passes the window less the output, so 32k of a 32k window is every step.
+CONTEXT_OUTPUT = 32768
+# Checked as the supervisor checks it before it is a key in the agent's config.
+MODEL_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # A launcher that ran this long before it died starts its backoff again.
 DESKTOP_STABLE_S = 60.0
 DESKTOP_BACKOFF_S = (2.0, 5.0, 15.0, 30.0, 60.0)
@@ -167,6 +177,9 @@ class Config:
     # Empty without the desktop; `main` sets both from CODER_DESKTOP.
     desktop: tuple[str, ...] = ()
     desktop_config: str = DESKTOP_CONFIG
+    # The session model and its window for OpenCode; no window keeps the image config's.
+    model: str = ""
+    context: int | None = None
     apt_restore: str = "/usr/local/bin/coder-apt-restore"
     # Off in tests that fake the agent; `main` turns it on: the agent then serves its
     # HTTP API on a loopback port the relay picks, and `SubagentTap` reads its events.
@@ -603,7 +616,7 @@ class Agent:
         if not os.path.isdir(cwd):
             cwd = self.config.home
         env = dict(os.environ, HOME=self.config.home)
-        overlay = desktop_overlay(self.config)
+        overlay = agent_overlay(self.config)
         if overlay is not None:
             env["OPENCODE_CONFIG_CONTENT"] = overlay
         argv = list(self.config.acp)
@@ -1039,6 +1052,39 @@ def desktop_overlay(config: Config) -> str | None:
         log.warning("desktop config left out: %s", exc)
         return None
     return text
+
+
+def parse_context(value: str | None) -> int | None:
+    """CODER_CONTEXT as a window, or None (unset, or not one the supervisor sends)."""
+    try:
+        window = int(value or "")
+    except ValueError:
+        return None
+    return window if window in CONTEXT_RANGE else None
+
+
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def agent_overlay(config: Config) -> str | None:
+    """OPENCODE_CONFIG_CONTENT: the desktop's overlay, and the model's real window. The
+    desktop's text goes as it was read when there is no window to add."""
+    desktop = desktop_overlay(config)
+    if config.context is None or not MODEL_NAME_RE.fullmatch(config.model):
+        return desktop
+    # The model named outright: nothing shows OpenCode expands `{env:…}` in this overlay
+    # as it does in the config file, and an unexpanded key would set a model no one runs.
+    output = min(CONTEXT_OUTPUT, config.context // 4)
+    limit = {"context": config.context, "output": output}
+    window = {"provider": {"jbrain": {"models": {config.model: {"limit": limit}}}}}
+    return json.dumps(_merge(json.loads(desktop) if desktop else {}, window))
 
 
 class Desktop:
@@ -1609,7 +1655,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         log.error("usage: coder-relay [--check]")
         return 2
     desktop = os.environ.get("CODER_DESKTOP") == "1"
-    config = Config(desktop=DESKTOP_ARGV if desktop else (), subagent_tap=True)
+    config = Config(
+        desktop=DESKTOP_ARGV if desktop else (),
+        model=os.environ.get("CODER_MODEL", ""),
+        context=parse_context(os.environ.get("CODER_CONTEXT")),
+        subagent_tap=True,
+    )
     asyncio.run(run(config))
     return 0
 

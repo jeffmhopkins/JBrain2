@@ -19,7 +19,9 @@ from typing import Any
 import pytest
 
 from jbrain.coder import acp_client
+from jbrain.coder import acp_translate as tr
 from jbrain.coder import runner as rn
+from jbrain.coder import sessions as cs
 from jbrain.coder.acp_translate import Translator
 from jbrain.coder.runner import CoderRunner, CoderTurn, TurnRefused
 from jbrain.coder.sessions import CoderRefused
@@ -69,6 +71,9 @@ class Agent:
         self.new_result: dict[str, Any] | None = None
         self.boot = "boot-1"
         self.resume_hangs = False
+        self.mode: str | None = None
+        self.mode_error: dict[str, Any] | None = None
+        self.mode_exits = False
 
     # --- writing ---
 
@@ -118,6 +123,14 @@ class Agent:
             if self.load_fails:
                 self.reply(msg["id"], error={"code": 1, "message": "no such session"})
             elif not self.load_hangs:
+                self.reply(msg["id"], {})
+        elif method == "session/set_mode":
+            if self.mode_exits:
+                self.emit({"relay": "exit", "code": 1}, acp_client.KIND_RELAY)
+            elif self.mode_error is not None:
+                self.reply(msg["id"], error=self.mode_error)
+            else:
+                self.mode = msg["params"]["modeId"]
                 self.reply(msg["id"], {})
         elif method == "session/prompt":
             self.prompt = msg
@@ -407,6 +420,61 @@ async def test_a_second_turn_keeps_the_agent_s_session() -> None:
     await _finish(live)
     assert agent.methods().count("initialize") == 1
     assert agent.methods().count("session/prompt") == 2
+
+
+async def test_the_owner_s_mode_is_set_on_the_agent_before_every_prompt() -> None:
+    agent = Agent()
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "plan it", max_live=2, mode="plan")
+    await _finish(live)
+    assert agent.methods() == ["initialize", "session/new", "session/set_mode", "session/prompt"]
+    set_mode = agent.received[2]
+    assert set_mode["params"] == {"sessionId": "ses_new", "modeId": "plan"}
+    # Sent again on a known session: OpenCode keeps the mode in memory only.
+    _, live = await runner.start_turn(OWNER, CHAT, "build it", max_live=2, mode="build")
+    await _finish(live)
+    assert agent.methods()[-2:] == ["session/set_mode", "session/prompt"]
+    assert agent.mode == "build" and _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_a_refused_plan_mode_never_falls_through_to_a_building_turn() -> None:
+    agent = Agent()
+    agent.mode_error = {"code": -32602, "message": "Invalid mode"}
+    runlog = RunLog()
+    runner = await _booted(_runner(agent, runlog=runlog))
+    run_id, live = await runner.start_turn(OWNER, CHAT, "plan it", max_live=2, mode="plan")
+    await _finish(live)
+    assert "session/prompt" not in agent.methods()
+    assert _events(live)[-1] == {"type": "done", "stop_reason": "interrupted"}
+    assert live.reason is not None and "plan mode" in live.reason
+    assert runlog.runs[run_id]["status"] == "error"
+
+
+async def test_a_refused_build_mode_still_runs_the_turn() -> None:
+    agent = Agent()
+    agent.mode_error = {"code": -32602, "message": "Invalid mode"}
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "go", max_live=2, mode="build")
+    await _finish(live)
+    assert agent.methods()[-1] == "session/prompt"
+    assert _events(live)[-1]["stop_reason"] == "end_turn"
+
+
+async def test_an_agent_gone_at_set_mode_interrupts_even_a_build_turn() -> None:
+    agent = Agent()
+    agent.mode_exits = True
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "go", max_live=2, mode="build")
+    await _finish(live)
+    assert "session/prompt" not in agent.methods()
+    assert _events(live)[-1]["stop_reason"] == "interrupted"
+
+
+async def test_an_unknown_mode_is_refused_before_the_turn_opens() -> None:
+    runner = await _booted(_runner(Agent()))
+    with pytest.raises(TurnRefused) as exc:
+        await runner.start_turn(OWNER, CHAT, "x", max_live=2, mode="yolo")
+    assert exc.value.status == 422
 
 
 async def test_a_restarted_agent_resumes_the_session_when_advertised() -> None:
@@ -720,6 +788,48 @@ async def test_an_unexpected_failure_closes_the_turn_as_an_error() -> None:
     assert live.reason == "RuntimeError: bug"
 
 
+async def test_a_compaction_step_folds_its_summary_into_one_row() -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    runner.count_completion(SID, compaction=True)
+    # A title call beside it is not a step: the row stays open.
+    runner.count_completion(SID, small=True)
+    agent.notify(chunk("## Objective\n- ship it"))
+    await asyncio.sleep(0.05)
+    assert agent.prompt is not None
+    agent.reply(agent.prompt["id"], {"stopReason": "end_turn"})
+    await _finish(live)
+    events = _events(live)
+    texts = "".join(e["text"] for e in events if e["type"] == "text_delta")
+    assert "Objective" not in texts
+    calls = [e for e in events if e["type"] == "tool_call"]
+    assert calls[-1] == {
+        "type": "tool_call",
+        "id": "jbrain-compaction-1",
+        "name": "coder.compact",
+        "arguments": {},
+    }
+    results = {e["tool_call_id"]: e for e in events if e["type"] == "tool_result"}
+    folded = results["jbrain-compaction-1"]
+    assert folded["ok"] is True and folded["summary"] == "## Objective\n- ship it"
+    assert results["c1"]["summary"] == "(interrupted)"
+
+
+async def test_a_step_past_the_call_cap_truncates_the_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agent = Agent(on_prompt=Agent.hang)
+    runner = await _booted(_runner(agent))
+    _, live = await runner.start_turn(OWNER, CHAT, "x", max_live=2)
+    await _until(lambda: "tool_call" in _types(live))
+    monkeypatch.setattr(tr, "MAX_CALLS_PER_TURN", 1)
+    runner.count_completion(SID, compaction=True)
+    await _finish(live)
+    assert _events(live)[-1]["stop_reason"] == "truncated"
+
+
 # --- what the model route asks -----------------------------------------------------------
 
 
@@ -771,10 +881,10 @@ async def test_a_subagent_streams_into_its_task_call_s_fan(
 
 def test_context_window_is_the_jcode_slot_s_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     pool = SimpleNamespace(cap=lambda role: 131072)
-    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: pool)
+    monkeypatch.setattr(cs.local_catalog, "pool_of", lambda model: pool)
     assert rn.context_window("m") == 131072
-    monkeypatch.setattr(rn.local_catalog, "pool_of", lambda model: None)
-    monkeypatch.setattr(rn.local_catalog, "context_window", lambda model: 32768)
+    monkeypatch.setattr(cs.local_catalog, "pool_of", lambda model: None)
+    monkeypatch.setattr(cs.local_catalog, "context_window", lambda model: 32768)
     assert rn.context_window("m") == 32768
 
 

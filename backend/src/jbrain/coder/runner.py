@@ -12,9 +12,10 @@ the stranded-run reapers skip.
 from now on (`FROM_NOW`); make sure OpenCode has the session's ACP session (initialize, then
 `session/resume` when advertised, else `session/load` with its replay consumed outside the
 turn under the turn's caps and 60 s, else a fresh `session/new` whose first prompt carries a
-summary of the last turns); record the relay sequence the turn starts after
-(`turn_start_seq`) with only the after-window open; send `session/prompt` under the
-deterministic id `prompt-<start seq>`, and only then grant the turn its minutes in
+summary of the last turns); set the owner's Plan/Build pick with `session/set_mode` (every
+turn, since OpenCode holds a session's mode in memory only); record the relay sequence the
+turn starts after (`turn_start_seq`) with only the after-window open; send `session/prompt`
+under the deterministic id `prompt-<start seq>`, and only then grant the turn its minutes in
 `turn_open_until`; translate every update into chat events (`acp_translate`). The turn ends
 on the prompt's answer, an owner Stop (ACP `session/cancel`, and the session's in-flight
 completions aborted from the api side), a cap (20,000 frames, 48 MiB raw, 8 MiB translated),
@@ -73,12 +74,11 @@ from jbrain.coder.sessions import (
     CoderDeps,
     CoderRefused,
     SandboxRow,
+    context_window,
     gateway_base,
     owner_ctx,
 )
 from jbrain.db.session import SessionContext
-from jbrain.llm import local_catalog
-from jbrain.llm.slot_roles import JCODE_ROLE
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +92,10 @@ GRACE_COMPLETIONS: Final = 4
 GRACE_TOMBSTONE_S: Final = 24 * 3600.0
 LOAD_TIMEOUT_S: Final = 60.0
 RPC_TIMEOUT_S: Final = 60.0
+# The OpenCode primary agents a turn may run as (its ACP session modes): build is its default,
+# plan its no-edit agent (`deploy/coder/opencode.json`'s `agent.plan`: a guardrail against an
+# early edit, not a boundary; the sandbox is that).
+MODES: Final = frozenset({"build", "plan"})
 CANCEL_WAIT_S: Final = 30.0
 TICK_S: Final = 1.0
 # How often a turn re-writes `turn_open_until` while an update holds it.
@@ -135,12 +139,6 @@ def valid_acp_id(value: object) -> str | None:
     if isinstance(value, str) and 0 < len(value) <= MAX_ACP_ID and value.isprintable():
         return value
     return None
-
-
-def context_window(model: str) -> int:
-    """The meter's denominator: the jcode slot's cap on a pooled model."""
-    pool = local_catalog.pool_of(model)
-    return pool.cap(JCODE_ROLE) if pool is not None else local_catalog.context_window(model)
 
 
 # The most of an interruption's reason a turn keeps (a stderr tail plus its framing).
@@ -233,9 +231,11 @@ class _Turn:
     completions: int = 0
     counted_s: float = 0.0
     acp_id: str | None = None
+    mode: str | None = None
     ended: asyncio.Event = field(default_factory=asyncio.Event)
     end_reason: str = ""
-    # The turn's translator, once it is driven: a subagent's usage needs its child map.
+    # The turn's translator, once it is driven: a subagent's usage needs its child map,
+    # and a main completion's start is a step of it (`count_completion`).
     translator: Translator | None = None
 
 
@@ -354,14 +354,21 @@ class CoderRunner:
         grace = self.grace[sid] = _Grace(now + GRACE.total_seconds(), GRACE_COMPLETIONS)
         return grace
 
-    def count_completion(self, sid: str) -> None:
+    def count_completion(self, sid: str, *, small: bool = False, compaction: bool = False) -> None:
         """The model began answering one of the session's completions: charge the turn, or
         the after-window. Counted then, not when the completion ends, so one the sandbox
-        abandons mid-stream is charged too."""
+        abandons mid-stream is charged too. A main-model one is also the turn's next step
+        (`Translator.step`); `small` is one that runs beside the steps (a `coder-small`
+        title, a subagent child's call), not as one."""
         self.busy.pop(sid, None)
         turn = self.turns.get(sid)
         if turn is not None:
             turn.completions += 1
+            if not small and turn.translator is not None:
+                try:
+                    self._emit(turn, turn.translator.step(compaction=compaction))
+                except TurnCapExceeded:
+                    self._end(turn, "truncated")
             return
         grace = self.grace.get(sid)
         if grace is not None:
@@ -416,11 +423,16 @@ class CoderRunner:
         *,
         max_live: int,
         attach: Attachments | None = None,
+        mode: str | None = None,
     ) -> tuple[str, CoderTurn]:
         """Open a run and start driving one owner message. CoderRefused-like ValueError
         texts are the caller's 409 details. `attach` puts the owner's files into the
         sandbox once the turn is sure to start, and its note and images ride the prompt
-        (not the recorded message, which keeps the files as its attachments instead)."""
+        (not the recorded message, which keeps the files as its attachments instead).
+        `mode` is the owner's Plan/Build pick (`MODES`), set on the agent before the
+        prompt; None leaves it as it is."""
+        if mode is not None and mode not in MODES:
+            raise TurnRefused(422, "unknown Coder mode")
         ctx = owner_ctx(principal_id)
         row = await self.deps.repo.by_session(ctx, session_id)
         if row is None:
@@ -446,7 +458,14 @@ class CoderRunner:
             if not prompt_fits(message + note, images):
                 raise TurnRefused(413, "this message is too long to send to the agent")
             return await self._open(
-                ctx, row, session_id, message, prompt=message + note, images=images, attach=attach
+                ctx,
+                row,
+                session_id,
+                message,
+                prompt=message + note,
+                images=images,
+                attach=attach,
+                mode=mode,
             )
         finally:
             self.opening.discard(row.sid)
@@ -461,6 +480,7 @@ class CoderRunner:
         prompt: str,
         images: Sequence[str] = (),
         attach: Attachments | None,
+        mode: str | None = None,
     ) -> tuple[str, CoderTurn]:
         limits = await self.deps.limits()
         run_id = await self.runlog.start(
@@ -478,6 +498,7 @@ class CoderRunner:
             model=row.model,
             max_completions=limits.turn_max_completions,
             max_seconds=limits.turn_max_minutes * 60.0,
+            mode=mode,
         )
         with contextlib.suppress(Exception):
             await self.deps.repo.touch(ctx, row.sid)
@@ -569,6 +590,8 @@ class CoderRunner:
                 assert message is not None
                 hello = await conn.start(FROM_NOW)
                 note = await self._ensure_session(conn, turn, row, hello)
+                if turn.mode is not None:
+                    await self._set_mode(conn, turn)
                 conn.count()
                 start_seq = max(conn.last_seq, int(hello.get("next", 1)) - 1)
                 # Opened with no budget (the after-window alone) until the prompt is sent:
@@ -708,11 +731,16 @@ class CoderRunner:
         status: str,
     ) -> None:
         ctx = owner_ctx(turn.owner_id)
+        # A completion starting from here (the after-window) is no step of this turn: its
+        # row would follow the turn's `done` and never close.
+        turn.translator = None
         if status != "done":
             self.deps.registry.abort_streams(turn.sid)
         # A normal end leaves its streams (OpenCode's title call) to finish inside the
         # after-window, which is bounded here in memory, whatever the row's close does.
         self._open_grace(turn.sid, time.monotonic())
+        if status == "done":
+            self._emit(turn, translator.finish())
         self._emit(turn, translator.interrupted())
         note = END_NOTES.get(stop_reason)
         if note is not None:
@@ -793,6 +821,24 @@ class CoderRunner:
         turn.acp_id = acp_id
         self.agents[row.sid] = (generation, acp_id)
         return note
+
+    async def _set_mode(self, conn: AcpConnection, turn: _Turn) -> None:
+        """Put the agent in the turn's mode. Sent every turn, never cached: OpenCode keeps a
+        session's mode in memory only and announces no change of it, so after a restart or
+        a reload the agent's mode is unknown until it is set again."""
+        try:
+            await conn.request(
+                "session/set_mode",
+                {"sessionId": turn.acp_id, "modeId": turn.mode},
+                wait_s=RPC_TIMEOUT_S,
+            )
+        except AgentGone:
+            raise
+        except (AcpError, TimeoutError) as exc:
+            if turn.mode == "plan":
+                # Never fall through to a turn that builds when the owner asked for a plan.
+                raise AcpError(f"the agent could not switch to plan mode: {exc}") from None
+            log.info("coder.acp_set_mode_failed sid=%s reason=%r", turn.sid, exc)
 
     async def _load(self, conn: AcpConnection, params: dict[str, Any]) -> bool:
         """`session/load`, its replayed history consumed (never emitted: `turn.acp_id` is

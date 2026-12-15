@@ -53,6 +53,7 @@ from jbrain.llm import local_catalog
 from jbrain.llm.admission import Phase
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError
+from jbrain.llm.slot_roles import JCODE_ROLE
 from jbrain.settings_store import CoderSettings
 
 log = logging.getLogger(__name__)
@@ -144,6 +145,13 @@ def validate_branch(branch: str) -> str:
     if not isinstance(branch, str) or not _BRANCH_RE.fullmatch(branch) or branch[0] == "-":
         raise CoderRefused(422, "malformed branch name")
     return branch
+
+
+def context_window(model: str) -> int:
+    """The jcode slot's cap on a pooled model: the most one Coder prompt can hold. The
+    context meter's denominator, and the window OpenCode is told to compact against."""
+    pool = local_catalog.pool_of(model)
+    return pool.cap(JCODE_ROLE) if pool is not None else local_catalog.context_window(model)
 
 
 def gateway_base(ip: object) -> str:
@@ -788,6 +796,7 @@ async def launch(
                     model_token=prepared.model_token,
                     relay_secret=secret,
                     model=row.model,
+                    context=context_window(row.model),
                     desktop=row.desktop,
                 )
                 base = gateway_base(out.get("gateway_ip"))

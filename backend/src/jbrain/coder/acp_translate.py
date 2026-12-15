@@ -108,6 +108,11 @@ WRITE_TOOL: Final = "write"
 # The jbrain MCP server's question for the owner, as OpenCode names an MCP tool
 # (`<server>_<tool>`): its checked input becomes the ask card once the call completes.
 ASK_TOOL: Final = "jbrain_ask"
+# OpenCode's context compaction, shown as one row (the frontend's `coder.compact` label)
+# whose result is the summary, rather than as the reply it would otherwise stream as. Its id
+# prefix is refused on an ACP call (`_tool_id`), so a sandbox's own call cannot take it.
+COMPACT_TOOL: Final = "coder.compact"
+COMPACT_ID: Final = "jbrain-compaction-"
 # How many open calls' inputs are kept at once (a write's up to the 1 MiB side cap each).
 MAX_KEPT_INPUTS: Final = 8
 # A `task` call's child sessions, as the relay's subagent tap forwards them: at most this
@@ -168,7 +173,12 @@ def _locations(value: object) -> list[str]:
 
 
 def _tool_id(value: object) -> str | None:
-    if isinstance(value, str) and 0 < len(value) <= MAX_ID and value.isprintable():
+    if (
+        isinstance(value, str)
+        and 0 < len(value) <= MAX_ID
+        and value.isprintable()
+        and not value.startswith(COMPACT_ID)
+    ):
         return value
     return None
 
@@ -293,6 +303,10 @@ class Translator:
         # called since: see `_text_delta`.
         self.text_end = ""
         self.tool_since_text = False
+        # The open compaction row, and the summary streamed into it so far (its tail).
+        self.compact_id: str | None = None
+        self.summary = ""
+        self.compactions = 0
         # A subagent child -> the task call it answers; its steps so far, its answer's
         # tail, and the children already settled.
         self.children: dict[str, str] = {}
@@ -306,6 +320,13 @@ class Translator:
             raise TurnCapExceeded
         return events
 
+    def _swallow(self, text: str) -> None:
+        """Folded text still counts toward the turn's cap: a sandbox that fakes a
+        compaction and streams on must be cut as one that streams prose is."""
+        self.size += len(text)
+        if self.size > self.cap:
+            raise TurnCapExceeded
+
     async def feed(self, update: object) -> list[ChatEvent]:
         """The chat events for one `session/update`'s `update` object."""
         if not isinstance(update, dict):
@@ -314,9 +335,17 @@ class Translator:
         kind = update.get("sessionUpdate")
         if kind == "agent_message_chunk":
             text = _content_text(update.get("content"))
+            if self.compact_id is not None:
+                self._swallow(text)
+                # One past the cap, so `end_compaction`'s `tail` still sees a cut.
+                self.summary = (self.summary + text)[-(OUTPUT_TAIL + 1) :]
+                return []
             return self._charge([self._text_delta(text)]) if text else []
         if kind == "agent_thought_chunk":
             text = _content_text(update.get("content"))
+            if self.compact_id is not None:
+                self._swallow(text)
+                return []
             return self._charge([ReasoningDelta(text=text)]) if text else []
         if kind == "tool_call":
             return self._charge(await self._tool_call(update))
@@ -331,6 +360,38 @@ class Translator:
         self.skipped[label] += 1
         log.info("coder.acp_unknown_update kind=%s", label)
         return []
+
+    def step(self, *, compaction: bool) -> list[ChatEvent]:
+        """The session's model began answering another of its main completions (the
+        runner's `count_completion`). Its prose starts a new paragraph, as after a tool:
+        each step's narration otherwise ran on into the last one's. A compaction step opens
+        the summary row; the next step of any other kind closes it."""
+        self.tool_since_text = True
+        if self.compact_id is not None and not compaction:
+            return [self.end_compaction()]
+        if not compaction or self.compact_id is not None:
+            return []
+        if len(self.calls) >= MAX_CALLS_PER_TURN:
+            raise TurnCapExceeded
+        self.compactions += 1
+        call_id = f"{COMPACT_ID}{self.compactions}"
+        opened = self._charge([ToolCallEvent(id=call_id, name=COMPACT_TOOL, arguments={})])
+        self.compact_id, self.summary = call_id, ""
+        self.calls[call_id] = (COMPACT_TOOL, {"title": "", "locations": []})
+        return opened
+
+    def end_compaction(self) -> ToolResultEvent:
+        assert self.compact_id is not None
+        call_id, self.compact_id = self.compact_id, None
+        self.resulted.add(call_id)
+        summary, self.summary = tail(self.summary.strip()), ""
+        return ToolResultEvent(tool_call_id=call_id, ok=True, summary=summary)
+
+    def finish(self) -> list[ChatEvent]:
+        """A turn that ended cleanly while compacting: its summary row is done."""
+        # Uncharged, like the close in `step`: the text in it was charged as it came, and a
+        # raise here would leave the turn's close half done.
+        return [self.end_compaction()] if self.compact_id is not None else []
 
     def feed_subagent(self, params: object) -> list[ChatEvent]:
         """The fan events for one `_jbrain/subagent` notification: a step of a `task`

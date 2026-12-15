@@ -9,6 +9,7 @@ place that folds the event stream into that shape, so the two callers cannot dri
 emptier record — see tasks/runner.py).
 """
 
+import copy
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,17 @@ from typing import Any
 
 from jbrain.agent.contracts import ChatEvent
 from jbrain.llm import LlmTurn, ToolCall
+
+# A Coder `task` call's children, as the stored turn keeps them (`_subagent`).
+CODER_PREFIX = "coder."
+SUBAGENT_EVENTS = frozenset(
+    {"subagent_spawned", "subagent_progress", "subagent_delta", "subagent_tool", "subagent_done"}
+)
+STORED_TRACE = 400
+STORED_THOUGHT = 32 * 1024
+STORED_ANSWER = 16 * 1024
+STORED_CHILDREN_PER_STEP = 64
+STORED_CHILDREN = 128
 
 
 @dataclass(frozen=True)
@@ -88,6 +100,9 @@ class TranscriptAccumulator:
     # Running lengths of `answer` and `reasoning` for each tool call's offsets: joining the
     # whole text per call is quadratic, and a hostile Coder sandbox picks the call count.
     _lens: dict[str, tuple[int, int, int]] = field(default_factory=dict)
+    # Thinking kept per stored Coder child, by (call, child), and children stored this turn.
+    _thought: dict[tuple[str, str], int] = field(default_factory=dict)
+    _stored_children: int = 0
 
     def _length(self, key: str, parts: list[str]) -> int:
         """`len("".join(parts))`, counting only the parts appended since the last ask. A
@@ -208,9 +223,69 @@ class TranscriptAccumulator:
                     step["diffs"] = [*kept, view]
                 else:
                     step["view"] = view
+        elif event.type in SUBAGENT_EVENTS:
+            self._subagent(event)
         elif event.type == "done":
             self.stop_reason = event.stop_reason
             self.done = True
+
+    def _subagent(self, event: ChatEvent) -> None:
+        """A Coder `task` call's child, kept on the call's step: jerv's children are sessions
+        of their own (their events stay live only), but a Coder child is an OpenCode session
+        inside the sandbox, and the stored turn is the only place its work can be read
+        again. Bounded per child: its trace's items and thinking, and its answer's tail."""
+        tool_call_id = getattr(event, "tool_call_id", "")
+        step = self._steps.get(tool_call_id)
+        if step is None or not str(step.get("name", "")).startswith(CODER_PREFIX):
+            return
+        children: list[dict[str, Any]] = step.setdefault("fan", {"children": []})["children"]
+        child_id = getattr(event, "child_id", "")
+        child = next((c for c in children if c["child_id"] == child_id), None)
+        if child is None:
+            # The translator already caps children, but the stored turn holds its own bound.
+            if len(children) >= STORED_CHILDREN_PER_STEP or (
+                self._stored_children >= STORED_CHILDREN
+            ):
+                return
+            self._stored_children += 1
+            child = {
+                "child_id": child_id,
+                "persona": "subagent",
+                "label": "subagent",
+                "depth": 1,
+                "status": "running",
+                "step": 0,
+                "trace": [],
+            }
+            children.append(child)
+        if event.type == "subagent_spawned":
+            child.update(persona=event.persona, label=event.label, depth=event.depth)
+        elif event.type == "subagent_progress":
+            child["step"] = event.step
+        elif event.type == "subagent_delta":
+            if event.channel == "answer":
+                child["answer"] = (child.get("answer", "") + event.text)[-STORED_ANSWER:]
+            else:
+                trace = child["trace"]
+                key = (tool_call_id, child_id)
+                thought = self._thought.get(key, 0) + len(event.text)
+                if thought > STORED_THOUGHT:
+                    return
+                self._thought[key] = thought
+                if trace and trace[-1]["kind"] == "reasoning":
+                    trace[-1]["text"] += event.text
+                elif len(trace) < STORED_TRACE:
+                    trace.append({"kind": "reasoning", "text": event.text})
+        elif event.type == "subagent_tool":
+            if len(child["trace"]) < STORED_TRACE:
+                child["trace"].append(
+                    {"kind": "tool", "name": event.name, "arg": event.arg, "ok": event.ok}
+                )
+        elif event.type == "subagent_done":
+            child["status"] = "done" if event.ok else "failed"
+            # The answer so far stands in for a summary the call never sent, once.
+            answer = child.pop("answer", "")
+            child["summary"] = event.summary or answer
 
     @property
     def answer_text(self) -> str:
@@ -234,6 +309,10 @@ class TranscriptAccumulator:
             if s.get("ok") is None:
                 s["ok"] = False
                 s.setdefault("summary", "(interrupted)")
+                # A cut call's children were cut with it.
+                for child in s.get("fan", {}).get("children", []):
+                    if child["status"] == "running":
+                        child["status"] = "failed"
         return steps
 
     def record_round(self, record: RoundRecord) -> None:
@@ -291,7 +370,11 @@ class TranscriptAccumulator:
         snapshot: dict[str, Any] = {
             "role": "assistant",
             "content": self.answer_text,
-            "tools": [dict(self._steps[i]) for i in self._order],
+            # A Coder fan's lists grow in place as its children work: copied whole.
+            "tools": [
+                {**step, "fan": copy.deepcopy(step["fan"])} if "fan" in step else dict(step)
+                for step in (self._steps[i] for i in self._order)
+            ],
             "reasoning": self.reasoning_text,
         }
         if self.plan is not None:

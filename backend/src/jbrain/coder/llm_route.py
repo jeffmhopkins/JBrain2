@@ -738,7 +738,12 @@ class CoderCompletion(Response):
         # reaches here, and one the sandbox abandons mid-stream is charged all the same.
         runner = getattr(self._state, "coder_runner", None)
         if runner is not None:
-            runner.count_completion(self._session.sid)
+            # A title call or a subagent child's runs beside the session's own steps.
+            runner.count_completion(
+                self._session.sid,
+                small=self._checked.small or self._child is not None,
+                compaction=self._checked.compaction,
+            )
         # The tap reads the gateway's bytes BEFORE the scrub, so the call's Box vitals row gets
         # the engine's timings that the sandbox never sees.
         tap = model_calls.Tap(self._call or model_calls.Call({}))

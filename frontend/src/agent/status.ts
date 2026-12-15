@@ -85,6 +85,8 @@ const CODER_PHASES: Record<string, { label: string; emphasis: string }> = {
   "coder.fetch": { label: "Fetching", emphasis: "a page" },
   "coder.switch_mode": { label: "Switching", emphasis: "mode" },
   "coder.other": { label: "Working", emphasis: "in the sandbox" },
+  // Not an ACP kind: the translator's row for OpenCode compacting its context.
+  "coder.compact": { label: "Summarizing", emphasis: "the conversation" },
 };
 
 function toolStatus(name: string): AgentStatus {

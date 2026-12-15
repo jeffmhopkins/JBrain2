@@ -377,6 +377,23 @@ export type ChatEvent =
 
 /** A persisted conversation turn (GET /api/sessions/{id}/transcript) — replays a
  * session on reopen. Assistant turns carry their tool steps + note sources. */
+/** One Coder subagent as its `task` step stores it (`transcript_accumulator._subagent`). */
+export interface StoredSubagentChild {
+  child_id: string;
+  persona: string;
+  label: string;
+  depth: number;
+  status: "running" | "done" | "failed";
+  step?: number;
+  trace?: (
+    | { kind: "reasoning"; text: string }
+    | { kind: "tool"; name: string; arg: string; ok: boolean }
+  )[];
+  summary?: string;
+  /** The answer so far, while the child still works (a live turn's snapshot). */
+  answer?: string;
+}
+
 export interface TranscriptTurn {
   role: "user" | "assistant";
   content: string;
@@ -411,6 +428,9 @@ export interface TranscriptTurn {
     /** A Coder edit's `diff` views, one per file it changed (a later one for a path
      * replacing the earlier), as the live reducer builds them. */
     diffs?: ViewPayload[];
+    /** A Coder `task` call's subagents, kept on the step: their work lives nowhere else
+     * once the turn ends (a jerv child is a session of its own instead). */
+    fan?: { children?: StoredSubagentChild[] };
     /** The answer-text length when the tool was called — the split point an image
      * turn replays around (preamble → image → reply). */
     text_offset?: number;
@@ -579,7 +599,13 @@ export interface ChatRequest {
   deferred_outcome?: boolean;
   /** The owner pressed Compact now: this turn trims the chat to its keep level first. */
   compact?: boolean;
+  /** A Coder chat's Plan/Build toggle: OpenCode's no-edit plan agent, or its build agent.
+   * Coder chats only; every other chat ignores it. */
+  coder_mode?: CoderMode;
 }
+
+/** The OpenCode agent a Coder turn runs as (its ACP session mode). */
+export type CoderMode = "build" | "plan";
 
 // --- Proposals (the review inbox; /api/proposals) ---
 

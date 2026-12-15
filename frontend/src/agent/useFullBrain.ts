@@ -22,6 +22,7 @@ import type {
   ChatAttachment,
   ChatEvent,
   ChatRequest,
+  CoderMode,
   LiveRun,
   RunAnnouncement,
   SessionCreate,
@@ -317,6 +318,32 @@ export function fromTurn(t: TranscriptTurn): TranscriptMessage {
           : tool.view && STEP_VIEWS.has(tool.view.view)
             ? { view: tool.view }
             : {}),
+      ...(tool.fan?.children?.length
+        ? {
+            fan: {
+              treeSpent: 0,
+              treeBudget: 0,
+              children: tool.fan.children.map((c) => {
+                // A running child on a settled step was cut with it; on a step still in
+                // flight (a live turn's snapshot, on reattach) it is still working.
+                const cut = c.status === "running" && tool.ok !== null;
+                const running = c.status === "running" && !cut;
+                return {
+                  childId: c.child_id,
+                  persona: c.persona ?? "subagent",
+                  label: c.label ?? "subagent",
+                  depth: c.depth ?? 1,
+                  status: cut ? ("failed" as const) : c.status,
+                  phase: running ? "working" : c.status === "done" ? "done" : "stopped",
+                  ...(c.step ? { step: c.step } : {}),
+                  ...(c.trace?.length ? { liveTrace: c.trace } : {}),
+                  ...(c.summary ? { summary: c.summary } : {}),
+                  ...(running && c.answer ? { liveText: c.answer } : {}),
+                };
+              }),
+            },
+          }
+        : {}),
       ...(tool.text_offset !== undefined ? { textOffset: tool.text_offset } : {}),
       ...(tool.reasoning_offset !== undefined ? { reasoningOffset: tool.reasoning_offset } : {}),
     })),
@@ -415,6 +442,7 @@ export interface FullBrain {
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      coderMode?: CoderMode;
     },
   ) => Promise<boolean>;
   /** A note thread's OPEN question set — the questions its last turn ended on (§3b I6),
@@ -498,6 +526,9 @@ export function useFullBrain(
   mode: ConvMode | null,
   deps: FullBrainDeps = LIVE,
   autoStart = false,
+  /** A Coder chat's Plan/Build pick, carried by every send that names none (an ask card's
+   * answer too): the runner sets the agent's mode only on a turn that carries one. */
+  coderMode?: CoderMode,
 ): FullBrain {
   const { listSessions, createSession, chat, chatResume, cancelChatRun } = deps;
   const { sessionLiveRun, chatEvents } = deps;
@@ -902,6 +933,7 @@ export function useFullBrain(
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      coderMode?: CoderMode;
     },
   ): Promise<boolean> {
     setRefused(null);
@@ -998,6 +1030,7 @@ export function useFullBrain(
     if (compact) {
       setCompactRequests(({ [turnSessionId]: _sent, ...rest }) => rest);
     }
+    const turnMode = opts?.coderMode ?? coderMode;
     const body: ChatRequest = {
       session_id: turnSessionId,
       message: text,
@@ -1021,6 +1054,8 @@ export function useFullBrain(
       // A deferred tool call's finished result auto-resuming into the chat — framed
       // server-side as a data report so jerv acknowledges it (DEFERRED_TOOL_CALLS_PLAN P3).
       ...(opts?.deferredOutcome ? { deferred_outcome: true } : {}),
+      // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
+      ...(turnMode ? { coder_mode: turnMode } : {}),
     };
     // Uploads succeeded and the turn is under way — `send` resolves HERE so the composer
     // clears the typed text and staged files immediately, rather than staying populated

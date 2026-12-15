@@ -42,6 +42,9 @@ from supervisor.coder_desktop import (
     DesktopProbeUnavailableError,
 )
 from supervisor.coder_host import (
+    CODER_DEFAULT_CONTEXT,
+    CODER_MAX_CONTEXT,
+    CODER_MIN_CONTEXT,
     DISK_GB_RANGE,
     DISK_TOTAL_GB_RANGE,
     MAX_LIVE_RANGE,
@@ -367,6 +370,11 @@ class CoderSessionRequest(BaseModel):
     model_token: str = Field(pattern=_SECRET_PATTERN)
     relay_secret: str = Field(pattern=_SECRET_PATTERN)
     model: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+    # The window OpenCode compacts against: the jcode slot's cap. Defaulted for an api
+    # older than this supervisor, which sends none.
+    context: int = Field(
+        default=CODER_DEFAULT_CONTEXT, ge=CODER_MIN_CONTEXT, le=CODER_MAX_CONTEXT
+    )
     # The desktop image and its raised limits (C6b); the rest stays fixed.
     desktop: bool = False
 
@@ -1344,6 +1352,7 @@ def create_app(
                 body.model_token,
                 body.relay_secret,
                 body.model,
+                context=body.context,
                 desktop=body.desktop,
             )
         except ValueError as exc:

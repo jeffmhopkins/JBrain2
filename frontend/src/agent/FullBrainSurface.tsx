@@ -85,7 +85,7 @@ import {
 import type { ChatAttachment, EntityRef, ProposalRef, WebSource } from "./types";
 import type { FullBrain } from "./useFullBrain";
 import { usePacedText } from "./usePacedText";
-import { STEP_VIEWS, ToolView } from "./views/registry";
+import { PREVIEW_BLUR_FLOOR, STEP_VIEWS, ToolView } from "./views/registry";
 
 // A tool call can finish in a blink; pin its label for at least this long so the
 // "what it's doing" status is actually readable. A new tool inside the window
@@ -1232,20 +1232,24 @@ function Bubble({
   // The live sub-agent fan blocks (one per spawn step), shown only while streaming —
   // computed once so BOTH the normal and the image-split render paths show them (an
   // image+research turn used to drop the fan when it took the image-split early return).
-  const fanBlocks = (liveFanActive ? message.tools.filter((t) => t.fan) : []).map(
-    (t) =>
-      t.fan && (
-        <SubagentFan
-          key={t.id}
-          fan={t.fan}
-          running={message.streaming}
-          onStop={onStop}
-          // A Coder task call's children are OpenCode sessions inside the sandbox, not
-          // jerv sessions: there is nothing here to open.
-          onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
-        />
-      ),
-  );
+  // A Coder task call's fan stays after the turn and on reopen: its subagents are OpenCode
+  // sessions in the sandbox, so no roster card or session of their own replaces it.
+  const fanBlocks = message.tools
+    .filter((t) => t.fan && (liveFanActive || t.name.startsWith("coder.")))
+    .map(
+      (t) =>
+        t.fan && (
+          <SubagentFan
+            key={t.id}
+            fan={t.fan}
+            running={message.streaming}
+            onStop={onStop}
+            // A Coder task call's children are OpenCode sessions inside the sandbox, not
+            // jerv sessions: there is nothing here to open.
+            onOpen={t.name.startsWith("coder.") ? undefined : onOpenSession}
+          />
+        ),
+    );
   // A deep_research turn owns BOTH the phase checklist and the fan it spawns: nest the fan
   // inside the active stage's slot (DeepResearchProgress) instead of dropping it below the
   // bubble, so the roster reads as part of the stage that's spending the budget. Other spawn
@@ -2228,25 +2232,68 @@ const PREVIEW_ASPECT: Record<string, string> = {
 };
 
 // The live "image-as-progress" surface (docs/mocks/image-gen-live, Variant A): the
-// preview fills the final image slot and sharpens (blur → 0) as the sampler
-// advances, with a slim progress bar and a corner Stop. Replaced by the final
-// generated_image view the moment the tool's result lands.
+// preview fills the final image slot and sharpens as the render advances, with a slim
+// progress bar and a corner Stop. Replaced by the final generated_image view the moment
+// the tool's result lands, which holds this same frame at this same blur until the
+// full image has loaded and fades it in over it — one continuous picture, no blank.
 //
-// It spans the whole render, not just sampling: before the first tick (the diffusion
-// model loading beside the LLM) there's no `progress` yet, so it
-// shows a "preparing…" placeholder; once the sampler reaches its last step the
-// preview is done but the VAE decode hasn't returned, so it shows "finalizing…".
-// Both bracket states drive an indeterminate bar; only mid-sampling shows a percent.
+// One bar spans the whole render. Before the first tick (the diffusion model loading
+// beside the LLM) there's no `progress` yet: "preparing…" with an indeterminate stripe.
+// The sampler's steps then fill the first SAMPLE_SHARE of it. Once the last step lands
+// the VAE decode runs (a few seconds, no ticks of its own reach here), so the bar keeps
+// creeping toward full on a clock instead of stalling or restarting.
+const SAMPLE_SHARE = 85;
+// How fast the finishing creep closes on 100% (ms per e-fold); it never quite reaches it,
+// so a slow decode keeps moving and a fast one is cut short by the final image.
+const FINISH_TAU_MS = 2500;
+const PREVIEW_BLUR_MAX = 20;
+
+/** The render's overall progress, 0–100, and the preview's blur in px. Exported for tests. */
+export function renderProgress(
+  step: number,
+  total: number,
+  finishingMs: number,
+): { pct: number; blur: number } {
+  if (total <= 0) return { pct: 0, blur: PREVIEW_BLUR_MAX };
+  const f = Math.min(1, Math.max(0, step / total));
+  if (f < 1) {
+    return {
+      pct: SAMPLE_SHARE * f,
+      blur: PREVIEW_BLUR_FLOOR + (PREVIEW_BLUR_MAX - PREVIEW_BLUR_FLOOR) * (1 - f),
+    };
+  }
+  const creep = 1 - Math.exp(-Math.max(0, finishingMs) / FINISH_TAU_MS);
+  return { pct: SAMPLE_SHARE + (99 - SAMPLE_SHARE) * creep, blur: PREVIEW_BLUR_FLOOR };
+}
+
 function GeneratingPreview({ tool }: { tool: ToolActivity }): ReactNode {
   const [stopping, setStopping] = useState(false);
   const p = tool.progress;
   const preview = p?.preview;
-  const sampling = p !== undefined && p.total > 0 && p.step < p.total;
-  const pct = sampling && p ? Math.round((p.step / p.total) * 100) : 0;
-  // Sharpen as sampling advances; once finalizing, the held frame IS the final sample,
-  // so show it crisp (blur 0) — at max blur it read as a much earlier step.
-  const blur = sampling ? Math.max(0, 26 * (1 - pct / 100)) : 0;
-  const aspect = PREVIEW_ASPECT[String(tool.args?.aspect ?? "square")] ?? "1 / 1";
+  const started = p !== undefined && p.total > 0;
+  const finishing = started && p !== undefined && p.step >= p.total;
+
+  // The finishing creep's clock: when the last sampler step landed, ticked a few times a
+  // second so the bar keeps easing while the decode runs.
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!finishing) return;
+    setFinishedAt((t) => t ?? Date.now());
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [finishing]);
+  const { pct, blur } = renderProgress(
+    p?.step ?? 0,
+    p?.total ?? 0,
+    finishing && finishedAt !== null ? now - finishedAt : 0,
+  );
+
+  // The aspect arg sizes the frame before any frame arrives; the first frame's own shape
+  // then takes over, so an edit (which keeps its source's shape, not an aspect arg) is
+  // already the size its result will be.
+  const [natural, setNatural] = useState<string | null>(null);
+  const aspect = natural ?? PREVIEW_ASPECT[String(tool.args?.aspect ?? "square")] ?? "1 / 1";
 
   // Cross-fade successive frames instead of snapping: the new frame fades in over the
   // previous one (kept beneath) so the preview evolves smoothly step to step.
@@ -2260,11 +2307,11 @@ function GeneratingPreview({ tool }: { tool: ToolActivity }): ReactNode {
 
   const label = stopping
     ? "stopping…"
-    : p === undefined
+    : !started || p === undefined
       ? "preparing…"
-      : sampling
-        ? `step ${p.step} / ${p.total}`
-        : "finalizing…";
+      : finishing
+        ? "finishing…"
+        : `step ${p.step} of ${p.total}`;
 
   const stop = () => {
     setStopping(true);
@@ -2283,6 +2330,10 @@ function GeneratingPreview({ tool }: { tool: ToolActivity }): ReactNode {
               key={frames.cur}
               src={frames.cur}
               alt=""
+              onLoad={(e) => {
+                const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+                if (w > 0 && h > 0) setNatural(`${w} / ${h}`);
+              }}
             />
           </div>
         ) : (
@@ -2296,10 +2347,10 @@ function GeneratingPreview({ tool }: { tool: ToolActivity }): ReactNode {
         )}
         <div className="fb-genprev-overlay">
           <span className="fb-genprev-step">{label}</span>
-          {sampling && <span className="fb-genprev-pct">{pct}%</span>}
+          {started && <span className="fb-genprev-pct">{Math.round(pct)}%</span>}
         </div>
         <div className="fb-genprev-bar">
-          {sampling ? <i style={{ width: `${pct}%` }} /> : <i className="fb-genprev-indet" />}
+          {started ? <i style={{ width: `${pct}%` }} /> : <i className="fb-genprev-indet" />}
         </div>
       </div>
     </div>

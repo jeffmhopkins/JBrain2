@@ -6,6 +6,7 @@ import {
   AgentStatusLine,
   CoderTerminal,
   FullBrainSurface,
+  renderProgress,
   resolveSelectionClamp,
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
@@ -673,6 +674,44 @@ describe("FullBrainSurface", () => {
     expect(screen.getByText("Troutdale News")).toBeInTheDocument();
   });
 
+  it("keeps a Coder task call's subagents in the chat once the turn ends", async () => {
+    // A Coder child is an OpenCode session in the sandbox: no roster card or session of its
+    // own takes over, so its fan must stay where the owner can read what it did.
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "t1", name: "coder.think", arguments: { title: "task" } };
+      yield {
+        type: "subagent_spawned",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        persona: "explore",
+        label: "Find the slot map",
+        depth: 1,
+      };
+      yield {
+        type: "subagent_done",
+        tool_call_id: "t1",
+        child_id: "ses_c",
+        ok: true,
+        stop_reason: "done",
+        summary: "In slot_map.py.",
+        tree_spent: 0,
+        tree_budget: 0,
+      };
+      yield { type: "tool_result", tool_call_id: "t1", ok: true, summary: "found" };
+      yield { type: "text_delta", text: "Found it." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "where" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(screen.getByText("Found it.")).toBeInTheDocument());
+    expect(container.querySelector(".fb-sa")).not.toBeNull();
+    expect(screen.getByText("Find the slot map")).toBeInTheDocument();
+    // Nothing to open: the child is not a jerv session.
+    expect(screen.queryByText(/Open sub-agent session/)).toBeNull();
+  });
+
   it("shows the live fan mid-stream even with no answer or reasoning yet (non-reasoning model)", async () => {
     // A non-reasoning model streams neither prose nor a thinking trace during the spawn,
     // so the only thing the turn has to show is the fan. The bubble must not be held back
@@ -879,6 +918,70 @@ describe("FullBrainSurface", () => {
     expect(media?.querySelector(".tv-genimg")).not.toBeNull();
     // The Worked disclosure rides the reply bubble (the turn still ran one tool).
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
+  });
+
+  it("runs one steady bar from the sampler's steps into the finish", async () => {
+    // The sampler's steps fill the bar's first stretch; once the last one lands the card
+    // says "finishing…" and keeps creeping on, never restarting at "step 1".
+    let release: () => void = () => {};
+    const atLastStep = new Promise<void>((r) => {
+      release = r;
+    });
+    let next: () => void = () => {};
+    const midway = new Promise<void>((r) => {
+      next = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "g1", name: "edit_image", arguments: { prompt: "a duck" } };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "g1",
+        step: 2,
+        total: 4,
+        preview: "data:image/jpeg;base64,AAA",
+      };
+      await midway;
+      yield {
+        type: "tool_progress",
+        tool_call_id: "g1",
+        step: 4,
+        total: 4,
+        preview: "data:image/jpeg;base64,BBB",
+      };
+      await atLastStep;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "add a duck" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByText("step 2 of 4");
+    expect(screen.getByText("43%")).toBeInTheDocument();
+    next();
+    await screen.findByText("finishing…");
+    const pct = Number.parseInt(document.querySelector(".fb-genprev-pct")?.textContent ?? "", 10);
+    expect(pct).toBeGreaterThanOrEqual(85);
+    release();
+  });
+
+  it("maps sampler steps and the finish onto one rising bar and a falling blur", () => {
+    const start = renderProgress(0, 4, 0);
+    const mid = renderProgress(2, 4, 0);
+    const last = renderProgress(4, 4, 0);
+    const later = renderProgress(4, 4, 5000);
+    const much = renderProgress(4, 4, 600_000);
+    expect([start.pct, mid.pct, last.pct]).toEqual([0, 42.5, 85]);
+    expect(later.pct).toBeGreaterThan(last.pct);
+    // The creep never claims done: only the final image ends the card.
+    expect(much.pct).toBeLessThanOrEqual(99);
+    expect(start.blur).toBeGreaterThan(mid.blur);
+    // The latent preview never goes crisp: it bottoms out at the floor the final view's
+    // placeholder holds, so the hand-off doesn't jump.
+    expect(last.blur).toBe(later.blur);
+    expect(last.blur).toBeGreaterThan(0);
+    // No step count yet is the "preparing" state.
+    expect(renderProgress(0, 0, 0).pct).toBe(0);
   });
 
   it("tucks the Thinking/Worked foot inside the analysis card as one unified component", async () => {

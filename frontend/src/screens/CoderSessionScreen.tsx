@@ -6,11 +6,12 @@
 // The chat is jerv's transcript (`AgentTranscript`, in its `.fb-shell`) on the session's own
 // chat, driven by `useFullBrain` in its targeted-only `coder` mode, with THE omnibox below it,
 // minus the home mode row. A held turn says why and for how long, from the api's `hold`. A
-// stopped session keeps its chat readable and trades the composer for Start again. The
+// stopped session keeps its chat readable and trades the composer for Start again. Over the
+// composer, the Plan/Build toggle picks the OpenCode agent each turn runs as (`ModeBar`). The
 // terminal is the shared xterm pane, dialed at the relay's `/pty` and only while running.
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { CoderPlanCard } from "../agent/CoderPlanCard";
+import { CoderPlanCard, currentEntry } from "../agent/CoderPlanCard";
 import { AgentTranscript } from "../agent/FullBrainSurface";
 import { LinkHostContext } from "../agent/markdown";
 import type { PlanEntry } from "../agent/types";
@@ -19,6 +20,7 @@ import { ApiError, api } from "../api/client";
 import { useBackLayer } from "../backLayers";
 import { DesktopPane } from "../coder/DesktopPane";
 import { DesktopSwitch } from "../coder/DesktopSwitch";
+import { BUILD_PROMPT, ModeBar, planReady, useCoderMode } from "../coder/ModeBar";
 import {
   MOVING_STATES,
   NETWORK_MODES,
@@ -107,7 +109,13 @@ export function CoderSessionScreen({
   const [acting, setActing] = useState(false);
   useBackLayer(onClose);
 
-  const fb = useFullBrain("coder", fbDeps);
+  const [mode, setMode] = useCoderMode(initial.sid);
+  // Every send carries the pick, an ask card's answer included.
+  const fb = useFullBrain("coder", fbDeps, false, mode);
+  // The mode the chat's last turn was sent in: "Build this plan" offers itself only after a
+  // plan turn. A best guess, kept on this device: a reopened chat starts from the remembered
+  // pick, and an ask card's answer (sent in the current mode) leaves it as it was.
+  const [sentMode, setSentMode] = useState(mode);
   const { requestOpen } = fb;
   const sessionId = row.session_id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: open once per chat id; requestOpen is a fresh closure each render
@@ -208,6 +216,8 @@ export function CoderSessionScreen({
   const running = row.state === "running";
   const dot = stateDot(row.state);
   const title = repoLabel(row.repo_url);
+  const plan = latestPlan(fb.messages);
+  const planLine = plan.length > 0 ? <PlanLine entries={plan} /> : null;
 
   return (
     <section className="coder-screen" aria-label={`Coder session ${title}`}>
@@ -320,7 +330,27 @@ export function CoderSessionScreen({
             </LinkHostContext.Provider>
           </div>
           {hold && running && <HoldLine hold={hold} />}
-          <PlanLine entries={latestPlan(fb.messages)} />
+          {running ? (
+            <ModeBar
+              mode={mode}
+              onMode={setMode}
+              canBuild={sentMode === "plan" && planReady(fb.messages)}
+              busy={fb.busy}
+              onBuild={async () => {
+                if (!fb.active) return;
+                // Only a turn that starts moves the toggle: a refused send keeps the plan
+                // and its Build button where they were.
+                if (await fb.send(BUILD_PROMPT, { coderMode: "build" })) {
+                  setMode("build");
+                  setSentMode("build");
+                }
+              }}
+            >
+              {planLine}
+            </ModeBar>
+          ) : (
+            planLine && <div className="coder-modebar">{planLine}</div>
+          )}
           {running ? (
             <Omnibox
               seg={SEG}
@@ -328,12 +358,16 @@ export function CoderSessionScreen({
               onSend={() => {}}
               modeRow={false}
               conversation
-              placeholder="Tell the coder…"
+              placeholder={mode === "plan" ? "Ask the coder for a plan…" : "Tell the coder…"}
               // Attached files go into the sandbox's ~/uploads, and the agent is told
               // where they are; any type, up to 25 MB each.
-              onConversation={(body, files) =>
-                fb.active ? fb.send(body, { files }) : Promise.resolve(false)
-              }
+              onConversation={async (body, files) => {
+                if (!fb.active) return false;
+                const sent = mode;
+                const ok = await fb.send(body, { files, coderMode: sent });
+                if (ok) setSentMode(sent);
+                return ok;
+              }}
               busy={fb.busy}
               onStop={fb.stop}
               contextUsage={fb.active ? fb.usage : null}
@@ -454,27 +488,57 @@ export function latestPlan(messages: readonly { plan?: readonly PlanEntry[] }[])
 }
 
 // The plan card sits at the head of its turn and scrolls away as the turn grows (owner,
-// 2026-12-13); this line over the composer keeps its progress in sight and opens it.
+// 2026-12-13); this chip beside the mode toggle keeps its progress in sight and opens it.
 function PlanLine({ entries }: { entries: readonly PlanEntry[] }): ReactNode {
   const [open, setOpen] = useState(false);
-  if (entries.length === 0) return null;
   const done = entries.filter((e) => e.status === "completed").length;
-  const now = entries.find((e) => e.status === "in_progress");
+  const now = currentEntry(entries);
+  const label = now ? now.content : "All done";
   return (
     <>
-      <button type="button" className="coder-planline" onClick={() => setOpen(true)}>
-        <b>Plan</b>
-        <span className="coder-planline-now">{now ? now.content : ""}</span>
+      <button
+        type="button"
+        className="coder-planline"
+        aria-label={`Plan: ${label}, ${done} of ${entries.length} done`}
+        onClick={() => setOpen(true)}
+      >
+        <PlanRing done={done} total={entries.length} />
+        <span className={now ? "coder-planline-now" : "coder-planline-now all"}>{label}</span>
         <span className="coder-planline-n">
-          {done} of {entries.length} done
+          {done}/{entries.length}
         </span>
       </button>
       {open && (
         <Sheet title="Plan" onClose={() => setOpen(false)}>
-          <CoderPlanCard entries={entries} />
+          <CoderPlanCard entries={entries} bare />
         </Sheet>
       )}
     </>
+  );
+}
+
+// How much of the plan is done, as a ring that closes into a check.
+function PlanRing({ done, total }: { done: number; total: number }): ReactNode {
+  const C = 2 * Math.PI * 7;
+  const all = total > 0 && done === total;
+  return (
+    <svg
+      className={all ? "coder-planring all" : "coder-planring"}
+      viewBox="0 0 18 18"
+      aria-hidden="true"
+    >
+      <circle className="trk" cx="9" cy="9" r="7" />
+      {done > 0 && (
+        <circle
+          className="arc"
+          cx="9"
+          cy="9"
+          r="7"
+          strokeDasharray={`${(C * done) / total} ${C}`}
+        />
+      )}
+      {all && <path d="M5.8 9.2l2.2 2.2 4.2-4.6" />}
+    </svg>
   );
 }
 
