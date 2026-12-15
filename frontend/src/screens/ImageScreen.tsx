@@ -41,6 +41,8 @@ const ASPECT: Record<ImageAspect, { label: string; frac: [number, number] }> = {
 const EDGE: Record<ImageResolution, number> = { tiny: 512, small: 768, medium: 1024, large: 1280 };
 const ASPECTS = Object.keys(ASPECT) as ImageAspect[];
 const RESOLUTIONS: ImageResolution[] = ["tiny", "small", "medium", "large"];
+// The writing help's route takes at most this much text (api/image_assist.py).
+const PROMPT_MAX = 2000;
 
 interface GenConfig {
   aspect: ImageAspect;
@@ -208,9 +210,6 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     setRefs((prev) => prev.map((r, i) => (i === slot ? file : r)));
   }
 
-  // The honest sequence: flip queued → rendering on a timer (or instantly under
-  // reduced motion), await the render, then reveal. The await resolves quickly in
-  // mock mode; the phase text is the truthful "what's happening", not a bar.
   // The writing help under each tab's text: the prompt composes for the chosen frame, and the
   // edit instruction gives each attached reference a role.
   function assist(field: "prompt" | "instruction", mode: WriteHelpMode, change: string) {
@@ -224,6 +223,9 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
     });
   }
 
+  // The honest sequence: flip queued → rendering on a timer (or instantly under
+  // reduced motion), await the render, then reveal. The await resolves quickly in
+  // mock mode; the phase text is the truthful "what's happening", not a bar.
   async function runRender(mode: "generate" | "edit"): Promise<void> {
     const setRender = mode === "generate" ? setGenRender : setEditRender;
     const reduce = reducedMotion();
@@ -345,6 +347,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
               <textarea
                 id="genPrompt"
                 value={genPrompt}
+                maxLength={PROMPT_MAX}
                 onChange={(e) => setGenPrompt(e.target.value)}
                 placeholder="describe the image — a calm subject, a setting, a light…"
               />
@@ -480,6 +483,7 @@ export function ImageScreen({ onClose }: { onClose: () => void }): ReactNode {
                 id="editPrompt"
                 className="imgedit-prompt"
                 value={editPrompt}
+                maxLength={PROMPT_MAX}
                 onChange={(e) => setEditPrompt(e.target.value)}
                 placeholder='what to change — "make the background a warm sunset"'
               />

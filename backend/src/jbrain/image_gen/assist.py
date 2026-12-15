@@ -116,7 +116,7 @@ def _references(count: int) -> str:
     if count <= 0:
         return "No reference images come with this edit: name nothing from one."
     # The edit graph chains the source first and each reference after it, so "the second
-    # image" is the first reference, the ordinal phrasing klein's multi-reference examples use.
+    # image" is the first reference (the ordinal phrasing of fal's klein multi-reference example).
     if count == 1:
         which = "The picture being edited is the first image and the reference is the second."
     else:
@@ -162,7 +162,9 @@ def clean(text: str, cap: int) -> str:
     for label in ("prompt:", "instruction:", "edit instruction:"):
         if words.lower().startswith(label):
             words = words[len(label) :].strip()
-    if len(words) >= 2 and words[0] == words[-1] and words[0] in "\"'":
+    # Only a whole-answer wrap: a prompt that opens and closes on quoted in-picture text
+    # ("OPEN LATE" ... reads "BAR") holds more than two of that quote and keeps them.
+    if len(words) >= 2 and words[0] == words[-1] in "\"'" and words.count(words[0]) == 2:
         words = words[1:-1].strip()
     if len(words) <= cap:
         return words

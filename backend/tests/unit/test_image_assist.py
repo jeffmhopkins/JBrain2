@@ -120,6 +120,9 @@ def test_an_overlong_answer_is_cut_at_a_sentence() -> None:
     assert assist.clean("One fox. Two foxes in snow.", 20) == "One fox."
     assert assist.clean("one two three four", 9) == "one two"
     assert assist.clean("Instruction: add fog", 100) == "add fog"
+    # Quoted in-picture text at both ends is not a wrap.
+    quoted = '"OPEN LATE" glows above a door that reads "BAR"'
+    assert assist.clean(quoted, 100) == quoted
 
 
 @pytest.mark.parametrize(

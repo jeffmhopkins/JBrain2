@@ -39183,6 +39183,11 @@ button.plan-task-head {
   flex-direction: column;
   gap: 6px;
 }
+/* The Change box stays two lines on every screen, above a screen's own textarea floor. */
+.writehelp-change textarea,
+.imgscreen .writehelp-change textarea {
+  min-height: 44px;
+}
 .writehelp-act {
   flex: 0 1 auto;
   font: inherit;
