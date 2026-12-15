@@ -393,7 +393,7 @@ def _take_line(job: Job, line: str) -> None:
         job.stage = progress[0]
         # The api reads done and total as frames and the video's length from them; the last
         # stage, "assemble", counts seconds of audio instead, which made a 40 s video 40 frames.
-        if progress[0] in FRAME_STAGES:
+        if progress[0] in FRAME_STAGES and progress[2] > 0:
             job.done, job.total = progress[1], progress[2]
     elif line and "█" not in line:
         job.log_tail.append(line)
