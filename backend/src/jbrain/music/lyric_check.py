@@ -1,0 +1,428 @@
+"""Which lyric lines a sung track actually sings, and when (MUSIC_GEN_PLAN.md, "Lyric check").
+
+ACE-Step can drop or change lines without a word (owner, 2026-12-15), so after a sung track
+renders, the on-box whisper transcribes it with word times and confidence, and this module
+lines what was heard up against the lyrics the track was asked to sing:
+
+1. **Alignment, in code.** Both sides become plain word tokens and a global alignment (fuzzy
+   word match, so whisper's "gonna" still meets "going") pairs them. Each lyric line gets the
+   share of its words that were heard, the times of its first and last heard word, and their
+   mean confidence. A line most of whose words were heard is sung; one with none is skipped.
+2. **Reconcile, by the language model.** Only the doubtful lines (partly heard, unheard, or
+   heard with low confidence) go to the model, each with the heard words around where it
+   should sit. It settles each as sung, changed (sung with other words) or skipped, and picks
+   the heard words that are the line. Whisper on a full mix mishears sung words, so a line
+   alignment calls skipped is often there in other spellings; that is the model's call to make.
+   The model's answer is checked against the heard words it was shown, and a failure keeps the
+   alignment's verdicts rather than failing the check.
+
+The result is stored on the track (`generated_music.lyric_check`) as the per-line timing the
+player, the card and jerv read.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import unicodedata
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Any, Literal
+
+import structlog
+
+from jbrain import model_calls
+from jbrain.llm import LlmRouter
+from jbrain.llm.promptfile import load_prompt
+from jbrain.transcribe import Word
+
+log = structlog.get_logger()
+
+TASK = "music.lyrics"
+VERSION = 1
+_PROMPT = load_prompt(Path(__file__).parents[1] / "agent" / "prompts" / "music_lyrics.prompt")
+_MAX_TOKENS = 2500
+
+Status = Literal["sung", "changed", "skipped"]
+_STATUSES = frozenset({"sung", "changed", "skipped"})
+
+_TAG_LINE = re.compile(r"^\[[^\]]*\]$")
+# A tag's own cue ("[Chorus - anthemic]") is a direction, not a section name.
+_TAG_NAME = re.compile(r"^\[\s*([^\]\-:]*)")
+# Scripts written without spaces between words: aligned character by character.
+_UNSPACED = frozenset({"ja", "zh", "th", "lo", "my", "km"})
+
+# A line is sung when this share of its words was heard, and skipped when under the lower one.
+_SUNG_SHARE = 0.7
+_SKIPPED_SHARE = 0.25
+# A sung line heard this unsurely goes to the model too.
+_LOW_CONFIDENCE = 0.45
+# How alike two words must be to pair (difflib ratio): "gonna"/"going" pair, "rain"/"run" don't.
+_WORD_MATCH = 0.6
+# Heard words shown either side of a doubtful line's window, so the model sees its neighbours.
+_CONTEXT_WORDS = 6
+# Past this many heard words the window is cut, so one wild transcript cannot fill the prompt.
+_WINDOW_CAP = 80
+
+
+@dataclass(frozen=True)
+class LyricLine:
+    """One sung lyric line and what became of it. Times are ms into the track, None when the
+    line was never heard; `heard` is the words whisper heard for it."""
+
+    n: int
+    text: str
+    section: str
+    status: Status
+    start_ms: int | None
+    end_ms: int | None
+    confidence: float
+    heard: str
+
+
+@dataclass(frozen=True)
+class HeardWord:
+    t: str
+    s: int
+    e: int
+    c: float
+
+
+@dataclass(frozen=True)
+class LyricCheck:
+    """The stored result. `coverage` is the share of lines sung or changed; `by` says whether
+    the model settled the doubtful lines or the alignment's verdicts stand."""
+
+    lines: tuple[LyricLine, ...]
+    words: tuple[HeardWord, ...]
+    coverage: float
+    by: Literal["model", "alignment"]
+    checked_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "version": VERSION,
+            "state": "done",
+            "checked_at": self.checked_at,
+            "coverage": round(self.coverage, 4),
+            "by": self.by,
+            "lines": [asdict(line) for line in self.lines],
+            "words": [asdict(w) for w in self.words],
+        }
+
+
+def failed(reason: str) -> dict[str, Any]:
+    """The stored shape of a check that could not run, so the card can say why."""
+    return {
+        "version": VERSION,
+        "state": "failed",
+        "checked_at": datetime.now(UTC).isoformat(),
+        "error": reason[:300],
+    }
+
+
+@dataclass(frozen=True)
+class _Sung:
+    n: int
+    text: str
+    section: str
+    tokens: tuple[str, ...]
+
+
+def sung_lines(lyrics: str) -> list[_Sung]:
+    """The lyric lines that are meant to be sung, each with its section and tokens. Tags and
+    blank lines are not; a line of only punctuation has no tokens and is dropped too."""
+    out: list[_Sung] = []
+    section = ""
+    for raw in lyrics.split("\n"):
+        line = raw.strip()
+        if not line:
+            continue
+        if _TAG_LINE.match(line):
+            name = _TAG_NAME.match(line)
+            section = (name.group(1).strip() if name else "") or section
+            continue
+        tokens = tuple(_tokens(line))
+        if tokens:
+            out.append(_Sung(n=len(out), text=line, section=section, tokens=tokens))
+    return out
+
+
+def _fold(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def _tokens(text: str, language: str = "") -> list[str]:
+    folded = _fold(text)
+    words = re.findall(r"\w+", folded.replace("'", "").replace("’", ""))
+    if language in _UNSPACED:
+        return [ch for word in words for ch in word]
+    return words
+
+
+def _alike(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if min(len(a), len(b)) <= 2:
+        return False
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= _WORD_MATCH
+
+
+def align(lyric_tokens: list[str], heard_tokens: list[str]) -> list[int | None]:
+    """For each lyric token, the heard token it pairs with, or None. Needleman-Wunsch with a
+    fuzzy match: whisper's words come in the song's order, so a global alignment keeps a
+    repeated chorus paired with the right pass instead of the first one it resembles."""
+    n, m = len(lyric_tokens), len(heard_tokens)
+    match, gap = 2, -1
+    # score[i][j]: the best alignment of the first i lyric and j heard tokens.
+    score = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        score[i][0] = i * gap
+    for j in range(1, m + 1):
+        score[0][j] = j * gap
+    # A song repeats a small vocabulary, so the fuzzy comparison runs once per distinct pair.
+    seen: dict[tuple[str, str], bool] = {}
+
+    def pair(a: str, b: str) -> bool:
+        key = (a, b)
+        if key not in seen:
+            seen[key] = _alike(a, b)
+        return seen[key]
+
+    alike = [[pair(lyric_tokens[i], heard_tokens[j]) for j in range(m)] for i in range(n)]
+    for i in range(1, n + 1):
+        row, prev = score[i], score[i - 1]
+        for j in range(1, m + 1):
+            diag = prev[j - 1] + (match if alike[i - 1][j - 1] else gap)
+            row[j] = max(diag, prev[j] + gap, row[j - 1] + gap)
+    pairs: list[int | None] = [None] * n
+    i, j = n, m
+    while i > 0 and j > 0:
+        here = score[i][j]
+        if alike[i - 1][j - 1] and here == score[i - 1][j - 1] + match:
+            pairs[i - 1] = j - 1
+            i, j = i - 1, j - 1
+        elif here == score[i - 1][j] + gap:
+            i -= 1
+        elif here == score[i][j - 1] + gap:
+            j -= 1
+        else:
+            i, j = i - 1, j - 1
+    return pairs
+
+
+@dataclass
+class _Verdict:
+    line: _Sung
+    status: Status
+    first: int | None
+    last: int | None
+    share: float
+    confidence: float
+
+
+def judge(lines: list[_Sung], words: list[HeardWord], language: str) -> list[_Verdict]:
+    """The alignment's verdict on every line: heard share, heard-word span and confidence."""
+    flat: list[tuple[int, int]] = []  # (line index, token index within the line)
+    lyric_tokens: list[str] = []
+    for li, line in enumerate(lines):
+        toks = _tokens(line.text, language)
+        for ti, tok in enumerate(toks):
+            flat.append((li, ti))
+            lyric_tokens.append(tok)
+    heard_tokens: list[str] = []
+    owner: list[int] = []  # heard token -> index of the heard word it came from
+    for wi, word in enumerate(words):
+        for tok in _tokens(word.t, language):
+            heard_tokens.append(tok)
+            owner.append(wi)
+    pairs = align(lyric_tokens, heard_tokens)
+    hits: list[list[int]] = [[] for _ in lines]
+    totals = [0] * len(lines)
+    for (li, _), paired in zip(flat, pairs, strict=True):
+        totals[li] += 1
+        if paired is not None:
+            hits[li].append(owner[paired])
+    out: list[_Verdict] = []
+    for li, line in enumerate(lines):
+        heard = sorted(set(hits[li]))
+        share = len(hits[li]) / totals[li] if totals[li] else 0.0
+        conf = sum(words[w].c for w in heard) / len(heard) if heard else 0.0
+        status: Status = (
+            "sung" if share >= _SUNG_SHARE else "skipped" if share < _SKIPPED_SHARE else "changed"
+        )
+        out.append(
+            _Verdict(
+                line=line,
+                status=status,
+                first=heard[0] if heard else None,
+                last=heard[-1] if heard else None,
+                share=share,
+                confidence=conf,
+            )
+        )
+    return out
+
+
+def _doubtful(v: _Verdict) -> bool:
+    return v.status != "sung" or v.confidence < _LOW_CONFIDENCE
+
+
+def _window(verdicts: list[_Verdict], at: int, words: list[HeardWord]) -> tuple[int, int]:
+    """The heard words a doubtful line could be: between the nearest sure lines either side."""
+    lo = 0
+    for v in reversed(verdicts[:at]):
+        if not _doubtful(v) and v.last is not None:
+            lo = v.last + 1
+            break
+    hi = len(words) - 1
+    for v in verdicts[at + 1 :]:
+        if not _doubtful(v) and v.first is not None:
+            hi = v.first - 1
+            break
+    return lo, hi
+
+
+def _prompt_text(verdicts: list[_Verdict], words: list[HeardWord]) -> tuple[str, set[int]]:
+    """The model's input: every lyric line with the alignment's verdict, and for each doubtful
+    one the numbered heard words it could be. Returns the text and the doubtful lines' numbers."""
+    parts = ["Lyrics, with the alignment's first verdict on each line:"]
+    for v in verdicts:
+        mark = f"{v.status}, {round(v.share * 100)}% of words heard"
+        if v.first is not None:
+            mark += f", heard {v.first}-{v.last}, confidence {v.confidence:.2f}"
+        parts.append(f"L{v.line.n} [{v.line.section or 'Song'}] {v.line.text}  ({mark})")
+    doubtful: set[int] = set()
+    parts.append("\nDoubtful lines, each with the numbered heard words where it would be:")
+    for at, v in enumerate(verdicts):
+        if not _doubtful(v):
+            continue
+        doubtful.add(v.line.n)
+        lo, hi = _window(verdicts, at, words)
+        lo, hi = max(0, lo - _CONTEXT_WORDS), min(len(words) - 1, hi + _CONTEXT_WORDS)
+        hi = min(hi, lo + _WINDOW_CAP - 1)
+        heard = (
+            " ".join(f"{i}:{words[i].t}({words[i].c:.2f})" for i in range(lo, hi + 1))
+            or "(nothing heard here)"
+        )
+        parts.append(f"L{v.line.n}: {heard}")
+    return "\n".join(parts), doubtful
+
+
+def _parse(
+    raw: str, doubtful: set[int], n_words: int
+) -> dict[int, tuple[Status, int | None, int | None]]:
+    """The model's verdicts, kept only where they are well formed: a doubtful line's number, a
+    known status, and a heard-word span inside the transcript (none for a skipped line)."""
+    text = raw.strip()
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return {}
+    try:
+        items = json.loads(text[start : end + 1])
+    except ValueError:
+        return {}
+    out: dict[int, tuple[Status, int | None, int | None]] = {}
+    if not isinstance(items, list):
+        return out
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        n, status = item.get("line"), item.get("status")
+        if not isinstance(n, int) or n not in doubtful or status not in _STATUSES:
+            continue
+        first, last = item.get("from"), item.get("to")
+        if status == "skipped":
+            out[n] = ("skipped", None, None)
+            continue
+        if not (isinstance(first, int) and isinstance(last, int) and 0 <= first <= last < n_words):
+            continue
+        out[n] = (status, first, last)  # type: ignore[assignment]
+    return out
+
+
+async def reconcile(
+    router: LlmRouter, verdicts: list[_Verdict], words: list[HeardWord], *, ref: str
+) -> bool:
+    """Let the model settle the doubtful lines, in place. True when it answered usably; False
+    (verdicts untouched) when it failed or there was nothing to settle."""
+    if not any(_doubtful(v) for v in verdicts):
+        return False
+    user_text, doubtful = _prompt_text(verdicts, words)
+    try:
+        with model_calls.about(
+            activity=model_calls.JOBS, kind="Song", ref=ref, purpose="Checking a song's lyrics"
+        ):
+            result = await router.complete(
+                TASK, system=_PROMPT.render(), user_text=user_text, max_tokens=_MAX_TOKENS
+            )
+    except Exception:  # noqa: BLE001 — the alignment stands; the check never fails on the model
+        log.warning("music.lyrics.reconcile_failed", ref=ref, exc_info=True)
+        return False
+    settled = _parse(result.text or "", doubtful, len(words))
+    for v in verdicts:
+        found = settled.get(v.line.n)
+        if found is None:
+            continue
+        v.status, v.first, v.last = found
+        span = range(v.first, v.last + 1) if v.first is not None and v.last is not None else ()
+        v.confidence = sum(words[i].c for i in span) / len(span) if span else 0.0
+    return bool(settled)
+
+
+def heard_words(transcript_words: tuple[Word, ...]) -> list[HeardWord]:
+    return [
+        HeardWord(t=w.text, s=w.start_ms, e=w.end_ms, c=round(w.confidence, 3))
+        for w in transcript_words
+        if w.text.strip()
+    ]
+
+
+def build(
+    verdicts: list[_Verdict], words: list[HeardWord], by: Literal["model", "alignment"]
+) -> LyricCheck:
+    lines: list[LyricLine] = []
+    for v in verdicts:
+        span = words[v.first : v.last + 1] if v.first is not None and v.last is not None else []
+        lines.append(
+            LyricLine(
+                n=v.line.n,
+                text=v.line.text,
+                section=v.line.section,
+                status=v.status,
+                start_ms=span[0].s if span else None,
+                end_ms=span[-1].e if span else None,
+                confidence=round(v.confidence, 3),
+                heard=" ".join(w.t for w in span),
+            )
+        )
+    sung = sum(1 for line in lines if line.status != "skipped")
+    return LyricCheck(
+        lines=tuple(lines),
+        words=tuple(words),
+        coverage=sung / len(lines) if lines else 1.0,
+        by=by,
+    )
+
+
+async def check(
+    router: LlmRouter | None,
+    lyrics: str,
+    transcript_words: tuple[Word, ...],
+    *,
+    language: str,
+    ref: str,
+) -> LyricCheck | None:
+    """The whole check over one transcript, or None when the lyrics have nothing to sing."""
+    lines = sung_lines(lyrics)
+    if not lines:
+        return None
+    words = heard_words(transcript_words)
+    # A long song is a few hundred thousand alignment cells: off the event loop.
+    verdicts = await asyncio.to_thread(judge, lines, words, language)
+    settled = router is not None and await reconcile(router, verdicts, words, ref=ref)
+    return build(verdicts, words, "model" if settled else "alignment")

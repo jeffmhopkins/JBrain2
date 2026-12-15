@@ -305,6 +305,7 @@ from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusicRepo
 from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
+from jbrain.music.lyric_checker import LyricChecker
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
@@ -1352,6 +1353,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
             app.state.image_render = None
+            app.state.lyric_checker = None
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
@@ -1384,6 +1386,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 maker,
             )
+            # A sung track's lyric check (music/lyric_checker.py): whisper hears it and the
+            # router settles the doubtful lines. Only where the box has whisper to hear with.
+            app.state.lyric_checker = (
+                LyricChecker(
+                    WhisperCppClient(
+                        settings.whisper_url,
+                        settings.whisper_model,
+                        timeout=settings.whisper_timeout,
+                    ),
+                    app.state.blob_store,
+                    app.state.generated_music_repo,
+                    maker,
+                    app.state.llm_router,
+                )
+                if settings.whisper_url
+                else None
+            )
             # jerv's generate_music and make_loop: the Music launcher's render core, on the
             # same gate, and the loop toolkit over the tracks it stores.
             image_handlers |= build_music_make_handlers(
@@ -1391,6 +1410,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.blob_store,
                 app.state.generated_music_repo,
                 maker,
+                lyric_checker=app.state.lyric_checker,
             )
             # Which models those four run on, so jerv's prompt research names the real ones.
             image_handlers |= build_generation_model_handlers(app.state.image_render)

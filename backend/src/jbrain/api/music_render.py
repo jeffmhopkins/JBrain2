@@ -12,7 +12,13 @@ ComfyUI is configured, so an unconfigured box 404s it; the library routes read e
 and are always mounted.
 
 Every route is `OwnerDep` and runs on an RLS-scoped session over the owner-only
-`generated_music` table (rule 3); bytes ride the `BlobStore` (rule 2). No LLM call (rule 1 n/a).
+`generated_music` table (rule 3); bytes ride the `BlobStore` (rule 2). The model calls (a
+title, the lyric check's reconcile) go through the router (rule 1).
+
+A sung track's lyric check (`music/lyric_checker.py`) starts once the track is stored: whisper
+hears it and the lyrics are lined up against what it sang. The library carries each track's
+summary of it; `GET /generated/{id}/lyrics` has the timed lines and heard words, and `POST` there
+checks again.
 """
 
 from __future__ import annotations
@@ -49,10 +55,11 @@ from jbrain.jshare import store as jshare_store
 from jbrain.jshare.content import new_slug
 from jbrain.llm import LlmError, LlmRouter
 from jbrain.models.music import GeneratedMusic, GeneratedMusicRepo
-from jbrain.music import loop_store
+from jbrain.music import loop_store, lyric_check
 from jbrain.music.cover import COVER_EDIT_MAX, cover_edit_prompt, cover_prompt
 from jbrain.music.jobs import Job, JobLimitError, RenderJobs
 from jbrain.music.loop import LoopError
+from jbrain.music.lyric_checker import RUNNING, LyricChecker
 from jbrain.music.title import suggest_title
 from jbrain.rpg.portrait import (
     MAX_UPLOAD_BYTES,
@@ -100,6 +107,8 @@ class GeneratedMusicOut(_CamelModel):
     in_library: bool
     # Whether the track has cover art; the picture itself is `/generated/{id}/cover`.
     cover: bool
+    # The lyric check without its heard words (`lyric_summary`): None when the track has none.
+    lyric_check: dict[str, Any] | None = None
 
 
 # Tags and a sentence or two is what ACE-Step reads; the cap keeps a pasted page out of the
@@ -145,7 +154,36 @@ def _summary(row: GeneratedMusic) -> GeneratedMusicOut:
         tags=list(row.tags),
         in_library=row.in_library,
         cover=row.cover_sha256 is not None,
+        lyric_check=lyric_summary(row.lyric_check),
     )
+
+
+def lyric_summary(found: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A stored check without its heard words, which are hundreds a song and needed only by
+    the timed lyrics view (`GET /generated/{id}/lyrics`)."""
+    if found is None:
+        return None
+    return {key: value for key, value in found.items() if key != "words"}
+
+
+def _checker(request: Request) -> LyricChecker | None:
+    return getattr(request.app.state, "lyric_checker", None)
+
+
+def _checked(request: Request, row: GeneratedMusic) -> GeneratedMusicOut:
+    """The summary, saying `running` while a check of this track is in flight."""
+    out = _summary(row)
+    checker = _checker(request)
+    if checker is not None and checker.running(str(row.id)):
+        out.lyric_check = RUNNING
+    return out
+
+
+def start_lyric_check(request: Request, ctx: Any, row: GeneratedMusic) -> None:
+    """Check a freshly stored sung track in the background, when the box can hear it."""
+    checker = _checker(request)
+    if checker is not None and checker.wants(row):
+        checker.start(ctx, str(row.id))
 
 
 def _repo(request: Request) -> GeneratedMusicRepo:
@@ -170,7 +208,7 @@ async def list_generated_music(owner: OwnerDep, request: Request) -> list[Genera
     """The owner's library, newest first."""
     async with scoped_session(_maker(request), ctx_for(owner)) as session:
         rows = await _repo(request).list(session, limit=_LIST_LIMIT)
-    return [_summary(row) for row in rows]
+    return [_checked(request, row) for row in rows]
 
 
 @list_router.get("/generated/{music_id}/audio")
@@ -215,7 +253,34 @@ async def get_generated_music(
         row = await _repo(request).get(session, music_id)
     if row is None:
         raise HTTPException(status_code=404, detail="track not found")
-    return _summary(row)
+    return _checked(request, row)
+
+
+@list_router.get("/generated/{music_id}/lyrics")
+async def get_music_lyrics(music_id: str, owner: OwnerDep, request: Request) -> dict[str, Any]:
+    """A track's whole lyric check: each line's status and times, and the heard words. A
+    track never checked answers `state: none`; one being checked, `running`."""
+    row = await _track(request, owner, music_id)
+    checker = _checker(request)
+    if checker is not None and checker.running(music_id):
+        return RUNNING
+    return row.lyric_check or {"version": lyric_check.VERSION, "state": "none"}
+
+
+@list_router.post("/generated/{music_id}/lyrics", status_code=202)
+async def check_music_lyrics(music_id: str, owner: OwnerDep, request: Request) -> dict[str, Any]:
+    """Check a track's lyrics (again), in the background; poll the GET for the result."""
+    row = await _track(request, owner, music_id)
+    checker = _checker(request)
+    if checker is None:
+        raise HTTPException(
+            status_code=503,
+            detail="the box has no speech recognizer to hear the track with",
+        )
+    if not checker.wants(row):
+        raise HTTPException(status_code=400, detail="this track has no lyrics to check")
+    checker.start(ctx_for(owner), music_id)
+    return RUNNING
 
 
 TITLE_MAX = 120
@@ -474,7 +539,7 @@ async def _render_one(
     request: Request,
     on_progress: OnProgress | None,
 ) -> GeneratedMusic:
-    return await _render(request).music(
+    row = await _render(request).music(
         ctx_for(owner),
         prompt=body.prompt,
         duration_s=body.duration_s,
@@ -487,6 +552,8 @@ async def _render_one(
         model=body.model,
         on_progress=on_progress,
     )
+    start_lyric_check(request, ctx_for(owner), row)
+    return row
 
 
 @router.post("/generate")
@@ -679,7 +746,7 @@ class MusicJobOut(_CamelModel):
     track: GeneratedMusicOut | None
 
 
-def _job_out(job: Job[GeneratedMusic]) -> MusicJobOut:
+def _job_out(request: Request, job: Job[GeneratedMusic]) -> MusicJobOut:
     failed = job.state == "failed"
     return MusicJobOut(
         id=job.id,
@@ -688,7 +755,7 @@ def _job_out(job: Job[GeneratedMusic]) -> MusicJobOut:
         total=job.total,
         error_status=job.status if failed else None,
         error=job.detail if failed else None,
-        track=_summary(job.result) if job.result is not None else None,
+        track=_checked(request, job.result) if job.result is not None else None,
     )
 
 
@@ -702,7 +769,7 @@ async def start_music_job(
         job = _jobs(request).start(lambda progress: _render_row(body, owner, request, progress))
     except JobLimitError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
-    return _job_out(job)
+    return _job_out(request, job)
 
 
 @router.get("/jobs/{job_id}")
@@ -710,4 +777,4 @@ async def get_music_job(job_id: str, owner: OwnerDep, request: Request) -> Music
     job = _jobs(request).get(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="no such render (the box may have restarted)")
-    return _job_out(job)
+    return _job_out(request, job)

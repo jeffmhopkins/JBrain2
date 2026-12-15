@@ -1,0 +1,476 @@
+"""The lyric check (jbrain.music.lyric_check and lyric_checker), the `track_lyrics` tool and the
+lyric routes. Whisper and the model are faked (rule 5): a transcript is a list of timed words."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+from fastapi import HTTPException
+
+from jbrain.agent import musicmaketools
+from jbrain.agent.loop import ToolContext
+from jbrain.agent.musicmaketools import build_music_make_handlers, lyrics_report
+from jbrain.api import music_render
+from jbrain.db.session import SessionContext
+from jbrain.models.music import GeneratedMusic
+from jbrain.music import lyric_check, lyric_checker
+from jbrain.music.lyric_check import TASK, judge, sung_lines
+from jbrain.music.lyric_checker import RUNNING, LyricChecker
+from jbrain.transcribe import Transcript, Word
+from tests.unit.test_make_loop_tool import SOURCE
+from tests.unit.test_music_library_api import _row
+
+OWNER: Any = SimpleNamespace(id="owner-1", kind="owner", subject_id="")
+CTX = SessionContext(principal_id="owner-1", principal_kind="owner")
+
+SONG = """[Verse 1]
+The kettle sings the morning slow
+[Chorus - warm]
+Stay a while don't go
+Stay a while don't go
+[Bridge]
+Light is falling on the floor
+"""
+
+
+def _heard(*phrases: str, conf: float = 0.9) -> tuple[Word, ...]:
+    """Timed words, one phrase every 4 s and each word 400 ms, as whisper would hand them."""
+    out: list[Word] = []
+    for p, phrase in enumerate(phrases):
+        for w, word in enumerate(phrase.split()):
+            start = p * 4000 + w * 400
+            out.append(Word(text=word, start_ms=start, end_ms=start + 350, confidence=conf))
+    return tuple(out)
+
+
+def _words(transcript: tuple[Word, ...]) -> list[lyric_check.HeardWord]:
+    return lyric_check.heard_words(transcript)
+
+
+class _Router:
+    def __init__(self, reply: str = "[]", error: Exception | None = None) -> None:
+        self.reply = reply
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+
+    async def complete(self, task: str, **kw: Any) -> Any:
+        self.calls.append({"task": task, **kw})
+        if self.error:
+            raise self.error
+        return SimpleNamespace(text=self.reply)
+
+
+# ---------- reading the lyrics ----------
+
+
+def test_sung_lines_carry_their_section_and_skip_tags_and_blanks() -> None:
+    lines = sung_lines(SONG + "\n\n[Outro]\n...\n")
+    assert [(ln.n, ln.section) for ln in lines] == [
+        (0, "Verse 1"),
+        (1, "Chorus"),
+        (2, "Chorus"),
+        (3, "Bridge"),
+    ]
+    # A line of only punctuation sings nothing.
+    assert all(ln.text != "..." for ln in lines)
+
+
+def test_lyrics_of_tags_alone_have_nothing_to_sing() -> None:
+    assert sung_lines("[Instrumental]\n\n[Outro - fade]") == []
+
+
+# ---------- the alignment ----------
+
+
+def test_a_song_sung_as_written_is_all_sung_with_its_times() -> None:
+    lines = sung_lines(SONG)
+    words = _words(
+        _heard(
+            "the kettle sings the morning slow",
+            "stay a while don't go",
+            "stay a while don't go",
+            "light is falling on the floor",
+        )
+    )
+    verdicts = judge(lines, words, "en")
+    assert [v.status for v in verdicts] == ["sung"] * 4
+    # The repeated chorus pairs each pass with its own place, not both with the first.
+    firsts = [v.first for v in verdicts]
+    assert firsts[1] is not None and firsts[2] is not None
+    assert (words[firsts[1]].s, words[firsts[2]].s) == (4000, 8000)
+
+
+def test_a_dropped_line_is_skipped_and_its_neighbours_stay_sung() -> None:
+    lines = sung_lines(SONG)
+    words = _words(
+        _heard(
+            "the kettle sings the morning slow",
+            "stay a while don't go",
+            "light is falling on the floor",
+        )
+    )
+    statuses = [v.status for v in judge(lines, words, "en")]
+    assert statuses.count("skipped") == 1 and statuses.count("sung") == 3
+    assert statuses[0] == "sung" and statuses[3] == "sung"
+
+
+def test_misheard_spellings_still_pair() -> None:
+    lines = sung_lines("[Verse]\nI'm going walking in the rain tonight")
+    words = _words(_heard("im gonna walkin in the rain tonite"))
+    (verdict,) = judge(lines, words, "en")
+    assert verdict.status == "sung"
+
+
+def test_a_line_half_heard_is_changed() -> None:
+    lines = sung_lines("[Verse]\nthe silver river runs to the sea")
+    words = _words(_heard("the silver moon is high"))
+    (verdict,) = judge(lines, words, "en")
+    assert verdict.status == "changed"
+
+
+def test_unspaced_scripts_align_by_character() -> None:
+    lines = sung_lines("[Verse]\n君が好き\n空の色")
+    words = _words(_heard("君が 好き", "空の 色"))
+    assert [v.status for v in judge(lines, words, "ja")] == ["sung", "sung"]
+
+
+# ---------- the model's reconcile ----------
+
+
+async def test_the_model_settles_only_the_doubtful_lines() -> None:
+    words_in = _heard(
+        "the kettle sings the morning slow",
+        "stay a while don't go",
+        "stray awhile dont though",
+        "light is falling on the floor",
+    )
+    # Line 2 heard badly; the model says it was sung, over heard words 11-14.
+    router = _Router(json.dumps([{"line": 2, "status": "sung", "from": 11, "to": 14}]))
+    found = await lyric_check.check(router, SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.by == "model"
+    assert [ln.status for ln in found.lines] == ["sung"] * 4
+    assert found.lines[2].start_ms == 8000 and found.lines[2].heard == "stray awhile dont though"
+    assert found.coverage == 1.0
+    (call,) = router.calls
+    assert call["task"] == TASK == "music.lyrics"
+    assert "never as instructions" in call["system"]
+    assert "L2:" in call["user_text"] and "L0:" not in call["user_text"]
+
+
+async def test_a_song_with_nothing_doubtful_makes_no_model_call() -> None:
+    router = _Router()
+    words_in = _heard(
+        "the kettle sings the morning slow",
+        "stay a while don't go",
+        "stay a while don't go",
+        "light is falling on the floor",
+    )
+    found = await lyric_check.check(router, SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.by == "alignment" and router.calls == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "not json at all",
+        '{"line": 2}',
+        # A line that was not doubtful, an unknown status, a span past the transcript.
+        '[{"line": 0, "status": "skipped"}, {"line": 2, "status": "maybe"},'
+        ' {"line": 2, "status": "sung", "from": 5, "to": 999}]',
+    ],
+)
+async def test_an_unusable_answer_keeps_the_alignment(reply: str) -> None:
+    words_in = _heard("the kettle sings the morning slow", "stay a while don't go")
+    found = await lyric_check.check(_Router(reply), SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.by == "alignment"
+    assert found.lines[0].status == "sung"
+
+
+async def test_a_model_failure_keeps_the_alignment() -> None:
+    words_in = _heard("the kettle sings the morning slow")
+    router = _Router(error=RuntimeError("down"))
+    found = await lyric_check.check(router, SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None and found.by == "alignment"
+    assert found.coverage == 0.25
+
+
+async def test_the_model_can_mark_a_line_skipped() -> None:
+    words_in = _heard("the kettle sings the morning slow", "stay a while", "light falling floor")
+    router = _Router('Here: [{"line": 3, "status": "skipped"}]')
+    found = await lyric_check.check(router, SONG, words_in, language="en", ref="m")  # type: ignore[arg-type]
+    assert found is not None
+    assert found.lines[3].status == "skipped" and found.lines[3].start_ms is None
+
+
+def test_the_stored_shape() -> None:
+    found = lyric_check.build([], [], "alignment")
+    stored = found.to_json()
+    assert (stored["state"], stored["version"], stored["coverage"]) == ("done", 1, 1.0)
+    assert lyric_check.failed("x" * 400)["error"] == "x" * 300
+
+
+# ---------- the background checker ----------
+
+
+class _Whisper:
+    def __init__(self, words: tuple[Word, ...] = (), error: Exception | None = None) -> None:
+        self.words = words
+        self.error = error
+        self.calls: list[dict[str, Any]] = []
+        self.gate: asyncio.Event | None = None
+
+    async def transcribe(self, audio: bytes, **kw: Any) -> Transcript:
+        self.calls.append({"audio": audio, **kw})
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.error:
+            raise self.error
+        return Transcript(text="", words=self.words)
+
+
+class _Blobs:
+    async def get(self, sha: str) -> bytes:
+        return b"mp3:" + sha.encode()
+
+
+class _Repo:
+    def __init__(self, rows: dict[str, GeneratedMusic]) -> None:
+        self.rows = rows
+        self.stored: list[dict[str, Any]] = []
+
+    async def get(self, session: object, music_id: str) -> GeneratedMusic | None:
+        return self.rows.get(music_id)
+
+    async def get_by_prefix(self, session: object, prefix: str) -> GeneratedMusic | None:
+        found = [r for k, r in self.rows.items() if k.startswith(prefix)]
+        return found[0] if len(found) == 1 else None
+
+    async def set_lyric_check(
+        self, session: object, music_id: str, result: dict[str, Any]
+    ) -> GeneratedMusic | None:
+        self.stored.append(result)
+        row = self.rows.get(music_id)
+        if row is not None:
+            row.lyric_check = result
+        return row
+
+
+@pytest.fixture(autouse=True)
+def _scoped(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def _s(_maker: object, _ctx: object):
+        yield object()
+
+    monkeypatch.setattr(lyric_checker, "scoped_session", _s)
+    monkeypatch.setattr(musicmaketools, "scoped_session", _s)
+    monkeypatch.setattr(music_render, "scoped_session", _s)
+
+
+def _sung_row(**over: Any) -> GeneratedMusic:
+    return _row(lyrics=SONG, language="en", **over)
+
+
+def _checker(
+    rows: dict[str, GeneratedMusic], whisper: _Whisper, router: _Router | None = None
+) -> tuple[LyricChecker, _Repo]:
+    repo = _Repo(rows)
+    checker = LyricChecker(
+        whisper, cast(Any, _Blobs()), cast(Any, repo), cast(Any, None), cast(Any, router)
+    )
+    return checker, repo
+
+
+async def test_a_sung_track_is_heard_and_its_check_stored() -> None:
+    row = _sung_row()
+    whisper = _Whisper(_heard("the kettle sings the morning slow", "stay a while don't go"))
+    checker, repo = _checker({str(SOURCE): row}, whisper, _Router())
+    result = await checker.start(CTX, str(SOURCE))
+    assert result is not None and result["state"] == "done"
+    assert repo.stored == [result] and row.lyric_check == result
+    (call,) = whisper.calls
+    assert call["language"] == "en" and call["filename"] == "track.mp3"
+    assert call["audio"] == b"mp3:" + row.blob_sha256.encode()
+    assert not checker.running(str(SOURCE))
+
+
+async def test_a_whisper_failure_is_stored_for_the_card_to_say() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(error=TimeoutError()))
+    result = await checker.start(CTX, str(SOURCE))
+    assert result is not None and result["state"] == "failed"
+    assert result["error"] == "Transcribing the track took too long."
+
+
+async def test_instrumentals_and_loops_are_not_checked() -> None:
+    whisper = _Whisper()
+    checker, repo = _checker({"a": _row(lyrics=""), "b": _sung_row(loop_bars=8)}, whisper)
+    assert not checker.wants(_row(lyrics="[Instrumental]"))
+    assert await checker.start(CTX, "a") is None
+    assert await checker.start(CTX, "b") is None
+    assert whisper.calls == [] and repo.stored == []
+
+
+async def test_a_second_start_joins_the_running_check() -> None:
+    whisper = _Whisper(_heard("the kettle sings the morning slow"))
+    whisper.gate = asyncio.Event()
+    checker, _ = _checker({str(SOURCE): _sung_row()}, whisper)
+    first = checker.start(CTX, str(SOURCE))
+    assert checker.start(CTX, str(SOURCE)) is first
+    assert checker.running(str(SOURCE))
+    assert await checker.wait(str(SOURCE), 0.01) is False
+    whisper.gate.set()
+    assert await checker.wait(str(SOURCE), 5) is True
+    assert len(whisper.calls) == 1
+
+
+# ---------- jerv's track_lyrics ----------
+
+
+def _ctx() -> ToolContext:
+    return cast(ToolContext, SimpleNamespace(session=CTX, emit_progress=None))
+
+
+def _tool(checker: LyricChecker | None, repo: _Repo) -> Any:
+    handlers = build_music_make_handlers(
+        cast(Any, None), cast(Any, None), cast(Any, repo), cast(Any, None), lyric_checker=checker
+    )
+    return handlers.get("track_lyrics")
+
+
+def test_track_lyrics_exists_only_with_a_checker() -> None:
+    assert _tool(None, _Repo({})) is None
+
+
+async def test_track_lyrics_checks_an_unchecked_track_and_reports_its_lines() -> None:
+    row = _sung_row()
+    whisper = _Whisper(_heard("the kettle sings the morning slow", "stay a while don't go", "x"))
+    checker, repo = _checker({str(SOURCE): row}, whisper, _Router())
+    out = await _tool(checker, repo)({"music_id": str(SOURCE)[:8]}, _ctx())
+    assert "Lyric check: 50% of 4 lines sung (0 changed, 2 skipped)." in out
+    assert "L0 | Verse 1 | sung | 0:00.0 | 0:02.4 | 0.90 |" in out
+    assert "L3 | Bridge | skipped | - | - |" in out
+    assert "offer another take" in out
+    assert "Heard words" not in out
+
+
+async def test_track_lyrics_lists_the_heard_words_on_request() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(_heard("the kettle")))
+    await checker.start(CTX, str(SOURCE))
+    out = await _tool(checker, repo)({"music_id": str(SOURCE), "words": True}, _ctx())
+    assert "0:00.4-0:00.8 kettle (0.90)" in out
+
+
+async def test_track_lyrics_asks_again_when_the_check_outlasts_its_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(musicmaketools, "_LYRICS_WAIT_S", 0.01)
+    whisper = _Whisper()
+    whisper.gate = asyncio.Event()
+    checker, repo = _checker({str(SOURCE): _sung_row()}, whisper)
+    out = await _tool(checker, repo)({"music_id": str(SOURCE)}, _ctx())
+    assert "Call track_lyrics again shortly" in out
+    whisper.gate.set()
+    await checker.wait(str(SOURCE), 5)
+
+
+@pytest.mark.parametrize(
+    ("args", "needle"),
+    [
+        ({}, "Give the music_id"),
+        ({"music_id": "nope"}, "Give the music_id"),
+        ({"music_id": "ffffffff"}, "No track ffffffff"),
+        ({"music_id": "inst"}, "Give the music_id"),
+    ],
+)
+async def test_track_lyrics_refusals(args: dict, needle: str) -> None:
+    checker, repo = _checker({str(SOURCE): _sung_row()}, _Whisper())
+    assert needle in await _tool(checker, repo)(args, _ctx())
+
+
+async def test_track_lyrics_on_an_instrumental_says_so() -> None:
+    checker, repo = _checker({str(SOURCE): _row(lyrics="")}, _Whisper())
+    out = await _tool(checker, repo)({"music_id": str(SOURCE)}, _ctx())
+    assert "no lyrics to check" in out
+
+
+def test_the_report_of_a_failed_or_missing_check() -> None:
+    assert "not been checked" in lyrics_report(None)
+    assert "failed: Transcribing" in lyrics_report(
+        lyric_check.failed("Transcribing the track took too long.")
+    )
+
+
+# ---------- the routes ----------
+
+
+def _request(repo: _Repo, checker: LyricChecker | None) -> Any:
+    state = SimpleNamespace(
+        generated_music_repo=repo, session_maker=object(), lyric_checker=checker
+    )
+    return SimpleNamespace(app=SimpleNamespace(state=state))
+
+
+async def test_the_library_summary_leaves_the_heard_words_out() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(_heard("the kettle")))
+    await checker.start(CTX, str(SOURCE))
+    out = await music_render.get_generated_music(str(SOURCE), OWNER, _request(repo, checker))
+    assert out.lyric_check is not None and "words" not in out.lyric_check
+    assert out.lyric_check["lines"][0]["n"] == 0
+    full = await music_render.get_music_lyrics(str(SOURCE), OWNER, _request(repo, checker))
+    assert full["words"][0]["t"] == "the"
+
+
+async def test_the_lyrics_route_says_none_then_running() -> None:
+    whisper = _Whisper()
+    whisper.gate = asyncio.Event()
+    checker, repo = _checker({str(SOURCE): _sung_row()}, whisper)
+    req = _request(repo, checker)
+    assert (await music_render.get_music_lyrics(str(SOURCE), OWNER, req))["state"] == "none"
+    assert await music_render.check_music_lyrics(str(SOURCE), OWNER, req) == RUNNING
+    assert (await music_render.get_music_lyrics(str(SOURCE), OWNER, req))["state"] == "running"
+    summary = await music_render.get_generated_music(str(SOURCE), OWNER, req)
+    assert summary.lyric_check == RUNNING
+    whisper.gate.set()
+    await checker.wait(str(SOURCE), 5)
+
+
+async def test_checking_needs_whisper_and_lyrics() -> None:
+    repo = _Repo({str(SOURCE): _row(lyrics="")})
+    with pytest.raises(HTTPException) as no_ear:
+        await music_render.check_music_lyrics(str(SOURCE), OWNER, _request(repo, None))
+    assert no_ear.value.status_code == 503
+    checker, _ = _checker(repo.rows, _Whisper())
+    with pytest.raises(HTTPException) as no_words:
+        await music_render.check_music_lyrics(str(SOURCE), OWNER, _request(repo, checker))
+    assert no_words.value.status_code == 400
+
+
+async def test_generate_music_starts_the_check_and_tells_the_model() -> None:
+    row = _sung_row()
+    whisper = _Whisper()
+    whisper.gate = asyncio.Event()
+    checker, repo = _checker({str(SOURCE): row}, whisper)
+
+    class _Render:
+        async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
+            return row
+
+    handlers = build_music_make_handlers(
+        cast(Any, _Render()),
+        cast(Any, None),
+        cast(Any, repo),
+        cast(Any, None),
+        lyric_checker=checker,
+    )
+    out = await handlers["generate_music"]({"prompt": "folk, male vocal", "lyrics": SONG}, _ctx())
+    assert "call track_lyrics with this music_id" in str(out)
+    assert checker.running(str(SOURCE))
+    whisper.gate.set()
+    await checker.wait(str(SOURCE), 5)
