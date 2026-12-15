@@ -39367,6 +39367,10 @@ button.plan-task-head {
 .tv-music-live .tv-task-fill {
   background: var(--mu);
 }
+/* Stop sits bottom right, where the composer's own stop is (owner, 2026-12-15). */
+.tv-music-live .tv-music-acts {
+  justify-content: flex-end;
+}
 .tv-music-title {
   font-size: var(--fs-body);
   font-weight: 600;
