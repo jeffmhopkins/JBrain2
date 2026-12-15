@@ -11977,6 +11977,10 @@ button.small {
   display: block;
   color: var(--text-3);
   overflow-wrap: anywhere;
+  /* Four lines, scrolled to the newest, inside the trace's own scroll. */
+  max-height: 4lh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 /* A tool call interleaved into the thinking trace where it happened (mirrors a
    sub-agent's ChildTrace): a ✓/✕/· mark, the step label, and the web tool's
