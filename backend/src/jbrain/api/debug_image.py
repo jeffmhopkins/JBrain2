@@ -18,7 +18,7 @@ import base64
 import binascii
 import time
 import uuid
-from typing import Literal, cast
+from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -190,11 +190,17 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
     )
 
 
+# An image's base64 at the upload cap, refused before it is decoded.
+_IMAGE_B64 = -(-MAX_IMAGE_BYTES // 3) * 4
+
+
 class EditProbeRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=4000)
-    # The picture to edit first, then up to two references, each base64 PNG, WebP or JPEG.
-    # The output keeps the first one's aspect.
-    images_base64: list[str] = Field(min_length=1, max_length=MAX_EDIT_IMAGES)
+    # The picture to edit first, then up to two references, each a base64 image the upload
+    # routes take. The output keeps the first one's aspect.
+    images_base64: list[Annotated[str, Field(max_length=_IMAGE_B64)]] = Field(
+        min_length=1, max_length=MAX_EDIT_IMAGES
+    )
     resolution: str = "small"
     seed: int | None = None
     include_png: bool = True
@@ -203,7 +209,8 @@ class EditProbeRequest(BaseModel):
 class EditProbeOut(BaseModel):
     model: str
     seed: int
-    seconds: float
+    # From the request to the picture, a wait behind another render included.
+    total_seconds: float
     png_base64: str | None = None
 
 
@@ -215,7 +222,7 @@ def _image(encoded: str) -> bytes:
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=400, detail="an image is too large")
     if sniff_image_type(data[:16]) is None:
-        raise HTTPException(status_code=400, detail="an image is not a PNG, WebP or JPEG")
+        raise HTTPException(status_code=400, detail="an image is not a PNG, JPEG, WebP or GIF")
     return data
 
 
@@ -223,7 +230,8 @@ def _image(encoded: str) -> bytes:
 async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDep) -> EditProbeOut:
     """One budgeted edit (a picture plus up to two references), not stored: how a scene
     painted against a character's portrait or an earlier picture of the place is tried before
-    the RPG paints that way (`../plans/SCIFI_RPG_PLAN.md`). The image probe's errors."""
+    the RPG paints that way (`../plans/SCIFI_RPG_PLAN.md`). The image probe's errors, and like
+    it a cold load can outlast the tunnel's ~100 s edge limit."""
     request.state.debug_detail = f"image edit probe {len(body.images_base64)} images"
     render = _render(request)
     if render is None:
@@ -249,7 +257,7 @@ async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDe
     return EditProbeOut(
         model=spec.model,
         seed=spec.seed,
-        seconds=round(time.monotonic() - started, 1),
+        total_seconds=round(time.monotonic() - started, 1),
         png_base64=base64.b64encode(png).decode() if body.include_png else None,
     )
 

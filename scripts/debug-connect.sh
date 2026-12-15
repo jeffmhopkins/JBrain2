@@ -812,19 +812,23 @@ print(json.dumps(b))')"
     done
     [ -n "$OUT" ] && [ $# -ge 2 ] || { echo "usage: debug-connect.sh edit-probe --out out.png \"prompt\" first.png [ref.png ...]" >&2; exit 2; }
     req="$(mktemp)"; res="$(mktemp)"
+    # The request holds copies of the images: gone however this ends.
+    trap 'rm -f "$req" "$res"' EXIT
     RES="$RES" SEED="$SEED" python3 -c '
 import base64, json, os, sys
 b = {"prompt": sys.argv[1], "resolution": os.environ["RES"],
      "images_base64": [base64.b64encode(open(p, "rb").read()).decode() for p in sys.argv[2:]]}
 if os.environ["SEED"]: b["seed"] = int(os.environ["SEED"])
 print(json.dumps(b))' "$@" > "$req"
-    _call POST /api/debug/image/edit-probe "" "$req" > "$res" || { cat "$res"; rm -f "$req" "$res"; exit 1; }
+    _call POST /api/debug/image/edit-probe "" "$req" > "$res" || { cat "$res"; exit 1; }
     python3 -c '
 import base64, json, sys
 out = json.load(open(sys.argv[1]))
-open(sys.argv[2], "wb").write(base64.b64decode(out.pop("png_base64") or ""))
+png = out.pop("png_base64", None)
+if not png:
+    sys.exit("no picture came back: " + json.dumps(out))
+open(sys.argv[2], "wb").write(base64.b64decode(png))
 print(json.dumps(out))' "$res" "$OUT"
-    rm -f "$req" "$res"
     ;;
 
   drop-cache) # [<id,id>] — release the page-cache copy of model weights (all models if omitted)

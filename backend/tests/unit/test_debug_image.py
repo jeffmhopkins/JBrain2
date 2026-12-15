@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException
 
 from jbrain.api import debug_image
+from jbrain.api.images import MAX_IMAGE_BYTES
 from jbrain.image_gen import catalog
 from jbrain.image_gen.comfyui import ImageGenError
 from jbrain.image_gen.fake import FakeImageGen
@@ -211,7 +212,14 @@ async def test_edit_probe_paints_against_references_without_storing(tmp_path: Pa
 
 @pytest.mark.parametrize(
     ("image", "why"),
-    [("not base64!", "not valid base64"), (base64.b64encode(b"hello").decode(), "not a PNG")],
+    [
+        ("not base64!", "not valid base64"),
+        (base64.b64encode(b"hello").decode(), "not a PNG"),
+        (
+            base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * (MAX_IMAGE_BYTES - 7)).decode(),
+            "too large",
+        ),
+    ],
 )
 async def test_edit_probe_refuses_what_is_not_an_image(
     tmp_path: Path, image: str, why: str
@@ -226,6 +234,9 @@ async def test_edit_probe_refuses_what_is_not_an_image(
 def test_edit_probe_takes_at_most_the_edit_graphs_images() -> None:
     with pytest.raises(ValueError, match="at most 3"):
         debug_image.EditProbeRequest(prompt="x", images_base64=[PNG] * 4)
+    # A string far past the upload cap is refused before it is decoded.
+    with pytest.raises(ValueError, match="at most"):
+        debug_image.EditProbeRequest(prompt="x", images_base64=["A" * (MAX_IMAGE_BYTES * 2)])
 
 
 async def test_edit_probe_maps_failures(tmp_path: Path) -> None:
