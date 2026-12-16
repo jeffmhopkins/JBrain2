@@ -1,5 +1,5 @@
-"""The debug token's window on the nightly tool-use review: status, the report as Markdown, and
-the job's three controls (run now, write a report now, switch the night off or on)."""
+"""The debug token's window on the tool-use review: its state, the report as Markdown, and the
+two writes, which only queue the review's own workflow jobs (review now, rewrite a report)."""
 
 from __future__ import annotations
 
@@ -9,27 +9,35 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain.toolreview import nightly
+from jbrain.api import debug_toolreview
+from jbrain.toolreview.nightly import REPORT_ACTION, REVIEW_ACTION
 from jbrain.toolreview.repo import Report
-from tests.unit.fakes import FakeSettingsStore
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
-from tests.unit.test_toolreview_nightly import _conv, _Repo, _Router, _row, _runner
+from tests.unit.test_toolreview_nightly import _conv, _Repo, _Router
 
 _BASE = "/api/debug/tool-review"
 
 
 @pytest.fixture(autouse=True)
-def _owner(monkeypatch: pytest.MonkeyPatch) -> None:
+def _owner(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict[str, Any]]]:
     async def owner(maker: Any) -> str:
         return "owner-1"
 
-    monkeypatch.setattr(nightly, "owner_principal_id", owner)
+    jobs: list[tuple[str, dict[str, Any]]] = []
+
+    async def enqueue(maker: Any, ctx: Any, kind: str, payload: dict[str, Any]) -> str:
+        jobs.append((kind, payload))
+        return f"job-{len(jobs)}"
+
+    monkeypatch.setattr(debug_toolreview, "owner_principal_id", owner)
+    monkeypatch.setattr(debug_toolreview.queue, "enqueue", enqueue)
+    return jobs
 
 
-def _install(client: TestClient, repo: _Repo, store: FakeSettingsStore | None = None) -> Any:
-    runner = _runner(repo, _Router(), store or FakeSettingsStore())
-    _state(client).tool_review = runner
-    return runner
+def _install(client: TestClient, repo: _Repo, provider: str = "local") -> None:
+    state = _state(client)
+    state.tool_review_repo = repo
+    state.llm_router = _Router(provider=provider)
 
 
 def test_needs_a_token(debug_client: tuple[TestClient, str]) -> None:  # noqa: F811
@@ -38,7 +46,7 @@ def test_needs_a_token(debug_client: tuple[TestClient, str]) -> None:  # noqa: F
     assert client.get(_BASE).status_code == 401
     assert client.get(f"{_BASE}/report").status_code == 401
     assert client.post(f"{_BASE}/run").status_code == 401
-    assert client.post(f"{_BASE}/enabled", json={"enabled": False}).status_code == 401
+    assert client.post(f"{_BASE}/report").status_code == 401
 
 
 def test_status_and_report(debug_client: tuple[TestClient, str]) -> None:  # noqa: F811
@@ -46,7 +54,7 @@ def test_status_and_report(debug_client: tuple[TestClient, str]) -> None:  # noq
     repo = _Repo(convs=[_conv()])
     _install(client, repo)
     status = client.get(_BASE, headers=_auth(key)).json()
-    assert status["enabled"] is True and status["local_model"] == "qwen4"
+    assert status["local_model"] == "qwen4"
     assert status["pending_conversations"] == 1 and status["latest_report"] is None
     assert client.get(f"{_BASE}/report", headers=_auth(key)).status_code == 404
     report = Report(
@@ -64,44 +72,40 @@ def test_status_and_report(debug_client: tuple[TestClient, str]) -> None:  # noq
     assert (
         "tool_review.read" in client.get("/api/debug/whoami", headers=_auth(key)).json()["scopes"]
     )
+    _install(client, repo, provider="xai")
+    assert client.get(_BASE, headers=_auth(key)).json()["local_model"] is None
 
 
-def test_run_now_and_switch(debug_client: tuple[TestClient, str]) -> None:  # noqa: F811
+def test_the_writes_queue_the_review_jobs(
+    debug_client: tuple[TestClient, str],  # noqa: F811
+    _owner: list[tuple[str, dict[str, Any]]],
+) -> None:
     client, key = debug_client
-    store = FakeSettingsStore()
-    runner = _install(client, _Repo(), store)
-    assert client.post(f"{_BASE}/run", headers=_auth(key)).status_code == 202
-    off = client.post(f"{_BASE}/enabled", json={"enabled": False}, headers=_auth(key))
-    assert off.json() == {"enabled": False} and store.values[nightly.ENABLED_KEY] is False
-    assert client.get(_BASE, headers=_auth(key)).json()["enabled"] is False
-    runner.launch = lambda work: work.close() or False
-    assert client.post(f"{_BASE}/run", headers=_auth(key)).status_code == 409
-    assert client.post(f"{_BASE}/report", headers=_auth(key)).status_code == 409
+    _install(client, _Repo())
+    run = client.post(f"{_BASE}/run", headers=_auth(key))
+    assert run.status_code == 202 and run.json() == {"job_id": "job-1"}
+    report = client.post(f"{_BASE}/report?week=2026-12-10&deliver=false", headers=_auth(key))
+    assert report.status_code == 202
+    assert client.post(f"{_BASE}/report", headers=_auth(key)).status_code == 202
+    assert _owner == [
+        (REVIEW_ACTION, {}),
+        (REPORT_ACTION, {"deliver": False, "week": "2026-12-10"}),
+        (REPORT_ACTION, {"deliver": True}),
+    ]
 
 
-def test_build_report_now_snaps_to_monday(debug_client: tuple[TestClient, str]) -> None:  # noqa: F811
-    client, key = debug_client
-    repo = _Repo(week_rows=[_row(9)])
-    runner = _install(client, repo)
-    launched: list[Any] = []
-    runner.launch = lambda work: launched.append(work) or True
-    got = client.post(f"{_BASE}/report?week=2026-12-10&deliver=false", headers=_auth(key))
-    assert got.status_code == 202 and got.json() == {"week_start": "2026-12-07"}
-    (work,) = launched
-    work.close()
-
-
-def test_absent_runner_or_owner(
+def test_absent_repo_or_owner(
     debug_client: tuple[TestClient, str],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, key = debug_client
-    _state(client).tool_review = None
+    _state(client).tool_review_repo = None
     assert client.get(_BASE, headers=_auth(key)).status_code == 503
+    assert client.post(f"{_BASE}/run", headers=_auth(key)).status_code == 503
 
     async def none(maker: Any) -> None:
         return None
 
-    monkeypatch.setattr(nightly, "owner_principal_id", none)
+    monkeypatch.setattr(debug_toolreview, "owner_principal_id", none)
     _install(client, _Repo())
     assert client.get(_BASE, headers=_auth(key)).status_code == 409

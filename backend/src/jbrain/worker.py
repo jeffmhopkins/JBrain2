@@ -19,6 +19,8 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from jbrain import box_events, model_calls, ops_metrics, queue
+from jbrain.agent.session import AgentSessionRepo
+from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.analysis import purge
 from jbrain.analysis.consolidation import Consolidator
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC, note_converse_handler
@@ -74,6 +76,10 @@ from jbrain.schema import get_registry
 from jbrain.sdr import aprslog
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import FsBlobStore
+from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
+from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
+from jbrain.toolreview.nightly import ToolReviewRunner, load_tool_docs, tool_review_handlers
+from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder, TokenScope
 from jbrain.vision import RapidOcrClient
@@ -118,6 +124,8 @@ _JOB_ABOUT: dict[str, tuple[str, str]] = {
     "wiki_reindex": ("Wiki", "Reindexing the wiki"),
     "wiki_prune": ("Wiki", "Pruning the wiki"),
     "wiki_lint": ("Wiki", "Checking the wiki's health"),
+    "review_tool_use": ("Tool-use review", "Reviewing a conversation's tool calls"),
+    "write_tool_review_report": ("Tool-use review", "Writing the weekly tool-use report"),
 }
 
 
@@ -1061,6 +1069,21 @@ async def run() -> None:
             router=router,
             settings=worker_settings_store,
         ),
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read of every
+        # agent conversation for tool-calling mistakes, and the weekly report it writes into a
+        # chat. In-code only (not in the app.actions seed); migration 0318 seeds the nightly
+        # schedule and the report's manual trigger.
+        **tool_review_handlers(
+            ToolReviewRunner(
+                maker=maker,
+                router=router,
+                repo=ToolReviewRepo(maker),
+                settings_store=worker_settings_store,
+                sessions=AgentSessionRepo(maker),
+                transcript=AgentTranscript(maker),
+                docs=load_tool_docs(),
+            )
+        ),
     }
     # Build the dispatch table from the action registry (W0.1): an action without
     # a handler — or a handler with no registered action — fails the worker LOUDLY
@@ -1095,6 +1118,8 @@ async def run() -> None:
             EMR_PARSE_SPEC,
             GRAPH_REBUILD_SPEC,
             NOTE_CONVERSE_SPEC,
+            TOOL_REVIEW_SPEC,
+            TOOL_REVIEW_REPORT_SPEC,
         )
     )
     handlers = registry.dispatch_table(impls)

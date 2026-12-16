@@ -9,7 +9,9 @@ description, its arguments schema, a persona prompt or a loop guard. It changes 
 itself (`ASSISTANT.md` rule 6): the report is for a person and the engineer they hand it to.
 
 Code: `backend/src/jbrain/toolreview/`. Tables: `app.tool_reviews`, `app.tool_review_reports`
-(migration 0317, owner-only). Routes: `/api/debug/tool-review/*` (`../runbooks/DEBUG_ACCESS.md`).
+(migration 0317, owner-only). Workflow: the `review_tool_use` and `write_tool_review_report`
+actions, seeded as the `nightly_tool_review` and `tool_review_report` automations (migration
+0318). Routes: `/api/debug/tool-review/*` (`../runbooks/DEBUG_ACCESS.md`).
 
 ## What runs, and when
 
@@ -20,15 +22,22 @@ Code: `backend/src/jbrain/toolreview/`. Tables: `app.tool_reviews`, `app.tool_re
 | Store | `repo.py` | One `tool_reviews` row per stretch of a conversation (`from_seq`..`through_seq` of its turns), so later turns of a long chat are read on later nights and nothing is read twice. |
 | Weekly report | `report.py`, `prompts/tool_review_writer.prompt` | The week's rows grouped by (category, tool), ranked by severity, with numbers against the week before. The model writes only the headline and a likely cause per pattern; every number and example is built in code, so a failed writer call still ships a report. |
 
-The pass runs in the web process on its own loop (`nightly.py`), every night between **01:00
-and 07:00 owner-local**, over turns written before today's midnight and within the last eight
-days. It reads conversations oldest first, one at a time, saving each verdict as it lands, and
-it stops when the night ends, when jmolt holds the box for its hour (the night hold), or when
-the switch is turned off, checked before every model call, so a long conversation does not run
-on past any of them (the stretch it was reading is left whole for another night). A
-conversation whose read fails is stored as an `error` row and retried no sooner than twelve
-hours later, three attempts in all. A single stretch is read for at most twelve windows (about
-180k tokens); anything past that is skipped and the read says so.
+It runs as a workflow action in the worker (`nightly.py`), so it is on **Ops → Automations**
+like every other sweep: the `nightly_tool_review` card's switch turns it off, its schedule is
+editable (seeded daily at **01:00 owner-local**, from the owner's display timezone when one was
+set, else 06:00 UTC), run-now starts a run at once, and each run is in the run log. A run reads
+turns older than half an hour from the last eight days, oldest conversation first, one at a
+time, saving each verdict as it lands.
+
+The worker runs one job at a time and reclaims a job whose lock is ten minutes old, so a run is
+a chain of short jobs: each reviews for about four minutes, then queues the next with the run's
+deadline (six hours from its start). A stretch longer than two read windows (about 120k
+characters) is cut at a whole turn, and the rest becomes the conversation's next stretch, read
+with this one's summary as context. A run stops when nothing is left, at its deadline, when the
+box is held (jcode or a jmolt night; its next job waits in the queue until the hold lifts), or
+when the route leaves the box, checked before every model call, and a read cut short stores
+nothing. A conversation whose read fails is stored as an `error` row and retried no sooner than
+twelve hours later, three attempts in all.
 
 **Every caller is reviewed** (owner, 2026-12-16): jerv, curator, archivist, Coder, jmolt,
 Minecraft_Dave, scheduled tasks, plan continuations, sub-agents (labeled as such) and the
@@ -40,19 +49,22 @@ in it: the creature's lane strips `tools` from its requests, so it makes no tool
 picker), and the pass refuses to run when it resolves to anything but `local`: the
 conversations hold health, finance and location data, and a week of them must not go to a
 cloud model. Every call also passes `local_only=True` to the router, which checks the route it
-is about to send on (after admission, so an engine switch or a re-pointed `agent.turn` mid-night
-cannot slip a window to a cloud fallback) and refuses rather than sends. A skipped night says
-why on `GET /debug/tool-review`.
+is about to send on (after admission, so an engine switch or a re-pointed `agent.turn` mid-run
+cannot slip a window to a cloud fallback) and refuses rather than sends. A skipped run says so
+in its run-log progress, and `GET /debug/tool-review` shows `local_model: null`.
 
 ## The report
 
-Each Monday, once last week's conversations are all read (or once the night is over), the
-report for Monday–Sunday is written and delivered as a new chat titled "Tool-use review: …"
-(origin `tool_review`, never itself reviewed), with a notification. The chat is filed under the
-`teacher` persona, which holds no mail, knowledge-base or write tools: replying in it puts the
-report, which quotes untrusted text, in front of a model that cannot act on it. One report is
-written per week however many callers ask at once. A token holder reads it
-with `GET /debug/tool-review/report`. It holds:
+The job that ends a run writes last week's report (Monday–Sunday, owner-local) if it is still
+missing and the week has reviews, so the first run after Monday morning writes it. It is
+delivered as a new chat titled "Tool-use review: …" (origin `tool_review`, never itself
+reviewed). The web process notices the delivered report within two minutes and notifies the
+owner's devices (`announce.py`, stamping `announced_at`), since only it holds the notification
+feed. The chat is filed under the `teacher` persona, which holds no mail, knowledge-base or
+write tools: replying in it puts the report, which quotes untrusted text, in front of a model
+that cannot act on it. Run-now on the `tool_review_report` automation rewrites last week's
+report and delivers it again. A token holder reads it with `GET /debug/tool-review/report`. It
+holds:
 
 - a headline, and a scorecard against last week (conversations, calls, failed calls, mistakes
   and mistakes per 100 calls, conversations with problems, reviews that failed);
@@ -94,9 +106,7 @@ The report is written to be pasted into a cloud model, so:
 |---|---|
 | Read the latest report | Open the "Tool-use review" chat, or `GET /api/debug/tool-review/report` |
 | An older week | `GET /api/debug/tool-review/reports`, then `GET /report?week=<Monday>` |
-| See whether it ran | `GET /api/debug/tool-review` (`last_pass`, `pending_conversations`, `local_model`) |
-| Run it now | `POST /api/debug/tool-review/run` |
-| Rewrite a week's report | `POST /api/debug/tool-review/report?week=<Monday>` |
-| Turn the nightly pass off or on | `POST /api/debug/tool-review/enabled` `{"enabled": false}` |
-
-The PWA has no switch for it yet; the debug routes are the operator surface.
+| Turn it off or on, or change when it runs | Ops → Automations → "nightly_tool_review" |
+| See whether it ran | Ops → Runs, or `GET /api/debug/tool-review` (`pending_conversations`, `local_model`) |
+| Run it now | Run now on the automation, or `POST /api/debug/tool-review/run` |
+| Rewrite last week's report | Run now on "tool_review_report", or `POST /api/debug/tool-review/report?week=<Monday>` |

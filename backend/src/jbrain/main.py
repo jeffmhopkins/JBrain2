@@ -347,7 +347,9 @@ from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
-from jbrain.toolreview.nightly import ToolReviewRunner, run_tool_review_loop
+from jbrain.toolreview.announce import run_announce_loop
+from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
+from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
@@ -437,6 +439,8 @@ API_ACTION_SPECS = (
     # renders as "not in the action registry" beside the integrate trigger it now
     # runs next to.
     NOTE_CONVERSE_SPEC,
+    TOOL_REVIEW_SPEC,
+    TOOL_REVIEW_REPORT_SPEC,
 )
 
 
@@ -2153,20 +2157,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task = asyncio.create_task(
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
-        # The nightly tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read
-        # of every agent conversation for tool-calling mistakes, owner-local small hours, and
-        # the weekly report it writes into a new chat each Monday.
-        app.state.tool_review = ToolReviewRunner(
-            maker=maker,
-            router=app.state.llm_router,
-            repo=ToolReviewRepo(maker),
-            settings_store=app.state.settings_store,
-            sessions=app.state.agent_sessions,
-            transcript=app.state.agent_transcript,
-            registry=app.state.agent_registry,
-            notify=app.state.notify_bus,
+        # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
+        # the worker; the web process keeps its repo for the debug reads and announces each
+        # delivered weekly report, since only this process holds the notification feed.
+        app.state.tool_review_repo = ToolReviewRepo(maker)
+        tool_review_task = asyncio.create_task(
+            run_announce_loop(maker, app.state.tool_review_repo, app.state.notify_bus)
         )
-        tool_review_task = asyncio.create_task(run_tool_review_loop(app.state.tool_review))
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2320,7 +2317,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
         tool_review_task.cancel()
-        await app.state.tool_review.stop()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()

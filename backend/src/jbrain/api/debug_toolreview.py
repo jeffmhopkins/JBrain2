@@ -1,42 +1,44 @@
-"""`/api/debug/tool-review/*` — the nightly tool-use review, from a debug token.
+"""`/api/debug/tool-review/*` — the tool-use review's reports and state, from a debug token.
 
 The point of the weekly report is handing it to Claude, and the owner has no terminal, so a
-token holder reads it here directly: the latest (or a given week's) report as Markdown, and
-the job's state. The writes are the job's own controls, each one the owner asked for when
-the review was built (2026-12-16): run the pass now instead of waiting for the night, write
-a week's report now, and switch the nightly pass off or on. None of them changes anything
-but the review's own rows and the chat a report is delivered into.
+token holder reads it here directly: the latest (or a given week's) report as Markdown, and the
+review's state. The review itself is a pair of workflow actions the worker runs; its schedule,
+on/off switch and run history live on Ops -> Automations. The two writes here only queue those
+actions' jobs (asked for when the review was built, 2026-12-16): review now, and rewrite a
+week's report.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel
 
+from jbrain import queue
 from jbrain.api.deps import DebugDep
-from jbrain.toolreview.nightly import ENABLED_KEY, LOOKBACK, ToolReviewRunner, last_full_week
-from jbrain.toolreview.repo import Report
+from jbrain.auth.owner import owner_principal_id
+from jbrain.db.session import SessionContext
+from jbrain.toolreview.judge import TASK
+from jbrain.toolreview.nightly import LOOKBACK, QUIET, REPORT_ACTION, REVIEW_ACTION
+from jbrain.toolreview.repo import Report, ToolReviewRepo
 
 router = APIRouter(prefix="/debug/tool-review")
 
 
-def _runner(request: Request) -> ToolReviewRunner:
-    runner = getattr(request.app.state, "tool_review", None)
-    if runner is None:
-        raise HTTPException(status_code=503, detail="the tool-use review is not running here")
-    return runner
+def _repo(request: Request) -> ToolReviewRepo:
+    repo = getattr(request.app.state, "tool_review_repo", None)
+    if repo is None:
+        raise HTTPException(status_code=503, detail="the tool-use review is not set up here")
+    return repo
 
 
-async def _owner(runner: ToolReviewRunner) -> Any:
-    ctx = await runner.owner_ctx()
-    if ctx is None:
+async def _owner(request: Request) -> SessionContext:
+    pid = await owner_principal_id(request.app.state.session_maker)
+    if pid is None:
         raise HTTPException(status_code=409, detail="this box has no owner yet")
-    return ctx
+    return SessionContext(principal_id=str(pid), principal_kind="owner")
 
 
 def _meta(report: Report) -> dict[str, Any]:
@@ -49,28 +51,22 @@ def _meta(report: Report) -> dict[str, Any]:
     }
 
 
-class EnabledIn(BaseModel):
-    enabled: bool
-
-
 @router.get("")
 async def tool_review_status(request: Request, _p: DebugDep) -> dict[str, Any]:
-    """**The review's state**: whether the nightly pass is on, the model it would run on
-    (null when its route leaves the box, which skips the night), how many conversations wait
-    for a read, what the last pass did, and the latest report's week and numbers."""
+    """**The review's state**: the model it runs on (null when its route leaves the box,
+    which skips the run), how many conversation stretches wait for a read, and the latest
+    report's week and numbers. Its schedule and run history are on Ops -> Automations."""
     request.state.debug_detail = "tool review status"
-    runner = _runner(request)
-    ctx = await _owner(runner)
-    now = datetime.now(UTC)
-    latest = await runner.repo.latest_report(ctx)
+    repo = _repo(request)
+    ctx = await _owner(request)
+    before = datetime.now(UTC) - QUIET
+    provider, model = await request.app.state.llm_router.effective_spec(TASK)
+    latest = await repo.latest_report(ctx)
     return {
-        "enabled": await runner.settings_store.get(ctx, ENABLED_KEY, True) is True,
-        "local_model": await runner.local_model(),
-        "pending_conversations": await runner.repo.pending_count(
-            ctx, before=now, since=now - LOOKBACK
+        "local_model": model if provider == "local" else None,
+        "pending_conversations": await repo.pending_count(
+            ctx, before=before, since=before - LOOKBACK
         ),
-        "running": runner.busy(),
-        "last_pass": runner.status.as_dict(),
         "latest_report": None if latest is None else _meta(latest),
     }
 
@@ -80,9 +76,8 @@ async def tool_review_reports(request: Request, _p: DebugDep) -> list[dict[str, 
     """**Every stored weekly report**, newest first: its week, the chat it was delivered
     into, when it was written and its numbers. Read one with `GET /report?week=<week_start>`."""
     request.state.debug_detail = "tool review reports"
-    runner = _runner(request)
-    ctx = await _owner(runner)
-    return [_meta(r) for r in await runner.repo.reports(ctx)]
+    repo = _repo(request)
+    return [_meta(r) for r in await repo.reports(await _owner(request))]
 
 
 @router.get("/report", response_class=PlainTextResponse)
@@ -94,11 +89,9 @@ async def tool_review_report(
     """**A weekly report** as Markdown, ready to hand to Claude: the latest, or the week
     starting `week`. 404 when there is none yet."""
     request.state.debug_detail = f"tool review report {week or 'latest'}"
-    runner = _runner(request)
-    ctx = await _owner(runner)
-    report = await (
-        runner.repo.latest_report(ctx) if week is None else runner.repo.report(ctx, week)
-    )
+    repo = _repo(request)
+    ctx = await _owner(request)
+    report = await (repo.latest_report(ctx) if week is None else repo.report(ctx, week))
     if report is None:
         raise HTTPException(status_code=404, detail="no report for that week yet")
     return report.body_md
@@ -106,14 +99,13 @@ async def tool_review_report(
 
 @router.post("/run", status_code=202)
 async def tool_review_run(request: Request, _p: DebugDep) -> dict[str, Any]:
-    """**Run the pass now**: review every conversation of the last eight days that no review
-    covers, on the local model, then write last week's report if it is still missing. Runs
-    in the background; follow it on `GET /debug/tool-review`. 409 when a pass is running."""
+    """**Review now**: queue a review run (the same job the schedule fires), which reads
+    every unreviewed conversation of the last eight days on the local model and then writes
+    last week's report if it is still missing. Follow it on Ops -> Runs."""
     request.state.debug_detail = "tool review run now"
-    runner = _runner(request)
-    if not await runner.run_now():
-        raise HTTPException(status_code=409, detail="a review pass is already running")
-    return {"started": True}
+    _repo(request)
+    job = await queue.enqueue(request.app.state.session_maker, queue.SYSTEM_CTX, REVIEW_ACTION, {})
+    return {"job_id": job}
 
 
 @router.post("/report", status_code=202)
@@ -123,28 +115,15 @@ async def tool_review_build_report(
     week: Annotated[date | None, Query(description="The week's Monday; else last week")] = None,
     deliver: bool = True,
 ) -> dict[str, Any]:
-    """**Write a week's report now** from the reviews already stored (no new reads), replacing
-    that week's earlier report, and post it as a new chat unless `deliver=false`. Runs in the
-    background, its outcome on `GET /debug/tool-review`; read it from `GET /report`. 409 when a
-    pass is running."""
-    runner = _runner(request)
-    ctx = await _owner(runner)
-    tz = await runner.settings_store.owner_timezone(ctx) or "UTC"
-    local_today = datetime.now(UTC).astimezone(ZoneInfo(tz)).date()
-    start = week or last_full_week(local_today)[0]
-    start -= timedelta(days=start.weekday())
-    request.state.debug_detail = f"tool review build report {start}"
-    if not await runner.report_now(start, deliver=deliver):
-        raise HTTPException(status_code=409, detail="a review pass is already running")
-    return {"week_start": start.isoformat()}
-
-
-@router.post("/enabled")
-async def tool_review_enabled(body: EnabledIn, request: Request, _p: DebugDep) -> dict[str, bool]:
-    """**Switch the nightly pass** on or off. Off stops new nights from starting; a pass
-    already running finishes its current conversation and the rest waits."""
-    request.state.debug_detail = f"tool review enabled={body.enabled}"
-    runner = _runner(request)
-    ctx = await _owner(runner)
-    await runner.settings_store.upsert(ctx, ENABLED_KEY, body.enabled)
-    return {"enabled": body.enabled}
+    """**Rewrite a week's report** from the reviews already stored (no new reads), replacing
+    that week's earlier report, and post it as a new chat unless `deliver=false`. Queued for
+    the worker; read the result from `GET /report`."""
+    request.state.debug_detail = f"tool review build report {week or 'last week'}"
+    _repo(request)
+    payload: dict[str, Any] = {"deliver": deliver}
+    if week is not None:
+        payload["week"] = week.isoformat()
+    job = await queue.enqueue(
+        request.app.state.session_maker, queue.SYSTEM_CTX, REPORT_ACTION, payload
+    )
+    return {"job_id": job}

@@ -1,18 +1,22 @@
-"""The nightly tool-use review pass and its weekly report, over fakes.
+"""The tool-use review's workflow actions and weekly report, over fakes.
 
-What matters: the pass runs only on a local model and only in the owner's small hours, steps
-aside for jmolt and for the off switch, stores every conversation's verdict (a failed read as
-an `error` row that a later night retries), keeps a firewalled conversation's words out of
-what it stores, and writes Monday's report into a new chat once the week is read.
+What matters: a run reviews only on a local model, steps aside when the box is held, stores
+every conversation's verdict (a failed read as an `error` row a later run retries), keeps a
+firewalled conversation's words out of what it stores, cuts a long stretch so one job ends
+well inside the queue's stale-lock reclaim, continues itself until the run is done, and the
+job that ends the run writes last week's report into a new chat.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -20,13 +24,21 @@ from jbrain.db.session import SessionContext
 from jbrain.toolreview import nightly
 from jbrain.toolreview.judge import Finding, Judgment
 from jbrain.toolreview.nightly import (
-    ENABLED_KEY,
+    QUIET,
+    REPORT_ACTION,
+    REVIEW_ACTION,
+    RUN_BUDGET,
+    SLICE,
+    ToolDoc,
     ToolReviewRunner,
     conversation_context,
+    cut_stretch,
     finding_dicts,
     is_sensitive,
     last_full_week,
+    load_tool_docs,
     local_midnight,
+    tool_review_handlers,
     tool_sources,
 )
 from jbrain.toolreview.render import StoredTurn, build_turns
@@ -138,14 +150,6 @@ class _Transcript:
         return "turn"
 
 
-class _Bus:
-    def __init__(self) -> None:
-        self.notes: list[Any] = []
-
-    def publish(self, note: Any) -> None:
-        self.notes.append(note)
-
-
 def _runner(repo: _Repo, router: _Router, store: FakeSettingsStore | None = None):
     return ToolReviewRunner(
         maker=None,  # type: ignore[arg-type]
@@ -154,7 +158,6 @@ def _runner(repo: _Repo, router: _Router, store: FakeSettingsStore | None = None
         settings_store=store or FakeSettingsStore(),  # type: ignore[arg-type]
         sessions=_Sessions(),  # type: ignore[arg-type]
         transcript=_Transcript(),  # type: ignore[arg-type]
-        notify=_Bus(),  # type: ignore[arg-type]
     )
 
 
@@ -246,7 +249,7 @@ async def test_a_pass_stops_between_windows_and_stores_nothing() -> None:
     result = await _runner(repo, _HoldAfterFirst(), store).review_pass(
         _CTX, before=datetime(2026, 12, 10, tzinfo=UTC)
     )
-    assert result.stopped == "night_hold" and repo.saved == []
+    assert result.stopped == "box_hold" and repo.saved == []
 
 
 async def test_a_failed_read_is_stored_as_an_error_to_retry() -> None:
@@ -263,8 +266,7 @@ async def test_a_failed_read_is_stored_as_an_error_to_retry() -> None:
     ("provider", "values", "deadline", "stopped"),
     [
         ("xai", {}, None, "not_local"),
-        ("local", {"jmolt_night_hold_name": ["gpt-oss"]}, None, "night_hold"),
-        ("local", {ENABLED_KEY: False}, None, "disabled"),
+        ("local", {"jmolt_night_hold_name": ["gpt-oss"]}, None, "box_hold"),
         ("local", {}, datetime(2000, 1, 1, tzinfo=UTC), "deadline"),
     ],
 )
@@ -277,8 +279,6 @@ async def test_a_pass_stops_before_reading(
     result = await runner.review_pass(_CTX, before=datetime.now(UTC), deadline=deadline)
     assert result.stopped == stopped
     assert repo.saved == [] and router.calls == []
-    if stopped == "not_local":
-        assert "local model" in runner.status.skipped_reason
 
 
 async def test_a_route_that_leaves_the_box_mid_pass_spends_no_attempts() -> None:
@@ -336,7 +336,7 @@ def _row(day: int, **kw: Any) -> ReviewRow:
     return ReviewRow(**{**base, **kw})
 
 
-async def test_build_report_writes_a_scrubbed_chat_and_notifies() -> None:
+async def test_build_report_writes_a_scrubbed_chat() -> None:
     repo = _Repo(week_rows=[_row(9), _row(2, calls=7)])
     router = _Router(
         [{"headline": "Quorra again.", "patterns": [{"id": "P1", "likely_cause": "c"}]}]
@@ -353,132 +353,115 @@ async def test_build_report_writes_a_scrubbed_chat_and_notifies() -> None:
     assert created["agent"] == nightly.REPORT_AGENT
     (exchange,) = runner.transcript.exchanges  # type: ignore[attr-defined]
     assert exchange["assistant_text"] == report.body_md
-    (note,) = runner.notify.notes  # type: ignore[attr-defined, union-attr]
-    assert note.kind == "task_run" and note.ref == report.session_id
-    assert runner.status.last_report_week == "2026-12-07"
 
 
-async def test_build_report_survives_a_failed_writer_and_skips_an_empty_week() -> None:
+async def test_build_report_survives_a_failed_writer_and_skips_an_empty_or_written_week() -> None:
     repo = _Repo(week_rows=[_row(9)])
     runner = _runner(repo, _Router([RuntimeError("nope")]))
     report = await runner.build_report(_CTX, date(2026, 12, 7), "UTC", deliver=False)
     assert report is not None and report.session_id is None
     assert "## Headline" not in report.body_md and "### P1." in report.body_md
     assert await runner.build_report(_CTX, date(2026, 11, 2), "UTC", skip_empty=True) is None
+    assert await runner.build_report(_CTX, date(2026, 12, 7), "UTC", skip_empty=True) is None
 
 
-async def test_tick_runs_only_in_the_window_and_reports_on_monday() -> None:
-    repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
+class _Queue:
+    def __init__(self) -> None:
+        self.jobs: list[tuple[str, dict[str, Any]]] = []
+
+    async def __call__(self, kind: str, payload: dict[str, Any]) -> None:
+        self.jobs.append((kind, payload))
+
+
+async def test_a_run_reviews_up_to_the_quiet_line_then_writes_last_weeks_report() -> None:
+    # The run writes the week before today's, so the reviews are placed relative to now.
+    now = datetime.now(UTC)
+    rows = [_row(1, activity_at=now - timedelta(days=d)) for d in range(1, 15)]
+    repo = _Repo(convs=[_conv()], week_rows=rows)
     store = FakeSettingsStore(values={"owner_timezone": "America/New_York"})
     runner = _runner(repo, _Router(), store)
-    monday_noon = datetime(2026, 12, 14, 17, tzinfo=UTC)  # 12:00 in New York
-    assert await runner.tick(monday_noon) is False
-    # Past the night's end with the week unreported: written from what was read.
-    assert date(2026, 12, 7) in repo.stored
-    night = datetime(2026, 12, 15, 7, tzinfo=UTC)  # 02:00 in New York
-    assert await runner.tick(night) is True
-    assert await runner.tick(night) is False  # one pass at a time
-    await runner._task  # type: ignore[misc]
-    assert len(repo.saved) == 1
-    assert runner.status.last_outcome == "done" and runner.status.running is False
+    queued, notes = _Queue(), []
+
+    async def progress(note: str) -> None:
+        notes.append(note)
+
+    result = await runner.run_review({}, enqueue=queued, progress=progress, now=now)
+    assert result.stopped == "done" and len(repo.saved) == 1
+    assert repo.pending_calls[0]["before"] == now - QUIET
+    assert queued.jobs == [] and notes == ["1 reviewed, 0 failed (done)"]
+    week = last_full_week(now.astimezone(ZoneInfo("America/New_York")).date())[0]
+    assert repo.stored[week].session_id
 
 
-async def test_tick_holds_off_when_disabled_held_or_idle() -> None:
-    night = datetime(2026, 12, 15, 3, tzinfo=UTC)
-    disabled = _runner(
-        _Repo(convs=[_conv()]), _Router(), FakeSettingsStore(values={ENABLED_KEY: False})
+async def test_a_run_continues_itself_after_its_slice_with_the_same_deadline() -> None:
+    repo = _Repo(convs=[_conv()])
+    runner = _runner(repo, _Router())
+    long_ago = datetime.now(UTC) - SLICE - timedelta(minutes=1)
+    queued = _Queue()
+    result = await runner.run_review({}, enqueue=queued, now=long_ago)
+    assert result.stopped == "slice" and repo.saved == []
+    ((kind, payload),) = queued.jobs
+    assert kind == REVIEW_ACTION
+    assert datetime.fromisoformat(payload["until"]) == long_ago + RUN_BUDGET
+    assert repo.stored == {}  # the report waits for the chain's end
+
+
+async def test_a_held_box_queues_the_rest_and_a_cloud_route_ends_the_run() -> None:
+    held = FakeSettingsStore(values={"jmolt_night_hold_name": ["m"]})
+    queued = _Queue()
+    result = await _runner(_Repo(convs=[_conv()]), _Router(), held).run_review(
+        {"until": (datetime.now(UTC) + timedelta(hours=1)).isoformat()}, enqueue=queued
     )
-    assert await disabled.tick(night) is False
-    held = _runner(
-        _Repo(convs=[_conv()]),
-        _Router(),
-        FakeSettingsStore(values={"jmolt_night_hold_name": ["m"]}),
+    assert result.stopped == "box_hold" and [k for k, _ in queued.jobs] == [REVIEW_ACTION]
+    cloud = _Queue()
+    repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
+    result = await _runner(repo, _Router(provider="xai")).run_review(
+        {}, enqueue=cloud, now=datetime(2026, 12, 15, 6, tzinfo=UTC)
     )
-    assert await held.tick(night) is False
-    idle_repo = _Repo(week_rows=[_row(9)])
-    idle = _runner(idle_repo, _Router())
-    assert await idle.tick(night) is False
-    assert date(2026, 12, 7) in idle_repo.stored  # nothing left to read: report now
+    assert result.stopped == "not_local" and cloud.jobs == [] and repo.saved == []
+    assert date(2026, 12, 7) in repo.stored  # the numbers ship without the local prose
 
 
-async def test_one_report_per_week_however_many_ask_at_once() -> None:
+async def test_a_carried_deadline_is_kept_but_never_extended() -> None:
+    repo = _Repo(convs=[_conv()])
+    now = datetime.now(UTC)
+    past = await _runner(repo, _Router()).run_review(
+        {"until": (now - timedelta(minutes=1)).isoformat()}, enqueue=_Queue(), now=now
+    )
+    assert past.stopped == "deadline" and repo.saved == []
+    queued = _Queue()
+    far = (now + timedelta(days=3)).isoformat()
+    await _runner(_Repo(convs=[_conv()]), _Router()).run_review(
+        {"until": far}, enqueue=queued, now=now - SLICE - timedelta(minutes=1)
+    )
+    ((_, payload),) = queued.jobs
+    assert datetime.fromisoformat(payload["until"]) < now + RUN_BUDGET
+    bad = await _runner(_Repo(convs=[_conv()]), _Router()).run_review(
+        {"until": "soon"}, enqueue=_Queue()
+    )
+    assert bad.stopped == "done"
+
+
+async def test_an_existing_report_is_not_rewritten_by_a_run() -> None:
     repo = _Repo(week_rows=[_row(9)])
-    runner = _runner(repo, _Router())
-    got = await asyncio.gather(
-        *(runner.build_report(_CTX, date(2026, 12, 7), "UTC", skip_empty=True) for _ in range(3))
+    existing = Report(date(2026, 12, 7), date(2026, 12, 13), "old", {}, None, datetime.now(UTC))
+    repo.stored[existing.week_start] = existing
+    await _runner(repo, _Router()).run_review(
+        {}, enqueue=_Queue(), now=datetime(2026, 12, 15, 18, tzinfo=UTC)
     )
-    assert sum(r is not None for r in got) == 1
-    assert len(runner.sessions.created) == 1  # type: ignore[attr-defined]
+    assert repo.stored[existing.week_start].body_md == "old"
 
 
-async def test_an_empty_week_is_asked_about_once() -> None:
-    repo = _Repo()
-    runner = _runner(repo, _Router())
-    calls: list[datetime] = []
-    original = repo.reviews_between
-
-    async def counted(ctx: Any, start: datetime, end: datetime) -> list[ReviewRow]:
-        calls.append(start)
-        return await original(ctx, start, end)
-
-    repo.reviews_between = counted  # type: ignore[method-assign]
-    afternoon = datetime(2026, 12, 15, 18, tzinfo=UTC)
-    await runner.tick(afternoon)
-    await runner.tick(afternoon)
-    assert len(calls) == 1 and repo.stored == {}
-    # A pass that stores reviews makes the week worth asking about again.
-    repo.convs = [_conv()]
-    await runner.review_pass(_CTX, before=afternoon)
-    await runner.tick(afternoon)
-    assert len(calls) == 2
-
-
-async def test_report_now_records_its_outcome() -> None:
-    repo = _Repo(week_rows=[_row(9)])
-    runner = _runner(repo, _Router())
-    assert await runner.report_now(date(2026, 12, 7), deliver=False) is True
-    await runner._task  # type: ignore[misc]
-    assert runner.status.last_outcome == "report" and date(2026, 12, 7) in repo.stored
-
-    async def boom(*a: Any, **k: Any) -> Any:
-        raise RuntimeError("no db")
-
-    repo.reviews_between = boom  # type: ignore[method-assign]
-    assert await runner.report_now(date(2026, 11, 30), deliver=True) is True
-    await runner._task  # type: ignore[misc]
-    assert "no db" in runner.status.last_error
-
-
-async def test_an_existing_report_is_not_rewritten() -> None:
+async def test_the_report_action_rewrites_a_week_snapped_to_its_monday() -> None:
     repo = _Repo(week_rows=[_row(9)])
     existing = Report(date(2026, 12, 7), date(2026, 12, 13), "old", {}, None, datetime.now(UTC))
     repo.stored[existing.week_start] = existing
     runner = _runner(repo, _Router())
-    await runner.tick(datetime(2026, 12, 15, 18, tzinfo=UTC))
-    assert repo.stored[existing.week_start].body_md == "old"
-
-
-async def test_run_now_reviews_today_and_refuses_a_second_pass() -> None:
-    repo = _Repo(convs=[_conv()])
-    runner = _runner(repo, _Router())
-    assert await runner.run_now() is True
-    assert await runner.run_now() is False
-    await runner._task  # type: ignore[misc]
-    assert len(repo.saved) == 1 and runner.status.running is False
-    await runner.stop()
-
-
-async def test_run_now_records_a_failure_on_the_status() -> None:
-    repo = _Repo(convs=[_conv()])
-
-    async def boom(*a: Any, **k: Any) -> Any:
-        raise RuntimeError("db gone")
-
-    repo.pending = boom  # type: ignore[method-assign]
-    runner = _runner(repo, _Router())
-    assert await runner.run_now() is True
-    await runner._task  # type: ignore[misc]
-    assert "db gone" in runner.status.last_error
+    await runner.run_report({"week": "2026-12-10", "deliver": False})
+    assert repo.stored[date(2026, 12, 7)].body_md != "old"
+    assert repo.stored[date(2026, 12, 7)].session_id is None
+    await runner.run_report({"week": "garbage"}, now=datetime(2026, 12, 16, 18, tzinfo=UTC))
+    assert repo.stored[date(2026, 12, 7)].session_id is not None
 
 
 async def test_no_owner_means_no_work(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -486,9 +469,84 @@ async def test_no_owner_means_no_work(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(nightly, "owner_principal_id", none)
-    runner = _runner(_Repo(convs=[_conv()]), _Router())
-    assert await runner.tick() is False
-    assert await runner.run_now() is False
+    repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
+    runner = _runner(repo, _Router())
+    assert (await runner.run_review({}, enqueue=_Queue())).stopped == "no_owner"
+    await runner.run_report({})
+    assert repo.saved == [] and repo.stored == {}
+
+
+async def test_the_handlers_run_the_actions_and_queue_one_continuation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueued: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_enqueue(maker: Any, ctx: Any, kind: str, payload: dict[str, Any]) -> str:
+        enqueued.append((kind, payload))
+        return "job"
+
+    waiting: list[Any] = [None]
+
+    class _Result:
+        def first(self) -> Any:
+            return waiting[0]
+
+    class _Session:
+        async def execute(self, *a: Any, **k: Any) -> _Result:
+            return _Result()
+
+    @contextlib.asynccontextmanager
+    async def fake_scoped(maker: Any, ctx: Any):  # type: ignore[no-untyped-def]
+        yield _Session()
+
+    monkeypatch.setattr(nightly.queue, "enqueue", fake_enqueue)
+    monkeypatch.setattr(nightly, "scoped_session", fake_scoped)
+    repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
+    handlers = tool_review_handlers(
+        _runner(repo, _Router(), FakeSettingsStore(values={"jmolt_night_hold_name": ["m"]}))
+    )
+    assert set(handlers) == {REVIEW_ACTION, REPORT_ACTION}
+
+    async def progress(note: str) -> None:
+        return None
+
+    await handlers[REVIEW_ACTION]({}, progress=progress)
+    assert [k for k, _ in enqueued] == [REVIEW_ACTION]
+    waiting[0] = (1,)  # a continuation is already queued: no second chain
+    await handlers[REVIEW_ACTION]({}, progress=progress)
+    assert len(enqueued) == 1
+    await handlers[REPORT_ACTION]({"deliver": False})
+    assert repo.stored
+
+
+def test_a_long_stretch_is_cut_at_a_whole_turn() -> None:
+    step = {"name": "fetch", "ok": True, "summary": "r" * 400}
+    rows: list[StoredTurn] = []
+    for i in range(6):
+        stamp = datetime(2026, 12, 9, i, tzinfo=UTC)
+        rows.append(StoredTurn(10 + 2 * i, "user", "go", [], "", None, stamp))
+        steps = [{**step, "args": {"u": "x" * 300}} for _ in range(30)]
+        rows.append(StoredTurn(11 + 2 * i, "assistant", "done", steps, "", "end_turn", stamp))
+    conv = _conv(from_seq=10, through_seq=21, turns=rows)
+    cut = cut_stretch(conv, limit=60_000)
+    assert cut.from_seq == 10 and 11 <= cut.through_seq < 21
+    assert cut.turns[-1].role == "assistant" and cut.turns[-1].seq == cut.through_seq
+    assert cut.activity_at == cut.turns[-1].created_at
+    assert cut_stretch(conv, limit=10).through_seq == 11  # always at least one turn
+    assert cut_stretch(_conv()) == _conv()
+
+
+async def test_a_cut_stretch_is_saved_as_far_as_it_was_read() -> None:
+    step = {"name": "fetch", "ok": True, "summary": "r" * 400}
+    rows: list[StoredTurn] = []
+    for i in range(12):
+        rows.append(StoredTurn(10 + 2 * i, "user", "go", [], "", None))
+        steps = [{**step, "args": {"u": "x" * 300}} for _ in range(30)]
+        rows.append(StoredTurn(11 + 2 * i, "assistant", "done", steps, "", "end_turn"))
+    repo = _Repo(convs=[_conv(from_seq=10, through_seq=33, turns=rows)])
+    await _runner(repo, _Router()).review_pass(_CTX, before=datetime.now(UTC))
+    (row,) = repo.saved
+    assert row.from_seq == 10 and row.through_seq < 33 and row.turns < 12
 
 
 def test_last_full_week_and_local_midnight() -> None:
@@ -525,50 +583,30 @@ def test_finding_dicts_attach_the_call_only_when_safe() -> None:
     assert all("args" not in r and r["what_happened"] == "" for r in closed)
 
 
-class _Tool:
-    def __init__(self, description: str) -> None:
-        self.toolfile = SimpleNamespace(description=description)
-
-        async def handler(args: Any, ctx: Any) -> str:
-            return ""
-
-        self.handler = handler
-
-
-class _Registry:
-    def __init__(self, tools: dict[str, _Tool]) -> None:
-        self.tools = tools
-
-    def __contains__(self, name: object) -> bool:
-        return name in self.tools
-
-    def names(self) -> frozenset[str]:
-        return frozenset(self.tools)
-
-    def get(self, name: str) -> _Tool:
-        return self.tools[name]
-
-
 def test_conversation_context_describes_used_and_offered_tools() -> None:
     conv = _conv(agent="archivist", parent_session_id=_SID, prior_summary="read mail twice")
     turns = build_turns(conv.turns)
-    registry = _Registry({"search_notes": _Tool("\n  Search the notes.\nMore.")})
-    text = conversation_context(conv, turns, registry)  # type: ignore[arg-type]
+    docs = {"search_notes": ToolDoc("Search the notes.", ())}
+    text = conversation_context(conv, turns, docs)
     assert "Persona: archivist (a sub-agent)" in text
     assert "- search_notes: Search the notes." in text
     assert "Earlier in this conversation (already reviewed): read mail twice" in text
     assert "Other tools it was offered:" in text
-    jerv = conversation_context(_conv(agent="curator"), turns, None)
+    jerv = conversation_context(_conv(agent="curator"), turns, {})
     assert "every knowledge tool in its scope" in jerv
     assert "(no longer registered)" in jerv
 
 
-def test_tool_sources_point_at_the_sidecar_and_handler() -> None:
-    assert tool_sources(None) == {}
-    # A handler outside the package names no module; the sidecar is found by its name.
-    sources = tool_sources(_Registry({"add_list_item": _Tool("x")}))  # type: ignore[arg-type]
-    assert sources == {"add_list_item": ["backend/src/jbrain/agent/tools/add_list_item.tool"]}
-
-
-def test_status_reads_as_a_dict() -> None:
-    assert nightly.Status(reviewed=3).as_dict()["reviewed"] == 3
+def test_tool_docs_read_every_sidecar_with_its_handler_module(tmp_path: Path) -> None:
+    docs = load_tool_docs()
+    doc = docs["add_list_item"]
+    assert doc.description.startswith("Add an item")
+    assert doc.paths == (
+        "backend/src/jbrain/agent/tools/add_list_item.tool",
+        "backend/src/jbrain/agent/listtools.py",
+    )
+    assert tool_sources({"x": ToolDoc("d", ("a", "b"))}) == {"x": ["a", "b"]}
+    # A sidecar that does not parse costs its own entry, not the review.
+    (tmp_path / "agent").mkdir()
+    (tmp_path / "agent" / "broken.tool").write_text("not a tool")
+    assert load_tool_docs(tmp_path) == {}

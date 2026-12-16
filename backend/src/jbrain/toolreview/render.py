@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Final
 
 from jbrain.toolreview.rules import RULE_LABELS, Call, Flag, Turn
@@ -36,6 +37,7 @@ class StoredTurn:
     tools: Sequence[Mapping[str, Any]]
     reasoning: str
     stop_reason: str | None
+    created_at: datetime | None = None
 
 
 def clip(text: str, limit: int) -> str:
