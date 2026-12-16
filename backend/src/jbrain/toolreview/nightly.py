@@ -318,9 +318,11 @@ class ToolReviewRunner:
             with model_calls.about(
                 activity=model_calls.JOBS,
                 kind="Tool-use review",
-                subject=conv.agent if sensitive else (conv.title or conv.agent),
+                # Quoted: a reviewed chat's title read bare as where the call came from, and
+                # a Coder chat's ("Coder: <repo>") passed for a Coder call (owner, 2026-12-16).
+                subject=f"“{conv.agent if sensitive else (conv.title or conv.agent)}”",
                 ref=f"session:{conv.session_id}",
-                purpose="Reviewing a conversation's tool calls",
+                purpose="Reviewing the tool calls in this chat",
             ):
                 judgment = await judge(
                     self.router,
