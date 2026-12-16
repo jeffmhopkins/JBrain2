@@ -210,6 +210,12 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # sidecar — the hallucination-free counterpart to analyze_image, preferred for
         # literal text (error screenshots, receipts, scanned docs) (RAPIDOCR_PLAN.md).
         "ocr",
+        # Is this picture AI-generated? Two open detectors on the on-box `aidetect` sidecar,
+        # for an attachment or any chat image (a fetched web image included).
+        "check_ai_image",
+        # Was this writing AI-generated? The open text detector on the same sidecar, for
+        # pasted text or an attached text file or PDF.
+        "check_ai_text",
         # Grokipedia umbrella (GROKIPEDIA_TOOL_PLAN.md, TOOL_CATALOG_PLAN.md): ONE
         # `grokipedia(action=…)` tool over the five operations — search xAI's encyclopedia,
         # traverse an article by its table of contents, read a single section without loading

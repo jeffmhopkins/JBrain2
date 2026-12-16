@@ -1,0 +1,90 @@
+# The `aidetect` sidecar: on-box "was this made by AI?" detectors on the CPU (server.py
+# says how they run and why only one is ever loaded). Internal-only; the api is the sole
+# caller. Stock stack, so Ops -> Update builds it with no terminal step.
+FROM scratch AS weights
+
+# The weights, pinned to a Hugging Face revision AND a sha256 each, so an upstream push
+# can neither change what runs nor break the build silently. Baked into the image rather
+# than fetched at runtime: the owner has no terminal, and a model that has to be
+# downloaded by hand is a model that is never there.
+#
+# Fetched in a stage of their own, FROM scratch, so the weekly base-image refresh (which
+# rebuilds every layer on a new python base) copies them from the build cache instead of
+# downloading ~3.2 GB again.
+#
+# Smaug-AI-Image-Detector (Apache-2.0), revision c7c95951.
+ARG SMAUG=https://huggingface.co/abacusai/Smaug-AI-Image-Detector/resolve/c7c95951e04a87b884a4ad479401b1128c3903bd
+ADD --checksum=sha256:c5ae3fac7470126f25d2dca2386d8728f7c828fae53e8ac9eb006937821ea006 ${SMAUG}/model.safetensors /models/smaug/model.safetensors
+ADD --checksum=sha256:ffc45049b25de336c1a1fbcf1e0d33e22b4e27029ac6c6828796f526ea314f94 ${SMAUG}/config.json /models/smaug/config.json
+ADD --checksum=sha256:a4e4dc2e81bc436135b6318c96b3d937a82e96da066fa34ab9993dbe155bf2d2 ${SMAUG}/config_sentence_transformers.json /models/smaug/config_sentence_transformers.json
+ADD --checksum=sha256:6c6d5d37d92be385f64363f97b94d12e59ed4ee41858e0dd432fc19dd283fe00 ${SMAUG}/modules.json /models/smaug/modules.json
+ADD --checksum=sha256:5bce6851e8be949925e1d2e9b9687738e5ef5dc4553927ccd38fdfb181dad732 ${SMAUG}/processor_config.json /models/smaug/processor_config.json
+ADD --checksum=sha256:b1bcd9f2dce3ae863b359e87d0710b5dbc3314a59ecb4e2f97c7778fc8e4b228 ${SMAUG}/sentence_bert_config.json /models/smaug/sentence_bert_config.json
+ADD --checksum=sha256:4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4 ${SMAUG}/tokenizer.json /models/smaug/tokenizer.json
+ADD --checksum=sha256:fd4bc42eca490af2f3ab7e1e22cdef97a8c5a2354146d5700d5d55ecf70f1de5 ${SMAUG}/tokenizer_config.json /models/smaug/tokenizer_config.json
+ADD --checksum=sha256:4b852efc0b9960283e735363331e6f325b33bc74bdbaa076f595bc4e9b94d85e ${SMAUG}/chat_template.jinja /models/smaug/chat_template.jinja
+ADD --checksum=sha256:8759bdf7c77efc7df7723f64856a593c8943b71ee38baf2a88771fbaf78438f9 ${SMAUG}/1_Pooling/config.json /models/smaug/1_Pooling/config.json
+ADD --checksum=sha256:cdb09dfca347a56aa2d691744e38d5ad3c7cbc2834e7181272b9a15328b82524 ${SMAUG}/2_Normalize/config.json /models/smaug/2_Normalize/config.json
+ADD --checksum=sha256:9a8e63111293722eaf7addb6c409ed4eb02a6dc1ef5ab8ef2e0b10c64e9884f5 ${SMAUG}/3_Dense/config.json /models/smaug/3_Dense/config.json
+ADD --checksum=sha256:b09918c3838ef3b9dbd7057b0a8d382eced8fa06363ed62a5f60abe65cc65809 ${SMAUG}/3_Dense/model.safetensors /models/smaug/3_Dense/model.safetensors
+#
+# GPTTrace v7 (weights CC BY-SA 4.0), revision a77e13df: the fp16-weight ONNX export, half
+# the fp32 file's size with a measured 0.005 max logit drift (the repo's parity_fp16w.json).
+ARG GPTTRACE=https://huggingface.co/nakas/gpttrace-img-v7/resolve/a77e13dfb7486a11303844cc570337dc0771e8fa
+ADD --checksum=sha256:879949bf015d0e2556d26f54eb588ed60097dba15b25cd5e3dfc5627c99019d2 ${GPTTRACE}/onnx/model_fp16w.onnx /models/gpttrace/model.onnx
+ADD --checksum=sha256:18674f3667250ed2ba56ba8c3526045566af6eaccb77097b84e18065a30ea9d0 ${GPTTRACE}/config.json /models/gpttrace/config.json
+#
+# Desklib AI Text Detector v1.01 (MIT), revision 5fdea974: DeBERTa-v3-large, fp32.
+ARG DESKLIB=https://huggingface.co/desklib/ai-text-detector-v1.01/resolve/5fdea974cd4287c61674951ec78803aa274e2fb7
+ADD --checksum=sha256:c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265 ${DESKLIB}/model.safetensors /models/desklib/model.safetensors
+ADD --checksum=sha256:a9512ad54a256ca2e26bb16336cfcaa7c93d071a8667c659044003ef3973a9e2 ${DESKLIB}/config.json /models/desklib/config.json
+ADD --checksum=sha256:dc046d04c9b0ada7ae6f1dc89c465801799acdf0c9a6aab8c15a1b2d5ca4e91f ${DESKLIB}/added_tokens.json /models/desklib/added_tokens.json
+ADD --checksum=sha256:9463f61e1b109a8eb4688b829260d7c6b1e6dff04c98ff7269bb89e2b92369b9 ${DESKLIB}/special_tokens_map.json /models/desklib/special_tokens_map.json
+ADD --checksum=sha256:c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd ${DESKLIB}/spm.model /models/desklib/spm.model
+ADD --checksum=sha256:5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964 ${DESKLIB}/tokenizer.json /models/desklib/tokenizer.json
+ADD --checksum=sha256:e6c4c771911c211618a2d46488dc7e9e499f051773cd4ff4faeca6fe55fdf569 ${DESKLIB}/tokenizer_config.json /models/desklib/tokenizer_config.json
+
+FROM python:3.13-slim
+
+# torch and torchvision come from the CPU-only index: the default wheels pull ~4 GB of
+# CUDA libraries this box has no use for. torchvision is there because transformers'
+# Gemma processor (Smaug's) refuses to load without it.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+      "torch==2.15.0+cpu" \
+      "torchvision==0.29.2+cpu" \
+ && pip install --no-cache-dir \
+      "transformers==5.27.1" \
+      "sentence-transformers==6.3.0" \
+      "tokenizers==0.23.3" \
+      "safetensors==0.8.0" \
+      "huggingface_hub==2.7.0" \
+      "onnxruntime==1.32.0" \
+      "numpy==2.5.5" \
+      "pillow==13.0.0" \
+      "fastapi==0.168.1" \
+      "starlette==1.10.0" \
+      "uvicorn==0.57.0"
+
+# Nothing may reach the network at runtime: the weights are all here. Few malloc arenas,
+# so the heap a freed model leaves can actually be trimmed back to the OS between checks
+# (server.py, _release_heap).
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1 \
+    HF_HOME=/tmp/hf \
+    MALLOC_ARENA_MAX=2 \
+    PYTHONUNBUFFERED=1
+
+RUN useradd --system --uid 10001 --home-dir /app aidetect
+WORKDIR /app
+# ADD leaves a URL's file 0600, so the weights are handed to the user the server runs as;
+# the root filesystem is read-only at runtime (compose), so owning them grants no write.
+COPY --from=weights --chown=aidetect:aidetect /models /app/models
+COPY deploy/aidetect/server.py ./server.py
+USER aidetect
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3).status == 200 else 1)"]
+
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

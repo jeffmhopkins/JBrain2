@@ -138,6 +138,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "canvas",
             "crop_regions",
             "ocr",
+            "check_ai_image",
+            "check_ai_text",
             "read_artifact",
             "grokipedia",
             "public_records",

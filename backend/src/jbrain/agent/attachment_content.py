@@ -85,7 +85,9 @@ def _text_block(info: AttachmentInfo, data: bytes) -> _Converted:
     body = data.decode("utf-8", errors="replace").strip()
     if not body:
         return _Converted(images=[], text_blocks=[])
-    return _Converted(images=[], text_blocks=[f"[{info.filename}]:\n{body}"])
+    # The id rides the label so a tool that reads the file itself (check_ai_text) can be
+    # pointed at it instead of the model retyping the text.
+    return _Converted(images=[], text_blocks=[f"[{info.filename}, id {info.id}]:\n{body}"])
 
 
 def _video_block(info: AttachmentInfo, *, transcribe_enabled: bool) -> _Converted:
@@ -134,7 +136,12 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
             page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
             if page_text:
-                text_blocks.append(f"[{info.filename}, page {number}]:\n{page_text}")
+                # The id rides the first label written, so a PDF whose first page is a
+                # scan or a cover still names it.
+                label = f"{info.filename}, page {number}" + (
+                    "" if text_blocks else f", id {info.id}"
+                )
+                text_blocks.append(f"[{label}]:\n{page_text}")
         if doc.page_count > page_cap:
             text_blocks.append(
                 f"[{info.filename}]: showing the first {page_cap} of {doc.page_count} pages."
