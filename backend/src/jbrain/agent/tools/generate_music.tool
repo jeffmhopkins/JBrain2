@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -68,3 +68,8 @@ with the numbers and nothing is unloaded: tell the owner, and offer a shorter tr
 A song needs room for its words: about two bars a sung line. ACE-Step silently drops lines that
 do not fit, so a `seconds` too short for the lyrics is refused with the length they need; leave
 `seconds` out for a song unless the owner asked for a length.
+
+A sung track's result comes after the box has listened to it (about another minute for three
+minutes of music): it says what share of the lyric lines were sung and names any it skipped.
+When lines were skipped, tell the owner which, and offer another take before calling the song
+done.
