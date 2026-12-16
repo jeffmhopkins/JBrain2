@@ -8,7 +8,7 @@
 // uploaded recording in the browser's player, any other file in a new tab. A video's tile
 // is a still from it under a play badge (owner, 2026-12-15), not a glyph card.
 
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type ArtifactLabel,
   api,
@@ -180,48 +180,72 @@ function useLabels(
   messages: readonly TranscriptMessage[],
 ): [Labels, (key: string, change: LabelChange) => void] {
   const [labels, setLabels] = useState<Labels>({});
+  // Per key, the newest save's number and how many are still out: a reply to an older
+  // save, or a read sent before a save, must not overwrite what the owner just did.
+  const seq = useRef<Record<string, number>>({});
+  const pending = useRef<Record<string, number>>({});
   const settled = messages.length > 0 && !messages[messages.length - 1]?.streaming;
   const turns = messages.length;
+  const load = useCallback(
+    (sid: string, isLive: () => boolean = () => true) =>
+      api
+        .listArtifactLabels(sid)
+        .then((rows) => {
+          if (!isLive()) return;
+          setLabels((cur) => {
+            const next: Labels = Object.fromEntries(rows.map((r) => [r.key, r]));
+            for (const [key, n] of Object.entries(pending.current)) {
+              if (n <= 0) continue;
+              const mine = cur[key];
+              if (mine) next[key] = mine;
+              else delete next[key];
+            }
+            return next;
+          });
+        })
+        .catch(() => {}),
+    [],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when a turn settles.
   useEffect(() => {
     if (!sessionId) return;
     let live = true;
-    api
-      .listArtifactLabels(sessionId)
-      .then((rows) => {
-        if (live) setLabels(Object.fromEntries(rows.map((r) => [r.key, r])));
-      })
-      .catch(() => {});
+    void load(sessionId, () => live);
     return () => {
       live = false;
     };
-  }, [sessionId, turns, settled]);
+  }, [sessionId, turns, settled, load]);
   const change = useCallback(
     (key: string, c: LabelChange) => {
       if (!sessionId) return;
+      const n = (seq.current[key] ?? 0) + 1;
+      seq.current[key] = n;
+      pending.current[key] = (pending.current[key] ?? 0) + 1;
       setLabels((cur) => {
         const was = cur[key] ?? { key, name: "", note: "", keeper: false };
         return { ...cur, [key]: { ...was, ...c } };
       });
       api
         .setArtifactLabel(sessionId, { key, ...c })
-        .then((saved) =>
+        .then((saved) => {
+          if (seq.current[key] !== n) return;
           setLabels((cur) => {
             const next = { ...cur };
             if (saved.name || saved.note || saved.keeper) next[key] = saved;
             else delete next[key];
             return next;
-          }),
-        )
+          });
+        })
         // A refused write puts the shelf back to what the box holds.
-        .catch(() =>
-          api
-            .listArtifactLabels(sessionId)
-            .then((rows) => setLabels(Object.fromEntries(rows.map((r) => [r.key, r]))))
-            .catch(() => {}),
-        );
+        .catch(() => {
+          if (seq.current[key] === n) pending.current[key] = 0;
+          return load(sessionId);
+        })
+        .finally(() => {
+          pending.current[key] = Math.max(0, (pending.current[key] ?? 1) - 1);
+        });
     },
-    [sessionId],
+    [sessionId, load],
   );
   return [labels, change];
 }
@@ -387,6 +411,8 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
                   const item = lightbox.items[i];
                   return item ? (
                     <ArtifactLabelBar
+                      // One bar per still: a half-typed name never carries to the next.
+                      key={item.key}
                       tone="viewer"
                       title={item.title}
                       label={labels[item.key]}

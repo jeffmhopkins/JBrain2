@@ -243,6 +243,8 @@ export function Lightbox({
   }
 
   function onWheel(e: ReactWheelEvent): void {
+    // A wheel over the footer (a long note) is not a zoom.
+    if ((e.target as Element).closest?.(".fb-lightbox-ai")) return;
     zoomAround(e.clientX, e.clientY, t.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }
 
@@ -301,21 +303,23 @@ export function Lightbox({
           )}
         </>
       )}
-      <div className="fb-lightbox-ai" aria-live="polite">
+      <div className="fb-lightbox-ai">
         {footer?.(gallery ? index : 0)}
-        {check.kind === "done" ? (
-          <AiCheckResult result={check.result} onClose={() => setCheck({ kind: "idle" })} />
-        ) : (
-          <button
-            type="button"
-            className="fb-lightbox-ai-btn"
-            disabled={check.kind === "running"}
-            onClick={() => void runCheck()}
-          >
-            {check.kind === "running" ? "Checking… (about 20 s)" : "Is this AI?"}
-          </button>
-        )}
-        {check.kind === "error" && <p className="fb-lightbox-ai-error">{check.message}</p>}
+        <div className="fb-lightbox-ai-live" aria-live="polite">
+          {check.kind === "done" ? (
+            <AiCheckResult result={check.result} onClose={() => setCheck({ kind: "idle" })} />
+          ) : (
+            <button
+              type="button"
+              className="fb-lightbox-ai-btn"
+              disabled={check.kind === "running"}
+              onClick={() => void runCheck()}
+            >
+              {check.kind === "running" ? "Checking… (about 20 s)" : "Is this AI?"}
+            </button>
+          )}
+          {check.kind === "error" && <p className="fb-lightbox-ai-error">{check.message}</p>}
+        </div>
       </div>
       <img
         // Keyed on the still, so paging swaps the element and no zoom carries over.

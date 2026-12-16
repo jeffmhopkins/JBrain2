@@ -567,5 +567,48 @@ describe("ArtifactsPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
       expect(screen.queryByRole("button", { name: "☆ Keep" })).toBeNull();
     });
+
+    it("lets the newest Keep win when replies arrive out of order", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const replies: ((v: unknown) => void)[] = [];
+      vi.spyOn(api, "setArtifactLabel").mockImplementation(
+        (_sid, c) =>
+          new Promise((res) => {
+            replies.push(() => res({ name: "", note: "", keeper: false, ...c }));
+          }),
+      );
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      fireEvent.click(screen.getByRole("button", { name: "★ Keeper" }));
+      await act(async () => {
+        replies[1]?.(undefined);
+        replies[0]?.(undefined);
+      });
+      expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+    });
+
+    it("starts the fields over when the viewer pages to another still", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const two = [
+        {
+          ...streamingAssistant(),
+          streaming: false,
+          views: ["g1", "g2"].map((id) => ({
+            view: "generated_image",
+            surface: "inline" as const,
+            data: { image_id: id, prompt: `pic ${id}` },
+            refs: [],
+          })),
+        },
+      ];
+      render(<ArtifactsPanel messages={two} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^pic g2 · / }));
+      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "draft" } });
+      fireEvent.click(screen.getByRole("button", { name: "Next image" }));
+      expect(screen.queryByLabelText("Name")).toBeNull();
+      expect(screen.getByText("pic g1")).toBeInTheDocument();
+    });
   });
 });

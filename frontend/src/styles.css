@@ -16894,6 +16894,14 @@ button.small {
   gap: 8px;
   width: min(360px, calc(100vw - 32px));
 }
+/* The AI check's own live region, so the label footer above it isn't read on every page. */
+.fb-lightbox-ai-live {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
 .fb-lightbox-ai-btn {
   min-height: 44px;
   padding: 8px 18px;
