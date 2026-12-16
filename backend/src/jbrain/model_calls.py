@@ -998,7 +998,9 @@ def _decode_columns(
     time: the tokens written in a column over the seconds spent writing there, so a call that
     slowed as its context grew draws as a line that sinks, not one flat average. Concurrent
     calls pool, which is their mean speed per stream. A column with under a second of
-    writing (a tenth of a wide column) is left empty rather than drawn from a sliver."""
+    writing (a tenth of a wide column) is left empty rather than drawn from a sliver. A
+    running call's trace counts characters over four until it settles to the server's
+    count, so its newest columns can shift a little when it finishes."""
     tokens: dict[str, list[float]] = {}
     secs: dict[str, list[float]] = {}
     for row in rows:

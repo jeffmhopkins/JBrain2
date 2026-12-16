@@ -102,11 +102,22 @@ export function buildSpeedLines(
     if (kind === "decode" && traced !== null) {
       // The box's own reading of the writing, column by column: a call that slowed as its
       // context grew sinks across its span instead of drawing one flat average.
+      // Where it has no reading (a call too short to time per column, a reply sent whole,
+      // a column newer than the last poll) the calls' own averages stand in, so no call
+      // drops off the line and a running call's tail never blinks out between polls.
       const shift = Math.round((traced.startMs - grid.startMs) / grid.stepMs);
+      weight.forEach((w, i) => {
+        const v = traced.values[i - shift] ?? null;
+        if (v !== null) cols.push({ i, v, live: live[i] ?? false });
+        else if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
+      });
       traced.values.forEach((v, j) => {
         const i = j + shift;
-        if (v !== null && i >= 0 && i < grid.n) cols.push({ i, v, live: live[i] ?? false });
+        if (v !== null && i >= 0 && i < grid.n && (weight[i] ?? 0) === 0) {
+          cols.push({ i, v, live: false });
+        }
       });
+      cols.sort((a, b) => a.i - b.i);
     } else {
       weight.forEach((w, i) => {
         if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });

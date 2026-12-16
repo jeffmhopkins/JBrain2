@@ -109,7 +109,31 @@ describe("buildSpeedLines", () => {
       // Read on a grid one column earlier: shifted onto this one.
       { startMs: -10_000, stepMs: 10_000, values: [null, 44, 40, null, 30] },
     );
-    expect(steps(decode.d).map(([a]) => a)).toEqual([0, 1, 3]);
+    // Columns 0, 1 and 3 from the reading; column 2 had none, so the call's own 40 stands in.
+    expect(steps(decode.d).map(([a]) => a)).toEqual([0, 1, 2, 3]);
+    const heights = [...decode.d.matchAll(/L(\d+),([\d.]+)M|L(\d+),([\d.]+)$/g)].map((m) =>
+      Number(m[2] ?? m[4]),
+    );
+    expect(new Set(heights).size).toBe(3);
+  });
+
+  it("falls back to a call's own average where the per-column reading has none", () => {
+    const running = {
+      started_ms: 80_000,
+      first_token_ms: 81_000,
+      prefill_tps: 500,
+      decode_tps: 24,
+    } as ModelCall;
+    const { decode } = buildSpeedLines(
+      [pt(0, 9000, null, 40), pt(20_000, 29_000, null, 35)],
+      [running],
+      grid,
+      95_000,
+      // Column 2's call was too short to time per column, and the read predates column 9.
+      { startMs: 0, stepMs: 10_000, values: [44, null, null, null, null, null, null, null, 26] },
+    );
+    expect(steps(decode.d).map(([a]) => a)).toEqual([0, 2]);
+    expect(steps(decode.live).map(([a]) => a)).toEqual([8, 9]);
   });
 
   it("ignores a per-column reading cut for another range", () => {

@@ -361,7 +361,8 @@ function VitalsPlot({
       ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
       : null,
   );
-  // The tip reads what the line drew, a running call included.
+  // The tip names the calls the line drew, a running call included, by their own averages:
+  // up to six hours the decode line itself reads the box's per-column output instead.
   const tipPoints = [
     ...points,
     ...running.map((c) => ({
