@@ -668,6 +668,29 @@ describe("ArtifactsPanel", () => {
       }
     });
 
+    it("opens the menu on every right-click, and closes it at once on Escape", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      const tile = await screen.findByRole("button", { name: /^Why foxes\?/ });
+      for (let i = 0; i < 2; i++) {
+        fireEvent.pointerDown(tile, { button: 2, isPrimary: true });
+        fireEvent.contextMenu(tile);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        fireEvent.keyDown(window, { key: "Escape" });
+        expect(screen.queryByRole("dialog")).toBeNull();
+      }
+    });
+
+    it("cancels only the edit when Escape is pressed in the menu's name field", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+      expect(screen.queryByLabelText("Name")).toBeNull();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
     it("offers no label bar for a key longer than the box takes", () => {
       expect(canLabel(`doc:${"x".repeat(396)}`)).toBe(true);
       expect(canLabel(`doc:${"x".repeat(397)}`)).toBe(false);

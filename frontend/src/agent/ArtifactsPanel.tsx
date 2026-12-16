@@ -300,24 +300,6 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
   const [open, setOpen] = useState<Artifact | null>(null);
   // The artifact whose tile was long-pressed: its Keep / Name / Open menu.
   const [menu, setMenu] = useState<Artifact | null>(null);
-  // The menu opens under the finger still holding the tile, and that finger's lift lands
-  // on the sheet's scrim: a close is ignored until just after the lift (or a short while,
-  // for a right-click whose release came first).
-  const menuShut = useRef(0);
-  const openMenu = useCallback((a: Artifact) => {
-    menuShut.current = Date.now() + 1500;
-    window.addEventListener(
-      "pointerup",
-      () => {
-        menuShut.current = Date.now() + 400;
-      },
-      { once: true },
-    );
-    setMenu(a);
-  }, []);
-  const closeMenu = () => {
-    if (Date.now() >= menuShut.current) setMenu(null);
-  };
   // Uploads' shapes, learned as their pictures load (the payload carries none).
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The stills as they stood when one was opened full screen, and which: the viewer pages
@@ -446,7 +428,7 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
                 label={labels[a.key]}
                 ratio={ratios[a.key] ?? knownRatio(a)}
                 onTap={tap}
-                onHold={labelled && canLabel(a.key) ? openMenu : undefined}
+                onHold={labelled && canLabel(a.key) ? setMenu : undefined}
                 onRatio={(r) =>
                   setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))
                 }
@@ -458,9 +440,10 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
         )}
       </div>
       {menu &&
+        shown &&
         // Out of the panel's stacking context, so the sheet covers the composer too.
         createPortal(
-          <Sheet title={labels[menu.key]?.name || menu.title} onClose={closeMenu}>
+          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
             <ArtifactLabelBar
               tone="panel"
               bare
@@ -718,10 +701,7 @@ function ArtifactTile({
         href={chatAttachmentUrl(a.attachmentId)}
         target="_blank"
         rel="noreferrer"
-        {...hold.handlers}
-        onClick={(e) => {
-          if (hold.held()) e.preventDefault();
-        }}
+        {...hold}
       >
         {inner}
         {tagEl}
@@ -736,10 +716,8 @@ function ArtifactTile({
       className={cls}
       style={style}
       aria-label={label}
-      {...hold.handlers}
-      onClick={() => {
-        if (!hold.held()) onTap(a);
-      }}
+      {...hold}
+      onClick={() => onTap(a)}
     >
       {inner}
       {tagEl}
@@ -753,36 +731,40 @@ const HOLD_MS = 500;
 const HOLD_SLOP_PX = 10;
 
 /** A long press on a tile, as the launcher's tiles read one (owner 2026-12-16: "long
- * press of an artifact should pull up a menu"). The click that ends a hold is eaten, and
- * a right-click or the phone's own long-press menu opens the same menu. */
+ * press of an artifact should pull up a menu"); a right-click or the keyboard's menu key
+ * opens the same menu. The menu opens while the finger is still down, so the click its
+ * lift makes (on the tile, or on the sheet's scrim now under it) is swallowed, and only
+ * that one: Escape, Back and the next tap close the sheet as usual. */
 function useHold(onHold: (() => void) | undefined): {
-  handlers: {
-    onPointerDown?: (e: PointerEvent) => void;
-    onPointerMove?: (e: PointerEvent) => void;
-    onPointerUp?: () => void;
-    onPointerCancel?: () => void;
-    onContextMenu?: (e: MouseEvent) => void;
-  };
-  held: () => boolean;
+  onPointerDown?: (e: PointerEvent) => void;
+  onPointerMove?: (e: PointerEvent) => void;
+  onPointerUp?: () => void;
+  onPointerCancel?: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
 } {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const fired = useRef(false);
+  const press = useRef<{ id: number; x: number; y: number; fired: boolean } | null>(null);
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
     },
     [],
   );
-  if (!onHold) return { handlers: {}, held: () => false };
+  if (!onHold) return {};
   const stop = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    start.current = null;
   };
   const fire = () => {
     stop();
-    fired.current = true;
+    const p = press.current;
+    if (p) {
+      p.fired = true;
+      // The lift may land on the sheet, never reaching this tile's own handlers.
+      swallowLift(p.id, () => {
+        if (press.current === p) press.current = null;
+      });
+    }
     try {
       navigator.vibrate?.(10);
     } catch {
@@ -791,30 +773,65 @@ function useHold(onHold: (() => void) | undefined): {
     onHold();
   };
   return {
-    handlers: {
-      onPointerDown: (e) => {
-        if (e.button !== 0) return;
-        fired.current = false;
-        start.current = { x: e.clientX, y: e.clientY };
-        timer.current = setTimeout(fire, HOLD_MS);
-      },
-      onPointerMove: (e) => {
-        const s = start.current;
-        if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > HOLD_SLOP_PX) stop();
-      },
-      onPointerUp: stop,
-      onPointerCancel: stop,
-      onContextMenu: (e) => {
-        e.preventDefault();
-        if (!fired.current) fire();
-      },
+    onPointerDown: (e) => {
+      if (e.isPrimary === false) return;
+      stop();
+      press.current = null;
+      if (e.button !== 0) return;
+      press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false };
+      timer.current = setTimeout(fire, HOLD_MS);
     },
-    held: () => {
-      const was = fired.current;
-      fired.current = false;
-      return was;
+    onPointerMove: (e) => {
+      const p = press.current;
+      if (!p || p.id !== e.pointerId || p.fired) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > HOLD_SLOP_PX) {
+        stop();
+        press.current = null;
+      }
+    },
+    onPointerUp: () => {
+      stop();
+      press.current = null;
+    },
+    onPointerCancel: () => {
+      stop();
+      press.current = null;
+    },
+    onContextMenu: (e) => {
+      e.preventDefault();
+      // Android's own long-press arrives here mid-hold: the hold opens the menu once.
+      if (press.current?.fired) return;
+      if (timer.current) fire();
+      else onHold();
     },
   };
+}
+
+/** Eat the one click that the held pointer's lift makes, wherever it lands. */
+function swallowLift(pointerId: number, onLift: () => void): void {
+  const eat = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+  };
+  const lifted = (e: Event) => {
+    if ((e as globalThis.PointerEvent).pointerId !== pointerId) return;
+    window.removeEventListener("pointerup", lifted, true);
+    window.removeEventListener("pointercancel", lifted, true);
+    onLift();
+    // The click, if the browser makes one, follows the lift at once.
+    setTimeout(done, 400);
+  };
+  const done = () => {
+    window.removeEventListener("click", eat, true);
+    window.removeEventListener("pointerup", lifted, true);
+    window.removeEventListener("pointercancel", lifted, true);
+  };
+  window.addEventListener("click", eat, true);
+  // A lift the page never hears of must not leave a later tap eaten.
+  setTimeout(done, 15_000);
+  window.addEventListener("pointerup", lifted, true);
+  window.addEventListener("pointercancel", lifted, true);
 }
 
 const KIND_LABEL: Record<Artifact["kind"], string> = {

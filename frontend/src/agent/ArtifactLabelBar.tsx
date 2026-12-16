@@ -77,7 +77,10 @@ export function ArtifactLabelBar({
             autoFocus
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setEditing(false);
+              if (e.key !== "Escape") return;
+              // Cancels the edit only, not a sheet the bar sits in.
+              e.stopPropagation();
+              setEditing(false);
             }}
           />
           <textarea
@@ -89,7 +92,10 @@ export function ArtifactLabelBar({
             aria-label="Note"
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setEditing(false);
+              if (e.key !== "Escape") return;
+              // Cancels the edit only, not a sheet the bar sits in.
+              e.stopPropagation();
+              setEditing(false);
             }}
           />
           <div className="art-label-pills">
