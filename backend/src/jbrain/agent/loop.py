@@ -121,8 +121,9 @@ TURN_MAX_TOKENS: int = 16384
 # Live context-meter cadence: while a step generates, emit a running token count at most this
 # often so the PWA's meter climbs during the stream instead of jumping only at each step's
 # end. Only the OUTPUT portion is estimated (~4 chars/token, the usual English rule of thumb);
-# the prompt base is the last EXACT input we knew, never a char-count guess — so the bar never
-# dips. The exact count still lands in the per-step UsageEvent and corrects the estimate.
+# the prompt base is the last EXACT input we knew — so the bar does not dip. The one exception
+# is a new chat's first step, which has no exact figure yet and opens on the calibrated prompt
+# estimate. The exact count still lands in the per-step UsageEvent and corrects both.
 _USAGE_FLUSH_S = 0.5
 # A tool call's arguments reach the PWA in slices at most this often: a long argument is one
 # token a frame otherwise, and only its growth needs showing, not each token.
@@ -1600,7 +1601,7 @@ class AgentLoop:
             # not written to a table that backups would then carry.
             sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
             nudge = False
-            if context_window is not None and last_real_input == 0:
+            if context_window is not None and _step == 0 and last_real_input == 0:
                 # A new chat has no earlier fill, and a base of 0 left the meter reading only
                 # the tokens generated so far (780 of a 51k prompt) until the step ended. The
                 # system prompt and tools are the bulk of that prompt and are known now, so the

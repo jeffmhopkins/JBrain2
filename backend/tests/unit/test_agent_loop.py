@@ -965,6 +965,28 @@ async def test_a_new_chats_first_step_shows_its_prompt_before_it_streams() -> No
     assert [e for e in events if isinstance(e, UsageEvent)][-1].input_tokens == 52_000
 
 
+async def test_only_the_first_step_is_estimated_even_without_usage() -> None:
+    # A provider that reports no usage leaves the real figure at 0; later steps must not
+    # re-estimate, or the meter would jump between the estimate and the output each step.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "search", {}),), "tool_use", LlmUsage(0, 0)),
+        LlmTurn("done", (), "end_turn", LlmUsage(0, 0)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("search", search)))
+    usage = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="Hi")],
+            context_window=1_000_000,
+        )
+        if isinstance(e, UsageEvent)
+    ]
+    assert [e.input_tokens > 0 for e in usage] == [True, False, False]
+
+
 async def test_a_follow_up_keeps_its_real_fill_as_the_base() -> None:
     # A later turn starts from the fill the last turn measured, never from an estimate.
     turns = [LlmTurn("hello", (), "end_turn", LlmUsage(52_000, 5))]
