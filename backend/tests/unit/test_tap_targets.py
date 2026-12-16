@@ -261,3 +261,31 @@ def test_the_ledgers_overflow_control_cannot_reach_the_worked_chip() -> None:
     for at in (m.end() for m in re.finditer(r"\bfb-ledger-more", src)):
         selector = src[at : src.find("{", at)]
         assert ":before" not in selector and ":after" not in selector
+
+
+def test_the_composer_paperclip_sits_centered_and_clear_of_the_meter() -> None:
+    """The paperclip's glyph sits as far from the meter (or pill) on its left as from send
+    on its right, at every text size. The foot's own gap scales, so the margin that tops it
+    up must cancel exactly that scaled term, leaving an absolute lead. The right side
+    crosses two 2px glyph insets (one per `.icon-btn` box), the left only one, so the lead
+    is the icon gap plus 2px — and it must still clear the paperclip's 8px bleed."""
+    foot = _rule(".composer-foot")
+    foot_m = re.search(r"\bgap:\s*calc\(\s*(\d+(?:\.\d+)?)px\s*\*\s*var\(--font-scale\)\s*\)", foot)
+    assert foot_m is not None, ".composer-foot no longer declares a scaled gap"
+    lead = _rule(".composer-foot > .foot-icons")
+    lead_m = re.search(
+        r"margin-left:\s*calc\(\s*(\d+(?:\.\d+)?)px\s*-\s*(\d+(?:\.\d+)?)px\s*\*\s*"
+        r"var\(--font-scale\)\s*\)",
+        lead,
+    )
+    assert lead_m is not None, "the paperclip lost its lead off the meter"
+    assert float(lead_m.group(2)) == float(foot_m.group(1)), (
+        "the lead no longer cancels the foot gap"
+    )
+    absolute = float(lead_m.group(1))
+    gap_m = re.search(r"gap:\s*(\d+(?:\.\d+)?)px", _rule(".foot-icons"))
+    assert gap_m is not None
+    assert absolute == float(gap_m.group(1)) + 2, "the paperclip is off-centre"
+    bleed_m = re.search(r"margin:\s*-(\d+)px", _rule(".icon-btn"))
+    assert bleed_m is not None
+    assert absolute - int(bleed_m.group(1)) >= 8, "the paperclip's hit area crowds the meter"
