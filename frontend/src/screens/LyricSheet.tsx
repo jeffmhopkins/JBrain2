@@ -120,7 +120,7 @@ export function useLyricCheck(
   return { check, recheck };
 }
 
-function counts(lines: LyricLine[]): { skipped: number; percent: number } {
+export function counts(lines: LyricLine[]): { skipped: number; percent: number } {
   const skipped = lines.filter((l) => l.status === "skipped").length;
   const percent = lines.length ? Math.round(((lines.length - skipped) / lines.length) * 100) : 100;
   return { skipped, percent };
@@ -139,19 +139,31 @@ export function lineAt(lines: LyricLine[], ms: number): LyricLine | undefined {
   return near;
 }
 
+/** Whether a track gets a lyric check: a sung track, never a loop. */
+export function wantsLyricCheck(track: GeneratedMusicOut): boolean {
+  return track.loopBars === null && singsWords(track.lyrics);
+}
+
 export function LyricCheckPanel({
   track,
   player,
   onNewSeed,
+  lyric,
+  startOpen = false,
 }: {
   track: GeneratedMusicOut;
   player: TrackPlayer;
   /** Render the same song again with a new seed; the launcher has it, the chat card doesn't. */
   onNewSeed?: () => void;
+  /** A check the caller already holds (the chat card reads it for its lyric window), so the
+   *  panel doesn't fetch and poll the same check a second time. */
+  lyric?: { check: LyricCheck | null; recheck: () => void };
+  startOpen?: boolean;
 }): ReactNode {
-  const wanted = track.loopBars === null && singsWords(track.lyrics);
-  const { check, recheck } = useLyricCheck(track.id, wanted);
-  const [open, setOpen] = useState(false);
+  const wanted = wantsLyricCheck(track);
+  const own = useLyricCheck(track.id, wanted && !lyric);
+  const { check, recheck } = lyric ?? own;
+  const [open, setOpen] = useState(startOpen);
   const sheetRef = useRef<HTMLDivElement>(null);
   // When the owner last scrolled the sheet by hand: following the playhead waits a while after.
   const handScrolled = useRef(0);
@@ -276,5 +288,59 @@ export function LyricCheckPanel({
         </>
       )}
     </div>
+  );
+}
+
+// Each line of the window is one fixed-height row (.lyw-line's height in styles.css), so the
+// scroll is a whole-row translate.
+const WINDOW_ROW_PX = 30;
+
+/** The chat card's lyric window (owner's pick G2, 2026-12-15): three timed lines, the one
+ *  being sung in the middle and larger, rolling up as the song plays. Skipped lines never
+ *  sounded, so they stay out of it; the whole window is one button that opens the sheet. */
+export function LyricWindow({
+  track,
+  player,
+  lines,
+  onOpen,
+}: {
+  track: GeneratedMusicOut;
+  player: TrackPlayer;
+  lines: LyricLine[];
+  onOpen: () => void;
+}): ReactNode {
+  const timed = lines.filter((l) => l.start_ms !== null);
+  if (!timed.length) return null;
+  const playingHere = player.now.id === track.id;
+  const ms = playingHere ? player.now.t * 1000 : -1;
+  let at = -1;
+  if (playingHere) {
+    timed.forEach((l, i) => {
+      if (ms >= (l.start_ms ?? 0) - LEAD_MS) at = i;
+    });
+  }
+  // Before the first line the window rests on it, unlit, so the opening words are what shows.
+  const shift = Math.max(at, 0) * WINDOW_ROW_PX;
+  const now = timed[at];
+  return (
+    <button
+      type="button"
+      className="lyw"
+      onClick={onOpen}
+      aria-label={now ? `Lyrics: ${now.text}. Open the lyric sheet` : "Open the lyric sheet"}
+    >
+      <span
+        className="lyw-track"
+        aria-hidden="true"
+        style={{ transform: `translateY(-${shift}px)` }}
+      >
+        <span className="lyw-line" />
+        {timed.map((l, i) => (
+          <span key={l.n} className={`lyw-line${i === at ? " now" : ""}`}>
+            {l.text}
+          </span>
+        ))}
+      </span>
+    </button>
   );
 }
