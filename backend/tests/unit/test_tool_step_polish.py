@@ -309,6 +309,7 @@ _AUTHORS_BRIEF = {
     "update_task",
     "task_note",
     "save_report",
+    "write_document",
     "news_briefing",
 }
 

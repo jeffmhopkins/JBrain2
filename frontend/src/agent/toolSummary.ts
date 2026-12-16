@@ -152,6 +152,7 @@ const STEP_LABELS: Record<string, string> = {
   update_task: "Updated a task",
   task_note: "Noted a task's findings",
   save_report: "Saved a research report",
+  write_document: "Wrote a document",
   news_briefing: "Wrote the news briefing",
   read_artifact: "Read an artifact",
   // Location + time + home
@@ -502,6 +503,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   update_task: ["task_id", "progress"],
   task_note: ["task_id"],
   save_report: ["question"],
+  write_document: ["title"],
   news_briefing: ["preset"],
   current_location: ["detail"],
   current_time: ["timezone"],

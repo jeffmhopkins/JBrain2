@@ -36,6 +36,7 @@ from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
+from jbrain.agent.doctools import build_document_handlers
 from jbrain.agent.geocodetools import build_geocode_handlers
 from jbrain.agent.jmoltjournaltools import build_jmolt_journal_handlers
 from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
@@ -1419,6 +1420,8 @@ def build_registry(
             # `save_report`, a research plan's last task: files jerv's own report in the
             # library after checking each citation against the pages its tools read.
             **build_report_handlers(maker),
+            # `write_document`: a Markdown document the owner keeps, as a chat artifact.
+            **build_document_handlers(),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A
             # late-bound handler: the service it forwards to needs the very registry
             # being built (it launches children on it), so it is wired below once the

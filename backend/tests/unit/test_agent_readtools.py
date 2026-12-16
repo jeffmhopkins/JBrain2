@@ -925,6 +925,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "update_task",
         "task_note",
         "save_report",
+        # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
+        "write_document",
         "news_briefing",
     }
     shipped = {
@@ -1792,6 +1794,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "save_report",
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
+        ),
+        "write_document.tool": (
+            "write_document",
+            1,
+            "799f39b2dd31d7ceb603c4958818f01f3e1f78cba4f35a0a02189fd0bf0d2e75",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
