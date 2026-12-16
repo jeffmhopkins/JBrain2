@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from jbrain import box_events, model_calls
 from jbrain.agent.agents import MINECRAFT_DAVE_INGAME_TOOLS
-from jbrain.agent.aidetecttools import build_aidetect_handlers
 from jbrain.agent.artifact_labels import ArtifactLabelRepo
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.brainevents import (
@@ -94,7 +93,6 @@ from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.analysis.tagconsolidate import TAG_CONSOLIDATE_SPEC
 from jbrain.api import (
     agent,
-    ai_check,
     analysis,
     auth,
     brain,
@@ -352,7 +350,7 @@ from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
-from jbrain.vision import AiDetectClient, RapidOcrClient
+from jbrain.vision import RapidOcrClient
 from jbrain.vitals_ring import VitalsRing, sample_loop
 from jbrain.web import (
     BraveConfig,
@@ -1155,14 +1153,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # app.state so the ingest cross-validation, the jerv `ocr` tool, and the jcode `ocr`
         # bridge all reach the one pinned instance. Empty url ⇒ degrade to VLM-only OCR.
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
-        # The on-box AI detectors (deploy/aidetect): jerv's check_ai_image and the image
-        # viewer's check share the one pinned client. Empty url drops both.
-        app.state.aidetect = AiDetectClient(
-            settings.aidetect_url,
-            default_fraction=settings.local_llm_free_ram_fraction,
-            fraction_loader=lambda: settings_store.llm_local_free_ram_fraction(SYSTEM_CTX),
-            ledger=api_reservations,
-        )
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
         # table, or report card — reaches the one pinned, egress-free instance rather
@@ -1647,17 +1637,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         ocr_handlers = build_ocr_handlers(
             app.state.rapidocr, app.state.blob_store, app.state.turn_attachments
         )
-        aidetect_handlers = (
-            build_aidetect_handlers(
-                app.state.aidetect,
-                maker,
-                app.state.blob_store,
-                app.state.agent_image_repo,
-                app.state.turn_attachments,
-            )
-            if app.state.aidetect.configured
-            else None
-        )
         # The `run_python` sandbox tool. Wired only when the sidecar is configured, so a box
         # without one drops the sidecar from the registry and no persona is offered a tool
         # that would only ever report itself unavailable.
@@ -1801,7 +1780,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             fetch_image_handlers=fetch_image_handlers,
             compare_handlers=compare_handlers,
             ocr_handlers=ocr_handlers,
-            aidetect_handlers=aidetect_handlers,
             python_handlers=python_handlers,
             browse_handlers=browse_handlers,
             jstream_handlers=jstream_handlers,
@@ -2541,7 +2519,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(images_render.list_router, prefix="/api")
     # The prompt help needs only a model, so it mounts with or without ComfyUI.
     app.include_router(image_assist.router, prefix="/api")
-    app.include_router(ai_check.router, prefix="/api")
     if settings.comfyui_url:
         app.include_router(images_render.router, prefix="/api")
     # The Music launcher: the library always, the render only where ComfyUI is configured.

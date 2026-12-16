@@ -91,10 +91,6 @@ jobs:
               # loads deploy/videorender/server.py by path and asserts its compose fence.
               - 'deploy/videorender/**'
               - 'deploy/Dockerfile.videorender'
-              # The aidetect sidecar, the same arrangement: test_aidetect_server.py loads
-              # deploy/aidetect/server.py by path and reads its Dockerfile's weight pins.
-              - 'deploy/aidetect/**'
-              - 'deploy/Dockerfile.aidetect'
               - 'deploy/chrome/**'
               # The Coder route's recorded tool sets: test_coder_opencode_tools.py hashes the
               # image's OpenCode config and switches, the background-command server, and the

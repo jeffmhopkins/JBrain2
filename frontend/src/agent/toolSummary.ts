@@ -203,6 +203,7 @@ const STEP_LABELS: Record<string, string> = {
   fetch_image: "Fetched an image",
   grab_frame: "Grabbed a video frame",
   ocr: "Read text off an image",
+  // Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.
   check_ai_image: "Checked an image for AI",
   check_ai_text: "Checked text for AI",
   transcribe: "Transcribed audio",
@@ -646,8 +647,6 @@ const NO_INLINE: ReadonlySet<string> = new Set([
   "watch_video",
   "crop_regions",
   "ocr",
-  "check_ai_image",
-  "check_ai_text",
   "transcribe",
   "moltbook_vote",
   "spawn_subagent",

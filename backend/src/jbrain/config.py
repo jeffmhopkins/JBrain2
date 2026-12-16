@@ -292,11 +292,6 @@ class Settings(BaseSettings):
     # VLM-only OCR (the cross-check is skipped and the `ocr` tools report unavailable). The
     # base URL is pinned here, never model-supplied.
     rapidocr_url: str = "http://rapidocr:8000"
-    # The on-box `aidetect` sidecar (deploy/aidetect): open "was this made by AI?" detectors on
-    # the CPU, backing jerv's `check_ai_image` tool and the image viewer's check. Stock stack,
-    # so this default points at the running service; empty drops the tool and refuses the
-    # route. Pinned here, never model-supplied.
-    aidetect_url: str = "http://aidetect:8000"
     # The `htmlrender` sidecar (deploy/htmlrender): HTML + CSS in, PNG out — the box's
     # general-purpose "render something visual to an image" service, first used by the
     # canvas tools and intended for any later tool wanting a flowchart/table/report card.

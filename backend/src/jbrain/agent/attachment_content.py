@@ -86,8 +86,8 @@ def _text_block(info: AttachmentInfo, data: bytes) -> _Converted:
     body = data.decode("utf-8", errors="replace").strip()
     if not body:
         return _Converted(images=[], text_blocks=[])
-    # The id rides the label so a tool that reads the file itself (check_ai_text) can be
-    # pointed at it instead of the model retyping the text.
+    # The id rides the label so a tool that reads the file itself can be pointed at it
+    # instead of the model retyping the text.
     return _Converted(images=[], text_blocks=[f"[{info.filename}, id {info.id}]:\n{body}"])
 
 

@@ -132,9 +132,8 @@ src = ["src", "tests"]
 select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC"]
 
 [tool.pyright]
-# deploy/videorender and deploy/aidetect are the api's own sidecars, typechecked here
-# because nothing else does.
-include = ["src", "tests", "evals", "../deploy/videorender", "../deploy/aidetect"]
+# deploy/videorender is the api's own sidecar, typechecked here because nothing else does.
+include = ["src", "tests", "evals", "../deploy/videorender"]
 venvPath = "."
 venv = ".venv"
 typeCheckingMode = "standard"
