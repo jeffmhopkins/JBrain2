@@ -79,7 +79,7 @@ from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.agent.videoassettools import build_video_asset_handlers
 from jbrain.agent.videomaketools import build_video_make_handlers
 from jbrain.agent.videotools import build_video_handlers
-from jbrain.agent.videowatchtools import build_video_watch_handlers
+from jbrain.agent.videowatchtools import build_video_watch_handlers, whisper_hear
 from jbrain.agent.visiontools import build_compare_handlers
 from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers
@@ -1543,6 +1543,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 attachments=app.state.turn_attachments,
                 maker=maker if app.state.video_render.enabled else None,
                 videos=app.state.generated_video_repo if app.state.video_render.enabled else None,
+                hear=(
+                    whisper_hear(
+                        WhisperCppClient(
+                            settings.whisper_url,
+                            settings.whisper_model,
+                            timeout=settings.whisper_timeout,
+                        ),
+                        LocalGatewayClient(settings.whisper_url),
+                        settings.whisper_model,
+                    )
+                    if settings.whisper_url
+                    else None
+                ),
             )
         # A short chat video jerv's own model watches inline (NATIVE_VIDEO_PLAN §5); the same
         # ffmpeg gate, since the clip is transcoded once and cached on its attachment row.

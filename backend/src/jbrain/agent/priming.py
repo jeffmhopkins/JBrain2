@@ -33,7 +33,7 @@ from jbrain.agent.agents import (
 )
 from jbrain.agent.readtools import canvas_hidden_for_model
 from jbrain.agent.rpgtools import RulesPrompt, traveller_rules_prompt
-from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden
 from jbrain.db.session import SessionContext
 from jbrain.llm import local_catalog
 from jbrain.llm.openai_compat import openai_tools
@@ -116,8 +116,9 @@ async def prime_inputs(
     # re-primes if the answer ever flips.
     # ON_REQUEST tools (jstream) are hidden until a turn names them, exactly as
     # AgentLoop._hidden() does, so the primed prefix matches an ordinary turn's.
-    # VIDEO_ONLY tools (watch_video) are offered only to a model that takes video, as /chat
-    # decides it (`AgentLoop.see_tool_videos`). Left in here, every turn on a model without
+    # The video tools follow `toolregistry.video_hidden`, as /chat decides it
+    # (`AgentLoop.see_tool_videos`): watch_video only for a model that takes video, and
+    # analyze_video only for one that does not. Left in here, every turn on a model without
     # video sent one tool fewer than the prime, so no turn ever matched it (2026-12-15: each
     # new chat and each plan step re-read the whole ~50k prefix).
     sees_video = (
@@ -128,7 +129,7 @@ async def prime_inputs(
     hidden = (
         canvas_hidden_for_model(served_model, profile.tools or frozenset())
         | ON_REQUEST
-        | (frozenset() if sees_video else VIDEO_ONLY)
+        | video_hidden(sees_video)
     )
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)
     return profile.prompt, tools, hidden
