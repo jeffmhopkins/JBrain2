@@ -93,6 +93,7 @@ STEP_LABELS: dict[str, str] = {
     "update_task": "Updated a task",
     "task_note": "Noted a task's findings",
     "save_report": "Saved a research report",
+    "write_document": "Wrote a document",
     "news_briefing": "Wrote the news briefing",
     "read_artifact": "Read an artifact",
     "current_location": "Checked your location",

@@ -51,6 +51,7 @@ import { Lightbox } from "./Lightbox";
 import { BrowseTrace } from "./browseTrace";
 import { CodeRun } from "./codeRun";
 import { DiffView } from "./diffView";
+import { DocumentCard } from "./documentCard";
 import { setEditViewMode, useEditViewMode } from "./editViewMode";
 import {
   type HuGeoPoint,
@@ -4548,6 +4549,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   minecraft_map: MinecraftMapCard,
   subagent_synthesis: SubagentSynthesis,
   deep_research_report: DeepResearchReport,
+  // jerv's write_document: a Markdown document the owner keeps (documentCard.tsx).
+  markdown_document: DocumentCard,
   deepest_run: DeepestRun,
   chart: ChartCard,
   lab_chart: ChartCard,

@@ -282,6 +282,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "update_task",
         "task_note",
         "save_report",
+        # A Markdown document as a chat artifact the owner can share or download.
+        "write_document",
         # The question card: one set of questions, the turn ends on it, and the plan waits for
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,

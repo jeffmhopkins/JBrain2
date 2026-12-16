@@ -45,6 +45,17 @@ describe("collectArtifacts", () => {
     expect(got[1]).toMatchObject({ made: "canvas" });
   });
 
+  it("shelves a document once, keeping its newest version", () => {
+    const got = collectArtifacts([
+      assistant(view("markdown_document", { title: "Packing list", markdown: "- socks" })),
+      assistant(view("markdown_document", { title: "Packing list", markdown: "- socks\n- hat" })),
+      assistant(view("markdown_document", { title: "Empty", markdown: "" })),
+    ]);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ key: "doc:Packing list", kind: "document", origin: "made" });
+    expect(got[0] && "view" in got[0] ? got[0].view.data.markdown : "").toBe("- socks\n- hat");
+  });
+
   it("classifies uploads by media type", () => {
     const got = collectArtifacts([
       userMessage("files", [

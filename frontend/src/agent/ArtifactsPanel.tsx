@@ -1,9 +1,10 @@
 // The Artifacts panel (left swipe in a chat; it took the Proposals panel's place, owner
 // 2026-12-14): everything this conversation made or was given — jerv's images, canvases
-// and rendered pages, music, research reports and video analyses, and the files the owner
-// attached. Per conversation by construction: it is folded from the open chat's own
+// and rendered pages, music, research reports, Markdown documents and video analyses, and the
+// files the owner attached. Per conversation by construction: it is folded from the open chat's own
 // transcript (`collectArtifacts`). A tap opens or plays the thing where it stands: a still
-// in the full-screen viewer, a track or report on its own card here in the panel, an
+// in the full-screen viewer, a track or report on its own card here in the panel (a document
+// in full, with Share, Download and Copy), an
 // uploaded recording in the browser's player, any other file in a new tab. A video's tile
 // is a still from it under a play badge (owner, 2026-12-15), not a glyph card.
 
@@ -28,6 +29,7 @@ import {
 import { type Artifact, collectArtifacts, isMine } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
+import { DocumentCard } from "./views/documentCard";
 import { ToolView } from "./views/registry";
 import { MAX_WAVE_BYTES, loadPeaks } from "./waveform";
 
@@ -159,7 +161,7 @@ function origin(a: Artifact): string {
 function RowIcon({ a }: { a: Artifact }): ReactNode {
   if (a.kind === "audio") return "view" in a ? <MusicIcon size={18} /> : <SpeakerIcon size={18} />;
   if (a.kind === "video") return <VideoIcon size={18} />;
-  if (a.kind === "report") return <NoteIcon size={18} />;
+  if (a.kind === "report" || a.kind === "document") return <NoteIcon size={18} />;
   if (a.kind === "image") return <ImageIcon size={18} />;
   return <FileIcon size={18} />;
 }
@@ -212,7 +214,9 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
           <span className="ttl">{open.title}</span>
         </div>
         <div className="panel-body art-viewer">
-          {"view" in open ? (
+          {"view" in open && open.view.view === "markdown_document" ? (
+            <DocumentCard data={open.view.data} full />
+          ) : "view" in open ? (
             <ToolView payload={open.view} />
           ) : open.kind === "audio" ? (
             // biome-ignore lint/a11y/useMediaCaption: the owner's own recording has no captions
@@ -238,8 +242,8 @@ export function ArtifactsPanel({ messages, onClose, shown = true }: Props): Reac
       <div className="panel-body">
         {artifacts.length === 0 && (
           <div className="panel-empty">
-            Nothing here yet. Images, music, reports and the files you attach in this chat collect
-            here.
+            Nothing here yet. Images, music, reports, documents and the files you attach in this
+            chat collect here.
           </div>
         )}
         {artifacts.length > 0 && (
@@ -481,5 +485,6 @@ const KIND_LABEL: Record<Artifact["kind"], string> = {
   audio: "audio",
   video: "video",
   report: "report",
+  document: "doc",
   file: "file",
 };

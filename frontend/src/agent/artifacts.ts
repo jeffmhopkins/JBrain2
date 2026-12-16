@@ -8,7 +8,7 @@
 import type { TranscriptMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
-export type ArtifactKind = "image" | "audio" | "video" | "report" | "file";
+export type ArtifactKind = "image" | "audio" | "video" | "report" | "document" | "file";
 
 export type Artifact =
   // A still the chat shows: jerv's render/edit/canvas/rendered page, or an owner upload.
@@ -126,6 +126,13 @@ function fromView(v: ViewPayload): Artifact | null {
       const q = firstLine(str(d.question));
       const key = `report:${q}:${report.length}`;
       return { key, kind: "report", origin: "made", title: q || "Research report", view: v };
+    }
+    case "markdown_document": {
+      if (!str(d.markdown)) return null;
+      const title = firstLine(str(d.title)) || "Document";
+      // Keyed by title: jerv revises a document by writing it again under the same title,
+      // and the shelf keeps the newest version, as it does a re-shown canvas.
+      return { key: `doc:${title}`, kind: "document", origin: "made", title, view: v };
     }
     case "video_analysis": {
       const id = str(d.attachment_id) || str(d.youtube_id) || str(d.stream_url);
