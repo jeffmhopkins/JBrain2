@@ -88,15 +88,17 @@ class RepetitionWatch:
         self._since += len(text)
         if self._since >= CHECK_EVERY:
             self._since = 0
-            exact = len(self._tail) >= WINDOW_CHARS + MIN_PERIOD and _periodic(self._tail)
+            exact = len(self._tail) >= WINDOW_CHARS + MIN_PERIOD and periodic(self._tail)
             self.looping = exact or (self._near and _near_repeat(self._tail))
         return self.looping
 
 
-def _periodic(tail: str) -> bool:
-    window = tail[-WINDOW_CHARS:]
-    for period in range(MIN_PERIOD, min(MAX_PERIOD, len(tail) - WINDOW_CHARS) + 1):
-        if tail[-WINDOW_CHARS - period : -period] == window:
+def periodic(tail: str, window_chars: int = WINDOW_CHARS) -> bool:
+    """Whether the last `window_chars` of `tail` equal themselves shifted by one period of at
+    most a third of the window."""
+    window = tail[-window_chars:]
+    for period in range(MIN_PERIOD, min(window_chars // 3, len(tail) - window_chars) + 1):
+        if tail[-window_chars - period : -period] == window:
             return True
     return False
 

@@ -60,7 +60,7 @@ def test_the_same_few_sentences_shuffled_and_restyled_are_a_near_loop() -> None:
         if i % 6 == 0:
             parts.append("Hmm. ")
     text = "".join(parts)
-    assert not repetition._periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
+    assert not repetition.periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
     assert _fed(text)
 
 
@@ -152,5 +152,5 @@ def test_one_long_looping_line_with_no_newlines_is_still_caught() -> None:
     pick = random.Random(7)
     text = " ".join(pick.choice(_RECONSIDER) for _ in range(400))
     assert "\n" not in text
-    assert not repetition._periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
+    assert not repetition.periodic(text[-(WINDOW_CHARS + repetition.MAX_PERIOD) :])
     assert _fed(text)
