@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { type AiImageCheck, api } from "../../api/client";
 
 const MAX_SCALE = 5;
 const DOUBLE_TAP_SCALE = 2.5;
@@ -33,7 +34,12 @@ export interface LightboxItem {
  *  Given `items` (a chat's Artifacts shelf, owner 2026-12-14), it is a gallery: a
  *  sideways swipe at fit scale, the arrow keys or the side buttons page to the
  *  neighbouring still, in the list's order and without wrapping, and a counter says
- *  where you are. Zoomed in, one finger pans instead, as before. */
+ *  where you are. Zoomed in, one finger pans instead, as before.
+ *
+ *  "Is this AI?" asks the box's two open AI-image detectors about the still on screen:
+ *  the viewer fetches the bytes it is already showing and posts them, so every kind of
+ *  picture it opens can be checked the same way. The answer is per still, and is worded
+ *  as evidence, never proof. */
 export function Lightbox({
   src,
   alt,
@@ -52,6 +58,32 @@ export function Lightbox({
     gallery ? Math.min(Math.max(0, startIndex), gallery.length - 1) : 0,
   );
   const shown = gallery ? (gallery[index] ?? { src, alt }) : { src, alt };
+  const [check, setCheck] = useState<AiCheckState>({ kind: "idle" });
+  // A check belongs to one run on one still: paging away (or a new src) forgets it, and
+  // a late answer from any earlier run is dropped, even one for the same still.
+  const checking = useRef(0);
+  async function runCheck(): Promise<void> {
+    checking.current += 1;
+    const run = checking.current;
+    const target = shown.src;
+    setCheck({ kind: "running" });
+    try {
+      const response = await fetch(target, { credentials: "same-origin" });
+      // An expired session or a missing blob answers with an error page, which the
+      // detectors would score as if it were the picture.
+      if (!response.ok) throw new Error("Couldn't load this image to check it.");
+      const picture = await response.blob();
+      const result = await api.checkAiImage(picture);
+      if (checking.current === run) setCheck({ kind: "done", result });
+    } catch (err) {
+      if (checking.current === run) {
+        setCheck({
+          kind: "error",
+          message: err instanceof Error ? err.message : "The check failed.",
+        });
+      }
+    }
+  }
   const [t, setT] = useState<Transform>(IDENTITY);
   // The one-finger swipe in progress at fit scale: where it began and how far it has
   // travelled, so the image follows the finger before it pages or closes.
@@ -65,10 +97,12 @@ export function Lightbox({
     setIndex(next);
   };
   // A new still always opens at fit.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the page only.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the still only.
   useEffect(() => {
     setT(IDENTITY);
-  }, [index]);
+    checking.current += 1;
+    setCheck({ kind: "idle" });
+  }, [index, shown.src]);
   // Active pointers (id → last client position): one pans, two pinch.
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinch = useRef<{ dist: number; scale: number } | null>(null);
@@ -132,7 +166,7 @@ export function Lightbox({
   function onPointerDown(e: ReactPointerEvent): void {
     // The close and paging buttons take their own click; a drag begun on one must not
     // also swipe, or a mouse would page twice (the swipe, then the click).
-    if ((e.target as Element).closest?.("button")) return;
+    if ((e.target as Element).closest?.("button, .fb-lightbox-ai")) return;
     setSpring(false);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -260,6 +294,21 @@ export function Lightbox({
           )}
         </>
       )}
+      <div className="fb-lightbox-ai" aria-live="polite">
+        {check.kind === "done" ? (
+          <AiCheckResult result={check.result} onClose={() => setCheck({ kind: "idle" })} />
+        ) : (
+          <button
+            type="button"
+            className="fb-lightbox-ai-btn"
+            disabled={check.kind === "running"}
+            onClick={() => void runCheck()}
+          >
+            {check.kind === "running" ? "Checking… (about 20 s)" : "Is this AI?"}
+          </button>
+        )}
+        {check.kind === "error" && <p className="fb-lightbox-ai-error">{check.message}</p>}
+      </div>
       <img
         // Keyed on the still, so paging swaps the element and no zoom carries over.
         key={shown.src}
@@ -275,5 +324,55 @@ export function Lightbox({
       />
     </div>,
     document.body,
+  );
+}
+
+type AiCheckState =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "done"; result: AiImageCheck }
+  | { kind: "error"; message: string };
+
+const VERDICT_LABEL: Record<AiImageCheck["verdict"], string> = {
+  likely_ai: "Likely AI",
+  likely_not_ai: "Likely not AI",
+  uncertain: "Uncertain",
+};
+const MODEL_LABEL: Record<string, string> = { smaug: "Smaug", gpttrace: "GPTTrace" };
+
+function AiCheckResult({
+  result,
+  onClose,
+}: {
+  result: AiImageCheck;
+  onClose: () => void;
+}): ReactNode {
+  return (
+    <section className={`fb-lightbox-ai-card ${result.verdict}`} aria-label="AI check result">
+      <header>
+        <strong>{VERDICT_LABEL[result.verdict]}</strong>
+        <button type="button" aria-label="Dismiss AI check" onClick={onClose}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+      </header>
+      <ul>
+        {result.models.map((m) => (
+          <li key={m.name}>
+            <span>{MODEL_LABEL[m.name] ?? m.name}</span>
+            <span className="fb-lightbox-ai-score">
+              {Math.round(m.probability * 100)}% AI{m.flagged ? " · flagged" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {result.caveats.map((c) => (
+        <p key={c}>{c}</p>
+      ))}
+      <p className="fb-lightbox-ai-note">
+        Evidence, not proof: open detectors miss many images from the newest generators.
+      </p>
+    </section>
   );
 }

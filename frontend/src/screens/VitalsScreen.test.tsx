@@ -1194,6 +1194,8 @@ describe("every model call", () => {
 describe("the speed lines on the graph", () => {
   const qwen = (points: CallSpeed["models"][number]["points"]): CallSpeed => ({
     start_ms: Date.now() - 900_000,
+    grid_start_ms: Date.now() - 900_000,
+    step_ms: 10_000,
     models: [
       {
         model: "grok-4.3",
@@ -1208,6 +1210,7 @@ describe("the speed lines on the graph", () => {
         points: [
           {
             at_ms: Date.now() - 60_000,
+            first_token_ms: null,
             end_ms: Date.now() - 50_000,
             prefill_tps: null,
             decode_tps: 96,
@@ -1246,7 +1249,7 @@ describe("the speed lines on the graph", () => {
   it("are read with the range, with no tab to open first", async () => {
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    await waitFor(() => expect(opsVitalsSpeed).toHaveBeenCalledWith(900));
+    await waitFor(() => expect(opsVitalsSpeed).toHaveBeenCalledWith(900, 90));
     expect(screen.queryByRole("button", { name: "Speed" })).toBeNull();
   });
 
@@ -1254,8 +1257,20 @@ describe("the speed lines on the graph", () => {
     const now = Date.now();
     opsVitalsSpeed.mockResolvedValue(
       qwen([
-        { at_ms: now - 200_000, end_ms: now - 190_000, prefill_tps: 400, decode_tps: 37 },
-        { at_ms: now - 100_000, end_ms: now - 90_000, prefill_tps: null, decode_tps: 39 },
+        {
+          at_ms: now - 200_000,
+          first_token_ms: null,
+          end_ms: now - 190_000,
+          prefill_tps: 400,
+          decode_tps: 37,
+        },
+        {
+          at_ms: now - 100_000,
+          first_token_ms: null,
+          end_ms: now - 90_000,
+          prefill_tps: null,
+          decode_tps: 39,
+        },
       ]),
     );
     const { container } = render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
@@ -1277,7 +1292,15 @@ describe("the speed lines on the graph", () => {
   it("leads the decode chip with a running call's live speed, drawn dashed", async () => {
     const now = Date.now();
     opsVitalsSpeed.mockResolvedValue(
-      qwen([{ at_ms: now - 200_000, end_ms: now - 190_000, prefill_tps: 400, decode_tps: 37 }]),
+      qwen([
+        {
+          at_ms: now - 200_000,
+          first_token_ms: null,
+          end_ms: now - 190_000,
+          prefill_tps: 400,
+          decode_tps: 37,
+        },
+      ]),
     );
     opsVitalsCalls.mockResolvedValue(
       calls({ running: [call({ started_ms: now - 20_000, prefill_tps: 510, decode_tps: 24 })] }),
@@ -1319,7 +1342,13 @@ describe("formatChip", () => {
 });
 
 describe("withFreshCalls", () => {
-  const p = (at: number) => ({ at_ms: at, end_ms: at + 5, prefill_tps: 400, decode_tps: 40 });
+  const p = (at: number) => ({
+    at_ms: at,
+    first_token_ms: null,
+    end_ms: at + 5,
+    prefill_tps: 400,
+    decode_tps: 40,
+  });
 
   const done = (over: Partial<ModelCall>): ModelCall =>
     call({ model: "m", status: "ok", output_tokens: 400, decode_tps: 30, ...over });

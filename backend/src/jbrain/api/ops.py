@@ -1259,6 +1259,8 @@ async def vitals_attribution(
 class SpeedPointOut(BaseModel):
     # One timeable call: when it ran and its speeds (null where too small to time).
     at_ms: int
+    # When it began writing: prefill ran before it, decode after (null if it never did).
+    first_token_ms: int | None
     end_ms: int
     prefill_tps: float | None
     decode_tps: float | None
@@ -1278,10 +1280,16 @@ class ModelSpeedOut(BaseModel):
     output_tokens: int
     # The window's newest timeable calls, oldest first.
     points: list[SpeedPointOut]
+    # Decode speed per column of the graph's grid from the calls' output over time; null
+    # past six hours, and a null column had no writing to time.
+    decode_cols: list[float | None] | None = None
 
 
 class SpeedOut(BaseModel):
     start_ms: int
+    # The column grid `decode_cols` is cut on: whole steps of the box's clock.
+    grid_start_ms: int
+    step_ms: int
     models: list[ModelSpeedOut]
     # The window's slowest on-box calls by decode speed, slowest first.
     slowest: list[ModelCallOut]
@@ -1305,6 +1313,8 @@ async def vitals_speed(
     )
     return SpeedOut(
         start_ms=found["start_ms"],
+        grid_start_ms=found["grid_start_ms"],
+        step_ms=found["step_ms"],
         models=[ModelSpeedOut(**m) for m in found["models"]],
         slowest=[ModelCallOut(**c) for c in found["slowest"]],
     )

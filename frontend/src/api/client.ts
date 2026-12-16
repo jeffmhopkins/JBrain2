@@ -347,10 +347,15 @@ export interface ModelSpeed {
   output_tokens: number;
   /** The window's newest timeable calls, oldest first, each over its own span. */
   points: SpeedPoint[];
+  /** Decode speed per column from the calls' output over time (null past six hours; a null
+   *  column had no writing to time). */
+  decode_cols?: (number | null)[] | null;
 }
 
 export interface SpeedPoint {
   at_ms: number;
+  /** When it began writing: prefill ran before it, decode after (null if it never did). */
+  first_token_ms: number | null;
   end_ms: number;
   prefill_tps: number | null;
   decode_tps: number | null;
@@ -373,6 +378,9 @@ export interface CallTrace {
 /** Prefill and decode speed per model over a window (GET /api/ops/vitals/speed). */
 export interface CallSpeed {
   start_ms: number;
+  /** The column grid each model's `decode_cols` is cut on: whole steps of the box's clock. */
+  grid_start_ms: number;
+  step_ms: number;
   models: ModelSpeed[];
   /** The slowest on-box calls by decode speed, slowest first. */
   slowest: ModelCall[];
@@ -4239,6 +4247,16 @@ export interface EditImageRequest {
   /** An edit catalog id; absent is the standard 4B. */
   model?: string | null;
   freeLlm?: boolean;
+}
+
+/** The image viewer's "Is this AI?" check (`POST /ai-check/image`): two open detectors on
+ * the box score the picture. `verdict` is unanimous-or-uncertain; `summary` is the same
+ * reading jerv's check_ai_image tool returns. */
+export interface AiImageCheck {
+  verdict: "likely_ai" | "likely_not_ai" | "uncertain";
+  models: { name: string; probability: number; flagged: boolean }[];
+  caveats: string[];
+  summary: string;
 }
 
 /** The Image launcher's writing help (`POST /images/assist`). Snake case like Music's: the
@@ -8812,8 +8830,8 @@ export const api = {
   },
 
   /** Prefill and decode speed per model across the window. */
-  async opsVitalsSpeed(seconds: number): Promise<CallSpeed> {
-    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}`);
+  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
+    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
     return (await response.json()) as CallSpeed;
   },
 
@@ -9958,6 +9976,17 @@ export const api = {
   async assistImage(body: ImageAssistRequest): Promise<string> {
     const response = await request("/api/images/assist", jsonInit("POST", body));
     return ((await response.json()) as { text: string }).text;
+  },
+
+  /** Ask the box's AI-image detectors about a picture's bytes. Slow on purpose: each
+   * detector is loaded, run and freed in turn, so a check takes tens of seconds. */
+  async checkAiImage(image: Blob): Promise<AiImageCheck> {
+    const response = await request("/api/ai-check/image", {
+      method: "POST",
+      headers: { "Content-Type": image.type || "application/octet-stream" },
+      body: image,
+    });
+    return (await response.json()) as AiImageCheck;
   },
 
   // Row-only: the owner-only row goes; the blob is content-addressed/keep-all
