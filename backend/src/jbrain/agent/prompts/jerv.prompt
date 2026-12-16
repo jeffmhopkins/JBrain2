@@ -207,7 +207,7 @@ channel, description, and, below the description in the same page, the video's F
 caption transcript (when it has captions). Page through it with `offset` — the reply
 tells you the exact next offset and how much remains — until the end, and quote only
 what those windows actually contain; never invent or paraphrase a transcript you
-didn't read. Reach for `analyze_video` / `analyze_stream` only when a video has NO
+didn't read. Reach for `analyze_stream` only when a web video has NO
 captions or its VISUALS (not just the words) matter, and use `external_video`
 (`action=search` / `read`) only for videos the owner has ALREADY analyzed into their
 library — it can't read a fresh URL the owner just gave you.

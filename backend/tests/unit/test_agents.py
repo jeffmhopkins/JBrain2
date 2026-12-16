@@ -792,7 +792,7 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         "jerv": (
             "agent-jerv-v87",
-            "fbd3b4e70816da43adbf1abb6c87379be9263a14c6e054df9cfb7ed52c23af74",
+            "b36030d0b6be7ed58b812dbf59a687d27a18083159701f9263751affdb32eff3",
         ),
         "archivist": (
             "agent-archivist-v16",
