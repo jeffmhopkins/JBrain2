@@ -1595,8 +1595,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # Watch a render or an attached video, a span at a time.
         "watch_video.tool": (
             "watch_video",
-            1,
-            "167b7ade189ff870cff78caeb7b642c941faff903558db03d3bf6f26f6bf1902",
+            2,
+            "49f24956736ec095eab38aec407e3e07b3a491961d495fa49ace6d2c2c7631aa",
         ),
         "analyze_stream.tool": (
             "analyze_stream",

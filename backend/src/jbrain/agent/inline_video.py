@@ -73,7 +73,7 @@ def clip_note(clips: list[InlineClip]) -> str:
         parts.append(
             f'[video "{c.info.filename}" (id {c.info.id}) — you can watch this clip here: '
             f"{c.seconds:.0f} s, sampled at about one frame per second with timestamps. Describe "
-            "and reason about it yourself; do NOT call analyze_video for it. You cannot hear it; "
+            "and reason about it yourself; no tool is needed to see it. You cannot hear it; "
             f"{heard}]"
         )
     return "\n\n".join(parts)

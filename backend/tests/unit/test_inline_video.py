@@ -143,13 +143,15 @@ async def test_no_whisper_and_no_speech_are_told_apart() -> None:
     assert "it has no speech" in clip_note([b])
 
 
-async def test_the_note_names_the_clip_and_forbids_the_tool() -> None:
+async def test_the_note_names_the_clip_and_says_no_tool_is_needed() -> None:
     service, _, _, _ = _service(7.4, whisper=FakeWhisper())
     clip = await service.clip(CTX, VID, budget=INLINE_VIDEO_BUDGET_TOKENS)
     assert clip is not None
     note = clip_note([clip])
     assert note.startswith('[video "clip.mp4" (id v1) — you can watch this clip here: 7 s')
-    assert "do NOT call analyze_video" in note and "[00:01] (said) “four”" in note
+    # analyze_video is not offered beside an inline clip, so the note does not name it.
+    assert "no tool is needed to see it" in note and "analyze_video" not in note
+    assert "[00:01] (said) “four”" in note
 
 
 # --- the adapter ---------------------------------------------------------------------------
