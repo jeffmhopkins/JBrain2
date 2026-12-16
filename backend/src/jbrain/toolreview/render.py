@@ -55,11 +55,23 @@ def _duration(step: Mapping[str, Any]) -> int | None:
     return value if isinstance(value, int) else None
 
 
+# What a turn with no incoming message is: the server started it (a background job's finished
+# result handed back, a plan's next step), and that hand-back is not stored in the transcript.
+CONTINUATION: Final = (
+    "(no owner message: a server-started continuation, such as a background job's finished "
+    "result handed back or a plan's next step; that input is not in this log)"
+)
+DEFERRED_NOTE: Final = (
+    "ENDED: handed off to a background job on purpose (deferred); the job's result comes back "
+    "as a later turn, so an empty answer here is expected"
+)
+
+
 def build_turns(rows: Sequence[StoredTurn], first_call: int = 1) -> list[Turn]:
     """Pair each assistant row with the user row before it. Calls are numbered from
     `first_call` so a review of a conversation's later turns keeps its numbering distinct."""
     turns: list[Turn] = []
-    pending_user = ""
+    pending_user: str | None = None
     n = first_call
     for row in rows:
         if row.role != "assistant":
@@ -85,14 +97,15 @@ def build_turns(rows: Sequence[StoredTurn], first_call: int = 1) -> list[Turn]:
             Turn(
                 index=len(turns) + 1,
                 seq=row.seq,
-                user=pending_user,
+                # An assistant row with no user row before it was started by the server.
+                user=CONTINUATION if pending_user is None else pending_user,
                 answer=row.content,
                 reasoning=row.reasoning,
                 calls=tuple(calls),
                 stop_reason=row.stop_reason,
             )
         )
-        pending_user = ""
+        pending_user = None
     return turns
 
 
@@ -127,6 +140,8 @@ def turn_blocks(turns: Sequence[Turn], flags: Sequence[Flag]) -> list[str]:
         blocks.append(head)
         blocks.extend(_call_line(call, by_call.get(call.n, ())) for call in turn.calls)
         tail = f"ANSWER: {clip(turn.answer, ANSWER_CHARS) or '(empty)'}"
+        if turn.stop_reason == "deferred":
+            tail += f"\n{DEFERRED_NOTE}"
         for flag in by_turn.get(turn.index, ()):
             tail += f"\n  [rule: {RULE_LABELS.get(flag.code, flag.code)}; {flag.detail}]"
         blocks.append(tail)
