@@ -64,6 +64,9 @@ UNLOAD_TIMEOUT_S=300
 # The floating gateway rebuild pulls a multi-GB base image on a rolling tag. Generous, but
 # not unbounded: it runs with the stack quiesced, so a stall here is a stall of the box.
 PULL_TIMEOUT_S=1800
+# How long a failed image build waits before its one retry: long enough for a mirror sync
+# to land, short next to the build itself.
+BUILD_RETRY_WAIT_S=90
 # The base-image refresh rebuilds our images from fresh bases (no layer cache survives a
 # new base), so it gets more room than one gateway pull.
 BASE_REFRESH_TIMEOUT_S=5400
@@ -436,9 +439,33 @@ pause_api() {
 # QUIESCED now empty it could never re-quiesce.
 on_signal() {
   unquiesce_stack
+  restore_removed_engine
   exit 143
 }
-trap unquiesce_stack EXIT
+
+# The engines are REMOVED before the build (below) and started again only at the very end,
+# so an update that stops anywhere in between used to leave the box with no local engine at
+# all: the quiesce restore above brings back every other service, never the engine, and the
+# supervisor's /start cannot start a container that no longer exists. 2026-12-16: an Ubuntu
+# mirror mid-sync failed the tts-stt build, and the box came back with Engine "not up" until
+# the next update. The engine images are untouched by the main build, so the engine the owner
+# selected is recreated from them. Set once the engines are removed; cleared when the normal
+# path restarts one, which makes this a no-op on success.
+ENGINE_REMOVED=""
+restore_removed_engine() {
+  [ -n "$ENGINE_REMOVED" ] || return 0
+  ENGINE_REMOVED=""
+  echo "[update] the update stopped before the local engine came back — restarting it"
+  drop_page_cache || true
+  local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)" \
+    || echo "[update] WARNING: the local engine did not restart — run Ops → Update again"
+}
+
+on_exit() {
+  unquiesce_stack
+  restore_removed_engine
+}
+trap on_exit EXIT
 trap on_signal INT TERM
 
 echo "[update] starting ($(mem_available_gb) GB available)"
@@ -664,6 +691,7 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    deliberately, which this script does once, at the end.
   echo "[update] stopping and removing the on-box engines (local-llm, flash-next)"
   docker compose --profile local-llm --profile flash-next rm -sf local-llm flash-next || true
+  ENGINE_REMOVED=1
 
   # 3. Do not proceed while it is still winding down. Allocating on top of a gateway that
   #    has not finished releasing is the whole failure mode; a few seconds of waiting is
@@ -884,7 +912,15 @@ fi
 # instead a freshly pulled base breaks a Dockerfile, the image store may already hold it
 # and this fails too: the update stops before the recreate, so the running containers keep
 # serving the old images and the log names the broken build — a repo fix, not a box one.
-docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build
+#
+# Retried once after a pause: a package mirror caught mid-sync ("File has unexpected size …
+# Mirror sync in progress?") or a registry blip fails a build that passes a minute later, and
+# a failed build costs the owner a whole second update. A broken Dockerfile fails both times.
+if ! docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build; then
+  echo "[update] image build failed — retrying once in ${BUILD_RETRY_WAIT_S}s (a mirror or registry blip clears)"
+  sleep "$BUILD_RETRY_WAIT_S"
+  docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build
+fi
 
 # DEFAULT-ON: track the newest llama.cpp on the gateway so a freshly-released model's
 # architecture is supported WITHOUT any manual step — the owner drives this box from the
@@ -1142,6 +1178,7 @@ if [ -n "$LOCAL_LLM_RUNNING" ]; then
   _fn_final="$(local_engine_flash_next_installed)"
   drop_page_cache
   echo "[update] restarting the local engine ($SELECTED_ENGINE selected)"
+  ENGINE_REMOVED=""
   local_engine_start "$SELECTED_ENGINE" "$_fn_final" || true
 fi
 
