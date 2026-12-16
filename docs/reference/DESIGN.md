@@ -2047,7 +2047,7 @@ with dark ink, top-right on a picture, under the length on a video and at the fo
 glyph card (whose top-right holds the person mark). Above the shelf sit a **search field**
 (every word must be in the title, name or note) and a **★ Keepers** chip (amber tint when
 on). Labels are set **where the thing is looked at** (`ArtifactLabelBar`, `.art-label`):
-in the `Lightbox` footer, above *Is this AI?* (the viewer takes a `footer` render prop),
+in the `Lightbox` footer (the viewer takes a `footer` render prop) (the viewer takes a `footer` render prop),
 and in a box under the panel bar when a track, report or document is open. It shows the
 name (or the prompt, muted) and the note, a **☆ Keep** pill that stars in one tap (amber
 **★ Keeper** when on), and **✎ Name** / **✎ Edit**, which opens the two fields in place

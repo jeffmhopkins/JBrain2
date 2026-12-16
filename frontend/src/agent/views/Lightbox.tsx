@@ -139,7 +139,7 @@ export function Lightbox({
   function onPointerDown(e: ReactPointerEvent): void {
     // The close and paging buttons take their own click; a drag begun on one must not
     // also swipe, or a mouse would page twice (the swipe, then the click).
-    if ((e.target as Element).closest?.("button, .fb-lightbox-ai")) return;
+    if ((e.target as Element).closest?.("button, .fb-lightbox-footer")) return;
     setSpring(false);
     (e.target as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -210,7 +210,7 @@ export function Lightbox({
 
   function onWheel(e: ReactWheelEvent): void {
     // A wheel over the footer (a long note) is not a zoom.
-    if ((e.target as Element).closest?.(".fb-lightbox-ai")) return;
+    if ((e.target as Element).closest?.(".fb-lightbox-footer")) return;
     zoomAround(e.clientX, e.clientY, t.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }
 

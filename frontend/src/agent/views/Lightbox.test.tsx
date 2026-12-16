@@ -150,6 +150,24 @@ describe("Lightbox", () => {
     });
   });
 
+  it("never swipes or zooms from inside the caller's footer", () => {
+    const onClose = vi.fn();
+    const { getByLabelText } = render(
+      <Lightbox
+        src="/img.png"
+        alt="x"
+        onClose={onClose}
+        footer={() => <textarea aria-label="Note" />}
+      />,
+    );
+    const note = getByLabelText("Note");
+    fireEvent.wheel(note, { deltaY: -100, clientX: 512, clientY: 384 });
+    expect(transform().scale).toBe(1);
+    fireEvent.pointerDown(note, { pointerId: 1, clientX: 500, clientY: 300 });
+    fireEvent.pointerUp(note, { pointerId: 1, clientX: 505, clientY: 420 });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("closes on a swipe down, and not on a swipe up", () => {
     const onClose = vi.fn();
     render(<Lightbox src="/img.png" alt="x" onClose={onClose} />);
