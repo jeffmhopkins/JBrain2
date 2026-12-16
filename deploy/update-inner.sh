@@ -1176,7 +1176,7 @@ sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (wil
 # smoke test dropped it before (2026-10-04: Flash-Next never came back after an update).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
   _fn_final="$(local_engine_flash_next_installed)"
-  drop_page_cache || true
+  drop_page_cache
   echo "[update] restarting the local engine ($SELECTED_ENGINE selected)"
   ENGINE_REMOVED=""
   local_engine_start "$SELECTED_ENGINE" "$_fn_final" || true
