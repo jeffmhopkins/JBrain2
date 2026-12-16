@@ -1642,10 +1642,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ff7e83690ee415d541b41428f1fbf72c0c535f27059e8c0f423da6661bc01d0c",
         ),
+        # v4: sampled every 5 s and read from minute rollups past two days (owner 2026-12-16).
         "query_server_metrics.tool": (
             "query_server_metrics",
-            3,
-            "d83fc779eae615c2243c77a06e3b230ae208d6818d17206a73f49e1d4bb930cd",
+            4,
+            "e0f473353030bb0cc2f3b311b16922afdc26502e7d5b2fd3c91a5fe4a6b5b379",
         ),
         "weather.tool": (
             "weather",

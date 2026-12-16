@@ -100,9 +100,12 @@ log = structlog.get_logger()
 
 POLL_SECONDS = 2.0
 HEARTBEAT_SECONDS = 60
-# Host-metrics sampling cadence (the owner's 30s choice), on its own task, and the slower
-# rollup + retention pass, which rides the job loop like the scheduler tick.
-METRICS_SAMPLE_SECONDS = 30
+# Host-metrics sampling cadence, on its own task: every 5 s, bucketed out by the rollups
+# (owner, 2026-12-16: "log faster, and then slowly bucket that out"). Container memory, the
+# slow part of a reading, rides every sixth, so it keeps its old 30 s pace. The rollup and
+# retention pass is slower and rides the job loop like the scheduler tick.
+METRICS_SAMPLE_SECONDS = 5
+METRICS_CONTAINERS_EVERY = 6
 METRICS_MAINTENANCE_SECONDS = 300
 
 # What Box vitals lists a job's model calls under: the kind of work in the owner's words, and
@@ -436,13 +439,17 @@ async def _sample_metrics_safely(
     client: httpx.AsyncClient,
     token: str,
     tracker: ops_metrics.RateTracker,
+    *,
+    containers: bool = True,
 ) -> None:
     """Store one host-metrics sample, swallowing any error so a supervisor blip
     (or a transient DB error) never disturbs the job loop — like the scheduler tick.
     The `tracker` (one per worker) turns the supervisor's cumulative byte counters
     into the network/disk throughput rates the sample stores."""
     try:
-        await ops_metrics.sample_once(maker, queue.SYSTEM_CTX, client, token, tracker=tracker)
+        await ops_metrics.sample_once(
+            maker, queue.SYSTEM_CTX, client, token, tracker=tracker, containers=containers
+        )
     except Exception as exc:  # noqa: BLE001 - a missed sample must not kill the worker
         log.warning("worker.metrics_sample_error", error=repr(exc))
 
@@ -460,18 +467,21 @@ async def _sample_metrics_forever(
     review left one reading per job, and the 6h graph drew the busiest stretch of the
     night as thin bars with gaps between them (owner, 2026-12-16)."""
     tracker = ops_metrics.RateTracker()
+    n = 0
     while True:
-        await _sample_metrics_safely(maker, client, token, tracker)
+        containers = n % METRICS_CONTAINERS_EVERY == 0
+        await _sample_metrics_safely(maker, client, token, tracker, containers=containers)
+        n += 1
         await _sampler_sleep(METRICS_SAMPLE_SECONDS)
 
 
 async def _maintain_metrics_safely(maker: async_sessionmaker[AsyncSession], *, boot: bool) -> None:
-    """Refresh the hourly rollup and prune past-retention rows — the host-metrics
+    """Refresh the minute and hourly rollups and prune past-retention rows — the host-metrics
     tables, and the box-event narration the vitals surface reads (kept a day). The boot
-    pass rolls up the full raw-retention window in case the worker was down for a while;
+    pass rolls up all but the oldest hour of raw retention in case the worker was down for a while;
     steady-state passes only refresh the trailing few hours."""
     try:
-        window = ops_metrics.RAW_RETENTION if boot else ops_metrics.ROLLUP_WINDOW
+        window = ops_metrics.BOOT_ROLLUP_WINDOW if boot else ops_metrics.ROLLUP_WINDOW
         await ops_metrics.rollup(maker, queue.SYSTEM_CTX, window=window)
         await ops_metrics.prune(maker, queue.SYSTEM_CTX)
         await box_events.prune(maker, queue.SYSTEM_CTX)

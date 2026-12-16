@@ -398,6 +398,10 @@ def test_metrics_route(client: TestClient, monkeypatch) -> None:  # type: ignore
     assert body["mem_breakdown"]["Shmem"] == 256 << 20
     assert body["net"]["rx_bytes"] == 5_000_000
     assert body["disk_io"]["write_bytes"] == 7_000_000
+    # The 5 s history sampler skips the per-container stats, the slow part.
+    assert body["containers"] is not None
+    lean = client.get("/metrics?containers=false", headers=AUTH).json()
+    assert lean["containers"] is None and lean["gpu_busy_percent"] == 42.0
     assert body["containers"]
     assert body["containers"][0]["mem_bytes"] == 100 << 20
 

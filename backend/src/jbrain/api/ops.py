@@ -1011,7 +1011,7 @@ class VitalsSampleOut(BaseModel):
 
 class VitalsHistoryOut(BaseModel):
     samples: list[VitalsSampleOut]
-    # How far apart the samples are: 1 from the ring, 30 or more from the host history.
+    # How far apart the samples are: 1 from the ring, 5 or more from the host history.
     step_seconds: int = 1
 
 
@@ -1027,8 +1027,9 @@ async def vitals_history(
 ) -> VitalsHistoryOut:
     """The GPU load already recorded, so the graph opens with a past instead of filling from
     empty after a reload. Up to the ring's span (an hour) it is every one-second sample
-    (vitals_ring); past it, the host history Ops already keeps (30-second samples, hourly
-    beyond two days), downsampled to a few hundred points with each point's peak kept."""
+    (vitals_ring); past it, the host history Ops already keeps (5-second samples, one-minute
+    buckets past two days, hourly past thirty), downsampled to a few hundred points with each
+    point's peak kept."""
     ring = cast(VitalsRing, request.app.state.vitals_ring)
     window = max(1, min(seconds, _MAX_GRAPH_SECONDS))
     if window <= RING_SAMPLES:
@@ -1417,7 +1418,7 @@ async def metrics_history(
     request: Request, principal: PrincipalDep, range: str = "24h"
 ) -> dict[str, object]:
     """Downsampled host-metrics time series for the Ops graph (owner-only,
-    RLS-scoped). `range` selects the window; the resolution (raw vs hourly rollup)
+    RLS-scoped). `range` selects the window; the resolution (raw, minute or hourly rollup)
     and bucket width are chosen server-side so the payload stays small."""
     window = _HISTORY_RANGES.get(range)
     if window is None:

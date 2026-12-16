@@ -1,8 +1,9 @@
 """Host-metrics time-series: sampling, hourly rollup, retention, and reads.
 
 The worker (the singleton background loop) samples the supervisor's `/metrics`
-every ~30s into `app.host_metrics`, rolls completed clock hours up into
-`app.host_metrics_hourly`, and prunes both on their retention windows. The Ops
+every 5 s into `app.host_metrics`, rolls it up into one row a minute
+(`app.host_metrics_minute`) and one an hour (`app.host_metrics_hourly`), and prunes each
+tier on its own retention window: log fast, then bucket it out (owner, 2026-12-16). The Ops
 history endpoint and the agent's `query_server_metrics` tool read through
 `history()`. Every write runs under the owner `SYSTEM_CTX`; the tables are
 owner-only (migration 0082), so the RLS policy is the real gate.
@@ -10,8 +11,8 @@ owner-only (migration 0082), so the RLS policy is the real gate.
 Retention and rollup are app-side (plain SQL on the worker tick) rather than
 Timescale background policies: the codebase schedules app-side throughout, and
 the test harness disables Timescale's background workers — so a policy would be
-both out of step and untestable. The cost is trivial at personal scale (30 days
-of 30s samples is ~10^5 rows).
+both out of step and untestable. The cost is trivial at personal scale: two days of 5 s
+samples and thirty of minutes are each under 10^5 rows.
 """
 
 from __future__ import annotations
@@ -32,13 +33,16 @@ if TYPE_CHECKING:
 
     from jbrain.db.session import SessionContext
 
-# Retention windows (the owner's choice: generous raw + a one-year tail).
-RAW_RETENTION = timedelta(days=30)
+# Retention per tier: fine samples for the last two days, minutes for a month, hours for a
+# year. Each read range lands on the finest tier that still covers it.
+RAW_RETENTION = timedelta(days=2)
+MINUTE_RETENTION = timedelta(days=30)
 HOURLY_RETENTION = timedelta(days=365)
 
-# A history query at/under this span reads raw 30s rows (downsampled to fit);
-# wider spans read the hourly rollup, so a year-long chart never scans 10^6 rows.
-RAW_QUERY_MAX = timedelta(days=2)
+# A history query at/under this span reads raw 5 s rows (downsampled to fit), up to
+# MINUTE_QUERY_MAX the minute rollup, and wider the hourly one, so no chart scans 10^6 rows.
+RAW_QUERY_MAX = RAW_RETENTION
+MINUTE_QUERY_MAX = MINUTE_RETENTION
 
 # Target point count for a history series — enough to read a trend, small enough
 # to keep the payload light and the SVG path cheap.
@@ -48,8 +52,15 @@ MAX_POINTS = 300
 # current partial hour and the one before it stay fresh between restarts; a boot
 # pass covers the full window in case the worker was down longer.
 ROLLUP_WINDOW = timedelta(hours=3)
+# The boot pass's reach: an hour short of raw retention, so the oldest bucket it rebuilds
+# still has every one of its raw rows. Rebuilt from a pruned edge, the upsert would replace
+# a whole hour with its last few minutes.
+BOOT_ROLLUP_WINDOW = RAW_RETENTION - timedelta(hours=1)
+# A caller computes `since` a moment before history() reads the clock, so "30d" arrives a
+# few milliseconds past thirty days; this lets it still read the tier built for it.
+_TIER_SLACK = timedelta(minutes=1)
 
-_SAMPLE_INTERVAL_SECONDS = 30
+_SAMPLE_INTERVAL_SECONDS = 5
 
 
 def _utcnow() -> datetime:
@@ -127,11 +138,19 @@ class RateTracker:
         return out
 
 
-async def fetch_supervisor_metrics(client: httpx.AsyncClient, token: str) -> dict[str, Any] | None:
+async def fetch_supervisor_metrics(
+    client: httpx.AsyncClient, token: str, *, containers: bool = True
+) -> dict[str, Any] | None:
     """GET the supervisor's host metrics, or None on any failure — the sampler
-    skips a tick rather than letting a supervisor blip kill the worker loop."""
+    skips a tick rather than letting a supervisor blip kill the worker loop.
+    `containers=False` skips the per-container memory, the one part that asks Docker
+    for each container's stats, so the 5 s sample stays cheap."""
     try:
-        resp = await client.get("/metrics", headers={"Authorization": f"Bearer {token}"})
+        resp = await client.get(
+            "/metrics",
+            headers={"Authorization": f"Bearer {token}"},
+            params=None if containers else {"containers": "false"},
+        )
         resp.raise_for_status()
         return cast("dict[str, Any]", resp.json())
     except Exception:  # noqa: BLE001 - a missed sample is never worth a crash
@@ -146,6 +165,7 @@ async def sample_once(
     *,
     tracker: RateTracker | None = None,
     now_s: float | None = None,
+    containers: bool = True,
 ) -> bool:
     """Fetch the supervisor's host metrics and store one raw sample. Returns
     False (storing nothing) when the supervisor is unreachable — a missed tick.
@@ -154,7 +174,7 @@ async def sample_once(
     the delta since the last successful sample; without it the rate columns store
     NULL. Only a successful fetch advances the tracker, so a missed tick doesn't
     corrupt the next interval's rate."""
-    metrics = await fetch_supervisor_metrics(client, token)
+    metrics = await fetch_supervisor_metrics(client, token, containers=containers)
     if metrics is None:
         return False
     rates = None
@@ -237,10 +257,11 @@ async def store_sample(
         )
 
 
-# The rollup aggregates raw samples into one row per clock hour. mem/swap/disk are
-# stored as *used* (total - free) so the history reader is uniform across tables.
+# The rollup aggregates raw samples into one row per bucket of its tier. mem/swap/disk are
+# stored as *used* (total - free) so the history reader is uniform across tables. The
+# minute and hourly tiers share it, so they always carry the same columns.
 _ROLLUP_SQL = """
-INSERT INTO app.host_metrics_hourly AS h (
+INSERT INTO app.{table} AS h (
     bucket, sample_count, load_1m_avg, load_1m_max, load_5m_avg, load_15m_avg,
     mem_total_bytes, mem_used_avg, mem_used_max, swap_used_avg, swap_used_max,
     disk_total_bytes, disk_used_avg, disk_used_max,
@@ -250,7 +271,7 @@ INSERT INTO app.host_metrics_hourly AS h (
     mem_free_min, gtt_used_max
 )
 SELECT
-    time_bucket(INTERVAL '1 hour', captured_at),
+    time_bucket(INTERVAL '{width}', captured_at),
     count(*),
     avg(load_1m), max(load_1m), avg(load_5m), avg(load_15m),
     max(mem_total_bytes),
@@ -268,7 +289,7 @@ SELECT
     avg(disk_read_bps), max(disk_read_bps), avg(disk_write_bps), max(disk_write_bps),
     min(mem_free_bytes), max(gtt_used_bytes)
 FROM app.host_metrics
-WHERE captured_at >= :since
+WHERE captured_at >= time_bucket(INTERVAL '{width}', CAST(:since AS timestamptz))
 GROUP BY 1
 ON CONFLICT (bucket) DO UPDATE SET
     sample_count = EXCLUDED.sample_count,
@@ -300,13 +321,22 @@ async def rollup(
     window: timedelta = ROLLUP_WINDOW,
     now: datetime | None = None,
 ) -> int:
-    """Upsert hourly rollups for raw samples captured within `window`. Idempotent
-    (ON CONFLICT refresh), so re-running keeps the current partial hour current.
-    Returns the number of bucket rows written."""
+    """Upsert minute and hourly rollups for raw samples captured within `window`.
+    Idempotent (ON CONFLICT refresh), so re-running keeps the current partial bucket
+    current. Each tier's window starts on a whole bucket of its own: the upsert REPLACES a
+    row, so one rebuilt from a window starting mid-hour kept only that hour's tail.
+    Returns the number of bucket rows written across both tiers."""
     since = (now or _utcnow()) - window
+    written = 0
     async with scoped_session(maker, ctx) as session:
-        result = await session.execute(text(_ROLLUP_SQL), {"since": since})
-        return cast("CursorResult[Any]", result).rowcount or 0
+        for table, width in _ROLLUPS:
+            sql = _ROLLUP_SQL.format(table=table, width=width)
+            result = await session.execute(text(sql), {"since": since})
+            written += cast("CursorResult[Any]", result).rowcount or 0
+    return written
+
+
+_ROLLUPS = (("host_metrics_minute", "1 minute"), ("host_metrics_hourly", "1 hour"))
 
 
 async def prune(
@@ -314,15 +344,19 @@ async def prune(
     ctx: SessionContext,
     *,
     now: datetime | None = None,
-) -> tuple[int, int]:
-    """Delete raw samples past RAW_RETENTION and rollups past HOURLY_RETENTION.
-    Returns `(raw_deleted, hourly_deleted)`. A time-ranged DELETE on the partition
-    column lets Timescale exclude whole chunks, so this stays cheap."""
+) -> tuple[int, int, int]:
+    """Delete each tier past its retention. Returns `(raw_deleted, minute_deleted,
+    hourly_deleted)`. A time-ranged DELETE on the partition column lets Timescale exclude
+    whole chunks, so this stays cheap."""
     moment = now or _utcnow()
     async with scoped_session(maker, ctx) as session:
         raw = await session.execute(
             text("DELETE FROM app.host_metrics WHERE captured_at < :cut"),
             {"cut": moment - RAW_RETENTION},
+        )
+        minute = await session.execute(
+            text("DELETE FROM app.host_metrics_minute WHERE bucket < :cut"),
+            {"cut": moment - MINUTE_RETENTION},
         )
         hourly = await session.execute(
             text("DELETE FROM app.host_metrics_hourly WHERE bucket < :cut"),
@@ -330,12 +364,14 @@ async def prune(
         )
     return (
         cast("CursorResult[Any]", raw).rowcount or 0,
+        cast("CursorResult[Any]", minute).rowcount or 0,
         cast("CursorResult[Any]", hourly).rowcount or 0,
     )
 
 
-# Raw and hourly share these output aliases so a point is built the same way from
-# either source. Raw derives *used* on the fly; hourly reads the stored *_avg.
+# Raw and the rollups share these output aliases so a point is built the same way from
+# any source. Raw derives *used* on the fly; the minute and hourly tiers read the stored
+# *_avg (`_ROLLUP_SELECT`, one column set for both).
 # Each downsample bucket carries BOTH the average (the chart's line) and the peak
 # (`*_max`, the chart's band) so a spike shorter than a bucket isn't averaged out
 # of view. Network/disk throughput report the bucket MAX only — a peak-throughput
@@ -356,7 +392,7 @@ _RAW_SELECT = """
     max(disk_read_bps) AS disk_read, max(disk_write_bps) AS disk_write
 """
 
-_HOURLY_SELECT = """
+_ROLLUP_SELECT = """
     avg(load_1m_avg) AS load_1m, max(load_1m_max) AS load_1m_max,
     avg(load_5m_avg) AS load_5m, avg(load_15m_avg) AS load_15m,
     avg(mem_used_avg)::bigint AS mem_used, max(mem_used_max)::bigint AS mem_used_max,
@@ -385,17 +421,22 @@ async def history(
 ) -> dict[str, Any]:
     """Downsampled host-metrics series for `[since, until)`.
 
-    Reads raw 30s rows for spans up to RAW_QUERY_MAX, the hourly rollup beyond,
-    and `time_bucket`s either to ~`max_points` so the chart payload stays small
-    regardless of span. Every point carries the same keys (mem/swap/disk as
-    *used* bytes plus their totals), so the frontend renders one shape."""
+    Reads raw 5 s rows for spans up to RAW_QUERY_MAX, the minute rollup up to
+    MINUTE_QUERY_MAX, the hourly one beyond, and `time_bucket`s any of them to
+    ~`max_points` so the chart payload stays small regardless of span. Every point carries
+    the same keys (mem/swap/disk as *used* bytes plus their totals), so the frontend renders
+    one shape."""
     until = until or _utcnow()
     span = max(until - since, timedelta(seconds=_SAMPLE_INTERVAL_SECONDS))
-    raw = span <= RAW_QUERY_MAX
-    table = "app.host_metrics" if raw else "app.host_metrics_hourly"
-    time_col = "captured_at" if raw else "bucket"
-    select_body = _RAW_SELECT if raw else _HOURLY_SELECT
-    floor = _SAMPLE_INTERVAL_SECONDS if raw else 3600
+    if span <= RAW_QUERY_MAX + _TIER_SLACK:
+        resolution, table, time_col = "raw", "app.host_metrics", "captured_at"
+        select_body, floor = _RAW_SELECT, _SAMPLE_INTERVAL_SECONDS
+    elif span <= MINUTE_QUERY_MAX + _TIER_SLACK:
+        resolution, table, time_col = "minute", "app.host_metrics_minute", "bucket"
+        select_body, floor = _ROLLUP_SELECT, 60
+    else:
+        resolution, table, time_col = "hourly", "app.host_metrics_hourly", "bucket"
+        select_body, floor = _ROLLUP_SELECT, 3600
     step = max(floor, int(span.total_seconds() // max(max_points, 1)))
 
     sql = f"""
@@ -441,7 +482,7 @@ async def history(
         for r in rows
     ]
     return {
-        "resolution": "raw" if raw else "hourly",
+        "resolution": resolution,
         "step_seconds": step,
         "since": since.isoformat(),
         "until": until.isoformat(),

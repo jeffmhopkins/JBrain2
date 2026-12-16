@@ -28,7 +28,7 @@ import {
   MonitorIcon,
   ShieldIcon,
 } from "../components/icons";
-import { serverMetricSeries } from "../components/serverMetricSeries";
+import { bucketWidth, serverMetricSeries } from "../components/serverMetricSeries";
 import { clearEngineFocus, useEngineSnapshot } from "../engineState";
 import { robotState } from "../growbot";
 import {
@@ -1078,8 +1078,8 @@ function HostBody({ data, error }: { data: HostSettings | null; error: string | 
   );
 }
 
-/** The range buttons drive the refetch; the resolution note tells the operator raw vs hourly
- * rollup. */
+/** The range buttons drive the refetch; the note tells the operator how wide each bucket is,
+ * which follows the tier the server read (5 s raw, minute or hourly rollup). */
 function HistoryBody({ refreshKey }: { refreshKey: number }) {
   const [range, setRange] = useState<MetricRange>("6h");
   const [history, setHistory] = useState<MetricsHistory | null>(null);
@@ -1142,7 +1142,7 @@ function HistoryBody({ refreshKey }: { refreshKey: number }) {
           <TimeSeriesPlot series={serverMetricSeries(points)} />
           {history && (
             <p className="ops-chart-note">
-              {`${points.length} ${history.resolution === "raw" ? "30s" : "hourly"} buckets`}
+              {`${points.length} buckets of ${bucketWidth(history.step_seconds)}`}
             </p>
           )}
         </>

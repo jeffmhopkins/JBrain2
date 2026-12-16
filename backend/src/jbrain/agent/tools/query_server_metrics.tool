@@ -1,6 +1,6 @@
 ---
 name: query_server_metrics
-version: 3
+version: 4
 permission: read
 params:
   type: object
@@ -18,9 +18,10 @@ memory and disk usage, GPU utilization, fan speed, and swap — from the recorde
 host telemetry. Use it to answer questions about how the machine itself has been
 behaving (e.g. "has it been running hot, throttling, or low on memory lately?").
 
-This is host hardware telemetry sampled every ~30 seconds, NOT the owner's notes —
-do not use it to answer questions about the owner's knowledge base. Longer ranges
-are summarized from an hourly rollup, so peaks within an hour are still reflected.
+This is host hardware telemetry sampled every 5 seconds, NOT the owner's notes —
+do not use it to answer questions about the owner's knowledge base. Ranges past two
+days are summarized from one-minute rollups, and past thirty days from hourly ones;
+each keeps its bucket's peak, so a short spike is still reflected.
 
 **Query or show.** By default this only returns the numbers to you: use them to answer, and
 quote the ones that matter. Pass `show: true` when the owner wants to SEE the graphs ("show
