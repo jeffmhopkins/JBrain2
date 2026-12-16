@@ -17493,6 +17493,14 @@ button.small {
 }
 .art-label-viewer .art-label-text {
   color: #c9ccd1;
+  /* A long note scrolls inside the footer instead of growing over the picture. */
+  max-height: 30vh;
+  overflow-y: auto;
+}
+.art-label-err {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--rose);
 }
 .art-label-pills {
   display: flex;

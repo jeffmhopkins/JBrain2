@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../api/client";
-import { ArtifactsPanel, fmtLength } from "./ArtifactsPanel";
+import { ApiError, api } from "../api/client";
+import { ArtifactsPanel, canLabel, fmtLength } from "./ArtifactsPanel";
 import { streamingAssistant, userMessage } from "./transcript";
 import { loadPeaks } from "./waveform";
 
@@ -586,6 +586,45 @@ describe("ArtifactsPanel", () => {
         replies[0]?.(undefined);
       });
       expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+    });
+
+    it("keeps a Keep whose save landed before an older read came back", async () => {
+      let read: (rows: unknown) => void = () => {};
+      vi.spyOn(api, "listArtifactLabels").mockImplementation(
+        () =>
+          new Promise((res) => {
+            read = res as (rows: unknown) => void;
+          }),
+      );
+      vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+        name: "",
+        note: "",
+        keeper: false,
+        ...c,
+      }));
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      await act(async () => {});
+      await act(async () => read([]));
+      expect(screen.getByRole("button", { name: "★ Keeper" })).toBeInTheDocument();
+    });
+
+    it("says why a refused save didn't stick, and puts back the box's value", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      vi.spyOn(api, "setArtifactLabel").mockRejectedValue(
+        new ApiError(409, "labelled under a scope this chat no longer has"),
+      );
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/no longer has/);
+      expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+    });
+
+    it("offers no label bar for a key longer than the box takes", () => {
+      expect(canLabel(`doc:${"x".repeat(396)}`)).toBe(true);
+      expect(canLabel(`doc:${"x".repeat(397)}`)).toBe(false);
     });
 
     it("starts the fields over when the viewer pages to another still", async () => {

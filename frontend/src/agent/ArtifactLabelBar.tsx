@@ -3,7 +3,7 @@
 // under a track's, report's or document's card in the Artifacts panel. Keep is one tap;
 // Name / Edit opens the two fields in place, so the viewer never stacks a sheet over itself.
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { ArtifactLabel } from "../api/client";
 
 export type LabelChange = { name?: string; note?: string; keeper?: boolean };
@@ -15,17 +15,26 @@ interface Props {
   /** What the artifact is called when it has no name (a render's prompt, a file name). */
   title: string;
   label: ArtifactLabel | undefined;
+  /** Why the box refused the last change, shown until the next one. */
+  error?: string | undefined;
   onChange: (change: LabelChange) => void;
   /** `viewer` sits on the black full-screen viewer; `panel` on the panel's own surface. */
   tone: "viewer" | "panel";
 }
 
-export function ArtifactLabelBar({ title, label, onChange, tone }: Props): ReactNode {
+export function ArtifactLabelBar({ title, label, error, onChange, tone }: Props): ReactNode {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(label?.name ?? "");
   const [note, setNote] = useState(label?.note ?? "");
   const keeper = label?.keeper ?? false;
   const named = Boolean(label?.name);
+  // Leaving the form unmounts what held focus: hand it back to Name / Edit, not the page.
+  const editBtn = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing) editBtn.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
 
   // Paging the viewer to another still (or jerv relabelling it) starts the fields over.
   useEffect(() => {
@@ -100,11 +109,21 @@ export function ArtifactLabelBar({ title, label, onChange, tone }: Props): React
             >
               {keeper ? "★ Keeper" : "☆ Keep"}
             </button>
-            <button type="button" className="art-label-pill" onClick={() => setEditing(true)}>
+            <button
+              ref={editBtn}
+              type="button"
+              className="art-label-pill"
+              onClick={() => setEditing(true)}
+            >
               {named || label?.note ? "✎ Edit" : "✎ Name"}
             </button>
           </div>
         </>
+      )}
+      {error && (
+        <p className="art-label-err" role="alert">
+          {error}
+        </p>
       )}
     </div>
   );

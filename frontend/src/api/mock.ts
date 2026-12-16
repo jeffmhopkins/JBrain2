@@ -2620,9 +2620,6 @@ async function daveTranscript() {
   ];
 }
 
-// The live-scan GUI gate's chat (docs/mocks/minecraft-scan-on-map/, variant A): "Is
-// BlockyFox's Tricorder still scanning?", answered with the `minecraft_map` card's `scan`
-// focus. Listed only under `?mcscan=`, which also puts the scan on the map's players.
 // A jerv chat of renders with names, a note and keepers already set, so the Artifacts
 // shelf, its search and the viewer's Keep / Name controls have something to show.
 const RENDERS_SESSION = {
@@ -2678,6 +2675,9 @@ mockArtifactLabels[RENDERS_SESSION.id] = {
   "img:mock-render-logo": { key: "img:mock-render-logo", name: "Logo B", note: "", keeper: false },
 };
 
+// The live-scan GUI gate's chat (docs/mocks/minecraft-scan-on-map/, variant A): "Is
+// BlockyFox's Tricorder still scanning?", answered with the `minecraft_map` card's `scan`
+// focus. Listed only under `?mcscan=`, which also puts the scan on the map's players.
 const DAVE_SCAN_SESSION = {
   ...DAVE_SESSION,
   id: "dave-is-it-scanning",

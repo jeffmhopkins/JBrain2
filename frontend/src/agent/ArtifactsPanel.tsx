@@ -173,39 +173,51 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
 
 type Labels = Record<string, ArtifactLabel>;
 
+/** The longest key the box takes (`ArtifactLabelSet.key`): a document whose title runs past
+ * it can't be labelled, so it gets no bar rather than one whose every tap is refused. */
+const MAX_KEY = 400;
+
+export function canLabel(key: string): boolean {
+  return key.length <= MAX_KEY;
+}
+
 /** The chat's labels, read when the shelf opens and again whenever a turn settles: jerv
  * names and keeps things too (`name_artifact`), and its labels should show up here. */
 function useLabels(
   sessionId: string | undefined,
   messages: readonly TranscriptMessage[],
-): [Labels, (key: string, change: LabelChange) => void] {
+): [Labels, Record<string, string>, (key: string, change: LabelChange) => void] {
   const [labels, setLabels] = useState<Labels>({});
-  // Per key, the newest save's number and how many are still out: a reply to an older
-  // save, or a read sent before a save, must not overwrite what the owner just did.
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // Every save takes the next number. Per key: the newest save's number, how many are
+  // still out, and whether one was refused. A read keeps the shelf's own value for any key
+  // saved since the read went out, so neither a slow reply nor an old read undoes a tap.
+  const writes = useRef(0);
   const seq = useRef<Record<string, number>>({});
   const pending = useRef<Record<string, number>>({});
+  const refused = useRef<Record<string, boolean>>({});
   const settled = messages.length > 0 && !messages[messages.length - 1]?.streaming;
   const turns = messages.length;
-  const load = useCallback(
-    (sid: string, isLive: () => boolean = () => true) =>
-      api
-        .listArtifactLabels(sid)
-        .then((rows) => {
-          if (!isLive()) return;
-          setLabels((cur) => {
-            const next: Labels = Object.fromEntries(rows.map((r) => [r.key, r]));
-            for (const [key, n] of Object.entries(pending.current)) {
-              if (n <= 0) continue;
-              const mine = cur[key];
-              if (mine) next[key] = mine;
-              else delete next[key];
-            }
-            return next;
-          });
-        })
-        .catch(() => {}),
-    [],
-  );
+  const load = useCallback((sid: string, isLive: () => boolean = () => true) => {
+    const sent = writes.current;
+    return api
+      .listArtifactLabels(sid)
+      .then((rows) => {
+        if (!isLive()) return;
+        setLabels((cur) => {
+          const next: Labels = Object.fromEntries(rows.map((r) => [r.key, r]));
+          for (const key of Object.keys(seq.current)) {
+            const busy = (pending.current[key] ?? 0) > 0;
+            if (!busy && (seq.current[key] ?? 0) <= sent) continue;
+            const mine = cur[key];
+            if (mine) next[key] = mine;
+            else delete next[key];
+          }
+          return next;
+        });
+      })
+      .catch(() => {});
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when a turn settles.
   useEffect(() => {
     if (!sessionId) return;
@@ -218,9 +230,16 @@ function useLabels(
   const change = useCallback(
     (key: string, c: LabelChange) => {
       if (!sessionId) return;
-      const n = (seq.current[key] ?? 0) + 1;
+      writes.current += 1;
+      const n = writes.current;
       seq.current[key] = n;
       pending.current[key] = (pending.current[key] ?? 0) + 1;
+      setErrors((cur) => {
+        if (!(key in cur)) return cur;
+        const next = { ...cur };
+        delete next[key];
+        return next;
+      });
       setLabels((cur) => {
         const was = cur[key] ?? { key, name: "", note: "", keeper: false };
         return { ...cur, [key]: { ...was, ...c } };
@@ -236,23 +255,30 @@ function useLabels(
             return next;
           });
         })
-        // A refused write puts the shelf back to what the box holds.
-        .catch(() => {
-          if (seq.current[key] === n) pending.current[key] = 0;
-          return load(sessionId);
+        .catch((e: unknown) => {
+          refused.current[key] = true;
+          const why = e instanceof Error && e.message ? e.message : "Couldn't save that.";
+          setErrors((cur) => ({ ...cur, [key]: why }));
         })
         .finally(() => {
           pending.current[key] = Math.max(0, (pending.current[key] ?? 1) - 1);
+          // Once the key's last save is back, a refused one puts the shelf back to what the
+          // box holds: read only now, so no earlier save still on its way can land after.
+          if (pending.current[key] === 0 && refused.current[key]) {
+            refused.current[key] = false;
+            seq.current[key] = 0;
+            void load(sessionId);
+          }
         });
     },
     [sessionId, load],
   );
-  return [labels, change];
+  return [labels, errors, change];
 }
 
 export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: Props): ReactNode {
   const everything = useMemo(() => collectArtifacts(messages), [messages]);
-  const [labels, setLabel] = useLabels(sessionId, messages);
+  const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
   const [keepersOnly, setKeepersOnly] = useState(false);
   const artifacts = useMemo(
@@ -295,7 +321,7 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
 
   if (open) {
     return (
-      <section className="panel-content" aria-label={open.title}>
+      <section className="panel-content" aria-label={labels[open.key]?.name || open.title}>
         <div className="panel-bar">
           <button
             type="button"
@@ -308,11 +334,12 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
           <span className="ttl">{labels[open.key]?.name || open.title}</span>
         </div>
         <div className="panel-body art-viewer">
-          {labelled && (
+          {labelled && canLabel(open.key) && (
             <ArtifactLabelBar
               tone="panel"
               title={open.title}
               label={labels[open.key]}
+              error={labelErrors[open.key]}
               onChange={(c) => setLabel(open.key, c)}
             />
           )}
@@ -402,20 +429,22 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
         <Lightbox
           src={lightbox.items[lightbox.at]?.src ?? ""}
           alt={lightbox.items[lightbox.at]?.alt ?? ""}
-          items={lightbox.items}
+          // The order is the snapshot's; the names are live, so a rename reads at once.
+          items={lightbox.items.map((it) => ({ ...it, alt: labels[it.key]?.name || it.title }))}
           startIndex={lightbox.at}
           onClose={() => setLightbox(null)}
           footer={
             labelled
               ? (i) => {
                   const item = lightbox.items[i];
-                  return item ? (
+                  return item && canLabel(item.key) ? (
                     <ArtifactLabelBar
                       // One bar per still: a half-typed name never carries to the next.
                       key={item.key}
                       tone="viewer"
                       title={item.title}
                       label={labels[item.key]}
+                      error={labelErrors[item.key]}
                       onChange={(c) => setLabel(item.key, c)}
                     />
                   ) : null;
