@@ -125,7 +125,8 @@ async def tool_review_build_report(
 ) -> dict[str, Any]:
     """**Write a week's report now** from the reviews already stored (no new reads), replacing
     that week's earlier report, and post it as a new chat unless `deliver=false`. Runs in the
-    background; read it from `GET /debug/tool-review/report`. 409 when a pass is running."""
+    background, its outcome on `GET /debug/tool-review`; read it from `GET /report`. 409 when a
+    pass is running."""
     runner = _runner(request)
     ctx = await _owner(runner)
     tz = await runner.settings_store.owner_timezone(ctx) or "UTC"
@@ -133,7 +134,7 @@ async def tool_review_build_report(
     start = week or last_full_week(local_today)[0]
     start -= timedelta(days=start.weekday())
     request.state.debug_detail = f"tool review build report {start}"
-    if not runner.launch(runner.build_report(ctx, start, tz, deliver=deliver)):
+    if not await runner.report_now(start, deliver=deliver):
         raise HTTPException(status_code=409, detail="a review pass is already running")
     return {"week_start": start.isoformat()}
 

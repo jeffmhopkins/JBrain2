@@ -1341,6 +1341,7 @@ class LlmRouter:
         spec_override: str | None = None,
         sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
+        local_only: bool = False,
     ) -> LlmResult:
         # `spec_override` is the per-call model pick (the omnibox's per-conversation
         # agent model) — same precedence as in converse_stream, so a background
@@ -1349,6 +1350,11 @@ class LlmRouter:
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
+        # Checked on the route actually sent, after admission: a caller holding firewalled
+        # text (the tool-use review) checked the route once, but an engine switch or a moved
+        # agent.turn between that check and this call can re-resolve it off the box.
+        if local_only and provider != local_catalog.LOCAL_PROVIDER:
+            raise LlmError(f"{task} is local-only and resolved to {provider}:{model}")
         # `sampling` is the prompt's per-task override (its `.prompt` `config: sampling:`
         # block); it merges over the resolved model's recommended defaults.
         resolved_sampling = self._resolve_sampling(provider, model, reasoning_effort, sampling)

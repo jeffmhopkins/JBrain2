@@ -23,9 +23,12 @@ Code: `backend/src/jbrain/toolreview/`. Tables: `app.tool_reviews`, `app.tool_re
 The pass runs in the web process on its own loop (`nightly.py`), every night between **01:00
 and 07:00 owner-local**, over turns written before today's midnight and within the last eight
 days. It reads conversations oldest first, one at a time, saving each verdict as it lands, and
-it stops before the next conversation when the night ends, when jmolt holds the box for its
-hour (the night hold), or when the switch is turned off. A conversation whose read fails is
-stored as an `error` row and retried on later nights, three attempts in all.
+it stops when the night ends, when jmolt holds the box for its hour (the night hold), or when
+the switch is turned off, checked before every model call, so a long conversation does not run
+on past any of them (the stretch it was reading is left whole for another night). A
+conversation whose read fails is stored as an `error` row and retried no sooner than twelve
+hours later, three attempts in all. A single stretch is read for at most twelve windows (about
+180k tokens); anything past that is skipped and the read says so.
 
 **Every caller is reviewed** (owner, 2026-12-16): jerv, curator, archivist, Coder, jmolt,
 Minecraft_Dave, scheduled tasks, plan continuations, sub-agents (labeled as such) and the
@@ -36,13 +39,19 @@ in it: the creature's lane strips `tools` from its requests, so it makes no tool
 **Local only.** The `agent.tool_review` route follows `agent.turn` (hidden from the model
 picker), and the pass refuses to run when it resolves to anything but `local`: the
 conversations hold health, finance and location data, and a week of them must not go to a
-cloud model. A skipped night says why on `GET /debug/tool-review`.
+cloud model. Every call also passes `local_only=True` to the router, which checks the route it
+is about to send on (after admission, so an engine switch or a re-pointed `agent.turn` mid-night
+cannot slip a window to a cloud fallback) and refuses rather than sends. A skipped night says
+why on `GET /debug/tool-review`.
 
 ## The report
 
 Each Monday, once last week's conversations are all read (or once the night is over), the
 report for Monday–Sunday is written and delivered as a new chat titled "Tool-use review: …"
-(origin `tool_review`, never itself reviewed), with a notification. A token holder reads it
+(origin `tool_review`, never itself reviewed), with a notification. The chat is filed under the
+`teacher` persona, which holds no mail, knowledge-base or write tools: replying in it puts the
+report, which quotes untrusted text, in front of a model that cannot act on it. One report is
+written per week however many callers ask at once. A token holder reads it
 with `GET /debug/tool-review/report`. It holds:
 
 - a headline, and a scorecard against last week (conversations, calls, failed calls, mistakes
@@ -58,14 +67,20 @@ with `GET /debug/tool-review/report`. It holds:
 The report is written to be pasted into a cloud model, so:
 
 - **Firewalled conversations are never quoted.** A conversation counts as firewalled when its
-  scopes, any step's domain-tagged source or tool (`agent/chat_shares.sensitivity_reasons`),
-  or the note it was reading is in health, finance or location. Its row keeps only the
+  scopes, any step's domain-tagged source or tool in **any** of its turns
+  (`agent/chat_shares.sensitivity_reasons`, the same whole-chat test sharing uses), an earlier
+  review's finding, or the note it was reading is in health, finance or location. Its row keeps only the
   category, tool and position of each mistake, no title, summary, sentences or arguments, and
   the report counts it without quoting it.
-- **Every quoted line is PII-masked** (`scrub.py`): email addresses, phone numbers, SSNs, card
-  and account numbers, street addresses, coordinates and IP addresses become placeholders, and
-  so does every name of a person the box knows (Person entities' names and aliases, and person
-  subjects). Pattern masking is best effort: a name the graph has never seen passes through.
+- **Every quoted line is PII-masked** (`scrub.py`), before it is clipped: email addresses, phone
+  numbers, SSNs, card and account numbers, street addresses, coordinates, IP addresses, secrets
+  (keys, tokens, passwords) and long opaque strings become placeholders, every link is cut to its
+  host, and every name of a person the box knows (Person entities' names and aliases, and person
+  subjects) is masked. Pattern masking is best effort: a name the graph has never seen passes
+  through.
+- **Model-written text is defanged**: every quoted or model-written field is one capped line
+  with no backticks, so it cannot open a heading or close a code fence, and the report opens by
+  telling its reader that everything in it is data, not instructions.
 - The stored rows are owner-only, cascade with their chat, and never leave the box except as
   the masked report.
 

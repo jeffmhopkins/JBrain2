@@ -9,7 +9,7 @@ window already fetched) can still be seen.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -25,6 +25,10 @@ TASK: Final = "agent.tool_review"
 PROMPT = load_prompt(Path(__file__).parent / "prompts" / "tool_review_judge.prompt")
 # A reasoning model's trace plus a findings list for a bad window; a clean one needs little.
 MAX_TOKENS: Final = 8_000
+# About 180k tokens of one conversation is read; the rest of a stretch that long (a Coder
+# session of a thousand calls) is skipped and said so, so one conversation cannot hold the
+# scheduled slot all night.
+MAX_WINDOWS: Final = 12
 CATEGORIES: Final = frozenset(
     PROMPT.output_schema["properties"]["findings"]["items"]["properties"]["category"]["enum"]
     if PROMPT.output_schema
@@ -64,6 +68,20 @@ class Judgment:
     verdict: str = "clean"
     summary: str = ""
     windows: int = 0
+    skipped_windows: int = 0
+
+
+class Stopped(Exception):
+    """The night ended or jmolt took the box between two windows: the stretch is left for
+    another night, and the attempt does not count."""
+
+
+def _int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _text(value: Any) -> str:
@@ -77,13 +95,13 @@ def parse_window(parsed: Any, call_tools: dict[int, str]) -> Judgment:
     out = Judgment(windows=1)
     if not isinstance(parsed, dict):
         raise ValueError("the reply was not a JSON object")
-    for raw in parsed.get("findings") or ():
+    for raw in _list(parsed.get("findings")):
         if not isinstance(raw, dict):
             continue
         category = raw.get("category")
-        call = raw.get("call")
-        turn = raw.get("turn")
-        if category not in CATEGORIES or not isinstance(call, int) or not isinstance(turn, int):
+        call = _int(raw.get("call"))
+        turn = _int(raw.get("turn"))
+        if category not in CATEGORIES or call is None or turn is None:
             continue
         if call != 0 and call not in call_tools:
             continue
@@ -99,9 +117,16 @@ def parse_window(parsed: Any, call_tools: dict[int, str]) -> Judgment:
                 tool=call_tools.get(call, ""),
             )
         )
-    out.dismissed = {n for n in parsed.get("dismissed") or () if isinstance(n, int)}
+    out.dismissed = {
+        n for n in map(_int, _list(parsed.get("dismissed"))) if n is not None and n in call_tools
+    }
     verdict = parsed.get("verdict")
-    out.verdict = verdict if verdict in VERDICTS else ("problems" if out.findings else "clean")
+    # The findings are what the report counts, so a verdict that contradicts them loses.
+    if out.findings and verdict not in ("minor", "problems"):
+        verdict = "problems"
+    elif not out.findings:
+        verdict = "clean"
+    out.verdict = str(verdict)
     out.summary = _text(parsed.get("summary"))
     return out
 
@@ -119,13 +144,22 @@ def merge(parts: Sequence[Judgment]) -> Judgment:
     return merged
 
 
-def _carry(context: str, summary: str, window: int, total: int) -> str:
-    carry = f"ABOUT THIS CONVERSATION\n{context}"
-    if total > 1:
-        carry += f"\n\nThis is part {window} of {total} of a long conversation."
-    if summary:
-        carry += f"\nEarlier parts, as the previous reviewer summarized them: {summary}"
+def _carry(window: int, total: int, skipped: int) -> str:
+    if total <= 1:
+        return ""
+    carry = f"This is part {window} of {total} of a long conversation."
+    if skipped:
+        carry += f" A further {skipped} parts are not reviewed."
     return carry
+
+
+def _user_text(context: str, summary: str, window: str) -> str:
+    # The title and the earlier summary came from model output over untrusted content, so
+    # they ride in the data, never in the instructions.
+    text = f"ABOUT THIS CONVERSATION\n{context}"
+    if summary:
+        text += f"\nEarlier parts, as the previous reviewer summarized them: {summary}"
+    return f"{text}\n\nCONVERSATION\n{window}"
 
 
 async def judge(
@@ -134,21 +168,31 @@ async def judge(
     context: str,
     windows: Sequence[str],
     call_tools: dict[int, str],
+    should_stop: Callable[[], Awaitable[bool]] | None = None,
 ) -> Judgment:
-    """Review a conversation's windows in order. Raises when a window gets no usable reply,
-    so the caller records the conversation as failed and retries it another night instead of
-    storing a partial review as a clean one."""
+    """Review a conversation's windows in order, at most `MAX_WINDOWS`. Raises `Stopped` when
+    `should_stop` says so before a window, and any other error when a window gets no usable
+    reply, so the caller records the conversation as failed and retries it another night
+    instead of storing a partial review as a clean one. Every call is local-only: the router
+    refuses, rather than sends, if the route has left the box since the caller checked it."""
+    read = list(windows[:MAX_WINDOWS])
+    skipped = len(windows) - len(read)
     parts: list[Judgment] = []
     summary = ""
-    for i, window in enumerate(windows, start=1):
+    for i, window in enumerate(read, start=1):
+        if should_stop is not None and await should_stop():
+            raise Stopped
         result = await router.complete(
             TASK,
-            system=PROMPT.render(carry=_carry(context, summary, i, len(windows))),
-            user_text=f"CONVERSATION\n{window}",
+            system=PROMPT.render(carry=_carry(i, len(read), skipped)),
+            user_text=_user_text(context, summary, window),
             json_schema=PROMPT.output_schema,
             max_tokens=MAX_TOKENS,
+            local_only=True,
         )
         part = parse_window(result.parsed, call_tools)
         parts.append(part)
         summary = part.summary or summary
-    return merge(parts)
+    merged = merge(parts)
+    merged.skipped_windows = skipped
+    return merged

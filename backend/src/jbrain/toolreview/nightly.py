@@ -18,8 +18,8 @@ import asyncio
 import contextlib
 import inspect
 import json
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -41,8 +41,8 @@ from jbrain.llm import LlmRouter
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.toolreview import report as report_mod
-from jbrain.toolreview.judge import PROMPT, TASK, Judgment, judge
-from jbrain.toolreview.render import ARGS_CHARS, RESULT_CHARS, build_turns, clip, turn_blocks
+from jbrain.toolreview.judge import PROMPT, TASK, Judgment, Stopped, judge
+from jbrain.toolreview.render import build_turns, clip, turn_blocks
 from jbrain.toolreview.render import windows as make_windows
 from jbrain.toolreview.repo import REPORT_ORIGIN, Conversation, Report, ReviewRow, ToolReviewRepo
 from jbrain.toolreview.rules import Call, Turn, rule_flags
@@ -59,6 +59,11 @@ TICK_SECONDS: Final = 300.0
 LOOKBACK: Final = timedelta(days=8)
 _TOOL_LINE_CHARS: Final = 200
 _OFFERED_MAX: Final = 150
+_STORED_CHARS: Final = 2_000
+# Who the weekly report's chat is filed under: a persona with no mail, no knowledge base and no
+# write tools, because the owner replying "fix P1" there makes the model read the report,
+# which quotes untrusted text, as its own earlier answer.
+REPORT_AGENT: Final = "teacher"
 _SRC_ROOT: Final = Path(__file__).resolve().parents[1]
 _REPO_PREFIX: Final = "backend/src/jbrain"
 
@@ -100,11 +105,13 @@ def last_full_week(local_today: date) -> tuple[date, date]:
 
 
 def is_sensitive(conv: Conversation) -> bool:
-    """Whether the conversation touched firewalled data: its scopes, any step's domain-tagged
-    source or tool, or (for a note's conversation) the note's own domain."""
-    if conv.note_domain in SENSITIVE_SCOPES:
+    """Whether the conversation ever touched firewalled data: its scopes, any step's
+    domain-tagged source or tool in ANY of its turns (not only this stretch's), an earlier
+    review's finding, or (for a note's conversation) the note's own domain."""
+    if conv.prior_sensitive or conv.note_domain in SENSITIVE_SCOPES:
         return True
-    return bool(sensitivity_reasons(conv.domain_scopes, [t.tools for t in conv.turns]))
+    steps = [*conv.earlier_tools, *(t.tools for t in conv.turns)]
+    return bool(sensitivity_reasons(conv.domain_scopes, steps))
 
 
 def tool_sources(registry: ToolRegistry | None) -> dict[str, list[str]]:
@@ -170,8 +177,12 @@ def finding_dicts(
         if sensitive:
             row["what_happened"] = row["should_have"] = ""
         elif (call := calls.get(finding.call)) is not None:
-            row["args"] = clip(json.dumps(call.args, ensure_ascii=False, default=str), ARGS_CHARS)
-            row["result"] = clip(call.summary, RESULT_CHARS)
+            # Kept longer than the report shows: the report masks first and clips after, so a
+            # clip never cuts an address or a number into a fragment the masks miss.
+            row["args"] = clip(
+                json.dumps(call.args, ensure_ascii=False, default=str), _STORED_CHARS
+            )
+            row["result"] = clip(call.summary, _STORED_CHARS)
         out.append(row)
     return out
 
@@ -187,7 +198,12 @@ class ToolReviewRunner:
     registry: ToolRegistry | None = None
     notify: NotifyBus | None = None
     status: Status = field(default_factory=Status)
-    _task: asyncio.Task[None] | None = None
+    _task: asyncio.Task[Any] | None = None
+    # One report written at a time: the night's own report, a run-now's and a debug rewrite
+    # would otherwise each deliver a chat for the same week.
+    _report_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Weeks found with nothing to report, so the daytime tick stops asking every five minutes.
+    _empty_weeks: set[date] = field(default_factory=set)
 
     def busy(self) -> bool:
         return self._task is not None and not self._task.done()
@@ -206,9 +222,16 @@ class ToolReviewRunner:
     async def _held(self, ctx: SessionContext) -> bool:
         return bool(await self.settings_store.night_hold_names(ctx))
 
-    async def review_one(self, ctx: SessionContext, conv: Conversation, model: str) -> ReviewRow:
+    async def review_one(
+        self,
+        ctx: SessionContext,
+        conv: Conversation,
+        model: str,
+        should_stop: Callable[[], Awaitable[bool]] | None = None,
+    ) -> ReviewRow:
         """Rule pass, then the model's read, for one conversation stretch. A failed read is
-        stored as an `error` row, so the stretch is retried another night."""
+        stored as an `error` row, so the stretch is retried another night; a read `should_stop`
+        cut short raises `Stopped` and stores nothing."""
         turns = build_turns(conv.turns, first_call=conv.first_call)
         flags = rule_flags(turns)
         calls = {c.n: c for t in turns for c in t.calls}
@@ -220,7 +243,7 @@ class ToolReviewRunner:
             with model_calls.about(
                 activity=model_calls.JOBS,
                 kind="Tool-use review",
-                subject=conv.title or conv.agent,
+                subject=conv.agent if sensitive else (conv.title or conv.agent),
                 ref=f"session:{conv.session_id}",
                 purpose="Reviewing a conversation's tool calls",
             ):
@@ -229,13 +252,14 @@ class ToolReviewRunner:
                     context=conversation_context(conv, turns, self.registry),
                     windows=make_windows(turn_blocks(turns, flags)),
                     call_tools={n: c.name for n, c in calls.items()},
+                    should_stop=should_stop,
                 )
             verdict, summary = judgment.verdict, judgment.summary
             findings = finding_dicts(judgment, calls, sensitive)
             dismissed = sorted(judgment.dismissed)
             if sensitive:
                 summary = ""
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, Stopped):
             raise
         except Exception as exc:  # noqa: BLE001 — one unreadable conversation never ends the night
             log.warning("tool_review.conversation_failed", session=conv.session_id, error=repr(exc))
@@ -251,7 +275,8 @@ class ToolReviewRunner:
             turns=len(turns),
             calls=len(calls),
             failed_calls=sum(1 for c in calls.values() if not c.ok),
-            flags=[f.as_dict() for f in flags],
+            # A failed call's flag quotes its error text, which can quote the data it read.
+            flags=[{**f.as_dict(), "detail": ""} if sensitive else f.as_dict() for f in flags],
             findings=findings,
             dismissed=dismissed,
             verdict=verdict,
@@ -275,17 +300,28 @@ class ToolReviewRunner:
             self.status.skipped_reason = f"{TASK} does not resolve to a local model"
             return PassResult(stopped="not_local")
         reviewed = failed = 0
-        for pending in await self.repo.pending(ctx, before=before, since=before - LOOKBACK):
+        stop_reason = ""
+
+        async def should_stop() -> bool:
+            nonlocal stop_reason
             if deadline is not None and datetime.now(UTC) >= deadline:
-                return PassResult(reviewed, failed, "deadline")
-            if await self._held(ctx):
-                return PassResult(reviewed, failed, "night_hold")
-            if await self.settings_store.get(ctx, ENABLED_KEY, True) is not True:
-                return PassResult(reviewed, failed, "disabled")
+                stop_reason = "deadline"
+            elif await self._held(ctx):
+                stop_reason = "night_hold"
+            elif await self.settings_store.get(ctx, ENABLED_KEY, True) is not True:
+                stop_reason = "disabled"
+            return bool(stop_reason)
+
+        for pending in await self.repo.pending(ctx, before=before, since=before - LOOKBACK):
+            if await should_stop():
+                return PassResult(reviewed, failed, stop_reason)
             conv = await self.repo.load(ctx, pending)
             if conv is None:
                 continue
-            row = await self.review_one(ctx, conv, model)
+            try:
+                row = await self.review_one(ctx, conv, model, should_stop)
+            except Stopped:
+                return PassResult(reviewed, failed, stop_reason or "stopped")
             reviewed += row.verdict != "error"
             failed += row.verdict == "error"
             self.status.reviewed, self.status.failed = reviewed, failed
@@ -302,12 +338,24 @@ class ToolReviewRunner:
     ) -> Report | None:
         """Write the report for the week starting `week_start` (owner-local Monday), store it,
         and, when `deliver`, post it as a new chat and notify the owner. None when `skip_empty`
-        and the week has no reviews (a box that only just started reviewing)."""
+        and the week has no reviews (a box that only just started reviewing), or when
+        `skip_empty` and another writer got to the week first."""
+        async with self._report_lock:
+            if skip_empty and await self.repo.report(ctx, week_start) is not None:
+                return None
+            return await self._build_report(
+                ctx, week_start, tz, deliver=deliver, skip_empty=skip_empty
+            )
+
+    async def _build_report(
+        self, ctx: SessionContext, week_start: date, tz: str, *, deliver: bool, skip_empty: bool
+    ) -> Report | None:
         week_end = week_start + timedelta(days=6)
         start = local_midnight(tz, week_start)
         end = local_midnight(tz, week_end + timedelta(days=1))
         rows = await self.repo.reviews_between(ctx, start, end)
         if skip_empty and not rows:
+            self._empty_weeks.add(week_start)
             return None
         last_rows = await self.repo.reviews_between(ctx, start - timedelta(days=7), start)
         ranked = report_mod.patterns(rows)
@@ -341,18 +389,22 @@ class ToolReviewRunner:
             model=model or "",
             scrub=scrub,
         )
-        session_id: str | None = None
-        if deliver:
-            session_id = await self._deliver(ctx, week_start, week_end, body, this)
         report = Report(
             week_start=week_start,
             week_end=week_end,
             body_md=body,
             stats={**this.as_dict(), "patterns": len(ranked)},
-            session_id=session_id,
+            session_id=None,
             created_at=datetime.now(UTC),
         )
+        # Stored before it is delivered: a delivery that worked followed by a save that failed
+        # would post the same week again on every tick.
         await self.repo.save_report(ctx, report)
+        if deliver:
+            report = replace(
+                report, session_id=await self._deliver(ctx, week_start, week_end, body, this)
+            )
+            await self.repo.save_report(ctx, report)
         self.status.last_report_week = week_start.isoformat()
         return report
 
@@ -366,7 +418,7 @@ class ToolReviewRunner:
     ) -> str:
         title = f"Tool-use review: {week_start:%b %-d} – {week_end:%b %-d}"
         session = await self.sessions.create(
-            ctx, domain_scopes=[], title=title, agent="jerv", origin=REPORT_ORIGIN
+            ctx, domain_scopes=[], title=title, agent=REPORT_AGENT, origin=REPORT_ORIGIN
         )
         await self.transcript.record_exchange(
             ctx,
@@ -418,7 +470,7 @@ class ToolReviewRunner:
         """Write last week's report once its conversations are all read, or once the night
         that should have read them is over."""
         week_start, week_end = last_full_week(local_today)
-        if await self.repo.report(ctx, week_start) is not None:
+        if week_start in self._empty_weeks or await self.repo.report(ctx, week_start) is not None:
             return
         cutoff = local_midnight(tz, week_end + timedelta(days=1))
         local_now = (now or datetime.now(UTC)).astimezone(ZoneInfo(tz))
@@ -448,8 +500,10 @@ class ToolReviewRunner:
         if await self.repo.pending_count(ctx, before=before, since=before - LOOKBACK) == 0:
             await self._maybe_report(ctx, tz, local.date(), now)
             return False
+        # In UTC: two datetimes sharing one zone subtract as wall clocks, an hour off on the
+        # nights the clocks change.
         end = datetime.combine(local.date(), time(NIGHT_END_HOUR), tzinfo=ZoneInfo(tz))
-        self.launch(self._night(ctx, tz, local.date(), end - local))
+        self.launch(self._night(ctx, tz, local.date(), end.astimezone(UTC) - now))
         return True
 
     def launch(self, work: Any) -> bool:
@@ -479,6 +533,29 @@ class ToolReviewRunner:
                 await self._maybe_report(ctx, tz, local_today)
             except Exception as exc:  # noqa: BLE001 — surfaced on the status read
                 log.warning("tool_review.run_now_failed", error=repr(exc))
+                self.status.last_error = repr(exc)[:500]
+            finally:
+                self.status.running = False
+                self.status.last_finished = datetime.now(UTC).isoformat()
+
+        return self.launch(_work())
+
+    async def report_now(self, week_start: date, *, deliver: bool) -> bool:
+        """The debug "write this week's report now", run in the background like a pass, with
+        its outcome on the status. False when a pass is running."""
+        ctx = await self.owner_ctx()
+        if ctx is None:
+            return False
+        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
+
+        async def _work() -> None:
+            self.status.running = True
+            self.status.last_started = datetime.now(UTC).isoformat()
+            try:
+                await self.build_report(ctx, week_start, tz, deliver=deliver)
+                self.status.last_outcome = "report"
+            except Exception as exc:  # noqa: BLE001 — surfaced on the status read
+                log.warning("tool_review.report_now_failed", error=repr(exc))
                 self.status.last_error = repr(exc)[:500]
             finally:
                 self.status.running = False

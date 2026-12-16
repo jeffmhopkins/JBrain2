@@ -214,6 +214,41 @@ async def test_a_firewalled_conversation_keeps_no_words() -> None:
     assert "args" not in finding and finding["category"] == "blind_retry"
 
 
+async def test_a_chat_that_read_firewalled_data_earlier_stays_firewalled() -> None:
+    tagged = [{"name": "read_labs", "ok": True, "sources": [{"domain": "health"}]}]
+    for conv in (_conv(earlier_tools=[tagged]), _conv(prior_sensitive=True)):
+        repo = _Repo(convs=[conv])
+        await _runner(repo, _Router([_BAD])).review_pass(
+            _CTX, before=datetime(2026, 12, 10, tzinfo=UTC)
+        )
+        (row,) = repo.saved
+        assert row.sensitive and row.title == ""
+        assert all(f["detail"] == "" for f in row.flags)
+        assert "args" not in row.findings[0]
+
+
+async def test_a_pass_stops_between_windows_and_stores_nothing() -> None:
+    store = FakeSettingsStore()
+    # Enough calls that the read takes more than one window.
+    step = {"name": "fetch", "ok": True, "summary": "r" * 500}
+    steps = [{**step, "args": {"u": f"{i:04d}" * 100}} for i in range(200)]
+    many = [
+        StoredTurn(10, "user", "go", [], "", None),
+        StoredTurn(11, "assistant", "done", steps, "", "end_turn"),
+    ]
+    repo = _Repo(convs=[_conv(turns=many)])
+
+    class _HoldAfterFirst(_Router):
+        async def complete(self, task: str, **kw: Any) -> Any:
+            store.values["jmolt_night_hold_name"] = ["gpt-oss"]
+            return await super().complete(task, **kw)
+
+    result = await _runner(repo, _HoldAfterFirst(), store).review_pass(
+        _CTX, before=datetime(2026, 12, 10, tzinfo=UTC)
+    )
+    assert result.stopped == "night_hold" and repo.saved == []
+
+
 async def test_a_failed_read_is_stored_as_an_error_to_retry() -> None:
     repo = _Repo(convs=[_conv(attempts=1)])
     result = await _runner(repo, _Router([RuntimeError("engine down")])).review_pass(
@@ -298,6 +333,7 @@ async def test_build_report_writes_a_scrubbed_chat_and_notifies() -> None:
     assert report.stats["patterns"] == 1
     (created,) = runner.sessions.created  # type: ignore[attr-defined]
     assert created["origin"] == REPORT_ORIGIN and created["title"].startswith("Tool-use review")
+    assert created["agent"] == nightly.REPORT_AGENT
     (exchange,) = runner.transcript.exchanges  # type: ignore[attr-defined]
     assert exchange["assistant_text"] == report.body_md
     (note,) = runner.notify.notes  # type: ignore[attr-defined, union-attr]
@@ -346,6 +382,49 @@ async def test_tick_holds_off_when_disabled_held_or_idle() -> None:
     idle = _runner(idle_repo, _Router())
     assert await idle.tick(night) is False
     assert date(2026, 12, 7) in idle_repo.stored  # nothing left to read: report now
+
+
+async def test_one_report_per_week_however_many_ask_at_once() -> None:
+    repo = _Repo(week_rows=[_row(9)])
+    runner = _runner(repo, _Router())
+    got = await asyncio.gather(
+        *(runner.build_report(_CTX, date(2026, 12, 7), "UTC", skip_empty=True) for _ in range(3))
+    )
+    assert sum(r is not None for r in got) == 1
+    assert len(runner.sessions.created) == 1  # type: ignore[attr-defined]
+
+
+async def test_an_empty_week_is_asked_about_once() -> None:
+    repo = _Repo()
+    runner = _runner(repo, _Router())
+    calls: list[datetime] = []
+    original = repo.reviews_between
+
+    async def counted(ctx: Any, start: datetime, end: datetime) -> list[ReviewRow]:
+        calls.append(start)
+        return await original(ctx, start, end)
+
+    repo.reviews_between = counted  # type: ignore[method-assign]
+    afternoon = datetime(2026, 12, 15, 18, tzinfo=UTC)
+    await runner.tick(afternoon)
+    await runner.tick(afternoon)
+    assert len(calls) == 1 and repo.stored == {}
+
+
+async def test_report_now_records_its_outcome() -> None:
+    repo = _Repo(week_rows=[_row(9)])
+    runner = _runner(repo, _Router())
+    assert await runner.report_now(date(2026, 12, 7), deliver=False) is True
+    await runner._task  # type: ignore[misc]
+    assert runner.status.last_outcome == "report" and date(2026, 12, 7) in repo.stored
+
+    async def boom(*a: Any, **k: Any) -> Any:
+        raise RuntimeError("no db")
+
+    repo.reviews_between = boom  # type: ignore[method-assign]
+    assert await runner.report_now(date(2026, 11, 30), deliver=True) is True
+    await runner._task  # type: ignore[misc]
+    assert "no db" in runner.status.last_error
 
 
 async def test_an_existing_report_is_not_rewritten() -> None:

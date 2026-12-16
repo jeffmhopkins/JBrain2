@@ -61,9 +61,16 @@ async def _chat(
     return session.id
 
 
-def _window() -> tuple[datetime, datetime]:
-    now = datetime.now(UTC)
-    return now + timedelta(minutes=1), now - timedelta(days=1)
+async def _db_now(maker: async_sessionmaker) -> datetime:  # noqa: F811
+    # The database's clock, which stamps the turns, so no skew lets an earlier test's in.
+    async with scoped_session(maker, OWNER) as session:
+        return (await session.execute(text("SELECT clock_timestamp()"))).scalar_one()
+
+
+def _window(since: datetime) -> tuple[datetime, datetime]:
+    """(before, since) for one test: the module shares a database, so each test reads only the
+    turns it wrote after `since`, never an earlier test's."""
+    return datetime.now(UTC) + timedelta(minutes=1), since
 
 
 def _row(sid: str, from_seq: int, through_seq: int, **kw: object) -> ReviewRow:
@@ -92,9 +99,10 @@ def _row(sid: str, from_seq: int, through_seq: int, **kw: object) -> ReviewRow:
 async def test_the_queue_covers_each_stretch_once(maker: async_sessionmaker) -> None:  # noqa: F811
     owner = await _owner(maker)
     repo = ToolReviewRepo(maker)
+    mark = await _db_now(maker)
     sid = await _chat(maker, owner)
     await _chat(maker, owner, origin=REPORT_ORIGIN)
-    before, since = _window()
+    before, since = _window(mark)
 
     (pending,) = await repo.pending(owner, before=before, since=since)
     assert pending.session_id == sid and pending.through_seq > pending.from_seq
@@ -127,8 +135,9 @@ async def test_a_failed_review_is_retried_until_its_attempts_run_out(
 ) -> None:
     owner = await _owner(maker)
     repo = ToolReviewRepo(maker)
+    mark = await _db_now(maker)
     sid = await _chat(maker, owner)
-    before, since = _window()
+    before, since = _window(mark)
     (pending,) = await repo.pending(owner, before=before, since=since)
     for attempt in range(1, MAX_ATTEMPTS):
         await repo.save(
@@ -158,8 +167,9 @@ async def test_a_failed_review_is_retried_until_its_attempts_run_out(
 async def test_reviews_and_reports_round_trip(maker: async_sessionmaker) -> None:  # noqa: F811
     owner = await _owner(maker)
     repo = ToolReviewRepo(maker)
+    mark = await _db_now(maker)
     sid = await _chat(maker, owner)
-    before, since = _window()
+    before, since = _window(mark)
     (pending,) = await repo.pending(owner, before=before, since=since)
     row = _row(sid, pending.from_seq, pending.through_seq, parent_session_id=sid)
     await repo.save(owner, row)
@@ -168,6 +178,8 @@ async def test_reviews_and_reports_round_trip(maker: async_sessionmaker) -> None
     assert got.parent_session_id == sid and got.verdict == "problems"
     assert await repo.reviews_between(owner, before, before + timedelta(days=1)) == []
 
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(text("DELETE FROM app.tool_review_reports"))
     for week in (date(2026, 11, 30), date(2026, 12, 7)):
         await repo.save_report(
             owner,
@@ -206,8 +218,9 @@ async def test_person_names_come_from_subjects(maker: async_sessionmaker) -> Non
 async def test_both_tables_are_owner_only(maker: async_sessionmaker) -> None:  # noqa: F811
     owner = await _owner(maker)
     repo = ToolReviewRepo(maker)
+    mark = await _db_now(maker)
     sid = await _chat(maker, owner)
-    before, since = _window()
+    before, since = _window(mark)
     (pending,) = await repo.pending(owner, before=before, since=since)
     await repo.save(owner, _row(sid, pending.from_seq, pending.through_seq))
     report = Report(date(2026, 12, 7), date(2026, 12, 13), "# r", {}, None, datetime.now(UTC))

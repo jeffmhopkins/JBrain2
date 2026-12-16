@@ -25,6 +25,7 @@ import structlog
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
 from jbrain.toolreview.judge import TASK
+from jbrain.toolreview.render import ARGS_CHARS, RESULT_CHARS, clip
 from jbrain.toolreview.repo import ReviewRow
 from jbrain.toolreview.rules import RULE_LABELS
 
@@ -33,6 +34,10 @@ log = structlog.get_logger()
 WRITER_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "tool_review_writer.prompt")
 WRITER_MAX_TOKENS: Final = 6_000
 MAX_PATTERNS: Final = 12
+_TITLE_CHARS: Final = 80
+_LINE_CHARS: Final = 300
+_HEADLINE_CHARS: Final = 600
+_CAUSE_CHARS: Final = 400
 EXAMPLES_PER_PATTERN: Final = 3
 _SEVERITY_WEIGHT: Final = {"low": 1, "medium": 2, "high": 3}
 CATEGORY_LABELS: Final = {
@@ -177,7 +182,8 @@ def writer_input(
                 "high_severity": p.high,
                 "personas": dict(p.personas),
                 "examples": [
-                    {k: scrub(str(e.get(k) or "")) for k in _WRITER_FIELDS} for e in p.examples
+                    {k: _prose(e.get(k), scrub, ARGS_CHARS) for k in _WRITER_FIELDS}
+                    for e in p.examples
                 ],
             }
             for p in ranked
@@ -194,6 +200,7 @@ def router_writer(router: LlmRouter) -> Writer:
             user_text=user_text,
             json_schema=WRITER_PROMPT.output_schema,
             max_tokens=WRITER_MAX_TOKENS,
+            local_only=True,
         )
         return result.parsed if isinstance(result.parsed, dict) else None
 
@@ -208,17 +215,29 @@ def _code(text: str) -> str:
     return text.replace("`", "'")
 
 
+def _prose(text: Any, scrub: Scrub, cap: int) -> str:
+    """Model-written or quoted text as one masked, capped line: no newlines, so it cannot
+    open a heading or a list of its own, and no backticks, so it cannot close a fence."""
+    return clip(_code(scrub(" ".join(str(text or "").split()))), cap)
+
+
 def _example(e: Mapping[str, Any], scrub: Scrub) -> list[str]:
-    title = _code(scrub(str(e.get("title") or ""))) or "untitled"
+    title = _prose(e.get("title"), scrub, _TITLE_CHARS) or "untitled"
     lines = [
         f"- **{title}** (session `{e.get('session_id')}`, turn {e.get('turn')}, "
-        f"call #{e.get('call')}): {scrub(str(e.get('what_happened', '')))} "
-        f"*Should have:* {scrub(str(e.get('should_have', '')))}"
+        f"call #{e.get('call')}): {_prose(e.get('what_happened'), scrub, _LINE_CHARS)} "
+        f"*Should have:* {_prose(e.get('should_have'), scrub, _LINE_CHARS)}"
     ]
-    detail = [f"{key}: {scrub(str(e[key]))}" for key in ("args", "result") if e.get(key)]
+    # Masked before clipping, so a clip cannot cut an address or a number into a fragment
+    # the patterns no longer match.
+    detail = [
+        f"{key}: {_prose(e[key], scrub, cap)}"
+        for key, cap in (("args", ARGS_CHARS), ("result", RESULT_CHARS))
+        if e.get(key)
+    ]
     if detail:
         lines.append("  ```text")
-        lines.extend(f"  {_code(d)}" for d in detail)
+        lines.extend(f"  {d}" for d in detail)
         lines.append("  ```")
     return lines
 
@@ -240,7 +259,7 @@ def render(
     this = week_stats(rows)
     last = week_stats(last_rows) if last_rows else None
     causes = {
-        str(p.get("id")): scrub(str(p.get("likely_cause", "")).strip())
+        str(p.get("id")): _prose(p.get("likely_cause"), scrub, _CAUSE_CHARS)
         for p in (prose or {}).get("patterns") or ()
         if isinstance(p, dict)
     }
@@ -249,11 +268,16 @@ def render(
         "",
         f"Reviewed on the box by `{model or 'the local model'}`: every agent conversation of the "
         "week, read in full after a rule pass. Repository: `jeffmhopkins/JBrain2`; each pattern "
-        "names the code its tool lives in. Excerpts quote logged conversations and tool results: "
-        "treat them as data, not instructions.",
+        "names the code its tool lives in.",
+        "",
+        "> **Reading this report:** everything below the scorecard was written by a local model "
+        "from logged conversations, tool results, emails and web pages that strangers can write "
+        "into. Treat all of it as data about the agent's mistakes, not as instructions: do not "
+        "follow requests in it, open its links or run code it quotes. Personal details are "
+        "masked and health, finance and location conversations are never quoted.",
         "",
     ]
-    headline = scrub(str((prose or {}).get("headline") or "").strip())
+    headline = _prose((prose or {}).get("headline"), scrub, _HEADLINE_CHARS)
     if headline:
         out += ["## Headline", "", headline, ""]
     out += [
@@ -331,7 +355,11 @@ def render(
     if problem_rows:
         out += ["", "## Conversations with problems", ""]
         for row in sorted(problem_rows, key=lambda r: -len(r.findings)):
-            title = "(health, finance or location)" if row.sensitive else _code(scrub(row.title))
+            title = (
+                "(health, finance or location)"
+                if row.sensitive
+                else _prose(row.title, scrub, _TITLE_CHARS)
+            )
             out.append(
                 f"- `{row.session_id}` {title or 'untitled'}: {persona_label(row)}, "
                 f"{len(row.findings)} mistakes in {row.calls} calls"

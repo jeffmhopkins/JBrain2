@@ -2,7 +2,8 @@
 
 The report is written to be pasted into a cloud model, so anything that quotes a logged
 conversation passes through here first: email addresses, phone numbers, card and account
-numbers, street addresses, coordinates and IP addresses become placeholders, and so does
+numbers, street addresses, coordinates, IP addresses, secrets (keys, tokens, passwords) and
+long opaque strings become placeholders, every link is cut to its host, and so does
 every name of a person the knowledge graph knows (each Person entity's name and aliases,
 and every person subject). Firewalled conversations are never quoted at all
 (`report.py`); this covers the rest, where a name or a number turns up in ordinary chat.
@@ -18,8 +19,29 @@ from collections.abc import Iterable
 from typing import Final
 
 _PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
+    # A link keeps only its host: paths and queries carry capability tokens (intake and share
+    # links), signed URLs and search terms, and a bare host is not a link a reader follows.
+    (
+        re.compile(r"\b(?:https?|ftp)://([^\s/?#)\]>\"']+)[^\s)\]>\"']*", re.IGNORECASE),
+        r"[link to \1]",
+    ),
+    (
+        re.compile(
+            r"\b(bearer|token|api[_-]?key|password|passwd|secret|authorization|cookie)"
+            r"(\s*[:=]\s*|\s+)[\"']?[^\s\"',;]{6,}",
+            re.IGNORECASE,
+        ),
+        r"\1=[secret]",
+    ),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"), "[secret]"),
+    # Long mixed letter-and-digit strings: keys, tokens, hashes, ids.
+    (
+        re.compile(r"(?<![\w-])(?=[\w+-]*\d)(?=[\w+-]*[A-Za-z])[\w+-]{32,}={0,2}(?![\w-])"),
+        "[token]",
+    ),
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*"), "[email]"),
     (re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[ssn]"),
+    (re.compile(r"(?<![\w+])\+\d[\d ().-]{7,}\d"), "[phone]"),
     # Card numbers and the like: 13-19 digits, optionally grouped by spaces or dashes.
     (re.compile(r"\b(?:\d[ -]?){12,18}\d\b"), "[number]"),
     (
@@ -52,7 +74,7 @@ class Scrubber:
         cleaned = {" ".join(n.split()) for n in names if n and len(n.strip()) >= _MIN_NAME}
         # Whole names first, then each word of a multi-word name, so "Jane Doe" masks as one
         # placeholder and a later bare "Jane" still masks.
-        words = {w for n in cleaned for w in n.split() if len(w) >= _MIN_NAME + 1}
+        words = {w for n in cleaned for w in n.split() if len(w) >= _MIN_NAME}
         terms = sorted(cleaned | words, key=len, reverse=True)
         self._names = (
             re.compile(

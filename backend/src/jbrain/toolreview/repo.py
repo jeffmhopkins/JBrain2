@@ -23,6 +23,9 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.toolreview.render import StoredTurn
 
 MAX_ATTEMPTS: Final = 3
+# A turn's message and reasoning are clipped far shorter for the model anyway; reading a
+# few megabytes of pasted text into the web process to clip it there is the waste avoided.
+_TEXT_CAP: Final = 20_000
 # The origin stamped on the sessions the weekly report is delivered into, so the review
 # never reviews its own report.
 REPORT_ORIGIN: Final = "tool_review"
@@ -50,6 +53,13 @@ _PENDING = f"""
       AND t.created_at < :before
       AND t.created_at >= :since
       AND coalesce(s.origin, '') <> :origin
+      -- A read that failed in the last twelve hours waits for another night: retrying it on
+      -- every tick of the same night would spend its attempts on one outage.
+      AND NOT EXISTS (
+          SELECT 1 FROM app.tool_reviews e
+          WHERE e.session_id = t.session_id AND e.verdict = 'error'
+            AND e.attempts < {MAX_ATTEMPTS} AND e.reviewed_at > now() - interval '12 hours'
+      )
     GROUP BY t.session_id
     HAVING bool_or(t.role = 'assistant')
     ORDER BY min(t.created_at)
@@ -84,6 +94,11 @@ class Conversation:
     prior_summary: str
     attempts: int
     turns: list[StoredTurn] = field(default_factory=list)
+    # The stored steps of every earlier turn, and whether an earlier review already found the
+    # conversation firewalled: a chat that read health data on Monday is still a health chat
+    # on Tuesday, whatever Tuesday's turns touch.
+    earlier_tools: list[Any] = field(default_factory=list)
+    prior_sensitive: bool = False
 
 
 @dataclass(frozen=True)
@@ -175,7 +190,10 @@ class ToolReviewRepo:
                                      ORDER BY r.through_seq DESC LIMIT 1) AS prior_summary,
                                    (SELECT r.attempts FROM app.tool_reviews r
                                      WHERE r.session_id = s.id AND r.from_seq = :from_seq)
-                                     AS attempts
+                                     AS attempts,
+                                   coalesce((SELECT bool_or(r.sensitive) FROM app.tool_reviews r
+                                     WHERE r.session_id = s.id AND r.from_seq < :from_seq),
+                                     false) AS prior_sensitive
                             FROM app.agent_sessions s
                             LEFT JOIN done d ON d.session_id = s.id
                             WHERE s.id = :sid
@@ -189,12 +207,26 @@ class ToolReviewRepo:
             )
             if meta is None:
                 return None
+            earlier = (
+                (
+                    await session.execute(
+                        text(
+                            "SELECT tools FROM app.agent_turns"
+                            " WHERE session_id = :sid AND seq < :lo AND role = 'assistant'"
+                        ),
+                        {"sid": uuid.UUID(pending.session_id), "lo": pending.from_seq},
+                    )
+                )
+                .scalars()
+                .all()
+            )
             rows = (
                 (
                     await session.execute(
                         text(
                             """
-                        SELECT t.seq, t.role, t.content, t.tools, t.reasoning, t.created_at,
+                        SELECT t.seq, t.role, left(t.content, :cap) AS content, t.tools,
+                               left(t.reasoning, :cap) AS reasoning, t.created_at,
                                r.stop_reason
                         FROM app.agent_turns t
                         LEFT JOIN app.runs r ON r.id = t.run_id
@@ -206,6 +238,7 @@ class ToolReviewRepo:
                             "sid": uuid.UUID(pending.session_id),
                             "lo": pending.from_seq,
                             "hi": pending.through_seq,
+                            "cap": _TEXT_CAP,
                         },
                     )
                 )
@@ -228,6 +261,8 @@ class ToolReviewRepo:
             first_call=int(meta["prior_calls"]) + 1,
             prior_summary=meta["prior_summary"] or "",
             attempts=int(meta["attempts"] or 0),
+            earlier_tools=[t for t in earlier if t],
+            prior_sensitive=bool(meta["prior_sensitive"]),
             turns=[
                 StoredTurn(
                     seq=int(r["seq"]),

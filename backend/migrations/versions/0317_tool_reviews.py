@@ -9,7 +9,9 @@ read from: a row can carry a finding's quoted arguments. `session_id` cascades, 
 a chat deletes what the review said about it.
 
 A report is one per week, keyed by its Monday; `session_id` is the chat it was delivered
-into, kept when that chat is deleted.
+into, kept when that chat is deleted. That chat's `agent_sessions.origin` is `tool_review`,
+which the origin CHECK (0308) now admits, so the review can tell its own report apart and
+never review it.
 
 Revision ID: 0317
 Revises: 0316
@@ -25,6 +27,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.execute("ALTER TABLE app.agent_sessions DROP CONSTRAINT agent_sessions_origin_check")
+    op.execute(
+        "ALTER TABLE app.agent_sessions ADD CONSTRAINT agent_sessions_origin_check"
+        " CHECK (origin IN ('panel', 'pwa', 'debug', 'tool_review'))"
+    )
     op.execute(
         """
         CREATE TABLE app.tool_reviews (
@@ -92,3 +99,9 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute("DROP TABLE app.tool_review_reports")
     op.execute("DROP TABLE app.tool_reviews")
+    op.execute("UPDATE app.agent_sessions SET origin = NULL WHERE origin = 'tool_review'")
+    op.execute("ALTER TABLE app.agent_sessions DROP CONSTRAINT agent_sessions_origin_check")
+    op.execute(
+        "ALTER TABLE app.agent_sessions ADD CONSTRAINT agent_sessions_origin_check"
+        " CHECK (origin IN ('panel', 'pwa', 'debug'))"
+    )
