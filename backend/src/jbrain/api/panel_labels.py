@@ -138,6 +138,7 @@ STEP_LABELS: dict[str, str] = {
     "fetch_image": "Fetched an image",
     "grab_frame": "Grabbed a video frame",
     "ocr": "Read text off an image",
+    # Retired 2026-12-16 with the aidetect sidecar; kept so old chats' steps still read well.
     "check_ai_image": "Checked an image for AI",
     "check_ai_text": "Checked text for AI",
     "transcribe": "Transcribed audio",

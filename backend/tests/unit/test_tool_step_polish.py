@@ -37,7 +37,7 @@ _FORWARD: set[str] = set()
 # Tools that no longer exist but still appear in old chats, which keep their step labels and
 # collapsed-row arguments (JERV_PLANS_AND_TASKS_PLAN.md P4 keeps old chats readable;
 # FIGURE_TOOL_PLAN F2 folded the two old figure tools into `canvas`, which later took over
-# the data-only chart tools too).
+# the data-only chart tools too; the AI checkers left with their sidecar, 2026-12-16).
 _RETIRED = {
     "deep_research",
     "deepest_research",
@@ -48,6 +48,8 @@ _RETIRED = {
     "chart_measurements",
     "render_chart",
     "render_bars",
+    "check_ai_image",
+    "check_ai_text",
 }
 
 
@@ -154,8 +156,6 @@ _AUTHORS_BRIEF = {
     "analyze_stream",
     "analyze_video",
     "aprs_recent",
-    "check_ai_image",
-    "check_ai_text",
     "check_video",
     "make_video",
     "read_video",

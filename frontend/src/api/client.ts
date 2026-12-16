@@ -4260,16 +4260,6 @@ export interface EditImageRequest {
   freeLlm?: boolean;
 }
 
-/** The image viewer's "Is this AI?" check (`POST /ai-check/image`): two open detectors on
- * the box score the picture. `verdict` is unanimous-or-uncertain; `summary` is the same
- * reading jerv's check_ai_image tool returns. */
-export interface AiImageCheck {
-  verdict: "likely_ai" | "likely_not_ai" | "uncertain";
-  models: { name: string; probability: number; flagged: boolean }[];
-  caveats: string[];
-  summary: string;
-}
-
 /** The Image launcher's writing help (`POST /images/assist`). Snake case like Music's: the
  * route's model has no camel aliases. */
 export interface ImageAssistRequest {
@@ -10004,17 +9994,6 @@ export const api = {
   async assistImage(body: ImageAssistRequest): Promise<string> {
     const response = await request("/api/images/assist", jsonInit("POST", body));
     return ((await response.json()) as { text: string }).text;
-  },
-
-  /** Ask the box's AI-image detectors about a picture's bytes. Slow on purpose: each
-   * detector is loaded, run and freed in turn, so a check takes tens of seconds. */
-  async checkAiImage(image: Blob): Promise<AiImageCheck> {
-    const response = await request("/api/ai-check/image", {
-      method: "POST",
-      headers: { "Content-Type": image.type || "application/octet-stream" },
-      body: image,
-    });
-    return (await response.json()) as AiImageCheck;
   },
 
   // Row-only: the owner-only row goes; the blob is content-addressed/keep-all

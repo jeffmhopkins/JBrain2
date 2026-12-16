@@ -247,9 +247,6 @@ async def _ready(names: frozenset[str]) -> Collection[str]:
 # jerv's deterministic OCR read (docs/plans/RAPIDOCR_PLAN.md), present only when the
 # RapidOCR sidecar is configured; otherwise the `ocr` sidecar is dropped.
 OPTIONAL_OCR_TOOL = frozenset({"ocr"})
-# jerv's AI-image and AI-text checks over the on-box `aidetect` sidecar, dropped when it
-# isn't configured.
-OPTIONAL_AIDETECT_TOOL = frozenset({"check_ai_image", "check_ai_text"})
 # jerv's URL-sourced stream/video analysis sidecar, dropped from the registry when
 # ffmpeg OR yt-dlp is absent (docs/archive/STREAM_ANALYSIS_PLAN.md).
 OPTIONAL_STREAM_TOOL = frozenset({"analyze_stream"})
@@ -1231,7 +1228,6 @@ def build_registry(
     fetch_image_handlers: dict[str, ToolHandler] | None = None,
     compare_handlers: dict[str, ToolHandler] | None = None,
     ocr_handlers: dict[str, ToolHandler] | None = None,
-    aidetect_handlers: dict[str, ToolHandler] | None = None,
     python_handlers: dict[str, ToolHandler] | None = None,
     browse_handlers: dict[str, ToolHandler] | None = None,
     jstream_handlers: dict[str, ToolHandler] | None = None,
@@ -1333,9 +1329,6 @@ def build_registry(
             # hallucination-free counterpart to analyze_image. Present only when the sidecar
             # is configured; otherwise dropped below (docs/plans/RAPIDOCR_PLAN.md).
             **(ocr_handlers or {}),
-            # jerv's AI-image check (`web`-gated, on-box detectors): present only when the
-            # aidetect sidecar is configured; otherwise dropped below.
-            **(aidetect_handlers or {}),
             # The `run_python` sandbox tool (`web`-gated): the snippet is POSTed to the
             # egress-free `pysandbox` container, never executed here. Present only when
             # that sidecar is configured; otherwise its sidecar is dropped below.
@@ -1457,7 +1450,6 @@ def build_registry(
             | OPTIONAL_FETCH_IMAGE_TOOL
             | OPTIONAL_COMPARE_TOOL
             | OPTIONAL_OCR_TOOL
-            | OPTIONAL_AIDETECT_TOOL
             | OPTIONAL_PYTHON_TOOL
             | OPTIONAL_BROWSE_TOOL
             | OPTIONAL_JSTREAM_TOOL

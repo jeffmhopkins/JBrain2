@@ -1,6 +1,6 @@
 # Model-access inventory
 
-> **Status:** Living · **Last verified:** 2026-12-16 (the aidetect sidecar's text check and its ledger charge noted under the uncoordinated budgets; §B.3 ComfyUI marked superseded by the klein cutover; A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
+> **Status:** Living · **Last verified:** 2026-12-16 (the aidetect sidecar removed; the aidetect sidecar's text check and its ledger charge noted under the uncoordinated budgets; §B.3 ComfyUI marked superseded by the klein cutover; A20, I11 and the GrowBot rows added with the proxy; the other rows last re-verified 2026-08-23) · **Known stale since
 >
 > **Citation form:** the KV prompt-cache rows (§A.1d W11-W13, §B.5) cite a SYMBOL, not a
 > `file:line`. All nine of their line numbers had rotted by 2026-09-18, silently, because a
@@ -187,15 +187,10 @@ preserved verbatim below.
 | 7 | `HOST_RESERVE_GIB` | 16 | `host_settings.py:35` |
 | 8 | ~~`CACHE_RAM_GB`~~ | ~~8.0~~ | **WRONG WHEN WRITTEN.** `local_catalog.py` has `CACHE_RAM_GB = 0.0` — *"ZERO because the gateway now serves `-cram 0`"* — changed in #1185, which had already landed. So this list is six live budgets, not eight. |
 
-**A CPU consumer outside llama-swap, coordinated (2026-12-16).** The `aidetect` sidecar
-(`deploy/aidetect/server.py`, the AI-image and AI-text checkers) loads ~3 GB per image check
-(~2 GB per text check, `TEXT_PEAK_GB`) and frees it after.
-It is not a new budget: the api charges a `sidecar`-kind ledger row (`PEAK_GB` in
-`jbrain/vision/aidetect.py`) for the check's whole life and discharges it in a `finally`, so
-LLM admission sees the room before the detector allocates it, and a refused row refuses the
-check without evicting anything. The sidecar's own read is a backstop only: it reads
-`MemAvailable` (a third `/proc/meminfo` formula, next to G4's two) against the operator's
-budget #3, which the api sends per call, plus its cgroup headroom.
+**A CPU consumer outside llama-swap, coordinated (2026-12-16), since removed.** The
+`aidetect` sidecar (the AI-image and AI-text checkers) charged a `sidecar`-kind ledger row
+for each check's life; it was removed the same day (owner: not useful enough). The
+`sidecar` reservation kind stays in `jbrain/llm/admission.py` for the next short CPU job.
 
 ### D3 — the smoke test projects a window the gateway does not serve
 
