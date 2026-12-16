@@ -27314,12 +27314,14 @@ button.task-band:active {
 }
 /* A track's cover art: the row's play button wears it under a scrim so the glyph still reads,
    and Playback shows it whole above the title. */
-.mupp.sm.mucovered {
+.mupp.mucovered {
   background-size: cover;
   background-position: center;
-  border-radius: 10px;
   color: #fff;
-  box-shadow: inset 0 0 0 44px rgb(0 0 0 / 0.35);
+  box-shadow: inset 0 0 0 64px rgb(0 0 0 / 0.35);
+}
+.mupp.sm.mucovered {
+  border-radius: 10px;
 }
 .mucoverart {
   display: block;
@@ -39593,12 +39595,6 @@ button.plan-task-head {
   gap: 10px;
   padding: 4px 2px;
 }
-.tv-music-cover {
-  width: 120px;
-  aspect-ratio: 1;
-  object-fit: cover;
-  border-radius: 12px;
-}
 /* The live compose tracker (agent/MusicComposeStatus.tsx): the task bar in the music accent,
    its track tinted so the empty part reads on the bubble. */
 .tv-music-live .tv-task-bar {
@@ -39622,11 +39618,144 @@ button.plan-task-head {
   color: var(--rose);
 }
 .tv-music .mupp {
-  width: 44px;
-  height: 44px;
+  width: 48px;
+  height: 48px;
 }
 .tv-music .muwave {
-  height: 40px;
+  height: 28px;
+}
+/* The owner's pick G (2026-12-15): one slim strip, play, the title over its length, tempo and
+   lyric badge, and a ⋯ for everything else. */
+.tv-music-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tv-music-head {
+  flex: 1;
+  min-width: 0;
+}
+.tv-music-head .tv-music-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tv-music-head .tv-music-meta {
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.tv-music-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--teal) 40%, transparent);
+  background: var(--mu-tint);
+  color: var(--teal);
+  line-height: 1.6;
+}
+.tv-music-badge.warn {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-tint);
+}
+.tv-music-badge.dim {
+  color: var(--text-3);
+  border-color: var(--border);
+  background: none;
+}
+.tv-music-badge .lyc-spin {
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+}
+/* The ⋯ sheet's actions: full-width rows, icon, label, and a state on the right. */
+.tv-music-rows {
+  /* The sheet is portaled out of .tv-music, so the music accent is declared again here. */
+  --mu: var(--teal);
+  display: flex;
+  flex-direction: column;
+  margin: 0 -8px 8px;
+}
+.tv-music-act {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-body);
+  text-align: left;
+  cursor: pointer;
+}
+.tv-music-act svg {
+  flex: none;
+  color: var(--text-2);
+}
+.tv-music-act small {
+  margin-left: auto;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.tv-music-act.on svg,
+.tv-music-act.on small {
+  color: var(--mu);
+}
+output.tv-music-act {
+  cursor: default;
+}
+.tv-music-act:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: -2px;
+}
+.tv-music-rows .tv-music-note {
+  padding: 0 8px;
+}
+/* The lyric window (pick G2): three 30px lines through a faded mask, the sung one centered and
+   larger, the column sliding up a whole line at a time. */
+.lyw {
+  display: block;
+  width: 100%;
+  height: 90px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+.lyw-track {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+.lyw-line {
+  display: block;
+  /* WINDOW_ROW_PX in LyricSheet.tsx, which slides the column a row at a time; .lyw is three. */
+  height: 30px;
+  line-height: 30px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  transition: color 0.3s, font-size 0.3s;
+}
+.lyw-line.now {
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text);
+}
+.lyw:focus-visible {
+  outline: 2px solid var(--steel);
+  outline-offset: 2px;
 }
 .tv-music-meta {
   display: flex;
@@ -39644,41 +39773,6 @@ button.plan-task-head {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-/* The music card's actions hold one row at phone width (owner, 2026-12-15): the chips share
-   the row and may shrink, and their icons show only when the row is wide enough to keep the
-   labels. */
-.tv-music-acts.fit {
-  container-type: inline-size;
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-.tv-music-acts.fit .tv-music-chip {
-  flex: 1 1 auto;
-  justify-content: center;
-  min-width: 0;
-  padding: 0 10px;
-  gap: 5px;
-}
-.tv-music-acts.fit .tv-music-chip span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.tv-music-acts.fit .tv-music-chip svg {
-  display: none;
-  flex: none;
-}
-@container (min-width: 460px) {
-  .tv-music-acts.fit .tv-music-chip svg {
-    display: block;
-  }
-}
-@container (max-width: 335px) {
-  .tv-music-acts.fit .tv-music-chip {
-    padding: 0 7px;
-    font-size: var(--fs-micro);
-  }
 }
 .tv-music-chip {
   display: inline-flex;
@@ -39709,12 +39803,6 @@ button.plan-task-head {
   background: none;
   color: var(--text-2);
   cursor: pointer;
-}
-.tv-music-more svg {
-  transition: transform 0.15s;
-}
-.tv-music-more.open svg {
-  transform: rotate(180deg);
 }
 .tv-music-chip:focus-visible,
 .tv-music-more:focus-visible {
@@ -39824,19 +39912,27 @@ button.lyc-pill {
   overscroll-behavior: contain;
 }
 .lyc-sec {
-  padding: 8px 8px 2px;
+  padding: 12px 8px 2px;
   font-size: var(--fs-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-3);
 }
+.lyc-sheet > div:first-child .lyc-sec {
+  padding-top: 4px;
+}
+/* 36px rows, the owner's exception to the 44px floor (DESIGN.md "Touch targets", 2026-12-15):
+   44px rows read as double-spaced lyrics with the line stuck to the top of its row. The rows
+   touch, so a tap between two lines still lands on one of them. */
 .lyc-line {
-  display: flex;
-  width: 100%;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  column-gap: 10px;
   align-items: baseline;
-  min-height: 44px;
-  padding: 8px;
+  align-content: center;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -39911,6 +40007,8 @@ button.lyc-pill {
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
+  .lyw-track,
+  .lyw-line,
   .lyc-caret,
   .lyc-spin {
     transition: none;
@@ -39919,11 +40017,6 @@ button.lyc-pill {
 }
 .fb-shell .bubble.ai:has(.tv-music) {
   width: 100%;
-}
-@media (prefers-reduced-motion: reduce) {
-  .tv-music-more svg {
-    transition: none;
-  }
 }
 
 /* ============================================================================
