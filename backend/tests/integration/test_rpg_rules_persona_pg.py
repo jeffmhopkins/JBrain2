@@ -127,6 +127,48 @@ async def test_the_rules_books_never_include_the_gms(maker: async_sessionmaker) 
     assert "patron lied" not in gm and "no rules book" in gm
 
 
+async def test_a_search_points_at_the_section_and_a_miss_names_the_loaded_book(
+    maker: async_sessionmaker,
+) -> None:
+    tools = build_rpg_handlers(maker)
+    none = await tools["traveller_rules_search"]({"query": "fold drive"}, _ctx())
+    assert "no rules book is loaded" in none
+    await SqlBooks(maker).put(OWNER, RULES)
+    found = await tools["traveller_rules_search"]({"query": "fold drive"}, _ctx())
+    assert 'book="starwright" section="Fold drives"' in found
+    assert "open one with traveller_rules_read" in found and "not the rule" in found
+    assert "hold some of them" not in found
+    # No section holds every word: the sections holding some of them, not "nothing".
+    some = await tools["traveller_rules_search"]({"query": "fold drive cargo careers"}, _ctx())
+    assert "hold some of them" in some and "Fold drives" in some and "Trade" in some
+    # A miss says the book is there, so it is never read as "not loaded".
+    miss = await tools["traveller_rules_search"]({"query": "psionics"}, _ctx())
+    assert "but the book is loaded" in miss and "starwright" in miss and "3 sections" in miss
+    # A negated word never widens into "any of these".
+    negated = await tools["traveller_rules_search"]({"query": "psionics -fold"}, _ctx())
+    assert "but the book is loaded" in negated
+
+
+async def test_a_repeat_read_in_one_turn_says_so_and_a_write_clears_it(
+    maker: async_sessionmaker,
+) -> None:
+    ids = await _seed(maker)
+    tools = build_rpg_handlers(maker)
+    ctx = _ctx()
+    first = await tools["rpg_characters"]({"character_id": ids["char"]}, ctx)
+    again = await tools["rpg_characters"]({"character_id": ids["char"]}, ctx)
+    assert again.startswith("[REPEAT:") and str(first) in again and "already above" in again
+    roster = await tools["rpg_characters"]({}, ctx)
+    assert not roster.startswith("[REPEAT")
+    await tools["rpg_character_describe"](
+        {"character_id": ids["char"], "field": "look", "text": "A red coat."}, ctx
+    )
+    fresh = await tools["rpg_characters"]({"character_id": ids["char"]}, ctx)
+    assert not fresh.startswith("[REPEAT") and "A red coat." in fresh
+    # A new turn has its own memo.
+    assert not (await tools["rpg_characters"]({}, _ctx())).startswith("[REPEAT")
+
+
 async def test_only_the_appearance_or_history_is_written(maker: async_sessionmaker) -> None:
     ids = await _seed(maker, seated=True)
     tools = build_rpg_handlers(maker)
@@ -164,7 +206,8 @@ async def test_nobody_but_the_owner_reads_or_writes(maker: async_sessionmaker) -
     for ctx in NON_OWNERS:
         assert "empty" in await tools["rpg_characters"]({}, _ctx(ctx))
         assert "no game" in await tools["rpg_game_log"]({"game_id": ids["game"]}, _ctx(ctx))
-        assert "Nothing" in await tools["traveller_rules_search"]({"query": "fold"}, _ctx(ctx))
+        missed = await tools["traveller_rules_search"]({"query": "fold"}, _ctx(ctx))
+        assert "Nothing" in missed and "no rules book is loaded" in missed
         wrote = await tools["rpg_character_describe"](
             {"character_id": ids["char"], "field": "look", "text": "Hacked."}, _ctx(ctx)
         )

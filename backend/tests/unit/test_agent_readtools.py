@@ -1465,11 +1465,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "636b14551df38e562a5ee22659e87674973e93ccdc158f3b673573ff3e3f7e8e",
         ),
-        # The Traveller rules persona's tools (v1).
+        # The Traveller rules persona's tools (v1). v2 of search, read and characters: a
+        # snippet isn't the rule, a miss isn't a missing book, a sheet read stays above.
         "rpg_characters.tool": (
             "rpg_characters",
-            1,
-            "10622cda89108e2437e8cffee747e3282b598a246493bd23c6e5d6adb2864e22",
+            2,
+            "995c5a14467b110ab65865370e0b22299be8f41b8859e92966e99d9a809e6798",
         ),
         "rpg_campaigns.tool": (
             "rpg_campaigns",
@@ -1483,13 +1484,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "traveller_rules_search.tool": (
             "traveller_rules_search",
-            1,
-            "b7376d550530d0633b1595f28a8e979249ba93879eefc37f6a6d9ef44a51d57a",
+            2,
+            "694c8c687f3bbe62be36c923ad8dcebae6de3512ff109d28c79d03cdaa5758a7",
         ),
         "traveller_rules_read.tool": (
             "traveller_rules_read",
-            1,
-            "511207e801378c0bdaab62844bbfdecb1cdb5147bfa45f3d93f64e42bbf7d023",
+            2,
+            "35a4e3da7f329b30168cb46b4c3873dbee6c7ef9f4fc97017921374ee693fd0a",
         ),
         "rpg_character_describe.tool": (
             "rpg_character_describe",

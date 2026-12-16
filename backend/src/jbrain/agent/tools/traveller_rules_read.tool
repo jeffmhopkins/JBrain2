@@ -1,6 +1,6 @@
 ---
 name: traveller_rules_read
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -16,4 +16,5 @@ params:
       description: Where to read on from in a long section, in characters.
 ---
 Read one section of the owner's Traveller rulebook in full, with its pages, or with no section
-the book's list of sections.
+the book's list of sections. Read the section before you quote its tables, numbers or pages; a
+search snippet is not enough.

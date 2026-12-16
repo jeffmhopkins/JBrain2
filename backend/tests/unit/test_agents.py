@@ -875,10 +875,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "e8d3b97798d23758ce949d90e65f921b1ec15e006258569ca174da3932342676",
         ),
         # The rules books join this prompt at /chat time (api/agent.py), so the pin is the
-        # persona alone.
+        # persona alone. v4: cite only what was read this chat, a miss isn't a missing book,
+        # reuse a sheet already read, and the one write only when its tool is offered.
         "traveller_rules": (
-            "agent-traveller-rules-v3",
-            "52e49a677f275e6800dc2660415f52fe4dbae8f753c95393f42e006dc237156c",
+            "agent-traveller-rules-v4",
+            "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

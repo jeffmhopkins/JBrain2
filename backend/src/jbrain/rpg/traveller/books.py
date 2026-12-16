@@ -240,16 +240,22 @@ class SqlBooks:
         visibility: tuple[str, ...] = PLAYER_VISIBLE,
         books: tuple[str, ...] | None = None,
         limit: int = 10,
+        any_words: bool = False,
     ) -> list[Hit]:
         """Sections matching a web-style query (`"jump drive" -fuel`), best first, each with a
-        snippet. Only books of the visibilities given are searched."""
+        snippet. Only books of the visibilities given are searched. `any_words` matches a
+        section holding any of the words rather than all of them, for the retry after a long
+        query found nothing: a model writes "careers list Navy Scout Merchant term" and no
+        one section holds all six, though the careers chapter is there."""
         query = " ".join(query.split())[:QUERY_MAX]
         if not query:
             return []
         async with scoped_session(self._maker, ctx) as session:
             got = await session.execute(
                 text(
-                    "WITH q AS (SELECT websearch_to_tsquery('english', :q) AS q)"
+                    "WITH w AS (SELECT websearch_to_tsquery('english', :q) AS q),"
+                    " q AS (SELECT CASE WHEN :any THEN replace(w.q::text, ' & ', ' | ')::tsquery"
+                    " ELSE w.q END AS q FROM w)"
                     " SELECT s.book, s.section, s.pages, ts_rank(s.tsv, q.q) AS rank,"
                     " ts_headline('english', s.body, q.q, 'MaxFragments=2, MaxWords=30,"
                     " MinWords=8, StartSel=**, StopSel=**') AS snippet"
@@ -260,6 +266,7 @@ class SqlBooks:
                 ),
                 {
                     "q": query,
+                    "any": any_words,
                     "vis": _visible(visibility),
                     "books": None if books is None else list(books),
                     "limit": max(1, min(limit, HITS_MAX)),
