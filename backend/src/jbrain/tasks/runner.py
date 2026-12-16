@@ -169,11 +169,11 @@ class LoopTurnExecutor:
             slot_role=self.slot_role,
         )
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
-        # the keeper primed: watch_video is in it only for a model that takes video.
-        loop.see_tool_videos(
-            await self.router.supports_vision("agent.turn")
-            and await self.router.supports_video("agent.turn")
-        )
+        # the keeper primed (watch_video only for a model that takes video), and the pictures
+        # and clips its tools return reach a model that can see them, as in chat.
+        sees = await self.router.supports_vision("agent.turn")
+        loop.see_tool_images(sees)
+        loop.see_tool_videos(sees and await self.router.supports_video("agent.turn"))
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
         # and `spawn_subagent` refuses with "only available in an interactive owner turn",

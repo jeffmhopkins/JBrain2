@@ -38,12 +38,16 @@ class _FakeLoop:
     init_kwargs: dict = {}
 
     sees_video: bool | None = None
+    sees_images: bool | None = None
 
     def __init__(self, *_a: object, **_k: object) -> None:
         _FakeLoop.init_kwargs = _k
 
     def see_tool_videos(self, on: bool) -> None:
         _FakeLoop.sees_video = on
+
+    def see_tool_images(self, on: bool) -> None:
+        _FakeLoop.sees_images = on
 
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
@@ -120,7 +124,7 @@ async def test_a_turn_offers_watch_video_exactly_when_chat_would(
         agent_session_id="sess-1",
         acc=_FakeAcc(),  # type: ignore[arg-type]
     )
-    assert _FakeLoop.sees_video is video
+    assert _FakeLoop.sees_video is video and _FakeLoop.sees_images is True
 
 
 @pytest.mark.asyncio
