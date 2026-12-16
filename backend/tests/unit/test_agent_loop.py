@@ -932,10 +932,100 @@ async def test_run_stream_emits_usage_when_a_context_window_is_given() -> None:
         )
     ]
     usage = [e for e in events if isinstance(e, UsageEvent)]
-    assert usage == [
+    # A new chat's first step opens on an estimate (see the test below); then one per step.
+    assert usage[1:] == [
         UsageEvent(input_tokens=1000, output_tokens=50, context_window=32768, slot="interactive"),
         UsageEvent(input_tokens=1800, output_tokens=20, context_window=32768, slot="interactive"),
     ]
+
+
+async def test_a_new_chats_first_step_shows_its_prompt_before_it_streams() -> None:
+    # A new chat has no earlier fill to start the meter from, and a base of 0 read as
+    # "780 of 1M" for the whole first step of a 51k prompt. The step now opens on the
+    # estimated prompt, system prompt and tool schemas included, before any text streams.
+    turns = [LlmTurn("hello", (), "end_turn", LlmUsage(52_000, 5))]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("search", search)))
+    events = [
+        event
+        async for event in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="Hi")],
+            context_window=1_000_000,
+        )
+    ]
+    first = next(i for i, e in enumerate(events) if isinstance(e, UsageEvent))
+    assert not any(isinstance(e, TextDelta) for e in events[:first])
+    opening = events[first]
+    assert isinstance(opening, UsageEvent)
+    assert opening.output_tokens == 0
+    # More than the owner's two characters: the system prompt and tools are in it.
+    assert opening.input_tokens > 500
+    assert [e for e in events if isinstance(e, UsageEvent)][-1].input_tokens == 52_000
+
+
+async def test_only_the_first_step_is_estimated_even_without_usage() -> None:
+    # A provider that reports no usage leaves the real figure at 0; later steps must not
+    # re-estimate, or the meter would jump between the estimate and the output each step.
+    turns = [
+        LlmTurn("", (ToolCall("c1", "search", {}),), "tool_use", LlmUsage(0, 0)),
+        LlmTurn("done", (), "end_turn", LlmUsage(0, 0)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("search", search)))
+    usage = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="Hi")],
+            context_window=1_000_000,
+        )
+        if isinstance(e, UsageEvent)
+    ]
+    assert [e.input_tokens > 0 for e in usage] == [True, False, False]
+
+
+async def test_a_follow_up_keeps_its_real_fill_as_the_base() -> None:
+    # A later turn starts from the fill the last turn measured, never from an estimate.
+    turns = [LlmTurn("hello", (), "end_turn", LlmUsage(52_000, 5))]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with())
+    usage = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="and then?")],
+            context_window=1_000_000,
+            context_seed=51_000,
+        )
+        if isinstance(e, UsageEvent)
+    ]
+    assert [e.input_tokens for e in usage] == [52_000]
+
+
+async def test_an_unresolvable_route_skips_the_first_step_estimate() -> None:
+    turns = [LlmTurn("hello", (), "end_turn", LlmUsage(52_000, 5))]
+    router, _ = stream_router_with(turns)
+
+    async def broken(*_a: object, **_k: object) -> tuple[str, str]:
+        raise RuntimeError("no route")
+
+    router.effective_spec = broken  # type: ignore[method-assign]
+    loop = AgentLoop(router, registry_with())
+    usage = [
+        e
+        async for e in loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="Hi")],
+            context_window=1_000_000,
+        )
+        if isinstance(e, UsageEvent)
+    ]
+    assert [e.input_tokens for e in usage] == [52_000]
 
 
 async def test_usage_names_the_slot_the_loop_is_pinned_to() -> None:
@@ -953,7 +1043,7 @@ async def test_usage_names_the_slot_the_loop_is_pinned_to() -> None:
             context_window=1_000_000,
         )
     ]
-    assert [e.slot for e in events if isinstance(e, UsageEvent)] == ["scheduled"]
+    assert {e.slot for e in events if isinstance(e, UsageEvent)} == {"scheduled"}
 
 
 async def test_run_stream_emits_a_live_running_estimate_while_it_streams(
