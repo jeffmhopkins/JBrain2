@@ -456,7 +456,7 @@ restore_removed_engine() {
   [ -n "$ENGINE_REMOVED" ] || return 0
   ENGINE_REMOVED=""
   echo "[update] the update stopped before the local engine came back — restarting it"
-  drop_page_cache
+  drop_page_cache || true
   local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)" \
     || echo "[update] WARNING: the local engine did not restart — run Ops → Update again"
 }
@@ -1176,7 +1176,7 @@ sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (wil
 # smoke test dropped it before (2026-10-04: Flash-Next never came back after an update).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
   _fn_final="$(local_engine_flash_next_installed)"
-  drop_page_cache
+  drop_page_cache || true
   echo "[update] restarting the local engine ($SELECTED_ENGINE selected)"
   ENGINE_REMOVED=""
   local_engine_start "$SELECTED_ENGINE" "$_fn_final" || true
