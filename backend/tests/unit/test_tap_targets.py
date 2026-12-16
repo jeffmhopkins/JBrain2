@@ -197,14 +197,18 @@ def test_the_icon_button_is_a_44px_box_that_does_not_crowd_its_neighbour() -> No
     at 65% the two hit areas overlapped again by 0.4px — the exact failure the 24px was
     chosen to end, re-introduced by a rule that was only trying to make text smaller. A gap
     that scales is therefore read at the SMALLEST shipped scale, not at 100%, and that is
-    what makes this gate catch the sweep rather than be silently un-matched by it."""
+    what makes this gate catch the sweep rather than be silently un-matched by it.
+
+    The composer's `.foot-icons` may sit edge to edge (0px clear, never overlapping): the
+    owner traded its 8px of dead space for a tighter 20px glyph gap (2026-12-15). The top
+    bar keeps the 8px."""
     btn = _rule(".icon-btn")
     assert re.search(r"min-width:\s*44px", btn)
     assert re.search(r"min-height:\s*44px", btn)
     bleed_m = re.search(r"margin:\s*-(\d+)px", btn)
     assert bleed_m is not None, ".icon-btn no longer pulls its layout box back"
     bleed = int(bleed_m.group(1))
-    for row in (".foot-icons", ".top-bar-right"):
+    for row, floor in ((".foot-icons", 0), (".top-bar-right", 8)):
         rule = _rule(row)
         # An absolute gap holds at every size; a scaled one is only as wide as the smallest
         # scale makes it, so that is the width this floor has to be judged against.
@@ -218,7 +222,7 @@ def test_the_icon_button_is_a_44px_box_that_does_not_crowd_its_neighbour() -> No
             assert gap_m is not None, f"{row} declares no gap"
             gap = float(gap_m.group(1))
         clear = gap - 2 * bleed
-        assert clear >= 8, f"{row}: {clear:.1f}px between hit areas" + (
+        assert clear >= floor, f"{row}: {clear:.1f}px between hit areas" + (
             f" at the {MIN_FONT_SCALE:.0%} text size" if scaled_m else ""
         )
 
