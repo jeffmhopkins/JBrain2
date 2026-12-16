@@ -31,6 +31,7 @@ from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    look_hint,
     model_view,
     persist_chat_image,
     sniff_image_media_type,
@@ -99,9 +100,9 @@ def build_fetch_image_handlers(
             )
         else:
             summary = (
-                f"Fetched that image (image_id {image_id}). Use analyze_image with"
-                f" source_image_id {image_id} to look at it, or compare_images to compare it"
-                " with another image."
+                f"Fetched that image (image_id {image_id}). Use"
+                f" {look_hint(image_id, can_see=ctx.can_see_images)} to look at it"
+                + ("." if ctx.can_see_images else ", or compare_images to compare it with another.")
             )
         # The fetched URL is a real citation (favicon chip), not model-authored prose.
         return ToolOutput(

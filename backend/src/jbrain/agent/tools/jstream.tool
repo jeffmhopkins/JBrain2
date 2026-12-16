@@ -1,6 +1,6 @@
 ---
 name: jstream
-version: 2
+version: 3
 permission: web
 side_effecting: true
 params:
@@ -81,6 +81,7 @@ your next step.
 
 Pictures JStream returns (video.snapshot of the program, a video.frames sheet, a
 scene.switch_and_watch) are kept for you, not put in the chat: the result gives each one's
-image_id, and analyze_image with that source_image_id lets you check your work. They show
+image_id, and view_images (or analyze_image, if you cannot see pictures) with that id lets
+you check your work. They show
 in the chat only when you pass show=true, so do that only when the owner asked to see the
 picture or it is the answer, never for your own checks.

@@ -276,3 +276,18 @@ async def test_view_images_refuses_a_bad_region(monkeypatch) -> None:
         {"image_ids": ["x"], "region": [0, 0, 500, 500]},
         _view_harness(monkeypatch, True, {"x": b"junk"})[1],
     )
+
+
+def test_a_look_hint_names_only_a_tool_the_turn_holds() -> None:
+    from jbrain.agent.chat_images import look_hint
+
+    seeing = look_hint("abc", can_see=True)
+    blind = look_hint("abc", can_see=False)
+    assert "view_images" in seeing and not any(t in seeing for t in vision_hidden(True))
+    assert "analyze_image" in blind and "view_images" not in blind
+
+
+async def test_a_region_outside_the_image_is_refused_as_such(monkeypatch) -> None:
+    tool, ctx = _view_harness(monkeypatch, True, {"a": _jpeg((1, 2, 3), (800, 600))})
+    out = await tool({"image_ids": ["a"], "region": [-100, 0, -50, 10]}, ctx)
+    assert "outside" in out

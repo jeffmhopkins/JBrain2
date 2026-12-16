@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
     chat_image_view,
+    look_hint,
     model_view,
     resolve_source,
     sniff_image_media_type,
@@ -70,7 +71,7 @@ MAX_SOURCE_BYTES = 10 * 1024 * 1024
 # otherwise try a URL the egress-free renderer cannot fetch.
 _USE_IT = (
     " The owner can see it. Describe it in a sentence; do not paste a link. To use it later:"
-    " edit_image with source_image_id={id}, analyze_image with source_image_id={id}, or in"
+    " edit_image with source_image_id={id}, {look}, or in"
     ' a canvas page as src="jbrain-image:{id}" on an <img>, or url(jbrain-image:{id}) in CSS'
     " (for a background with exact text laid over it in HTML). As a source_image_id its first"
     " 8 characters, {short}, work too; jbrain-image: needs the full id."
@@ -274,7 +275,9 @@ def _progress(ctx: ToolContext) -> OnProgress | None:
 async def _shown(row: GeneratedImage, verb: str, ctx: ToolContext, blobs: BlobStore) -> ToolOutput:
     summary = (
         f"Image {verb} and shown (image_id {row.id}, {row.width}x{row.height}, seed {row.seed})."
-        + _USE_IT.format(id=row.id, short=str(row.id)[:8])
+        + _USE_IT.format(
+            id=row.id, short=str(row.id)[:8], look=look_hint(row.id, can_see=ctx.can_see_images)
+        )
     )
     seen: tuple[LlmImage, ...] = ()
     if ctx.can_see_images:

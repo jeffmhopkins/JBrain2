@@ -1,6 +1,6 @@
 ---
 name: grab_frame
-version: 1
+version: 2
 permission: web
 cost_class: standard
 params:
@@ -30,7 +30,8 @@ ONE source: url (a video link) or source_attachment_id (an attached video). Pass
 
 Use this whenever you need to SEE what a video shows at a particular time — to inspect
 an object on screen, read on-screen text, or get a still to compare against another
-image — since you cannot watch the video yourself. It returns an image_id: hand that to
+image. It returns an image_id. When you can see pictures the still comes back attached,
+and view_images brings it back into view later; when you can't, hand the id to
 analyze_image (with source_image_id) for a detailed look, or to compare_images to
 compare it with another image. If you already know what you want to ask about the
 frame, pass `question` to grab it and get the answer in one step.

@@ -88,7 +88,9 @@ def _region(raw: object) -> tuple[float, float, float, float] | str | None:
         or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in raw)
     ):
         return "region is four numbers [x1, y1, x2, y2], each 0-1000 across and down the image."
-    x1, y1, x2, y2 = (min(1000.0, max(0.0, float(v))) for v in raw)
+    if not all(0 <= v <= 1000 for v in raw):
+        return "region values run 0-1000 across and down the image; one is outside that."
+    x1, y1, x2, y2 = (float(v) for v in raw)
     if x2 <= x1 or y2 <= y1:
         return "region needs x2 > x1 and y2 > y1 (0-1000 across and down the image)."
     return x1, y1, x2, y2
@@ -200,9 +202,10 @@ def build_compare_handlers(
             here = min(1.0, MODEL_VIEW_SIDE / max(cut_w, cut_h))
             gain = here / whole
             detail = (
-                f"about {gain:.1f}x the detail of the whole-image view"
+                f"about {gain:.1f}x the detail of a whole-image look"
                 if gain >= 1.05
-                else "the same detail as the whole-image view (it was already full size)"
+                else "the same detail as a whole-image look (the image is small enough to be"
+                " seen at full size whole)"
             )
             return ToolOutput(
                 f"The region is attached, cut from the full {width}x{height} original"

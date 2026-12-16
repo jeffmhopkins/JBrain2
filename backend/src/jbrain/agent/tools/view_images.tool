@@ -28,7 +28,8 @@ side to compare, check or choose between. The pictures come back attached to the
 result, in the order given; nothing is shown to the owner, so say what you see.
 You do not need this for a picture that is still in view.
 
-A picture in view is scaled down to fit (about 2000 px on its long side, 1024 when
-several come at once), so small text or fine detail can be lost. To read or check
+A picture in view is scaled down to fit (a tool's to about 2000 px on its long side,
+1024 when several come at once, and a large photo is shrunk by your vision encoder too),
+so small text or fine detail can be lost. To read or check
 it, zoom: pass one id with `region`, and that part comes back at the original's full
 resolution. Read the box off the picture you already have, in 0-1000 fractions.
