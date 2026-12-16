@@ -70,6 +70,7 @@ from jbrain.llm import (
     LlmImage,
     LlmMessage,
     LlmRouter,
+    LlmTool,
     LlmTurn,
     LlmVideo,
     ReasoningChunk,
@@ -88,7 +89,10 @@ from jbrain.llm.slot_roles import (
     SlotPin,
     SlotRole,
     conversation_pin,
+    estimate_prompt_tokens,
+    image_count,
     message_video_tokens,
+    prompt_chars,
     role_for,
     slot_pin,
 )
@@ -1007,6 +1011,27 @@ class AgentLoop:
             enabled=provider == "local",
         )
 
+    async def _prompt_estimate(
+        self, system: str, messages: Sequence[LlmMessage], tools: Sequence[LlmTool]
+    ) -> int:
+        """The prompt size the router's own slot guard would book for this request: the
+        rendered text at the model's measured chars-per-token (`prefill.calibrate`), plus the
+        per-picture and per-clip charges. Close, not exact: the step's real figure replaces it
+        when the step ends, a small step either way. 0 when the route cannot be resolved; the
+        meter then waits for the real figure."""
+        try:
+            _, model = await self._router.effective_spec(
+                self._task, SYSTEM_STRENGTH, self._model_override
+            )
+        except Exception:  # noqa: BLE001 - a routing hiccup must never break a turn
+            return 0
+        return estimate_prompt_tokens(
+            model,
+            chars=prompt_chars(system, messages, tools),
+            n_images=image_count(messages),
+            video_tokens=message_video_tokens(messages),
+        )
+
     async def _hide_tool_round_text(self, *, keep_narration: bool = False) -> bool:
         """Whether a tool-call round's `content` on THIS route is leaked thinking to hide, not
         the answer. The local gpt-oss harmony route (served via llama.cpp) sometimes emits a
@@ -1533,7 +1558,8 @@ class AgentLoop:
         # Seeding with a real number (never a char-count estimate) is what keeps the meter from
         # dipping when a turn opens: the mid-stream ticks only ADD the running output on top of
         # this floor, and the exact per-step UsageEvent corrects it. context only grows, so
-        # flooring at the last real input never lets the bar shrink mid-turn.
+        # flooring at the last real input never lets the bar shrink mid-turn. The one turn with
+        # no real number is a new chat's first step; it is estimated below, before it streams.
         last_real_input = context_seed
         # The local gpt-oss route leaks a tool-round's analysis onto the content channel; on that
         # route each round's content streams live but is reclassified into the thinking trace at
@@ -1574,6 +1600,19 @@ class AgentLoop:
             # not written to a table that backups would then carry.
             sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
             nudge = False
+            if context_window is not None and last_real_input == 0:
+                # A new chat has no earlier fill, and a base of 0 left the meter reading only
+                # the tokens generated so far (780 of a 51k prompt) until the step ended. The
+                # system prompt and tools are the bulk of that prompt and are known now, so the
+                # calibrated estimate stands in for this one step, shown before the prefill.
+                last_real_input = await self._prompt_estimate(system_prompt, sent, tools)
+                if last_real_input:
+                    yield UsageEvent(
+                        input_tokens=last_real_input,
+                        output_tokens=0,
+                        context_window=context_window,
+                        slot=self._slot_name,
+                    )
             record_prompt(
                 run_id,
                 system=system_prompt,

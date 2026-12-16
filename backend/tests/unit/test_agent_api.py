@@ -565,7 +565,11 @@ def test_chat_streams_text_then_done(
     assert resp.headers["content-type"].startswith("text/event-stream")
 
     events = sse_events(resp.text)
-    # A `usage` event rides after the model turn (before `done`) so the PWA's context
+    # A new chat opens on the meter's estimate of its prompt, before any text…
+    opening = events.pop(0)
+    assert opening["type"] == "usage" and opening["output_tokens"] == 0
+    assert opening["input_tokens"] > 0
+    # …and a `usage` event rides after the model turn (before `done`) so the PWA's context
     # meter can read the prompt fill against the model's window (grok-4.3 here).
     assert events == [
         {"type": "text_delta", "text": "hi "},
@@ -897,8 +901,10 @@ def test_chat_streams_and_persists_reasoning(
     )
     resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "why?"})
     events = sse_events(resp.text)
-    # The reasoning crosses the wire as its own event, ahead of the answer text.
-    assert events[0] == {"type": "reasoning_delta", "text": "let me think"}
+    # The reasoning crosses the wire as its own event, ahead of the answer text (after the
+    # meter's opening estimate of a new chat's prompt).
+    assert events[0]["type"] == "usage"
+    assert events[1] == {"type": "reasoning_delta", "text": "let me think"}
     assert {"type": "text_delta", "text": "the answer"} in events
     # And it is persisted on the assistant turn for replay.
     assert transcript.recorded[0]["reasoning"] == "let me think"
@@ -2582,11 +2588,12 @@ async def test_chat_resume_streams_the_rest_of_a_live_turn() -> None:
             await asyncio.sleep(0.01)
         run_id = next(iter(app.state.live_turns))
         live = app.state.live_turns[run_id]
+        # A new chat's first frame is the meter's opening estimate; "partial " follows it.
         for _ in range(200):
-            if len(live.frames) >= 1:
+            if any(b"partial " in f for f in live.frames):
                 break
             await asyncio.sleep(0.01)
-        assert len(live.frames) >= 1 and b"partial " in live.frames[0]
+        seen = next(i for i, f in enumerate(live.frames) if b"partial " in f) + 1
         reader.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await reader
@@ -2596,7 +2603,7 @@ async def test_chat_resume_streams_the_rest_of_a_live_turn() -> None:
 
         async def resume() -> None:
             nonlocal rest
-            async with ac.stream("GET", f"/api/chat/runs/{run_id}/stream?after=1") as r:
+            async with ac.stream("GET", f"/api/chat/runs/{run_id}/stream?after={seen}") as r:
                 assert r.status_code == 200
                 async for chunk in r.aiter_bytes():
                     rest += chunk
