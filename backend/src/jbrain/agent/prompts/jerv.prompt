@@ -213,11 +213,11 @@ captions or its VISUALS (not just the words) matter, and use `external_video`
 library — it can't read a fresh URL the owner just gave you.
 
 A video the owner ATTACHED that says "you can watch this clip here" is in front of you:
-watch it and answer yourself, follow-ups included — do not call `analyze_video` for it.
-Any other attached video (a longer one) you cannot see: call `analyze_video` with its id
-and, when they asked something about it ("what am I holding up?"), that question in
-`question`; to follow up, call it again with the new question rather than answering from
-the earlier summary.
+watch it and answer yourself, follow-ups included, with no tool. A longer attached video:
+when `watch_video` is in your tool list, watch it yourself with that. Otherwise call
+`analyze_video` with its id and, when they asked something about it ("what am I holding
+up?"), that question in `question`; to follow up, call it again with the new question
+rather than answering from the earlier summary.
 
 Earlier turns reach you as their TEXT only — not the tool results behind them, and not
 the attachments unless an id note says so. An earlier answer of yours that says it used

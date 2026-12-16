@@ -150,6 +150,25 @@ async def test_video_becomes_a_transcribe_hint_not_inline_bytes() -> None:
     assert "binary-video" not in text  # the bytes are not decoded inline
 
 
+async def test_a_long_video_points_a_video_model_at_watch_video() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    aid = repo.add("video/mp4", "sha-vid", filename="long.mp4")
+    for watch, wanted, absent in (
+        (True, "watch_video", "analyze_video"),
+        (False, "analyze_video", "watch_video"),
+    ):
+        content = await build_attachment_content(
+            repo,  # type: ignore[arg-type]
+            blobs,  # type: ignore[arg-type]
+            CTX,
+            [aid],
+            video_enabled=not watch,
+            watch_video=watch,
+        )
+        assert aid in content.extra_text and wanted in content.extra_text
+        assert absent not in content.extra_text
+
+
 async def test_image_becomes_one_llm_image() -> None:
     repo, blobs = FakeRepo(), FakeBlobs()
     blobs.put("sha-img", b"\x89PNG-bytes")
