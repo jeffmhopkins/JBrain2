@@ -46,7 +46,7 @@ def trim(text: str, limit: int) -> str:
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
-    head = text[: limit - 1]
+    head = text[: limit - 2]
     ends = [head.rfind(mark) for mark in (". ", "! ", "? ")]
     cut = max(ends)
     if cut >= limit // 2:
