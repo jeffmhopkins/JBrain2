@@ -562,11 +562,14 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
     monkeypatch.setattr(worker.ops_metrics, "rollup", fake_rollup)
     monkeypatch.setattr(worker.ops_metrics, "prune", fake_prune)
     # Pin the clock past both intervals so the first iteration fires deterministically:
-    # last_sample/last_maintenance start at 0, and a freshly-booted runner's real
+    # last_maintenance starts at 0, and a freshly-booted runner's real
     # monotonic() can be < the 300s maintenance interval (the CI-vs-local difference).
     monkeypatch.setattr(worker.time, "monotonic", lambda: 1_000_000.0)
 
+    real_sleep = asyncio.sleep
+
     async def fake_sleep(seconds: float) -> None:
+        await real_sleep(0)  # the sampler's own task takes its first reading
         raise asyncio.CancelledError
 
     monkeypatch.setattr(worker.asyncio, "sleep", fake_sleep)
@@ -602,6 +605,41 @@ async def test_run_loop_skips_metrics_without_supervisor(monkeypatch: pytest.Mon
     with pytest.raises(asyncio.CancelledError):
         await worker.run_loop(None, {})  # type: ignore[arg-type]
     assert sampled is False  # no supervisor client -> no sampling
+
+
+async def test_the_host_is_sampled_while_a_long_job_holds_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sampled between jobs, a three-minute tool-use review left one reading per job and the
+    6h graph drew gaps through the night's busiest stretch (owner, 2026-12-16)."""
+    fake = FakeQueue([job()])
+    install(monkeypatch, fake)
+    samples = 0
+    real_sleep = asyncio.sleep
+
+    async def fake_sample(*_a: Any, **_k: Any) -> bool:
+        nonlocal samples
+        samples += 1
+        return True
+
+    async def tick(_seconds: float) -> None:
+        await real_sleep(0)
+
+    async def long_job(_payload: dict[str, Any]) -> None:
+        for _ in range(20):
+            await real_sleep(0)
+        raise asyncio.CancelledError  # end the loop from inside the job
+
+    monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
+    monkeypatch.setattr(worker, "_sampler_sleep", tick)
+    with pytest.raises(asyncio.CancelledError):
+        await worker.run_loop(
+            None,  # type: ignore[arg-type]
+            {"ingest_note": long_job},
+            supervisor_client=object(),  # type: ignore[arg-type]
+            supervisor_token="t",
+        )
+    assert samples > 1  # read again and again while the one job ran
 
 
 async def test_sample_metrics_safely_swallows_errors(monkeypatch: pytest.MonkeyPatch) -> None:

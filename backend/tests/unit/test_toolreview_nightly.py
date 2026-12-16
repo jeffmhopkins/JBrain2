@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from jbrain import model_calls
 from jbrain.db.session import SessionContext
 from jbrain.toolreview import nightly
 from jbrain.toolreview.judge import Finding, Judgment
@@ -125,7 +126,7 @@ class _Router:
         return (self.provider, "qwen4")
 
     async def complete(self, task: str, **kw: Any) -> Any:
-        self.calls.append({"task": task, **kw})
+        self.calls.append({"task": task, "about": model_calls.current(), **kw})
         reply = self.replies.pop(0) if self.replies else {"findings": [], "verdict": "clean"}
         if isinstance(reply, Exception):
             raise reply
@@ -203,6 +204,18 @@ async def test_a_pass_reviews_every_pending_conversation_with_flags_and_findings
     assert row.model == "qwen4" and row.attempts == 1 and row.summary == "retried blindly"
     assert router.calls[0]["task"] == "agent.tool_review"
     assert "#1 search_notes" in router.calls[0]["user_text"]
+
+
+async def test_the_review_is_listed_under_the_chat_it_reads_quoted() -> None:
+    """Bare, a reviewed Coder chat's title ("Coder: <repo>") read on Box vitals as if the
+    review were a Coder call (owner, 2026-12-16)."""
+    router = _Router([_BAD])
+    await _runner(_Repo(convs=[_conv(title="Coder: https://example.test/r")]), router).review_pass(
+        _CTX, before=datetime(2026, 12, 10, tzinfo=UTC)
+    )
+    about = router.calls[0]["about"]
+    assert about.kind == "Tool-use review"
+    assert about.subject == "“Coder: https://example.test/r”"
 
 
 async def test_a_firewalled_conversation_keeps_no_words() -> None:
