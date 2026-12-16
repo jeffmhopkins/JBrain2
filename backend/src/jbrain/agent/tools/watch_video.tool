@@ -1,6 +1,6 @@
 ---
 name: watch_video
-version: 1
+version: 2
 permission: web
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
@@ -32,8 +32,9 @@ examples:
   - {source_attachment_id: "0b7e4c1d-0000-4000-8000-000000000001", start_s: 20, end_s: 23, fps: 8, size: "medium"}
 ---
 Watch a video yourself: a render from this chat (video_id) or one the owner attached
-(source_attachment_id). You get the span as a clip you look at directly. Frames only: you
-cannot hear it.
+(source_attachment_id). You get the span as a clip you look at directly. The clip is
+frames only; what is said in the span comes with it as a timed transcript (when the box can
+transcribe), so you know the speech without hearing it.
 
 How to watch: first the whole video at the defaults (low size, 4 fps), to find what looks
 off (a bad cut, a jump, clipped text). Then watch just a few seconds around it again at
