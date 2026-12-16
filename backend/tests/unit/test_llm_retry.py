@@ -117,6 +117,7 @@ async def test_200_with_a_non_json_event_is_bad_response() -> None:
             transport=httpx.MockTransport(handle),
             sleep=sleep,
         )
+    assert sleep.delays == []
 
 
 # llama.cpp/llama-swap's real 400 body when the prompt outgrows the served window.

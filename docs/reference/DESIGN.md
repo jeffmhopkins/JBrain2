@@ -542,7 +542,9 @@ fast it read and wrote.
   counted the whole call as prefill. The adapters now ask for every answer over SSE,
   `complete` and `converse` included, and hand their parts to the router's one narrator
   (`llm.live`, `router._narrated`); there is no unstreamed request left to fall back on,
-  and a stream cut short is asked again once, still streamed. A proxied client that asks
+  and a whole-answer stream cut short is asked again, still
+  streamed, up to three times in all. Only a watched `converse_stream` opens the box's
+  prefill row, which feeds the chat's status line. A proxied client that asks
   for a whole body itself still gets one, and its row takes its first word from the
   engine's decode time, counted back from the end.
 - **Prefill and decode are timed by the engine when it can** [decided, owner 2026-12-13].
