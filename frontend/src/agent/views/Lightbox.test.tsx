@@ -1,6 +1,11 @@
-import { fireEvent, render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type AiImageCheck, api } from "../../api/client";
 import { Lightbox } from "./Lightbox";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // jsdom's default viewport is 1024×768, so the flex-centered image's center sits at
 // (512, 384) — the anchor the zoom math is measured against.
@@ -141,5 +146,130 @@ describe("Lightbox", () => {
     render(<Lightbox src="/img.png" alt="x" onClose={vi.fn()} />);
     expect(document.querySelector(".fb-lightbox-count")).toBeNull();
     expect(document.querySelector(".fb-lightbox-nav")).toBeNull();
+  });
+
+  describe("Is this AI?", () => {
+    function stubImageFetch(): void {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(new Blob(["png"], { type: "image/png" })),
+      );
+    }
+
+    it("posts the still on screen and shows each detector's score", async () => {
+      stubImageFetch();
+      const check = vi.spyOn(api, "checkAiImage").mockResolvedValue({
+        verdict: "likely_ai",
+        models: [
+          { name: "smaug", probability: 0.97, flagged: true },
+          { name: "gpttrace", probability: 0.81, flagged: true },
+        ],
+        caveats: ["The image is small (200x200), so the scores are less reliable."],
+        summary: "",
+      });
+      const { getByRole, findByText, getByText } = render(
+        <Lightbox src="/img.png" alt="x" onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText("Likely AI")).toBeInTheDocument();
+      expect(globalThis.fetch).toHaveBeenCalledWith("/img.png", { credentials: "same-origin" });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(getByText("97% AI · flagged")).toBeInTheDocument();
+      expect(getByText("GPTTrace")).toBeInTheDocument();
+      expect(getByText(/less reliable/)).toBeInTheDocument();
+      expect(getByText(/Evidence, not proof/)).toBeInTheDocument();
+    });
+
+    it("says why when the check fails, and does not close the viewer", async () => {
+      stubImageFetch();
+      vi.spyOn(api, "checkAiImage").mockRejectedValue(
+        new Error("The AI image checker isn't set up on this box."),
+      );
+      const onClose = vi.fn();
+      const { getByRole, findByText } = render(
+        <Lightbox src="/img.png" alt="x" onClose={onClose} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText(/isn't set up/)).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("forgets the answer when the gallery pages to another still", async () => {
+      stubImageFetch();
+      vi.spyOn(api, "checkAiImage").mockResolvedValue({
+        verdict: "uncertain",
+        models: [{ name: "smaug", probability: 0.6, flagged: true }],
+        caveats: [],
+        summary: "",
+      });
+      const items = [
+        { src: "/a.png", alt: "first" },
+        { src: "/b.png", alt: "second" },
+      ];
+      const { getByRole, findByText, queryByText } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText("Uncertain")).toBeInTheDocument();
+      fireEvent.click(getByRole("button", { name: "Next image" }));
+      await waitFor(() => expect(queryByText("Uncertain")).toBeNull());
+      expect(getByRole("button", { name: "Is this AI?" })).toBeInTheDocument();
+    });
+
+    it("drops an answer that lands after the gallery has paged on", async () => {
+      stubImageFetch();
+      let answer: (value: AiImageCheck) => void = () => {};
+      vi.spyOn(api, "checkAiImage").mockReturnValue(
+        new Promise<AiImageCheck>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const items = [
+        { src: "/a.png", alt: "first" },
+        { src: "/b.png", alt: "second" },
+      ];
+      const { getByRole, queryByText } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      await waitFor(() => expect(api.checkAiImage).toHaveBeenCalled());
+      fireEvent.click(getByRole("button", { name: "Next image" }));
+      answer({
+        verdict: "likely_ai",
+        models: [{ name: "smaug", probability: 0.9, flagged: true }],
+        caveats: [],
+        summary: "",
+      });
+      await Promise.resolve();
+      await waitFor(() => expect(getByRole("button", { name: "Is this AI?" })).toBeInTheDocument());
+      expect(queryByText("Likely AI")).toBeNull();
+    });
+
+    it("forgets the answer when a single viewer is handed a new image", async () => {
+      stubImageFetch();
+      vi.spyOn(api, "checkAiImage").mockResolvedValue({
+        verdict: "uncertain",
+        models: [{ name: "smaug", probability: 0.6, flagged: true }],
+        caveats: [],
+        summary: "",
+      });
+      const { getByRole, findByText, queryByText, rerender } = render(
+        <Lightbox src="/a.png" alt="x" onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText("Uncertain")).toBeInTheDocument();
+      rerender(<Lightbox src="/b.png" alt="y" onClose={vi.fn()} />);
+      await waitFor(() => expect(queryByText("Uncertain")).toBeNull());
+    });
+
+    it("never scores an error page when the image will not load", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("gone", { status: 404 }));
+      const check = vi.spyOn(api, "checkAiImage");
+      const { getByRole, findByText } = render(
+        <Lightbox src="/img.png" alt="x" onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText(/Couldn't load this image/)).toBeInTheDocument();
+      expect(check).not.toHaveBeenCalled();
+    });
   });
 });
