@@ -275,6 +275,7 @@ describe("SettingsScreen category grid", () => {
       "Voice",
       "Capture",
       "Radio",
+      "Assistant",
       "Web",
       "Connections",
       "Access",
@@ -382,9 +383,15 @@ describe("SettingsScreen GrowBot priority toggle", () => {
 });
 
 describe("SettingsScreen auto-approve plans toggle", () => {
+  it("lives under Assistant, not Web", () => {
+    stubSettingsFetch();
+    setup("Web");
+    expect(screen.queryByLabelText("Auto-approve plans")).not.toBeInTheDocument();
+  });
+
   it("defaults to Off and turns on on tap (PUTs plans_auto_approve: true)", async () => {
     const { puts } = stubSettingsFetch();
-    setup("Web");
+    setup("Assistant");
     const group = within(screen.getByLabelText("Auto-approve plans"));
     // The stub server omits the field, as an older box would: the switch shows Off.
     await waitFor(() =>

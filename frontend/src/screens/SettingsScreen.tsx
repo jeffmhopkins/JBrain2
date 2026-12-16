@@ -19,6 +19,7 @@ import { JControlCard } from "../components/JControlCard";
 import { PageLayer } from "../components/PageLayer";
 import { SdrRadiosCard } from "../components/SdrRadiosCard";
 import {
+  BotIcon,
   GlobeIcon,
   ImageIcon,
   LinkIcon,
@@ -45,6 +46,7 @@ type SettingsCategory =
   | "voice"
   | "capture"
   | "radio"
+  | "assistant"
   | "web"
   | "connections"
   | "access"
@@ -56,6 +58,7 @@ const SETTINGS_CATEGORIES: { id: SettingsCategory; title: string; icon: ReactNod
   { id: "voice", title: "Voice", icon: <MicIcon size={24} /> },
   { id: "capture", title: "Capture", icon: <ImageIcon size={24} /> },
   { id: "radio", title: "Radio", icon: <RadioIcon size={24} /> },
+  { id: "assistant", title: "Assistant", icon: <BotIcon size={24} /> },
   { id: "web", title: "Web", icon: <GlobeIcon size={24} /> },
   { id: "connections", title: "Connections", icon: <LinkIcon size={24} /> },
   { id: "access", title: "Access", icon: <LockIcon size={24} /> },
@@ -1400,6 +1403,31 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
               </section>
             </>
           )}
+          {category === "assistant" && (
+            <section className="settings-card">
+              <h2 className="settings-label">Auto-approve plans</h2>
+              <p className="settings-meta">
+                on, a plan the assistant writes is approved as it saves it and keeps going on its
+                own, one task per turn, with no Approve tap. a change to the plan's tasks is
+                approved the same way. the tap is what stops a web page from talking the assistant
+                into new work, so leave it off unless you watch the plans it runs. off by default.
+              </p>
+              <div className="theme-picker" aria-label="Auto-approve plans">
+                {[true, false].map((on) => (
+                  <button
+                    key={on ? "on" : "off"}
+                    type="button"
+                    aria-pressed={plansAutoApprove === on}
+                    className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
+                    disabled={plansAutoApprove === null}
+                    onClick={() => pickPlansAutoApprove(on)}
+                  >
+                    {on ? "On" : "Off"}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           {category === "web" && (
             <>
               <section className="settings-card">
@@ -1654,30 +1682,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                       onClick={() => pickBrowseLoop(loop)}
                     >
                       {label}
-                    </button>
-                  ))}
-                </div>
-              </section>
-
-              <section className="settings-card">
-                <h2 className="settings-label">Auto-approve plans</h2>
-                <p className="settings-meta">
-                  on, a plan the assistant writes is approved as it saves it and keeps going on its
-                  own, one task per turn, with no Approve tap. a change to the plan's tasks is
-                  approved the same way. the tap is what stops a web page from talking the assistant
-                  into new work, so leave it off unless you watch the plans it runs. off by default.
-                </p>
-                <div className="theme-picker" aria-label="Auto-approve plans">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={plansAutoApprove === on}
-                      className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
-                      disabled={plansAutoApprove === null}
-                      onClick={() => pickPlansAutoApprove(on)}
-                    >
-                      {on ? "On" : "Off"}
                     </button>
                   ))}
                 </div>
