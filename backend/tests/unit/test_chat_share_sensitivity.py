@@ -163,6 +163,8 @@ _UNTAGGED_OK = frozenset(
         "name_session",
         "request_rebuild",
         "remove_list_item",
+        # A label on the chat's own artifact: nothing past the chat itself.
+        "name_artifact",
     }
 )
 

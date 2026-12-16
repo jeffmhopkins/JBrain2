@@ -409,6 +409,9 @@ async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(
     server's own count so the estimate never ends in a jump that reads as a burst."""
     monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.02)
     async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m") as call:
+        # The live sampler starts once the row's insert lands; a count reported before that
+        # is never sampled, so on a loaded runner the trace began at 20, not 10.
+        await _until_open(wired)
         for tokens in (10, 20, 30):
             call.progress(tokens)
             await asyncio.sleep(0.08)

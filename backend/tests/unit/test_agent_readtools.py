@@ -1001,6 +1001,9 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         # the owner's REPLY into a note thread is an ordinary /chat turn, and a name
         # allowlisted with no sidecar here is a verb the reply turn can never dispatch.
         "close_reading",
+        # The chat's artifacts by name (migration 0316): its own state, no domain past it.
+        "name_artifact",
+        "find_artifacts",
         *web,
     }
     assert registry.names() == shipped
@@ -1509,6 +1512,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "public_records",
             4,
             "aa506e5826104d10d056bc22af4094565dfa998f380bf14fc3adbe452445db76",
+        ),
+        # Names, notes and keepers on a chat's artifacts, and the search over them.
+        "name_artifact.tool": (
+            "name_artifact",
+            1,
+            "087ce0fa51483badb5e8af606576586fcfe603421950be3002bfa936451cc45a",
+        ),
+        "find_artifacts.tool": (
+            "find_artifacts",
+            1,
+            "7420fc2f88775a78d48fd44a357ec720135ee01368cf40eff93921a4fdb47c28",
         ),
         "read_artifact.tool": (
             "read_artifact",

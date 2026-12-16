@@ -193,6 +193,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # YouTube transcript can be paged section-by-section across turns instead of
         # re-fetched from the top (CROSS_TURN_TOOL_RESULTS_PLAN.md).
         "read_artifact",
+        # Name, note or mark as a keeper an artifact of the chat, and search them by name
+        # (migration 0316): a long chat's renders stay findable without hunting for ids.
+        "name_artifact",
+        "find_artifacts",
         # Compare two or more chat images (grabbed frames, fetched web images, attachments)
         # and show the owner a side-by-side (VIDEO_IMAGE_TOOLS_PLAN.md). For a model that cannot
         # see; one that can gets `view_images` instead (`toolregistry.vision_hidden`).
