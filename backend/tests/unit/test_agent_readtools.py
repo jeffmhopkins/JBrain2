@@ -1546,8 +1546,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
         "generate_music.tool": (
             "generate_music",
-            4,
-            "46530c652650e100b9e42c1b21fd7493bf563ff4a84bd07b0c816f612ac3aa8d",
+            5,
+            "96ab89dc816ef8df0355e9b17907052985fa7ca137a4baa8b0040549677f4251",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1593,8 +1593,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # Watch a render or an attached video, a span at a time.
         "watch_video.tool": (
             "watch_video",
-            1,
-            "167b7ade189ff870cff78caeb7b642c941faff903558db03d3bf6f26f6bf1902",
+            2,
+            "49f24956736ec095eab38aec407e3e07b3a491961d495fa49ace6d2c2c7631aa",
         ),
         "analyze_stream.tool": (
             "analyze_stream",
@@ -1620,6 +1620,16 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "ocr",
             1,
             "6c1b3d3f9c1516c974da84949fe45adcc687b4fe3eb1f01f078936f7734b927b",
+        ),
+        "check_ai_image.tool": (
+            "check_ai_image",
+            1,
+            "fc59a103e672c382205eaf1e1143a07896a56b17bbe0458590a478191e35f8a9",
+        ),
+        "check_ai_text.tool": (
+            "check_ai_text",
+            1,
+            "79c14dfa4b575705129a49c52f2da2d2b20557c018dd9c71e3e9e6062c44bf5e",
         ),
         "query_server_metrics.tool": (
             "query_server_metrics",

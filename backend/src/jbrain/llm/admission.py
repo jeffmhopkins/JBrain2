@@ -65,14 +65,19 @@ class Reservation:
     phase: Phase
     host_gb: float
     device_gb: float
-    # `model` or `coder` (a sandbox's declared memory). Admission counts every kind the same;
-    # only the model reconcile and the TTL expiry tell them apart.
+    # `model`, `coder` (a sandbox's declared memory) or `sidecar` (a CPU check's peak, e.g.
+    # the AI detectors). Admission counts every kind the same; only the model reconcile and
+    # the TTL expiry tell them apart.
     kind: str = "model"
 
 
 # The reservation kinds (`model_reservations.kind`).
 KIND_MODEL = "model"
 KIND_CODER = "coder"
+# A short CPU job outside llama-swap that charges its peak for its own life and discharges
+# in a `finally`. It stays PLANNED, so the PLANNED TTL is its crash backstop and the startup
+# reconcile (settled rows only) never judges it.
+KIND_SIDECAR = "sidecar"
 
 
 class Layer(enum.StrEnum):

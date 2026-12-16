@@ -332,6 +332,7 @@ services:
       radio:
       sandbox:
       video:
+      aidetect:
       panel:
       browser:
       fetchers:
@@ -1199,6 +1200,31 @@ services:
       RAPIDOCR_IDLE_TTL_SECONDS: ${RAPIDOCR_IDLE_TTL_SECONDS:-300}
     networks: [internal]
 
+  # The on-box "was this made by AI?" detectors (deploy/aidetect/server.py): two open image
+  # models today, behind http://aidetect:8000 (JBRAIN_AIDETECT_URL; empty drops the
+  # `check_ai_image` tool and the viewer's button). CPU only, no GPU. It loads ONE model at
+  # a time, only while a check runs, and frees it after: measured ~0.05 GB before the first
+  # check, a ~3.2 GB process peak during one, ~0.6 GB after. The container's own meter reads
+  # up to ~3.9 GB because it also counts the weights' page cache, which the kernel reclaims
+  # first; mem_limit sits above both, so a check can never press on the LLMs' share of RAM
+  # by more than this. Holds no owner data and keeps nothing it is shown: `internal`,
+  # read-only.
+  aidetect:
+    logging: *logbound
+    image: jbrain2-aidetect:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.aidetect
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: ${AIDETECT_MEM_LIMIT:-5g}
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [aidetect]
+
   # General-purpose HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b). The canvas
   # tools are its first caller, not its owner: any tool that wants a flowchart, a table or a
   # report card renders through here instead of shipping model-authored markup to the PWA,
@@ -1591,6 +1617,11 @@ networks:
   # renderer executes model-authored pages over owner images and audio; with no gateway and
   # no other member, a page has nowhere to send them.
   video:
+    internal: true
+  # EGRESS-FREE by declaration, same as `sandbox`: only `aidetect` + `api` join it. The
+  # detectors parse whatever image the owner hands them; with no gateway and no other
+  # member, a parser bug there reaches nothing.
+  aidetect:
     internal: true
   # EGRESS-FREE by declaration, same as `render` and `radio`: only `endpoint` + `api`
   # join it. The panel flasher writes a bootloader to a device the owner cannot recover

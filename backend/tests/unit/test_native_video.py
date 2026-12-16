@@ -126,10 +126,15 @@ async def _run(router: LlmRouter, blobs: FakeBlobs, clipper, **kw: Any):
 # --- the gate ------------------------------------------------------------------------------
 
 
-def test_only_flash_next_declares_video() -> None:
+def test_the_pooled_models_declare_video_at_one_frame_a_second() -> None:
     with_video = [m.id for m in local_catalog.CATALOG if m.supports_video]
-    assert with_video == ["qwen3.8-flash-next"]
+    assert with_video == ["qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"]
     assert local_catalog.supports_video("qwen3.8-flash-next")
+    assert local_catalog.supports_video("qwen4-35b-a3b-q8e")
+    # The engine samples every clip at the rate the slot charge assumes.
+    for model_id in with_video:
+        args = local_catalog._BY_ID[model_id].extra_server_args
+        assert args[args.index("--video-fps") + 1] == f"{slot_roles.VIDEO_FPS:g}"
     assert not local_catalog.supports_video("qwen3.8-27b")
     assert not local_catalog.supports_video("not-in-the-catalog")
 

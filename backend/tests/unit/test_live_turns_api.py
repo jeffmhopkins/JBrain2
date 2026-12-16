@@ -519,7 +519,9 @@ def test_a_range_past_the_ring_reads_the_host_history(
     client.get("/api/ops/vitals/history?seconds=9999999")
 
     assert day["step_seconds"] == 288
-    assert day["samples"] == [{"at_ms": 1797156000000, "gpu": 40.0, "gpu_max": 97.0}]
+    assert day["samples"] == [
+        {"at_ms": 1797156000000, "gpu": 40.0, "gpu_max": 97.0, "prefill": None}
+    ]
     assert round(asked[0]) == 86400
     assert round(asked[1]) == 7 * 86400
 

@@ -123,10 +123,24 @@ def build_music_make_handlers(
             )
         except _RENDER_ERRORS as exc:
             return _failure(exc)
-        checking = lyric_checker is not None and lyric_checker.wants(row)
-        if checking and lyric_checker is not None:
-            lyric_checker.start(ctx.session, str(row.id))
-        return _shown(row, checking=checking)
+        if lyric_checker is None or not lyric_checker.wants(row):
+            return _shown(row)
+        # The song isn't finished until jerv knows which lines it sang: holding the call for
+        # the check lets the turn offer another take instead of calling a short song done.
+        key = str(row.id)
+        lyric_checker.start(ctx.session, key)
+        if ctx.emit_progress is not None:
+            ctx.emit_progress(0, 0, None, "Checking the lyrics")
+        if not await lyric_checker.wait(key, _LYRICS_WAIT_S):
+            return _shown(row, checking=True)
+        async with scoped_session(maker, ctx.session) as session:
+            checked = await repo.get(session, key)
+        found = checked.lyric_check if checked else None
+        if not found or found.get("state") not in ("done", "failed"):
+            # The check ended without storing a verdict (it logged why): leave it to
+            # track_lyrics rather than return a result that reads as complete.
+            return _shown(row, checking=True)
+        return _shown(row, check=found)
 
     async def make_loop_tool(arguments: dict, ctx: ToolContext) -> str:
         source_id = str(arguments.get("source_music_id") or "").strip()
@@ -248,6 +262,8 @@ def build_music_make_handlers(
 
 # A tool call holds the turn; past this the model is told to ask again.
 _LYRICS_WAIT_S = 90.0
+# Skipped lines named in generate_music's result; the rest are counted.
+_VERDICT_LINES = 6
 # An 8 min song is a couple of thousand words; more than this is a transcript gone wild.
 _WORDS_CAP = 2500
 
@@ -615,7 +631,7 @@ def music_view(row: GeneratedMusic) -> ViewPayload:
     )
 
 
-def _shown(row: GeneratedMusic, *, checking: bool = False) -> ToolOutput:
+def _shown(row: GeneratedMusic, *, checking: bool = False, check: dict | None = None) -> ToolOutput:
     metre = _METRE_LABELS.get(row.timesignature, row.timesignature)
     sung = f"sung in {row.language}" if row.lyrics else "instrumental"
     summary = (
@@ -634,11 +650,43 @@ def _shown(row: GeneratedMusic, *, checking: bool = False) -> ToolOutput:
             " which lines were sung or skipped and when, before you tell the owner it is"
             " complete."
         )
-    return ToolOutput(
-        summary,
-        view=music_view(row),
-        result_brief=f"{row.duration_s:g} s · {row.bpm} BPM",
+    brief = f"{row.duration_s:g} s · {row.bpm} BPM"
+    if check is not None:
+        summary += " " + lyrics_verdict(check)
+        if check.get("state") == "done":
+            brief += f" · {lyrics_brief(check)}"
+    return ToolOutput(summary, view=music_view(row), result_brief=brief)
+
+
+def lyrics_verdict(found: dict) -> str:
+    """The finished check in a few sentences for generate_music's result: what was sung,
+    the skipped lines by text, and what to offer; track_lyrics has the times."""
+    if found.get("state") == "failed":
+        return (
+            f"The lyric check couldn't run ({found.get('error') or 'unknown reason'}), so"
+            " whether every line was sung is unknown; track_lyrics can try again."
+        )
+    lines = found.get("lines") or []
+    if not lines:
+        return "The lyric check found no sung lines to compare; track_lyrics has what it heard."
+    skipped = [ln for ln in lines if ln.get("status") == "skipped"]
+    changed = [ln for ln in lines if ln.get("status") == "changed"]
+    coverage = round(float(found.get("coverage") or 0) * 100)
+    said = (
+        f"The box listened to it: {coverage}% of {len(lines)} lyric lines sung"
+        f" ({len(changed)} changed, {len(skipped)} skipped); the card shows the same."
     )
+    if skipped:
+        missing = "; ".join(f'"{ln.get("text")}"' for ln in skipped[:_VERDICT_LINES])
+        more = len(skipped) - _VERDICT_LINES
+        said += f" Skipped: {missing}" + (f" and {more} more." if more > 0 else ".")
+        said += (
+            " Tell the owner which lines were left out and offer another take (a new seed),"
+            " or a longer track if the song is tight for its length; do not call it complete."
+        )
+    else:
+        said += " Every line was sung."
+    return said + " track_lyrics has each line's times."
 
 
 def _shown_loop(row: GeneratedMusic, score: looper.SeamScore, start_s: float) -> ToolOutput:

@@ -1526,7 +1526,7 @@ def test_chat_attachments_ride_the_final_user_message(
     assert type(final).__name__ == "UserMessage"
     assert final.images == ()
     assert "message above" in final.text
-    assert "[notes.txt]:" in final.text and "some notes" in final.text
+    assert "[notes.txt, id " in final.text and "some notes" in final.text
 
 
 def test_chat_carries_a_recent_prior_image_back_into_view(
@@ -2855,7 +2855,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v86") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v87") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def _note_write_registry() -> ToolRegistry:

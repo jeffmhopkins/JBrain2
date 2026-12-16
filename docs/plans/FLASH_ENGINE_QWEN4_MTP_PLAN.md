@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-12 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
+> **Status:** In progress · **Last verified:** 2026-12-16 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4
@@ -366,7 +366,9 @@ estimate.
 - **Vision and video on mainline Vulkan are unproven for Qwen4.** Images should work via the
   Qwen3-VL ViT path; video has only a template placeholder. While Qwen4 is selected every local
   call — vision included — remaps to it, so an image failure blocks selecting it; a video failure
-  only leaves `supports_video` off.
+  only leaves `supports_video` off. *Settled 2026-12-16:* a 13 s, 1.2 MB phone clip sent to the
+  q8e build at one frame a second answered accurately in 44 s (11.6k prompt tokens), so Qwen4's
+  entries declare `supports_video` and inherit Flash-Next's `--video-fps 1`.
 - **The pin bump re-rolls Flash-Next**, which the box runs today. Q1 is gated on its own
   re-qualification and reverts cleanly.
 - **Quantized KV.** #33682 (decode slows with depth under quantized KV) and drluoto's report that

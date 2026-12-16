@@ -1621,6 +1621,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         transcribe_enabled="transcribe" in get_agent_registry(request),
         can_see_images=can_see_images,
         video_enabled="analyze_video" in get_agent_registry(request),
+        watch_video=model_sees_video and "watch_video" in get_agent_registry(request),
         inline_video_ids=frozenset(c.info.id for c in live_clips),
     )
     attach_text = content.extra_text

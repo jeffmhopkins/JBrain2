@@ -150,6 +150,25 @@ async def test_video_becomes_a_transcribe_hint_not_inline_bytes() -> None:
     assert "binary-video" not in text  # the bytes are not decoded inline
 
 
+async def test_a_long_video_points_a_video_model_at_watch_video() -> None:
+    repo, blobs = FakeRepo(), FakeBlobs()
+    aid = repo.add("video/mp4", "sha-vid", filename="long.mp4")
+    for watch, wanted, absent in (
+        (True, "watch_video", "analyze_video"),
+        (False, "analyze_video", "watch_video"),
+    ):
+        content = await build_attachment_content(
+            repo,  # type: ignore[arg-type]
+            blobs,  # type: ignore[arg-type]
+            CTX,
+            [aid],
+            video_enabled=not watch,
+            watch_video=watch,
+        )
+        assert aid in content.extra_text and wanted in content.extra_text
+        assert absent not in content.extra_text
+
+
 async def test_image_becomes_one_llm_image() -> None:
     repo, blobs = FakeRepo(), FakeBlobs()
     blobs.put("sha-img", b"\x89PNG-bytes")
@@ -246,9 +265,21 @@ async def test_pdf_yields_page_images_and_extracted_text() -> None:
     # One PNG per page for vision…
     assert len(images) == 2
     assert all(im.media_type == "image/png" for im in images)
-    # …and each page's text layer, labeled with filename + page number.
-    assert "[report.pdf, page 1]:" in text and "page one text" in text
+    # …and each page's text layer, labeled with filename + page number (the first page
+    # also with the id, for a tool that reads the file itself).
+    assert f"[report.pdf, page 1, id {aid}]:" in text and "page one text" in text
     assert "[report.pdf, page 2]:" in text and "page two text" in text
+
+
+async def test_pdf_id_rides_the_first_page_with_text() -> None:
+    doc = pymupdf.open()
+    doc.new_page()  # a cover with no text layer
+    doc.new_page().insert_text((72, 72), "body text")
+    repo, blobs = FakeRepo(), FakeBlobs()
+    blobs.put("sha-pdf2", doc.tobytes())
+    aid = repo.add("application/pdf", "sha-pdf2", filename="scan.pdf")
+    _images, text = await _build(repo, blobs, [aid])
+    assert f"[scan.pdf, page 2, id {aid}]:" in text
 
 
 async def test_text_file_becomes_a_labeled_text_block() -> None:
@@ -257,7 +288,7 @@ async def test_text_file_becomes_a_labeled_text_block() -> None:
     aid = repo.add("text/plain", "sha-txt", filename="notes.txt")
     images, text = await _build(repo, blobs, [aid])
     assert images == []
-    assert text == "[notes.txt]:\nhello\nworld"
+    assert text == f"[notes.txt, id {aid}]:\nhello\nworld"
 
 
 async def test_json_and_csv_decode_as_text() -> None:
@@ -267,8 +298,8 @@ async def test_json_and_csv_decode_as_text() -> None:
     jid = repo.add("application/json", "sha-json", filename="d.json")
     cid = repo.add("text/csv", "sha-csv", filename="d.csv")
     _images, text = await _build(repo, blobs, [jid, cid])
-    assert '[d.json]:\n{"k": 1}' in text
-    assert "[d.csv]:\na,b\n1,2" in text
+    assert f'[d.json, id {jid}]:\n{{"k": 1}}' in text
+    assert f"[d.csv, id {cid}]:\na,b\n1,2" in text
 
 
 async def test_missing_or_out_of_scope_id_is_skipped_not_crashed() -> None:

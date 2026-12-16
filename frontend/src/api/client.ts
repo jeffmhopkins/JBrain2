@@ -205,6 +205,9 @@ export interface VitalsHistorySample {
   gpu: number | null;
   /** A downsampled point's peak; absent on one-second samples. */
   gpu_max?: number | null;
+  /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
+   *  on the host history's downsampled points. */
+  prefill?: number | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the
@@ -4247,6 +4250,16 @@ export interface EditImageRequest {
   /** An edit catalog id; absent is the standard 4B. */
   model?: string | null;
   freeLlm?: boolean;
+}
+
+/** The image viewer's "Is this AI?" check (`POST /ai-check/image`): two open detectors on
+ * the box score the picture. `verdict` is unanimous-or-uncertain; `summary` is the same
+ * reading jerv's check_ai_image tool returns. */
+export interface AiImageCheck {
+  verdict: "likely_ai" | "likely_not_ai" | "uncertain";
+  models: { name: string; probability: number; flagged: boolean }[];
+  caveats: string[];
+  summary: string;
 }
 
 /** The Image launcher's writing help (`POST /images/assist`). Snake case like Music's: the
@@ -9966,6 +9979,17 @@ export const api = {
   async assistImage(body: ImageAssistRequest): Promise<string> {
     const response = await request("/api/images/assist", jsonInit("POST", body));
     return ((await response.json()) as { text: string }).text;
+  },
+
+  /** Ask the box's AI-image detectors about a picture's bytes. Slow on purpose: each
+   * detector is loaded, run and freed in turn, so a check takes tens of seconds. */
+  async checkAiImage(image: Blob): Promise<AiImageCheck> {
+    const response = await request("/api/ai-check/image", {
+      method: "POST",
+      headers: { "Content-Type": image.type || "application/octet-stream" },
+      body: image,
+    });
+    return (await response.json()) as AiImageCheck;
   },
 
   // Row-only: the owner-only row goes; the blob is content-addressed/keep-all

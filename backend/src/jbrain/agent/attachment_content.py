@@ -85,12 +85,26 @@ def _text_block(info: AttachmentInfo, data: bytes) -> _Converted:
     body = data.decode("utf-8", errors="replace").strip()
     if not body:
         return _Converted(images=[], text_blocks=[])
-    return _Converted(images=[], text_blocks=[f"[{info.filename}]:\n{body}"])
+    # The id rides the label so a tool that reads the file itself (check_ai_text) can be
+    # pointed at it instead of the model retyping the text.
+    return _Converted(images=[], text_blocks=[f"[{info.filename}, id {info.id}]:\n{body}"])
 
 
-def _video_block(info: AttachmentInfo, *, transcribe_enabled: bool) -> _Converted:
+def _video_block(
+    info: AttachmentInfo, *, transcribe_enabled: bool, watch: bool = False
+) -> _Converted:
     # A clip short enough for jerv to watch inline never reaches here (its anchor note says
     # so); this one is longer, or the chat model takes no video, so a separate call reads it.
+    if watch:
+        # A model that takes video watches a longer clip itself, a span at a time.
+        return _Converted(
+            images=[],
+            text_blocks=[
+                f'[attached video "{info.filename}" — its id is {info.id}: it is too long to'
+                " show here whole, so watch it yourself with watch_video (source_attachment_id),"
+                " the whole of it at the defaults first, then any part closer]"
+            ],
+        )
     note = (
         f'[attached video "{info.filename}" — its id is {info.id}: pass it as '
         "source_attachment_id to analyze_video, with the owner's question, to see what it "
@@ -134,7 +148,12 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
             page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
             if page_text:
-                text_blocks.append(f"[{info.filename}, page {number}]:\n{page_text}")
+                # The id rides the first label written, so a PDF whose first page is a
+                # scan or a cover still names it.
+                label = f"{info.filename}, page {number}" + (
+                    "" if text_blocks else f", id {info.id}"
+                )
+                text_blocks.append(f"[{label}]:\n{page_text}")
         if doc.page_count > page_cap:
             text_blocks.append(
                 f"[{info.filename}]: showing the first {page_cap} of {doc.page_count} pages."
@@ -166,6 +185,7 @@ def _convert_one(
     transcribe_enabled: bool,
     can_see_images: bool,
     video_enabled: bool = False,
+    watch_video: bool = False,
 ) -> _Converted:
     """Route one attachment to its conversion by media type. CPU-bound for PDFs, so
     the caller invokes this off the event loop (asyncio.to_thread)."""
@@ -182,8 +202,8 @@ def _convert_one(
         # surface its id (and whether it's actionable) instead.
         return _media_block(info, kind="audio", transcribe_enabled=transcribe_enabled)
     if info.media_type.startswith("video/"):
-        if video_enabled:
-            return _video_block(info, transcribe_enabled=transcribe_enabled)
+        if video_enabled or watch_video:
+            return _video_block(info, transcribe_enabled=transcribe_enabled, watch=watch_video)
         # Same as audio: unreadable inline, but transcribable (the gateway extracts
         # the audio track) — surface its id pointing at the transcribe tool.
         return _media_block(info, kind="video", transcribe_enabled=transcribe_enabled)
@@ -306,6 +326,7 @@ async def build_attachment_content(
     transcribe_enabled: bool = True,
     can_see_images: bool = False,
     video_enabled: bool = False,
+    watch_video: bool = False,
     inline_video_ids: frozenset[str] = frozenset(),
 ) -> AttachmentContent:
     """The turn's attachments converted for the model, in request order.
@@ -326,7 +347,8 @@ async def build_attachment_content(
     analyze_image by id. Defaults False — the safe, text-only wording for any caller that
     can't vouch for vision.
 
-    `video_enabled` (analyze_video is in the registry) points a video's note at it;
+    `video_enabled` (analyze_video is in the registry) points a video's note at it, and
+    `watch_video` (the turn's model takes video and holds watch_video) at watching it instead;
     `inline_video_ids` are videos the caller sends inline, whose note rides their anchor
     instead, so they get none here.
     """
@@ -353,6 +375,7 @@ async def build_attachment_content(
                         transcribe_enabled=transcribe_enabled,
                         can_see_images=can_see_images,
                         video_enabled=video_enabled,
+                        watch_video=watch_video,
                     ).text_blocks
                 )
             continue
