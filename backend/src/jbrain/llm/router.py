@@ -1650,6 +1650,7 @@ class LlmRouter:
         chat_key: str | None = None,
         exact_slot: int | None = None,
         fill_slot: bool = False,
+        stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
         is recorded once from the closing LlmTurn — the streamed text chunks
@@ -1657,7 +1658,9 @@ class LlmRouter:
         model's reasoning for this turn (gated to reasoning-capable models, like
         `converse`); `spec_override` steers the MODEL (the per-conversation pick),
         outranking the resolved route. `chat_key` and `exact_slot` choose the slot as in
-        `converse`."""
+        `converse`. `stop_args` is the caller's own watch on tool-call arguments: when it
+        returns True the stream is dropped as `repetition`, exactly as the router's own loop
+        watch drops one, whatever the budget."""
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
@@ -1686,6 +1689,7 @@ class LlmRouter:
             exact_slot=exact_slot,
             slot=slot,
             fill_slot=fill_slot,
+            stop_args=stop_args,
         )
         try:
             async with contextlib.aclosing(inner):
@@ -1713,6 +1717,7 @@ class LlmRouter:
         exact_slot: int | None = None,
         slot: int | None = None,
         fill_slot: bool = False,
+        stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
         final: LlmTurn | None = None
@@ -1848,14 +1853,22 @@ class LlmRouter:
                         argued += len(part.text)
                         call.progress(written // 4)
                     yield part
-                    if watch is None or isinstance(part, LlmTurn):
+                    if isinstance(part, LlmTurn):
                         continue
                     looping = (
-                        args_watch.feed(part.text)
-                        if isinstance(part, ToolCallChunk) and args_watch is not None
-                        else watch.feed(part.text)
+                        stop_args is not None
+                        and isinstance(part, ToolCallChunk)
+                        and stop_args(part)
                     )
-                    if looping or pin.out_of_room():
+                    if watch is None and not looping:
+                        continue
+                    if watch is not None and not looping:
+                        looping = (
+                            args_watch.feed(part.text)
+                            if isinstance(part, ToolCallChunk) and args_watch is not None
+                            else watch.feed(part.text)
+                        )
+                    if looping or (watch is not None and pin.out_of_room()):
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
