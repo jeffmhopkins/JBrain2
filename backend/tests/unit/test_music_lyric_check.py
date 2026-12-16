@@ -525,6 +525,26 @@ async def test_generate_music_hands_a_long_check_to_track_lyrics(
     await checker.wait(str(SOURCE), 5)
 
 
+async def test_generate_music_does_not_call_a_song_done_when_the_check_stored_nothing() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(_heard("the kettle")), _Router())
+
+    async def broken(*a: Any) -> None:
+        raise RuntimeError("db down")
+
+    repo.set_lyric_check = broken  # type: ignore[method-assign]
+    out = await _generate(row, checker, repo)({"prompt": "folk", "lyrics": SONG}, _ctx())
+    assert "call track_lyrics with this music_id" in str(out)
+
+
+def test_the_verdict_names_six_skipped_lines_and_counts_the_rest() -> None:
+    lines = [{"n": i, "status": "skipped", "text": f"line {i}"} for i in range(8)]
+    said = musicmaketools.lyrics_verdict({"state": "done", "coverage": 0, "lines": lines})
+    assert '"line 5"' in said and '"line 6"' not in said and "and 2 more." in said
+    empty = musicmaketools.lyrics_verdict({"state": "done", "coverage": 0, "lines": []})
+    assert "Every line was sung" not in empty
+
+
 async def test_generate_music_without_whisper_does_not_wait() -> None:
     row = _sung_row()
     out = await _generate(row, None, _Repo({}))({"prompt": "folk", "lyrics": SONG}, _ctx())

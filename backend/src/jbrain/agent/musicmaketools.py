@@ -135,7 +135,12 @@ def build_music_make_handlers(
             return _shown(row, checking=True)
         async with scoped_session(maker, ctx.session) as session:
             checked = await repo.get(session, key)
-        return _shown(row, check=checked.lyric_check if checked else None)
+        found = checked.lyric_check if checked else None
+        if not found or found.get("state") not in ("done", "failed"):
+            # The check ended without storing a verdict (it logged why): leave it to
+            # track_lyrics rather than return a result that reads as complete.
+            return _shown(row, checking=True)
+        return _shown(row, check=found)
 
     async def make_loop_tool(arguments: dict, ctx: ToolContext) -> str:
         source_id = str(arguments.get("source_music_id") or "").strip()
@@ -661,9 +666,9 @@ def lyrics_verdict(found: dict) -> str:
             f"The lyric check couldn't run ({found.get('error') or 'unknown reason'}), so"
             " whether every line was sung is unknown; track_lyrics can try again."
         )
-    if found.get("state") != "done":
-        return ""
     lines = found.get("lines") or []
+    if not lines:
+        return "The lyric check found no sung lines to compare; track_lyrics has what it heard."
     skipped = [ln for ln in lines if ln.get("status") == "skipped"]
     changed = [ln for ln in lines if ln.get("status") == "changed"]
     coverage = round(float(found.get("coverage") or 0) * 100)
