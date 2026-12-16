@@ -67,7 +67,11 @@ export function Lightbox({
     checking.current = target;
     setCheck({ kind: "running" });
     try {
-      const picture = await (await fetch(target, { credentials: "same-origin" })).blob();
+      const response = await fetch(target, { credentials: "same-origin" });
+      // An expired session or a missing blob answers with an error page, which the
+      // detectors would score as if it were the picture.
+      if (!response.ok) throw new Error("Couldn't load this image to check it.");
+      const picture = await response.blob();
       const result = await api.checkAiImage(picture);
       if (checking.current === target) setCheck({ kind: "done", result });
     } catch (err) {

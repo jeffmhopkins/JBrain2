@@ -2,10 +2,15 @@
 shape, and map every failure to AiDetectError, telling a refused input from an unavailable
 service. HTTP is faked with MockTransport, so no network."""
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 
+from jbrain.llm.admission import KIND_SIDECAR
+from jbrain.llm.gpu_guard import GpuBudgetError
 from jbrain.vision import AiDetectClient, AiDetectError, AiDetectResult, ModelScore
+from jbrain.vision.aidetect import PEAK_GB
 
 _OK = {
     "verdict": "likely_ai",
@@ -60,6 +65,7 @@ async def test_a_refused_image_is_refused_not_unavailable(status: int, says: str
     with pytest.raises(AiDetectError) as caught:
         await client.detect_image(b"x")
     assert caught.value.refused
+    assert caught.value.status == status
     assert says in caught.value.user_message
 
 
@@ -142,3 +148,74 @@ async def test_a_memory_refusal_says_the_box_is_short_on_memory() -> None:
     assert not caught.value.refused
     assert "short on memory" in caught.value.user_message
     assert "16.0 GB free" in caught.value.user_message
+
+
+class _Ledger:
+    """A fake reservation ledger: records the charge, admits or refuses as told."""
+
+    def __init__(self, *, admit: bool = True, busy: bool = False) -> None:
+        self.admit, self.busy = admit, busy
+        self.charged: list[tuple[str, float, str]] = []
+        self.discharged: list[str | None] = []
+
+    async def charge(self, served_model: str, *, host_gb: float, device_gb: float, kind: str = ""):  # type: ignore[no-untyped-def]
+        if self.busy:
+            raise GpuBudgetError("lock timeout")
+        self.charged.append((served_model, host_gb, kind))
+        return SimpleNamespace(
+            decision=SimpleNamespace(admitted=self.admit, reason="no room"),
+            instance_id="row-1",
+        )
+
+    async def discharge(self, instance_id: str | None) -> None:
+        self.discharged.append(instance_id)
+
+
+def _ledgered(handler, ledger: _Ledger) -> AiDetectClient:  # type: ignore[no-untyped-def]
+    return AiDetectClient(
+        "http://aidetect:8000", transport=httpx.MockTransport(handler), ledger=ledger
+    )
+
+
+async def test_a_check_holds_a_ledger_row_for_its_whole_life() -> None:
+    ledger = _Ledger()
+    held: list[list[str | None]] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        held.append(list(ledger.discharged))
+        return httpx.Response(200, json=_OK)
+
+    await _ledgered(handle, ledger).detect_image(b"img", "image/png")
+    assert ledger.charged == [("aidetect", PEAK_GB, KIND_SIDECAR)]
+    assert held == [[]], "the row must still be held while the sidecar scores"
+    assert ledger.discharged == ["row-1"]
+
+
+async def test_the_row_is_released_when_the_sidecar_fails() -> None:
+    ledger = _Ledger()
+    with pytest.raises(AiDetectError):
+        await _ledgered(lambda r: httpx.Response(500), ledger).detect_image(b"img")
+    assert ledger.discharged == ["row-1"]
+
+
+async def test_a_ledger_refusal_never_reaches_the_sidecar() -> None:
+    ledger = _Ledger(admit=False)
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json=_OK)
+
+    with pytest.raises(AiDetectError) as err:
+        await _ledgered(handle, ledger).detect_image(b"img")
+    assert calls == []
+    assert "short on memory" in err.value.user_message
+    assert ledger.discharged == ["row-1"], "a shadow ledger's refused row is dropped too"
+
+
+async def test_a_busy_box_lock_reads_as_busy() -> None:
+    with pytest.raises(AiDetectError) as err:
+        await _ledgered(lambda r: httpx.Response(200, json=_OK), _Ledger(busy=True)).detect_image(
+            b"img"
+        )
+    assert "busy" in err.value.user_message

@@ -42,6 +42,7 @@ import json
 import logging
 import math
 import os
+import warnings
 from collections.abc import Callable
 from typing import Any
 
@@ -143,14 +144,30 @@ def combine(models: list[dict[str, Any]]) -> str:
     return "uncertain"
 
 
+# The formats a phone, a browser or a generator hands out. Pillow would otherwise sniff
+# and parse dozens more, each one more parser for an untrusted upload to reach.
+_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP", "TIFF")
+
+
 def decode(data: bytes) -> Image.Image:
-    """The image upright and in RGB, or ValueError for anything that isn't one."""
+    """The image upright and in RGB, or ValueError for anything that isn't one.
+
+    Pillow only WARNS between MAX_IMAGE_PIXELS and twice that; the warning is raised here,
+    so an image past the cap is refused, never decoded into a few hundred MB first."""
     try:
-        img = Image.open(io.BytesIO(data))
-        img.load()
-    except (OSError, Image.DecompressionBombError, SyntaxError) as exc:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            img = Image.open(io.BytesIO(data), formats=_FORMATS)
+            img.load()
+            return ImageOps.exif_transpose(img).convert("RGB")
+    except (
+        OSError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        SyntaxError,
+        ValueError,
+    ) as exc:
         raise ValueError("could not decode image") from exc
-    return ImageOps.exif_transpose(img).convert("RGB")
 
 
 # Smaug's training geometry: shorter side to 576 (or up to 528), then 528 px crops.
@@ -294,14 +311,17 @@ def _score_once(
 async def detect_image(
     data: bytes, free_fraction: float = _DEFAULT_FREE_FRACTION
 ) -> dict[str, Any]:
-    img = decode(data)
-    w, h = img.size
-    caveats: list[str] = []
-    if min(w, h) < _SMALL_SIDE:
-        caveats.append(f"The image is small ({w}x{h}), so the scores are less reliable.")
     models: list[dict[str, Any]] = []
     short: list[NotEnoughMemory] = []
+    # Decoding under the lock, off the event loop: a decoded 80 MP photo is ~240 MB, so a
+    # burst of uploads decoded side by side outside it would be the residency spike the lock
+    # exists to prevent, and a decode on the loop would stall /healthz meanwhile.
     async with _SERIAL:
+        img = await asyncio.to_thread(decode, data)
+        w, h = img.size
+        caveats: list[str] = []
+        if min(w, h) < _SMALL_SIDE:
+            caveats.append(f"The image is small ({w}x{h}), so the scores are less reliable.")
         for name, need, loader, run in _DETECTORS:
             try:
                 models.append(
@@ -351,13 +371,26 @@ def _free_fraction(request: Request) -> float:
     return min(0.5, max(0.05, value)) if math.isfinite(value) else _DEFAULT_FREE_FRACTION
 
 
+async def _capped_body(request: Request) -> bytes | None:
+    """The body, or None once it passes the cap: read in chunks, so an oversized upload is
+    never held whole."""
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > _MAX_BYTES:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @app.post("/detect/image")
 async def detect_image_route(request: Request) -> Response:
-    data = await request.body()
+    data = await _capped_body(request)
+    if data is None:
+        return _error(413, "image too large")
     if not data:
         return _error(400, "empty body")
-    if len(data) > _MAX_BYTES:
-        return _error(413, "image too large")
     try:
         result = await detect_image(data, _free_fraction(request))
     except ValueError as exc:

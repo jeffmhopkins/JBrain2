@@ -55,7 +55,7 @@ async def check_image(_owner: OwnerDep, request: Request) -> AiCheckOut:
     try:
         result = await client.detect_image(data, media_type)
     except AiDetectError as exc:
-        raise HTTPException(400 if exc.refused else 503, exc.user_message) from exc
+        raise HTTPException(exc.status if exc.refused else 503, exc.user_message) from exc
     return AiCheckOut(
         verdict=result.verdict,
         models=[

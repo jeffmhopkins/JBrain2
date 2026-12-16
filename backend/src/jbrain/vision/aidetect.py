@@ -10,12 +10,20 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
 import httpx
 import structlog
 
+from jbrain.llm.admission import KIND_SIDECAR
+from jbrain.llm.gpu_guard import GpuBudgetError
+
 log = structlog.get_logger()
+
+# What one check holds at its peak: the bigger detector's load (Smaug, measured 3.0-3.15 GB
+# on a 12 MP photo), rounded up. The sidecar serializes its models, so one check never holds
+# two, and this is also what its own admission asks for.
+PEAK_GB = 3.5
 
 # A check loads each model from disk, scores, and frees it (the sidecar keeps nothing
 # resident), so a cold check is tens of seconds on a busy box, not the OCR's one or two.
@@ -25,6 +33,16 @@ Verdict = Literal["likely_ai", "likely_not_ai", "uncertain"]
 _VERDICTS: frozenset[str] = frozenset({"likely_ai", "likely_not_ai", "uncertain"})
 
 
+class _Ledger(Protocol):
+    """The slice of `ReservationLedger` a check uses: one row for the check's life."""
+
+    async def charge(
+        self, served_model: str, *, host_gb: float, device_gb: float, kind: str = ...
+    ) -> object: ...
+
+    async def discharge(self, instance_id: str | None) -> None: ...
+
+
 class AiDetectError(RuntimeError):
     """The check could not be done: the sidecar is unconfigured, unreachable, or answered
     with an error or a malformed body. `user_message` is safe to show the owner; `refused`
@@ -32,9 +50,17 @@ class AiDetectError(RuntimeError):
     the same bytes would fail the same way."""
 
     def __init__(
-        self, message: str, *, user_message: str | None = None, refused: bool = False
+        self,
+        message: str,
+        *,
+        user_message: str | None = None,
+        refused: bool = False,
+        status: int = 400,
     ) -> None:
         super().__init__(message)
+        # The HTTP status a refusal maps to (400 unreadable, 413 too large), so the api
+        # hands the PWA the sidecar's own answer rather than flattening both to 400.
+        self.status = status
         self.user_message = user_message or "The on-box AI detector isn't available right now."
         self.refused = refused
 
@@ -59,7 +85,13 @@ class AiDetectClient:
     Every request carries the box's free-RAM floor (the LLM evictor's live "Free-RAM
     headroom" setting, read per call, else `default_fraction`), and the sidecar loads a
     model only if its peak leaves that floor free. One floor for the whole box, so a check
-    and an LLM load never disagree about how much room there is."""
+    and an LLM load never disagree about how much room there is.
+
+    With a `ledger`, a check also holds a reservation row for its whole life. The sidecar's
+    own read of free memory is only right at the instant it reads it: an LLM load admitted a
+    second later would see the room before the detector allocated it. The row is what the
+    LLM admission reads, so the two can't both pass on the same free gigabytes. A refused
+    row refuses the check (it never evicts a model to make room for one)."""
 
     def __init__(
         self,
@@ -68,11 +100,13 @@ class AiDetectClient:
         *,
         default_fraction: float = 0.15,
         fraction_loader: Callable[[], Awaitable[float | None]] | None = None,
+        ledger: _Ledger | None = None,
     ):
         self._base_url = base_url.rstrip("/")
         self._transport = transport
         self._default_fraction = default_fraction
         self._fraction_loader = fraction_loader
+        self._ledger = ledger
 
     async def _free_fraction(self) -> float:
         if self._fraction_loader is not None:
@@ -97,6 +131,34 @@ class AiDetectClient:
         if not data:
             raise AiDetectError("empty image", user_message="That image is empty.", refused=True)
         fraction = await self._free_fraction()
+        instance = await self._reserve()
+        try:
+            return await self._post(data, media_type, fraction)
+        finally:
+            if self._ledger is not None:
+                await self._ledger.discharge(instance)
+
+    async def _reserve(self) -> str | None:
+        if self._ledger is None:
+            return None
+        try:
+            charge = await self._ledger.charge(
+                "aidetect", host_gb=PEAK_GB, device_gb=PEAK_GB, kind=KIND_SIDECAR
+            )
+        except GpuBudgetError as exc:
+            raise AiDetectError("the box lock was busy", user_message=_BUSY_MESSAGE) from exc
+        decision = getattr(charge, "decision", None)
+        instance = getattr(charge, "instance_id", None)
+        if decision is None or not decision.admitted or instance is None:
+            # A shadow ledger writes the row even when it refuses; drop it either way.
+            await self._ledger.discharge(instance)
+            raise AiDetectError(
+                f"the ledger refused the check: {getattr(decision, 'reason', '')}",
+                user_message=_SHORT_MESSAGE,
+            )
+        return instance
+
+    async def _post(self, data: bytes, media_type: str, fraction: float) -> AiDetectResult:
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 resp = await client.post(
@@ -117,17 +179,14 @@ class AiDetectClient:
                     else "That file couldn't be read as an image."
                 ),
                 refused=True,
+                status=resp.status_code,
             )
         if resp.status_code == 503 and _reason(resp) == "memory":
             body = resp.json()
             free = float(body.get("available_bytes") or 0) / 1024**3
             raise AiDetectError(
                 "aidetect skipped every model for memory",
-                user_message=(
-                    f"The box is short on memory right now ({free:.1f} GB free), so the AI"
-                    " check didn't run, to keep the language models' room. Try again once"
-                    " a model has unloaded."
-                ),
+                user_message=_SHORT_MESSAGE.replace("right now", f"right now ({free:.1f} GB free)"),
             )
         if resp.status_code != 200:
             log.warning("aidetect.failed", status=resp.status_code)
@@ -136,6 +195,13 @@ class AiDetectClient:
             return _parse(resp.json())
         except (ValueError, TypeError, KeyError) as exc:
             raise AiDetectError("aidetect returned a malformed response") from exc
+
+
+_SHORT_MESSAGE = (
+    "The box is short on memory right now, so the AI check didn't run, to keep the language"
+    " models' room. Try again once a model has unloaded."
+)
+_BUSY_MESSAGE = "The box is busy loading a model. Try the AI check again in a moment."
 
 
 def _reason(resp: httpx.Response) -> str:

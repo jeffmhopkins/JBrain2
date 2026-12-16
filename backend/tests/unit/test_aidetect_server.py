@@ -55,6 +55,29 @@ def test_decode_refuses_what_is_not_an_image(server: Any) -> None:
     assert img.mode == "RGB" and img.size == (40, 30)
 
 
+def test_decode_refuses_a_bomb_and_a_format_it_does_not_parse(server: Any) -> None:
+    # Between the cap and twice it, Pillow only warns; the sidecar refuses there too.
+    server.Image.MAX_IMAGE_PIXELS = 1_000
+    with pytest.raises(ValueError):
+        server.decode(_jpeg(40, 30))
+    server.Image.MAX_IMAGE_PIXELS = server._MAX_PIXELS
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8)).save(buf, format="ICO")
+    with pytest.raises(ValueError):
+        server.decode(buf.getvalue())
+
+
+def test_a_chunked_upload_past_the_cap_is_refused(server: Any) -> None:
+    server._MAX_BYTES = 10
+    client = TestClient(server.app)
+
+    def chunks() -> Any:
+        yield b"x" * 8
+        yield b"x" * 8
+
+    assert client.post("/detect/image", content=chunks()).status_code == 413
+
+
 def test_smaug_views_are_three_528_crops_along_the_long_side(server: Any) -> None:
     views = server.smaug_views(Image.new("RGB", (4032, 3024)))
     assert [v.size for v in views] == [(528, 528)] * 3
@@ -232,7 +255,14 @@ def test_meminfo_reads_total_and_available(server: Any) -> None:
 def test_compose_fences_the_sidecar() -> None:
     compose = yaml.safe_load((_DEPLOY / "docker-compose.yml").read_text())
     svc = compose["services"]["aidetect"]
-    assert svc["networks"] == ["internal"]
+    assert svc["networks"] == ["aidetect"]
+    assert compose["networks"]["aidetect"] == {"internal": True}
+    members = [
+        name
+        for name, other in compose["services"].items()
+        if "aidetect" in (other.get("networks") or [])
+    ]
+    assert sorted(members) == ["aidetect", "api"], "only the api may reach the detectors"
     assert "ports" not in svc
     assert svc["read_only"] is True
     assert svc["cap_drop"] == ["ALL"]

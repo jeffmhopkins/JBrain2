@@ -1,6 +1,6 @@
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../../api/client";
+import { type AiImageCheck, api } from "../../api/client";
 import { Lightbox } from "./Lightbox";
 
 afterEach(() => {
@@ -213,6 +213,46 @@ describe("Lightbox", () => {
       fireEvent.click(getByRole("button", { name: "Next image" }));
       await waitFor(() => expect(queryByText("Uncertain")).toBeNull());
       expect(getByRole("button", { name: "Is this AI?" })).toBeInTheDocument();
+    });
+
+    it("drops an answer that lands after the gallery has paged on", async () => {
+      stubImageFetch();
+      let answer: (value: AiImageCheck) => void = () => {};
+      vi.spyOn(api, "checkAiImage").mockReturnValue(
+        new Promise<AiImageCheck>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const items = [
+        { src: "/a.png", alt: "first" },
+        { src: "/b.png", alt: "second" },
+      ];
+      const { getByRole, queryByText } = render(
+        <Lightbox src="/a.png" alt="first" items={items} onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      await waitFor(() => expect(api.checkAiImage).toHaveBeenCalled());
+      fireEvent.click(getByRole("button", { name: "Next image" }));
+      answer({
+        verdict: "likely_ai",
+        models: [{ name: "smaug", probability: 0.9, flagged: true }],
+        caveats: [],
+        summary: "",
+      });
+      await Promise.resolve();
+      await waitFor(() => expect(getByRole("button", { name: "Is this AI?" })).toBeInTheDocument());
+      expect(queryByText("Likely AI")).toBeNull();
+    });
+
+    it("never scores an error page when the image will not load", async () => {
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("gone", { status: 404 }));
+      const check = vi.spyOn(api, "checkAiImage");
+      const { getByRole, findByText } = render(
+        <Lightbox src="/img.png" alt="x" onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText(/Couldn't load this image/)).toBeInTheDocument();
+      expect(check).not.toHaveBeenCalled();
     });
   });
 });

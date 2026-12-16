@@ -72,9 +72,11 @@ async def test_refusals(client: object, body: bytes, headers: dict[str, str], st
     assert fake.seen == []
 
 
-@pytest.mark.parametrize(("refused", "status"), [(True, 400), (False, 503)])
-async def test_a_sidecar_error_maps_by_whose_fault(refused: bool, status: int) -> None:
-    error = AiDetectError("x", user_message="said plainly", refused=refused)
+@pytest.mark.parametrize(
+    ("refused", "given", "status"), [(True, 400, 400), (True, 413, 413), (False, 400, 503)]
+)
+async def test_a_sidecar_error_maps_by_whose_fault(refused: bool, given: int, status: int) -> None:
+    error = AiDetectError("x", user_message="said plainly", refused=refused, status=given)
     req = _Request(FakeDetect(error), b"png", {})
     with pytest.raises(HTTPException) as caught:
         await ai_check.check_image(OWNER, req)  # type: ignore[arg-type]

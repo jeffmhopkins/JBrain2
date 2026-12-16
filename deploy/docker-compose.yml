@@ -332,6 +332,7 @@ services:
       radio:
       sandbox:
       video:
+      aidetect:
       panel:
       browser:
       fetchers:
@@ -1222,7 +1223,7 @@ services:
     pids_limit: 256
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    networks: [internal]
+    networks: [aidetect]
 
   # General-purpose HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b). The canvas
   # tools are its first caller, not its owner: any tool that wants a flowchart, a table or a
@@ -1616,6 +1617,11 @@ networks:
   # renderer executes model-authored pages over owner images and audio; with no gateway and
   # no other member, a page has nowhere to send them.
   video:
+    internal: true
+  # EGRESS-FREE by declaration, same as `sandbox`: only `aidetect` + `api` join it. The
+  # detectors parse whatever image the owner hands them; with no gateway and no other
+  # member, a parser bug there reaches nothing.
+  aidetect:
     internal: true
   # EGRESS-FREE by declaration, same as `render` and `radio`: only `endpoint` + `api`
   # join it. The panel flasher writes a bootloader to a device the owner cannot recover

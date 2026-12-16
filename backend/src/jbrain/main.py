@@ -1160,6 +1160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.aidetect_url,
             default_fraction=settings.local_llm_free_ram_fraction,
             fraction_loader=lambda: settings_store.llm_local_free_ram_fraction(SYSTEM_CTX),
+            ledger=api_reservations,
         )
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
