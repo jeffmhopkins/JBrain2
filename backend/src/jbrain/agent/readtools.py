@@ -31,7 +31,13 @@ from jbrain.agent.appointmenttools import (
     build_appointment_write_handlers,
 )
 from jbrain.agent.archivisttools import build_archivist_memory_handlers
+from jbrain.agent.artifact_labels import (
+    ArtifactLabelRepo,
+    build_artifact_label_handlers,
+    image_finder,
+)
 from jbrain.agent.asktools import build_ask_owner_handlers
+from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
@@ -1418,6 +1424,12 @@ def build_registry(
             # `save_report`, a research plan's last task: files jerv's own report in the
             # library after checking each citation against the pages its tools read.
             **build_report_handlers(maker),
+            # Names, notes and keepers on the chat's artifacts, and the search over them.
+            **build_artifact_label_handlers(
+                ArtifactLabelRepo(maker, AgentSessionRepo(maker)),
+                AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
+                image_finder(maker),
+            ),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A
             # late-bound handler: the service it forwards to needs the very registry
             # being built (it launches children on it), so it is wired below once the

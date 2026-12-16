@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
+from jbrain.agent.artifact_labels import MAX_NAME, MAX_NOTE, ArtifactLabelRepo
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -269,6 +270,66 @@ async def session_transcript(
     """Replay a session's stored conversation so reopening it shows the same chat."""
     turns = await get_agent_transcript(request).load(ctx_for(principal), session_id)
     return [turn_out(t) for t in turns]
+
+
+class ArtifactLabelOut(BaseModel):
+    key: str
+    name: str
+    note: str
+    keeper: bool
+
+
+class ArtifactLabelSet(BaseModel):
+    # The panel's artifact key (`img:<id>`, `att:<id>`, ...). A field left out keeps its
+    # value; clearing name, note and keeper removes the label.
+    key: str = Field(min_length=3, max_length=400)
+    name: str | None = Field(default=None, max_length=MAX_NAME * 2)
+    note: str | None = Field(default=None, max_length=MAX_NOTE * 2)
+    keeper: bool | None = None
+
+
+def _artifact_labels(request: Request) -> ArtifactLabelRepo:
+    return cast(ArtifactLabelRepo, request.app.state.artifact_labels)
+
+
+@router.get("/{session_id}/artifact-labels")
+async def list_artifact_labels(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> list[ArtifactLabelOut]:
+    """The names, notes and keeper marks on this chat's artifacts, for the Artifacts panel."""
+    repo = _artifact_labels(request)
+    resolved = await repo.session_context(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    labels = await repo.list(resolved[0], session_id)
+    return [
+        ArtifactLabelOut(key=lb.key, name=lb.name, note=lb.note, keeper=lb.keeper) for lb in labels
+    ]
+
+
+@router.put("/{session_id}/artifact-labels")
+async def set_artifact_label(
+    request: Request, principal: PrincipalDep, session_id: str, body: ArtifactLabelSet
+) -> ArtifactLabelOut:
+    """Name, note or star one of this chat's artifacts. Returns the label as stored; a label
+    cleared of everything comes back empty (and is gone)."""
+    repo = _artifact_labels(request)
+    resolved = await repo.session_context(ctx_for(principal), session_id)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="no such chat")
+    label_ctx, domain = resolved
+    label = await repo.set(
+        label_ctx,
+        session_id,
+        body.key,
+        domain_code=domain,
+        name=body.name,
+        note=body.note,
+        keeper=body.keeper,
+    )
+    if label is None:
+        return ArtifactLabelOut(key=body.key, name="", note="", keeper=False)
+    return ArtifactLabelOut(key=label.key, name=label.name, note=label.note, keeper=label.keeper)
 
 
 def turn_out(t: TurnRecord) -> TurnOut:

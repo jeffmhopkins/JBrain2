@@ -141,6 +141,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "check_ai_image",
             "check_ai_text",
             "read_artifact",
+            "name_artifact",
+            "find_artifacts",
             "grokipedia",
             "public_records",
             "portal_search",
@@ -793,8 +795,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v86",
-            "e25d5e8c85f5bd7a30943c5a43e3b95c960fdbcf14a08bb92c0b0b6b489029d0",
+            "agent-jerv-v87",
+            "c7fb126b4b3c0482a6317939d03c366caae8859a869a00b413c291abde515c0b",
         ),
         "archivist": (
             "agent-archivist-v16",

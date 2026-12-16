@@ -43,6 +43,7 @@ from jbrain.agent.agents import (
     narrow_for_unlanded_reply,
     runs_in_agent_loop,
 )
+from jbrain.agent.artifact_labels import ArtifactLabelRepo, chat_artifacts, label_block
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
     MAX_IMAGES_PER_TURN,
@@ -723,6 +724,29 @@ async def _tool_artifact_blocks(
         " the same URL to page it.)\n\nRemembered pages this chat:\n" + "\n".join(lines)
     )
     return [UserMessage(text=body)]
+
+
+def get_artifact_labels(request: Request) -> ArtifactLabelRepo:
+    return cast(ArtifactLabelRepo, request.app.state.artifact_labels)
+
+
+async def _artifact_label_blocks(
+    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo
+) -> list[LlmMessage]:
+    """The chat's named, noted and keeper artifacts, re-injected each turn so "use the
+    keeper" finds its id without a search. Nothing when the chat has no labels, so an
+    ordinary chat's prompt is unchanged. Volatile suffix, best-effort, like the block above."""
+    repo = get_artifact_labels(request)
+    resolved = await repo.session_context(owner_ctx, str(session.id))
+    if resolved is None:
+        return []
+    label_ctx, _ = resolved
+    labels = await repo.list(label_ctx, str(session.id))
+    if not labels:
+        return []
+    turns = await get_agent_transcript(request).load(label_ctx, str(session.id))
+    body = label_block(labels, chat_artifacts(turns))
+    return [UserMessage(text=body)] if body else []
 
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
@@ -1896,6 +1920,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     artifact_blocks: list[LlmMessage] = []
     with contextlib.suppress(Exception):
         artifact_blocks = await _tool_artifact_blocks(request, attachment_ctx, session)
+    with contextlib.suppress(Exception):
+        artifact_blocks += await _artifact_label_blocks(request, owner_ctx, session)
     # The cross-turn pointer to research reports produced this chat, so a finished run
     # stays visible after the turn that produced it (jerv otherwise loses the tool result and
     # denies the run happened). Read under the owner's corpus scope; same volatile-suffix +

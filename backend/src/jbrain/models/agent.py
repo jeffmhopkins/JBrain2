@@ -282,6 +282,27 @@ class TurnToolArtifact(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ArtifactLabel(Base):
+    """A name, note and keeper mark on one of a chat's artifacts (migration 0316), set from
+    the Artifacts panel or by jerv's `name_artifact`. `artifact_key` is the panel's own key
+    (`img:<id>`, `att:<id>`, ...); `domain_code` is stamped like a tool artifact's."""
+
+    __tablename__ = "artifact_labels"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.agent_sessions.id", ondelete="CASCADE")
+    )
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    artifact_key: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    keeper: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class AgentMemory(Base):
     """Working/behavioral memory as rows rendered as MD (docs/reference/ASSISTANT.md
     "Memory model"). Owner-only, domain-narrowed; behavioral tiers are

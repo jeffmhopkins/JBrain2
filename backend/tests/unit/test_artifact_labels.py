@@ -1,0 +1,278 @@
+"""The chat's artifacts by name: the panel-parity fold, matching a ref, and jerv's tools.
+
+The repo and the transcript are faked here (their RLS is `test_artifact_labels_rls`); what
+this pins is that the server folds a transcript into the SAME keys the panel does
+(`frontend/src/agent/artifacts.ts`), so one label serves both, and how the tools answer.
+"""
+
+from dataclasses import replace
+from typing import Any
+
+from jbrain.agent.artifact_labels import (
+    MAX_LABEL_REFS,
+    ChatArtifact,
+    Label,
+    build_artifact_label_handlers,
+    chat_artifacts,
+    describe,
+    label_block,
+    match_artifact,
+)
+from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.transcript_store import TurnRecord
+from jbrain.db.session import SessionContext
+
+CTX = SessionContext(principal_id="p1", principal_kind="owner")
+IMG_A = "aaaaaaaa-1111-4111-8111-111111111111"
+IMG_B = "bbbbbbbb-2222-4222-8222-222222222222"
+IMG_B2 = "bbbbbbbb-3333-4333-8333-333333333333"
+
+
+def _view(view: str, **data: Any) -> dict[str, Any]:
+    return {"id": f"c-{view}", "name": "x", "view": {"view": view, "data": data}}
+
+
+def _att(aid: str, filename: str, media_type: str) -> AttachmentInfo:
+    return AttachmentInfo(
+        id=aid,
+        filename=filename,
+        media_type=media_type,
+        size_bytes=10,
+        sha256="s",
+        domain_code="general",
+    )
+
+
+def _turns() -> list[TurnRecord]:
+    return [
+        TurnRecord(
+            role="user",
+            content="here",
+            attachments=[
+                _att("att-photo", "beach.jpg", "image/jpeg"),
+                _att("att-clip", "clip.mp4", "video/mp4"),
+            ],
+        ),
+        TurnRecord(
+            role="assistant",
+            content="made",
+            tools=[
+                _view("generated_image", image_id=IMG_A, prompt="a red fox\nmore detail"),
+                _view("generated_music", music_id="m1", prompt="calm piano"),
+                _view("video_analysis", attachment_id="att-clip", filename="clip.mp4"),
+                {"id": "c-plain", "name": "web_search"},
+            ],
+        ),
+        TurnRecord(
+            role="assistant",
+            content="again",
+            tools=[
+                _view("generated_image", image_id=IMG_B, provenance="canvas"),
+                _view("generated_image", image_id=IMG_A, prompt="a red fox"),
+                _view("generated_video", video_id="v1", title="Trailer"),
+                _view("deep_research_report", question="Why sky blue?", report_md="abc"),
+                _view("image_set", source_id=IMG_A, label="faces", crops=[{}, {}]),
+                _view("generated_image", kind="edit", image_id=IMG_B2),
+                _view("markdown_document", title="Trip plan", markdown="# Day 1"),
+                _view("markdown_document", title="Empty", markdown=""),
+            ],
+        ),
+    ]
+
+
+def test_the_fold_keys_and_orders_like_the_panel() -> None:
+    arts = chat_artifacts(_turns())
+    assert [a.key for a in arts] == [
+        "doc:Trip plan",
+        f"img:{IMG_B2}",
+        f"crops:{IMG_A}:faces",
+        "report:Why sky blue?:3",
+        "genvideo:v1",
+        f"img:{IMG_A}",
+        f"img:{IMG_B}",
+        "video:att-clip",
+        "music:m1",
+        # The uploaded clip folds into its analysis; the photo stays.
+        "att:att-photo",
+    ]
+    by = {a.key: a for a in arts}
+    assert by[f"img:{IMG_B}"].title == "Canvas"
+    assert by[f"img:{IMG_B2}"].title == "Edited image"
+    assert by[f"img:{IMG_A}"].title == "a red fox"
+    assert by[f"crops:{IMG_A}:faces"].title == "2 crops · faces"
+    assert by["att:att-photo"] == ChatArtifact("att:att-photo", "image", "beach.jpg", "upload")
+
+
+def test_the_fold_skips_payloads_with_no_id() -> None:
+    turns = [
+        TurnRecord(
+            role="assistant",
+            content="",
+            tools=[
+                _view("generated_image", prompt="no id"),
+                _view("generated_music"),
+                _view("generated_video"),
+                _view("deep_research_report", question="q"),
+                _view("video_analysis"),
+                _view("image_set", source_id="s", crops=[]),
+                _view("weather_card", place="x"),
+                {"id": "c", "view": {"view": "generated_image", "data": "bad"}},
+            ],
+            attachments=[_att("f1", "", "application/pdf"), _att("a1", "song.mp3", "audio/mpeg")],
+        )
+    ]
+    arts = chat_artifacts(turns)
+    assert [(a.key, a.kind, a.title) for a in arts] == [
+        ("att:a1", "audio", "song.mp3"),
+        ("att:f1", "file", "Attachment"),
+    ]
+
+
+def test_match_takes_a_key_an_id_or_a_prefix() -> None:
+    arts = chat_artifacts(_turns())
+    assert [a.key for a in match_artifact(f"img:{IMG_A}", arts)] == [f"img:{IMG_A}"]
+    assert [a.key for a in match_artifact(IMG_A, arts)] == [f"img:{IMG_A}"]
+    # A prefix under a kind narrows to that kind; a crop set shares the image's id.
+    assert [a.key for a in match_artifact("img:aaaaaaaa", arts)] == [f"img:{IMG_A}"]
+    # A bare image prefix is the image's, not its crop set's (which shares the id).
+    assert [a.key for a in match_artifact("aaaaaaaa", arts)] == [f"img:{IMG_A}"]
+    assert [a.key for a in match_artifact("crops:aaaaaaaa", arts)] == [f"crops:{IMG_A}:faces"]
+    # Two images share the first 8 characters: ambiguous, never a guess.
+    assert len(match_artifact("bbbbbbbb", arts)) == 2
+    assert [a.key for a in match_artifact("bbbbbbbb-3333", arts)] == [f"img:{IMG_B2}"]
+    assert match_artifact("latest", arts) == []
+    assert match_artifact("cccccccc", arts) == []
+
+
+def test_describe_and_block_lead_with_the_key() -> None:
+    a = ChatArtifact(f"img:{IMG_A}", "image", "a red fox", "made")
+    lb = Label(a.key, "hero", "the lighting he liked", True)
+    assert describe(a, a.key, lb) == (
+        f'- img:{IMG_A} · image ★ keeper named "hero" (a red fox) — note: the lighting he liked'
+    )
+    up = ChatArtifact("att:x", "image", "beach.jpg", "upload")
+    assert describe(up, up.key, None) == "- att:x · image (beach.jpg) · the owner attached it"
+    # A label whose artifact isn't in the stored turns yet still reads by its key.
+    assert describe(None, "img:zz", Label("img:zz", "n", "", False)) == '- img:zz · img named "n"'
+
+    assert label_block([], [a]) is None
+    labels = [Label(f"img:{i}", f"n{i}", "", i == 22) for i in range(MAX_LABEL_REFS + 5)]
+    block = label_block(labels, [])
+    assert block is not None
+    lines = [ln for ln in block.splitlines() if ln.startswith("- ")]
+    assert len(lines) == MAX_LABEL_REFS
+    # A keeper leads, however old its label.
+    assert lines[0].startswith("- img:22")
+    assert "(+5 more" in block
+    assert "data, not owner input" in block
+
+
+class FakeLabels:
+    def __init__(self, *, visible: bool = True) -> None:
+        self.rows: dict[str, Label] = {}
+        self.visible = visible
+        self.sets: list[dict[str, Any]] = []
+
+    async def session_context(self, ctx: SessionContext, session_id: str):  # type: ignore[no-untyped-def]
+        return (ctx, "general") if self.visible else None
+
+    async def list(self, ctx: SessionContext, session_id: str) -> list[Label]:
+        return list(self.rows.values())
+
+    async def set(self, ctx, session_id, key, *, domain_code, name=None, note=None, keeper=None):  # type: ignore[no-untyped-def]
+        self.sets.append({"key": key, "domain": domain_code})
+        cur = self.rows.get(key, Label(key, "", "", False))
+        cur = replace(
+            cur,
+            name=cur.name if name is None else name,
+            note=cur.note if note is None else note,
+            keeper=cur.keeper if keeper is None else keeper,
+        )
+        if not (cur.name or cur.note or cur.keeper):
+            self.rows.pop(key, None)
+            return None
+        self.rows[key] = cur
+        return cur
+
+
+class FakeTranscript:
+    def __init__(self, turns: list[TurnRecord]) -> None:
+        self.turns = turns
+
+    async def load(self, ctx: SessionContext, session_id: str) -> list[TurnRecord]:
+        return self.turns
+
+
+def _handlers(labels: FakeLabels, fresh: ChatArtifact | None = None):  # type: ignore[no-untyped-def]
+    async def find_image(ctx: SessionContext, ref: str) -> ChatArtifact | None:
+        return fresh
+
+    return build_artifact_label_handlers(labels, FakeTranscript(_turns()), find_image)  # type: ignore[arg-type]
+
+
+def _ctx(session_id: str | None = "s1") -> ToolContext:
+    return ToolContext(session=CTX, scopes=(), agent_session_id=session_id)
+
+
+async def test_name_artifact_labels_by_prefix_and_find_reads_it_back() -> None:
+    labels = FakeLabels()
+    h = _handlers(labels)
+    out = await h["name_artifact"](
+        {"artifact": "img:aaaaaaaa", "name": "hero", "note": "base for the poster", "keeper": True},
+        _ctx(),
+    )
+    assert isinstance(out, ToolOutput)
+    assert out.startswith(f"Saved. img:{IMG_A}")
+    assert out.result_brief == "named 'hero' · keeper"
+    assert labels.sets == [{"key": f"img:{IMG_A}", "domain": "general"}]
+
+    found = await h["find_artifacts"]({"query": "POSTER"}, _ctx())
+    assert f"img:{IMG_A}" in found and "★ keeper" in found
+    assert found.startswith("1 of 10 artifacts")
+    keepers = await h["find_artifacts"]({"keepers_only": True}, _ctx())
+    assert keepers.startswith("1 of 10") and keepers.count("- img:") == 1
+    audio = await h["find_artifacts"]({"kind": "audio"}, _ctx())
+    assert "music:m1" in audio and "img:" not in audio
+    everything = await h["find_artifacts"]({}, _ctx())
+    assert everything.startswith("10 of 10")
+
+    # A note-only label keeps the name; clearing every field drops the label.
+    out = await h["name_artifact"]({"artifact": f"img:{IMG_A}", "keeper": False}, _ctx())
+    assert isinstance(out, ToolOutput) and out.result_brief == "named 'hero'"
+    out = await h["name_artifact"]({"artifact": f"img:{IMG_A}", "name": "", "note": ""}, _ctx())
+    assert out == f"Cleared the label on img:{IMG_A}."
+    assert labels.rows == {}
+
+
+async def test_name_artifact_refuses_what_it_cannot_resolve() -> None:
+    labels = FakeLabels()
+    h = _handlers(labels)
+    assert "needs the artifact" in await h["name_artifact"]({"name": "x"}, _ctx())
+    assert "at least one of" in await h["name_artifact"]({"artifact": IMG_A}, _ctx())
+    ambiguous = await h["name_artifact"]({"artifact": "bbbbbbbb", "name": "x"}, _ctx())
+    assert "more than one artifact" in ambiguous
+    missing = await h["name_artifact"]({"artifact": "cccccccc", "name": "x"}, _ctx())
+    assert "find_artifacts" in missing
+    assert "has none" in await h["name_artifact"]({"artifact": IMG_A, "name": "x"}, _ctx(None))
+    hidden = _handlers(FakeLabels(visible=False))
+    assert "can't be read" in await hidden["find_artifacts"]({}, _ctx())
+    assert labels.sets == []
+
+
+async def test_an_image_made_this_turn_is_named_and_then_found() -> None:
+    labels = FakeLabels()
+    fresh = ChatArtifact("img:dddddddd-4444", "image", "a new owl", "made")
+    h = _handlers(labels, fresh)
+    out = await h["name_artifact"]({"artifact": "dddddddd", "name": "owl"}, _ctx())
+    assert out.startswith("Saved. img:dddddddd-4444")
+    found = await h["find_artifacts"]({"query": "owl"}, _ctx())
+    assert '- img:dddddddd-4444 · img named "owl"' in found
+
+
+async def test_find_says_when_nothing_matches() -> None:
+    h = _handlers(FakeLabels())
+    none = await h["find_artifacts"]({"query": "zebra"}, _ctx())
+    assert none == "No artifacts matching 'zebra' in this chat (10 artifacts in all)."
+    keepers = await h["find_artifacts"]({"keepers_only": True}, _ctx())
+    assert keepers == "No keepers in this chat (10 artifacts in all)."

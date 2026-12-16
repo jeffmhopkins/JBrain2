@@ -154,6 +154,8 @@ const STEP_LABELS: Record<string, string> = {
   save_report: "Saved a research report",
   news_briefing: "Wrote the news briefing",
   read_artifact: "Read an artifact",
+  name_artifact: "Labeled an artifact",
+  find_artifacts: "Searched the chat's artifacts",
   // Location + time + home
   current_location: "Checked your location",
   current_time: "Checked the clock",
@@ -424,6 +426,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   recall: ["query"],
   web_search: ["query"],
   web_fetch: ["url"],
+  name_artifact: ["name", "note"],
+  find_artifacts: ["query", "kind"],
   browse: ["goal"],
   jstream: ["tool", "action"],
   jcontrol: ["tool", "action", "keys"],

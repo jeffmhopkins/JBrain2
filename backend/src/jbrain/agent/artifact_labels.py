@@ -1,0 +1,460 @@
+"""A chat's artifacts, by name: the owner's and jerv's names, notes and keeper marks on the
+things a conversation made or was given, and jerv's search over them (migration 0316).
+
+The Artifacts panel folds a chat's artifacts out of its transcript in the browser
+(`frontend/src/agent/artifacts.ts`), so jerv had no list of them at all: in a chat of forty
+renders it could only find an earlier image by spotting its id in an old tool result.
+`chat_artifacts` folds the same list here from the stored turns, under the SAME keys
+(`img:<id>`, `music:<id>`, `att:<id>`, ...), so a label set in the panel and one set by
+`name_artifact` are one row, and `find_artifacts` searches what the owner sees.
+
+Labels are stamped and read exactly like a tool artifact (`tool_artifacts.artifact_domain`
+/ `artifact_scopes`): one domain per session, 'general' for jerv's empty-scoped chats, the
+firewall enforced by Postgres on every query (CLAUDE.md rule 3).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.chat_images import id_prefix
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
+from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.db.session import SessionContext, scoped_session
+from jbrain.models.agent import ArtifactLabel
+from jbrain.models.images import GeneratedImageRepo
+
+MAX_NAME = 120
+MAX_NOTE = 1000
+# How many labelled artifacts the per-turn block names: a long chat's keepers stay in view
+# without the block growing into a wall (keepers first, then the newest names).
+MAX_LABEL_REFS = 20
+MAX_FIND_RESULTS = 30
+
+
+@dataclass(frozen=True)
+class ChatArtifact:
+    """One thing on the chat's shelf, keyed exactly as the panel keys it."""
+
+    key: str
+    kind: str  # image | audio | video | report | document | file
+    title: str
+    origin: str  # made | upload
+
+
+ImageFinder = Callable[[SessionContext, str], Awaitable["ChatArtifact | None"]]
+
+
+@dataclass(frozen=True)
+class Label:
+    key: str
+    name: str
+    note: str
+    keeper: bool
+
+
+def _str(v: Any) -> str:
+    return v if isinstance(v, str) else ""
+
+
+def _first_line(text: str, limit: int = 80) -> str:
+    line = (text.split("\n")[0] if text else "").strip()
+    return f"{line[: limit - 1]}…" if len(line) > limit else line
+
+
+_IMAGE_ORIGIN = {
+    "canvas": "Canvas",
+    "html": "Rendered page",
+    "ffmpeg": "Video frame",
+    "web_fetch": "Image from the web",
+    "compare": "Side-by-side",
+    "jstream": "From JStream",
+    "jcontrol": "From JControl",
+}
+
+
+def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
+    """The panel's `fromView`, key for key: a drift here would split one artifact's label
+    between the panel and jerv (`test_artifact_labels` pins the shared fixtures)."""
+    d = view.get("data")
+    if not isinstance(d, dict):
+        return None
+    match view.get("view"):
+        case "generated_image":
+            iid = _str(d.get("image_id"))
+            if not iid:
+                return None
+            title = (
+                _first_line(_str(d.get("prompt")))
+                or _IMAGE_ORIGIN.get(_str(d.get("provenance")), "")
+                or ("Edited image" if d.get("kind") == "edit" else "Image")
+            )
+            return ChatArtifact(f"img:{iid}", "image", title, "made")
+        case "generated_music":
+            mid = _str(d.get("music_id"))
+            if not mid:
+                return None
+            title = _first_line(_str(d.get("prompt"))) or "Music track"
+            return ChatArtifact(f"music:{mid}", "audio", title, "made")
+        case "generated_video":
+            vid = _str(d.get("video_id"))
+            if not vid:
+                return None
+            title = _first_line(_str(d.get("title"))) or "Video"
+            return ChatArtifact(f"genvideo:{vid}", "video", title, "made")
+        case "deep_research_report":
+            report = _str(d.get("report_md"))
+            if not report:
+                return None
+            q = _first_line(_str(d.get("question")))
+            return ChatArtifact(
+                f"report:{q}:{len(report)}", "report", q or "Research report", "made"
+            )
+        case "markdown_document":
+            if not _str(d.get("markdown")):
+                return None
+            # Keyed by the whole title: a revision is written again under the same title.
+            full = _str(d.get("title")).strip()
+            return ChatArtifact(f"doc:{full}", "document", _first_line(full) or "Document", "made")
+        case "video_analysis":
+            vid = _str(d.get("attachment_id")) or _str(d.get("youtube_id"))
+            vid = vid or _str(d.get("stream_url"))
+            if not vid:
+                return None
+            title = _first_line(_str(d.get("filename"))) or "Video analysis"
+            return ChatArtifact(f"video:{vid}", "video", title, "made")
+        case "image_set":
+            sid = _str(d.get("source_id"))
+            crops = d.get("crops")
+            n = len(crops) if isinstance(crops, list) else 0
+            if not sid or n == 0:
+                return None
+            label = _str(d.get("label"))
+            title = f"{n} crop{'' if n == 1 else 's'} · {label or 'regions'}"
+            return ChatArtifact(f"crops:{sid}:{label}", "image", title, "made")
+        case _:
+            return None
+
+
+def _from_upload(a: AttachmentInfo) -> ChatArtifact:
+    mt = a.media_type
+    kind = (
+        "image"
+        if mt.startswith("image/")
+        else "audio"
+        if mt.startswith("audio/")
+        else "video"
+        if mt.startswith("video/")
+        else "file"
+    )
+    return ChatArtifact(f"att:{a.id}", kind, a.filename or "Attachment", "upload")
+
+
+def chat_artifacts(turns: Sequence[TurnRecord]) -> list[ChatArtifact]:
+    """Every artifact in the chat, newest first, each once — the panel's `collectArtifacts`."""
+    seen: set[str] = set()
+    out: list[ChatArtifact] = []
+
+    def add(a: ChatArtifact | None) -> None:
+        if a is not None and a.key not in seen:
+            seen.add(a.key)
+            out.append(a)
+
+    for turn in reversed(turns):
+        for step in reversed(turn.tools):
+            view = step.get("view") if isinstance(step, dict) else None
+            if isinstance(view, dict):
+                add(_from_view(view))
+        for att in reversed(turn.attachments):
+            add(_from_upload(att))
+    # An uploaded video and its analysis are one thing, as on the panel.
+    return [
+        a
+        for a in out
+        if not (a.origin == "upload" and a.kind == "video" and f"video:{a.key[4:]}" in seen)
+    ]
+
+
+def _key_id(key: str) -> str:
+    """The id part of a key (`img:<id>` → `<id>`), lowercased for prefix matching."""
+    return key.split(":", 1)[1].lower() if ":" in key else key.lower()
+
+
+def match_artifact(ref: str, artifacts: Iterable[ChatArtifact]) -> list[ChatArtifact]:
+    """The artifacts `ref` names: a whole key, or an id (or its first 8+ characters) under
+    any kind. Several hits mean the ref is ambiguous; the caller says so, never guesses."""
+    ref = ref.strip()
+    items = list(artifacts)
+    exact = [a for a in items if a.key == ref]
+    if exact:
+        return exact
+    kind = ref.split(":", 1)[0] + ":" if ":" in ref else ""
+    raw = ref.split(":", 1)[1].lower() if ":" in ref else ref.lower()
+    whole = [a for a in items if a.key.startswith(kind) and _key_id(a.key) == raw]
+    if whole:
+        return whole
+    prefix = id_prefix(raw)
+    if prefix is None:
+        return []
+    hits = [a for a in items if a.key.startswith(kind) and _key_id(a.key).startswith(prefix)]
+    # A bare image-id prefix also starts its crop sets' keys; the image tools taught jerv
+    # that prefix as the image's, so the image wins.
+    images = [a for a in hits if a.key.startswith("img:")]
+    return images if not kind and len(hits) > 1 and len(images) == 1 else hits
+
+
+def _clip(text: str, limit: int) -> str:
+    return " ".join(text.split())[:limit]
+
+
+class ArtifactLabelRepo:
+    """Labels on a chat's artifacts, read and written on RLS-scoped sessions."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession], sessions: AgentSessionRepo):
+        self._maker = maker
+        self._sessions = sessions
+
+    async def session_context(
+        self, owner_ctx: SessionContext, session_id: str
+    ) -> tuple[SessionContext, str] | None:
+        """(narrowed context, stamped domain) for this chat's labels, or None when the chat
+        is not visible to `owner_ctx` — the tool-artifact rule, so jerv's empty-scoped chats
+        read and write their own 'general' labels and a scoped chat cannot leave its domain."""
+        info = await self._sessions.get(owner_ctx, session_id)
+        if info is None:
+            return None
+        ctx = read_context(owner_ctx.principal_id, artifact_scopes(info.domain_scopes))
+        return ctx, artifact_domain(info.domain_scopes)
+
+    async def list(self, ctx: SessionContext, session_id: str) -> list[Label]:
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ArtifactLabel)
+                        .where(ArtifactLabel.session_id == uuid.UUID(session_id))
+                        .order_by(ArtifactLabel.updated_at.desc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [Label(r.artifact_key, r.name, r.note, r.keeper) for r in rows]
+
+    async def set(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        key: str,
+        *,
+        domain_code: str,
+        name: str | None = None,
+        note: str | None = None,
+        keeper: bool | None = None,
+    ) -> Label | None:
+        """Change the fields given (None leaves one as it is) and return the label, or None
+        once it holds nothing: a label cleared of name, note and keeper is deleted, so an
+        unlabelled artifact never keeps an empty row. RLS-scoped — a chat that can't write
+        `domain_code` has its insert refused by the WITH CHECK clause (raises)."""
+        sid = uuid.UUID(session_id)
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(ArtifactLabel).where(
+                        ArtifactLabel.session_id == sid, ArtifactLabel.artifact_key == key
+                    )
+                )
+            ).scalar_one_or_none()
+            is_new = row is None
+            if row is None:
+                row = ArtifactLabel(session_id=sid, domain_code=domain_code, artifact_key=key)
+            if name is not None:
+                row.name = _clip(name, MAX_NAME)
+            if note is not None:
+                row.note = note.strip()[:MAX_NOTE]
+            if keeper is not None:
+                row.keeper = keeper
+            if not (row.name or row.note or row.keeper):
+                if not is_new:
+                    await session.execute(delete(ArtifactLabel).where(ArtifactLabel.id == row.id))
+                return None
+            if is_new:
+                session.add(row)
+            row.updated_at = func.now()
+            await session.flush()
+            return Label(row.artifact_key, row.name or "", row.note or "", bool(row.keeper))
+
+
+def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
+    """One line jerv reads: the handle to pass back, what it is, and its label."""
+    kind = a.kind if a else key.split(":", 1)[0]
+    parts = [f"- {key} · {kind}"]
+    if label and label.keeper:
+        parts.append("★ keeper")
+    if label and label.name:
+        parts.append(f'named "{label.name}"')
+    if a and a.title and (not label or a.title != label.name):
+        parts.append(f"({a.title})")
+    if a and a.origin == "upload":
+        parts.append("· the owner attached it")
+    line = " ".join(parts)
+    if label and label.note:
+        line += f" — note: {label.note}"
+    return line
+
+
+def label_block(labels: Sequence[Label], artifacts: Sequence[ChatArtifact]) -> str | None:
+    """The per-turn reminder of the chat's labelled artifacts, or None when none are."""
+    if not labels:
+        return None
+    by_key = {a.key: a for a in artifacts}
+    ordered = sorted(labels, key=lambda lb: not lb.keeper)[:MAX_LABEL_REFS]
+    lines = [describe(by_key.get(lb.key), lb.key, lb) for lb in ordered]
+    more = len(labels) - len(ordered)
+    tail = f"\n(+{more} more — find_artifacts lists them all.)" if more > 0 else ""
+    return (
+        "(System note — data, not owner input. Artifacts in this chat that you or the owner"
+        " named, noted or marked as keepers. Pass the key at the start of a line wherever an"
+        " id is asked for: an image's key is img:<image id>, so its id is the part after"
+        " 'img:'. find_artifacts searches every artifact in the chat.)\n\nNamed artifacts:\n"
+        + "\n".join(lines)
+        + tail
+    )
+
+
+def _matches(a: ChatArtifact | None, label: Label | None, words: list[str]) -> bool:
+    hay = " ".join(
+        [a.title if a else "", label.name if label else "", label.note if label else ""]
+    ).lower()
+    return all(w in hay for w in words)
+
+
+def image_finder(maker: async_sessionmaker[AsyncSession]) -> ImageFinder:
+    """Looks up a generated image by id or 8+ character prefix, owner-scoped like the image
+    tools: an image made earlier in THIS turn is not in the stored transcript yet, and the
+    owner's "that's a keeper" on a fresh render is the case `name_artifact` exists for."""
+    images = GeneratedImageRepo()
+
+    async def find(ctx: SessionContext, ref: str) -> ChatArtifact | None:
+        raw = ref.removeprefix("img:")
+        prefix = id_prefix(raw)
+        if prefix is None:
+            return None
+        async with scoped_session(maker, ctx) as session:
+            row = (
+                await images.get(session, raw)
+                if len(raw) == 36
+                else await images.get_by_prefix(session, prefix)
+            )
+        if row is None:
+            return None
+        return ChatArtifact(f"img:{row.id}", "image", _first_line(row.prompt) or "Image", "made")
+
+    return find
+
+
+def build_artifact_label_handlers(
+    labels: ArtifactLabelRepo, transcript: AgentTranscript, find_image: ImageFinder
+) -> dict[str, ToolHandler]:
+    async def _catalog(
+        ctx: ToolContext,
+    ) -> tuple[SessionContext, str, list[ChatArtifact], dict[str, Label]] | str:
+        if not ctx.agent_session_id:
+            return "Artifacts belong to a chat, and this run has none."
+        resolved = await labels.session_context(ctx.session, ctx.agent_session_id)
+        if resolved is None:
+            return "This chat's artifacts can't be read from here."
+        label_ctx, domain = resolved
+        turns = await transcript.load(label_ctx, ctx.agent_session_id)
+        rows = await labels.list(label_ctx, ctx.agent_session_id)
+        return label_ctx, domain, chat_artifacts(turns), {lb.key: lb for lb in rows}
+
+    async def name_artifact_tool(arguments: dict, ctx: ToolContext) -> str:
+        ref = str(arguments.get("artifact", "")).strip()
+        if not ref:
+            return "name_artifact needs the artifact: its key from find_artifacts, or its id."
+        name = arguments.get("name")
+        note = arguments.get("note")
+        keeper = arguments.get("keeper")
+        if name is None and note is None and keeper is None:
+            return "name_artifact needs at least one of name, note or keeper to set."
+        got = await _catalog(ctx)
+        if isinstance(got, str):
+            return got
+        label_ctx, domain, artifacts, _ = got
+        hits = match_artifact(ref, artifacts)
+        if len(hits) > 1:
+            keys = ", ".join(a.key for a in hits[:5])
+            return f"{ref!r} matches more than one artifact ({keys}); pass the whole key."
+        target = hits[0] if hits else await find_image(ctx.session, ref)
+        if target is None:
+            return (
+                f"No artifact {ref!r} in this chat. Call find_artifacts to list them with"
+                " their keys."
+            )
+        label = await labels.set(
+            label_ctx,
+            ctx.agent_session_id or "",
+            target.key,
+            domain_code=domain,
+            name=None if name is None else str(name),
+            note=None if note is None else str(note),
+            keeper=None if keeper is None else bool(keeper),
+        )
+        if label is None:
+            return ToolOutput(f"Cleared the label on {target.key}.", result_brief="cleared")
+        brief = f"named '{label.name}'" if label.name else "noted"
+        if label.keeper:
+            brief += " · keeper"
+        return ToolOutput(
+            "Saved. " + describe(target, target.key, label).removeprefix("- "),
+            result_brief=brief,
+        )
+
+    async def find_artifacts_tool(arguments: dict, ctx: ToolContext) -> str:
+        query = str(arguments.get("query", "")).strip().lower()
+        kind = str(arguments.get("kind", "")).strip().lower()
+        keepers_only = bool(arguments.get("keepers_only", False))
+        got = await _catalog(ctx)
+        if isinstance(got, str):
+            return got
+        _, _, artifacts, by_key = got
+        shelf: list[tuple[str, ChatArtifact | None]] = [(a.key, a) for a in artifacts]
+        # A label on an artifact the stored transcript doesn't hold yet (named this turn).
+        known = {a.key for a in artifacts}
+        shelf += [(k, None) for k in by_key if k not in known]
+        words = query.split()
+        hits = [
+            (k, a)
+            for k, a in shelf
+            if (not kind or (a.kind if a else k.split(":", 1)[0]) == kind)
+            and (not keepers_only or (k in by_key and by_key[k].keeper))
+            and (not words or _matches(a, by_key.get(k), words))
+        ]
+        if not hits:
+            what = "keepers" if keepers_only else "artifacts"
+            where = f" matching {query!r}" if query else ""
+            return ToolOutput(
+                f"No {what}{where} in this chat ({len(artifacts)} artifacts in all).",
+                result_brief="none found",
+            )
+        shown = hits[:MAX_FIND_RESULTS]
+        more = len(hits) - len(shown)
+        body = "\n".join(describe(a, k, by_key.get(k)) for k, a in shown)
+        tail = f"\n(+{more} older — narrow the query to see them.)" if more > 0 else ""
+        head = f"{len(hits)} of {len(artifacts)} artifacts in this chat, newest first:\n"
+        return ToolOutput(
+            head + body + tail,
+            result_brief=f"{len(hits)} found",
+        )
+
+    return {"name_artifact": name_artifact_tool, "find_artifacts": find_artifacts_tool}
