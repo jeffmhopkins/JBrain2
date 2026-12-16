@@ -478,7 +478,7 @@ async def _sample_metrics_forever(
 async def _maintain_metrics_safely(maker: async_sessionmaker[AsyncSession], *, boot: bool) -> None:
     """Refresh the minute and hourly rollups and prune past-retention rows — the host-metrics
     tables, and the box-event narration the vitals surface reads (kept a day). The boot
-    pass rolls up the full raw-retention window in case the worker was down for a while;
+    pass rolls up all but the oldest hour of raw retention in case the worker was down for a while;
     steady-state passes only refresh the trailing few hours."""
     try:
         window = ops_metrics.BOOT_ROLLUP_WINDOW if boot else ops_metrics.ROLLUP_WINDOW
