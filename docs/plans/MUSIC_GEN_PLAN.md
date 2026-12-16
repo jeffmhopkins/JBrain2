@@ -1,6 +1,6 @@
 # Music generation: one-off tracks and looping RPG soundtracks, on the box
 
-> **Status:** In progress · **Last verified:** 2026-12-15 (the lyric check's chip and timed lyric sheet on the card and the launcher; a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
+> **Status:** In progress · **Last verified:** 2026-12-16 (generate_music waits for its lyric check and tells jerv which lines were skipped; the lyric check's chip and timed lyric sheet on the card and the launcher; a sung track's lyric check: whisper's timed words lined up against the lyrics, the language model settling the doubtful lines, stored on the track and read by jerv's track_lyrics; jerv's songs sized to their lyrics, and a length too short for them refused; a live compose tracker in chat while generate_music or make_loop runs; cover art with no lettering, opened large to Repaint, Edit or Choose like an RPG portrait; song titles from the language model, and jerv names its own; loops cut from a track's body, clear of its intro and ending, and make_loop takes seconds; on-demand cover art; a too-big track may borrow the language model's memory with the owner's OK; the music memory estimate measured on the box; the library: search, tag filters, sort, tags, star, swipe rail, JShare links, and jerv's tracks kept out until the card adds them; tracks to 8 min with a custom length; the launcher's writing help and its ACE-Step prompting rules; long loops and the Music screen's Loop action; a sung track's caption and lyrics completed for the encoder) · **Waves:** M0🟡 M1🟡 M2✅ M3◻️ M4◻️ M5🟡 M6◻️ M7◻️
 
 The owner wants music made on the box (2026-12-13): instrumental, ambient, video-game style
 background music for the Traveller and sci-fi RPG tables. It should loop and change with the
@@ -248,8 +248,11 @@ the length it is given and drops the rest without a word. Two halves:
   `generated_music.lyric_check` (migration 0313, in the column-level UPDATE grant). The library
   carries a summary without the heard words; `GET /api/music/generated/{id}/lyrics` has it all,
   and `POST` there checks again. jerv's `track_lyrics` reads it (waiting up to 90 s for a check
-  still running), and `generate_music`'s result tells jerv to read it before calling a song
-  complete. A loop gets no check of its own. Whisper is left loaded afterwards (its gateway
+  still running). `generate_music` itself waits for its track's check (the same 90 s), so its
+  result already says what share of the lines were sung and names any skipped, and jerv offers
+  another take before calling the song done (the owner, 2026-12-16: "the lyric check should be
+  finalized before the tool calls it done"); a check that outlasts the wait is handed to
+  `track_lyrics`. A loop gets no check of its own. Whisper is left loaded afterwards (its gateway
   frees it on its idle timer, and the room's voice turns share it).
 - **On the card and the launcher (built).** The owner picked mock A of
   `../mocks/lyric-check/` (2026-12-15): a *Lyrics 82% · 2 skipped* chip under a sung track's

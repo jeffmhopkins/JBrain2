@@ -13,7 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from jbrain.agent import musicmaketools
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.musicmaketools import build_music_make_handlers, lyrics_report
 from jbrain.api import music_render
 from jbrain.db.session import SessionContext
@@ -452,12 +452,7 @@ async def test_checking_needs_whisper_and_lyrics() -> None:
     assert no_words.value.status_code == 400
 
 
-async def test_generate_music_starts_the_check_and_tells_the_model() -> None:
-    row = _sung_row()
-    whisper = _Whisper()
-    whisper.gate = asyncio.Event()
-    checker, repo = _checker({str(SOURCE): row}, whisper)
-
+def _generate(row: GeneratedMusic, checker: LyricChecker | None, repo: _Repo) -> Any:
     class _Render:
         async def music(self, ctx: SessionContext, **kw: Any) -> GeneratedMusic:
             return row
@@ -469,11 +464,91 @@ async def test_generate_music_starts_the_check_and_tells_the_model() -> None:
         cast(Any, None),
         lyric_checker=checker,
     )
-    out = await handlers["generate_music"]({"prompt": "folk, male vocal", "lyrics": SONG}, _ctx())
+    return handlers["generate_music"]
+
+
+async def test_generate_music_waits_for_the_check_and_names_the_skipped_lines() -> None:
+    row = _sung_row()
+    whisper = _Whisper(_heard("the kettle sings the morning slow", "stay a while don't go", "x"))
+    checker, repo = _checker({str(SOURCE): row}, whisper, _Router())
+    shown: list[str] = []
+    ctx = cast(
+        ToolContext,
+        SimpleNamespace(session=CTX, emit_progress=lambda *a: shown.append(str(a[-1]))),
+    )
+    out = await _generate(row, checker, repo)({"prompt": "folk, male vocal", "lyrics": SONG}, ctx)
+    text = str(out)
+    assert "50% of 4 lyric lines sung (0 changed, 2 skipped)" in text
+    assert "Skipped: " in text and "do not call it complete" in text
+    assert "call track_lyrics with this music_id" not in text
+    assert cast(ToolOutput, out).result_brief.endswith("· 50% sung · 2 skipped")
+    assert shown == ["Checking the lyrics"]
+    assert not checker.running(str(SOURCE))
+
+
+async def test_generate_music_says_when_every_line_was_sung() -> None:
+    row = _sung_row()
+    whisper = _Whisper(
+        _heard(
+            "the kettle sings the morning slow",
+            "stay a while don't go",
+            "stay a while don't go",
+            "light is falling on the floor",
+        )
+    )
+    checker, repo = _checker({str(SOURCE): row}, whisper, _Router())
+    out = await _generate(row, checker, repo)({"prompt": "folk", "lyrics": SONG}, _ctx())
+    assert "Every line was sung." in str(out)
+
+
+async def test_generate_music_says_a_failed_check_leaves_it_unknown() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(error=TimeoutError()))
+    out = await _generate(row, checker, repo)({"prompt": "folk", "lyrics": SONG}, _ctx())
+    assert "couldn't run (Transcribing the track took too long.)" in str(out)
+
+
+async def test_generate_music_hands_a_long_check_to_track_lyrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(musicmaketools, "_LYRICS_WAIT_S", 0.01)
+    row = _sung_row()
+    whisper = _Whisper()
+    whisper.gate = asyncio.Event()
+    checker, repo = _checker({str(SOURCE): row}, whisper)
+    out = await _generate(row, checker, repo)(
+        {"prompt": "folk, male vocal", "lyrics": SONG}, _ctx()
+    )
     assert "call track_lyrics with this music_id" in str(out)
     assert checker.running(str(SOURCE))
     whisper.gate.set()
     await checker.wait(str(SOURCE), 5)
+
+
+async def test_generate_music_does_not_call_a_song_done_when_the_check_stored_nothing() -> None:
+    row = _sung_row()
+    checker, repo = _checker({str(SOURCE): row}, _Whisper(_heard("the kettle")), _Router())
+
+    async def broken(*a: Any) -> None:
+        raise RuntimeError("db down")
+
+    repo.set_lyric_check = broken  # type: ignore[method-assign]
+    out = await _generate(row, checker, repo)({"prompt": "folk", "lyrics": SONG}, _ctx())
+    assert "call track_lyrics with this music_id" in str(out)
+
+
+def test_the_verdict_names_six_skipped_lines_and_counts_the_rest() -> None:
+    lines = [{"n": i, "status": "skipped", "text": f"line {i}"} for i in range(8)]
+    said = musicmaketools.lyrics_verdict({"state": "done", "coverage": 0, "lines": lines})
+    assert '"line 5"' in said and '"line 6"' not in said and "and 2 more." in said
+    empty = musicmaketools.lyrics_verdict({"state": "done", "coverage": 0, "lines": []})
+    assert "Every line was sung" not in empty
+
+
+async def test_generate_music_without_whisper_does_not_wait() -> None:
+    row = _sung_row()
+    out = await _generate(row, None, _Repo({}))({"prompt": "folk", "lyrics": SONG}, _ctx())
+    assert "listened" not in str(out) and "track_lyrics" not in str(out)
 
 
 # ---------- review findings ----------

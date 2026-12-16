@@ -111,4 +111,14 @@ describe("MusicComposeStatus", () => {
     );
     expect(screen.getByText("Cutting a seamless loop")).toBeInTheDocument();
   });
+
+  it("shows a sung track's lyric check as its own phase once the track is composed", () => {
+    render(
+      <MusicComposeStatus
+        tool={tool({ progress: { step: 0, total: 0, label: "Checking the lyrics" } })}
+      />,
+    );
+    expect(screen.getByText("Checking the lyrics")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Checking the lyrics" })).toBeInTheDocument();
+  });
 });
