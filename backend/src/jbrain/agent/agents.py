@@ -198,8 +198,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "name_artifact",
         "find_artifacts",
         # Compare two or more chat images (grabbed frames, fetched web images, attachments)
-        # and show the owner a side-by-side (VIDEO_IMAGE_TOOLS_PLAN.md).
+        # and show the owner a side-by-side (VIDEO_IMAGE_TOOLS_PLAN.md). For a model that cannot
+        # see; one that can gets `view_images` instead (`toolregistry.vision_hidden`).
         "compare_images",
+        # Put chat images back in a seeing model's own view, by id (agent/visiontools.py).
+        "view_images",
         # The one figure tool (FIGURE_TOOL_PLAN.md): a page in HTML+CSS shown as an image
         # card (a comparison table, a spec sheet, text over a picture), or marks over the
         # owner's photo, as a retained scene edited by id and shown with `show: true`.
@@ -286,6 +289,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "update_task",
         "task_note",
         "save_report",
+        # A Markdown document as a chat artifact the owner can share or download.
+        "write_document",
         # The question card: one set of questions, the turn ends on it, and the plan waits for
         # the answer. Already answerable in a plain chat (`asktools`, SHOW_THE_WORKING_PLAN W4).
         ASK_OWNER_TOOL,

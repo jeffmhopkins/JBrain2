@@ -1,6 +1,6 @@
 ---
 name: crop_regions
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: standard
@@ -67,5 +67,6 @@ plainly that some may have been missed rather than asserting the set is complete
 At most 12 crops per call; anything smaller than a thumbnail is skipped as a mis-detection.
 
 To MARK UP an image instead of cutting it apart — a box, an arrow, a label drawn on top —
-use `canvas`. To read or describe an image, use `analyze_image` or `ocr`. This tool does not
+use `canvas`. To read an image's exact text, use `ocr`; to look closer, `view_images` with
+a `region`. This tool does not
 alter the original: it only copies regions out of it.

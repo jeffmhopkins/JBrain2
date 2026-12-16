@@ -925,6 +925,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "update_task",
         "task_note",
         "save_report",
+        # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
+        "write_document",
         "news_briefing",
     }
     shipped = {
@@ -1537,8 +1539,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # 2026-12-15).
         "generate_image.tool": (
             "generate_image",
-            4,
-            "07953f79e0f0dfc673af1cdc546c3c449c0d68b4123cced79fe9bf2c84f65f2f",
+            5,
+            "45a1ed2e3949dc61eac43dba72af62df700ca256c7aa5be70dc2e6199dd22283",
         ),
         # v3: `seconds`, and loops cut clear of the track's intro and ending (owner, 2026-12-14).
         "make_loop.tool": (
@@ -1617,23 +1619,28 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "grab_frame.tool": (
             "grab_frame",
-            1,
-            "043a76352e9a99143dc3788b3be91110588e8f28e545d6c987bf196984f48a55",
+            2,
+            "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
         "fetch_image.tool": (
             "fetch_image",
-            1,
-            "f788bb6f1d91402d864837b56a4708af563adffa68af060abff3d84d5e4c605e",
+            2,
+            "5187cc78e949640e3223984db955ea3f83a3d13b986a7f963abda0684cc7f279",
         ),
         "compare_images.tool": (
             "compare_images",
             1,
             "217dfd26b2e7e5c240f1e6a52e519516ece325c841b4af31f2f50cb06fb10939",
         ),
+        "view_images.tool": (
+            "view_images",
+            1,
+            "a50414d2476cf207672a98b9eaeccf382c98994136883836c39a30b1064ccc4b",
+        ),
         "ocr.tool": (
             "ocr",
-            1,
-            "6c1b3d3f9c1516c974da84949fe45adcc687b4fe3eb1f01f078936f7734b927b",
+            2,
+            "ff7e83690ee415d541b41428f1fbf72c0c535f27059e8c0f423da6661bc01d0c",
         ),
         "check_ai_image.tool": (
             "check_ai_image",
@@ -1802,6 +1809,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "f0bdc322b5eb960826364956260b292a46dba15d86a9639faab1ff6a14f6fa4c",
         ),
+        "write_document.tool": (
+            "write_document",
+            1,
+            "799f39b2dd31d7ceb603c4958818f01f3e1f78cba4f35a0a02189fd0bf0d2e75",
+        ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),
         # with set/resize/edit to change a component without rewriting the figure.
@@ -1809,13 +1821,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # no-ops call after its render is checked (six cards of one live figure, 2026-12-14).
         "canvas.tool": (
             "canvas",
-            13,
-            "790fa306eb1c0aef965289003aa7505fbd72e3dc1c43e19e4ae527ae0fcf63e4",
+            14,
+            "6398171086aa40e2cc809af0c76495052227dd69dbe2fd55bc6565aa8532b535",
         ),
         "crop_regions.tool": (
             "crop_regions",
-            4,
-            "3aff9c10737b5192ab4e5938bf52031d4ab66ffc7022ff46d0a15af3fe311288",
+            5,
+            "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
         ),
         "name_session.tool": (
             "name_session",
@@ -1863,8 +1875,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: `ops` describes a plan's schemas at once and `calls` batches its steps.
         "jstream.tool": (
             "jstream",
-            2,
-            "5e10262d1aceff0b016c01bbb5336b85f09bbdef15728b1f70be6f8280a01cbd",
+            3,
+            "223d3110360fe3bb7c15dd6bf41db12a4ebf880f5be2a69d718ecd634e7bddb4",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
         # (agent/jcontroltools.py). v6: JControl 0.1.6's screenshot_window and focus_window.

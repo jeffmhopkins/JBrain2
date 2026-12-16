@@ -42,6 +42,7 @@ from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.clock import build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
+from jbrain.agent.doctools import build_document_handlers
 from jbrain.agent.geocodetools import build_geocode_handlers
 from jbrain.agent.jmoltjournaltools import build_jmolt_journal_handlers
 from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
@@ -149,9 +150,10 @@ OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
 # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when the web fetcher is
 # unconfigured — it gives jerv eyes on a web image (web_fetch is text-only).
 OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image"})
-# jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when no vision router
-# is configured. Router-gated, NOT ComfyUI-gated — a vision read needs no image-gen.
-OPTIONAL_COMPARE_TOOL = frozenset({"compare_images"})
+# jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md) and its seeing twin `view_images`
+# (`toolregistry.vision_hidden`), dropped when no vision router is configured. Router-gated,
+# NOT ComfyUI-gated — a vision read needs no image-gen.
+OPTIONAL_COMPARE_TOOL = frozenset({"compare_images", "view_images"})
 # The Python sandbox tool (docs/archive/EXACT_MATH_TOOLS_PLAN.md): dropped when no pysandbox
 # sidecar is configured. The degrade matters more here than elsewhere — the tool's whole
 # value is that the model can TRUST the number it returns, so a box without a sandbox should
@@ -1430,6 +1432,8 @@ def build_registry(
                 AgentTranscript(maker, TurnAttachmentRepo(maker, AgentSessionRepo(maker))),
                 image_finder(maker),
             ),
+            # `write_document`: a Markdown document the owner keeps, as a chat artifact.
+            **build_document_handlers(),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A
             # late-bound handler: the service it forwards to needs the very registry
             # being built (it launches children on it), so it is wired below once the

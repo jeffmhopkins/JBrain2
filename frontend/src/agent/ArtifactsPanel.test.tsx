@@ -199,6 +199,29 @@ describe("ArtifactsPanel", () => {
     expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
   });
 
+  it("opens a document in full, with share, download and copy", () => {
+    const doc = [
+      {
+        ...streamingAssistant(),
+        streaming: false,
+        views: [
+          {
+            view: "markdown_document",
+            surface: "inline" as const,
+            data: { title: "Packing list", markdown: "# Packing\n\n- socks", words: 3 },
+            refs: [],
+          },
+        ],
+      },
+    ];
+    render(<ArtifactsPanel messages={doc} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Packing list · doc/ }));
+    expect(screen.getByLabelText("Packing list")).toBeInTheDocument();
+    for (const name of ["Share", "Download as Markdown", "Copy Markdown"])
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByText("socks")).toBeInTheDocument();
+  });
+
   it("plays an attached recording in the browser's player", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
     fireEvent.click(screen.getByText("memo.m4a"));

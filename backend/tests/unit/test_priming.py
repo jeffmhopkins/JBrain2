@@ -12,7 +12,14 @@ from typing import Any, cast
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.readtools import OPTIONAL_CROP_TOOLS
-from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, VIDEO_REPLACED, ToolRegistry
+from jbrain.agent.toolregistry import (
+    ON_REQUEST,
+    VIDEO_ONLY,
+    VIDEO_REPLACED,
+    VISION_ONLY,
+    VISION_REPLACED,
+    ToolRegistry,
+)
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
@@ -68,7 +75,7 @@ async def test_jerv_prime_spec_uses_the_persona_and_a_real_turns_tool_query() ->
     # named for this prime.
     (scopes, allow, extra, hidden) = reg.calls[0]
     assert scopes == () and allow == profile.tools and extra == tuple(profile.extra_tools)
-    assert set(hidden) == GATED | ON_REQUEST | VIDEO_ONLY
+    assert set(hidden) == GATED | ON_REQUEST | VIDEO_ONLY | VISION_ONLY
     assert primed == openai_tools(tools)
 
 
@@ -78,8 +85,9 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next")
     # Only the on-request tools (jstream), which a real turn hides too until named, and
-    # analyze_video, which a model that watches video itself does not get.
-    assert set(reg.calls[0][3]) == set(ON_REQUEST) | VIDEO_REPLACED
+    # analyze_video, analyze_image and compare_images, which a model that watches video and
+    # sees pictures itself does not get.
+    assert set(reg.calls[0][3]) == set(ON_REQUEST) | VIDEO_REPLACED | VISION_REPLACED
 
 
 async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -> None:
@@ -87,7 +95,7 @@ async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -
     # as a turn routed to it would.
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), "gpt-oss-120b")
-    assert set(reg.calls[0][3]) == GATED | ON_REQUEST | VIDEO_ONLY
+    assert set(reg.calls[0][3]) == GATED | ON_REQUEST | VIDEO_ONLY | VISION_ONLY
 
 
 async def test_the_prime_hides_exactly_what_a_chat_turn_on_that_model_hides() -> None:
@@ -109,6 +117,7 @@ async def test_the_prime_hides_exactly_what_a_chat_turn_on_that_model_hides() ->
 
         loop = AgentLoop(cast(Any, None), cast(Any, None), hidden_tools_provider=provider)
         # As /chat resolves it (api.agent): video only for a model that sees and takes video.
+        loop.see_tool_images(local_catalog.supports_vision(served))
         loop.see_tool_videos(
             local_catalog.supports_vision(served) and local_catalog.supports_video(served)
         )

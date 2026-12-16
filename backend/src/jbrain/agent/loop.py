@@ -60,7 +60,7 @@ from jbrain.agent.reflexion import (
 )
 from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
-from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden, vision_hidden
 from jbrain.agent.transcript_accumulator import RoundRecord
 from jbrain.agent.tree import TreeState
 from jbrain.agent.url_provenance import SeenSites, seeded, without_echoes
@@ -972,7 +972,11 @@ class AgentLoop:
         """Tool names hidden this turn: every on-request tool the turn did not reveal, plus
         the runtime provider's (none when no provider is wired). Never raises — a provider
         failure must not break a turn, so it degrades to hiding only the on-request tools."""
-        on_request = (ON_REQUEST - self._revealed) | video_hidden(self._tool_videos)
+        on_request = (
+            (ON_REQUEST - self._revealed)
+            | video_hidden(self._tool_videos)
+            | vision_hidden(self._tool_images)
+        )
         if self._hidden_tools_provider is None:
             return on_request
         try:

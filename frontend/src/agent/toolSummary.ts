@@ -152,6 +152,7 @@ const STEP_LABELS: Record<string, string> = {
   update_task: "Updated a task",
   task_note: "Noted a task's findings",
   save_report: "Saved a research report",
+  write_document: "Wrote a document",
   news_briefing: "Wrote the news briefing",
   read_artifact: "Read an artifact",
   name_artifact: "Labeled an artifact",
@@ -197,6 +198,7 @@ const STEP_LABELS: Record<string, string> = {
   watch_video: "Watched a video",
   analyze_stream: "Analyzed a stream",
   compare_images: "Compared images",
+  view_images: "Looked at images",
   crop_regions: "Cropped image regions",
   fetch_image: "Fetched an image",
   grab_frame: "Grabbed a video frame",
@@ -505,6 +507,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   update_task: ["task_id", "progress"],
   task_note: ["task_id"],
   save_report: ["question"],
+  write_document: ["title"],
   news_briefing: ["preset"],
   current_location: ["detail"],
   current_time: ["timezone"],
@@ -593,6 +596,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
 // opt-out, not an omission: the roster gate requires each tool to appear in
 // exactly one of INLINE_ARGS / NO_INLINE.
 const NO_INLINE: ReadonlySet<string> = new Set([
+  // only image ids; the brief says how many were shown or how big the zoom was
+  "view_images",
   // takes no arguments — there is only one radio to release
   "sdr_stop",
   // takes no arguments: it reports the box's image and music models

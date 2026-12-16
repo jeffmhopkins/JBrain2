@@ -1,6 +1,6 @@
 ---
 name: generate_image
-version: 4
+version: 5
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -56,4 +56,5 @@ you want, and add "no text" when the image must stay clean for an overlay.
 
 If the box is short on memory the tool refuses with the numbers and nothing is unloaded:
 tell the owner, and offer a smaller resolution (or the standard model after hd). The result's `image_id` works for the rest of
-the chat with `edit_image`, `analyze_image` and `canvas`.
+the chat with `edit_image`, `view_images` (or `analyze_image` when you can't see pictures)
+and `canvas`.
