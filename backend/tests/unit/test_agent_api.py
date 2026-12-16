@@ -1526,7 +1526,7 @@ def test_chat_attachments_ride_the_final_user_message(
     assert type(final).__name__ == "UserMessage"
     assert final.images == ()
     assert "message above" in final.text
-    assert "[notes.txt]:" in final.text and "some notes" in final.text
+    assert "[notes.txt, id " in final.text and "some notes" in final.text
 
 
 def test_chat_carries_a_recent_prior_image_back_into_view(
