@@ -1156,7 +1156,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.rapidocr = RapidOcrClient(settings.rapidocr_url)
         # The on-box AI detectors (deploy/aidetect): jerv's check_ai_image and the image
         # viewer's check share the one pinned client. Empty url drops both.
-        app.state.aidetect = AiDetectClient(settings.aidetect_url)
+        app.state.aidetect = AiDetectClient(
+            settings.aidetect_url,
+            default_fraction=settings.local_llm_free_ram_fraction,
+            fraction_loader=lambda: settings_store.llm_local_free_ram_fraction(SYSTEM_CTX),
+        )
         # The HTML -> PNG renderer (docs/plans/AGENT_CANVAS_PLAN.md §3b): shared on
         # app.state so the canvas `html` op — and any later tool wanting a flowchart,
         # table, or report card — reaches the one pinned, egress-free instance rather

@@ -8,6 +8,7 @@ probability and its own threshold call, and caveats.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -53,11 +54,36 @@ class AiDetectResult:
 
 
 class AiDetectClient:
-    """POST content to the pinned aidetect sidecar. `transport` is injectable for tests."""
+    """POST content to the pinned aidetect sidecar. `transport` is injectable for tests.
 
-    def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None):
+    Every request carries the box's free-RAM floor (the LLM evictor's live "Free-RAM
+    headroom" setting, read per call, else `default_fraction`), and the sidecar loads a
+    model only if its peak leaves that floor free. One floor for the whole box, so a check
+    and an LLM load never disagree about how much room there is."""
+
+    def __init__(
+        self,
+        base_url: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        default_fraction: float = 0.15,
+        fraction_loader: Callable[[], Awaitable[float | None]] | None = None,
+    ):
         self._base_url = base_url.rstrip("/")
         self._transport = transport
+        self._default_fraction = default_fraction
+        self._fraction_loader = fraction_loader
+
+    async def _free_fraction(self) -> float:
+        if self._fraction_loader is not None:
+            try:
+                live = await self._fraction_loader()
+            except Exception as exc:  # noqa: BLE001 - a settings read must not sink the check
+                log.warning("aidetect.fraction_read_failed", error=repr(exc))
+                live = None
+            if live is not None:
+                return live
+        return self._default_fraction
 
     @property
     def configured(self) -> bool:
@@ -70,12 +96,13 @@ class AiDetectClient:
             raise AiDetectError("aidetect is not configured on this instance")
         if not data:
             raise AiDetectError("empty image", user_message="That image is empty.", refused=True)
+        fraction = await self._free_fraction()
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
                 resp = await client.post(
                     f"{self._base_url}/detect/image",
                     content=data,
-                    headers={"Content-Type": media_type},
+                    headers={"Content-Type": media_type, "X-Free-Ram-Fraction": f"{fraction:g}"},
                 )
         except httpx.HTTPError as exc:
             log.warning("aidetect.failed", error=repr(exc))
@@ -91,6 +118,17 @@ class AiDetectClient:
                 ),
                 refused=True,
             )
+        if resp.status_code == 503 and _reason(resp) == "memory":
+            body = resp.json()
+            free = float(body.get("available_bytes") or 0) / 1024**3
+            raise AiDetectError(
+                "aidetect skipped every model for memory",
+                user_message=(
+                    f"The box is short on memory right now ({free:.1f} GB free), so the AI"
+                    " check didn't run, to keep the language models' room. Try again once"
+                    " a model has unloaded."
+                ),
+            )
         if resp.status_code != 200:
             log.warning("aidetect.failed", status=resp.status_code)
             raise AiDetectError(f"aidetect answered {resp.status_code}")
@@ -98,6 +136,14 @@ class AiDetectClient:
             return _parse(resp.json())
         except (ValueError, TypeError, KeyError) as exc:
             raise AiDetectError("aidetect returned a malformed response") from exc
+
+
+def _reason(resp: httpx.Response) -> str:
+    try:
+        body = resp.json()
+    except ValueError:
+        return ""
+    return str(body.get("reason") or "") if isinstance(body, dict) else ""
 
 
 def _parse(body: object) -> AiDetectResult:

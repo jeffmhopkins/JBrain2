@@ -18,11 +18,17 @@ The verdict only says "likely AI" or "likely not AI" when both agree; a split is
 
 **Residency.** The box's LLMs share its RAM with everything else, and the residency
 ledger reads free memory when it plans a model load, so this sidecar must stay small and
-predictable. One process-wide lock means at most ONE detector is ever loaded: a check loads
-Smaug, scores, frees it, then does the same for GPTTrace, and the freed heap is handed back
-to the OS (malloc_trim). Nothing stays loaded between checks: keeping a model warm saved no
-load (the other model still has to be swapped in) and left 3-5 GB resident. The measured
-figures live in SERVICES.md's `aidetect` row. /healthz never touches a model.
+predictable. Each model is admitted, loaded, run and freed in turn: before a load the
+sidecar reads the box's MemAvailable and loads only if the model's measured peak still
+leaves the box's free-RAM floor untouched (the same "Free-RAM headroom" the LLM evictor
+keeps, sent by the api with each request), so a check never squeezes a resident LLM or
+makes the evictor's next plan see less room than it expects; a model that doesn't fit is
+skipped and said so, never forced. One process-wide lock means at most ONE detector is
+ever loaded: a check loads Smaug, scores, frees it, then does the same for GPTTrace, and
+the freed heap is handed back to the OS (malloc_trim). Nothing stays loaded between
+checks: keeping a model warm saved no load (the other model still has to be swapped in)
+and left 3-5 GB resident. The measured figures live in SERVICES.md's `aidetect` row.
+/healthz never touches a model.
 
 Internal-only: the api is the sole caller, and nothing it is shown is kept.
 """
@@ -53,7 +59,68 @@ _SMALL_SIDE = 256
 Image.MAX_IMAGE_PIXELS = _MAX_PIXELS
 _log = logging.getLogger("aidetect")
 
-Scorer = Callable[[Any, Image.Image], dict[str, Any]]
+# A scorer takes the loaded model and its input: a decoded image here, a text's str for
+# the text detector.
+Scorer = Callable[[Any, Any], dict[str, Any]]
+
+# The floor used when a caller sends none: the LLM evictor's own default headroom.
+_DEFAULT_FREE_FRACTION = 0.15
+_GIB = 1024**3
+
+
+class NotEnoughMemory(RuntimeError):
+    """A model was not loaded because the box can't spare its peak above the free-RAM floor."""
+
+    def __init__(self, name: str, need: int, available: int, floor: int) -> None:
+        super().__init__(f"{name} needs {need} bytes; {available} available, floor {floor}")
+        self.name = name
+        self.need = need
+        self.available = available
+        self.floor = floor
+
+
+def meminfo() -> tuple[int, int]:
+    """(MemTotal, MemAvailable) in bytes. /proc/meminfo is not namespaced, so inside the
+    container this is the whole box's memory, which is the pool the LLMs share."""
+    values: dict[str, int] = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            key, _, rest = line.partition(":")
+            if key in ("MemTotal", "MemAvailable"):
+                values[key] = int(rest.split()[0]) * 1024
+    return values["MemTotal"], values["MemAvailable"]
+
+
+_CGROUP = "/sys/fs/cgroup"
+
+
+def cgroup_headroom() -> int | None:
+    """What the container's own memory limit still allows, or None when it has none.
+
+    Counted against `anon` (memory.stat), not memory.current: current also holds the page
+    cache of weights read on an earlier check, which the kernel reclaims before it would
+    refuse a load, so counting it would refuse a model that fits."""
+    try:
+        with open(f"{_CGROUP}/memory.max") as f:
+            raw = f.read().strip()
+        if raw == "max":
+            return None
+        limit = int(raw)
+        with open(f"{_CGROUP}/memory.stat") as f:
+            anon = next(int(line.split()[1]) for line in f if line.startswith("anon "))
+    except (OSError, ValueError, StopIteration):
+        return None
+    return limit - anon
+
+
+def admit(name: str, need: int, free_fraction: float) -> None:
+    """Raise NotEnoughMemory unless loading `need` bytes leaves the box's free-RAM floor
+    untouched and fits under the container's own limit."""
+    total, available = meminfo()
+    floor = int(total * free_fraction)
+    room = cgroup_headroom()
+    if available - need < floor or (room is not None and room < need):
+        raise NotEnoughMemory(name, need, available, floor)
 
 
 def _sigmoid(x: float) -> float:
@@ -131,8 +198,9 @@ def _release_heap() -> None:
 
 
 def _load_smaug() -> Any:
-    import torch
-    from sentence_transformers import SentenceTransformer
+    # Image-only dependencies: the backend's pyright, which typechecks this file, has neither.
+    import torch  # pyright: ignore[reportMissingImports]
+    from sentence_transformers import SentenceTransformer  # pyright: ignore[reportMissingImports]
 
     torch.set_grad_enabled(False)
     # float32: the model card notes it is unstable in fp16, and CPU bf16 buys little.
@@ -157,7 +225,7 @@ def _run_smaug(st: Any, img: Image.Image) -> dict[str, Any]:
 
 
 def _load_gpttrace() -> Any:
-    import onnxruntime as ort
+    import onnxruntime as ort  # pyright: ignore[reportMissingImports]
 
     base = os.path.join(_MODELS_DIR, "gpttrace")
     with open(os.path.join(base, "config.json")) as f:
@@ -187,9 +255,12 @@ def _run_gpttrace(loaded: Any, img: Image.Image) -> dict[str, Any]:
     return {"name": "gpttrace", "probability": round(p, 4), "flagged": logit > 0}
 
 
-_DETECTORS: tuple[tuple[str, Callable[[], Any], Scorer], ...] = (
-    ("smaug", _load_smaug, _run_smaug),
-    ("gpttrace", _load_gpttrace, _run_gpttrace),
+# Each detector's admission size: its measured process peak (2026-12-15, a 12 MP photo, 12
+# cold checks: Smaug 3.0-3.15 GB while loading, GPTTrace 2.2 GB) plus a margin, since what
+# matters is never being wrong on the low side.
+_DETECTORS: tuple[tuple[str, int, Callable[[], Any], Scorer], ...] = (
+    ("smaug", int(3.5 * _GIB), _load_smaug, _run_smaug),
+    ("gpttrace", int(2.6 * _GIB), _load_gpttrace, _run_gpttrace),
 )
 
 # Every check runs under this one lock, so two detectors (or, later, a text detector) are
@@ -197,34 +268,60 @@ _DETECTORS: tuple[tuple[str, Callable[[], Any], Scorer], ...] = (
 _SERIAL = asyncio.Lock()
 
 
-def _score_once(loader: Callable[[], Any], run: Scorer, img: Image.Image) -> dict[str, Any]:
-    """Load, score and free one model inside a single worker-thread call. Keeping the model
-    a local of this frame is what makes the free deterministic: when the model object lived
-    on the event-loop side, one cold check in five still held the first model while the
-    second loaded (a measured 4.9 GB peak instead of 3.2)."""
+def _score_once(
+    name: str,
+    need: int,
+    free_fraction: float,
+    loader: Callable[[], Any],
+    run: Scorer,
+    item: Any,
+) -> dict[str, Any]:
+    """Admit, load, score and free one model inside a single worker-thread call. The memory
+    check sits right before the load, after the previous model is freed, so it reads the box
+    as this model will find it. Keeping the model a local of this frame is what makes the
+    free deterministic: when the model object lived on the event-loop side, one cold check
+    in five still held the first model while the second loaded (a measured 4.9 GB peak
+    instead of 3.2)."""
+    admit(name, need, free_fraction)
     model = loader()
     try:
-        return run(model, img)
+        return run(model, item)
     finally:
         del model
         _release_heap()
 
 
-async def detect_image(data: bytes) -> dict[str, Any]:
+async def detect_image(
+    data: bytes, free_fraction: float = _DEFAULT_FREE_FRACTION
+) -> dict[str, Any]:
     img = decode(data)
     w, h = img.size
     caveats: list[str] = []
     if min(w, h) < _SMALL_SIDE:
         caveats.append(f"The image is small ({w}x{h}), so the scores are less reliable.")
     models: list[dict[str, Any]] = []
+    short: list[NotEnoughMemory] = []
     async with _SERIAL:
-        for name, loader, run in _DETECTORS:
+        for name, need, loader, run in _DETECTORS:
             try:
-                models.append(await asyncio.to_thread(_score_once, loader, run, img))
+                models.append(
+                    await asyncio.to_thread(
+                        _score_once, name, need, free_fraction, loader, run, img
+                    )
+                )
+            except NotEnoughMemory as exc:
+                short.append(exc)
+                caveats.append(
+                    f"The {name} detector was skipped: the box has"
+                    f" {exc.available / _GIB:.1f} GB free and it needs {need / _GIB:.1f} GB"
+                    " above the free-RAM floor."
+                )
             except Exception as exc:  # noqa: BLE001 - one failing must not hide the other's answer
                 _log.warning("aidetect model %s failed: %r", name, exc)
                 caveats.append(f"The {name} detector failed; only the other one answered.")
     if not models:
+        if short:
+            raise short[0]
         raise RuntimeError("no detector could run")
     return {
         "verdict": combine(models),
@@ -244,6 +341,16 @@ def _error(status: int, message: str) -> Response:
     )
 
 
+def _free_fraction(request: Request) -> float:
+    """The box's free-RAM floor as the api sends it (the live Settings value), clamped to the
+    range Settings offers; a missing or garbled header falls back to the evictor's default."""
+    try:
+        value = float(request.headers.get("x-free-ram-fraction", ""))
+    except ValueError:
+        return _DEFAULT_FREE_FRACTION
+    return min(0.5, max(0.05, value)) if math.isfinite(value) else _DEFAULT_FREE_FRACTION
+
+
 @app.post("/detect/image")
 async def detect_image_route(request: Request) -> Response:
     data = await request.body()
@@ -252,9 +359,23 @@ async def detect_image_route(request: Request) -> Response:
     if len(data) > _MAX_BYTES:
         return _error(413, "image too large")
     try:
-        result = await detect_image(data)
+        result = await detect_image(data, _free_fraction(request))
     except ValueError as exc:
         return _error(400, str(exc))
+    except NotEnoughMemory as exc:
+        return Response(
+            content=json.dumps(
+                {
+                    "error": "not enough free memory",
+                    "reason": "memory",
+                    "available_bytes": exc.available,
+                    "need_bytes": exc.need,
+                    "floor_bytes": exc.floor,
+                }
+            ),
+            status_code=503,
+            media_type="application/json",
+        )
     except RuntimeError as exc:
         return _error(503, str(exc))
     return Response(content=json.dumps(result), media_type="application/json")

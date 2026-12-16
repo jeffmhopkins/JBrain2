@@ -1203,9 +1203,11 @@ services:
   # models today, behind http://aidetect:8000 (JBRAIN_AIDETECT_URL; empty drops the
   # `check_ai_image` tool and the viewer's button). CPU only, no GPU. It loads ONE model at
   # a time, only while a check runs, and frees it after: measured ~0.05 GB before the first
-  # check, a ~3.2 GB peak during one, ~0.6 GB after. mem_limit is the hard ceiling over that
-  # peak, so a check can never press on the LLMs' share of RAM by more than this. Holds no
-  # owner data and keeps nothing it is shown, so it sits on `internal`, read-only.
+  # check, a ~3.2 GB process peak during one, ~0.6 GB after. The container's own meter reads
+  # up to ~3.9 GB because it also counts the weights' page cache, which the kernel reclaims
+  # first; mem_limit sits above both, so a check can never press on the LLMs' share of RAM
+  # by more than this. Holds no owner data and keeps nothing it is shown: `internal`,
+  # read-only.
   aidetect:
     logging: *logbound
     image: jbrain2-aidetect:local
@@ -1216,7 +1218,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
-    mem_limit: ${AIDETECT_MEM_LIMIT:-4g}
+    mem_limit: ${AIDETECT_MEM_LIMIT:-5g}
     pids_limit: 256
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
