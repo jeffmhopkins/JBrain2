@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { ArtifactsPanel, canLabel, fmtLength } from "./ArtifactsPanel";
@@ -620,6 +620,75 @@ describe("ArtifactsPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(/no longer has/);
       expect(screen.getByRole("button", { name: "☆ Keep" })).toBeInTheDocument();
+    });
+
+    it("opens a tile's Keep / Name menu on a long press, and the tap after it is eaten", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+        const set = vi
+          .spyOn(api, "setArtifactLabel")
+          .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+        render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+        const tile = await screen.findByRole("button", { name: /^Why foxes\?/ });
+        fireEvent.pointerDown(tile, { button: 0, clientX: 5, clientY: 5 });
+        act(() => {
+          vi.advanceTimersByTime(600);
+        });
+        fireEvent.pointerUp(tile);
+        fireEvent.click(tile);
+        const sheet = screen.getByRole("dialog");
+        expect(sheet).toHaveAccessibleName("Why foxes?");
+        fireEvent.click(within(sheet).getByRole("button", { name: "☆ Keep" }));
+        expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", keeper: true });
+        fireEvent.click(within(sheet).getByRole("button", { name: "Open" }));
+        expect(screen.queryByRole("dialog")).toBeNull();
+        expect(screen.getByRole("button", { name: "Back to artifacts" })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets a scroll that starts on a tile pass, and a right-click open the menu", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+        render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+        const tile = await screen.findByRole("button", { name: /^Why foxes\?/ });
+        fireEvent.pointerDown(tile, { button: 0, clientX: 5, clientY: 5 });
+        fireEvent.pointerMove(tile, { clientX: 5, clientY: 40 });
+        act(() => {
+          vi.advanceTimersByTime(600);
+        });
+        expect(screen.queryByRole("dialog")).toBeNull();
+        fireEvent.contextMenu(tile);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("opens the menu on every right-click, and closes it at once on Escape", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      const tile = await screen.findByRole("button", { name: /^Why foxes\?/ });
+      for (let i = 0; i < 2; i++) {
+        fireEvent.pointerDown(tile, { button: 2, isPrimary: true });
+        fireEvent.contextMenu(tile);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        fireEvent.keyDown(window, { key: "Escape" });
+        expect(screen.queryByRole("dialog")).toBeNull();
+      }
+    });
+
+    it("cancels only the edit when Escape is pressed in the menu's name field", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.contextMenu(await screen.findByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
+      expect(screen.queryByLabelText("Name")).toBeNull();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 
     it("offers no label bar for a key longer than the box takes", () => {

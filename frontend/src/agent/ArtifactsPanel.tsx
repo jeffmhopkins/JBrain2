@@ -8,7 +8,17 @@
 // uploaded recording in the browser's player, any other file in a new tab. A video's tile
 // is a still from it under a play badge (owner, 2026-12-15), not a glyph card.
 
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import {
   type ArtifactLabel,
   api,
@@ -17,6 +27,7 @@ import {
   generatedImageUrl,
   generatedVideoPosterUrl,
 } from "../api/client";
+import { Sheet } from "../components/Sheet";
 import {
   FileIcon,
   ImageIcon,
@@ -287,6 +298,8 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
   );
   const labelled = Boolean(sessionId);
   const [open, setOpen] = useState<Artifact | null>(null);
+  // The artifact whose tile was long-pressed: its Keep / Name / Open menu.
+  const [menu, setMenu] = useState<Artifact | null>(null);
   // Uploads' shapes, learned as their pictures load (the payload carries none).
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The stills as they stood when one was opened full screen, and which: the viewer pages
@@ -415,6 +428,7 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
                 label={labels[a.key]}
                 ratio={ratios[a.key] ?? knownRatio(a)}
                 onTap={tap}
+                onHold={labelled && canLabel(a.key) ? setMenu : undefined}
                 onRatio={(r) =>
                   setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))
                 }
@@ -425,6 +439,34 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
           </div>
         )}
       </div>
+      {menu &&
+        shown &&
+        // Out of the panel's stacking context, so the sheet covers the composer too.
+        createPortal(
+          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
+            <ArtifactLabelBar
+              tone="panel"
+              bare
+              title={menu.title}
+              label={labels[menu.key]}
+              error={labelErrors[menu.key]}
+              onChange={(c) => setLabel(menu.key, c)}
+            />
+            {!(menu.kind === "file" && !("view" in menu)) && (
+              <button
+                type="button"
+                className="sheet-action"
+                onClick={() => {
+                  setMenu(null);
+                  tap(menu);
+                }}
+              >
+                Open
+              </button>
+            )}
+          </Sheet>,
+          document.body,
+        )}
       {lightbox && shown && lightbox.items[lightbox.at] && (
         <Lightbox
           src={lightbox.items[lightbox.at]?.src ?? ""}
@@ -473,12 +515,15 @@ function ArtifactTile({
   label: mark,
   ratio,
   onTap,
+  onHold,
   onRatio,
 }: {
   a: Artifact;
   label?: ArtifactLabel | undefined;
   ratio: number;
   onTap: (a: Artifact) => void;
+  /** A long press (or right-click): the tile's Keep / Name menu. */
+  onHold?: ((a: Artifact) => void) | undefined;
   onRatio: (ratio: number) => void;
 }): ReactNode {
   const src = stillSrc(a);
@@ -644,6 +689,7 @@ function ArtifactTile({
     </>
   );
   const cls = `art-tile${mine ? " art-tile-mine" : ""}`;
+  const hold = useHold(onHold ? () => onHold(a) : undefined);
   // A file the browser can't show in the panel opens in a new tab, as its chat chip does.
   if (a.kind === "file" && !("view" in a)) {
     return (
@@ -655,6 +701,7 @@ function ArtifactTile({
         href={chatAttachmentUrl(a.attachmentId)}
         target="_blank"
         rel="noreferrer"
+        {...hold}
       >
         {inner}
         {tagEl}
@@ -669,6 +716,7 @@ function ArtifactTile({
       className={cls}
       style={style}
       aria-label={label}
+      {...hold}
       onClick={() => onTap(a)}
     >
       {inner}
@@ -676,6 +724,114 @@ function ArtifactTile({
       {marks}
     </button>
   );
+}
+
+const HOLD_MS = 500;
+// A finger that drifts this far is scrolling the shelf, not holding a tile.
+const HOLD_SLOP_PX = 10;
+
+/** A long press on a tile, as the launcher's tiles read one (owner 2026-12-16: "long
+ * press of an artifact should pull up a menu"); a right-click or the keyboard's menu key
+ * opens the same menu. The menu opens while the finger is still down, so the click its
+ * lift makes (on the tile, or on the sheet's scrim now under it) is swallowed, and only
+ * that one: Escape, Back and the next tap close the sheet as usual. */
+function useHold(onHold: (() => void) | undefined): {
+  onPointerDown?: (e: PointerEvent) => void;
+  onPointerMove?: (e: PointerEvent) => void;
+  onPointerUp?: () => void;
+  onPointerCancel?: () => void;
+  onContextMenu?: (e: MouseEvent) => void;
+} {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const press = useRef<{ id: number; x: number; y: number; fired: boolean } | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  if (!onHold) return {};
+  const stop = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  const fire = () => {
+    stop();
+    const p = press.current;
+    if (p) {
+      p.fired = true;
+      // The lift may land on the sheet, never reaching this tile's own handlers.
+      swallowLift(p.id, () => {
+        if (press.current === p) press.current = null;
+      });
+    }
+    try {
+      navigator.vibrate?.(10);
+    } catch {
+      // a WebView without the permission: the menu is the cue on its own
+    }
+    onHold();
+  };
+  return {
+    onPointerDown: (e) => {
+      if (e.isPrimary === false) return;
+      stop();
+      press.current = null;
+      if (e.button !== 0) return;
+      press.current = { id: e.pointerId, x: e.clientX, y: e.clientY, fired: false };
+      timer.current = setTimeout(fire, HOLD_MS);
+    },
+    onPointerMove: (e) => {
+      const p = press.current;
+      if (!p || p.id !== e.pointerId || p.fired) return;
+      if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > HOLD_SLOP_PX) {
+        stop();
+        press.current = null;
+      }
+    },
+    onPointerUp: () => {
+      stop();
+      press.current = null;
+    },
+    onPointerCancel: () => {
+      stop();
+      press.current = null;
+    },
+    onContextMenu: (e) => {
+      e.preventDefault();
+      // Android's own long-press arrives here mid-hold: the hold opens the menu once.
+      if (press.current?.fired) return;
+      if (timer.current) fire();
+      else onHold();
+    },
+  };
+}
+
+/** Eat the one click that the held pointer's lift makes, wherever it lands. */
+function swallowLift(pointerId: number, onLift: () => void): void {
+  const eat = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+  };
+  const lifted = (e: Event) => {
+    if ((e as globalThis.PointerEvent).pointerId !== pointerId) return;
+    window.removeEventListener("pointerup", lifted, true);
+    window.removeEventListener("pointercancel", lifted, true);
+    onLift();
+    // The click, if the browser makes one, follows the lift at once.
+    setTimeout(done, 400);
+  };
+  const done = () => {
+    window.removeEventListener("click", eat, true);
+    window.removeEventListener("pointerup", lifted, true);
+    window.removeEventListener("pointercancel", lifted, true);
+  };
+  window.addEventListener("click", eat, true);
+  // A lift the page never hears of must not leave a later tap eaten.
+  setTimeout(done, 15_000);
+  window.addEventListener("pointerup", lifted, true);
+  window.addEventListener("pointercancel", lifted, true);
 }
 
 const KIND_LABEL: Record<Artifact["kind"], string> = {

@@ -17113,6 +17113,9 @@ button.small {
   font: inherit;
   text-align: left;
   text-decoration: none;
+  /* A long press opens the tile's own menu, not the phone's image callout or a text pick. */
+  -webkit-touch-callout: none;
+  user-select: none;
 }
 .fb-shell .art-tile img {
   width: 100%;
