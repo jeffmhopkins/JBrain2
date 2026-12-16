@@ -7819,12 +7819,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     // One point per call, spread over the window with quiet stretches between bursts.
     const points = Array.from({ length: 60 }, (_, i) => ({
       at_ms: now - seconds * 1000 + ((i * 7919) % 997) * seconds,
+      first_token_ms: now - seconds * 1000 + ((i * 7919) % 997) * seconds + 2_000,
       end_ms: now - seconds * 1000 + ((i * 7919) % 997) * seconds + 12_000,
       prefill_tps: Math.round(420 + 120 * Math.sin(i)),
       decode_tps: Math.round(38 + 5 * Math.cos(i * 1.7)),
     })).sort((a, b) => a.at_ms - b.at_ms);
+    const stepMs = (seconds * 1000) / Number(url.searchParams.get("buckets") ?? 90);
     return json({
       start_ms: now - seconds * 1000,
+      grid_start_ms: (Math.floor(now / stepMs) + 1) * stepMs - seconds * 1000,
+      step_ms: stepMs,
       models: [
         {
           model: "qwen4-35b-a3b-q8e",

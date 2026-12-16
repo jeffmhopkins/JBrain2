@@ -11,8 +11,8 @@ from typing import Any, cast
 
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
-from jbrain.agent.readtools import CANVAS_MODELS, OPTIONAL_CROP_TOOLS
-from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry
+from jbrain.agent.readtools import OPTIONAL_CROP_TOOLS
+from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
@@ -68,7 +68,7 @@ async def test_jerv_prime_spec_uses_the_persona_and_a_real_turns_tool_query() ->
     # named for this prime.
     (scopes, allow, extra, hidden) = reg.calls[0]
     assert scopes == () and allow == profile.tools and extra == tuple(profile.extra_tools)
-    assert set(hidden) == GATED | ON_REQUEST
+    assert set(hidden) == GATED | ON_REQUEST | VIDEO_ONLY
     assert primed == openai_tools(tools)
 
 
@@ -76,7 +76,7 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     # A served model on the canvas allowlist hides nothing — the primed tool block matches
     # the turn a real canvas-capable route would send.
     reg = _RecordingRegistry([])
-    await jerv_prime_spec(cast(ToolRegistry, reg), next(iter(CANVAS_MODELS)))
+    await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next")
     # Only the on-request tools (jstream), which a real turn hides too until named.
     assert set(reg.calls[0][3]) == set(ON_REQUEST)
 
@@ -86,7 +86,32 @@ async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -
     # as a turn routed to it would.
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), "gpt-oss-120b")
-    assert set(reg.calls[0][3]) == GATED | ON_REQUEST
+    assert set(reg.calls[0][3]) == GATED | ON_REQUEST | VIDEO_ONLY
+
+
+async def test_the_prime_hides_exactly_what_a_chat_turn_on_that_model_hides() -> None:
+    # 2026-12-15: watch_video was hidden on every turn of a model without video but primed
+    # anyway, so no turn matched the prime: each new chat and each plan step re-read the whole
+    # ~50k prefix ("identity_drift: tools" on every turn).
+    from jbrain.agent.loop import AgentLoop
+    from jbrain.agent.readtools import canvas_hidden_for_model
+    from jbrain.llm import local_catalog
+
+    profile = AGENTS["jerv"]
+    for served in [*sorted(local_catalog._BY_SERVED), "gpt-oss-120b"]:
+        reg = _RecordingRegistry([])
+        await jerv_prime_spec(cast(ToolRegistry, reg), served)
+        gated = canvas_hidden_for_model(served, profile.tools or frozenset())
+
+        async def provider(gated: frozenset[str] = gated) -> frozenset[str]:
+            return gated
+
+        loop = AgentLoop(cast(Any, None), cast(Any, None), hidden_tools_provider=provider)
+        # As /chat resolves it (api.agent): video only for a model that sees and takes video.
+        loop.see_tool_videos(
+            local_catalog.supports_vision(served) and local_catalog.supports_video(served)
+        )
+        assert set(reg.calls[0][3]) == set(await loop._hidden()), served
 
 
 # ---- every agent.turn caller must hide what the prime hides -------------------------------

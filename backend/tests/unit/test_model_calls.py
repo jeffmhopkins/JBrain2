@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, AsyncIterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -458,3 +460,48 @@ def test_a_settled_trace_ends_on_the_servers_count_without_a_jump() -> None:
     )
     assert fell is not None
     assert json.loads(fell) == [[2000, 80], [4000, 20], [6000, 60]]
+
+
+def _traced(model: str, trace: list[list[int]], first_token_s: float | None = None) -> Any:
+    started = datetime(2026, 1, 1, tzinfo=UTC)
+    return SimpleNamespace(
+        model=model,
+        started_at=started,
+        first_token_at=None
+        if first_token_s is None
+        else started + timedelta(seconds=first_token_s),
+        token_trace=trace,
+    )
+
+
+def test_decode_columns_count_writing_from_the_first_word() -> None:
+    """A trace whose first reading came after the first word starts at the first word."""
+    t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+    # First word at 0 s, first reading at 10 s with 300 tokens: 30 a second in column 0.
+    cols = model_calls._decode_columns(
+        [_traced("m", [[10_000, 300], [20_000, 500]], first_token_s=0)], t0, 10, 3
+    )
+    assert cols["m"] == [30.0, 20.0, None]
+
+
+def test_decode_columns_pool_concurrent_calls_and_skip_a_restarted_count() -> None:
+    t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+    cols = model_calls._decode_columns(
+        [
+            _traced("m", [[0, 0], [10_000, 400]]),
+            _traced("m", [[0, 0], [10_000, 200]]),
+            # A re-asked stream restarts its count: that stretch is not timed.
+            _traced("n", [[0, 0], [10_000, 500], [20_000, 100]]),
+        ],
+        t0,
+        10,
+        2,
+    )
+    assert cols["m"] == [30.0, None]
+    assert cols["n"] == [50.0, None]
+
+
+def test_decode_columns_leave_a_sliver_of_writing_untimed() -> None:
+    t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
+    cols = model_calls._decode_columns([_traced("m", [[0, 0], [500, 40]])], t0, 10, 1)
+    assert cols["m"] == [None]
