@@ -144,6 +144,17 @@ async def test_a_failed_review_is_retried_until_its_attempts_run_out(
             owner,
             _row(sid, pending.from_seq, pending.through_seq, verdict="error", attempts=attempt),
         )
+        # A failed read rests for 12 hours, so a broken model doesn't spend every attempt in
+        # one night; backdating the row stands in for that wait.
+        assert await repo.pending(owner, before=before, since=since) == []
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.tool_reviews SET reviewed_at = now() - interval '13 hours'"
+                    " WHERE session_id = :s"
+                ),
+                {"s": uuid.UUID(sid)},
+            )
         assert [p.session_id for p in await repo.pending(owner, before=before, since=since)] == [
             sid
         ]
@@ -239,3 +250,36 @@ async def test_both_tables_are_owner_only(maker: async_sessionmaker) -> None:  #
                 assert gone.rowcount == 0, (table, ctx)  # type: ignore[attr-defined]
     assert len(await repo.reviews_between(owner, since, before)) == 1
     assert await repo.latest_report(owner) is not None
+
+
+async def test_a_sub_agents_firewalled_reads_reach_its_parents_review(
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    owner = await _owner(maker)
+    repo = ToolReviewRepo(maker)
+    mark = await _db_now(maker)
+    parent = await _chat(maker, owner)
+    sessions = AgentSessionRepo(maker)
+    child = await sessions.create(
+        owner, domain_scopes=["health"], agent="jerv", parent_session_id=parent, depth=1
+    )
+    grandchild = await sessions.create(
+        owner, domain_scopes=[], agent="jerv", parent_session_id=child.id, depth=2
+    )
+    labs = {"name": "read_labs", "ok": True, "sources": [{"domain": "health"}]}
+    await AgentTranscript(maker).record_exchange(
+        owner,
+        session_id=grandchild.id,
+        run_id=None,
+        user_text="read the labs",
+        assistant_text="done",
+        tools=[labs],
+    )
+    before, since = _window(mark)
+    pending = {p.session_id: p for p in await repo.pending(owner, before=before, since=since)}
+    up = await repo.load(owner, pending[parent])
+    assert up is not None and up.linked_scopes == ["health"]
+    assert [labs] in up.earlier_tools
+    down = await repo.load(owner, pending[grandchild.id])
+    assert down is not None and "health" in down.linked_scopes
+    assert [_STEP] in down.earlier_tools

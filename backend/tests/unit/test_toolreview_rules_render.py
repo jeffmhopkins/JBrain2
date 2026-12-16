@@ -154,6 +154,16 @@ def test_scrubber_masks_contact_details_and_numbers() -> None:
     assert scrub("") == ""
 
 
+def test_scrubber_masks_split_coordinates_and_bearer_tokens() -> None:
+    scrub = Scrubber()
+    assert scrub('{"lat": 37.774929, "lon": -122.419416}') == (
+        '{"lat": [coordinate], "lon": [coordinate]}'
+    )
+    assert scrub("37.7749295,-122.4194155") == "[coordinates]"
+    assert scrub("Authorization: Bearer abcdef123456") == "Authorization=[secret]"
+    assert scrub("took 1.5 s") == "took 1.5 s"
+
+
 def test_scrubber_masks_known_people_whole_and_by_part() -> None:
     scrub = Scrubber(["Quorra Smith", "Tamsin", "Al", ""])
     out = scrub("Quorra Smith asked; later quorra and TAMSIN, but Alan and Al stay.")

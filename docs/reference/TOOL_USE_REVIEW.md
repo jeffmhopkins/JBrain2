@@ -69,9 +69,13 @@ The report is written to be pasted into a cloud model, so:
 - **Firewalled conversations are never quoted.** A conversation counts as firewalled when its
   scopes, any step's domain-tagged source or tool in **any** of its turns
   (`agent/chat_shares.sensitivity_reasons`, the same whole-chat test sharing uses), an earlier
-  review's finding, or the note it was reading is in health, finance or location. Its row keeps only the
-  category, tool and position of each mistake, no title, summary, sentences or arguments, and
-  the report counts it without quoting it.
+  review's finding, or the note it was reading is in health, finance or location. The test runs
+  over the whole spawn family too (every ancestor and sub-agent session), since a sub-agent hands
+  firewalled reads back to its parent as untagged prose. Its row keeps only the category, tool
+  and position of each mistake, no title, summary, sentences or arguments, and the report counts
+  it without quoting it; one firewalled stretch withholds the whole conversation's week.
+- **A failed read rests 12 hours** before its retry, and a pass stops (spending no attempt) the
+  moment the review task's route stops resolving to the box.
 - **Every quoted line is PII-masked** (`scrub.py`), before it is clipped: email addresses, phone
   numbers, SSNs, card and account numbers, street addresses, coordinates, IP addresses, secrets
   (keys, tokens, passwords) and long opaque strings become placeholders, every link is cut to its

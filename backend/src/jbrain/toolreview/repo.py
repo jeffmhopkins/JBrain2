@@ -67,6 +67,38 @@ _PENDING = f"""
 """
 
 
+# A sub-agent runs in its own session and hands back only prose, so data it read from a
+# firewalled source shows up in the parent's spawn step without the domain tag that marks it
+# (and a parent's firewalled context reaches the child through its brief). Sensitivity is
+# therefore judged over the whole spawn family: every ancestor and descendant session.
+_FAMILY: Final = """
+    WITH RECURSIVE up(id) AS (
+        SELECT parent_session_id FROM app.agent_sessions WHERE id = :sid
+        UNION
+        SELECT s.parent_session_id FROM app.agent_sessions s JOIN up ON s.id = up.id
+    ), down(id) AS (
+        SELECT id FROM app.agent_sessions WHERE parent_session_id = :sid
+        UNION
+        SELECT s.id FROM app.agent_sessions s JOIN down ON s.parent_session_id = down.id
+    ), family AS (
+        SELECT id FROM up WHERE id IS NOT NULL
+        UNION
+        SELECT id FROM down
+    )
+"""
+_EARLIER_TOOLS: Final = f"""
+    {_FAMILY}
+    SELECT t.tools FROM app.agent_turns t
+    WHERE t.role = 'assistant'
+      AND ((t.session_id = :sid AND t.seq < :lo) OR t.session_id IN (SELECT id FROM family))
+"""
+_LINKED_SCOPES: Final = f"""
+    {_FAMILY}
+    SELECT DISTINCT unnest(s.domain_scopes) FROM app.agent_sessions s
+    WHERE s.id IN (SELECT id FROM family)
+"""
+
+
 @dataclass(frozen=True)
 class Pending:
     """A conversation with turns no review covers yet."""
@@ -94,11 +126,14 @@ class Conversation:
     prior_summary: str
     attempts: int
     turns: list[StoredTurn] = field(default_factory=list)
-    # The stored steps of every earlier turn, and whether an earlier review already found the
-    # conversation firewalled: a chat that read health data on Monday is still a health chat
-    # on Tuesday, whatever Tuesday's turns touch.
+    # The stored steps of every earlier turn (and of its spawn family's turns), and whether an
+    # earlier review already found the conversation firewalled: a chat that read health data
+    # on Monday is still a health chat on Tuesday, whatever Tuesday's turns touch.
     earlier_tools: list[Any] = field(default_factory=list)
     prior_sensitive: bool = False
+    # Scopes of the sessions in its spawn family (see _FAMILY); their steps are in
+    # earlier_tools.
+    linked_scopes: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -210,11 +245,17 @@ class ToolReviewRepo:
             earlier = (
                 (
                     await session.execute(
-                        text(
-                            "SELECT tools FROM app.agent_turns"
-                            " WHERE session_id = :sid AND seq < :lo AND role = 'assistant'"
-                        ),
+                        text(_EARLIER_TOOLS),
                         {"sid": uuid.UUID(pending.session_id), "lo": pending.from_seq},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            linked_scopes = (
+                (
+                    await session.execute(
+                        text(_LINKED_SCOPES), {"sid": uuid.UUID(pending.session_id)}
                     )
                 )
                 .scalars()
@@ -254,6 +295,7 @@ class ToolReviewRepo:
             origin=meta["origin"],
             parent_session_id=meta["parent_session_id"],
             domain_scopes=list(meta["domain_scopes"] or ()),
+            linked_scopes=list(linked_scopes),
             note_domain=meta["note_domain"],
             from_seq=pending.from_seq,
             through_seq=pending.through_seq,

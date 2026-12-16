@@ -141,9 +141,17 @@ def week_stats(rows: Sequence[ReviewRow]) -> WeekStats:
     )
 
 
+def sensitive_sessions(rows: Sequence[ReviewRow]) -> set[str]:
+    """Conversations any of whose stretches is firewalled: a stretch reviewed before the chat
+    touched health data was stored in full, and quoting it beside the later one would name
+    the chat the report withholds."""
+    return {r.session_id for r in rows if r.sensitive}
+
+
 def patterns(rows: Sequence[ReviewRow]) -> list[Pattern]:
     """Findings grouped by (category, tool), costliest first, numbered P1.."""
     groups: dict[tuple[str, str], Pattern] = {}
+    sensitive = sensitive_sessions(rows)
     for row in rows:
         for finding in row.findings:
             category = str(finding.get("category", "other"))
@@ -155,7 +163,7 @@ def patterns(rows: Sequence[ReviewRow]) -> list[Pattern]:
             group.high += severity == "high"
             group.sessions.add(row.session_id)
             group.personas[persona_label(row)] += 1
-            if row.sensitive:
+            if row.session_id in sensitive:
                 group.withheld += 1
             elif len(group.examples) < EXAMPLES_PER_PATTERN:
                 group.examples.append({**finding, "session_id": row.session_id, "title": row.title})
@@ -302,7 +310,7 @@ def render(
     if not ranked:
         out += ["No tool-use mistakes were found this week.", ""]
     for p in ranked:
-        tool = f"`{p.tool}`" if p.tool else "no single call"
+        tool = f"`{_code(p.tool)}`" if p.tool else "no single call"
         personas = ", ".join(f"{name} {n}" for name, n in p.personas.most_common())
         out += [
             f"### {p.id}. {CATEGORY_LABELS.get(p.category, p.category)}: {tool}",
@@ -353,11 +361,12 @@ def render(
         out[-1] += ", ".join(f"{reason} {n}" for reason, n in this.limits.most_common()) + "."
     problem_rows = [r for r in rows if r.verdict == "problems"]
     if problem_rows:
+        sensitive = sensitive_sessions(rows)
         out += ["", "## Conversations with problems", ""]
         for row in sorted(problem_rows, key=lambda r: -len(r.findings)):
             title = (
                 "(health, finance or location)"
-                if row.sensitive
+                if row.session_id in sensitive
                 else _prose(row.title, scrub, _TITLE_CHARS)
             )
             out.append(

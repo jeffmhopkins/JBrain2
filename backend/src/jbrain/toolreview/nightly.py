@@ -106,12 +106,13 @@ def last_full_week(local_today: date) -> tuple[date, date]:
 
 def is_sensitive(conv: Conversation) -> bool:
     """Whether the conversation ever touched firewalled data: its scopes, any step's
-    domain-tagged source or tool in ANY of its turns (not only this stretch's), an earlier
+    domain-tagged source or tool in ANY of its turns (not only this stretch's) or its spawn
+    family's (sub-agents hand back firewalled data as untagged prose), an earlier
     review's finding, or (for a note's conversation) the note's own domain."""
     if conv.prior_sensitive or conv.note_domain in SENSITIVE_SCOPES:
         return True
     steps = [*conv.earlier_tools, *(t.tools for t in conv.turns)]
-    return bool(sensitivity_reasons(conv.domain_scopes, steps))
+    return bool(sensitivity_reasons([*conv.domain_scopes, *conv.linked_scopes], steps))
 
 
 def tool_sources(registry: ToolRegistry | None) -> dict[str, list[str]]:
@@ -275,8 +276,14 @@ class ToolReviewRunner:
             turns=len(turns),
             calls=len(calls),
             failed_calls=sum(1 for c in calls.values() if not c.ok),
-            # A failed call's flag quotes its error text, which can quote the data it read.
-            flags=[{**f.as_dict(), "detail": ""} if sensitive else f.as_dict() for f in flags],
+            # A failed call's flag quotes its error text, which can quote the data it read; a
+            # guardrail stop's detail is only the stop reason, so it stays.
+            flags=[
+                {**f.as_dict(), "detail": ""}
+                if sensitive and f.code != "turn_limit"
+                else f.as_dict()
+                for f in flags
+            ],
             findings=findings,
             dismissed=dismissed,
             verdict=verdict,
@@ -310,6 +317,10 @@ class ToolReviewRunner:
                 stop_reason = "night_hold"
             elif await self.settings_store.get(ctx, ENABLED_KEY, True) is not True:
                 stop_reason = "disabled"
+            elif await self.local_model() is None:
+                # The route left the box: every remaining read would fail and spend an attempt
+                # on an operator setting rather than on an unreadable conversation.
+                stop_reason = "not_local"
             return bool(stop_reason)
 
         for pending in await self.repo.pending(ctx, before=before, since=before - LOOKBACK):
@@ -324,6 +335,9 @@ class ToolReviewRunner:
                 return PassResult(reviewed, failed, stop_reason or "stopped")
             reviewed += row.verdict != "error"
             failed += row.verdict == "error"
+            # A week found empty may have just gained its first reviews (a run-now after a
+            # skipped night), so its report is due again.
+            self._empty_weeks.clear()
             self.status.reviewed, self.status.failed = reviewed, failed
         return PassResult(reviewed, failed)
 

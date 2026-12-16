@@ -28,7 +28,7 @@ _PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (
         re.compile(
             r"\b(bearer|token|api[_-]?key|password|passwd|secret|authorization|cookie)"
-            r"(\s*[:=]\s*|\s+)[\"']?[^\s\"',;]{6,}",
+            r"(\s*[:=]\s*|\s+)(?:(?:bearer|basic|token)\s+)?[\"']?[^\s\"',;]{6,}",
             re.IGNORECASE,
         ),
         r"\1=[secret]",
@@ -39,6 +39,10 @@ _PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         re.compile(r"(?<![\w-])(?=[\w+-]*\d)(?=[\w+-]*[A-Za-z])[\w+-]{32,}={0,2}(?![\w-])"),
         "[token]",
     ),
+    # Before the number patterns, which would otherwise eat a longitude's digits. A lone
+    # high-precision decimal is masked too: tool args carry "lat" and "lon" as separate keys.
+    (re.compile(r"-?\b\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b"), "[coordinates]"),
+    (re.compile(r"-?\b\d{1,3}\.\d{4,}\b"), "[coordinate]"),
     (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*"), "[email]"),
     (re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[ssn]"),
     (re.compile(r"(?<![\w+])\+\d[\d ().-]{7,}\d"), "[phone]"),
@@ -57,7 +61,6 @@ _PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
         ),
         "[address]",
     ),
-    (re.compile(r"-?\b\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}\b"), "[coordinates]"),
     (re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b"), "[ip]"),
     # Any other long run of digits: account, member and tracking numbers.
     (re.compile(r"\b\d{9,}\b"), "[number]"),

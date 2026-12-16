@@ -211,6 +211,27 @@ def test_patterns_group_rank_and_withhold_firewalled_examples() -> None:
     assert report.persona_label(rows[3]) == "jerv (sub-agent)"
 
 
+def test_a_chat_firewalled_later_in_the_week_withholds_its_earlier_stretch() -> None:
+    rows = [
+        _review("s1", findings=[_found()], title="Blood pressure trend"),
+        _review("s1", findings=[], sensitive=True),
+    ]
+    (top,) = report.patterns(rows)
+    assert top.withheld == 1 and top.examples == []
+    body = report.render(
+        week_start=date(2026, 12, 7),
+        week_end=date(2026, 12, 13),
+        rows=rows,
+        last_rows=[],
+        ranked=[top],
+        prose=None,
+        sources={},
+        model="qwen4",
+        scrub=Scrubber(),
+    )
+    assert "Blood pressure" not in body
+
+
 def test_the_report_renders_scrubbed_with_numbers_and_code_pointers() -> None:
     rows = [
         _review("s1", findings=[_found()]),

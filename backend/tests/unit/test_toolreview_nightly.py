@@ -223,7 +223,7 @@ async def test_a_chat_that_read_firewalled_data_earlier_stays_firewalled() -> No
         )
         (row,) = repo.saved
         assert row.sensitive and row.title == ""
-        assert all(f["detail"] == "" for f in row.flags)
+        assert all(f["detail"] == "" for f in row.flags if f["code"] != "turn_limit")
         assert "args" not in row.findings[0]
 
 
@@ -279,6 +279,23 @@ async def test_a_pass_stops_before_reading(
     assert repo.saved == [] and router.calls == []
     if stopped == "not_local":
         assert "local model" in runner.status.skipped_reason
+
+
+async def test_a_route_that_leaves_the_box_mid_pass_spends_no_attempts() -> None:
+    repo = _Repo(convs=[_conv(session_id="a"), _conv(session_id="b")])
+    router = _Router([_BAD])
+    real_complete = router.complete
+
+    async def then_cloud(task: str, **kw: Any) -> Any:
+        router.provider = "xai"
+        return await real_complete(task, **kw)
+
+    router.complete = then_cloud  # type: ignore[method-assign]
+    result = await _runner(repo, router).review_pass(
+        _CTX, before=datetime(2026, 12, 10, tzinfo=UTC)
+    )
+    assert result.stopped == "not_local"
+    assert [r.session_id for r in repo.saved] == ["a"]
 
 
 async def test_a_conversation_deleted_mid_pass_is_skipped() -> None:
@@ -409,6 +426,11 @@ async def test_an_empty_week_is_asked_about_once() -> None:
     await runner.tick(afternoon)
     await runner.tick(afternoon)
     assert len(calls) == 1 and repo.stored == {}
+    # A pass that stores reviews makes the week worth asking about again.
+    repo.convs = [_conv()]
+    await runner.review_pass(_CTX, before=afternoon)
+    await runner.tick(afternoon)
+    assert len(calls) == 2
 
 
 async def test_report_now_records_its_outcome() -> None:
@@ -484,6 +506,8 @@ def test_sensitivity_reads_scopes_steps_and_the_note() -> None:
     tagged = [{"name": "read_note", "ok": True, "sources": [{"domain": "health"}]}]
     turns = [StoredTurn(1, "assistant", "x", tagged, "", None)]
     assert is_sensitive(_conv(turns=turns))
+    # A sub-agent's scopes (its steps arrive through earlier_tools) mark the parent.
+    assert is_sensitive(_conv(linked_scopes=["health"]))
 
 
 def test_finding_dicts_attach_the_call_only_when_safe() -> None:
