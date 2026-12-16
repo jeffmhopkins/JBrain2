@@ -146,6 +146,9 @@ FRAME_SLACK = 16
 SETTLE_S = 0.6
 MAX_TYPE_CHARS = 2000
 MAX_RESULT_CHARS = 16_000
+# How old the chat's newest screenshot may be and still frame a keyboard act left without
+# `shot`: past this the screen, or the PC the model means, may have moved on.
+DEFAULT_SHOT_S = 5 * 60
 # Failures of one tool in one turn before it is refused without asking the PC: a failing
 # type_text retried with only its spelling changed fails the same way (the review, Dec 7-13).
 MAX_FAILS_PER_TURN = 2
@@ -835,13 +838,19 @@ def build_jcontrol_handlers(
             # Keys and text carry no point, so the newest shot of this chat frames them;
             # an explicit `pc` that isn't the one it shows still needs its own screenshot.
             wanted = str(arguments.get("pc") or "").strip().lower()
-            if not wanted or wanted == newest[1].pc.lower():
+            fresh = time.monotonic() - newest[1].at < DEFAULT_SHOT_S
+            if fresh and (not wanted or wanted == newest[1].pc.lower()):
                 shot_id, shot = newest
         if shot is None:
             if shot_id and newest is not None:
                 why = (
                     f"{shot_id!r} isn't a screenshot of this chat from the last 30 minutes."
                     f" Your newest is {newest[0]!r} ({newest[1].pc}): pass shot={newest[0]!r}."
+                )
+            elif newest is not None and tool in _KEYBOARD_TOOLS:
+                why = (
+                    f"Your newest is {newest[0]!r} ({newest[1].pc}), too old or of another PC"
+                    " to assume: take a screenshot of the PC you mean, or pass its `shot`."
                 )
             elif newest is not None:
                 why = (
@@ -957,7 +966,15 @@ def build_jcontrol_handlers(
             look_tool = "screenshot_window"
         else:
             args, look_tool = {"pc": pc, "monitor": monitor}, "screenshot"
-        after = await screenshot({"pc": via}, args, ctx, show=False, head=done, tool=look_tool)
+        try:
+            after = await screenshot({"pc": via}, args, ctx, show=False, head=done, tool=look_tool)
+        except Exception as exc:  # noqa: BLE001 - the act ran; a later catch would say it didn't
+            log.warning("jcontrol.screen_after_failed", tool=tool, error=repr(exc))
+            return ToolOutput(
+                f"{done}It ran, but the screen after it couldn't be captured. Take a"
+                " screenshot to see what it did before the next step.",
+                result_brief=f"{tool} · {pc}",
+            )
         after.result_brief = f"{tool} · {pc}"
         return after
 
@@ -969,6 +986,14 @@ def build_jcontrol_handlers(
                 "show needs `shot`: the id of a screenshot you took. To capture and show one"
                 ' at once, pass show=true on action="look", tool="screenshot".',
                 result_brief="bad arguments",
+            )
+        # Only this chat's recent screenshots: a screen is private, and one from another
+        # chat or day isn't what the owner asked to see.
+        if shots.get(ctx, shot_id) is None:
+            return ToolOutput(
+                f"{shot_id!r} isn't a screenshot of this chat from the last 30 minutes. Pass"
+                " the id a screenshot's result gave, or take a new one with show=true.",
+                result_brief="no such screenshot",
             )
         if maker is None or images is None:
             return ToolOutput(
@@ -999,7 +1024,9 @@ def build_jcontrol_handlers(
     ) -> ToolOutput:
         tool = str(arguments.get("tool") or "")
         key = (ctx.agent_session_id or "", ctx.run_id or "", tool)
-        if tool and fails.get(key, 0) >= MAX_FAILS_PER_TURN:
+        # Without a run id the count couldn't end with the turn, so it isn't kept.
+        counted = bool(tool and ctx.run_id)
+        if counted and fails.get(key, 0) >= MAX_FAILS_PER_TURN:
             return ToolOutput(
                 f"Not run: {tool} has already failed {fails[key]} times this turn, and trying"
                 " it again with different words or a new screenshot fails the same way. Stop"
@@ -1015,12 +1042,14 @@ def build_jcontrol_handlers(
         except Exception as exc:  # noqa: BLE001 - the loop's generic error invites a retry
             log.warning("jcontrol.tool_error", action=action, tool=tool, error=repr(exc))
             out = ToolOutput(
-                f"Not done: {tool or action} failed inside JBrain, not on the PC, and nothing"
-                " ran. It will fail the same way if you try again: don't retry it; tell the"
-                " owner what you meant to do and that JControl's tool errored.",
+                f"Not done: {tool or action} failed inside JBrain, before it reached the PC."
+                " It will fail the same way if you try again: don't retry it; tell the owner"
+                " what you meant to do and that JControl's tool errored.",
                 result_brief="internal error",
             )
-        if out.result_brief in ("JControl refused", "failed", "internal error"):
+        if not counted:
+            return out
+        if out.result_brief in ("JControl refused", "failed", "internal error", "couldn't stage"):
             if len(fails) > 1000:
                 fails.clear()
             fails[key] = fails.get(key, 0) + 1

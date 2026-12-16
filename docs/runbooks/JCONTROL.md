@@ -104,7 +104,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   `mouse_click`, `keys` as `key_press`, `text` as `type_text`). `key_press`, `type_text` and
   `set_clipboard` left without `shot` use the chat's newest screenshot, since they carry no
   point; a pointer act still names its own, and a missing or stale one is told the newest
-  id. Words or an address sent to `key_press` (`"gmail.com"`) are refused with a pointer to
+  id (a default older than five minutes, or of another PC, is not assumed). Words or an address sent to `key_press` (`"gmail.com"`) are refused with a pointer to
   `type_text`. A look or act tool that fails twice in one turn (JControl refuses it, or it
   errors inside JBrain) is refused a third time without asking the PC, so a failing route
   isn't retried with new spelling; the next turn may try again. An error inside the tool
@@ -117,7 +117,7 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   call, which took over a minute. A text-only route gets the image id and uses
   `analyze_image`. They are also kept as chat images (provenance `jcontrol`), shown in the
   expanded step, not the chat, unless Jerv passes `show=true`; `action="show"` with a
-  screenshot's `shot` puts one already taken in the chat, so Jerv never takes a second
+  screenshot's `shot` puts one this chat took in the last 30 minutes in the chat, so Jerv never takes a second
   screenshot just to show it. A later turn's replay carries
   the result's text, not the picture, so Jerv looks again for a fresh one.
   Everything from a PC, window titles and screen text included, is framed as data.
