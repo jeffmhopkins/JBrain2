@@ -291,7 +291,8 @@ export function LyricCheckPanel({
   );
 }
 
-// Each line of the window is one fixed-height row, so the scroll is a whole-row translate.
+// Each line of the window is one fixed-height row (.lyw-line's height in styles.css), so the
+// scroll is a whole-row translate.
 const WINDOW_ROW_PX = 30;
 
 /** The chat card's lyric window (owner's pick G2, 2026-12-15): three timed lines, the one
@@ -313,9 +314,11 @@ export function LyricWindow({
   const playingHere = player.now.id === track.id;
   const ms = playingHere ? player.now.t * 1000 : -1;
   let at = -1;
-  timed.forEach((l, i) => {
-    if (ms >= (l.start_ms ?? 0) - LEAD_MS) at = i;
-  });
+  if (playingHere) {
+    timed.forEach((l, i) => {
+      if (ms >= (l.start_ms ?? 0) - LEAD_MS) at = i;
+    });
+  }
   // Before the first line the window rests on it, unlit, so the opening words are what shows.
   const shift = Math.max(at, 0) * WINDOW_ROW_PX;
   const now = timed[at];

@@ -231,7 +231,9 @@ exception to the muted register, scoped to these tokens and to the vitals lane m
 - Borders: 1px `--border` on every raised surface; no drop shadows in dark,
   optional `0 1px 2px rgba(0,0,0,.06)` in light.
 - Touch targets ≥ 44×44px; compact-variant rows may reduce to 36px height but
-  never shrink tap areas below 44px including padding.
+  never shrink tap areas below 44px including padding. One owner exception
+  (2026-12-15): the lyric sheet's lines are touching 36px rows, because 44px
+  rows read as double-spaced lyrics; a tap between two lines still lands on one.
 - **The 44px floor never rides `--font-scale`.** Padding expressed in `em` of a
   scaled font shrinks the tap target when the owner lowers Text size — the mode
   row, the app's primary navigation, computed to ~37px at the 0.75 default and

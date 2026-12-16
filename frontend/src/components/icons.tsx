@@ -503,8 +503,8 @@ export const PauseIcon = (p: IconProps) => (
 );
 
 // Solid play and pause for a round play button (owner, 2026-12-14: the outline glyphs looked
-// hollow and off-center in the circle). The triangle sits right of the box's middle so its
-// mass, not its bounding box, is centered: a triangle's box center reads as pushed left.
+// hollow and off-center in the circle). The triangle sits halfway between box-centered and
+// mass-centered (owner, 2026-12-15): with its mass dead center it still read as pushed right.
 export const PlaySolidIcon = ({ size = 20 }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
     <path

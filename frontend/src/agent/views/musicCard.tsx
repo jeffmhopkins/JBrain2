@@ -187,13 +187,10 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
 
   const mine = player.now.id === track.id;
   const length = (mine ? player.now.duration : null) ?? track.durationS;
-  const meta = [
-    track.loopBars ? `seamless loop · ${track.loopBars} bars` : "",
+  const time =
     mine && player.now.t > 0
       ? `${fmtTime(player.now.t)} / ${fmtTime(length)}`
-      : fmtTime(track.durationS),
-    track.bpm ? `${track.bpm} BPM` : "",
-  ].filter(Boolean);
+      : fmtTime(track.durationS);
   const frame = [
     track.keyscale,
     metreLabel(track.timesignature),
@@ -215,7 +212,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     );
   } else if (check?.state === "failed") {
     badge = <output className="tv-music-badge dim">Not checked</output>;
-  } else if (check?.state === "done") {
+  } else if (lines.length) {
     badge = (
       <output
         className={`tv-music-badge${tally.skipped ? " warn" : ""}`}
@@ -234,10 +231,9 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
         <div className="tv-music-head">
           <div className="tv-music-title">{name}</div>
           <div className="tv-music-meta">
-            <b>{meta[0]}</b>
-            {meta.slice(1).map((f) => (
-              <span key={f}>{f}</span>
-            ))}
+            {track.loopBars ? <span>seamless loop · {track.loopBars} bars</span> : null}
+            <b>{time}</b>
+            {track.bpm > 0 && <span>{track.bpm} BPM</span>}
             {badge}
           </div>
         </div>
@@ -253,7 +249,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
       </div>
       <TrackWave track={track} player={player} times={false} />
       <LyricWindow track={track} player={player} lines={lines} onOpen={() => setSheet("lyrics")} />
-      {coverNote && (
+      {coverNote && sheet === "shut" && (
         <p className="tv-music-note" role="alert">
           {coverNote}
         </p>
@@ -265,6 +261,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
               <button
                 type="button"
                 className={`tv-music-act${loop ? " on" : ""}`}
+                aria-label="Loop"
                 aria-pressed={loop}
                 onClick={() => setLoop((v) => !v)}
               >
