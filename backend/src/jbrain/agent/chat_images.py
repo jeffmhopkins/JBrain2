@@ -301,7 +301,7 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
 PICTURE_LIFETIME = (
     " The picture rides this result while this chat stays on this model, until it is compacted:"
     " put what matters about it in your reply, because then only these words remain (re-read"
-    " it with analyze_image)."
+    " it with view_images)."
 )
 
 # The long side a tool's picture is shown to a vision-capable turn model at: the encoder's

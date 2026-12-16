@@ -11,7 +11,7 @@ from typing import Any
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.readtools import OPTIONAL_COMPARE_TOOL, TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
-from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry, load_registry
+from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry, load_registry, vision_hidden
 from jbrain.agent.visiontools import _collect_source_ids
 
 
@@ -122,3 +122,157 @@ async def test_a_seeing_model_compares_with_its_own_eyes(monkeypatch) -> None:
     )
     assert isinstance(out, ToolOutput) and len(out.images) == 2
     assert router.calls == [] and stored == ["which is redder?"]
+
+
+def test_view_images_sidecar_is_a_web_read_with_a_list_contract() -> None:
+    tf = load_tool(TOOLS_DIR / "view_images.tool")
+    assert tf.spec.permission == "web"
+    assert tf.spec.side_effecting is False
+    props = tf.spec.params["properties"]
+    assert props["image_ids"]["type"] == "array"
+    assert props["attachment_ids"]["type"] == "array"
+    assert "view_images" in OPTIONAL_COMPARE_TOOL and "view_images" in JERV_TOOLS
+
+
+def test_a_seeing_model_gets_view_images_and_a_blind_one_the_reads() -> None:
+    # 2026-12-16: Qwen4 saw its own renders yet reached for compare_images, whose wording says
+    # it cannot see. The two pairs never share a turn.
+    assert vision_hidden(True) == {"analyze_image", "compare_images"}
+    assert vision_hidden(False) == {"view_images"}
+
+
+def _view_harness(monkeypatch, can_see: bool, pictures: dict[str, bytes]):
+    from dataclasses import dataclass, field
+    from typing import cast
+
+    from jbrain.agent.loop import ToolContext
+    from jbrain.agent.visiontools import build_compare_handlers
+    from jbrain.db.session import SessionContext
+
+    async def _resolve(image_id, attachment_id, **kw):
+        key = image_id or attachment_id
+        if key not in pictures:
+            return f"No image {key} in this chat."
+        return pictures[key], "sha"
+
+    monkeypatch.setattr("jbrain.agent.visiontools.resolve_source", _resolve)
+
+    class _Router:
+        calls: list[str] = []
+
+        async def complete(self, task: str, **kw: Any):
+            self.calls.append(task)
+            raise AssertionError("view_images never asks a second model")
+
+    @dataclass
+    class _Ctx:
+        session: SessionContext = field(
+            default_factory=lambda: SessionContext(principal_id="owner", principal_kind="owner")
+        )
+        agent_session_id: str | None = "sess-1"
+        model_override: str | None = None
+        can_see_images: bool = can_see
+
+    handlers = build_compare_handlers(*cast(Any, (_Router(), None, None, None, None)))
+    return handlers["view_images"], cast(ToolContext, _Ctx())
+
+
+def _jpeg(color: tuple[int, int, int], size: tuple[int, int] = (64, 48)) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format="JPEG")
+    return buf.getvalue()
+
+
+async def test_view_images_puts_the_pictures_in_view_in_order(monkeypatch) -> None:
+    from jbrain.agent.loop import ToolOutput
+
+    tool, ctx = _view_harness(
+        monkeypatch, True, {"a": _jpeg((200, 0, 0)), "c": _jpeg((0, 0, 200)), "x": b"junk"}
+    )
+    out = await tool({"image_ids": ["a", "x"], "attachment_ids": ["c"]}, ctx)
+    assert isinstance(out, ToolOutput)
+    assert len(out.images) == 2 and out.view is None
+    assert "Left out because they would not decode: 1" in str(out)
+
+
+async def test_view_images_gives_one_picture_the_full_view(monkeypatch) -> None:
+    from jbrain.agent.chat_images import MODEL_VIEW_SIDE
+    from jbrain.agent.loop import ToolOutput
+
+    big = _jpeg((0, 200, 0), (MODEL_VIEW_SIDE * 2, MODEL_VIEW_SIDE))
+    tool, ctx = _view_harness(monkeypatch, True, {"a": big, "b": big})
+    one = await tool({"image_ids": ["a"]}, ctx)
+    two = await tool({"image_ids": ["a", "b"]}, ctx)
+    assert isinstance(one, ToolOutput) and isinstance(two, ToolOutput)
+    assert one.images[0].data != two.images[0].data  # several share a smaller view
+
+
+async def test_view_images_refusals_spend_nothing(monkeypatch) -> None:
+    tool, ctx = _view_harness(monkeypatch, True, {"a": _jpeg((1, 2, 3))})
+    assert "at least one id" in await tool({}, ctx)
+    assert "at most" in await tool({"image_ids": ["a"] * 7}, ctx)
+    assert await tool({"image_ids": ["zz"]}, ctx) == "No image zz in this chat."
+    blind_tool, blind_ctx = _view_harness(monkeypatch, False, {"a": _jpeg((1, 2, 3))})
+    assert "analyze_image" in await blind_tool({"image_ids": ["a"]}, blind_ctx)
+
+
+async def test_view_images_says_so_when_nothing_decodes(monkeypatch) -> None:
+    tool, ctx = _view_harness(monkeypatch, True, {"a": b"junk"})
+    assert await tool({"image_ids": ["a"]}, ctx) == "None of those images could be decoded."
+
+
+async def test_view_images_zooms_into_one_region_at_full_resolution(monkeypatch) -> None:
+    import base64
+    import io
+
+    from PIL import Image
+
+    from jbrain.agent.loop import ToolOutput
+
+    # A 4000x2000 original: the whole view shrinks it to 2000 wide, the top-right quarter
+    # comes back as its own 2000x1000 pixels, all of them red.
+    img = Image.new("RGB", (4000, 2000), (0, 0, 200))
+    img.paste((200, 0, 0), (2000, 0, 4000, 1000))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    tool, ctx = _view_harness(monkeypatch, True, {"a": buf.getvalue()})
+    out = await tool({"image_ids": ["a"], "region": [500, 0, 1000, 500]}, ctx)
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    assert "4000x2000" in str(out) and "2000x1000" in str(out)
+    assert "about 2.0x the detail" in str(out)
+    with Image.open(io.BytesIO(base64.b64decode(out.images[0].data))) as seen:
+        assert seen.size == (2000, 1000)
+        pixel = seen.convert("RGB").getpixel((1000, 500))
+        assert isinstance(pixel, tuple) and pixel[0] > 150 and pixel[2] < 50
+
+
+async def test_a_small_zoom_is_never_enlarged(monkeypatch) -> None:
+    import base64
+    import io
+
+    from PIL import Image
+
+    tool, ctx = _view_harness(monkeypatch, True, {"a": _jpeg((9, 9, 9), (800, 600))})
+    out = await tool({"image_ids": ["a"], "region": [0, 0, 250, 250]}, ctx)
+    assert "same detail" in str(out)
+    with Image.open(io.BytesIO(base64.b64decode(out.images[0].data))) as seen:  # type: ignore[attr-defined]
+        assert seen.size == (200, 150)
+
+
+async def test_view_images_refuses_a_bad_region(monkeypatch) -> None:
+    tool, ctx = _view_harness(
+        monkeypatch, True, {"a": _jpeg((1, 2, 3), (800, 600)), "b": _jpeg((1, 2, 3))}
+    )
+    assert "four numbers" in await tool({"image_ids": ["a"], "region": [1, 2, 3]}, ctx)
+    assert "four numbers" in await tool({"image_ids": ["a"], "region": [1, 2, 3, True]}, ctx)
+    assert "x2 > x1" in await tool({"image_ids": ["a"], "region": [500, 0, 400, 10]}, ctx)
+    assert "exactly one id" in await tool({"image_ids": ["a", "b"], "region": [0, 0, 9, 9]}, ctx)
+    assert "widen it" in await tool({"image_ids": ["a"], "region": [0, 0, 10, 10]}, ctx)
+    assert "could not be decoded" in await tool(
+        {"image_ids": ["x"], "region": [0, 0, 500, 500]},
+        _view_harness(monkeypatch, True, {"x": b"junk"})[1],
+    )

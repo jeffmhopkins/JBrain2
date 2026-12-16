@@ -39,7 +39,13 @@ from jbrain.agent.jstreamtools import (
     reveal_for,
 )
 from jbrain.agent.loop import AgentLoop, ToolContext
-from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, VIDEO_REPLACED
+from jbrain.agent.toolregistry import (
+    ON_REQUEST,
+    VIDEO_ONLY,
+    VIDEO_REPLACED,
+    VISION_ONLY,
+    VISION_REPLACED,
+)
 from jbrain.db.session import SessionContext
 from jbrain.jstream.link import (
     Found,
@@ -284,10 +290,11 @@ async def test_a_provider_failure_still_hides_it() -> None:
 
     loop = AgentLoop(object(), object(), hidden_tools_provider=broken)  # type: ignore[arg-type]
     # A loop not told its model takes video also hides the video-only tools.
-    assert set(await loop._hidden()) == set(ON_REQUEST) | set(VIDEO_ONLY)
-    # One that takes video gets watch_video, and loses analyze_video's stand-in.
+    assert set(await loop._hidden()) == set(ON_REQUEST) | VIDEO_ONLY | VISION_ONLY
+    # One that sees and takes video gets watch_video and view_images, and loses the stand-ins.
+    loop.see_tool_images(True)
     loop.see_tool_videos(True)
-    assert set(await loop._hidden()) == set(ON_REQUEST) | set(VIDEO_REPLACED)
+    assert set(await loop._hidden()) == set(ON_REQUEST) | VIDEO_REPLACED | VISION_REPLACED
 
 
 def test_the_pairing_row_is_a_secret_the_debug_console_cannot_read() -> None:

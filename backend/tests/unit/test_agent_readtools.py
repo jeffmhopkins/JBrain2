@@ -1616,6 +1616,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "217dfd26b2e7e5c240f1e6a52e519516ece325c841b4af31f2f50cb06fb10939",
         ),
+        "view_images.tool": (
+            "view_images",
+            1,
+            "107af5a9df1716820712dd951f2aa8ebfdc8dfa5155b807ee20691a6281d50c6",
+        ),
         "ocr.tool": (
             "ocr",
             1,

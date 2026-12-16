@@ -208,8 +208,8 @@ async def test_vision_capable_turn_tells_the_model_to_look_directly() -> None:
     assert "see this image directly" in text
     # It is NOT told to route to analyze_image merely to look at / describe it…
     assert "to look at it" not in text
-    # …but OCR (exact text) remains available by id; the edit tool is gone.
-    assert "OCR" in text and "edit_image" not in text
+    # …but the exact-text reader remains available by id; the edit tool is gone.
+    assert "ocr" in text and "analyze_image" not in text and "edit_image" not in text
 
 
 def _img_info(id_: str, sha: str, filename: str = "pic.png") -> AttachmentInfo:

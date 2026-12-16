@@ -71,7 +71,7 @@ def _image_block(info: AttachmentInfo, data: bytes, *, can_see_images: bool) -> 
         note = (
             f'[attached image "{info.filename}" — its id is {info.id}. You can see this '
             "image directly here: describe and reason about it yourself, do NOT say you "
-            "can't see it. Use analyze_image ONLY to read its exact text (OCR).]"
+            "can't see it. Use ocr only when you need its exact text verbatim.]"
         )
     else:
         note = (

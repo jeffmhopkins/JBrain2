@@ -97,6 +97,17 @@ VIDEO_ONLY: frozenset[str] = frozenset({"watch_video"})
 # itself, inline or through watch_video, so analyze_video's stills and separate summary would
 # only stand between it and the video.
 VIDEO_REPLACED: frozenset[str] = frozenset({"analyze_video"})
+# The picture twins of the two above. A model that sees gets `view_images`, which puts a chat
+# image back in its own view; the reads that ask a second model to describe or compare images
+# are for one that cannot, and their "you cannot see" wording sent Qwen4 to them for pictures
+# it could look at itself (owner, 2026-12-16).
+VISION_ONLY: frozenset[str] = frozenset({"view_images"})
+VISION_REPLACED: frozenset[str] = frozenset({"analyze_image", "compare_images"})
+
+
+def vision_hidden(sees_images: bool) -> frozenset[str]:
+    """The picture tools a turn hides, by the same one-rule shape as `video_hidden`."""
+    return VISION_REPLACED if sees_images else VISION_ONLY
 
 
 def video_hidden(sees_video: bool) -> frozenset[str]:
