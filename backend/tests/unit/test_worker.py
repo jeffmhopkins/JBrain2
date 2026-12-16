@@ -589,7 +589,7 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
         )
     # First pass samples once and runs the boot maintenance (full-window rollup).
     assert calls["samples"] == 1
-    assert calls["rollup_windows"] == [worker.ops_metrics.RAW_RETENTION]
+    assert calls["rollup_windows"] == [worker.ops_metrics.BOOT_ROLLUP_WINDOW]
     assert calls["prunes"] == 1
 
 

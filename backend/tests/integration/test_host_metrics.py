@@ -189,6 +189,47 @@ async def test_rollup_feeds_hourly_read(maker: async_sessionmaker) -> None:
     assert any(p["gpu_busy_max"] == 30.0 for p in out["points"])
 
 
+async def test_a_rollup_window_starting_mid_hour_keeps_the_whole_hour(
+    maker: async_sessionmaker,
+) -> None:
+    """The upsert replaces a bucket's row, so a window starting at H:55 used to rebuild
+    hour H from its last five minutes: the 90% spike at H:05 was gone from the hourly
+    row, and with raw kept two days nothing ever repaired it."""
+    hour = (datetime.now(tz=UTC) - timedelta(days=1)).replace(minute=0, second=0, microsecond=0)
+    hour -= timedelta(hours=1)  # an hour no other test in the module writes
+    await ops_metrics.store_sample(
+        maker, OWNER, _sample(gpu=90.0), captured_at=hour + timedelta(minutes=5)
+    )
+    await ops_metrics.store_sample(
+        maker, OWNER, _sample(gpu=10.0), captured_at=hour + timedelta(minutes=58)
+    )
+    now = hour + timedelta(minutes=55) + ops_metrics.ROLLUP_WINDOW
+    await ops_metrics.rollup(maker, OWNER, now=now)
+
+    async with scoped_session(maker, OWNER) as s:
+        row = (
+            await s.execute(
+                text(
+                    "SELECT sample_count, gpu_busy_max FROM app.host_metrics_hourly"
+                    " WHERE bucket = :b"
+                ),
+                {"b": hour},
+            )
+        ).one()
+    assert row.sample_count == 2
+    assert row.gpu_busy_max == 90.0
+
+
+async def test_history_reads_the_tier_a_range_is_named_for(maker: async_sessionmaker) -> None:
+    """Callers compute `since` before history() reads the clock, so "30d" arrives a hair
+    past thirty days; it must still read the minute tier, not fall through to hourly."""
+    now = datetime.now(tz=UTC)
+    month = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=30))
+    two_days = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=2))
+    assert month["resolution"] == "minute"
+    assert two_days["resolution"] == "raw"
+
+
 async def test_prune_drops_old_rows(maker: async_sessionmaker) -> None:
     now = datetime.now(tz=UTC)
     # Prune whatever the module's earlier tests left past each cut, so the counts below are

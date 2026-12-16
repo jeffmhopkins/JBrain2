@@ -52,6 +52,13 @@ MAX_POINTS = 300
 # current partial hour and the one before it stay fresh between restarts; a boot
 # pass covers the full window in case the worker was down longer.
 ROLLUP_WINDOW = timedelta(hours=3)
+# The boot pass's reach: an hour short of raw retention, so the oldest bucket it rebuilds
+# still has every one of its raw rows. Rebuilt from a pruned edge, the upsert would replace
+# a whole hour with its last few minutes.
+BOOT_ROLLUP_WINDOW = RAW_RETENTION - timedelta(hours=1)
+# A caller computes `since` a moment before history() reads the clock, so "30d" arrives a
+# few milliseconds past thirty days; this lets it still read the tier built for it.
+_TIER_SLACK = timedelta(minutes=1)
 
 _SAMPLE_INTERVAL_SECONDS = 5
 
@@ -282,7 +289,7 @@ SELECT
     avg(disk_read_bps), max(disk_read_bps), avg(disk_write_bps), max(disk_write_bps),
     min(mem_free_bytes), max(gtt_used_bytes)
 FROM app.host_metrics
-WHERE captured_at >= :since
+WHERE captured_at >= time_bucket(INTERVAL '{width}', CAST(:since AS timestamptz))
 GROUP BY 1
 ON CONFLICT (bucket) DO UPDATE SET
     sample_count = EXCLUDED.sample_count,
@@ -316,7 +323,9 @@ async def rollup(
 ) -> int:
     """Upsert minute and hourly rollups for raw samples captured within `window`.
     Idempotent (ON CONFLICT refresh), so re-running keeps the current partial bucket
-    current. Returns the number of bucket rows written across both tiers."""
+    current. Each tier's window starts on a whole bucket of its own: the upsert REPLACES a
+    row, so one rebuilt from a window starting mid-hour kept only that hour's tail.
+    Returns the number of bucket rows written across both tiers."""
     since = (now or _utcnow()) - window
     written = 0
     async with scoped_session(maker, ctx) as session:
@@ -419,10 +428,10 @@ async def history(
     one shape."""
     until = until or _utcnow()
     span = max(until - since, timedelta(seconds=_SAMPLE_INTERVAL_SECONDS))
-    if span <= RAW_QUERY_MAX:
+    if span <= RAW_QUERY_MAX + _TIER_SLACK:
         resolution, table, time_col = "raw", "app.host_metrics", "captured_at"
         select_body, floor = _RAW_SELECT, _SAMPLE_INTERVAL_SECONDS
-    elif span <= MINUTE_QUERY_MAX:
+    elif span <= MINUTE_QUERY_MAX + _TIER_SLACK:
         resolution, table, time_col = "minute", "app.host_metrics_minute", "bucket"
         select_body, floor = _ROLLUP_SELECT, 60
     else:
