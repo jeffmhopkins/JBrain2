@@ -215,7 +215,7 @@ async def test_view_images_refusals_spend_nothing(monkeypatch) -> None:
     tool, ctx = _view_harness(monkeypatch, True, {"a": _jpeg((1, 2, 3))})
     assert "at least one id" in await tool({}, ctx)
     assert "at most" in await tool({"image_ids": ["a"] * 7}, ctx)
-    assert await tool({"image_ids": ["zz"]}, ctx) == "No image zz in this chat."
+    assert str(await tool({"image_ids": ["zz"]}, ctx)) == "No image zz in this chat."
     blind_tool, blind_ctx = _view_harness(monkeypatch, False, {"a": _jpeg((1, 2, 3))})
     assert "analyze_image" in await blind_tool({"image_ids": ["a"]}, blind_ctx)
 
@@ -291,3 +291,43 @@ async def test_a_region_outside_the_image_is_refused_as_such(monkeypatch) -> Non
     tool, ctx = _view_harness(monkeypatch, True, {"a": _jpeg((1, 2, 3), (800, 600))})
     out = await tool({"image_ids": ["a"], "region": [-100, 0, -50, 10]}, ctx)
     assert "outside" in out
+
+
+async def test_an_id_under_the_wrong_list_still_finds_its_image(monkeypatch) -> None:
+    # 2026-12-16: Qwen4 put the owner's attached photo in image_ids, and six zooms missed.
+    from jbrain.agent.loop import ToolOutput
+    from jbrain.agent.visiontools import build_compare_handlers
+
+    photo = _jpeg((0, 200, 0), (800, 600))
+    asked: list[tuple[str, str]] = []
+
+    async def _resolve(image_id, attachment_id, **kw):
+        asked.append((image_id, attachment_id))
+        if attachment_id == "att1":
+            return photo, "sha"
+        if attachment_id:
+            return f"No attachment {attachment_id} in this chat."
+        return f"No image {image_id} in this chat."
+
+    _, ctx = _view_harness(monkeypatch, True, {})
+    monkeypatch.setattr("jbrain.agent.visiontools.resolve_source", _resolve)
+    handlers = build_compare_handlers(*[None] * 5)  # type: ignore[arg-type]
+    out = await handlers["view_images"]({"image_ids": ["att1"], "region": [0, 0, 500, 500]}, ctx)
+    assert isinstance(out, ToolOutput) and len(out.images) == 1
+    assert asked == [("att1", ""), ("", "att1")]
+    # A miss under both kinds reports the kind the model asked for.
+    missed = await handlers["view_images"]({"image_ids": ["gone"]}, ctx)
+    assert str(missed) == "No image gone in this chat."
+    # compare_images resolves through the same path.
+    asked.clear()
+    await handlers["compare_images"]({"image_ids": ["att1", "gone"], "prompt": "same?"}, ctx)
+    assert asked[:2] == [("att1", ""), ("", "att1")]
+
+
+async def test_a_miss_is_labelled_on_its_row(monkeypatch) -> None:
+    from jbrain.agent.loop import ToolOutput
+
+    tool, ctx = _view_harness(monkeypatch, True, {})
+    out = await tool({"image_ids": ["zz"]}, ctx)
+    assert isinstance(out, ToolOutput) and out.result_brief == "not found"
+    assert str(out) == "No image zz in this chat."
