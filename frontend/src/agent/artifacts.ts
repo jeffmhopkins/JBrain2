@@ -129,10 +129,16 @@ function fromView(v: ViewPayload): Artifact | null {
     }
     case "markdown_document": {
       if (!str(d.markdown)) return null;
-      const title = firstLine(str(d.title)) || "Document";
-      // Keyed by title: jerv revises a document by writing it again under the same title,
-      // and the shelf keeps the newest version, as it does a re-shown canvas.
-      return { key: `doc:${title}`, kind: "document", origin: "made", title, view: v };
+      const full = str(d.title).trim();
+      // Keyed by the whole title (the shown one is cut at 80): jerv revises a document by
+      // writing it again under the same title, and the shelf keeps the newest version.
+      return {
+        key: `doc:${full}`,
+        kind: "document",
+        origin: "made",
+        title: firstLine(full) || "Document",
+        view: v,
+      };
     }
     case "video_analysis": {
       const id = str(d.attachment_id) || str(d.youtube_id) || str(d.stream_url);

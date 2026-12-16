@@ -77,6 +77,7 @@ describe("markdown_document card", () => {
 
   it("names a download even when the title has no letters", () => {
     expect(documentFilename("!!!")).toBe("document.md");
+    expect(documentFilename("東京 メモ")).toBe("東京-メモ.md");
   });
 });
 
@@ -104,6 +105,14 @@ describe("shareDocument", () => {
     nav.share = vi.fn(() => Promise.reject(new DOMException("closed", "AbortError")));
     expect(await shareDocument(DOC)).toBe("canceled");
     expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("copies instead when the share sheet refuses it, and says which", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    nav.share = vi.fn(() => Promise.reject(new DOMException("no", "NotAllowedError")));
+    expect(await shareDocument(DOC)).toBe("fallback");
+    expect(writeText).toHaveBeenCalledWith(DOC.markdown);
   });
 
   it("copies instead where there is no share sheet", async () => {

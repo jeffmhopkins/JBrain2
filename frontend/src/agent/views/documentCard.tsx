@@ -29,7 +29,7 @@ export function documentData(data: Record<string, unknown>): DocumentData | null
 export function documentFilename(title: string): string {
   const slug = title
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
   return `${slug || "document"}.md`;
@@ -44,7 +44,8 @@ function download(doc: DocumentData): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  // Revoked at once, some WebKit builds (an iOS home-screen app) cancel the save.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 async function copy(text: string): Promise<boolean> {
@@ -56,12 +57,13 @@ async function copy(text: string): Promise<boolean> {
   }
 }
 
-type Shared = "shared" | "copied" | "failed" | "canceled";
+type Shared = "shared" | "copied" | "fallback" | "failed" | "canceled";
 
 /** The phone's share sheet: the .md file where the browser shares files of that kind (iOS
  * does; Android's Chrome takes no .md), else the text itself, else the clipboard. */
 export async function shareDocument(doc: DocumentData): Promise<Shared> {
-  if (typeof navigator.share === "function") {
+  const sheet = typeof navigator.share === "function";
+  if (sheet) {
     const file = new File([doc.markdown], documentFilename(doc.title), { type: "text/markdown" });
     const asFile =
       typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
@@ -75,13 +77,15 @@ export async function shareDocument(doc: DocumentData): Promise<Shared> {
       if (err instanceof DOMException && err.name === "AbortError") return "canceled";
     }
   }
-  return (await copy(doc.markdown)) ? "copied" : "failed";
+  if (!(await copy(doc.markdown))) return "failed";
+  return sheet ? "fallback" : "copied";
 }
 
 const NOTE: Record<Shared, string> = {
   shared: "",
   canceled: "",
   copied: "No share sheet here, so it's copied instead",
+  fallback: "The share sheet couldn't take it, so it's copied instead",
   failed: "Couldn't share or copy it",
 };
 
@@ -148,7 +152,8 @@ export function DocumentCard({
           <NoteIcon size={16} />
         </span>
         <span className="tv-doc-titles">
-          <span className="tv-doc-title">{doc.title}</span>
+          {/* Opened from Artifacts, the panel's own bar already names it. */}
+          {!full && <span className="tv-doc-title">{doc.title}</span>}
           <span className="tv-doc-meta">Markdown · {words}</span>
         </span>
         {!full && (
