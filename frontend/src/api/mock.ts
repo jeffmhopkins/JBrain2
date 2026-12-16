@@ -5,6 +5,7 @@
 import type { SdrRecordingState } from "../sdrSession";
 import type {
   AppSettings,
+  ArtifactLabel,
   AttachmentExtract,
   AttachmentOut,
   CastNotice,
@@ -94,6 +95,8 @@ const PRINCIPAL: Principal = {
   label: "Mock device",
 };
 
+// Per-chat artifact labels (name, note, keeper), keyed by session then artifact key.
+const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockExport = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -2616,6 +2619,61 @@ async function daveTranscript() {
     },
   ];
 }
+
+// A jerv chat of renders with names, a note and keepers already set, so the Artifacts
+// shelf, its search and the viewer's Keep / Name controls have something to show.
+const RENDERS_SESSION = {
+  id: "jerv-poster-renders",
+  title: "Fox poster renders",
+  status: "active",
+  agent: "jerv",
+  domain_scopes: [],
+  subject_ids: [],
+  created_at: daysAgo(0, 9, 10),
+  last_active_at: daysAgo(0, 9, 40),
+  turn_count: 2,
+};
+
+const RENDERS = [
+  ["mock-render-fox-1", "a red fox in snow, golden hour, poster composition"],
+  ["mock-render-fox-2", "a red fox in snow, closer crop, warmer light"],
+  ["mock-render-harbor", "a harbor at dawn, wide, soft fog"],
+  ["mock-render-logo", "logo study, a fox head in one line, violet"],
+] as const;
+
+function rendersTranscript() {
+  return [
+    { role: "user", content: "Make me a few fox poster options.", tools: [], attachments: [] },
+    {
+      role: "assistant",
+      content: "Here are four takes. The first has the golden-hour light you described.",
+      tools: RENDERS.map(([id, prompt], i) => ({
+        id: `r${i}`,
+        name: "generate_image",
+        ok: true,
+        args: { prompt },
+        result_brief: "painted",
+        sources: [],
+        view: {
+          view: "generated_image",
+          surface: "inline",
+          data: { image_id: id, prompt, width: 640, height: 640, seed: 7 + i, kind: "generate" },
+          refs: [],
+        },
+      })),
+    },
+  ];
+}
+
+mockArtifactLabels[RENDERS_SESSION.id] = {
+  "img:mock-render-fox-1": {
+    key: "img:mock-render-fox-1",
+    name: "Fox hero",
+    note: "The light Jeff liked. Base for the poster.",
+    keeper: true,
+  },
+  "img:mock-render-logo": { key: "img:mock-render-logo", name: "Logo B", note: "", keeper: false },
+};
 
 // The live-scan GUI gate's chat (docs/mocks/minecraft-scan-on-map/, variant A): "Is
 // BlockyFox's Tricorder still scanning?", answered with the `minecraft_map` card's `scan`
@@ -6718,7 +6776,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return json([
       ...(scanning
         ? [DAVE_SCAN_SESSION, DAVE_SESSION, NOTE_SESSION]
-        : [DAVE_SESSION, NOTE_SESSION]),
+        : [RENDERS_SESSION, DAVE_SESSION, NOTE_SESSION]),
       ...coderAgentSessions(),
     ]);
   }
@@ -6734,12 +6792,37 @@ export const mockFetch: typeof fetch = async (input, init) => {
         : null,
     );
   }
+  const labelsPath = path.match(/^\/api\/sessions\/([^/]+)\/artifact-labels$/);
+  if (labelsPath) {
+    const sid = decodeURIComponent(labelsPath[1] ?? "");
+    if (!mockArtifactLabels[sid]) mockArtifactLabels[sid] = {};
+    const shelf = mockArtifactLabels[sid];
+    if (method === "GET") return json(Object.values(shelf));
+    if (method === "PUT") {
+      const change = JSON.parse(String(init?.body ?? "{}")) as Partial<ArtifactLabel> & {
+        key: string;
+      };
+      const cur = shelf[change.key] ?? { key: change.key, name: "", note: "", keeper: false };
+      const next = {
+        key: change.key,
+        name: change.name ?? cur.name,
+        note: change.note ?? cur.note,
+        keeper: change.keeper ?? cur.keeper,
+      };
+      if (next.name || next.note || next.keeper) shelf[change.key] = next;
+      else delete shelf[change.key];
+      return json(next);
+    }
+  }
   const transcriptPath = path.match(/^\/api\/sessions\/([^/]+)\/transcript$/);
   if (transcriptPath && method === "GET") {
     const coderTurns = coderTranscript(decodeURIComponent(transcriptPath[1] ?? ""));
     if (coderTurns) return json(coderTurns);
     if (decodeURIComponent(transcriptPath[1] ?? "") === DAVE_SESSION.id) {
       return json(await daveTranscript());
+    }
+    if (decodeURIComponent(transcriptPath[1] ?? "") === RENDERS_SESSION.id) {
+      return json(rendersTranscript());
     }
     if (decodeURIComponent(transcriptPath[1] ?? "") === DAVE_SCAN_SESSION.id) {
       return json(await daveScanTranscript());

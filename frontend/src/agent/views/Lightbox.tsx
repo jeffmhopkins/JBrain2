@@ -46,12 +46,16 @@ export function Lightbox({
   onClose,
   items,
   startIndex = 0,
+  footer,
 }: {
   src: string;
   alt: string;
   onClose: () => void;
   items?: readonly LightboxItem[] | undefined;
   startIndex?: number;
+  /** What the caller shows above "Is this AI?" for the still on screen (the Artifacts
+   * shelf's name, note and Keep). Given the index into `items`, or 0 for a lone still. */
+  footer?: ((index: number) => ReactNode) | undefined;
 }): ReactNode {
   const gallery = items && items.length > 1 ? items : null;
   const [index, setIndex] = useState(() =>
@@ -111,6 +115,9 @@ export function Lightbox({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Typing in the footer (a name, a note) is not paging or closing.
+      const el = e.target as Element | null;
+      if (el?.closest?.("input, textarea")) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight") setIndexBy(1);
       else if (e.key === "ArrowLeft") setIndexBy(-1);
@@ -236,6 +243,8 @@ export function Lightbox({
   }
 
   function onWheel(e: ReactWheelEvent): void {
+    // A wheel over the footer (a long note) is not a zoom.
+    if ((e.target as Element).closest?.(".fb-lightbox-ai")) return;
     zoomAround(e.clientX, e.clientY, t.scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15));
   }
 
@@ -294,20 +303,23 @@ export function Lightbox({
           )}
         </>
       )}
-      <div className="fb-lightbox-ai" aria-live="polite">
-        {check.kind === "done" ? (
-          <AiCheckResult result={check.result} onClose={() => setCheck({ kind: "idle" })} />
-        ) : (
-          <button
-            type="button"
-            className="fb-lightbox-ai-btn"
-            disabled={check.kind === "running"}
-            onClick={() => void runCheck()}
-          >
-            {check.kind === "running" ? "Checking… (about 20 s)" : "Is this AI?"}
-          </button>
-        )}
-        {check.kind === "error" && <p className="fb-lightbox-ai-error">{check.message}</p>}
+      <div className="fb-lightbox-ai">
+        {footer?.(gallery ? index : 0)}
+        <div className="fb-lightbox-ai-live" aria-live="polite">
+          {check.kind === "done" ? (
+            <AiCheckResult result={check.result} onClose={() => setCheck({ kind: "idle" })} />
+          ) : (
+            <button
+              type="button"
+              className="fb-lightbox-ai-btn"
+              disabled={check.kind === "running"}
+              onClick={() => void runCheck()}
+            >
+              {check.kind === "running" ? "Checking… (about 20 s)" : "Is this AI?"}
+            </button>
+          )}
+          {check.kind === "error" && <p className="fb-lightbox-ai-error">{check.message}</p>}
+        </div>
       </div>
       <img
         // Keyed on the still, so paging swaps the element and no zoom carries over.

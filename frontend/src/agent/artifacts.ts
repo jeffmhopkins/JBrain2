@@ -235,3 +235,20 @@ export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifa
 export function isMine(a: Artifact): boolean {
   return a.origin === "upload" || ("mine" in a && a.mine === true);
 }
+
+/** Whether `a` passes the shelf's search and Keepers filter. Every word of the query must
+ * be in its title, its name or its note, as jerv's `find_artifacts` matches. */
+export function shelfMatch(
+  a: Artifact,
+  label: { name: string; note: string; keeper: boolean } | undefined,
+  query: string,
+  keepersOnly: boolean,
+): boolean {
+  if (keepersOnly && !label?.keeper) return false;
+  const hay = `${a.title} ${label?.name ?? ""} ${label?.note ?? ""}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}

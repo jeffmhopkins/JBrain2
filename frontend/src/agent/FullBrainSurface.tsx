@@ -579,6 +579,7 @@ export function FullBrainSurface({
           <ArtifactsPanel
             key={fb.active?.id ?? "none"}
             messages={fb.messages}
+            sessionId={fb.active?.id}
             onClose={() => setPanel("none")}
             shown={panel === "artifacts"}
           />
