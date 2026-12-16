@@ -109,6 +109,7 @@ TASK_LABELS: dict[str, str] = {
     "music.lyrics": "Song lyric check",
     "agent.script_repair": "Wrong-language word fix",
     "browse.step": "Browser agent step",
+    "agent.tool_review": "Tool-use review",
     "wiki.rewrite": "Wiki rewrite",
     "wiki.ground": "Wiki grounding",
     "wiki.lint.contradiction": "Wiki lint — contradiction",
@@ -134,8 +135,18 @@ TASK_LABELS: dict[str, str] = {
 #
 # `browse.step` is hidden for the same reason: the browse sub-agent follows agent.turn, so a
 # picker entry for it would be a control that does nothing.
+#
+# `agent.tool_review` follows agent.turn too (toolreview/judge.py): the review must run on the
+# box's own model, so a separate pick could only ever point it somewhere it refuses to run.
 _HIDDEN_TASKS: frozenset[str] = frozenset(
-    {"research.title", "music.title", "music.lyrics", "browse.step", "agent.script_repair"}
+    {
+        "research.title",
+        "music.title",
+        "music.lyrics",
+        "browse.step",
+        "agent.script_repair",
+        "agent.tool_review",
+    }
 )
 # Following agent.turn's MODEL does not make a task's reasoning LEVEL meaningless: the router
 # still applies a per-engine level to a followed task. So the browse step stays on the

@@ -285,6 +285,9 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     # The browse sub-agent's own slot: its pages never enter jerv's interactive prefix, and a
     # research agent's turn never evicts a run mid-way (docs/plans/BROWSER_AGENT_PLAN.md B1).
     "browse.step": SlotRole.BROWSE,
+    # The nightly tool-use review shares the background slot with scheduled tasks and jmolt,
+    # never jerv's: a week of transcripts must not evict the chat's primed prefix.
+    "agent.tool_review": SlotRole.SCHEDULED,
     "triage.classify": SlotRole.SMALL,
     "pet.turn": SlotRole.PET,
     "pet.thought": SlotRole.PET,

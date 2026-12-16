@@ -106,6 +106,7 @@ _TASK_LABELS: dict[str, str] = {
     "agent.turn": "assistant turn",
     "agent.vision": "looking at an image",
     "browse.step": "browsing a page",
+    "agent.tool_review": "reviewing tool use",
     "research.title": "titling a report",
     "music.title": "naming a song",
     "music.lyrics": "checking a song's lyrics",

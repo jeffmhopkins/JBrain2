@@ -113,6 +113,11 @@ TASK_DEFAULTS: dict[str, str] = {
     # It FOLLOWS agent.turn (`_FOLLOW_PRIMARY_MODEL`): the browse loop runs on the model the
     # owner chats with, so a local box never quietly sends page text to a cloud default.
     "browse.step": "xai:grok-4.3",
+    # The nightly tool-use review (docs/reference/TOOL_USE_REVIEW.md): read a stored agent
+    # conversation for tool-calling mistakes, then write the weekly report's prose. It FOLLOWS
+    # agent.turn (`_FOLLOW_PRIMARY_MODEL`) so it runs on the box's own model, and the job
+    # refuses to run at all when that route leaves the box (the transcripts hold firewalled data).
+    "agent.tool_review": "xai:grok-4.3",
     # The Phase-6 wiki builder (docs/plans/PHASE6_WIKI_PLAN.md): `wiki.rewrite` drafts a
     # type-guided article from an entity's cited facts; `wiki.ground` is the strict
     # grounding verifier (the entity graph wins on conflict). Without these the
@@ -228,7 +233,14 @@ _PRIMARY_MODEL_TASK = "agent.turn"
 # box). They keep their OWN reasoning effort, and an explicit per-task pin still wins over the
 # follow (see `_resolve_live`). A prompt that passes a `strength` tier opts out.
 _FOLLOW_PRIMARY_MODEL = frozenset(
-    {"research.title", "music.title", "music.lyrics", "browse.step", "agent.script_repair"}
+    {
+        "research.title",
+        "music.title",
+        "music.lyrics",
+        "browse.step",
+        "agent.script_repair",
+        "agent.tool_review",
+    }
 )
 
 # Capability tiers (a prompt's `strength:`) → "provider:model". A prompt names a
