@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx
 import structlog
@@ -25,6 +25,8 @@ log = structlog.get_logger()
 # on a 12 MP photo), rounded up. The sidecar serializes its models, so one check never holds
 # two, and this is also what its own admission asks for.
 PEAK_GB = 3.5
+# The text detector's (Desklib, measured 1.96-2.00 GB on a 1,040-word text), rounded up.
+TEXT_PEAK_GB = 2.3
 
 # A check loads each model from disk, scores, and frees it (the sidecar keeps nothing
 # resident), so a cold check is tens of seconds on a busy box, not the OCR's one or two.
@@ -132,15 +134,56 @@ class AiDetectClient:
             raise AiDetectError("aidetect is not configured on this instance")
         if not data:
             raise AiDetectError("empty image", user_message="That image is empty.", refused=True)
+        return await self._check(
+            "/detect/image",
+            PEAK_GB,
+            refusals=(
+                "That file couldn't be read as an image.",
+                "That file is too large to check.",
+            ),
+            content=data,
+            headers={"Content-Type": media_type},
+        )
+
+    async def detect_text(self, text: str) -> AiDetectResult:
+        if not self._base_url:
+            raise AiDetectError("aidetect is not configured on this instance")
+        if not text.strip():
+            raise AiDetectError(
+                "empty text", user_message="There is no text to check.", refused=True
+            )
+        return await self._check(
+            "/detect/text",
+            TEXT_PEAK_GB,
+            refusals=("That text couldn't be checked.", "That text is too long to check."),
+            json={"text": text},
+        )
+
+    async def _check(
+        self,
+        path: str,
+        peak_gb: float,
+        *,
+        refusals: tuple[str, str],
+        headers: dict[str, str] | None = None,
+        **request: Any,
+    ) -> AiDetectResult:
+        """One check of either kind, holding a ledger row sized to `peak_gb` while it runs.
+        `refusals` is what the owner reads for a 400 and for a 413."""
         fraction = await self._free_fraction()
         # One check at a time from this process, queued here WITHOUT a row: the sidecar
         # scores one at a time anyway, so N queued rows would charge N peaks for one
         # model's worth of memory, and a queued request's timeout would release its row
         # while the sidecar might still go on to load for it.
         async with self._one_at_a_time:
-            instance = await self._reserve()
+            instance = await self._reserve(peak_gb)
             try:
-                return await self._post(data, media_type, fraction)
+                return await self._post(
+                    path,
+                    refusals,
+                    headers={**(headers or {}), "X-Free-Ram-Fraction": f"{fraction:g}"},
+                    **request,
+                )
             finally:
                 await self._release(instance)
 
@@ -152,12 +195,12 @@ class AiDetectClient:
         except Exception as exc:  # noqa: BLE001 - the PLANNED TTL sweep collects the row
             log.warning("aidetect.discharge_failed", instance=instance, error=repr(exc))
 
-    async def _reserve(self) -> str | None:
+    async def _reserve(self, peak_gb: float) -> str | None:
         if self._ledger is None:
             return None
         try:
             charge = await self._ledger.charge(
-                "aidetect", host_gb=PEAK_GB, device_gb=PEAK_GB, kind=KIND_SIDECAR
+                "aidetect", host_gb=peak_gb, device_gb=peak_gb, kind=KIND_SIDECAR
             )
         except GpuBudgetError as exc:
             raise AiDetectError("the box lock was busy", user_message=_BUSY_MESSAGE) from exc
@@ -175,26 +218,18 @@ class AiDetectClient:
             )
         return instance
 
-    async def _post(self, data: bytes, media_type: str, fraction: float) -> AiDetectResult:
+    async def _post(self, path: str, refusals: tuple[str, str], **request: Any) -> AiDetectResult:
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT, transport=self._transport) as client:
-                resp = await client.post(
-                    f"{self._base_url}/detect/image",
-                    content=data,
-                    headers={"Content-Type": media_type, "X-Free-Ram-Fraction": f"{fraction:g}"},
-                )
+                resp = await client.post(f"{self._base_url}{path}", **request)
         except httpx.HTTPError as exc:
             log.warning("aidetect.failed", error=repr(exc))
             raise AiDetectError("the aidetect sidecar is unreachable") from exc
         if resp.status_code in (400, 413):
-            # The sidecar refused the bytes themselves; nothing on retry would change that.
+            # The sidecar refused the input itself; nothing on retry would change that.
             raise AiDetectError(
-                f"aidetect refused the image ({resp.status_code})",
-                user_message=(
-                    "That file is too large to check."
-                    if resp.status_code == 413
-                    else "That file couldn't be read as an image."
-                ),
+                f"aidetect refused the input ({resp.status_code})",
+                user_message=refusals[1] if resp.status_code == 413 else refusals[0],
                 refused=True,
                 status=resp.status_code,
             )

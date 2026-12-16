@@ -1,9 +1,12 @@
 """aidetect sidecar: on-box "was this made by AI?" detectors, CPU only.
 
-POST /detect/image takes the raw image bytes and returns one shared result shape:
+POST /detect/image takes the raw image bytes and POST /detect/text takes JSON {"text"};
+both return one shared result shape:
 
     {"verdict": "likely_ai" | "likely_not_ai" | "uncertain",
-     "models": [{"name", "probability", "flagged"}], "caveats": [str], "width", "height"}
+     "models": [{"name", "probability", "flagged"}], "caveats": [str], ...}
+
+(an image answer adds "width" and "height", a text answer "words" and "windows").
 
 Two open image detectors run side by side, because no single open model is reliable on
 the newest generators and their blind spots differ (docs/reference/SERVICES.md, `aidetect`):
@@ -15,6 +18,11 @@ the newest generators and their blind spots differ (docs/reference/SERVICES.md, 
 
 The verdict only says "likely AI" or "likely not AI" when both agree; a split is
 "uncertain". A score is evidence, not proof, and the tool that reports it says so.
+
+One open text detector, Desklib AI Text Detector v1.01 (MIT): a DeBERTa-v3-large encoder
+with a mean-pooled linear head. It led the 2026 open-detector benchmark
+(github.com/monperrus/comparison-llm-detectors); the zero-shot perplexity methods
+(Binoculars, Fast-DetectGPT) scored worse there and need two 7B models' full logits.
 
 **Residency.** The box's LLMs share its RAM with everything else, and the residency
 ledger reads free memory when it plans a model load, so this sidecar must stay small and
@@ -285,7 +293,7 @@ _DETECTORS: tuple[tuple[str, int, Callable[[], Any], Scorer], ...] = (
     ("gpttrace", int(2.6 * _GIB), _load_gpttrace, _run_gpttrace),
 )
 
-# Every check runs under this one lock, so two detectors (or, later, a text detector) are
+# Every check runs under this one lock, so two detectors (or the text one) are
 # never resident together: the peak is one model, never the sum.
 _SERIAL = asyncio.Lock()
 
@@ -357,6 +365,137 @@ async def detect_image(
     }
 
 
+# Desklib's own window (its model card scores at 768 tokens), minus [CLS] and [SEP].
+_DESKLIB_WINDOW = 766
+# A long text is scored in windows, the first eight: ~4,500 words, ~30 s cold on the box.
+_MAX_WINDOWS = 8
+# Below this the classifier sees too little style to go on: every detector in the 2026
+# benchmark degrades sharply on short passages, so the verdict is held at "uncertain".
+_SHORT_WORDS = 50
+_MAX_TEXT_CHARS = 200_000
+# Desklib's operating points from the same benchmark: 0.943 is where 1% of human texts
+# score higher, and the human median sits at 0.04. Its own 0.5 threshold flags far more
+# human writing than that, so a score between the two is reported as "uncertain".
+_FLAG_AT = 0.943
+_CLEAR_BELOW = 0.5
+
+
+def text_windows(ids: list[int], window: int = _DESKLIB_WINDOW) -> tuple[list[list[int]], bool]:
+    """Token ids cut into consecutive windows, at most _MAX_WINDOWS; True when cut short."""
+    windows = [ids[i : i + window] for i in range(0, len(ids), window)]
+    return windows[:_MAX_WINDOWS], len(windows) > _MAX_WINDOWS
+
+
+def pool_windows(scores: list[tuple[float, int]]) -> float:
+    """The windows' probabilities averaged by token count, so a short tail window counts
+    for what it holds rather than as much as a full one."""
+    total = sum(n for _, n in scores)
+    return sum(p * n for p, n in scores) / total if total else 0.0
+
+
+def text_verdict(probability: float, words: int) -> str:
+    """Flagged at the 1%-false-positive point, cleared under 0.5, uncertain between, and
+    always uncertain on a passage too short to judge."""
+    if words < _SHORT_WORDS or _CLEAR_BELOW <= probability < _FLAG_AT:
+        return "uncertain"
+    return "likely_ai" if probability >= _FLAG_AT else "likely_not_ai"
+
+
+def _load_desklib() -> Any:
+    import torch  # pyright: ignore[reportMissingImports]
+    from safetensors.torch import load_file  # pyright: ignore[reportMissingImports]
+    from transformers import (  # pyright: ignore[reportMissingImports]
+        AutoConfig,
+        AutoModel,
+        AutoTokenizer,
+    )
+
+    torch.set_grad_enabled(False)
+    base_dir = os.path.join(_MODELS_DIR, "desklib")
+    tokenizer = AutoTokenizer.from_pretrained(base_dir, local_files_only=True)
+    cfg = AutoConfig.from_pretrained(base_dir, local_files_only=True)
+    # Built on the meta device and filled with assign=True, so the 1.7 GB of weights are
+    # held once rather than beside a random init: a 2.0 GB peak instead of 3.7 (measured).
+    with torch.device("meta"):
+        encoder = AutoModel.from_config(cfg)
+        head = torch.nn.Linear(cfg.hidden_size, 1)
+    weights = load_file(os.path.join(base_dir, "model.safetensors"))
+    head.load_state_dict(
+        {"weight": weights.pop("classifier.weight"), "bias": weights.pop("classifier.bias")},
+        assign=True,
+    )
+    encoder.load_state_dict(
+        {k.removeprefix("model."): v for k, v in weights.items()}, strict=True, assign=True
+    )
+    del weights
+    # The one non-persistent buffer is not in the checkpoint, so it is still on meta.
+    encoder.embeddings.register_buffer(
+        "position_ids",
+        torch.arange(cfg.max_position_embeddings).expand((1, -1)),
+        persistent=False,
+    )
+    encoder.eval()
+    return tokenizer, encoder, head
+
+
+def _run_desklib(loaded: Any, text: str) -> dict[str, Any]:
+    import torch  # pyright: ignore[reportMissingImports]
+
+    tokenizer, encoder, head = loaded
+    ids = tokenizer(text, add_special_tokens=False)["input_ids"]
+    windows, truncated = text_windows(ids)
+    scores: list[tuple[float, int]] = []
+    for window in windows:
+        x = torch.tensor([[tokenizer.cls_token_id, *window, tokenizer.sep_token_id]])
+        # One unpadded window at a time, so the mean pool is over real tokens only.
+        hidden = encoder(input_ids=x, attention_mask=torch.ones_like(x))[0]
+        scores.append((float(torch.sigmoid(head(hidden.mean(dim=1)))), len(window)))
+    p = pool_windows(scores)
+    return {
+        "name": "desklib",
+        "probability": round(p, 4),
+        "flagged": p >= _FLAG_AT,
+        "windows": len(windows),
+        "truncated": truncated,
+    }
+
+
+# Measured peak 1.96-2.00 GB (2026-12-15, a 1,040-word text, cold checks) plus a margin.
+_TEXT_DETECTOR: tuple[str, int, Callable[[], Any], Scorer] = (
+    "desklib",
+    int(2.3 * _GIB),
+    _load_desklib,
+    _run_desklib,
+)
+
+
+async def detect_text(text: str, free_fraction: float = _DEFAULT_FREE_FRACTION) -> dict[str, Any]:
+    text = text.strip()
+    if not text:
+        raise ValueError("empty text")
+    words = len(text.split())
+    name, need, loader, run = _TEXT_DETECTOR
+    async with _SERIAL:
+        # The one text model not fitting raises NotEnoughMemory: there is nothing to report.
+        scored = await asyncio.to_thread(_score_once, name, need, free_fraction, loader, run, text)
+    windows, truncated = scored.pop("windows"), scored.pop("truncated")
+    caveats: list[str] = []
+    verdict = text_verdict(scored["probability"], words)
+    if words < _SHORT_WORDS:
+        caveats.append(
+            f"The text is short ({words} words), so the score is not reliable enough for a verdict."
+        )
+    if truncated:
+        caveats.append(f"The text is long, so only its first {windows} passages were scored.")
+    return {
+        "verdict": verdict,
+        "models": [scored],
+        "caveats": caveats,
+        "words": words,
+        "windows": windows,
+    }
+
+
 app = FastAPI()
 
 
@@ -389,6 +528,34 @@ async def _capped_body(request: Request) -> bytes | None:
     return b"".join(chunks)
 
 
+def _memory_error(exc: NotEnoughMemory) -> Response:
+    return Response(
+        content=json.dumps(
+            {
+                "error": "not enough free memory",
+                "reason": "memory",
+                "available_bytes": exc.available,
+                "need_bytes": exc.need,
+                "floor_bytes": exc.floor,
+            }
+        ),
+        status_code=503,
+        media_type="application/json",
+    )
+
+
+def _busy() -> Response:
+    """Answered when a check is already running, tested with no await before the check's own
+    lock is taken, so two can't both pass. Refuse rather than queue: the api holds one memory
+    reservation per check it is waiting on, so a queue here is reserved memory nobody holds,
+    and a queued request whose caller timed out would still load a model with no reservation."""
+    return Response(
+        content=json.dumps({"error": "busy with another check", "reason": "busy"}),
+        status_code=503,
+        media_type="application/json",
+    )
+
+
 @app.post("/detect/image")
 async def detect_image_route(request: Request) -> Response:
     data = await _capped_body(request)
@@ -397,35 +564,43 @@ async def detect_image_route(request: Request) -> Response:
     if not data:
         return _error(400, "empty body")
     if _SERIAL.locked():
-        # Checked with no await before the lock is taken, so two can't both pass. Refuse
-        # rather than queue: the api holds one memory reservation per check it is
-        # waiting on, so a queue here is reserved memory nobody holds, and a queued
-        # request whose caller timed out would still load a model with no reservation.
-        return Response(
-            content=json.dumps({"error": "busy with another check", "reason": "busy"}),
-            status_code=503,
-            media_type="application/json",
-        )
+        return _busy()
     try:
         result = await detect_image(data, _free_fraction(request))
     except ValueError as exc:
         return _error(400, str(exc))
     except NotEnoughMemory as exc:
-        return Response(
-            content=json.dumps(
-                {
-                    "error": "not enough free memory",
-                    "reason": "memory",
-                    "available_bytes": exc.available,
-                    "need_bytes": exc.need,
-                    "floor_bytes": exc.floor,
-                }
-            ),
-            status_code=503,
-            media_type="application/json",
-        )
+        return _memory_error(exc)
     except RuntimeError as exc:
         return _error(503, str(exc))
+    return Response(content=json.dumps(result), media_type="application/json")
+
+
+@app.post("/detect/text")
+async def detect_text_route(request: Request) -> Response:
+    raw = await _capped_body(request)
+    if raw is None:
+        return _error(413, "text too large")
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        return _error(400, "body is not JSON")
+    text = body.get("text") if isinstance(body, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        return _error(400, "empty text")
+    if len(text) > _MAX_TEXT_CHARS:
+        return _error(413, "text too large")
+    if _SERIAL.locked():
+        return _busy()
+    try:
+        result = await detect_text(text, _free_fraction(request))
+    except ValueError as exc:
+        return _error(400, str(exc))
+    except NotEnoughMemory as exc:
+        return _memory_error(exc)
+    except Exception as exc:  # noqa: BLE001 - the one text model failing is a 503, not a 500
+        _log.warning("aidetect text failed: %r", exc)
+        return _error(503, "the text detector could not run")
     return Response(content=json.dumps(result), media_type="application/json")
 
 

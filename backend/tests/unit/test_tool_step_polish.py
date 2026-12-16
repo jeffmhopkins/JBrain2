@@ -153,6 +153,7 @@ _AUTHORS_BRIEF = {
     "analyze_video",
     "aprs_recent",
     "check_ai_image",
+    "check_ai_text",
     "check_video",
     "make_video",
     "read_video",
