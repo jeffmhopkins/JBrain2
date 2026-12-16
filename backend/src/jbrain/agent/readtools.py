@@ -144,9 +144,10 @@ OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
 # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when the web fetcher is
 # unconfigured — it gives jerv eyes on a web image (web_fetch is text-only).
 OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image"})
-# jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md), dropped when no vision router
-# is configured. Router-gated, NOT ComfyUI-gated — a vision read needs no image-gen.
-OPTIONAL_COMPARE_TOOL = frozenset({"compare_images"})
+# jerv's multi-image compare (VIDEO_IMAGE_TOOLS_PLAN.md) and its seeing twin `view_images`
+# (`toolregistry.vision_hidden`), dropped when no vision router is configured. Router-gated,
+# NOT ComfyUI-gated — a vision read needs no image-gen.
+OPTIONAL_COMPARE_TOOL = frozenset({"compare_images", "view_images"})
 # The Python sandbox tool (docs/archive/EXACT_MATH_TOOLS_PLAN.md): dropped when no pysandbox
 # sidecar is configured. The degrade matters more here than elsewhere — the tool's whole
 # value is that the model can TRUST the number it returns, so a box without a sandbox should

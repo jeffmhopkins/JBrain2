@@ -131,6 +131,7 @@ STEP_LABELS: dict[str, str] = {
     "watch_video": "Watched a video",
     "analyze_stream": "Analyzed a stream",
     "compare_images": "Compared images",
+    "view_images": "Looked at images",
     "crop_regions": "Cropped image regions",
     "fetch_image": "Fetched an image",
     "grab_frame": "Grabbed a video frame",

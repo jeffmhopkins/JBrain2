@@ -33,7 +33,7 @@ from jbrain.agent.agents import (
 )
 from jbrain.agent.readtools import canvas_hidden_for_model
 from jbrain.agent.rpgtools import RulesPrompt, traveller_rules_prompt
-from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden
+from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden, vision_hidden
 from jbrain.db.session import SessionContext
 from jbrain.llm import local_catalog
 from jbrain.llm.openai_compat import openai_tools
@@ -121,15 +121,16 @@ async def prime_inputs(
     # analyze_video only for one that does not. Left in here, every turn on a model without
     # video sent one tool fewer than the prime, so no turn ever matched it (2026-12-15: each
     # new chat and each plan step re-read the whole ~50k prefix).
+    # The picture tools follow `toolregistry.vision_hidden` the same way.
+    sees_images = served_model is not None and local_catalog.supports_vision(served_model)
     sees_video = (
-        served_model is not None
-        and local_catalog.supports_vision(served_model)
-        and local_catalog.supports_video(served_model)
+        served_model is not None and sees_images and local_catalog.supports_video(served_model)
     )
     hidden = (
         canvas_hidden_for_model(served_model, profile.tools or frozenset())
         | ON_REQUEST
         | video_hidden(sees_video)
+        | vision_hidden(sees_images)
     )
     tools = registry.schemas_for((), profile.tools, profile.extra_tools, hidden)
     return profile.prompt, tools, hidden

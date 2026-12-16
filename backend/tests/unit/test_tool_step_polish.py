@@ -175,6 +175,7 @@ _AUTHORS_BRIEF = {
     "canvas",
     "check_list_item",
     "compare_images",
+    "view_images",
     "create_list",
     "crop_regions",
     "current_location",

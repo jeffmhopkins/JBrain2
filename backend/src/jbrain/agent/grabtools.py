@@ -42,6 +42,7 @@ from jbrain.agent.chat_images import (
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
+    look_hint,
     model_view,
     persist_chat_image,
 )
@@ -222,9 +223,9 @@ def build_grab_frame_handlers(
             )
         caption = await _vision_read(frame, question) if question else ""
         summary = (
-            f"Grabbed a still {where} (image_id {image_id}). Use analyze_image with"
-            f" source_image_id {image_id} to look at it, or compare_images to compare it"
-            " with another image."
+            f"Grabbed a still {where} (image_id {image_id}). Use"
+            f" {look_hint(image_id, can_see=ctx.can_see_images)} to look at it"
+            + ("." if ctx.can_see_images else ", or compare_images to compare it with another.")
         )
         if caption:
             summary += f"\n\nWhat it shows: {caption}"
