@@ -20,6 +20,7 @@ from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmContextOverflowError,
     LlmRateLimitError,
+    LlmStreamInterruptedError,
     LlmTransientError,
 )
 
@@ -212,7 +213,7 @@ async def stream_sse(
                     return
         except httpx.HTTPError as exc:
             if committed:
-                raise LlmTransientError(
+                raise LlmStreamInterruptedError(
                     f"{provider}: stream interrupted: {type(exc).__name__}"
                 ) from exc
             last_error = LlmTransientError(f"{provider}: network error: {type(exc).__name__}")

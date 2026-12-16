@@ -26,6 +26,7 @@ from jbrain.config import Settings
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_pool_guard as kv_pool_guard_mod
 from jbrain.llm import kv_prefix as kv_prefix_mod
+from jbrain.llm import live as live_parts
 from jbrain.llm import local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm.anthropic import AnthropicClient
 from jbrain.llm.engine_effort import EngineEfforts
@@ -479,6 +480,45 @@ def _report(call: model_calls.Call, usage: LlmUsage) -> None:
         prompt_ms=usage.prompt_ms,
         decode_ms=usage.decode_ms,
     )
+
+
+class _Live:
+    """One call's narration, fed by its parts whichever entry point asked for them: the
+    vitals row's first word and running output, and the end of the box's prefill row.
+
+    Every provider call streams (`llm.live`), so a wiki rewrite and a chat turn are read the
+    same way; before, only `converse_stream` was, and every other call read "reading the
+    prompt… written 0" until its answer was whole."""
+
+    def __init__(
+        self,
+        call: model_calls.Call,
+        prefill_done: Callable[[], Awaitable[None]],
+        stop_watch: Callable[[], None],
+    ) -> None:
+        self.call = call
+        self._prefill_done = prefill_done
+        self._stop_watch = stop_watch
+        self.begun = False
+        self._chars = 0
+
+    async def begin(self) -> None:
+        """The model answered. Prefill ended HERE, not when the call does: the row has to
+        settle at the moment the wait it describes is over, or the status line reads
+        "Reading your prompt…" for the whole answer (measured on the box)."""
+        if not self.begun:
+            self.begun = True
+            await self._prefill_done()
+        self._stop_watch()
+
+    async def part(self, part: StreamPart) -> None:
+        await self.begin()
+        # Characters on any channel, at ~4 a token until the server's own count settles it.
+        # Tool-call arguments are decoded tokens like any other: left out, a 30k-token
+        # argument read as 549 written and 0.7 t/s on the vitals page.
+        if isinstance(part, TextChunk | ReasoningChunk | ToolCallChunk):
+            self._chars += len(part.text)
+            self.call.progress(self._chars // 4)
 
 
 class LlmRouter:
@@ -1198,6 +1238,43 @@ class LlmRouter:
         )
 
     @contextlib.asynccontextmanager
+    async def _narrated(
+        self,
+        task: str,
+        provider: str,
+        model: str,
+        *,
+        id_slot: int | None,
+        prompt_chars: int,
+        detail: str | None,
+    ) -> AsyncIterator[_Live]:
+        """Narrate one call the same way whichever entry point made it: its vitals row, and
+        the box's prefill row while the model reads. Entered inside the slot pin, so a call
+        queued behind another is not listed as running before it is.
+
+        The gap before the first part is PREFILL, the longest silence a local call has.
+        `watch` publishes how far in it is while the gap runs and stops the moment anything
+        streams. The row is opened by the first fraction that shows a wait, so a call that
+        answers off a primed prefix, which is most of them, writes nothing at all. `detail`
+        names what is being read; None leaves it to the ambient reason."""
+        probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
+        async with (
+            self._tracked(task, provider, model) as call,
+            box_events.lazy_span(box_events.PREFILL, model, detail=detail) as (
+                publish,
+                prefill_done,
+            ),
+            prefill.watch(
+                probe,
+                model,
+                prompt_chars=prompt_chars,
+                on_progress=publish if probe is not None else None,
+                slot_id=id_slot,
+            ) as stop_watch,
+        ):
+            yield _Live(call, prefill_done, stop_watch)
+
+    @contextlib.asynccontextmanager
     async def _slot_pin(
         self,
         task: str,
@@ -1430,24 +1507,28 @@ class LlmRouter:
                 video_tokens=sum(slot_roles.video_tokens_charge(v.seconds) for v in videos),
                 slot=slot,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model) as call,
+            self._narrated(
+                task, provider, model, id_slot=id_slot, prompt_chars=chars, detail=None
+            ) as live,
         ):
+            call = live.call
             # Only when pinned: test fakes and older clients do not take the keyword.
             slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
             # Only when sent, for the same reason: no existing fake takes `videos`.
             if videos:
                 slot_kw["videos"] = videos
-            result = await client.complete(
-                model=model,
-                system=system,
-                user_text=user_text,
-                images=images,
-                json_schema=json_schema,
-                max_tokens=max_tokens,
-                reasoning_effort=reasoning_effort,
-                sampling=resolved_sampling,
-                **slot_kw,
-            )
+            with live_parts.listening(live.part):
+                result = await client.complete(
+                    model=model,
+                    system=system,
+                    user_text=user_text,
+                    images=images,
+                    json_schema=json_schema,
+                    max_tokens=max_tokens,
+                    reasoning_effort=reasoning_effort,
+                    sampling=resolved_sampling,
+                    **slot_kw,
+                )
             # A video's frames are image tokens with no characters behind them.
             self._calibrate(provider, model, chars, len(images) + len(videos), result.usage)
             # Recorded per provider call (the re-ask spends tokens too): the
@@ -1456,17 +1537,18 @@ class LlmRouter:
             _report(call, result.usage)
             if json_schema is not None and result.parsed is None:
                 log.warning("llm.json_reask", task=task, provider=provider, model=model)
-                result = await client.complete(
-                    model=model,
-                    system=system,
-                    user_text=user_text + JSON_NUDGE,
-                    images=images,
-                    json_schema=json_schema,
-                    max_tokens=max_tokens,
-                    reasoning_effort=reasoning_effort,
-                    sampling=resolved_sampling,
-                    **slot_kw,
-                )
+                with live_parts.listening(live.part):
+                    result = await client.complete(
+                        model=model,
+                        system=system,
+                        user_text=user_text + JSON_NUDGE,
+                        images=images,
+                        json_schema=json_schema,
+                        max_tokens=max_tokens,
+                        reasoning_effort=reasoning_effort,
+                        sampling=resolved_sampling,
+                        **slot_kw,
+                    )
                 await self._record(task, provider, model, result.usage)
                 _report(call, result.usage)
                 if result.parsed is None:
@@ -1599,20 +1681,28 @@ class LlmRouter:
                 slot=slot,
                 fill_slot=fill_slot,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model) as call,
+            self._narrated(
+                task,
+                provider,
+                model,
+                id_slot=id_slot,
+                prompt_chars=chars,
+                detail=_reading(messages),
+            ) as live,
         ):
-            turn = await client.converse(
-                model=model,
-                system=system,
-                messages=messages,
-                tools=tools,
-                max_tokens=max_tokens,
-                reasoning_effort=reasoning_effort,
-                sampling=resolved_sampling,
-                **({} if id_slot is None else {"id_slot": id_slot}),
-                **_replay_kw(replay),
-            )
-            _report(call, turn.usage)
+            with live_parts.listening(live.part):
+                turn = await client.converse(
+                    model=model,
+                    system=system,
+                    messages=messages,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    reasoning_effort=reasoning_effort,
+                    sampling=resolved_sampling,
+                    **({} if id_slot is None else {"id_slot": id_slot}),
+                    **_replay_kw(replay),
+                )
+            _report(live.call, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
         # A clip's frames are image tokens with no characters behind them.
@@ -1739,14 +1829,7 @@ class LlmRouter:
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
         final: LlmTurn | None = None
-        first_part = True
         start = time.perf_counter()
-        # The gap before the first part is PREFILL — the model eating the prompt, and the
-        # longest silence a local turn has. `watch` publishes how far in it is while the gap
-        # runs, and stops the moment anything streams. The denominator is an estimate off the
-        # prompt's own size, which `calibrate` below corrects from the turn's real usage —
-        # less the prefix the KV cache already holds, which on a tool round is nearly all of
-        # it (`prefill._fraction`).
         prepare_seq = await self._ensure_agent_prefix(
             task,
             provider,
@@ -1759,7 +1842,6 @@ class LlmRouter:
             slot=slot,
         )
         self._check_exact_slot(provider, model, slot, exact_slot)
-        probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
         n_images = slot_roles.image_count(messages)
         video_tokens = slot_roles.message_video_tokens(messages)
         replay, prompt_chars, replayed_tokens = self._fit_replay(
@@ -1775,11 +1857,9 @@ class LlmRouter:
             video_tokens=video_tokens,
             owner_on=await self._replay_on(provider, model),
         )
-        # The row is opened by the first fraction that shows a wait, so a turn that answers
-        # off a primed prefix — which is most of them — writes nothing at all.
-        # A truncated stream is re-issued UNSTREAMED, which sends nothing until it ends: past the
-        # base budget a long think outruns the local read timeout and fails instead of stopping.
-        unstreamed_max_tokens = max_tokens
+        # A truncated stream is re-issued as one whole answer, which no watch reads for a loop
+        # (`converse` hands its parts only to the narrator), so it keeps the base budget.
+        base_max_tokens = max_tokens
         pin = _PinWatch()
         dropped = False
         async with (
@@ -1796,19 +1876,16 @@ class LlmRouter:
                 fill_slot=fill_slot,
                 watch=pin,
             ) as (id_slot, max_tokens),
-            self._tracked(task, provider, model) as call,
-            box_events.lazy_span(box_events.PREFILL, model, detail=_reading(messages)) as (
-                publish,
-                prefill_done,
-            ),
-            prefill.watch(
-                probe,
+            self._narrated(
+                task,
+                provider,
                 model,
+                id_slot=id_slot,
                 prompt_chars=prompt_chars,
-                on_progress=publish if probe is not None else None,
-                slot_id=id_slot,
-            ) as streaming,
+                detail=_reading(messages),
+            ) as live,
         ):
+            call = live.call
             slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
             slot_kw.update(_replay_kw(replay))
             # Tracked so a truncated stream can be recovered ONLY when nothing visible has
@@ -1817,13 +1894,10 @@ class LlmRouter:
             # renders as transient thinking, not the answer.
             answered = False
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
-            # Characters streamed on either channel: the vitals row's live output, at ~4 a
-            # token until the server's own count settles it.
-            written = 0
             argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
             # Only a stream let run past the base budget is watched: below it the cap stops a
             # loop soon enough, and the watch costs a string compare per thousand characters.
-            watch = RepetitionWatch() if max_tokens > unstreamed_max_tokens else None
+            watch = RepetitionWatch() if max_tokens > base_max_tokens else None
             args_watch = RepetitionWatch(near=False) if watch is not None else None
             said: list[str] = []
             thought: list[str] = []
@@ -1839,14 +1913,7 @@ class LlmRouter:
                     **slot_kw,
                 )
                 async for part in upstream:
-                    if first_part:
-                        first_part = False
-                        # Prefill ended HERE, not when this block does. The row has to be
-                        # settled at the moment the wait it describes is over, or the status
-                        # line reads "Reading your prompt…" for the whole answer (measured on
-                        # the box).
-                        await prefill_done()
-                    streaming()
+                    await live.part(part)
                     if isinstance(part, LlmTurn):
                         part = dataclasses.replace(  # noqa: PLW2901 - the stamped turn IS the part
                             part, model=model, replayed_tokens=replayed_tokens
@@ -1856,20 +1923,12 @@ class LlmRouter:
                     elif isinstance(part, TextChunk):
                         answered = True
                         said.append(part.text)
-                        written += len(part.text)
-                        call.progress(written // 4)
                     elif isinstance(part, ReasoningChunk):
                         reasoned += len(part.text)
-                        written += len(part.text)
-                        call.progress(written // 4)
                         # Kept even unwatched: a caller's `stop_args` can drop the stream too.
                         thought.append(part.text)
                     elif isinstance(part, ToolCallChunk):
-                        # Arguments are decoded tokens like any other: left out, a 30k-token
-                        # argument read as 549 written and 0.7 t/s on the vitals page.
-                        written += len(part.text)
                         argued += len(part.text)
-                        call.progress(written // 4)
                     yield part
                     if isinstance(part, LlmTurn):
                         continue
@@ -1922,28 +1981,26 @@ class LlmRouter:
                         break
             except LlmStreamTruncatedError:
                 # The stream was cut before any finish_reason (llm/errors.py). The ROUND is
-                # intact — the prompt is unchanged and nothing was committed — and the same
-                # call non-streaming is reliable where the streaming tool-call path is not
-                # (measured on the box: 12/12 versus ~44%). So re-issue it once, unstreamed,
-                # and replay the completed turn as parts. This is the difference between an
-                # agent losing a sitting and an agent taking one slower step.
+                # intact — the prompt is unchanged and nothing was committed — so re-issue it
+                # as one whole answer and replay the completed turn as parts. That answer is
+                # streamed too (there is no unstreamed path, owner 2026-12-16) and asks once
+                # more if it is cut. This is the difference between an agent losing a sitting
+                # and an agent taking one slower step.
                 if answered:
                     raise  # answer text already reached the reader; a retry would duplicate it
                 log.warning("llm.stream_truncated_retry", task=task, provider=provider, model=model)
-                turn = await client.converse(
-                    model=model,
-                    system=system,
-                    messages=messages,
-                    tools=tools,
-                    max_tokens=min(max_tokens, unstreamed_max_tokens),
-                    reasoning_effort=reasoning_effort,
-                    sampling=resolved_sampling,
-                    **slot_kw,
-                )
-                if first_part:
-                    first_part = False
-                    await prefill_done()
-                streaming()
+                with live_parts.listening(live.part):
+                    turn = await client.converse(
+                        model=model,
+                        system=system,
+                        messages=messages,
+                        tools=tools,
+                        max_tokens=min(max_tokens, base_max_tokens),
+                        reasoning_effort=reasoning_effort,
+                        sampling=resolved_sampling,
+                        **slot_kw,
+                    )
+                await live.begin()
                 # Replayed in the order a live stream would have produced them, so a consumer
                 # that switches on part type cannot tell the recovered turn from a clean one.
                 # Only the part that never streamed. The truncated attempt already emitted
@@ -1963,9 +2020,9 @@ class LlmRouter:
                 # restored-but-unused memo would stay set for the rest of this process — and
                 # `restore_if_lost` returns False on it before it reads /slots at all, making
                 # the owner's NEXT turn pay the prefill this store exists to prevent.
-                # `first_part` is still True only if nothing ever arrived, in which case no
+                # `live.begun` is still False only if nothing ever arrived, in which case no
                 # slot was touched and there is nothing to retire.
-                if final is None and not first_part:
+                if final is None and live.begun:
                     self._note_prefix_used(
                         task,
                         provider,

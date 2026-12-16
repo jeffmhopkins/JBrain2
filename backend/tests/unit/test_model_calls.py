@@ -19,8 +19,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from jbrain import model_calls
-from jbrain.llm import FakeLlmClient, LlmRouter
-from jbrain.llm.types import UserMessage
+from jbrain.llm import FakeLlmClient, LlmRouter, live
+from jbrain.llm.types import ReasoningChunk, TextChunk, ToolCallChunk, UserMessage
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -505,3 +505,69 @@ def test_decode_columns_leave_a_sliver_of_writing_untimed() -> None:
     t0 = datetime(2026, 1, 1, tzinfo=UTC).timestamp()
     cols = model_calls._decode_columns([_traced("m", [[0, 0], [500, 40]])], t0, 10, 1)
     assert cols["m"] == [None]
+
+
+class _SpeakingClient(FakeLlmClient):
+    """A whole-answer client that streams on the wire, as the real adapters do: it hands its
+    parts to the narrator (`llm.live`) before it returns the finished answer."""
+
+    async def complete(self, **kw: Any) -> Any:
+        await live.heard(ReasoningChunk(text="a" * 40))
+        await live.heard(TextChunk(text="b" * 40))
+        return await super().complete(**kw)
+
+    async def converse(self, **kw: Any) -> Any:
+        await live.heard(ToolCallChunk(index=0, name="t", text="c" * 80))
+        return await super().converse(**kw)
+
+
+async def test_a_whole_answer_call_is_narrated_like_a_stream(
+    writes: Writes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`complete` and `converse` used to settle with no first word and nothing written until
+    the answer was whole (owner, 2026-12-16): the tool-use review read "reading the prompt…
+    written 0" for its whole run. Their parts now reach the row on the stream's own path."""
+    monkeypatch.setattr(model_calls, "_LIVE_EVERY_SECONDS", 0.01)
+    router = LlmRouter(
+        {"xai": _SpeakingClient(["done"])},
+        {"agent.tool_review": ("xai", "grok-4.3"), "agent.turn": ("xai", "grok-4.3")},
+    )
+    await router.complete("agent.tool_review", system="s", user_text="u")
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    await _drain()
+    settles = [p for sql, p in writes if "ended_at = :ended_at" in sql]
+    assert len(settles) == 2
+    assert all(p["first_token_at"] is not None for p in settles)
+    # Every channel counts as written: 80 chars of thinking and answer, 80 of tool arguments.
+    assert [p["live_tokens"] for p in settles] == [20, 20]
+
+
+async def test_parts_heard_outside_a_narrated_call_go_nowhere() -> None:
+    await live.heard(TextChunk(text="x"))
+
+
+async def test_a_failing_narrator_costs_a_reading_never_the_call() -> None:
+    async def broken(_part: Any) -> None:
+        raise RuntimeError("boom")
+
+    with live.listening(broken):
+        await live.heard(TextChunk(text="x"))
+
+
+async def test_an_answer_that_arrived_whole_gets_its_first_word_from_the_engine(
+    writes: Writes,
+) -> None:
+    """A proxied client that asked for no stream sees no first word; the engine's own decode
+    time puts it that long before the end, so the call is not all prefill on the page."""
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=900, output_tokens=40, prompt_ms=500.0, decode_ms=2000.0)
+    await _drain()
+    settled = writes[-1][1]
+    assert settled["ended_at"] - settled["first_token_at"] == timedelta(milliseconds=2000)
+
+
+async def test_a_call_with_no_engine_timings_keeps_no_first_word(writes: Writes) -> None:
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=900, output_tokens=40)
+    await _drain()
+    assert writes[-1][1]["first_token_at"] is None

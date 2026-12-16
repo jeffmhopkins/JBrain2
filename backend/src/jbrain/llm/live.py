@@ -1,0 +1,50 @@
+"""The parts of a whole-answer call as they arrive, for whoever is narrating it.
+
+Every provider call goes over the streaming wire now, `complete` and `converse` included:
+before, only `converse_stream` did, and the vitals page could see the model start writing
+only on that path. A tool-use review, a wiki rewrite or a vision caption read "reading the
+prompt… written 0" for its whole run, because nothing told the row the prompt was read until
+the answer was whole (owner, 2026-12-16: "force all calls through the same streaming path").
+
+`complete` and `converse` still return one finished result, so their parts reach the router
+through this context rather than their return value. A context variable and not a keyword:
+every scripted test client implements the two methods without it, and none of them should
+have to learn a parameter only the real adapters speak.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Awaitable, Callable, Iterator
+from contextvars import ContextVar
+
+import structlog
+
+from jbrain.llm.types import StreamPart
+
+log = structlog.get_logger()
+
+PartSink = Callable[[StreamPart], Awaitable[None]]
+
+_sink: ContextVar[PartSink | None] = ContextVar("jbrain_llm_live_sink", default=None)
+
+
+@contextlib.contextmanager
+def listening(sink: PartSink) -> Iterator[None]:
+    """Hand every part an adapter streams inside the block to `sink`."""
+    token = _sink.set(sink)
+    try:
+        yield
+    finally:
+        _sink.reset(token)
+
+
+async def heard(part: StreamPart) -> None:
+    """One part arrived. Narration only: a sink that fails costs a reading, never the call."""
+    sink = _sink.get()
+    if sink is None:
+        return
+    try:
+        await sink(part)
+    except Exception:  # noqa: BLE001 - narration must never break the call it reads
+        log.debug("llm.live_sink_failed", exc_info=True)

@@ -26,6 +26,7 @@ from jbrain.llm.types import (
     ToolCallChunk,
     UserMessage,
 )
+from tests.unit.streamed import whole_answer
 
 FLASH = "qwen3.8-flash-next"
 POOL = FLASH_NEXT_POOL
@@ -327,9 +328,8 @@ async def test_an_abandoned_stream_releases_its_placement() -> None:
 def _local_client(seen: list[dict[str, Any]], provider: str) -> OpenAiCompatClient:
     def handle(req: httpx.Request) -> httpx.Response:
         seen.append(json.loads(req.content))
-        return httpx.Response(
-            200,
-            json={
+        return whole_answer(
+            {
                 "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 1, "completion_tokens": 1},
             },

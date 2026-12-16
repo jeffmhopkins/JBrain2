@@ -19,6 +19,8 @@ from jbrain.llm import (
     ToolResultMessage,
     UserMessage,
 )
+from jbrain.llm.errors import LlmStreamTruncatedError
+from tests.unit.streamed import whole_answer
 
 SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}}
 TOOL = LlmTool(name="search", description="find things", input_schema=SCHEMA)
@@ -27,7 +29,7 @@ TOOL = LlmTool(name="search", description="find things", input_schema=SCHEMA)
 def capture_transport(captured: list[httpx.Request], body: dict[str, Any]) -> httpx.MockTransport:
     def handle(request: httpx.Request) -> httpx.Response:
         captured.append(request)
-        return httpx.Response(200, json=body)
+        return whole_answer(body)
 
     return httpx.MockTransport(handle)
 
@@ -106,9 +108,12 @@ async def test_anthropic_concatenates_text_blocks_and_rejects_bad_shape() -> Non
     result = await client.complete(model="m", system="s", user_text="u")
     assert result.text == "ab"
 
-    broken = AnthropicClient("k", transport=capture_transport([], {"unexpected": True}))
-    with pytest.raises(LlmBadResponseError):
+    # A body that never says the answer ended is a cut stream, asked once more, then raised.
+    asked: list[httpx.Request] = []
+    broken = AnthropicClient("k", transport=capture_transport(asked, {"unexpected": True}))
+    with pytest.raises(LlmStreamTruncatedError):
         await broken.complete(model="m", system="s", user_text="u")
+    assert len(asked) == 2
 
 
 async def test_xai_request_shape() -> None:
@@ -190,14 +195,16 @@ async def test_local_provider_hits_configured_base_url_without_auth() -> None:
 
 
 async def test_openai_compat_rejects_bad_shape() -> None:
+    asked: list[httpx.Request] = []
     client = OpenAiCompatClient(
         "https://api.x.ai/v1",
         "k",
         provider="xai",
-        transport=capture_transport([], {"choices": []}),
+        transport=capture_transport(asked, {"choices": []}),
     )
-    with pytest.raises(LlmBadResponseError):
+    with pytest.raises(LlmStreamTruncatedError):
         await client.complete(model="m", system="s", user_text="u")
+    assert len(asked) == 2
 
 
 # --- converse (tool-using turns) -------------------------------------------

@@ -53,6 +53,7 @@ from jbrain.llm.router import (
 from jbrain.main import create_app
 from jbrain.workflow.scheduler import ScheduleWindow, nightly_window_reason
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
+from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
@@ -1626,9 +1627,8 @@ def _wire_router(
     def client(provider: str) -> OpenAiCompatClient:
         def handle(req: httpx.Request) -> httpx.Response:
             seen[provider].append(json.loads(req.content))
-            return httpx.Response(
-                200,
-                json={
+            return whole_answer(
+                {
                     "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1},
                 },

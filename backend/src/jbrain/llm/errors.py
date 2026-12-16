@@ -41,6 +41,12 @@ class LlmStreamTruncatedError(LlmTransientError):
     should, and everyone else gets the existing transient handling instead of silence."""
 
 
+class LlmStreamInterruptedError(LlmTransientError):
+    """The connection dropped after the provider accepted a streamed request. Not retried by
+    the transport, because a stream that has shown its reader text cannot be replayed; a
+    caller whose reader saw nothing (a whole-answer `complete` or `converse`) re-issues it."""
+
+
 class LlmBadResponseError(LlmError):
     """The provider answered, but with something unusable: a non-retryable
     4xx, a malformed body, or JSON output that failed parsing even after

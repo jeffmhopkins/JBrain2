@@ -2,19 +2,22 @@
 TEI embed client set the transport-injection precedent for tests)."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+import contextlib
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx
 import structlog
 
+from jbrain.llm import live
 from jbrain.llm.errors import (
     LlmBadResponseError,
+    LlmStreamInterruptedError,
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
     LlmVideoUnsupportedError,
 )
-from jbrain.llm.retry import post_json, stream_sse
+from jbrain.llm.retry import stream_sse
 from jbrain.llm.types import (
     DEFAULT_MAX_TOKENS,
     AssistantMessage,
@@ -165,25 +168,9 @@ class AnthropicClient:
         if json_schema is not None:
             payload["output_config"] = {"format": {"type": "json_schema", "schema": json_schema}}
         self._apply_sampling(payload, sampling)
-        data = await post_json(
-            f"{self._base_url}/v1/messages",
-            headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            text = "".join(b["text"] for b in data["content"] if b.get("type") == "text")
-            usage = LlmUsage(
-                input_tokens=int(data["usage"]["input_tokens"]),
-                output_tokens=int(data["usage"]["output_tokens"]),
-            )
-        except (KeyError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        parsed = parse_json_payload(text) if json_schema is not None else None
-        return LlmResult(text=text, parsed=parsed, usage=usage)
+        turn = await self._whole(payload, model)
+        parsed = parse_json_payload(turn.text) if json_schema is not None else None
+        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage)
 
     @staticmethod
     def _apply_sampling(payload: dict[str, Any], sampling: Sampling | None) -> None:
@@ -246,31 +233,34 @@ class AnthropicClient:
             max_tokens=max_tokens,
             sampling=sampling,
         )
-        data = await post_json(
-            f"{self._base_url}/v1/messages",
-            headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            blocks = data["content"]
-            text = "".join(b["text"] for b in blocks if b.get("type") == "text")
-            tool_calls = tuple(
-                ToolCall(id=b["id"], name=b["name"], arguments=b.get("input") or {})
-                for b in blocks
-                if b.get("type") == "tool_use"
-            )
-            usage = LlmUsage(
-                input_tokens=int(data["usage"]["input_tokens"]),
-                output_tokens=int(data["usage"]["output_tokens"]),
-            )
-        except (KeyError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        stop = _ANTHROPIC_STOP.get(data.get("stop_reason", ""), "end_turn")
-        return LlmTurn(text=text, tool_calls=tool_calls, stop_reason=stop, usage=usage)
+        return await self._whole(payload, model)
+
+    async def _whole(self, payload: dict[str, Any], model: str) -> LlmTurn:
+        """One finished turn, over the same stream as every other call, so its parts reach
+        the narrator (`llm.live`) as they are written. There is no unstreamed path: the
+        owner closed it (2026-12-16) so the vitals page can never again lose a call's first
+        word to it.
+
+        A stream cut short is asked again once, still streamed. Nothing here has shown a
+        reader any of it, so nothing can repeat; and it keeps the promise the unstreamed
+        transport made a whole-answer call, that a dropped connection is retried rather than
+        failed. A second cut raises, for the caller's own transient handling."""
+        streamed = {**payload, "stream": True}
+        for attempt in range(2):
+            try:
+                parts = self._stream_turn(streamed, model)
+                async with contextlib.aclosing(parts):
+                    async for part in parts:
+                        if isinstance(part, LlmTurn):
+                            return part
+                        await live.heard(part)
+            except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
+                if attempt:
+                    raise
+                log.warning(
+                    "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)
+                )
+        raise LlmBadResponseError(f"{self.provider}: stream ended without a turn")
 
     async def converse_stream(
         self,
@@ -297,6 +287,14 @@ class AnthropicClient:
             sampling=sampling,
         )
         payload["stream"] = True
+        parts = self._stream_turn(payload, model)
+        async with contextlib.aclosing(parts):
+            async for part in parts:
+                yield part
+
+    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """The parts of one streamed request, ending in its turn: the one reader of this
+        adapter's SSE, whichever entry point asked."""
         events = stream_sse(
             f"{self._base_url}/v1/messages",
             headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},

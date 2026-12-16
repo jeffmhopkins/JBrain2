@@ -2,6 +2,8 @@
 MockTransport byte streams, the fake's scripted chunks, router usage recording,
 retry-before-first-byte, and the mid-stream hard-fail (no replay)."""
 
+import json
+
 import httpx
 import pytest
 
@@ -18,6 +20,7 @@ from jbrain.llm import (
     ToolCall,
     ToolCallChunk,
     UserMessage,
+    live,
 )
 from jbrain.llm.errors import LlmStreamTruncatedError
 from jbrain.llm.retry import BASE_DELAY_SECONDS
@@ -570,3 +573,101 @@ async def test_a_recovered_turn_does_not_replay_reasoning_already_streamed() -> 
     ]
     reasoning = "".join(p.text for p in parts if isinstance(p, ReasoningChunk))
     assert reasoning == "We need to list files."  # once, not twice
+
+
+# --- every call streams: `complete` and `converse` ride the same SSE path --------------------
+
+_ANSWER = sse(
+    'data: {"choices":[{"delta":{"reasoning_content":"think "}}]}',
+    'data: {"choices":[{"delta":{"content":"{\\"a\\": 1}"},"finish_reason":"stop"}]}',
+    'data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":4},'
+    '"timings":{"prompt_ms":30.0,"predicted_ms":70.0}}',
+)
+
+
+async def _heard_by(call: object) -> tuple[object, list[StreamPart]]:
+    heard: list[StreamPart] = []
+
+    async def sink(part: StreamPart) -> None:
+        heard.append(part)
+
+    with live.listening(sink):
+        result = await call  # type: ignore[misc]
+    return result, heard
+
+
+async def test_complete_streams_and_hands_its_parts_to_the_narrator() -> None:
+    seen: list[httpx.Request] = []
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=stream_transport(_ANSWER, seen)
+    )
+    result, heard = await _heard_by(
+        client.complete(model="m", system="s", user_text="u", json_schema={"type": "object"})
+    )
+    assert isinstance(result, LlmResult)
+    assert (result.text, result.parsed, result.reasoning) == ('{"a": 1}', {"a": 1}, "think ")
+    assert (result.usage.input_tokens, result.usage.decode_ms) == (9, 70.0)
+    assert [type(p) for p in heard] == [ReasoningChunk, TextChunk]
+    (request,) = seen
+    body = json.loads(request.content)
+    assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
+    assert body["response_format"]["type"] == "json_schema"
+
+
+async def test_converse_streams_and_hands_its_parts_to_the_narrator() -> None:
+    seen: list[httpx.Request] = []
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=stream_transport(_ANSWER, seen)
+    )
+    turn, heard = await _heard_by(
+        client.converse(model="m", system="s", messages=[UserMessage(text="u")])
+    )
+    assert isinstance(turn, LlmTurn) and turn.text == '{"a": 1}'
+    assert len(heard) == 2
+    assert json.loads(seen[0].content)["stream"] is True
+
+
+async def test_a_cut_whole_answer_is_asked_again_streamed_then_raised() -> None:
+    """There is no unstreamed path to fall back on (owner, 2026-12-16): a stream cut short is
+    asked once more over the same stream, and a second cut is the caller's to handle."""
+    cut = sse('data: {"choices":[{"delta":{"content":"par"}}]}')
+    seen: list[httpx.Request] = []
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=stream_transport(cut, seen)
+    )
+    with pytest.raises(LlmStreamTruncatedError):
+        await client.complete(model="m", system="s", user_text="u")
+    assert len(seen) == 2
+    assert all(json.loads(r.content)["stream"] is True for r in seen)
+
+
+async def test_a_cut_whole_answer_recovers_on_the_second_ask() -> None:
+    bodies = [sse('data: {"choices":[{"delta":{"content":"par"}}]}'), _ANSWER]
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=bodies.pop(0), headers={"content-type": "text/event-stream"}
+        )
+
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=httpx.MockTransport(handle)
+    )
+    turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
+    assert turn.text == '{"a": 1}' and not bodies
+
+
+async def test_anthropic_complete_streams_too() -> None:
+    body = sse(
+        'data: {"type":"message_start","message":{"usage":{"input_tokens":5}}}',
+        'data: {"type":"content_block_start","index":0,"content_block":{"type":"text"}}',
+        'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}',
+        'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},'
+        '"usage":{"output_tokens":1}}',
+    )
+    seen: list[httpx.Request] = []
+    client = AnthropicClient("k", transport=stream_transport(body, seen))
+    result, heard = await _heard_by(client.complete(model="m", system="s", user_text="u"))
+    assert isinstance(result, LlmResult) and result.text == "hi"
+    assert (result.usage.input_tokens, result.usage.output_tokens) == (5, 1)
+    assert heard == [TextChunk(text="hi")]
+    assert json.loads(seen[0].content)["stream"] is True
