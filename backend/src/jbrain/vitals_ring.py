@@ -84,13 +84,16 @@ class VitalsRing:
     """The last `RING_SAMPLES` seconds of GPU load, oldest first.
 
     A sample's `gpu` is None when the gauge could not be read, which the graph draws as
-    a GAP — never a zero, which would read as an idle box."""
+    a GAP — never a zero, which would read as an idle box. Its `prefill` is the box-wide
+    prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
+    beside the load so the vitals graph's prefill line has a past at one-second detail, as
+    the load does, instead of one number per call."""
 
     def __init__(self, size: int = RING_SAMPLES) -> None:
-        self._samples: deque[tuple[float, float | None]] = deque(maxlen=size)
+        self._samples: deque[tuple[float, float | None, float | None]] = deque(maxlen=size)
 
-    def record(self, at: float, gpu: float | None) -> None:
-        self._samples.append((at, gpu))
+    def record(self, at: float, gpu: float | None, prefill: float | None = None) -> None:
+        self._samples.append((at, gpu, prefill))
 
     def latest(
         self, *, max_age: float = LATEST_MAX_AGE_SECONDS, now: float | None = None
@@ -108,7 +111,7 @@ class VitalsRing:
         know how to say that."""
         if not self._samples:
             return None
-        at, gpu = self._samples[-1]
+        at, gpu, _prefill = self._samples[-1]
         if (now if now is not None else time.time()) - at > max_age:
             return None
         return gpu
@@ -118,7 +121,7 @@ class VitalsRing:
         milliseconds so the browser can merge them with its own ring without a
         timezone or precision argument."""
         cutoff = (now if now is not None else time.time()) - seconds
-        return [{"at_ms": int(at * 1000), "gpu": gpu} for at, gpu in self._samples if at >= cutoff]
+        return [_sample(s) for s in self._samples if s[0] >= cutoff]
 
     def newer_than(
         self, at_ms: int | None, *, limit: int = MAX_CATCHUP_SAMPLES
@@ -134,13 +137,25 @@ class VitalsRing:
         the two loops' phase happens to be."""
         if at_ms is None:
             newest = self._samples[-1] if self._samples else None
-            return [] if newest is None else [{"at_ms": int(newest[0] * 1000), "gpu": newest[1]}]
-        fresh = [
-            {"at_ms": int(at * 1000), "gpu": gpu}
-            for at, gpu in self._samples
-            if int(at * 1000) > at_ms
-        ]
+            return [] if newest is None else [_sample(newest)]
+        fresh = [_sample(s) for s in self._samples if int(s[0] * 1000) > at_ms]
         return fresh[-limit:]
+
+
+def _sample(s: tuple[float, float | None, float | None]) -> dict[str, object]:
+    return {"at_ms": int(s[0] * 1000), "gpu": s[1], "prefill": s[2]}
+
+
+def _prefill_now(prefill: Callable[[], float | None] | None) -> float | None:
+    """The meter's reading, or None. An instrument may never cost the load its sample."""
+    if prefill is None:
+        return None
+    try:
+        value = prefill()
+    except Exception:  # noqa: BLE001
+        log.warning("vitals.prefill_failed", exc_info=True)
+        return None
+    return None if value is None else round(value, 1)
 
 
 async def sample_loop(
@@ -148,6 +163,7 @@ async def sample_loop(
     *,
     read: Callable[[], float | None] = read_gpu_busy_percent,
     interval: float = SAMPLE_SECONDS,
+    prefill: Callable[[], float | None] | None = None,
 ) -> None:
     """Fill the ring once a second for the life of the process.
 
@@ -161,7 +177,11 @@ async def sample_loop(
     slipped past held no sample at all — a gap in a history nothing had actually failed
     to record. The sleep now targets the next tick and the sample is stamped with the
     tick it belongs to, so the ring holds exactly one entry per second whatever a
-    given read costs."""
+    given read costs.
+
+    `prefill` is the box-wide prefill meter's reading, taken on the event loop (it never
+    waits: it hands back the meter's latest). Asking it every second also keeps the meter
+    sampling whether or not a screen is open, which is what gives the prefill a history."""
     while True:
         at = tick_for(time.time(), interval)
         try:
@@ -173,12 +193,12 @@ async def sample_loop(
             # down with it — the whole process is one loop. A thread plus a timeout makes
             # the worst case a single dropped sample.
             gpu = await asyncio.wait_for(asyncio.to_thread(read), READ_TIMEOUT_SECONDS)
-            ring.record(at, gpu)
+            ring.record(at, gpu, _prefill_now(prefill))
         except TimeoutError:
-            ring.record(at, None)
+            ring.record(at, None, _prefill_now(prefill))
             log.warning("vitals.sample_timeout", timeout_s=READ_TIMEOUT_SECONDS)
         except Exception:  # noqa: BLE001
-            ring.record(at, None)
+            ring.record(at, None, _prefill_now(prefill))
             log.warning("vitals.sample_failed", exc_info=True)
         # From the tick just serviced, never from "now": a read that overran its second
         # then yields at once and the loop rejoins the clock at the next whole second,
