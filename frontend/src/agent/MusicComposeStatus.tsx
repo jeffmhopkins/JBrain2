@@ -37,7 +37,8 @@ export function MusicComposeStatus({ tool }: { tool: ToolActivity }): ReactNode 
   const args = tool.args ?? {};
   const p = tool.progress;
   const loopOnly = tool.name === "make_loop" && Boolean(args.source_music_id);
-  // A count-less label is a phase past the sampler (make_loop's cut), never a compose step.
+  // A count-less label is a phase past the sampler (make_loop's cut, generate_music's lyric
+  // check), never a compose step.
   const phaseLabel = p !== undefined && p.total <= 0 ? p.label : undefined;
   const cutting = loopOnly || Boolean(phaseLabel);
   const sampling = p !== undefined && p.total > 0 && !cutting;
@@ -100,7 +101,7 @@ export function MusicComposeStatus({ tool }: { tool: ToolActivity }): ReactNode 
       <div
         className={`tv-task-bar${shown === null ? " is-indeterminate" : ""}`}
         role="progressbar"
-        aria-label={cutting ? "Cutting the loop" : "Composing"}
+        aria-label={cutting ? (phaseLabel ?? "Cutting the loop") : "Composing"}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={shown ?? undefined}
