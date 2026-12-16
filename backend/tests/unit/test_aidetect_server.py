@@ -281,3 +281,14 @@ def test_the_image_pins_every_weight_by_checksum() -> None:
         "weights must come from a pinned revision, never a branch"
     )
     assert "HF_HUB_OFFLINE=1" in dockerfile
+
+
+async def test_a_check_arriving_mid_check_is_refused_busy_not_queued(server: Any) -> None:
+    _fake_detectors(server, [])
+    client = TestClient(server.app)
+    await server._SERIAL.acquire()
+    try:
+        busy = client.post("/detect/image", content=_jpeg(400, 300))
+    finally:
+        server._SERIAL.release()
+    assert busy.status_code == 503 and busy.json()["reason"] == "busy"

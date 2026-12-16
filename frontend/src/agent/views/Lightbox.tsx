@@ -59,12 +59,13 @@ export function Lightbox({
   );
   const shown = gallery ? (gallery[index] ?? { src, alt }) : { src, alt };
   const [check, setCheck] = useState<AiCheckState>({ kind: "idle" });
-  // A check belongs to one still: paging away forgets it, and a late answer for the
-  // still we left is dropped.
-  const checking = useRef<string | null>(null);
+  // A check belongs to one run on one still: paging away (or a new src) forgets it, and
+  // a late answer from any earlier run is dropped, even one for the same still.
+  const checking = useRef(0);
   async function runCheck(): Promise<void> {
+    checking.current += 1;
+    const run = checking.current;
     const target = shown.src;
-    checking.current = target;
     setCheck({ kind: "running" });
     try {
       const response = await fetch(target, { credentials: "same-origin" });
@@ -73,9 +74,9 @@ export function Lightbox({
       if (!response.ok) throw new Error("Couldn't load this image to check it.");
       const picture = await response.blob();
       const result = await api.checkAiImage(picture);
-      if (checking.current === target) setCheck({ kind: "done", result });
+      if (checking.current === run) setCheck({ kind: "done", result });
     } catch (err) {
-      if (checking.current === target) {
+      if (checking.current === run) {
         setCheck({
           kind: "error",
           message: err instanceof Error ? err.message : "The check failed.",
@@ -96,12 +97,12 @@ export function Lightbox({
     setIndex(next);
   };
   // A new still always opens at fit.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the page only.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the still only.
   useEffect(() => {
     setT(IDENTITY);
-    checking.current = null;
+    checking.current += 1;
     setCheck({ kind: "idle" });
-  }, [index]);
+  }, [index, shown.src]);
   // Active pointers (id → last client position): one pans, two pinch.
   const pointers = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinch = useRef<{ dist: number; scale: number } | null>(null);

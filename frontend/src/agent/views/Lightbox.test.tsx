@@ -244,6 +244,23 @@ describe("Lightbox", () => {
       expect(queryByText("Likely AI")).toBeNull();
     });
 
+    it("forgets the answer when a single viewer is handed a new image", async () => {
+      stubImageFetch();
+      vi.spyOn(api, "checkAiImage").mockResolvedValue({
+        verdict: "uncertain",
+        models: [{ name: "smaug", probability: 0.6, flagged: true }],
+        caveats: [],
+        summary: "",
+      });
+      const { getByRole, findByText, queryByText, rerender } = render(
+        <Lightbox src="/a.png" alt="x" onClose={vi.fn()} />,
+      );
+      fireEvent.click(getByRole("button", { name: "Is this AI?" }));
+      expect(await findByText("Uncertain")).toBeInTheDocument();
+      rerender(<Lightbox src="/b.png" alt="y" onClose={vi.fn()} />);
+      await waitFor(() => expect(queryByText("Uncertain")).toBeNull());
+    });
+
     it("never scores an error page when the image will not load", async () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("gone", { status: 404 }));
       const check = vi.spyOn(api, "checkAiImage");

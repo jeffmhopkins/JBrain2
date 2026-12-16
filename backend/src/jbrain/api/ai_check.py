@@ -38,6 +38,19 @@ class AiCheckOut(BaseModel):
     summary: str
 
 
+async def _read_capped(request: Request) -> bytes | None:
+    """The body, or None once it passes MAX_IMAGE_BYTES — counted as it arrives, because a
+    chunked upload carries no Content-Length to check up front."""
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_IMAGE_BYTES:
+            return None
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/image")
 async def check_image(_owner: OwnerDep, request: Request) -> AiCheckOut:
     client: AiDetectClient | None = getattr(request.app.state, "aidetect", None)
@@ -46,11 +59,11 @@ async def check_image(_owner: OwnerDep, request: Request) -> AiCheckOut:
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "That image is too large to check.")
-    data = await request.body()
+    data = await _read_capped(request)
+    if data is None:
+        raise HTTPException(413, "That image is too large to check.")
     if not data:
         raise HTTPException(400, "No image was sent.")
-    if len(data) > MAX_IMAGE_BYTES:
-        raise HTTPException(413, "That image is too large to check.")
     media_type = request.headers.get("content-type") or "application/octet-stream"
     try:
         result = await client.detect_image(data, media_type)

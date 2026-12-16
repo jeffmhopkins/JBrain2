@@ -33,8 +33,12 @@ class _Request:
         self._body = body
         self.headers = headers
 
-    async def body(self) -> bytes:
-        return self._body
+    async def stream(self):  # type: ignore[no-untyped-def]
+        # Two chunks and no Content-Length: what a chunked upload looks like to the route.
+        half = len(self._body) // 2
+        for chunk in (self._body[:half], self._body[half:]):
+            if chunk:
+                yield chunk
 
 
 RESULT = AiDetectResult("likely_ai", (ModelScore("smaug", 0.97, True),), ("small",))

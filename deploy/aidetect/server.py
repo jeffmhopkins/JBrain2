@@ -42,6 +42,7 @@ import json
 import logging
 import math
 import os
+import struct
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -166,6 +167,10 @@ def decode(data: bytes) -> Image.Image:
         Image.DecompressionBombWarning,
         SyntaxError,
         ValueError,
+        KeyError,
+        TypeError,
+        IndexError,
+        struct.error,
     ) as exc:
         raise ValueError("could not decode image") from exc
 
@@ -391,6 +396,16 @@ async def detect_image_route(request: Request) -> Response:
         return _error(413, "image too large")
     if not data:
         return _error(400, "empty body")
+    if _SERIAL.locked():
+        # Checked with no await before the lock is taken, so two can't both pass. Refuse
+        # rather than queue: the api holds one memory reservation per check it is
+        # waiting on, so a queue here is reserved memory nobody holds, and a queued
+        # request whose caller timed out would still load a model with no reservation.
+        return Response(
+            content=json.dumps({"error": "busy with another check", "reason": "busy"}),
+            status_code=503,
+            media_type="application/json",
+        )
     try:
         result = await detect_image(data, _free_fraction(request))
     except ValueError as exc:

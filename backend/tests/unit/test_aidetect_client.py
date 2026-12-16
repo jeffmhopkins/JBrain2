@@ -2,6 +2,7 @@
 shape, and map every failure to AiDetectError, telling a refused input from an unavailable
 service. HTTP is faked with MockTransport, so no network."""
 
+import asyncio
 from types import SimpleNamespace
 
 import httpx
@@ -219,3 +220,42 @@ async def test_a_busy_box_lock_reads_as_busy() -> None:
             b"img"
         )
     assert "busy" in err.value.user_message
+
+
+async def test_a_busy_sidecar_says_so() -> None:
+    client = _client(lambda r: httpx.Response(503, json={"reason": "busy"}))
+    with pytest.raises(AiDetectError) as err:
+        await client.detect_image(b"img")
+    assert "busy with another check" in err.value.user_message
+
+
+async def test_a_ledger_outage_reads_as_unavailable() -> None:
+    class Down(_Ledger):
+        async def charge(self, served_model: str, **_: object):  # type: ignore[override,no-untyped-def]
+            raise OSError("db down")
+
+    with pytest.raises(AiDetectError):
+        await _ledgered(lambda r: httpx.Response(200, json=_OK), Down()).detect_image(b"img")
+
+
+async def test_a_failed_discharge_never_loses_the_answer() -> None:
+    class Sticky(_Ledger):
+        async def discharge(self, instance_id: str | None) -> None:
+            raise OSError("db down")
+
+    result = await _ledgered(lambda r: httpx.Response(200, json=_OK), Sticky()).detect_image(b"img")
+    assert result.verdict == "likely_ai"
+
+
+async def test_checks_from_this_process_hold_one_row_at_a_time() -> None:
+    ledger = _Ledger()
+    live: list[int] = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        live.append(len(ledger.charged) - len(ledger.discharged))
+        await asyncio.sleep(0.01)
+        return httpx.Response(200, json=_OK)
+
+    client = _ledgered(handle, ledger)
+    await asyncio.gather(*(client.detect_image(b"img") for _ in range(3)))
+    assert live == [1, 1, 1]

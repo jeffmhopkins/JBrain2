@@ -8,6 +8,7 @@ probability and its own threshold call, and caveats.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -107,6 +108,7 @@ class AiDetectClient:
         self._default_fraction = default_fraction
         self._fraction_loader = fraction_loader
         self._ledger = ledger
+        self._one_at_a_time = asyncio.Lock()
 
     async def _free_fraction(self) -> float:
         if self._fraction_loader is not None:
@@ -131,12 +133,24 @@ class AiDetectClient:
         if not data:
             raise AiDetectError("empty image", user_message="That image is empty.", refused=True)
         fraction = await self._free_fraction()
-        instance = await self._reserve()
+        # One check at a time from this process, queued here WITHOUT a row: the sidecar
+        # scores one at a time anyway, so N queued rows would charge N peaks for one
+        # model's worth of memory, and a queued request's timeout would release its row
+        # while the sidecar might still go on to load for it.
+        async with self._one_at_a_time:
+            instance = await self._reserve()
+            try:
+                return await self._post(data, media_type, fraction)
+            finally:
+                await self._release(instance)
+
+    async def _release(self, instance: str | None) -> None:
+        if self._ledger is None:
+            return
         try:
-            return await self._post(data, media_type, fraction)
-        finally:
-            if self._ledger is not None:
-                await self._ledger.discharge(instance)
+            await self._ledger.discharge(instance)
+        except Exception as exc:  # noqa: BLE001 - the PLANNED TTL sweep collects the row
+            log.warning("aidetect.discharge_failed", instance=instance, error=repr(exc))
 
     async def _reserve(self) -> str | None:
         if self._ledger is None:
@@ -147,6 +161,9 @@ class AiDetectClient:
             )
         except GpuBudgetError as exc:
             raise AiDetectError("the box lock was busy", user_message=_BUSY_MESSAGE) from exc
+        except Exception as exc:  # noqa: BLE001 - a DB hiccup reads as unavailable, not a 500
+            log.warning("aidetect.charge_failed", error=repr(exc))
+            raise AiDetectError("the reservation ledger is unreachable") from exc
         decision = getattr(charge, "decision", None)
         instance = getattr(charge, "instance_id", None)
         if decision is None or not decision.admitted or instance is None:
@@ -181,6 +198,8 @@ class AiDetectClient:
                 refused=True,
                 status=resp.status_code,
             )
+        if resp.status_code == 503 and _reason(resp) == "busy":
+            raise AiDetectError("aidetect is scoring another check", user_message=_BUSY_CHECK)
         if resp.status_code == 503 and _reason(resp) == "memory":
             body = resp.json()
             free = float(body.get("available_bytes") or 0) / 1024**3
@@ -202,6 +221,7 @@ _SHORT_MESSAGE = (
     " models' room. Try again once a model has unloaded."
 )
 _BUSY_MESSAGE = "The box is busy loading a model. Try the AI check again in a moment."
+_BUSY_CHECK = "The AI checker is busy with another check. Try again in a moment."
 
 
 def _reason(resp: httpx.Response) -> str:
