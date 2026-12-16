@@ -500,6 +500,35 @@ describe("useModelLoad", () => {
     expect(vitalsHistory(60).at(-1)?.prefill).toBeNull();
   });
 
+  it("keeps each caught-up second's own prefill speed when the box sends one", async () => {
+    const { useModelLoad, vitalsHistory, seedVitalsHistory } = await load();
+    opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });
+
+    renderHook(() => useModelLoad());
+    await waitFor(() => expect(FakeSource.open).toHaveLength(1));
+
+    const now = Date.now();
+    FakeSource.open[0]?.frame(
+      JSON.stringify({
+        gpu_busy_percent: 95,
+        loading: null,
+        prefill_tps: null,
+        // Two seconds the stream is catching up on: the box read a prompt in the first.
+        samples: [
+          { at_ms: now - 2000, gpu: 94, prefill: 512.5 },
+          { at_ms: now - 1000, gpu: 95, prefill: null },
+        ],
+      }),
+    );
+    const held = vitalsHistory(60);
+    expect(held.at(-2)?.prefill).toBe(512.5);
+    expect(held.at(-1)?.prefill).toBeNull();
+
+    // A seeded second from the box's ring carries it too.
+    seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, prefill: 330 }]);
+    expect(vitalsHistory(60).find((s) => s.gpu === 80)?.prefill).toBe(330);
+  });
+
   it("carries the prefill speed, and drops a reading that is no speed at all", async () => {
     const { useModelLoad, vitalsHistory } = await load();
     opsVitals.mockResolvedValue({ gpu_busy_percent: 40, loading: null });

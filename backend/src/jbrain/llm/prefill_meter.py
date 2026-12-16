@@ -58,8 +58,9 @@ _PERIOD_S = 1.0
 # One model's `/slots` read. Over a 120B batch (~2.4 s), with room; the per-call watch's
 # `_READ_TIMEOUT_S` is the same reasoning.
 _READ_TIMEOUT_S = 5.0
-# The sampler stops when no frame has asked for this long. The PWA's stream asks every second
-# while it is open and foregrounded.
+# The sampler stops when no one has asked for this long. The vitals ring asks every second for
+# the life of the process (`vitals_ring.sample_loop`), so on a box with the ring it keeps the
+# prefill's one-second history whether or not a screen is open; the PWA's stream asks too.
 _IDLE_S = 5.0
 # A reading older than this is no reading: the sampler died or is stuck, and an old number
 # would claim the box is still reading.

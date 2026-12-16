@@ -357,9 +357,14 @@ function VitalsPlot({
     running,
     { startMs, stepMs, n: columns.length },
     now - offset,
-    speed !== null && lead?.decode_cols != null
-      ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
-      : null,
+    {
+      decode:
+        speed !== null && lead?.decode_cols != null
+          ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
+          : null,
+      // The live ranges plot the box's one-second ring, which keeps its prefill meter too.
+      prefill: range.live ? prefillColumns(samples, startMs, stepMs, columns.length, offset) : null,
+    },
   );
   // The tip names the calls the line drew, a running call included, by their own averages:
   // up to six hours the decode line itself reads the box's per-column output instead.
@@ -500,6 +505,41 @@ function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chip
     live: line.live,
     chip: line.last === null ? null : formatChip(line.last),
     chipY: line.lastY,
+  };
+}
+
+/** How recent the newest one-second sample must be for its prefill to count as now. */
+const PREFILL_NOW_MS = 3000;
+
+/** The box's prefill meter, averaged per column over the seconds it was reading, from the
+ *  one-second samples the live ranges plot (box clock: a sample's `at` less the offset).
+ *  Box-wide like the meter: every slot of every model on the box. */
+export function prefillColumns(
+  samples: VitalsSample[],
+  startMs: number,
+  stepMs: number,
+  n: number,
+  offsetMs: number,
+): { startMs: number; stepMs: number; values: (number | null)[]; now: number | null } {
+  const sum = new Array<number>(n).fill(0);
+  const count = new Array<number>(n).fill(0);
+  for (const s of samples) {
+    if (s.prefill == null) continue;
+    const i = Math.floor((s.at - offsetMs - startMs) / stepMs);
+    if (i < 0 || i >= n) continue;
+    sum[i] = (sum[i] ?? 0) + s.prefill;
+    count[i] = (count[i] ?? 0) + 1;
+  }
+  const newest = samples[samples.length - 1];
+  const now =
+    newest !== undefined && newest.prefill != null && Date.now() - newest.at <= PREFILL_NOW_MS
+      ? newest.prefill
+      : null;
+  return {
+    startMs,
+    stepMs,
+    values: count.map((c, i) => (c > 0 ? (sum[i] ?? 0) / c : null)),
+    now,
   };
 }
 

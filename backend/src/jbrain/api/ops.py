@@ -1004,6 +1004,9 @@ class VitalsSampleOut(BaseModel):
     # A downsampled point's highest reading, so a short spike survives the average. Null on
     # one-second samples, where the reading is its own peak.
     gpu_max: float | None = None
+    # The box-wide prefill speed that second, tokens/sec; null while nothing reads a prompt,
+    # and on the host history's downsampled points, which do not keep it.
+    prefill: float | None = None
 
 
 class VitalsHistoryOut(BaseModel):

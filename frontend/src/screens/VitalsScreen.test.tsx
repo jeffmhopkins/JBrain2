@@ -20,6 +20,7 @@ import {
   columnGrid,
   formatChip,
   formatElapsed,
+  prefillColumns,
   withFreshCalls,
 } from "./VitalsScreen";
 
@@ -1338,6 +1339,35 @@ describe("formatChip", () => {
     expect(formatChip(999.7)).toBe("1.0k");
     expect(formatChip(1540)).toBe("1.5k");
     expect(formatChip(12_400)).toBe("12k");
+  });
+});
+
+describe("prefillColumns", () => {
+  it("averages the meter per column over the seconds it was reading, on the box's clock", () => {
+    const now = Date.now();
+    // The phone runs 2 s ahead of the box.
+    const at = (boxMs: number) => ({ at: boxMs + 2000, gpu: 90, tps: null });
+    const samples = [
+      { ...at(now - 25_000), prefill: 400 },
+      { ...at(now - 24_000), prefill: 600 },
+      { ...at(now - 23_000), prefill: null },
+      { ...at(now - 2000), prefill: 300 },
+    ];
+    const cols = prefillColumns(samples, now - 30_000, 10_000, 3, 2000);
+    expect(cols.values).toEqual([500, null, 300]);
+    expect(cols.now).toBe(300);
+  });
+
+  it("is not reading now once the newest second is old or idle", () => {
+    const now = Date.now();
+    const cols = prefillColumns(
+      [{ at: now - 10_000, gpu: 90, tps: null, prefill: 300 }],
+      now - 30_000,
+      10_000,
+      3,
+      0,
+    );
+    expect(cols.now).toBeNull();
   });
 });
 
