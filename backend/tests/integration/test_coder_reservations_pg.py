@@ -16,7 +16,7 @@ from sqlalchemy.pool import NullPool
 from jbrain.coder import bookkeeping
 from jbrain.coder.registry import CoderRegistry
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.llm.admission import KIND_CODER, Outcome, Phase
+from jbrain.llm.admission import KIND_CODER, KIND_SIDECAR, Outcome, Phase
 from jbrain.llm.ledger import ReservationLedger
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -140,3 +140,24 @@ async def test_a_non_owner_cannot_see_coder_rows(maker: async_sessionmaker) -> N
             await session.execute(text("SELECT count(*) FROM app.model_reservations"))
         ).scalar()
     assert count == 0
+
+
+async def test_a_sidecar_charge_counts_and_only_the_ttl_collects_it(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0315: an AI check's row blocks an LLM load that would need its room, the
+    startup reconcile leaves it, and a check that died with its row held is swept by the
+    PLANNED TTL rather than shrinking the budget forever."""
+    ledger = ReservationLedger(maker, source="api", shadow=False)
+    model = await ledger.charge("gpt-oss-120b", host_gb=110.0, device_gb=110.0)
+    check = await ledger.charge("aidetect", host_gb=3.5, device_gb=3.5, kind=KIND_SIDECAR)
+    assert model.instance_id and check.instance_id
+    assert ("aidetect", "sidecar") in await _kinds(maker)
+    # 110 + 3.5 of 115 usable: a 2 GB load no longer fits while the check holds its row.
+    assert (await ledger.charge("tiny", host_gb=2.0, device_gb=2.0)).decision.outcome is (
+        Outcome.DEFERRED
+    )
+    assert await ledger.reconcile(set()) == ([], [])
+    assert check.instance_id in {r.instance_id for r in await ledger.live()}
+    swept = await ledger.sweep(now=datetime.now(UTC) + timedelta(hours=1))
+    assert check.instance_id in swept
