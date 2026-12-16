@@ -1074,6 +1074,14 @@ button.chip-ask {
   align-items: center;
 }
 
+/* The foot's own gap is only ~7.5px at the 75% default, which sat the paperclip hard
+   against the context meter's label (and let its 8px hit-area bleed overlap the meter's
+   tap area) while send stood 24px off on its other side. Topping the foot gap up to the
+   same 24px centers the paperclip between its neighbors and clears both tap areas. */
+.composer-foot > .foot-icons {
+  margin-left: calc(24px - 10px * var(--font-scale));
+}
+
 /* The per-conversation agent-model chip in the composer foot — a calm reminder that
    the turn isn't on the default route. Sits left of the action icons; never grows. */
 .model-pill {
