@@ -32,6 +32,9 @@ def test_api_registry_carries_every_ops_fireable_sweep() -> None:
         "wiki_prune",
         "wiki_lint",
         "triage_inbox",
+        # 0318: the tool-use review's nightly run and its report rewrite.
+        "review_tool_use",
+        "write_tool_review_report",
     }
     missing = required - names
     assert not missing, f"Ops-fireable actions missing from the API registry: {sorted(missing)}"

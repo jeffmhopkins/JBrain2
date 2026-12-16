@@ -313,6 +313,7 @@ class ToolReviewRepo:
                     tools=list(r["tools"] or ()),
                     reasoning=r["reasoning"] or "",
                     stop_reason=r["stop_reason"],
+                    created_at=r["created_at"],
                 )
                 for r in rows
             ],
@@ -449,7 +450,12 @@ class ToolReviewRepo:
                     ON CONFLICT (week_start) DO UPDATE SET
                         week_end = excluded.week_end, body_md = excluded.body_md,
                         stats = excluded.stats, session_id = excluded.session_id,
-                        created_at = now()
+                        created_at = now(),
+                        -- A report delivered into a new chat is announced again.
+                        announced_at = CASE
+                            WHEN excluded.session_id IS DISTINCT FROM
+                                 app.tool_review_reports.session_id
+                            THEN NULL ELSE app.tool_review_reports.announced_at END
                     """
                 ),
                 {
@@ -459,6 +465,23 @@ class ToolReviewRepo:
                     "stats": json.dumps(report.stats),
                     "sid": uuid.UUID(report.session_id) if report.session_id else None,
                 },
+            )
+
+    async def unannounced(self, ctx: SessionContext) -> list[Report]:
+        """Delivered reports the owner has not been notified of yet: the worker writes them
+        and only the web process holds the owner's notification feed."""
+        return await self._reports(
+            ctx, "WHERE session_id IS NOT NULL AND announced_at IS NULL", None, limit=10
+        )
+
+    async def mark_announced(self, ctx: SessionContext, report: Report) -> None:
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                text(
+                    "UPDATE app.tool_review_reports SET announced_at = now()"
+                    " WHERE week_start = :start AND session_id = :sid"
+                ),
+                {"start": report.week_start, "sid": uuid.UUID(report.session_id or "")},
             )
 
     async def report(self, ctx: SessionContext, week_start: date) -> Report | None:

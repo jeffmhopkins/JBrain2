@@ -254,3 +254,56 @@ async def finalize_job_step(
             ),
             {"rid": str(row.run_id)},
         )
+
+
+async def enqueue_continuation(
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    kind: str,
+    payload: dict[str, Any],
+) -> str | None:
+    """Queue the next job of a self-continuing action and add it as a step of the run its
+    running job belongs to, so the run stays open, its progress note keeps updating and its
+    outcome covers the whole chain, not the first slice. One transaction, so a crash leaves
+    neither an orphan job nor a step with no job. None, queuing nothing, when a job of this
+    kind is already queued: two chains (a run-now during a night's run) merge into one.
+
+    The worker runs one job at a time, so the one `running` job of this kind is the caller.
+    A job enqueued outside any run (a debug enqueue) continues without a run step."""
+    from jbrain import queue
+
+    async with scoped_session(maker, ctx) as session:
+        waiting = (
+            await session.execute(
+                text("SELECT 1 FROM app.jobs WHERE kind = :k AND status = 'queued' LIMIT 1"),
+                {"k": kind},
+            )
+        ).first()
+        if waiting is not None:
+            return None
+        job_id = await queue.enqueue_on(session, kind, payload)
+        owner = (
+            await session.execute(
+                text(
+                    "SELECT s.run_id FROM app.run_steps s JOIN app.jobs j ON j.id = s.job_id"
+                    " JOIN app.runs r ON r.id = s.run_id"
+                    " WHERE j.kind = :k AND j.status = 'running' AND r.status = 'running'"
+                    " ORDER BY j.locked_at DESC LIMIT 1"
+                ),
+                {"k": kind},
+            )
+        ).first()
+        if owner is not None:
+            await session.execute(
+                text(
+                    "INSERT INTO app.run_steps (id, run_id, idx, kind, name, job_id, ok)"
+                    " SELECT :id, :rid, coalesce(max(idx), -1) + 1, 'action', :k, :jid, true"
+                    " FROM app.run_steps WHERE run_id = :rid"
+                ),
+                {"id": uuid.uuid4(), "rid": owner.run_id, "k": kind, "jid": uuid.UUID(job_id)},
+            )
+            await session.execute(
+                text("UPDATE app.runs SET step_count = step_count + 1 WHERE id = :rid"),
+                {"rid": owner.run_id},
+            )
+        return job_id

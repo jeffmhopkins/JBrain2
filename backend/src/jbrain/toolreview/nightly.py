@@ -1,23 +1,26 @@
-"""The nightly review pass and the weekly report, on their own loop in the web process.
+"""The tool-use review as two workflow actions, run by the worker.
 
-Each night between `NIGHT_START_HOUR` and `NIGHT_END_HOUR` owner-local, the pass reads every
-conversation with turns from before today that no review covers yet, oldest first, one at a
-time, and stores each verdict as it lands, so a restart or the morning cutoff loses at most
-the conversation in hand. It steps aside while jmolt holds the box for its night and starts
-nothing new once it does. On Monday, once the week's conversations are all read (or the
-night is over), it writes the week's report into a new chat and notifies the owner.
+`review_tool_use` reads every conversation stretch from the last eight days that no review
+covers yet, oldest first, and stores each verdict as it lands. Its schedule is the owner's to
+set on Ops -> Automations (seeded nightly at 01:00 owner-local), as are its on/off switch and
+run-now. One job reviews for at most `SLICE`, since the worker runs one job at a time and
+reclaims a job whose lock is ten minutes old; it then queues its own continuation, carrying
+the night's deadline, until the queue is empty, the deadline passes, or the route leaves the
+box. The job that ends the chain writes last week's report if it is still missing.
+
+`write_tool_review_report` (re)writes one week's report from the reviews already stored and
+posts it as a chat; run-now on Ops rewrites last week's.
 
 It runs only on a local model: the conversations it reads hold the owner's health, finance
-and location data, so a route that resolves off the box skips the night instead of sending
-a week of transcripts to a cloud model.
+and location data, so a route that resolves off the box skips the run instead of sending a
+week of transcripts to a cloud model.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
-import inspect
 import json
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
@@ -26,37 +29,49 @@ from typing import Any, Final
 from zoneinfo import ZoneInfo
 
 import structlog
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from jbrain import model_calls
+from jbrain import model_calls, queue
 from jbrain.agent.agents import agent_for
 from jbrain.agent.chat_shares import sensitivity_reasons
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.agent.toolfile import load_tool
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth.owner import owner_principal_id
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmRouter
-from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.toolreview import report as report_mod
 from jbrain.toolreview.judge import PROMPT, TASK, Judgment, Stopped, judge
-from jbrain.toolreview.render import build_turns, clip, turn_blocks
+from jbrain.toolreview.render import WINDOW_CHARS, build_turns, clip, turn_blocks
 from jbrain.toolreview.render import windows as make_windows
 from jbrain.toolreview.repo import REPORT_ORIGIN, Conversation, Report, ReviewRow, ToolReviewRepo
 from jbrain.toolreview.rules import Call, Turn, rule_flags
 from jbrain.toolreview.scrub import Scrubber
+from jbrain.workflow.registry import ActionSpec
+from jbrain.workflow.runlog import enqueue_continuation
 
 log = structlog.get_logger()
 
-ENABLED_KEY: Final = "tool_review_enabled"
-NIGHT_START_HOUR: Final = 1
-NIGHT_END_HOUR: Final = 7
-TICK_SECONDS: Final = 300.0
-# Only the last week and a day is ever reviewed: the first night on a box with months of
-# chats would otherwise spend weeks on history no report will cover.
+REVIEW_ACTION: Final = "review_tool_use"
+REPORT_ACTION: Final = "write_tool_review_report"
+# The triggers migration 0318 seeds for the two actions.
+REVIEW_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000120002"
+REPORT_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000120004"
+# Only the last week and a day is ever reviewed: the first run on a box with months of chats
+# would otherwise spend weeks on history no report will cover.
 LOOKBACK: Final = timedelta(days=8)
+# A chat touched in the last half hour may still be going; it waits for the next run.
+QUIET: Final = timedelta(minutes=30)
+# How long a run (its whole chain of jobs) may keep reviewing after it starts.
+RUN_BUDGET: Final = timedelta(hours=6)
+# One job's share: it starts no new stretch after this, and a stretch is cut to at most two of
+# the judge's windows, so one job holds the worker (which runs one job at a time, note intake
+# included) for minutes, not the night. Only a single turn bigger than that runs longer.
+SLICE: Final = timedelta(minutes=4)
+STRETCH_WINDOWS: Final = 2
 _TOOL_LINE_CHARS: Final = 200
 _OFFERED_MAX: Final = 150
 _STORED_CHARS: Final = 2_000
@@ -67,30 +82,39 @@ REPORT_AGENT: Final = "teacher"
 _SRC_ROOT: Final = Path(__file__).resolve().parents[1]
 _REPO_PREFIX: Final = "backend/src/jbrain"
 
+REVIEW_SPEC: Final = ActionSpec(
+    name=REVIEW_ACTION,
+    version=1,
+    handler=REVIEW_ACTION,
+    domain_optional=True,
+    mutating=True,  # stores review rows, and the run that ends the chain posts a report chat
+    cost_class="expensive",  # a local model read per conversation stretch
+    description="Review the last week's agent conversations for tool-calling mistakes, on the "
+    "local model; writes last week's report when it is due.",
+    category="maintenance",
+)
+REPORT_SPEC: Final = ActionSpec(
+    name=REPORT_ACTION,
+    version=1,
+    handler=REPORT_ACTION,
+    domain_optional=True,
+    mutating=True,
+    cost_class="standard",  # one local writer call
+    description="Rewrite last week's tool-use report from the stored reviews and post it as a "
+    "chat.",
+    category="maintenance",
+)
 
-@dataclass
-class Status:
-    """What the last pass did, for the debug status read. In memory: a restart forgets it,
-    and the stored reviews are the durable record."""
-
-    running: bool = False
-    last_started: str = ""
-    last_finished: str = ""
-    last_outcome: str = ""
-    reviewed: int = 0
-    failed: int = 0
-    last_error: str = ""
-    last_report_week: str = ""
-    skipped_reason: str = ""
-
-    def as_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+ProgressFn = Callable[[str], Awaitable[None]]
+Enqueue = Callable[[str, dict[str, Any]], Awaitable[object]]
 
 
 @dataclass(frozen=True)
 class PassResult:
     reviewed: int = 0
     failed: int = 0
+    # "done" (nothing left), "slice" (this job's share is spent), "deadline", "box_hold",
+    # "disabled" (switched off on Ops) or "not_local".
     stopped: str = "done"
 
 
@@ -104,6 +128,37 @@ def last_full_week(local_today: date) -> tuple[date, date]:
     return this_monday - timedelta(days=7), this_monday - timedelta(days=1)
 
 
+def cut_stretch(conv: Conversation, max_windows: int = STRETCH_WINDOWS) -> Conversation:
+    """The stretch cut at the last whole turn whose transcript still packs into `max_windows`
+    of the judge's windows (always at least one turn, which may itself need more). The turns
+    after the cut stay unreviewed, so the queue hands them back as the conversation's next
+    stretch, with this one's summary as context."""
+    turns = build_turns(conv.turns, first_call=conv.first_call)
+    flags = rule_flags(turns)
+    # The same packing `render.windows` does, block by block, counting windows as it goes.
+    count, size, keep = 0, 0, 0
+    for turn in turns:
+        for block in turn_blocks([turn], flags):
+            length = min(len(block), WINDOW_CHARS)
+            if count == 0 or size + length + 1 > WINDOW_CHARS:
+                count, size = count + 1, 0
+            size += length + 1
+        if keep and count > max_windows:
+            break
+        keep += 1
+    if keep == len(turns):
+        return conv
+    through = turns[keep - 1].seq
+    kept = [t for t in conv.turns if t.seq <= through]
+    stamps = [t.created_at for t in kept if t.created_at is not None]
+    return replace(
+        conv,
+        through_seq=through,
+        turns=kept,
+        activity_at=max(stamps) if stamps else conv.activity_at,
+    )
+
+
 def is_sensitive(conv: Conversation) -> bool:
     """Whether the conversation ever touched firewalled data: its scopes, any step's
     domain-tagged source or tool in ANY of its turns (not only this stretch's) or its spawn
@@ -115,23 +170,50 @@ def is_sensitive(conv: Conversation) -> bool:
     return bool(sensitivity_reasons([*conv.domain_scopes, *conv.linked_scopes], steps))
 
 
-def tool_sources(registry: ToolRegistry | None) -> dict[str, list[str]]:
-    """Each tool's sidecar and handler module as repo paths, so a pattern can point at code."""
-    if registry is None:
-        return {}
-    sidecars = {p.stem: p for p in _SRC_ROOT.rglob("*.tool")}
-    out: dict[str, list[str]] = {}
-    for name in registry.names():
-        paths: list[str] = []
-        if (sidecar := sidecars.get(name)) is not None:
-            paths.append(f"{_REPO_PREFIX}/{sidecar.relative_to(_SRC_ROOT).as_posix()}")
-        handler = registry.get(name).handler
-        module = inspect.getmodule(handler) or inspect.getmodule(type(handler))
-        if module is not None and module.__name__.startswith("jbrain."):
-            rel = module.__name__.removeprefix("jbrain.").replace(".", "/")
-            paths.append(f"{_REPO_PREFIX}/{rel}.py")
-        out[name] = paths
-    return out
+@dataclass(frozen=True)
+class ToolDoc:
+    """What the review knows of one tool: its model-facing description's first line and the
+    repo paths of its sidecar and handler, so a pattern can point at code."""
+
+    description: str
+    paths: tuple[str, ...]
+
+
+# A tool's handler is bound in a name-to-callable dict (`"add_list_item": add_list_item_tool`);
+# a value that is another string literal is a label table, not a binding.
+_BINDING: Final = re.compile(r'"([a-z][a-z0-9_]*)":[ \t]*(?!await\b)[A-Za-z_][\w.]*[ \t]*[,(]')
+
+
+def load_tool_docs(root: Path = _SRC_ROOT) -> dict[str, ToolDoc]:
+    """Every `.tool` sidecar under `root`, read from disk. The worker that runs the review
+    has no chat tool registry (that lives in the web process with every handler's
+    dependencies), and a description and a path are all the review needs."""
+    bindings: dict[str, str] = {}
+    # The agent package only: elsewhere the same names key decoys (the crisis drill) and
+    # lookup tables, and a wrong pointer is worse than none.
+    for module in sorted((root / "agent").glob("*.py")):
+        try:
+            source = module.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name in _BINDING.findall(source):
+            bindings.setdefault(name, f"{_REPO_PREFIX}/{module.relative_to(root).as_posix()}")
+    docs: dict[str, ToolDoc] = {}
+    for sidecar in sorted(root.rglob("*.tool")):
+        try:
+            toolfile = load_tool(sidecar)
+        except Exception:  # noqa: BLE001 — one bad sidecar costs its description, not the review
+            continue
+        name = toolfile.spec.name
+        paths = [f"{_REPO_PREFIX}/{sidecar.relative_to(root).as_posix()}"]
+        if (handler := bindings.get(name)) is not None:
+            paths.append(handler)
+        docs[name] = ToolDoc(_first_line(toolfile.description), tuple(paths))
+    return docs
+
+
+def tool_sources(docs: Mapping[str, ToolDoc]) -> dict[str, list[str]]:
+    return {name: list(doc.paths) for name, doc in docs.items()}
 
 
 def _first_line(text: str) -> str:
@@ -140,7 +222,7 @@ def _first_line(text: str) -> str:
 
 
 def conversation_context(
-    conv: Conversation, turns: Sequence[Turn], registry: ToolRegistry | None
+    conv: Conversation, turns: Sequence[Turn], docs: Mapping[str, ToolDoc]
 ) -> str:
     """What the reviewer needs to know beyond the transcript: who the agent was, the tools
     it used as they were described to it, and what else it could have reached for."""
@@ -152,9 +234,7 @@ def conversation_context(
     if used:
         lines.append("Tools it used, as described to it:")
         for name in used:
-            description = ""
-            if registry is not None and name in registry:
-                description = _first_line(registry.get(name).toolfile.description)
+            description = doc.description if (doc := docs.get(name)) is not None else ""
             lines.append(f"- {name}: {description or '(no longer registered)'}")
     if profile.tools is None:
         lines.append("It was offered every knowledge tool in its scope.")
@@ -196,18 +276,7 @@ class ToolReviewRunner:
     settings_store: SqlSettingsStore
     sessions: AgentSessionRepo
     transcript: AgentTranscript
-    registry: ToolRegistry | None = None
-    notify: NotifyBus | None = None
-    status: Status = field(default_factory=Status)
-    _task: asyncio.Task[Any] | None = None
-    # One report written at a time: the night's own report, a run-now's and a debug rewrite
-    # would otherwise each deliver a chat for the same week.
-    _report_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    # Weeks found with nothing to report, so the daytime tick stops asking every five minutes.
-    _empty_weeks: set[date] = field(default_factory=set)
-
-    def busy(self) -> bool:
-        return self._task is not None and not self._task.done()
+    docs: Mapping[str, ToolDoc] = field(default_factory=dict)
 
     async def owner_ctx(self) -> SessionContext | None:
         pid = await owner_principal_id(self.maker)
@@ -221,7 +290,9 @@ class ToolReviewRunner:
         return model if provider == "local" else None
 
     async def _held(self, ctx: SessionContext) -> bool:
-        return bool(await self.settings_store.night_hold_names(ctx))
+        # jcode or a jmolt night holding the box: the worker claims no new job then, and a
+        # job in hand steps aside at its next check rather than contend for the model.
+        return bool(await self.settings_store.box_hold_names(ctx))
 
     async def review_one(
         self,
@@ -233,10 +304,13 @@ class ToolReviewRunner:
         """Rule pass, then the model's read, for one conversation stretch. A failed read is
         stored as an `error` row, so the stretch is retried another night; a read `should_stop`
         cut short raises `Stopped` and stores nothing."""
+        # Judged over every turn loaded, before a cut: the turns left for the next stretch are
+        # this conversation's too.
+        sensitive = is_sensitive(conv)
+        conv = cut_stretch(conv)
         turns = build_turns(conv.turns, first_call=conv.first_call)
         flags = rule_flags(turns)
         calls = {c.n: c for t in turns for c in t.calls}
-        sensitive = is_sensitive(conv)
         verdict, summary, error = "clean", "", ""
         findings: list[dict[str, Any]] = []
         dismissed: list[int] = []
@@ -250,7 +324,7 @@ class ToolReviewRunner:
             ):
                 judgment = await judge(
                     self.router,
-                    context=conversation_context(conv, turns, self.registry),
+                    context=conversation_context(conv, turns, self.docs),
                     windows=make_windows(turn_blocks(turns, flags)),
                     call_tools={n: c.name for n, c in calls.items()},
                     should_stop=should_stop,
@@ -298,13 +372,20 @@ class ToolReviewRunner:
         return row
 
     async def review_pass(
-        self, ctx: SessionContext, *, before: datetime, deadline: datetime | None = None
+        self,
+        ctx: SessionContext,
+        *,
+        before: datetime,
+        deadline: datetime | None = None,
+        slice_end: datetime | None = None,
+        enabled: Callable[[], Awaitable[bool]] | None = None,
     ) -> PassResult:
-        """Review every pending stretch written before `before`, oldest first, until done,
-        past `deadline`, or jmolt takes the box."""
+        """Review pending stretches written before `before`, oldest first, until none is
+        left, `slice_end` passes (checked between stretches only, so a stretch in hand is
+        finished), `deadline` passes, the box is held, or the route leaves the box (each
+        checked between windows too, and a read they cut short stores nothing)."""
         model = await self.local_model()
         if model is None:
-            self.status.skipped_reason = f"{TASK} does not resolve to a local model"
             return PassResult(stopped="not_local")
         reviewed = failed = 0
         stop_reason = ""
@@ -314,8 +395,8 @@ class ToolReviewRunner:
             if deadline is not None and datetime.now(UTC) >= deadline:
                 stop_reason = "deadline"
             elif await self._held(ctx):
-                stop_reason = "night_hold"
-            elif await self.settings_store.get(ctx, ENABLED_KEY, True) is not True:
+                stop_reason = "box_hold"
+            elif enabled is not None and not await enabled():
                 stop_reason = "disabled"
             elif await self.local_model() is None:
                 # The route left the box: every remaining read would fail and spend an attempt
@@ -324,6 +405,8 @@ class ToolReviewRunner:
             return bool(stop_reason)
 
         for pending in await self.repo.pending(ctx, before=before, since=before - LOOKBACK):
+            if slice_end is not None and datetime.now(UTC) >= slice_end:
+                return PassResult(reviewed, failed, "slice")
             if await should_stop():
                 return PassResult(reviewed, failed, stop_reason)
             conv = await self.repo.load(ctx, pending)
@@ -335,11 +418,54 @@ class ToolReviewRunner:
                 return PassResult(reviewed, failed, stop_reason or "stopped")
             reviewed += row.verdict != "error"
             failed += row.verdict == "error"
-            # A week found empty may have just gained its first reviews (a run-now after a
-            # skipped night), so its report is due again.
-            self._empty_weeks.clear()
-            self.status.reviewed, self.status.failed = reviewed, failed
         return PassResult(reviewed, failed)
+
+    async def run_review(
+        self,
+        payload: Mapping[str, Any],
+        *,
+        enqueue: Enqueue,
+        progress: ProgressFn | None = None,
+        now: datetime | None = None,
+        enabled: Callable[[], Awaitable[bool]] | None = None,
+    ) -> PassResult:
+        """One job of a run: a slice of review, then either the run's next job or, at the
+        chain's end, last week's report if it is still missing."""
+        now = now or datetime.now(UTC)
+        ctx = await self.owner_ctx()
+        if ctx is None:
+            return PassResult(stopped="no_owner")
+        deadline = _deadline(payload, now)
+        result = await self.review_pass(
+            ctx, before=now - QUIET, deadline=deadline, slice_end=now + SLICE, enabled=enabled
+        )
+        if progress is not None:
+            await progress(f"{result.reviewed} reviewed, {result.failed} failed ({result.stopped})")
+        if result.stopped in ("slice", "box_hold"):
+            # A held box claims no job, so the continuation waits in the queue until the hold
+            # lifts and then finds the deadline it carries.
+            await enqueue(REVIEW_ACTION, {"until": deadline.isoformat()})
+            return result
+        if result.stopped == "disabled":
+            return result
+        if result.stopped == "not_local":
+            log.info("tool_review.skipped", reason=f"{TASK} does not resolve to a local model")
+        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
+        local_today = now.astimezone(ZoneInfo(tz)).date()
+        await self.build_report(ctx, last_full_week(local_today)[0], tz, skip_empty=True)
+        return result
+
+    async def run_report(self, payload: Mapping[str, Any], *, now: datetime | None = None) -> None:
+        """Rewrite one week's report: the Monday in `week` (any day of it is snapped back), or
+        last week's; delivered as a chat unless `deliver` is false."""
+        ctx = await self.owner_ctx()
+        if ctx is None:
+            return
+        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
+        local_today = (now or datetime.now(UTC)).astimezone(ZoneInfo(tz)).date()
+        week = _date(payload.get("week")) or last_full_week(local_today)[0]
+        week -= timedelta(days=week.weekday())
+        await self.build_report(ctx, week, tz, deliver=payload.get("deliver") is not False)
 
     async def build_report(
         self,
@@ -351,15 +477,12 @@ class ToolReviewRunner:
         skip_empty: bool = False,
     ) -> Report | None:
         """Write the report for the week starting `week_start` (owner-local Monday), store it,
-        and, when `deliver`, post it as a new chat and notify the owner. None when `skip_empty`
-        and the week has no reviews (a box that only just started reviewing), or when
-        `skip_empty` and another writer got to the week first."""
-        async with self._report_lock:
-            if skip_empty and await self.repo.report(ctx, week_start) is not None:
-                return None
-            return await self._build_report(
-                ctx, week_start, tz, deliver=deliver, skip_empty=skip_empty
-            )
+        and, when `deliver`, post it as a new chat (the web process announces it). None when
+        `skip_empty` and the week has no reviews (a box that only just started reviewing) or
+        already has its report."""
+        if skip_empty and await self.repo.report(ctx, week_start) is not None:
+            return None
+        return await self._build_report(ctx, week_start, tz, deliver=deliver, skip_empty=skip_empty)
 
     async def _build_report(
         self, ctx: SessionContext, week_start: date, tz: str, *, deliver: bool, skip_empty: bool
@@ -369,7 +492,6 @@ class ToolReviewRunner:
         end = local_midnight(tz, week_end + timedelta(days=1))
         rows = await self.repo.reviews_between(ctx, start, end)
         if skip_empty and not rows:
-            self._empty_weeks.add(week_start)
             return None
         last_rows = await self.repo.reviews_between(ctx, start - timedelta(days=7), start)
         ranked = report_mod.patterns(rows)
@@ -399,7 +521,7 @@ class ToolReviewRunner:
             last_rows=last_rows,
             ranked=ranked,
             prose=prose,
-            sources=tool_sources(self.registry),
+            sources=tool_sources(self.docs),
             model=model or "",
             scrub=scrub,
         )
@@ -416,10 +538,9 @@ class ToolReviewRunner:
         await self.repo.save_report(ctx, report)
         if deliver:
             report = replace(
-                report, session_id=await self._deliver(ctx, week_start, week_end, body, this)
+                report, session_id=await self._deliver(ctx, week_start, week_end, body)
             )
             await self.repo.save_report(ctx, report)
-        self.status.last_report_week = week_start.isoformat()
         return report
 
     async def _deliver(
@@ -428,7 +549,6 @@ class ToolReviewRunner:
         week_start: date,
         week_end: date,
         body: str,
-        stats: report_mod.WeekStats,
     ) -> str:
         title = f"Tool-use review: {week_start:%b %-d} – {week_end:%b %-d}"
         session = await self.sessions.create(
@@ -442,156 +562,64 @@ class ToolReviewRunner:
             assistant_text=body,
             tools=[],
         )
-        notify_owner(
-            self.notify,
-            Notification(
-                kind="task_run",
-                title="Tool-use review ready",
-                body=f"{stats.findings} mistakes in {stats.calls} tool calls across "
-                f"{stats.conversations} conversations.",
-                ref=session.id,
-            ),
-        )
         return session.id
 
-    async def _night(
-        self, ctx: SessionContext, tz: str, local_today: date, remaining: timedelta
-    ) -> None:
-        """Tonight's pass, given how long is left until the night's end."""
-        self.status.running = True
-        self.status.last_started = datetime.now(UTC).isoformat()
-        self.status.reviewed = self.status.failed = 0
-        self.status.skipped_reason = ""
+
+def _deadline(payload: Mapping[str, Any], now: datetime) -> datetime:
+    """The run's deadline: carried by a continuation, else `RUN_BUDGET` from now. A stored
+    deadline further out than a fresh run's could be is not trusted."""
+    raw = payload.get("until")
+    if isinstance(raw, str):
         try:
-            deadline = datetime.now(UTC) + remaining
-            result = await self.review_pass(
-                ctx, before=local_midnight(tz, local_today), deadline=deadline
-            )
-            self.status.last_outcome = result.stopped
-            await self._maybe_report(ctx, tz, local_today)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — a failed night is logged and retried
-            log.warning("tool_review.night_failed", error=repr(exc))
-            self.status.last_error = repr(exc)[:500]
-        finally:
-            self.status.running = False
-            self.status.last_finished = datetime.now(UTC).isoformat()
-
-    async def _maybe_report(
-        self, ctx: SessionContext, tz: str, local_today: date, now: datetime | None = None
-    ) -> None:
-        """Write last week's report once its conversations are all read, or once the night
-        that should have read them is over."""
-        week_start, week_end = last_full_week(local_today)
-        if week_start in self._empty_weeks or await self.repo.report(ctx, week_start) is not None:
-            return
-        cutoff = local_midnight(tz, week_end + timedelta(days=1))
-        local_now = (now or datetime.now(UTC)).astimezone(ZoneInfo(tz))
-        caught_up = await self.repo.pending_count(ctx, before=cutoff, since=cutoff - LOOKBACK) == 0
-        if caught_up or local_now.hour >= NIGHT_END_HOUR or local_now.date() > local_today:
-            await self.build_report(ctx, week_start, tz, skip_empty=True)
-
-    async def tick(self, now: datetime | None = None) -> bool:
-        """Start tonight's pass if it is time. True when a pass was launched."""
-        if self.busy():
-            return False
-        ctx = await self.owner_ctx()
-        if ctx is None or await self.settings_store.get(ctx, ENABLED_KEY, True) is not True:
-            return False
-        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
-        now = now or datetime.now(UTC)
-        local = now.astimezone(ZoneInfo(tz))
-        if not NIGHT_START_HOUR <= local.hour < NIGHT_END_HOUR:
-            if local.hour >= NIGHT_END_HOUR:
-                # A night that never ran (box off, disabled, jmolt all night) still owes Monday
-                # its report: written from whatever was read.
-                await self._maybe_report(ctx, tz, local.date(), now)
-            return False
-        if await self._held(ctx):
-            return False
-        before = local_midnight(tz, local.date())
-        if await self.repo.pending_count(ctx, before=before, since=before - LOOKBACK) == 0:
-            await self._maybe_report(ctx, tz, local.date(), now)
-            return False
-        # In UTC: two datetimes sharing one zone subtract as wall clocks, an hour off on the
-        # nights the clocks change.
-        end = datetime.combine(local.date(), time(NIGHT_END_HOUR), tzinfo=ZoneInfo(tz))
-        self.launch(self._night(ctx, tz, local.date(), end.astimezone(UTC) - now))
-        return True
-
-    def launch(self, work: Any) -> bool:
-        """Run `work` (a coroutine) as the single in-flight pass; False if one is running."""
-        if self.busy():
-            work.close()
-            return False
-        self._task = asyncio.create_task(work)
-        return True
-
-    async def run_now(self) -> bool:
-        """The debug "run now": today's pass over everything before now, ignoring the window
-        and the deadline, then last week's report if it is due."""
-        ctx = await self.owner_ctx()
-        if ctx is None:
-            return False
-        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
-        local_today = datetime.now(UTC).astimezone(ZoneInfo(tz)).date()
-
-        async def _work() -> None:
-            self.status.running = True
-            self.status.last_started = datetime.now(UTC).isoformat()
-            self.status.skipped_reason = ""
-            try:
-                result = await self.review_pass(ctx, before=datetime.now(UTC))
-                self.status.last_outcome = result.stopped
-                await self._maybe_report(ctx, tz, local_today)
-            except Exception as exc:  # noqa: BLE001 — surfaced on the status read
-                log.warning("tool_review.run_now_failed", error=repr(exc))
-                self.status.last_error = repr(exc)[:500]
-            finally:
-                self.status.running = False
-                self.status.last_finished = datetime.now(UTC).isoformat()
-
-        return self.launch(_work())
-
-    async def report_now(self, week_start: date, *, deliver: bool) -> bool:
-        """The debug "write this week's report now", run in the background like a pass, with
-        its outcome on the status. False when a pass is running."""
-        ctx = await self.owner_ctx()
-        if ctx is None:
-            return False
-        tz = await self.settings_store.owner_timezone(ctx) or "UTC"
-
-        async def _work() -> None:
-            self.status.running = True
-            self.status.last_started = datetime.now(UTC).isoformat()
-            try:
-                await self.build_report(ctx, week_start, tz, deliver=deliver)
-                self.status.last_outcome = "report"
-            except Exception as exc:  # noqa: BLE001 — surfaced on the status read
-                log.warning("tool_review.report_now_failed", error=repr(exc))
-                self.status.last_error = repr(exc)[:500]
-            finally:
-                self.status.running = False
-                self.status.last_finished = datetime.now(UTC).isoformat()
-
-        return self.launch(_work())
-
-    async def stop(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._task
+            until = datetime.fromisoformat(raw)
+        except ValueError:
+            until = None
+        if until is not None and until.tzinfo is not None:
+            return min(until, now + RUN_BUDGET)
+    return now + RUN_BUDGET
 
 
-async def run_tool_review_loop(runner: ToolReviewRunner, interval: float = TICK_SECONDS) -> None:
-    """Drive `tick` forever; a tick blip is logged and swallowed."""
-    try:
-        while True:
-            try:
-                await runner.tick()
-            except Exception as exc:  # noqa: BLE001 — the tick must not kill the loop
-                log.warning("tool_review.tick_error", error=repr(exc))
-            await asyncio.sleep(interval)
-    finally:
-        await runner.stop()
+def _date(raw: Any) -> date | None:
+    if isinstance(raw, str):
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            return None
+    return None
+
+
+def review_handler(runner: ToolReviewRunner) -> Callable[..., Awaitable[object]]:
+    """The worker's `review_tool_use` handler."""
+
+    async def enqueue(kind: str, payload: dict[str, Any]) -> object:
+        return await enqueue_continuation(runner.maker, queue.SYSTEM_CTX, kind, payload)
+
+    async def enabled() -> bool:
+        # The Automations card's switch: off stops a run already in flight at its next
+        # check, as well as the nightly fire.
+        async with scoped_session(runner.maker, queue.SYSTEM_CTX) as session:
+            on = (
+                await session.execute(
+                    text("SELECT enabled FROM app.triggers WHERE id = :id"),
+                    {"id": REVIEW_TRIGGER_ID},
+                )
+            ).scalar_one_or_none()
+        return on is not False
+
+    async def handle(payload: dict[str, Any], *, progress: ProgressFn) -> None:
+        await runner.run_review(payload, enqueue=enqueue, progress=progress, enabled=enabled)
+
+    return handle
+
+
+def report_handler(runner: ToolReviewRunner) -> Callable[..., Awaitable[object]]:
+    """The worker's `write_tool_review_report` handler."""
+
+    async def handle(payload: dict[str, Any]) -> None:
+        await runner.run_report(payload)
+
+    return handle
+
+
+def tool_review_handlers(runner: ToolReviewRunner) -> dict[str, Callable[..., Awaitable[object]]]:
+    return {REVIEW_ACTION: review_handler(runner), REPORT_ACTION: report_handler(runner)}

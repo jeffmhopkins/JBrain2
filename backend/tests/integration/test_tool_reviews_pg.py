@@ -10,6 +10,7 @@ chat is never queued.
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -210,6 +211,17 @@ async def test_reviews_and_reports_round_trip(maker: async_sessionmaker) -> None
         date(2026, 12, 7),
         date(2026, 11, 30),
     ]
+    # Only a delivered report waits to be announced, and only until it is.
+    (waiting,) = await repo.unannounced(owner)
+    assert waiting.week_start == date(2026, 11, 30)
+    await repo.mark_announced(owner, waiting)
+    assert await repo.unannounced(owner) == []
+    # Delivered again into the same chat: already announced. Into a new chat: announced again.
+    await repo.save_report(owner, waiting)
+    assert await repo.unannounced(owner) == []
+    other = await _chat(maker, owner)
+    await repo.save_report(owner, replace(waiting, session_id=other))
+    assert [r.session_id for r in await repo.unannounced(owner)] == [other]
 
 
 async def test_person_names_come_from_subjects(maker: async_sessionmaker) -> None:  # noqa: F811
