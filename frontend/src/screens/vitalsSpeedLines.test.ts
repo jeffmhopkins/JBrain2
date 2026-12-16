@@ -10,18 +10,28 @@ const pt = (
   end: number,
   prefill: number | null,
   decode: number | null,
+  firstToken: number | null = null,
 ): SpeedPoint => ({
   at_ms: at,
+  first_token_ms: firstToken,
   end_ms: end,
   prefill_tps: prefill,
   decode_tps: decode,
 });
 
+/** The columns a path draws a level step across, as [from, to] pairs. */
+const steps = (d: string): [number, number][] =>
+  [...d.matchAll(/M(\d+),[\d.]+L\d+,[\d.]+L(\d+),/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
 describe("buildSpeedLines", () => {
-  it("draws one point per column at the speed of the calls in it", () => {
+  it("draws each column as a level step across its own width", () => {
     const { decode } = buildSpeedLines([pt(10_000, 29_000, null, 40)], [], grid, 100_000);
-    // Columns 1 and 2, at their centres, at one height.
-    expect(decode.d).toMatch(/^M1\.50,([\d.]+)L2\.50,\1$/);
+    expect(steps(decode.d)).toEqual([
+      [1, 2],
+      [2, 3],
+    ]);
+    // Both steps at one height, joined straight down (no slope) where they meet.
+    expect(decode.d).toMatch(/^M1,([\d.]+)L1,\1L2,\1M2,\1L2,\1L3,\1$/);
     expect(decode.last).toBe(40);
   });
 
@@ -33,25 +43,33 @@ describe("buildSpeedLines", () => {
       100_000,
     );
     // Column 0 is 3/4 at 40 and 1/4 at 20: 35, level with column 1.
-    expect(decode.d).toMatch(/^M0\.50,([\d.]+)L1\.50,\1/);
+    expect(decode.d).toMatch(/^M0,([\d.]+)L0,\1L1,\1M1,\1L1,\1L2,\1$/);
   });
 
-  it("bridges a short quiet and breaks across a long one", () => {
-    const near = buildSpeedLines(
-      [pt(0, 9000, null, 40), pt(30_000, 39_000, null, 30)],
+  it("breaks at any column with no call, never sloping across idle time", () => {
+    const { decode } = buildSpeedLines(
+      [pt(0, 9000, null, 40), pt(20_000, 29_000, null, 30)],
       [],
       grid,
       100_000,
     );
-    expect(near.decode.d).toMatch(/^M0\.50,[\d.]+L3\.50,/);
-    const far = buildSpeedLines(
-      [pt(0, 9000, null, 40), pt(60_000, 69_000, null, 30)],
+    // Column 2 starts afresh at its own height instead of rising from column 0's.
+    expect(decode.d).toMatch(/^M0,([\d.]+)L0,\1L1,\1M2,([\d.]+)L2,\2L3,\2$/);
+  });
+
+  it("draws prefill while a call reads and decode while it writes, never both at once", () => {
+    // Reads for 20 s, writes for 40 s.
+    const { prefill, decode } = buildSpeedLines(
+      [pt(0, 60_000, 450, 40, 20_000)],
       [],
       grid,
       100_000,
     );
-    // Two lone columns, each a short level stroke.
-    expect(far.decode.d).toMatch(/^M0\.00,([\d.]+)L1\.00,\1M6\.00,([\d.]+)L7\.00,\2$/);
+    expect(steps(prefill.d)).toEqual([
+      [0, 1],
+      [1, 2],
+    ]);
+    expect(steps(decode.d).map(([a]) => a)).toEqual([2, 3, 4, 5]);
   });
 
   it("puts prefill on the tall band and decode on the low one, each on its own scale", () => {
@@ -61,32 +79,52 @@ describe("buildSpeedLines", () => {
     expect(decode.lastY).toBeCloseTo(100 - 55 / 1.1);
   });
 
-  it("draws a running call dashed to now and leads the chip with its own speed", () => {
-    const running = { started_ms: 80_000, prefill_tps: null, decode_tps: 24 } as ModelCall;
+  it("draws a running call's writing dashed to now and leads the chip with its own speed", () => {
+    const running = {
+      started_ms: 78_000,
+      first_token_ms: 80_000,
+      prefill_tps: 500,
+      decode_tps: 24,
+    } as ModelCall;
     const { decode, prefill } = buildSpeedLines(
       [pt(60_000, 85_000, 400, 40)],
       [running],
       grid,
       95_000,
     );
-    // Columns 8 and 9 hold the running call: the step into them is dashed.
-    expect(decode.d).toMatch(/^M6\.50,[\d.]+L7\.50,[\d.]+$/);
-    expect(decode.live).toMatch(/^M7\.50,[\d.]+L8\.50,[\d.]+M8\.50,[\d.]+L9\.50,/);
+    expect(steps(decode.d).map(([a]) => a)).toEqual([6, 7]);
+    expect(steps(decode.live).map(([a]) => a)).toEqual([8, 9]);
     // Column 8 blends both calls, but the chip is the running call's own 24.
     expect(decode.last).toBe(24);
-    // No prefill speed yet on the running call: its chip keeps the last finished one.
+    // Its reading is over, so its prefill is drawn solid, not as a live line.
     expect(prefill.live).toBe("");
-    expect(prefill.last).toBe(400);
   });
 
-  it("keeps a call of a few seconds visible on a wide range", () => {
-    const { decode } = buildSpeedLines([pt(10_000, 10_500, null, 40)], [], grid, 100_000);
-    expect(decode.d).toMatch(/^M1\.00,[\d.]+L2\.00,/);
+  it("draws decode from the box's per-column reading when it has one", () => {
+    const { decode } = buildSpeedLines(
+      [pt(0, 40_000, null, 40)],
+      [],
+      grid,
+      100_000,
+      // Read on a grid one column earlier: shifted onto this one.
+      { startMs: -10_000, stepMs: 10_000, values: [null, 44, 40, null, 30] },
+    );
+    expect(steps(decode.d).map(([a]) => a)).toEqual([0, 1, 3]);
+  });
+
+  it("ignores a per-column reading cut for another range", () => {
+    const { decode } = buildSpeedLines([pt(0, 9000, null, 40)], [], grid, 100_000, {
+      startMs: 0,
+      stepMs: 60_000,
+      values: [10, 10],
+    });
+    expect(decode.last).toBe(40);
+    expect(steps(decode.d)).toEqual([[0, 1]]);
   });
 
   it("keeps a call ending on a column's edge out of the next column", () => {
     const { decode } = buildSpeedLines([pt(10_000, 20_000, null, 40)], [], grid, 100_000);
-    expect(decode.d).toMatch(/^M1\.00,[\d.]+L2\.00,/);
+    expect(steps(decode.d)).toEqual([[1, 2]]);
   });
 
   it("draws a window of zero speeds on the floor, not as NaN", () => {
@@ -102,12 +140,18 @@ describe("buildSpeedLines", () => {
 });
 
 describe("speedDuring", () => {
-  it("finds the newest call that ran in a column", () => {
+  it("finds the newest call reading and the newest writing in a column", () => {
     const points = [pt(0, 25_000, 400, 40), pt(15_000, 18_000, 500, 30)];
     expect(speedDuring(points, 10_000, 20_000)?.decode_tps).toBe(30);
     expect(speedDuring(points, 20_000, 30_000)?.decode_tps).toBe(40);
     expect(speedDuring(points, 40_000, 50_000)).toBeNull();
     // A call that ended on the column's left edge did not run in it.
     expect(speedDuring([pt(0, 10_000, 400, 40)], 10_000, 20_000)).toBeNull();
+  });
+
+  it("reads each speed only over its own phase", () => {
+    const points = [pt(0, 30_000, 400, 40, 10_000)];
+    expect(speedDuring(points, 0, 10_000)).toEqual({ prefill_tps: 400, decode_tps: null });
+    expect(speedDuring(points, 20_000, 30_000)).toEqual({ prefill_tps: null, decode_tps: 40 });
   });
 });

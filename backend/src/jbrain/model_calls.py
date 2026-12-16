@@ -985,6 +985,56 @@ async def call_trace(
     }
 
 
+# The widest range whose decode line is read from each call's output over time. Past it a
+# column spans minutes and a call's own average says as much, while reading every trace of a
+# busy week each poll would cost far more than it shows.
+_TRACED_SECONDS = 6 * 3600
+
+
+def _decode_columns(
+    rows: list[Any], start: float, step: float, buckets: int
+) -> dict[str, list[float | None]]:
+    """Each model's decode speed per column of the graph's grid, from its calls' output over
+    time: the tokens written in a column over the seconds spent writing there, so a call that
+    slowed as its context grew draws as a line that sinks, not one flat average. Concurrent
+    calls pool, which is their mean speed per stream. A column with under a second of
+    writing (a tenth of a wide column) is left empty rather than drawn from a sliver."""
+    tokens: dict[str, list[float]] = {}
+    secs: dict[str, list[float]] = {}
+    for row in rows:
+        trace = [list(p) for p in (row.token_trace or [])]
+        if not trace:
+            continue
+        t0 = row.started_at.timestamp()
+        if row.first_token_at is not None:
+            first = (row.first_token_at.timestamp() - t0) * 1000
+            # Writing began at the first word, before the trace's first reading.
+            if trace[0][1] > 0 and first < trace[0][0]:
+                trace.insert(0, [first, 0])
+        tk = tokens.setdefault(row.model, [0.0] * buckets)
+        sc = secs.setdefault(row.model, [0.0] * buckets)
+        for a, b in zip(trace, trace[1:], strict=False):
+            ta, tb, dn = t0 + a[0] / 1000, t0 + b[0] / 1000, b[1] - a[1]
+            if tb <= ta or dn < 0:
+                continue
+            first_col = max(0, int((ta - start) // step))
+            last_col = min(buckets - 1, -int(-(tb - start) // step) - 1)
+            for i in range(first_col, last_col + 1):
+                c0 = start + i * step
+                overlap = min(tb, c0 + step) - max(ta, c0)
+                if overlap > 0:
+                    tk[i] += dn * overlap / (tb - ta)
+                    sc[i] += overlap
+    floor = min(1.0, step / 10)
+    return {
+        model: [
+            round(tokens[model][i] / s, 1) if s >= floor else None
+            for i, s in enumerate(secs[model])
+        ]
+        for model in secs
+    }
+
+
 async def speed(
     maker: async_sessionmaker[AsyncSession],
     ctx: SessionContext,
@@ -999,12 +1049,15 @@ async def speed(
     decode speed. Calls too small to time (a handful of tokens) are left out of the speeds
     but still counted.
 
-    Points, not per-bucket medians: a bucket that held one call drew as a lone dot and an
-    empty one as a gap, so a quiet window read as fragments. `buckets` is accepted and
-    ignored, for a page from before."""
-    del buckets
+    Up to six hours, each on-box model also gets `decode_cols`: its decode speed per column of
+    the graph's grid (`buckets` columns on whole steps of the clock, as `attribution` cuts
+    them), read from its calls' output over time."""
     moment = now or datetime.now(tz=UTC)
     start = moment - timedelta(seconds=seconds)
+    buckets = max(1, min(buckets, 1000))
+    step = seconds / buckets
+    grid_end = (int(moment.timestamp() // step) + 1) * step
+    grid_start = grid_end - seconds
     rate = f"""
         SELECT m.*, {_WHO} AS who,
                CASE WHEN {_PREFILL_S} >= 0.05 AND {_PREFILL_TOKENS} >= 32
@@ -1043,13 +1096,14 @@ async def speed(
                 text(
                     f"""
                     WITH r AS ({rate}), binned AS (
-                        SELECT model, started_at, ended_at, prefill_tps, decode_tps,
-                               date_bin(make_interval(secs => :bin), started_at,
+                        SELECT model, started_at, first_token_at, ended_at, prefill_tps,
+                               decode_tps, date_bin(make_interval(secs => :bin), started_at,
                                         timestamptz 'epoch') AS bin
                         FROM r WHERE prefill_tps IS NOT NULL OR decode_tps IS NOT NULL
                     ), kept AS (
                         SELECT DISTINCT ON (model, bin)
-                               model, started_at, ended_at, prefill_tps, decode_tps
+                               model, started_at, first_token_at, ended_at, prefill_tps,
+                               decode_tps
                         FROM binned ORDER BY model, bin, started_at DESC
                     )
                     SELECT * FROM kept ORDER BY model, started_at
@@ -1058,6 +1112,27 @@ async def speed(
                 {**params, "bin": seconds / _SPEED_POINTS},
             )
         ).all()
+        traced = (
+            (
+                await session.execute(
+                    text(
+                        """
+                        SELECT model, started_at, first_token_at, token_trace
+                        FROM app.model_calls
+                        WHERE local AND token_trace IS NOT NULL
+                          AND started_at < :grid_end
+                          AND (ended_at IS NULL OR (ended_at > :grid_start AND status = 'ok'))
+                        """
+                    ),
+                    {
+                        "grid_start": datetime.fromtimestamp(grid_start, tz=UTC),
+                        "grid_end": datetime.fromtimestamp(grid_end, tz=UTC),
+                    },
+                )
+            ).all()
+            if seconds <= _TRACED_SECONDS
+            else []
+        )
         slowest = (
             await session.execute(
                 text(
@@ -1079,13 +1154,17 @@ async def speed(
         lanes.setdefault(p.model, []).append(
             {
                 "at_ms": _ms(p.started_at),
+                "first_token_ms": _ms(p.first_token_at),
                 "end_ms": _ms(p.ended_at),
                 "prefill_tps": _f(p.prefill_tps),
                 "decode_tps": _f(p.decode_tps),
             }
         )
+    decode = _decode_columns(list(traced), grid_start, step, buckets)
     return {
         "start_ms": _ms(start),
+        "grid_start_ms": round(grid_start * 1000),
+        "step_ms": round(step * 1000),
         "models": [
             {
                 "model": m.model,
@@ -1098,6 +1177,7 @@ async def speed(
                 "input_tokens": int(m.input_tokens or 0),
                 "output_tokens": int(m.output_tokens or 0),
                 "points": lanes.get(m.model, []),
+                "decode_cols": decode.get(m.model),
             }
             for m in models
         ],

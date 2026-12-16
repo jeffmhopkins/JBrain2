@@ -143,7 +143,7 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   );
   const speed = useWindowPoll<CallSpeed | null>(
     range.seconds,
-    api.opsVitalsSpeed,
+    (s) => api.opsVitalsSpeed(s, range.buckets),
     null,
     Math.max(range.pollMs, 5000),
   );
@@ -357,12 +357,16 @@ function VitalsPlot({
     running,
     { startMs, stepMs, n: columns.length },
     now - offset,
+    speed !== null && lead?.decode_cols != null
+      ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
+      : null,
   );
   // The tip reads what the line drew, a running call included.
   const tipPoints = [
     ...points,
     ...running.map((c) => ({
       at_ms: c.started_ms,
+      first_token_ms: c.first_token_ms,
       end_ms: now - offset,
       prefill_tps: c.prefill_tps,
       decode_tps: c.decode_tps,
@@ -483,7 +487,7 @@ function VitalsPlot({
         Colors split the reading by how long each feature held a model or a render; gray is GPU work
         none accounts for, like a model loading.
         {lead !== null &&
-          " The lines are each call's prefill (the prompt read fresh) and decode (the answer written), each on its own scale; a chip is the newest, dashed while a call runs. The row holds the range's medians."}
+          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
       </p>
     </section>
   );
@@ -527,6 +531,7 @@ export function withFreshCalls(
     if (prefill === null && decode === null) continue;
     fresh.push({
       at_ms: c.started_ms,
+      first_token_ms: c.first_token_ms,
       end_ms: c.ended_ms,
       prefill_tps: prefill,
       decode_tps: decode,
