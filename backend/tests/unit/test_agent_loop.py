@@ -2997,6 +2997,23 @@ async def test_a_looped_round_is_retried_once_with_a_note() -> None:
     assert acc.answer_text == "the song"
 
 
+async def test_a_plan_call_padded_with_empty_subtasks_is_stopped_and_retried() -> None:
+    """Owner, 2026-12-16: a plan call that kept appending empty sub-tasks t1.19, t1.20, ...
+    is stopped before it runs, like a looped round, and the round is tried again."""
+    padding = [{"id": f"t1.{n}", "title": "", "status": "todo"} for n in range(1, 40)]
+    runaway = {"tasks": [{"id": "t1", "title": "Get the photos", "subtasks": padding}]}
+    turns = [
+        LlmTurn("", (ToolCall("c1", "plan", runaway),), "tool_use", LlmUsage(10, 5)),
+        LlmTurn("the plan", (), "end_turn", LlmUsage(10, 3)),
+    ]
+    router, fake = stream_router_with(turns)
+    events = await collect(AgentLoop(router, registry_with()))
+    assert LoopStoppedEvent(retrying=True) in events
+    assert DoneEvent(stop_reason="end_turn") in events
+    assert not [e for e in events if isinstance(e, ToolResultEvent)]
+    assert "stuck repeating" in fake.stream_calls[1]["messages"][-1].text
+
+
 async def test_a_second_loop_in_a_turn_ends_it() -> None:
     turns = [
         LlmTurn("", (), "repetition", LlmUsage(10, 5)),

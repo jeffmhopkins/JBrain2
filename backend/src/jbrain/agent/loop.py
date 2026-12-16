@@ -58,6 +58,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
+from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
 from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
 from jbrain.agent.transcript_accumulator import RoundRecord
@@ -70,6 +71,7 @@ from jbrain.llm import (
     LlmMessage,
     LlmRouter,
     LlmTurn,
+    LlmUsage,
     LlmVideo,
     ReasoningChunk,
     TextChunk,
@@ -808,6 +810,24 @@ def _step_message(turn: LlmTurn, reasoning: str | None = None) -> AssistantMessa
         tool_calls=turn.tool_calls,
         reasoning=turn.reasoning if reasoning is None else reasoning,
         reasoning_model=turn.model,
+    )
+
+
+async def _aclose(stream: object) -> None:
+    """Close a router stream early, so its request is dropped and its slot freed now."""
+    aclose = getattr(stream, "aclose", None)
+    if aclose is not None:
+        await aclose()
+
+
+def _runaway_turn(input_tokens: int, streamed_chars: int) -> LlmTurn:
+    """The turn a round stopped on runaway task-list arguments ends as: a `repetition` with no
+    calls, its usage an estimate since a dropped stream reports none."""
+    return LlmTurn(
+        text="",
+        tool_calls=(),
+        stop_reason="repetition",
+        usage=LlmUsage(input_tokens, streamed_chars // _CHARS_PER_TOKEN),
     )
 
 
@@ -1577,7 +1597,7 @@ class AgentLoop:
                 messages=[_prompt_message(m) for m in sent],
                 tools=[t.name for t in tools],
             )
-            async for part in self._router.converse_stream(
+            stream = self._router.converse_stream(
                 self._task,
                 system=system_prompt,
                 messages=sent,
@@ -1589,7 +1609,9 @@ class AgentLoop:
                 spec_override=self._model_override,
                 **self._slot_pin,
                 **self._conversation,
-            ):
+            )
+            task_lists = TaskListWatch()
+            async for part in stream:
                 if isinstance(part, TextChunk):
                     # A stray wrong-language word is held back and repaired before it streams.
                     text = await guard.feed(prose.text(part.text)) if part.text else ""
@@ -1619,6 +1641,14 @@ class AgentLoop:
                     # itself still runs only once the round's turn carries it whole.
                     for delta in args_stream.feed(part):
                         yield delta
+                    if task_lists.feed(part):
+                        # Stopped as the router stops a loop, so the round is retried once
+                        # with the loop note and nothing of it runs.
+                        with contextlib.suppress(Exception):
+                            await _aclose(stream)
+                        log.warning("agent.task_list_runaway", task=self._task, run_id=run_id)
+                        turn = _runaway_turn(last_real_input, streamed_chars)
+                        break
                 else:
                     turn = part
                 # Throttled live-meter tick: count streamed content (answer, thinking and tool
