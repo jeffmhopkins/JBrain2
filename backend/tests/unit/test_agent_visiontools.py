@@ -305,14 +305,23 @@ async def test_an_id_under_the_wrong_list_still_finds_its_image(monkeypatch) -> 
         asked.append((image_id, attachment_id))
         if attachment_id == "att1":
             return photo, "sha"
-        return f"No image {image_id or attachment_id} in this chat."
+        if attachment_id:
+            return f"No attachment {attachment_id} in this chat."
+        return f"No image {image_id} in this chat."
 
-    tool, ctx = _view_harness(monkeypatch, True, {})
+    _, ctx = _view_harness(monkeypatch, True, {})
     monkeypatch.setattr("jbrain.agent.visiontools.resolve_source", _resolve)
-    tool = build_compare_handlers(*[None] * 5)["view_images"]  # type: ignore[arg-type]
-    out = await tool({"image_ids": ["att1"], "region": [0, 0, 500, 500]}, ctx)
+    handlers = build_compare_handlers(*[None] * 5)  # type: ignore[arg-type]
+    out = await handlers["view_images"]({"image_ids": ["att1"], "region": [0, 0, 500, 500]}, ctx)
     assert isinstance(out, ToolOutput) and len(out.images) == 1
     assert asked == [("att1", ""), ("", "att1")]
+    # A miss under both kinds reports the kind the model asked for.
+    missed = await handlers["view_images"]({"image_ids": ["gone"]}, ctx)
+    assert str(missed) == "No image gone in this chat."
+    # compare_images resolves through the same path.
+    asked.clear()
+    await handlers["compare_images"]({"image_ids": ["att1", "gone"], "prompt": "same?"}, ctx)
+    assert asked[:2] == [("att1", ""), ("", "att1")]
 
 
 async def test_a_miss_is_labelled_on_its_row(monkeypatch) -> None:

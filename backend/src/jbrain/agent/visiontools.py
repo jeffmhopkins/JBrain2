@@ -178,8 +178,8 @@ def build_compare_handlers(
             if isinstance(source, str):
                 # An id under the other list is still the image it names: Qwen4 put the owner's
                 # photo in image_ids, and six zooms missed before it moved the id (2026-12-16).
-                # Both are uuids looked up under the chat's own scope, so trying the other kind
-                # cannot reach anything a correct call could not.
+                # Each kind keeps its own scoping (a made image owner-wide, an attachment this
+                # chat's), so the swap reaches nothing a correctly typed call could not.
                 other = await _resolve_one(attachment_id, image_id, ctx)
                 if isinstance(other, str):
                     return source  # a clean miss — no spend
