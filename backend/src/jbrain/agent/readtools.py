@@ -239,8 +239,9 @@ async def _ready(names: frozenset[str]) -> Collection[str]:
 # jerv's deterministic OCR read (docs/plans/RAPIDOCR_PLAN.md), present only when the
 # RapidOCR sidecar is configured; otherwise the `ocr` sidecar is dropped.
 OPTIONAL_OCR_TOOL = frozenset({"ocr"})
-# jerv's AI-image check over the on-box `aidetect` sidecar, dropped when it isn't configured.
-OPTIONAL_AIDETECT_TOOL = frozenset({"check_ai_image"})
+# jerv's AI-image and AI-text checks over the on-box `aidetect` sidecar, dropped when it
+# isn't configured.
+OPTIONAL_AIDETECT_TOOL = frozenset({"check_ai_image", "check_ai_text"})
 # jerv's URL-sourced stream/video analysis sidecar, dropped from the registry when
 # ffmpeg OR yt-dlp is absent (docs/archive/STREAM_ANALYSIS_PLAN.md).
 OPTIONAL_STREAM_TOOL = frozenset({"analyze_stream"})

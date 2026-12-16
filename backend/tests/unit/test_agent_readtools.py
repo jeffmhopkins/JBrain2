@@ -1626,6 +1626,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "fc59a103e672c382205eaf1e1143a07896a56b17bbe0458590a478191e35f8a9",
         ),
+        "check_ai_text.tool": (
+            "check_ai_text",
+            1,
+            "79c14dfa4b575705129a49c52f2da2d2b20557c018dd9c71e3e9e6062c44bf5e",
+        ),
         "query_server_metrics.tool": (
             "query_server_metrics",
             3,

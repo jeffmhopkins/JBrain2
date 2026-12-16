@@ -10,7 +10,7 @@ FROM scratch AS weights
 #
 # Fetched in a stage of their own, FROM scratch, so the weekly base-image refresh (which
 # rebuilds every layer on a new python base) copies them from the build cache instead of
-# downloading ~1.5 GB again.
+# downloading ~3.2 GB again.
 #
 # Smaug-AI-Image-Detector (Apache-2.0), revision c7c95951.
 ARG SMAUG=https://huggingface.co/abacusai/Smaug-AI-Image-Detector/resolve/c7c95951e04a87b884a4ad479401b1128c3903bd
@@ -33,6 +33,16 @@ ADD --checksum=sha256:b09918c3838ef3b9dbd7057b0a8d382eced8fa06363ed62a5f60abe65c
 ARG GPTTRACE=https://huggingface.co/nakas/gpttrace-img-v7/resolve/a77e13dfb7486a11303844cc570337dc0771e8fa
 ADD --checksum=sha256:879949bf015d0e2556d26f54eb588ed60097dba15b25cd5e3dfc5627c99019d2 ${GPTTRACE}/onnx/model_fp16w.onnx /models/gpttrace/model.onnx
 ADD --checksum=sha256:18674f3667250ed2ba56ba8c3526045566af6eaccb77097b84e18065a30ea9d0 ${GPTTRACE}/config.json /models/gpttrace/config.json
+#
+# Desklib AI Text Detector v1.01 (MIT), revision 5fdea974: DeBERTa-v3-large, fp32.
+ARG DESKLIB=https://huggingface.co/desklib/ai-text-detector-v1.01/resolve/5fdea974cd4287c61674951ec78803aa274e2fb7
+ADD --checksum=sha256:c024a1704c65f5a4bffeda58745c58fc0ed67d6ca07b158b068a257238815265 ${DESKLIB}/model.safetensors /models/desklib/model.safetensors
+ADD --checksum=sha256:a9512ad54a256ca2e26bb16336cfcaa7c93d071a8667c659044003ef3973a9e2 ${DESKLIB}/config.json /models/desklib/config.json
+ADD --checksum=sha256:dc046d04c9b0ada7ae6f1dc89c465801799acdf0c9a6aab8c15a1b2d5ca4e91f ${DESKLIB}/added_tokens.json /models/desklib/added_tokens.json
+ADD --checksum=sha256:9463f61e1b109a8eb4688b829260d7c6b1e6dff04c98ff7269bb89e2b92369b9 ${DESKLIB}/special_tokens_map.json /models/desklib/special_tokens_map.json
+ADD --checksum=sha256:c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd ${DESKLIB}/spm.model /models/desklib/spm.model
+ADD --checksum=sha256:5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964 ${DESKLIB}/tokenizer.json /models/desklib/tokenizer.json
+ADD --checksum=sha256:e6c4c771911c211618a2d46488dc7e9e499f051773cd4ff4faeca6fe55fdf569 ${DESKLIB}/tokenizer_config.json /models/desklib/tokenizer_config.json
 
 FROM python:3.13-slim
 
