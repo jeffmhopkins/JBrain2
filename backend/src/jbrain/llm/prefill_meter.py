@@ -26,9 +26,10 @@ exactly when there is something to show. The vitals frame takes the latest readi
 waiting; the sampler runs while anyone keeps asking and stops a few seconds after they stop.
 The vitals ring asks every second for the life of the process, so the prefill has a
 one-second history like the GPU load; while the engine cannot be reached at all the sampler
-backs off to a read every half minute rather than knocking (and logging) every second. Models are read concurrently, so one slow
-model cannot hold the others back. Each slot's reading is timed at the moment its reply
-landed, which is right after the batch it reports finished.
+backs off to a read every half minute rather than knocking (and logging) every second.
+Models are read concurrently, so one slow model cannot hold the others back. Each slot's
+reading is timed at the moment its reply landed, which is right after the batch it reports
+finished.
 
 Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
 reports no speed rather than raising into the stream that carries it."""
