@@ -243,6 +243,56 @@ export function TrackPlayerView({
   bars?: number;
   small?: boolean;
 }): ReactNode {
+  return (
+    <div className="muplayer">
+      <TrackPlayButton track={track} player={player} small={small} />
+      <TrackWave track={track} player={player} bars={bars} />
+    </div>
+  );
+}
+
+/** The round play/pause button; with `coverUrl` it wears the track's cover under a scrim. */
+export function TrackPlayButton({
+  track,
+  player,
+  small = false,
+  coverUrl = null,
+}: {
+  track: GeneratedMusicOut;
+  player: TrackPlayer;
+  small?: boolean;
+  coverUrl?: string | null;
+}): ReactNode {
+  const playing = player.now.id === track.id && player.now.playing;
+  return (
+    <button
+      type="button"
+      className={`mupp${small ? " sm" : ""}${coverUrl ? " mucovered" : ""}`}
+      style={coverUrl ? { backgroundImage: `url(${coverUrl})` } : undefined}
+      onClick={() => player.toggle(track)}
+      aria-label={playing ? "Pause" : "Play"}
+    >
+      {playing ? (
+        <PauseSolidIcon size={small ? 18 : 22} />
+      ) : (
+        <PlaySolidIcon size={small ? 18 : 22} />
+      )}
+    </button>
+  );
+}
+
+/** The waveform scrubber, with the playhead and length under it unless `times` is off. */
+export function TrackWave({
+  track,
+  player,
+  bars = 56,
+  times = true,
+}: {
+  track: GeneratedMusicOut;
+  player: TrackPlayer;
+  bars?: number;
+  times?: boolean;
+}): ReactNode {
   const { now } = player;
   const mine = now.id === track.id;
   const length = (mine ? now.duration : null) ?? track.durationS;
@@ -265,74 +315,61 @@ export function TrackPlayerView({
     event.preventDefault();
   }
 
-  const playing = mine && now.playing;
   return (
-    <div className="muplayer">
-      <button
-        type="button"
-        className={`mupp${small ? " sm" : ""}`}
-        onClick={() => player.toggle(track)}
-        aria-label={playing ? "Pause" : "Play"}
+    <div className="mupw">
+      <div
+        className="muwave"
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(length)}
+        aria-valuenow={Math.round(t)}
+        aria-valuetext={`${fmtTime(t)} of ${fmtTime(length)}`}
+        onPointerDown={(e) => {
+          dragging.current = true;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          at(e);
+        }}
+        onPointerMove={(e) => dragging.current && at(e)}
+        onPointerUp={() => {
+          dragging.current = false;
+        }}
+        onPointerCancel={() => {
+          dragging.current = false;
+        }}
+        onKeyDown={onKey}
       >
-        {playing ? (
-          <PauseSolidIcon size={small ? 18 : 22} />
-        ) : (
-          <PlaySolidIcon size={small ? 18 : 22} />
-        )}
-      </button>
-      <div className="mupw">
-        <div
-          className="muwave"
-          role="slider"
-          tabIndex={0}
-          aria-label="Seek"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(length)}
-          aria-valuenow={Math.round(t)}
-          aria-valuetext={`${fmtTime(t)} of ${fmtTime(length)}`}
-          onPointerDown={(e) => {
-            dragging.current = true;
-            e.currentTarget.setPointerCapture?.(e.pointerId);
-            at(e);
-          }}
-          onPointerMove={(e) => dragging.current && at(e)}
-          onPointerUp={() => {
-            dragging.current = false;
-          }}
-          onPointerCancel={() => {
-            dragging.current = false;
-          }}
-          onKeyDown={onKey}
+        <svg
+          viewBox={`0 0 ${bars * 4} 48`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          focusable="false"
         >
-          <svg
-            viewBox={`0 0 ${bars * 4} 48`}
-            preserveAspectRatio="none"
-            aria-hidden="true"
-            focusable="false"
-          >
-            {wave.map((v, i) => {
-              const h = Math.max(3, v * 48);
-              return (
-                <rect
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed-length decorative strip; the index IS the bar
-                  key={i}
-                  className={i < cut ? "on" : undefined}
-                  x={i * 4 + 0.5}
-                  y={(48 - h) / 2}
-                  width={2.6}
-                  height={h}
-                  rx={1.3}
-                />
-              );
-            })}
-          </svg>
-          {mine && <span className="muhead" style={{ left: `calc(${frac * 100}% - 1px)` }} />}
-        </div>
+          {wave.map((v, i) => {
+            const h = Math.max(3, v * 48);
+            return (
+              <rect
+                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed-length decorative strip; the index IS the bar
+                key={i}
+                className={i < cut ? "on" : undefined}
+                x={i * 4 + 0.5}
+                y={(48 - h) / 2}
+                width={2.6}
+                height={h}
+                rx={1.3}
+              />
+            );
+          })}
+        </svg>
+        {mine && <span className="muhead" style={{ left: `calc(${frac * 100}% - 1px)` }} />}
+      </div>
+      {times && (
         <div className="mutime">
           <span>{fmtTime(t)}</span>
           <span>{fmtTime(length)}</span>
         </div>
-      </div>
+      )}
     </div>
   );
 }

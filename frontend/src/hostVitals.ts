@@ -79,8 +79,9 @@ export interface VitalsSample {
   at: number;
   gpu: number | null;
   tps: number | null;
-  /** Prefill speed in tokens/sec while the box is reading a prompt, measured on the box.
-   *  Optional because only the live stream knows it: a seeded second never carries one. */
+  /** Prefill speed in tokens/sec while the box is reading a prompt, measured on the box and
+   *  kept in its one-second ring, so a seeded second carries it too. Optional because an
+   *  older box sent it only on the live stream. */
   prefill?: number | null;
 }
 
@@ -137,6 +138,9 @@ function trackClockOffset(stampedAt: number, arrivedAt: number): void {
 interface BoxSample {
   at_ms: number;
   gpu: number | null;
+  /** The box-wide prefill speed that second, kept beside the reading by the box; absent
+   *  from a box that does not keep it. */
+  prefill?: number | null;
 }
 
 /** The samples in a frame, or an empty list for anything that isn't one. A box that
@@ -148,7 +152,14 @@ function frameSamples(raw: unknown): BoxSample[] {
     const at = (entry as { at_ms?: unknown })?.at_ms;
     if (typeof at !== "number" || !Number.isFinite(at)) return [];
     const gpu = (entry as { gpu?: unknown })?.gpu;
-    return [{ at_ms: at, gpu: typeof gpu === "number" && Number.isFinite(gpu) ? gpu : null }];
+    const sample: BoxSample = {
+      at_ms: at,
+      gpu: typeof gpu === "number" && Number.isFinite(gpu) ? gpu : null,
+    };
+    if (entry !== null && typeof entry === "object" && "prefill" in entry) {
+      sample.prefill = rate((entry as { prefill?: unknown }).prefill);
+    }
+    return [sample];
   });
 }
 
@@ -262,12 +273,13 @@ function remember(
     // timers drifting against each other. It is a rolling browser-side measure with no
     // history to look up, so a sample the box is only now catching us up on carries the
     // rate as it is — true within a second or two, and closer than a hole would be.
-    // The prefill speed is the frame's, like the token rate: a current reading, not history.
+    // The prefill speed is the box's own for that second when it keeps one, so a sample it
+    // is catching us up on carries what was read then; an older box only has the frame's.
     append({
       at: sample.at_ms + clockOffset,
       gpu: sample.gpu,
       tps: currentTokenRate(),
-      prefill,
+      prefill: sample.prefill !== undefined ? sample.prefill : prefill,
     });
   }
 }
@@ -295,7 +307,9 @@ function append(sample: VitalsSample): void {
  *  Only samples OLDER than what this session already holds are taken: the live stream
  *  is the authority for anything it has seen, and its samples carry the token rate,
  *  which the server never sees (that is measured in the browser off the chat stream). */
-export function seedVitalsHistory(seeds: { at_ms: number; gpu: number | null }[]): void {
+export function seedVitalsHistory(
+  seeds: { at_ms: number; gpu: number | null; prefill?: number | null }[],
+): void {
   const now = Date.now();
   // Seeds are stamped by the SERVER's clock and bucketed against the browser's, so they
   // go through the same offset the live frames do — otherwise the two halves of one trace
@@ -303,7 +317,7 @@ export function seedVitalsHistory(seeds: { at_ms: number; gpu: number | null }[]
   // a several-seconds-old peak in the newest column and draw it as the current reading,
   // which the `<= now` filter is here to refuse.
   const usable = seeds
-    .map((s) => ({ at: s.at_ms + clockOffset, gpu: s.gpu }))
+    .map((s) => ({ at: s.at_ms + clockOffset, gpu: s.gpu, prefill: s.prefill ?? null }))
     .filter((s) => s.at <= now);
   if (usable.length === 0) return;
 
@@ -316,7 +330,9 @@ export function seedVitalsHistory(seeds: { at_ms: number; gpu: number | null }[]
     const second = Math.floor(seed.at / 1000);
     // A sample this session saw wins: it carries the token rate, which the server
     // never sees, and its timestamp is on the clock the plot buckets against.
-    if (!held.has(second)) held.set(second, { at: seed.at, gpu: seed.gpu, tps: null });
+    if (!held.has(second)) {
+      held.set(second, { at: seed.at, gpu: seed.gpu, tps: null, prefill: seed.prefill });
+    }
   }
   const merged = [...held.values()].sort((a, b) => a.at - b.at);
   history.length = 0;

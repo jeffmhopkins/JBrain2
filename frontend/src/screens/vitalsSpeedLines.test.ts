@@ -107,7 +107,7 @@ describe("buildSpeedLines", () => {
       grid,
       100_000,
       // Read on a grid one column earlier: shifted onto this one.
-      { startMs: -10_000, stepMs: 10_000, values: [null, 44, 40, null, 30] },
+      { decode: { startMs: -10_000, stepMs: 10_000, values: [null, 44, 40, null, 30] } },
     );
     // Columns 0, 1 and 3 from the reading; column 2 had none, so the call's own 40 stands in.
     expect(steps(decode.d).map(([a]) => a)).toEqual([0, 1, 2, 3]);
@@ -130,17 +130,43 @@ describe("buildSpeedLines", () => {
       grid,
       95_000,
       // Column 2's call was too short to time per column, and the read predates column 9.
-      { startMs: 0, stepMs: 10_000, values: [44, null, null, null, null, null, null, null, 26] },
+      {
+        decode: {
+          startMs: 0,
+          stepMs: 10_000,
+          values: [44, null, null, null, null, null, null, null, 26],
+        },
+      },
     );
     expect(steps(decode.d).map(([a]) => a)).toEqual([0, 2]);
     expect(steps(decode.live).map(([a]) => a)).toEqual([8, 9]);
   });
 
+  it("draws prefill from the box's per-second meter, leading the chip while it reads", () => {
+    const { prefill } = buildSpeedLines(
+      // A call whose reading spans columns 0 and 1 at an average of 400.
+      [pt(0, 30_000, 400, 40, 20_000)],
+      [],
+      grid,
+      100_000,
+      {
+        prefill: {
+          startMs: 0,
+          stepMs: 10_000,
+          // The meter saw it slow as the prompt grew; a later prompt is being read now.
+          values: [600, 300, null, null, null, null, null, null, null, 520],
+          now: 520,
+        },
+      },
+    );
+    expect(steps(prefill.d).map(([a]) => a)).toEqual([0, 1]);
+    expect(steps(prefill.live).map(([a]) => a)).toEqual([9]);
+    expect(prefill.last).toBe(520);
+  });
+
   it("ignores a per-column reading cut for another range", () => {
     const { decode } = buildSpeedLines([pt(0, 9000, null, 40)], [], grid, 100_000, {
-      startMs: 0,
-      stepMs: 60_000,
-      values: [10, 10],
+      decode: { startMs: 0, stepMs: 60_000, values: [10, 10] },
     });
     expect(decode.last).toBe(40);
     expect(steps(decode.d)).toEqual([[0, 1]]);

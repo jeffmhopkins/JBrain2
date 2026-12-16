@@ -818,20 +818,6 @@ _QWEN4_RUNTIME_OVERHEAD_GB = 2.0
 _QWEN4_CHECKPOINT_GB = 0.07
 
 
-def _without_flag(args: tuple[str, ...], flag: str) -> tuple[str, ...]:
-    """`args` minus `flag` and the value after it."""
-    out: list[str] = []
-    skip = False
-    for a in args:
-        if skip:
-            skip = False
-        elif a == flag:
-            skip = True
-        else:
-            out.append(a)
-    return tuple(out)
-
-
 def _qwen4(
     *,
     model_id: str,
@@ -861,10 +847,10 @@ def _qwen4(
         variant=variant,
         size_gb=size_gb,
         note=note,
-        # #33626 gives video only a template placeholder; set once Q3 has sent a clip.
-        supports_video=False,
-        # No video is sent to it yet, so no server-wide video rate either.
-        extra_server_args=_without_flag(flash_next.extra_server_args, "--video-fps"),
+        # Measured on the box (2026-12-16): a 13 s phone clip sent as an `input_video` part
+        # came back described in order with its cut times (11.6k prompt tokens at the
+        # engine's default rate, 44 s). The engine's 1 fps rate is kept from Flash-Next.
+        supports_video=True,
         thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
         template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
         # The model card turns `preserve_thinking` on by default: the model expects to see its

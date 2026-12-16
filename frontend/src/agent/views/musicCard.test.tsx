@@ -28,6 +28,11 @@ function show(data: Record<string, unknown>) {
   );
 }
 
+// Everything but play and the scrubber lives in the card's ⋯ sheet.
+function actions(): void {
+  fireEvent.click(screen.getByRole("button", { name: "Track actions" }));
+}
+
 const urlApi = URL as unknown as Record<string, unknown>;
 
 describe("generated_music card", () => {
@@ -65,14 +70,15 @@ describe("generated_music card", () => {
     Reflect.deleteProperty(urlApi, "revokeObjectURL");
   });
 
-  it("shows the track's frame and keeps the prompt behind details", () => {
+  it("shows the length and tempo, and keeps the frame and prompt in the sheet", () => {
     show(card({ timesignature: "6" }));
     expect(screen.getByText("1:30", { selector: "b" })).toBeInTheDocument();
     expect(screen.getByText("84 BPM")).toBeInTheDocument();
+    expect(screen.queryByText("D minor")).toBeNull();
+    expect(screen.queryByText(/warm analog pads/)).toBeNull();
+    actions();
     expect(screen.getByText("D minor")).toBeInTheDocument();
     expect(screen.getByText("6/8")).toBeInTheDocument();
-    expect(screen.queryByText(/warm analog pads/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(screen.getByText(/warm analog pads/)).toBeInTheDocument();
     expect(screen.getByText("seed 418230")).toBeInTheDocument();
     expect(screen.getByText("ACE-Step 1.5")).toBeInTheDocument();
@@ -91,7 +97,8 @@ describe("generated_music card", () => {
   it("loops when Loop is on", () => {
     const { container } = show(card());
     const audio = container.querySelector("audio") as HTMLAudioElement;
-    const loop = screen.getByRole("button", { name: "Loop" });
+    actions();
+    const loop = screen.getByRole("button", { name: /Loop/ });
     expect(audio.loop).toBe(false);
     fireEvent.click(loop);
     expect(loop).toHaveAttribute("aria-pressed", "true");
@@ -118,17 +125,18 @@ describe("generated_music card", () => {
       name = this.download;
     });
     show(card());
+    actions();
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(name).toBe("ambient-418230.mp3");
   });
 
-  it("shows a song's words behind details", () => {
+  it("shows a song's words in the sheet", () => {
     show(
       card({ lyrics: "[Verse]\nThe kettle sings", language: "en", model: "ace-step-1.5-xl-turbo" }),
     );
+    actions();
     expect(screen.getByText("sung · en")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     expect(screen.getByText(/The kettle sings/)).toBeInTheDocument();
     expect(screen.getByText("ACE-Step 1.5 XL")).toBeInTheDocument();
   });
@@ -136,10 +144,9 @@ describe("generated_music card", () => {
   it("says so when the download cannot be fetched", async () => {
     vi.mocked(api.fetchMusicAudio).mockRejectedValue(new Error("offline"));
     show(card());
+    actions();
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
-    expect(await screen.findByRole("button", { name: /Download failed/ })).toHaveTextContent(
-      "Retry",
-    );
+    expect(await screen.findByRole("button", { name: "Download failed, retry" })).toBeEnabled();
   });
 
   it("opens a seamless loop with Loop on and downloads it as FLAC", async () => {
@@ -151,7 +158,8 @@ describe("generated_music card", () => {
     });
     const { container } = show(card({ loop_bars: 8, media_type: "audio/flac", duration_s: 16 }));
     expect(screen.getByText("seamless loop · 8 bars")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Loop" })).toHaveAttribute("aria-pressed", "true");
+    actions();
+    expect(screen.getByRole("button", { name: /Loop/ })).toHaveAttribute("aria-pressed", "true");
     expect((container.querySelector("audio") as HTMLAudioElement).loop).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(name).toBe("ambient-418230-loop.flac"));
@@ -165,8 +173,9 @@ describe("generated_music card", () => {
       .mockResolvedValue({ inLibrary: true } as never);
     show(card());
     await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalledWith(id));
+    actions();
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
+    expect(await screen.findByText("In library")).toBeInTheDocument();
     expect(file).toHaveBeenCalledWith(id, { inLibrary: true });
     expect(screen.queryByRole("button", { name: "Add to library" })).toBeNull();
   });
@@ -174,27 +183,31 @@ describe("generated_music card", () => {
   it("shows a track already added as in the library", async () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true } as never);
     show(card());
-    expect(await screen.findByLabelText("In library")).toBeInTheDocument();
+    await waitFor(() => expect(api.getGeneratedMusic).toHaveBeenCalled());
+    actions();
+    expect(await screen.findByText("In library")).toBeInTheDocument();
   });
 
   it("says so when the add fails, and lets it be tried again", async () => {
     vi.spyOn(api, "fileGeneratedMusic").mockRejectedValue(new Error("offline"));
     show(card());
+    actions();
     fireEvent.click(screen.getByRole("button", { name: "Add to library" }));
-    expect(await screen.findByRole("button", { name: /Add failed, retry/ })).toHaveTextContent(
-      "Retry",
-    );
+    expect(await screen.findByRole("button", { name: "Add failed, retry" })).toBeEnabled();
   });
 
-  it("draws a cover on demand and shows it on the card", async () => {
+  it("draws a cover on demand and puts it on the play button", async () => {
     const id = "0a1b2c3d-0000-4000-8000-0000000000dd";
     const make = vi.spyOn(api, "makeMusicCover").mockResolvedValue({ cover: true } as never);
     vi.spyOn(api, "fetchMusicCover").mockResolvedValue(new Blob(["png"]));
     show(card());
-    expect(screen.queryByRole("img", { name: "Cover art" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Play" })).not.toHaveClass("mucovered");
+    actions();
     fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
     expect(screen.getByRole("button", { name: /Drawing…/ })).toBeDisabled();
-    expect(await screen.findByRole("img", { name: "Cover art" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Play" })).toHaveClass("mucovered"),
+    );
     expect(make).toHaveBeenCalledWith(id);
     expect(screen.getByRole("button", { name: /New cover/ })).toBeInTheDocument();
   });
@@ -203,7 +216,9 @@ describe("generated_music card", () => {
     vi.mocked(api.getGeneratedMusic).mockResolvedValue({ inLibrary: true, cover: true } as never);
     vi.spyOn(api, "fetchMusicCover").mockResolvedValue(new Blob(["png"]));
     show(card({ music_id: "0a1b2c3d-0000-4000-8000-0000000000ee" }));
-    expect(await screen.findByRole("img", { name: "Cover art" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Play" })).toHaveClass("mucovered"),
+    );
   });
 
   it("says why when the cover can't be drawn now", async () => {
@@ -211,8 +226,9 @@ describe("generated_music card", () => {
       new ApiError(409, "The box is rendering something else; make the cover once that's done."),
     );
     show(card());
+    actions();
     fireEvent.click(screen.getByRole("button", { name: /Make cover/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/rendering something else/);
+    expect((await screen.findAllByRole("alert"))[0]).toHaveTextContent(/rendering something else/);
     expect(screen.getByRole("button", { name: /Make cover/ })).not.toBeDisabled();
   });
 
@@ -237,12 +253,12 @@ describe("generated_music card", () => {
     expect(screen.getByText("Last Shuttle Out")).toBeInTheDocument();
   });
 
-  it("an older card without a name shows no heading", () => {
+  it("an older card without a name is headed by its first style tag", () => {
     const { container } = show(card());
-    expect(container.querySelector(".tv-music-title")).toBeNull();
+    expect(container.querySelector(".tv-music-title")).toHaveTextContent("ambient");
   });
 
-  it("shows a sung track's lyric check under its actions", async () => {
+  it("shows a sung track's lyric check as a badge and a lyric window", async () => {
     vi.spyOn(api, "getMusicLyrics").mockResolvedValue({
       version: 1,
       state: "done",
@@ -271,7 +287,41 @@ describe("generated_music card", () => {
       ],
     });
     show(card({ lyrics: "[Chorus]\nStay a while\nDon't go" }));
-    fireEvent.click(await screen.findByRole("button", { name: /Lyrics 50% · 1 skipped/ }));
+    expect(await screen.findByLabelText("Lyrics 50% sung, 1 skipped")).toBeInTheDocument();
+    // The window holds only lines that sounded, and opens the sheet with its lyric sheet open.
+    const window = screen.getByRole("button", { name: "Open the lyric sheet" });
+    expect(window).toHaveTextContent("Stay a while");
+    expect(window).not.toHaveTextContent("Don't go");
+    fireEvent.click(window);
+    expect(screen.getByRole("button", { name: /Lyrics 50% · 1 skipped/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
     expect(screen.getByText("1 line wasn't sung. Ask jerv for another take.")).toBeInTheDocument();
+    expect(api.getMusicLyrics).toHaveBeenCalledTimes(1);
+  });
+
+  it("badges a check still listening, and one that failed", async () => {
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({ version: 1, state: "running" });
+    show(card({ lyrics: "[Chorus]\nStay a while" }));
+    expect(await screen.findByText("Checking")).toBeInTheDocument();
+    cleanup();
+    vi.spyOn(api, "getMusicLyrics").mockResolvedValue({
+      version: 1,
+      state: "failed",
+      error: "The box was busy.",
+    });
+    show(card({ lyrics: "[Chorus]\nStay a while" }));
+    expect(await screen.findByText("Not checked")).toBeInTheDocument();
+    actions();
+    expect(screen.getByText("The box was busy.")).toBeInTheDocument();
+  });
+
+  it("closes the sheet on Escape", () => {
+    show(card());
+    actions();
+    expect(screen.getByRole("dialog", { name: "ambient" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

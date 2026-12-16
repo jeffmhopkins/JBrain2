@@ -357,9 +357,16 @@ function VitalsPlot({
     running,
     { startMs, stepMs, n: columns.length },
     now - offset,
-    speed !== null && lead?.decode_cols != null
-      ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
-      : null,
+    {
+      decode:
+        speed !== null && lead?.decode_cols != null
+          ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
+          : null,
+      // The live ranges plot the box's one-second ring, which keeps its prefill meter too.
+      prefill: range.live
+        ? prefillColumns(samples, startMs, stepMs, columns.length, offset, now)
+        : null,
+    },
   );
   // The tip names the calls the line drew, a running call included, by their own averages:
   // up to six hours the decode line itself reads the box's per-column output instead.
@@ -488,7 +495,7 @@ function VitalsPlot({
         Colors split the reading by how long each feature held a model or a render; gray is GPU work
         none accounts for, like a model loading.
         {lead !== null &&
-          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
+          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale; on 15m and 1h prefill is the box's own meter, every model it is reading for; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
       </p>
     </section>
   );
@@ -501,6 +508,46 @@ function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chip
     chip: line.last === null ? null : formatChip(line.last),
     chipY: line.lastY,
   };
+}
+
+/** How recent the newest one-second sample must be for its prefill to count as now. */
+const PREFILL_NOW_MS = 3000;
+
+/** The box's prefill meter, averaged per column over the seconds it was reading, from the
+ *  one-second samples the live ranges plot (box clock: a sample's `at` less the offset).
+ *  Box-wide like the meter: every slot of every model on the box. */
+export function prefillColumns(
+  samples: VitalsSample[],
+  startMs: number,
+  stepMs: number,
+  n: number,
+  offsetMs: number,
+  phoneNow: number,
+): { startMs: number; stepMs: number; values: (number | null)[]; now: number | null } {
+  const sum = new Array<number>(n).fill(0);
+  const count = new Array<number>(n).fill(0);
+  // One reading a second: a second offered twice (a reconnect) is not counted twice.
+  const seen = new Set<number>();
+  for (const s of samples) {
+    if (s.prefill == null) continue;
+    const second = Math.floor(s.at / 1000);
+    if (seen.has(second)) continue;
+    seen.add(second);
+    const i = Math.floor((s.at - offsetMs - startMs) / stepMs);
+    if (i < 0 || i >= n) continue;
+    sum[i] = (sum[i] ?? 0) + s.prefill;
+    count[i] = (count[i] ?? 0) + 1;
+  }
+  const newest = samples[samples.length - 1];
+  const now =
+    newest !== undefined && newest.prefill != null && phoneNow - newest.at <= PREFILL_NOW_MS
+      ? newest.prefill
+      : null;
+  const values = count.map((c, i) => (c > 0 ? (sum[i] ?? 0) / c : null));
+  // A read still going when a new column has just opened (its last second landed in the
+  // column before) is drawn in the newest column, where the chip says it is.
+  if (now !== null && n > 0 && values[n - 1] == null) values[n - 1] = now;
+  return { startMs, stepMs, values, now };
 }
 
 /** A chip holds four characters at most, so a thousands-fast prefill reads in k. */

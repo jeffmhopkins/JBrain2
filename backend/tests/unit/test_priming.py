@@ -12,7 +12,7 @@ from typing import Any, cast
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.readtools import OPTIONAL_CROP_TOOLS
-from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
+from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, VIDEO_REPLACED, ToolRegistry
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
 
@@ -77,8 +77,9 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     # the turn a real canvas-capable route would send.
     reg = _RecordingRegistry([])
     await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next")
-    # Only the on-request tools (jstream), which a real turn hides too until named.
-    assert set(reg.calls[0][3]) == set(ON_REQUEST)
+    # Only the on-request tools (jstream), which a real turn hides too until named, and
+    # analyze_video, which a model that watches video itself does not get.
+    assert set(reg.calls[0][3]) == set(ON_REQUEST) | VIDEO_REPLACED
 
 
 async def test_jerv_prime_spec_hides_the_canvas_pair_on_an_unqualified_model() -> None:

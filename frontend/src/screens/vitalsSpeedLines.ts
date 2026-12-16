@@ -41,11 +41,15 @@ interface Span {
   live: boolean;
 }
 
-/** Decode speed per column as the box read it from each call's output over time. */
-export interface DecodeColumns {
+/** A speed per column as the box measured it: decode from each call's output over time,
+ *  prefill from its once-a-second meter. Null where it measured nothing. */
+export interface MeasuredColumns {
   startMs: number;
   stepMs: number;
   values: (number | null)[];
+  /** The speed this second, when the measure is live (the box reading a prompt now): it
+   *  leads the chip and dashes the newest column. */
+  now?: number | null;
 }
 
 export function buildSpeedLines(
@@ -53,12 +57,12 @@ export function buildSpeedLines(
   running: ModelCall[],
   grid: { startMs: number; stepMs: number; n: number },
   boxNow: number,
-  decodeCols: DecodeColumns | null = null,
+  measured: { prefill?: MeasuredColumns | null; decode?: MeasuredColumns | null } = {},
 ): { prefill: SpeedLine; decode: SpeedLine } {
-  // A read for another range (still in flight after a switch) is not drawn on this grid.
-  const traced =
-    decodeCols !== null && Math.abs(decodeCols.stepMs - grid.stepMs) < 1 ? decodeCols : null;
   const line = (kind: "prefill" | "decode"): SpeedLine => {
+    // A read for another range (still in flight after a switch) is not drawn on this grid.
+    const given = measured[kind] ?? null;
+    const traced = given !== null && Math.abs(given.stepMs - grid.stepMs) < 1 ? given : null;
     const pick = (x: { prefill_tps: number | null; decode_tps: number | null }) =>
       kind === "prefill" ? x.prefill_tps : x.decode_tps;
     const spans: Span[] = [];
@@ -99,25 +103,21 @@ export function buildSpeedLines(
       }
     }
     const cols: { i: number; v: number; live: boolean }[] = [];
-    if (kind === "decode" && traced !== null) {
-      // The box's own reading of the writing, column by column: a call that slowed as its
-      // context grew sinks across its span instead of drawing one flat average.
+    const nowLive = traced?.now != null;
+    if (nowLive) live[grid.n - 1] = true;
+    if (traced !== null) {
+      // The box's own measure, column by column: a call that slowed as its context grew
+      // sinks across its span instead of drawing one flat average.
       // Where it has no reading (a call too short to time per column, a reply sent whole,
-      // a column newer than the last poll) the calls' own averages stand in, so no call
-      // drops off the line and a running call's tail never blinks out between polls.
+      // a column newer than the last poll, a stretch before the box kept it) the calls'
+      // own averages stand in, so no call drops off the line and a running call's tail
+      // never blinks out between polls.
       const shift = Math.round((traced.startMs - grid.startMs) / grid.stepMs);
       weight.forEach((w, i) => {
         const v = traced.values[i - shift] ?? null;
         if (v !== null) cols.push({ i, v, live: live[i] ?? false });
         else if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
       });
-      traced.values.forEach((v, j) => {
-        const i = j + shift;
-        if (v !== null && i >= 0 && i < grid.n && (weight[i] ?? 0) === 0) {
-          cols.push({ i, v, live: false });
-        }
-      });
-      cols.sort((a, b) => a.i - b.i);
     } else {
       weight.forEach((w, i) => {
         if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
@@ -147,12 +147,15 @@ export function buildSpeedLines(
     const lastFinished = spans
       .filter((s) => !s.live && s.end > grid.startMs)
       .sort((a, b) => b.end - a.end)[0];
-    const last = liveCall?.v ?? lastFinished?.v ?? null;
+    const last = (nowLive ? traced?.now : null) ?? liveCall?.v ?? lastFinished?.v ?? null;
+    // A read in progress sits at its own speed, not its column's average so far, so the
+    // chip's height matches its number.
+    const atY = nowLive && last !== null ? last : newest?.v;
     return {
       d,
       live: dashed,
       last,
-      lastY: newest === null ? null : Number(y(newest.v)),
+      lastY: atY === undefined ? null : Number(y(atY)),
     };
   };
   return { prefill: line("prefill"), decode: line("decode") };
