@@ -342,6 +342,12 @@ class _Shots:
             return None
         return shot
 
+    def forget_chat(self, ctx: ToolContext) -> None:
+        """Drop this chat's shots: after an act whose result went unseen, none of them is
+        what the screen shows now."""
+        chat = ctx.agent_session_id or ""
+        self._shots = {k: v for k, v in self._shots.items() if k[0] != chat}
+
     def newest(self, ctx: ToolContext) -> tuple[str, Shot] | None:
         """This chat's most recent live screenshot, with its id."""
         chat, now = ctx.agent_session_id or "", self._clock()
@@ -970,6 +976,7 @@ def build_jcontrol_handlers(
             after = await screenshot({"pc": via}, args, ctx, show=False, head=done, tool=look_tool)
         except Exception as exc:  # noqa: BLE001 - the act ran; a later catch would say it didn't
             log.warning("jcontrol.screen_after_failed", tool=tool, error=repr(exc))
+            shots.forget_chat(ctx)
             return ToolOutput(
                 f"{done}It ran, but the screen after it couldn't be captured. Take a"
                 " screenshot to see what it did before the next step.",
@@ -1042,9 +1049,10 @@ def build_jcontrol_handlers(
         except Exception as exc:  # noqa: BLE001 - the loop's generic error invites a retry
             log.warning("jcontrol.tool_error", action=action, tool=tool, error=repr(exc))
             out = ToolOutput(
-                f"Not done: {tool or action} failed inside JBrain, before it reached the PC."
-                " It will fail the same way if you try again: don't retry it; tell the owner"
-                " what you meant to do and that JControl's tool errored.",
+                f"{tool or action} failed inside JBrain and may not have reached the PC. It"
+                " will fail the same way if you try again: don't retry it; take a screenshot"
+                " to see where things stand, and tell the owner what you meant to do and that"
+                " JControl's tool errored.",
                 result_brief="internal error",
             )
         if not counted:

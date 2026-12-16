@@ -1645,7 +1645,7 @@ async def test_a_tool_that_errors_inside_jbrain_says_not_to_retry(
     handler, shot = await _first_shot(monkeypatch, secrets, fake, text_free=broken)
     call = {"action": "act", "tool": "type_text", "shot": shot, "text": "gmail.com"}
     out = await handler(call, _ctx())
-    assert "failed inside JBrain" in out and "don't retry" in out
+    assert "failed inside JBrain" in out and "don't retry" in out and "screenshot" in out
     assert out.result_brief == "internal error"
 
 
@@ -1777,6 +1777,9 @@ async def test_an_act_whose_screen_after_fails_says_it_ran(
     monkeypatch.setattr(jcontroltools, "persist_chat_image", broken)
     out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
     assert "Did key_press" in out and "It ran" in out and "nothing ran" not in out
+    # The shot from before it no longer frames a keyboard act.
+    out = await handler({"action": "act", "tool": "key_press", "keys": "enter"}, _ctx())
+    assert "act needs `shot`" in out
 
 
 async def test_without_a_run_id_failures_are_not_counted(
