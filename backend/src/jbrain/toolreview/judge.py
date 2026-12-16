@@ -18,6 +18,7 @@ import structlog
 
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
+from jbrain.toolreview.render import trim
 
 log = structlog.get_logger()
 
@@ -36,7 +37,9 @@ CATEGORIES: Final = frozenset(
 )
 SEVERITIES: Final = ("low", "medium", "high")
 VERDICTS: Final = ("clean", "minor", "problems")
-_TEXT_CHARS: Final = 300
+_TEXT_CHARS: Final = 600
+# The summary rides into the next window's prompt, so it keeps its own, tighter cap.
+_SUMMARY_CHARS: Final = 600
 
 
 @dataclass(frozen=True)
@@ -85,7 +88,7 @@ def _list(value: Any) -> list[Any]:
 
 
 def _text(value: Any) -> str:
-    return " ".join(str(value or "").split())[:_TEXT_CHARS]
+    return trim(str(value or ""), _TEXT_CHARS)
 
 
 def parse_window(parsed: Any, call_tools: dict[int, str]) -> Judgment:
@@ -140,7 +143,7 @@ def merge(parts: Sequence[Judgment]) -> Judgment:
         merged.windows += part.windows
         if VERDICTS.index(part.verdict) > VERDICTS.index(merged.verdict):
             merged.verdict = part.verdict
-    merged.summary = " ".join(p.summary for p in parts if p.summary)[: _TEXT_CHARS * 2]
+    merged.summary = " ".join(p.summary for p in parts if p.summary)[:_SUMMARY_CHARS]
     return merged
 
 

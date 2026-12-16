@@ -9,6 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 from jbrain.toolreview.render import (
+    CONTINUATION,
+    DEFERRED_NOTE,
     StoredTurn,
     build_turns,
     clip,
@@ -169,3 +171,20 @@ def test_scrubber_masks_known_people_whole_and_by_part() -> None:
     out = scrub("Quorra Smith asked; later quorra and TAMSIN, but Alan and Al stay.")
     assert out == "[person] asked; later [person] and [person], but Alan and Al stay."
     assert Scrubber()("Quorra") == "Quorra"
+
+
+def test_a_deferred_hand_off_and_its_continuation_read_as_by_design() -> None:
+    task = {"name": "analyze_stream", "ok": True, "summary": "Analyzing that video now"}
+    rows = [
+        _row(1, "user", "analyze the newest upload"),
+        _row(2, "assistant", "", [task], stop="deferred"),
+        # The finished result is handed back by the server, not stored as a user row.
+        _row(3, "assistant", "It covered the static fires."),
+    ]
+    first, second = build_turns(rows)
+    assert first.user == "analyze the newest upload" and second.user == CONTINUATION
+    assert ("no_answer", None) not in _codes(first)
+    text = "\n".join(turn_blocks([first, second], []))
+    assert DEFERRED_NOTE in text and CONTINUATION in text
+    # The same empty answer without the hand-off is still a turn that gave no answer.
+    assert ("no_answer", None) in _codes(_turn(_call(1), answer="", stop="end_turn"))

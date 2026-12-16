@@ -1,6 +1,6 @@
 ---
 name: agent.tool_review.report
-version: tool-review-writer-v2
+version: tool-review-writer-v3
 description: Writes the headline and a likely cause for each recurring tool-use mistake in the weekly review.
 # Declared because every prompt must; never passed to the router, which would then stop
 # following agent.turn to the box's own model.
@@ -13,7 +13,7 @@ output:
       headline:
         type: string
         description: Three sentences at most, the week's tool use in plain words, worst first.
-        maxLength: 600
+        maxLength: 1500
       patterns:
         type: array
         items:
@@ -25,7 +25,7 @@ output:
             likely_cause:
               type: string
               description: One or two sentences on why the agent keeps doing this, and where a fix would go (the tool's description, its arguments schema, the persona prompt, or a loop guard).
-              maxLength: 400
+              maxLength: 900
           required: [id, likely_cause]
     required: [headline, patterns]
 ---

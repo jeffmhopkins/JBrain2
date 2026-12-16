@@ -115,7 +115,8 @@ def _turn_flags(turn: Turn) -> list[Flag]:
             flags.append(Flag("burst", turn.index, None, f"{name} x{count}"))
     if turn.stop_reason in LIMIT_STOPS:
         flags.append(Flag("turn_limit", turn.index, None, turn.stop_reason or ""))
-    if turn.calls and not turn.answer.strip():
+    # A deferred turn ends on its hand-off to a background job by design.
+    if turn.calls and not turn.answer.strip() and turn.stop_reason != "deferred":
         flags.append(Flag("no_answer", turn.index, None, f"{len(turn.calls)} calls"))
     return flags
 

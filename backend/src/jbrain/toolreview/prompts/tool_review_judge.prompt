@@ -1,6 +1,6 @@
 ---
 name: agent.tool_review
-version: tool-review-judge-v2
+version: tool-review-judge-v3
 description: Reads one stored agent conversation (or one window of a long one) and finds where the model's tool-calling went wrong.
 # Declared because every prompt must; never passed to the router, which would then stop
 # following agent.turn to the box's own model.
@@ -72,6 +72,12 @@ Judge the calls, not the prose: style, tone and facts outside tool use are not y
 failed call is not a mistake when the agent read the error and adapted. A rule flag is a hint,
 not a verdict: list a flagged call under `dismissed` when the call was reasonable, for example
 a deliberate re-read after a write, or a sweep that is supposed to repeat one tool.
+
+Two kinds of turn are by design. A turn that ENDED handed off to a background job (deferred)
+stops right after starting the job, often with an empty answer: that is not gave_up or a
+missing answer. A turn whose message says it is a server-started continuation was fed input
+this log does not show, such as the finished job's result: facts its answer states may come
+from that input, so do not call them invented or a missed call on that ground alone.
 
 Be strict and concrete. Report each distinct mistake once, at the call where it happened, and
 keep `what_happened` and `should_have` to one plain sentence each that names the tool. Mark
