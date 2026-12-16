@@ -1,28 +1,36 @@
-// generated_music — jerv's generate_music card (docs/mocks/music-chat-card, the owner's pick
-// A "Player row", 2026-12-14): the Music launcher's own player in a chat frame. Play and a
-// seekable waveform, the musical frame on one line, Loop, Download and Add to library chips,
-// a Make cover chip (on demand, the Music screen's own cover path, owner 2026-12-14), and the
-// prompt, seed, model and render time behind a details toggle. jerv's tracks stay out
-// of the Music library until Add to library files one there (owner, 2026-12-14). Data-only slots
-// {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed, model, render_seconds,
-// lyrics, language, media_type, loop_bars}:
+// generated_music — jerv's generate_music card. Since the owner's pick G (2026-12-15) it is a
+// slim strip: play (wearing the cover once there is one), the title with the length, tempo and
+// the lyric check's badge, and a ⋯ that opens a sheet of everything else: Loop, Download, Add to
+// library (jerv's tracks stay out of the Music library until then), Make cover, the lyric
+// check's sheet and the prompt, frame, seed, model and render time. Under the strip the
+// seekable waveform, and for a sung track a three-line lyric window that rolls with the song
+// (pick G2). The earlier player-row card is mock A of docs/mocks/music-chat-card.
+// Data-only slots {music_id, title, prompt, duration_s, bpm, keyscale, timesignature, seed,
+// model, render_seconds, lyrics, language, media_type, loop_bars}:
 // the bytes come from the owner-only audio route by id (invariant #9, never a model URL).
-// A sung track adds the lyric check's chip and timed lyric sheet under its actions
-// (screens/LyricSheet.tsx, docs/mocks/lyric-check pick A).
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApiError, type GeneratedMusicOut, api, musicFileExt } from "../../api/client";
+import { Sheet } from "../../components/Sheet";
 import {
+  AlertTriangleIcon,
   CheckIcon,
-  ChevronDownIcon,
   DownloadIcon,
   ImageIcon,
+  MoreIcon,
   PlusIcon,
   RepeatIcon,
 } from "../../components/icons";
-import { LyricCheckPanel } from "../../screens/LyricSheet";
+import {
+  LyricCheckPanel,
+  LyricWindow,
+  counts,
+  useLyricCheck,
+  wantsLyricCheck,
+} from "../../screens/LyricSheet";
 import { tidyLyrics } from "../../screens/MusicLibrary";
-import { TrackPlayerView, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
+import { TrackPlayButton, TrackWave, fmtTime, useTrackPlayer } from "../../screens/MusicPlayer";
 import { replaceCover, useCoverUrl } from "../../screens/musicCover";
 
 // Every card in a chat has its own <audio>; starting one pauses the others, so two tracks
@@ -79,7 +87,8 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   const player = useTrackPlayer();
   // A seamless loop (make_loop) is made to repeat, so its card opens with Loop on.
   const [loop, setLoop] = useState(track?.loopBars != null);
-  const [open, setOpen] = useState(false);
+  // The ⋯ sheet: shut, open, or opened from the lyric window (its lyric sheet starts open).
+  const [sheet, setSheet] = useState<"shut" | "open" | "lyrics">("shut");
   const [saveFailed, setSaveFailed] = useState(false);
   // Whether the Music library lists this track: null until the server says, and it stays null
   // if it can't (the chip still offers the add, which is safe to repeat).
@@ -94,6 +103,7 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
   const coverUrl = useCoverUrl({ id: trackId, cover: hasCover });
   // The track this card shows now, so a draw that finishes after a change doesn't land on it.
   const current = useRef(trackId);
+  const lyric = useLyricCheck(trackId, track !== null && wantsLyricCheck(track));
 
   useEffect(() => {
     setAdded(null);
@@ -175,97 +185,155 @@ export function GeneratedMusicCard({ data }: { data: Record<string, unknown> }):
     setDrawing("idle");
   }
 
-  const frame = [
+  const mine = player.now.id === track.id;
+  const length = (mine ? player.now.duration : null) ?? track.durationS;
+  const meta = [
     track.loopBars ? `seamless loop · ${track.loopBars} bars` : "",
+    mine && player.now.t > 0
+      ? `${fmtTime(player.now.t)} / ${fmtTime(length)}`
+      : fmtTime(track.durationS),
     track.bpm ? `${track.bpm} BPM` : "",
+  ].filter(Boolean);
+  const frame = [
     track.keyscale,
     metreLabel(track.timesignature),
     track.lyrics ? `sung${track.language ? ` · ${track.language}` : ""}` : "",
   ].filter(Boolean);
+  const { check } = lyric;
+  const lines = check?.state === "done" ? (check.lines ?? []) : [];
+  const tally = counts(lines);
+  const close = (): void => setSheet("shut");
+  // An older card carries no name: its first style tag stands in, as in the download's name.
+  const name = track.title || track.prompt.split(",")[0]?.trim() || "Track";
+
+  let badge: ReactNode = null;
+  if (check?.state === "running") {
+    badge = (
+      <output className="tv-music-badge">
+        <span className="lyc-spin" aria-hidden="true" /> Checking
+      </output>
+    );
+  } else if (check?.state === "failed") {
+    badge = <output className="tv-music-badge dim">Not checked</output>;
+  } else if (check?.state === "done") {
+    badge = (
+      <output
+        className={`tv-music-badge${tally.skipped ? " warn" : ""}`}
+        aria-label={`Lyrics ${tally.percent}% sung${tally.skipped ? `, ${tally.skipped} skipped` : ""}`}
+      >
+        {tally.skipped ? <AlertTriangleIcon size={12} /> : <CheckIcon size={12} />}
+        {tally.percent}%
+      </output>
+    );
+  }
 
   return (
     <div className="tv-music">
-      {coverUrl && <img className="tv-music-cover" src={coverUrl} alt="Cover art" />}
-      {track.title && <div className="tv-music-title">{track.title}</div>}
-      <TrackPlayerView track={track} player={player} />
-      <div className="tv-music-meta">
-        <b>{fmtTime(track.durationS)}</b>
-        {frame.map((f) => (
-          <span key={f}>{f}</span>
-        ))}
-      </div>
-      {/* One row on a phone (owner, 2026-12-15): short visible labels, the full action in the
-          accessible name, and the icons only once the row has room for them. */}
-      <div className="tv-music-acts fit">
+      <div className="tv-music-strip">
+        <TrackPlayButton track={track} player={player} coverUrl={coverUrl} />
+        <div className="tv-music-head">
+          <div className="tv-music-title">{name}</div>
+          <div className="tv-music-meta">
+            <b>{meta[0]}</b>
+            {meta.slice(1).map((f) => (
+              <span key={f}>{f}</span>
+            ))}
+            {badge}
+          </div>
+        </div>
         <button
           type="button"
-          className={`tv-music-chip${loop ? " on" : ""}`}
-          aria-pressed={loop}
-          onClick={() => setLoop((v) => !v)}
+          className="tv-music-more"
+          aria-haspopup="dialog"
+          aria-label="Track actions"
+          onClick={() => setSheet("open")}
         >
-          <RepeatIcon size={16} /> <span>Loop</span>
-        </button>
-        <button
-          type="button"
-          className="tv-music-chip"
-          aria-label={saveFailed ? "Download failed, retry" : "Download"}
-          onClick={() => void download(track)}
-        >
-          <DownloadIcon size={16} /> <span>{saveFailed ? "Retry" : "Download"}</span>
-        </button>
-        {added ? (
-          <output className="tv-music-chip on" aria-label="In library">
-            <CheckIcon size={16} /> <span>Library</span>
-          </output>
-        ) : (
-          <button
-            type="button"
-            className="tv-music-chip"
-            aria-label={adding === "failed" ? "Add failed, retry" : "Add to library"}
-            disabled={adding === "busy"}
-            onClick={() => void addToLibrary(track)}
-          >
-            <PlusIcon size={16} /> <span>{adding === "failed" ? "Retry" : "Library"}</span>
-          </button>
-        )}
-        <button
-          type="button"
-          className="tv-music-chip"
-          aria-label={drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
-          disabled={drawing === "busy"}
-          onClick={() => void makeCover(track)}
-        >
-          <ImageIcon size={16} /> <span>{drawing === "busy" ? "Drawing…" : "Cover"}</span>
-        </button>
-        <button
-          type="button"
-          className={`tv-music-more${open ? " open" : ""}`}
-          aria-expanded={open}
-          aria-label={open ? "Hide details" : "Show details"}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <ChevronDownIcon size={18} />
+          <MoreIcon size={20} />
         </button>
       </div>
-      <LyricCheckPanel key={track.id} track={track} player={player} />
+      <TrackWave track={track} player={player} times={false} />
+      <LyricWindow track={track} player={player} lines={lines} onOpen={() => setSheet("lyrics")} />
       {coverNote && (
         <p className="tv-music-note" role="alert">
           {coverNote}
         </p>
       )}
-      {open && (
-        <div className="tv-music-det">
-          <p>{track.prompt}</p>
-          {track.lyrics && <pre className="tv-music-lyrics">{tidyLyrics(track.lyrics)}</pre>}
-          <div className="tv-music-meta">
-            <span>seed {track.seed}</span>
-            <span>{modelLabel(track.model)}</span>
-            {track.renderSeconds > 0 && (
-              <span>rendered in {Math.round(track.renderSeconds)} s</span>
-            )}
-          </div>
-        </div>
-      )}
+      {sheet !== "shut" &&
+        createPortal(
+          <Sheet title={name} onClose={close}>
+            <div className="tv-music-rows">
+              <button
+                type="button"
+                className={`tv-music-act${loop ? " on" : ""}`}
+                aria-pressed={loop}
+                onClick={() => setLoop((v) => !v)}
+              >
+                <RepeatIcon size={20} /> <span>Loop</span>
+                <small>{loop ? "On" : "Off"}</small>
+              </button>
+              <button type="button" className="tv-music-act" onClick={() => void download(track)}>
+                <DownloadIcon size={20} />{" "}
+                <span>{saveFailed ? "Download failed, retry" : "Download"}</span>
+              </button>
+              {added ? (
+                <output className="tv-music-act on">
+                  <CheckIcon size={20} /> <span>In library</span>
+                </output>
+              ) : (
+                <button
+                  type="button"
+                  className="tv-music-act"
+                  disabled={adding === "busy"}
+                  onClick={() => void addToLibrary(track)}
+                >
+                  <PlusIcon size={20} />{" "}
+                  <span>{adding === "failed" ? "Add failed, retry" : "Add to library"}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="tv-music-act"
+                disabled={drawing === "busy"}
+                onClick={() => void makeCover(track)}
+              >
+                <ImageIcon size={20} />{" "}
+                <span>
+                  {drawing === "busy" ? "Drawing…" : hasCover ? "New cover" : "Make cover"}
+                </span>
+              </button>
+              {coverNote && (
+                <p className="tv-music-note" role="alert">
+                  {coverNote}
+                </p>
+              )}
+            </div>
+            <LyricCheckPanel
+              key={track.id}
+              track={track}
+              player={player}
+              lyric={lyric}
+              startOpen={sheet === "lyrics"}
+            />
+            <div className="tv-music-det">
+              <p>{track.prompt}</p>
+              {/* The timed sheet above already lists a checked song's words. */}
+              {track.lyrics && !lines.length && (
+                <pre className="tv-music-lyrics">{tidyLyrics(track.lyrics)}</pre>
+              )}
+              <div className="tv-music-meta">
+                {frame.map((f) => (
+                  <span key={f}>{f}</span>
+                ))}
+                <span>seed {track.seed}</span>
+                <span>{modelLabel(track.model)}</span>
+                {track.renderSeconds > 0 && (
+                  <span>rendered in {Math.round(track.renderSeconds)} s</span>
+                )}
+              </div>
+            </div>
+          </Sheet>,
+          document.body,
+        )}
       <audio
         ref={audioRef}
         preload="none"

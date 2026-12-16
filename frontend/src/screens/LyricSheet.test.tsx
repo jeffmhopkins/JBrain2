@@ -7,7 +7,7 @@ import {
   type LyricLine,
   api,
 } from "../api/client";
-import { LyricCheckPanel, lineAt, singsWords } from "./LyricSheet";
+import { LyricCheckPanel, LyricWindow, lineAt, singsWords } from "./LyricSheet";
 import type { TrackPlayer } from "./MusicPlayer";
 
 const TRACK: GeneratedMusicOut = {
@@ -277,5 +277,73 @@ describe("lyric check panel", () => {
     expect(screen.getByText("Checking lyrics")).toBeInTheDocument();
     await act(async () => finish(DONE));
     expect(await screen.findByRole("button", { name: /Lyrics 67%/ })).toBeInTheDocument();
+  });
+
+  it("takes a check it is handed instead of fetching its own", () => {
+    render(
+      <LyricCheckPanel
+        track={TRACK}
+        player={player().p}
+        lyric={{ check: DONE, recheck: () => undefined }}
+        startOpen
+      />,
+    );
+    expect(screen.getByRole("button", { name: /Lyrics 67%/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(api.getMusicLyrics).not.toHaveBeenCalled();
+  });
+});
+
+describe("lyric window", () => {
+  afterEach(cleanup);
+
+  function shown(t: number | null) {
+    const p = t === null ? player().p : player({ id: TRACK.id, playing: true, t }).p;
+    const onOpen = vi.fn();
+    render(<LyricWindow track={TRACK} player={p} lines={LINES} onOpen={onOpen} />);
+    return onOpen;
+  }
+
+  it("rests on the first line, unlit, before the song reaches it", () => {
+    shown(null);
+    const box = screen.getByRole("button", { name: "Open the lyric sheet" });
+    expect(box.querySelector(".lyw-line.now")).toBeNull();
+    expect(box.querySelector<HTMLElement>(".lyw-track")?.style.transform).toBe("translateY(-0px)");
+  });
+
+  it("rolls up to the line being sung and keeps it lit between lines", () => {
+    shown(20);
+    const box = screen.getByRole("button", {
+      name: "Lyrics: The kettle sings. Open the lyric sheet",
+    });
+    expect(box.querySelector(".lyw-line.now")).toHaveTextContent("The kettle sings");
+    cleanup();
+    shown(28);
+    const later = screen.getByRole("button", { name: /Stay a while/ });
+    expect(later.querySelector<HTMLElement>(".lyw-track")?.style.transform).toBe(
+      "translateY(-30px)",
+    );
+  });
+
+  it("leaves out a skipped line and opens the sheet on a tap", () => {
+    const onOpen = shown(null);
+    const box = screen.getByRole("button", { name: "Open the lyric sheet" });
+    expect(box).not.toHaveTextContent("Don't go");
+    fireEvent.click(box);
+    expect(onOpen).toHaveBeenCalled();
+  });
+
+  it("draws nothing when no line was heard", () => {
+    const { container } = render(
+      <LyricWindow
+        track={TRACK}
+        player={player().p}
+        lines={[LINES[2] as LyricLine]}
+        onOpen={() => undefined}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
   });
 });
