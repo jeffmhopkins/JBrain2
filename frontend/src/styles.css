@@ -29402,7 +29402,7 @@ button.task-band:active {
 }
 
 .stacked-plot.with-lines .bars {
-  opacity: 0.45;
+  opacity: 0.8;
 }
 
 /* The chips sit in a gutter past the plot's right edge, so they never cover the newest
