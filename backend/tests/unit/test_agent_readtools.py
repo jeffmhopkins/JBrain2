@@ -1546,8 +1546,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v4: a song with no length is sized to its lyrics; one too short for them is refused.
         "generate_music.tool": (
             "generate_music",
-            4,
-            "46530c652650e100b9e42c1b21fd7493bf563ff4a84bd07b0c816f612ac3aa8d",
+            5,
+            "96ab89dc816ef8df0355e9b17907052985fa7ca137a4baa8b0040549677f4251",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
