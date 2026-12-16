@@ -543,7 +543,14 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
     calls: dict[str, Any] = {"samples": 0, "rollup_windows": [], "prunes": 0}
 
     async def fake_sample(
-        maker: Any, ctx: Any, client: Any, token: str, *, tracker: Any = None, now_s: Any = None
+        maker: Any,
+        ctx: Any,
+        client: Any,
+        token: str,
+        *,
+        tracker: Any = None,
+        now_s: Any = None,
+        containers: bool = True,
     ) -> bool:
         assert ctx is queue.SYSTEM_CTX
         assert isinstance(tracker, worker.ops_metrics.RateTracker)
@@ -554,9 +561,9 @@ async def test_run_loop_samples_and_maintains_metrics_when_supervisor_set(
         calls["rollup_windows"].append(window)
         return 0
 
-    async def fake_prune(maker: Any, ctx: Any) -> tuple[int, int]:
+    async def fake_prune(maker: Any, ctx: Any) -> tuple[int, int, int]:
         calls["prunes"] += 1
-        return (0, 0)
+        return (0, 0, 0)
 
     monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
     monkeypatch.setattr(worker.ops_metrics, "rollup", fake_rollup)
@@ -640,6 +647,34 @@ async def test_the_host_is_sampled_while_a_long_job_holds_the_loop(
             supervisor_token="t",
         )
     assert samples > 1  # read again and again while the one job ran
+
+
+async def test_container_memory_is_read_every_sixth_sample(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Docker stats is the slow part of a reading; at 5 s it would run back to back, so it
+    keeps the old 30 s pace while the cheap host numbers go six times faster."""
+    flags: list[bool] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sample(*_a: Any, containers: bool = True, **_k: Any) -> bool:
+        flags.append(containers)
+        if len(flags) == 13:
+            raise asyncio.CancelledError
+        return True
+
+    async def tick(_seconds: float) -> None:
+        await real_sleep(0)
+
+    monkeypatch.setattr(worker.ops_metrics, "sample_once", fake_sample)
+    monkeypatch.setattr(worker, "_sampler_sleep", tick)
+    with pytest.raises(asyncio.CancelledError):
+        await worker._sample_metrics_forever(
+            None,  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+            "t",
+        )
+    assert [i for i, c in enumerate(flags) if c] == [0, 6, 12]
 
 
 async def test_sample_metrics_safely_swallows_errors(monkeypatch: pytest.MonkeyPatch) -> None:

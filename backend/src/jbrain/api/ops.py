@@ -1417,7 +1417,7 @@ async def metrics_history(
     request: Request, principal: PrincipalDep, range: str = "24h"
 ) -> dict[str, object]:
     """Downsampled host-metrics time series for the Ops graph (owner-only,
-    RLS-scoped). `range` selects the window; the resolution (raw vs hourly rollup)
+    RLS-scoped). `range` selects the window; the resolution (raw, minute or hourly rollup)
     and bucket width are chosen server-side so the payload stays small."""
     window = _HISTORY_RANGES.get(range)
     if window is None:

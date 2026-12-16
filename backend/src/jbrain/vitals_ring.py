@@ -6,9 +6,9 @@ see the spike you had just felt. This samples the same gauge server-side, so the
 is there the moment the screen opens, on any device.
 
 IN MEMORY, not the metrics tables. `app.host_metrics` already stores the box's vitals,
-but at a 30-second cadence sized for a 30-day graph: a 1-minute window read from it is
-two points. Writing a row a second to serve a fifteen-minute view would multiply that
-table thirty-fold to answer a question that stops mattering a quarter of an hour later.
+but at a 5-second cadence: a 1-minute window read from it is twelve points. Writing a row
+a second to serve a fifteen-minute view would multiply that table five-fold to answer a
+question that stops mattering a quarter of an hour later.
 A restart loses the ring, and the screen simply starts filling again — the same
 behavior it already had, minus the reload.
 

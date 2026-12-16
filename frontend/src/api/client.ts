@@ -1525,8 +1525,9 @@ export interface MetricPoint {
 }
 
 export interface MetricsHistory {
-  /** "raw" 30s samples for short spans, the "hourly" rollup for long ones. */
-  resolution: "raw" | "hourly";
+  /** Which tier was read: 5 s samples up to two days, the minute rollup up to thirty, then
+   *  the hourly one. `step_seconds` is how wide each returned bucket is. */
+  resolution: "raw" | "minute" | "hourly";
   step_seconds: number;
   since: string;
   until: string;

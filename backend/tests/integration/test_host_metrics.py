@@ -1,8 +1,9 @@
 """Migration 0082 + jbrain.ops_metrics against real Timescale Postgres.
 
-Covers the owner-only firewall on both host-metrics tables (CLAUDE.md rule 3),
-the raw-sample write, the hourly rollup, the read path's resolution switch
-(raw <= 2 days, hourly beyond), and time-ranged retention.
+Covers the owner-only firewall on the three host-metrics tables (CLAUDE.md rule 3,
+migration 0319 added the minute tier), the raw-sample write, the minute and hourly
+rollups, the read path's resolution switch (raw <= 2 days, minute <= 30, hourly beyond),
+and time-ranged retention per tier.
 """
 
 from collections.abc import AsyncIterator
@@ -61,11 +62,11 @@ _RATES = {
 
 
 async def test_host_metrics_owner_only(maker: async_sessionmaker) -> None:
-    """Both tables are owner-only: a non-owner capability session sees nothing."""
+    """All three tables are owner-only: a non-owner capability session sees nothing."""
     await ops_metrics.store_sample(maker, OWNER, _sample())
     await ops_metrics.rollup(maker, OWNER, window=timedelta(days=1))
 
-    for table in ("host_metrics", "host_metrics_hourly"):
+    for table in ("host_metrics", "host_metrics_minute", "host_metrics_hourly"):
         async with scoped_session(maker, OWNER) as s:
             owner_rows = (await s.execute(text(f"SELECT count(*) FROM app.{table}"))).scalar_one()
         assert owner_rows >= 1, table
@@ -138,6 +139,28 @@ async def test_rate_columns_null_when_no_rates_given(maker: async_sessionmaker) 
     assert out["points"][-1]["disk_read_bps"] is None
 
 
+async def test_rollup_feeds_minute_read(maker: async_sessionmaker) -> None:
+    """Past two days the raw rows are gone; the minute rollup carries a 5-day span at one
+    point per minute, peak kept, so a burst reads as it happened."""
+    now = datetime.now(tz=UTC)
+    old = (now - timedelta(days=4)).replace(second=0, microsecond=0)
+    for i in range(3):
+        await ops_metrics.store_sample(
+            maker,
+            OWNER,
+            _sample(load=1.0, gpu=float(i * 10)),
+            captured_at=old + timedelta(seconds=i * 5),
+            rates=_RATES,
+        )
+    await ops_metrics.rollup(maker, OWNER, window=timedelta(days=10), now=now)
+
+    out = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=5), until=now)
+    assert out["resolution"] == "minute"
+    assert out["step_seconds"] >= 60
+    assert any(p["gpu_busy_max"] == 20.0 for p in out["points"])
+    assert any(p["mem_used_bytes"] == 64 << 30 for p in out["points"])
+
+
 async def test_rollup_feeds_hourly_read(maker: async_sessionmaker) -> None:
     now = datetime.now(tz=UTC)
     old = now - timedelta(days=3)
@@ -152,8 +175,8 @@ async def test_rollup_feeds_hourly_read(maker: async_sessionmaker) -> None:
     written = await ops_metrics.rollup(maker, OWNER, window=timedelta(days=10), now=now)
     assert written >= 1
 
-    # A >2-day span reads the hourly rollup, not raw.
-    out = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=5), until=now)
+    # A span past the minute tier's 30 days reads the hourly rollup.
+    out = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=60), until=now)
     assert out["resolution"] == "hourly"
     assert out["points"], "expected a rolled-up hourly point"
     assert any(p["mem_used_bytes"] == 64 << 30 for p in out["points"])
@@ -168,22 +191,27 @@ async def test_rollup_feeds_hourly_read(maker: async_sessionmaker) -> None:
 
 async def test_prune_drops_old_rows(maker: async_sessionmaker) -> None:
     now = datetime.now(tz=UTC)
-    await ops_metrics.store_sample(maker, OWNER, _sample(), captured_at=now - timedelta(days=40))
+    # Prune whatever the module's earlier tests left past each cut, so the counts below are
+    # this test's rows alone (the testcontainer DB is shared across the module).
+    await ops_metrics.prune(maker, OWNER, now=now)
+    await ops_metrics.store_sample(maker, OWNER, _sample(), captured_at=now - timedelta(days=3))
     await ops_metrics.store_sample(maker, OWNER, _sample(), captured_at=now - timedelta(minutes=1))
     async with scoped_session(maker, OWNER) as s:
-        await s.execute(
-            text(
-                "INSERT INTO app.host_metrics_hourly (bucket, sample_count, load_1m_avg,"
-                " load_1m_max, load_5m_avg, load_15m_avg, mem_total_bytes, mem_used_avg,"
-                " mem_used_max, swap_used_avg, swap_used_max, disk_total_bytes, disk_used_avg,"
-                " disk_used_max) VALUES (:b, 1, 0,0,0,0, 0,0,0,0,0,0,0,0)"
-            ),
-            {"b": now - timedelta(days=400)},
-        )
+        for table, age in (("host_metrics_minute", 40), ("host_metrics_hourly", 400)):
+            await s.execute(
+                text(
+                    f"INSERT INTO app.{table} (bucket, sample_count, load_1m_avg,"
+                    " load_1m_max, load_5m_avg, load_15m_avg, mem_total_bytes, mem_used_avg,"
+                    " mem_used_max, swap_used_avg, swap_used_max, disk_total_bytes,"
+                    " disk_used_avg, disk_used_max) VALUES (:b, 1, 0,0,0,0, 0,0,0,0,0,0,0,0)"
+                ),
+                {"b": now - timedelta(days=age)},
+            )
 
-    raw_deleted, hourly_deleted = await ops_metrics.prune(maker, OWNER, now=now)
+    raw_deleted, minute_deleted, hourly_deleted = await ops_metrics.prune(maker, OWNER, now=now)
 
-    assert raw_deleted == 1  # the 40-day-old raw sample, not the fresh one
+    assert raw_deleted == 1  # the 3-day-old 5 s sample (raw keeps two days), not the fresh one
+    assert minute_deleted == 1  # the 40-day-old minute bucket
     assert hourly_deleted == 1  # the 400-day-old bucket
     async with scoped_session(maker, OWNER) as s:
         remaining = (await s.execute(text("SELECT count(*) FROM app.host_metrics"))).scalar_one()

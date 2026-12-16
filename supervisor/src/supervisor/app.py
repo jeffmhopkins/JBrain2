@@ -224,7 +224,8 @@ class MetricsResponse(BaseModel):
     net: NetCountersOut | None = None
     # Cumulative read/write byte counters (whole block devices); None if unreadable.
     disk_io: DiskCountersOut | None = None
-    containers: list[ContainerMemoryOut]
+    # None when the caller asked to skip them (`containers=false`).
+    containers: list[ContainerMemoryOut] | None
 
 
 class ProcessMemoryOut(BaseModel):
@@ -853,7 +854,10 @@ def create_app(
         return ServiceActionResponse(service=body.service, action="stop")
 
     @authed.get("/metrics")
-    def metrics() -> MetricsResponse:
+    def metrics(containers: bool = True) -> MetricsResponse:
+        """`containers=false` skips the per-container memory: it asks Docker for each
+        container's stats, the one slow part, and the 5 s history sampler needs it only
+        every sixth reading."""
         host = host_metrics.read_host_metrics()
         return MetricsResponse(
             mem_total_bytes=host.mem_total_bytes,
@@ -895,10 +899,14 @@ def create_app(
                 if host.disk_io is not None
                 else None
             ),
-            containers=[
-                ContainerMemoryOut(service=c.service, mem_bytes=c.mem_bytes)
-                for c in gateway.container_memory()
-            ],
+            containers=(
+                [
+                    ContainerMemoryOut(service=c.service, mem_bytes=c.mem_bytes)
+                    for c in gateway.container_memory()
+                ]
+                if containers
+                else None
+            ),
         )
 
     @authed.get("/usb")

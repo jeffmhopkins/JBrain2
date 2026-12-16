@@ -45,7 +45,7 @@ async def test_summarizes_each_metric(monkeypatch: pytest.MonkeyPatch) -> None:
     ]
 
     async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
-        return {"resolution": "raw", "points": points}
+        return {"resolution": "raw", "step_seconds": 5, "points": points}
 
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
@@ -69,7 +69,7 @@ async def test_show_emits_the_metrics_card(monkeypatch: pytest.MonkeyPatch) -> N
     points = [_point(load_1m=0.5), _point(load_1m=2.0)]
 
     async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
-        return {"resolution": "raw", "points": points}
+        return {"resolution": "raw", "step_seconds": 5, "points": points}
 
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
@@ -82,11 +82,14 @@ async def test_show_emits_the_metrics_card(monkeypatch: pytest.MonkeyPatch) -> N
     assert out.view.surface == "inline"
     assert out.view.data["range"] == "24h"
     assert out.view.data["points"] == points
+    # The card labels its buckets by the tier the read used, not a guess from resolution.
+    assert out.view.data["step_seconds"] == 5
+    assert "2 buckets of 5 s" in out
 
 
 async def test_empty_history_is_stated(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
-        return {"resolution": "raw", "points": []}
+        return {"resolution": "raw", "step_seconds": 5, "points": []}
 
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
@@ -103,7 +106,7 @@ async def test_unknown_range_is_rejected_without_querying(monkeypatch: pytest.Mo
     async def fake_history(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         nonlocal called
         called = True
-        return {"resolution": "raw", "points": []}
+        return {"resolution": "raw", "step_seconds": 5, "points": []}
 
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
@@ -115,7 +118,7 @@ async def test_unknown_range_is_rejected_without_querying(monkeypatch: pytest.Mo
 
 async def test_show_must_be_a_real_boolean(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_history(maker, ctx, *, since, until=None, max_points=300):  # noqa: ANN001, ANN202
-        return {"resolution": "raw", "points": [_point()]}
+        return {"resolution": "raw", "step_seconds": 5, "points": [_point()]}
 
     monkeypatch.setattr(metricstools.ops_metrics, "history", fake_history)
     handler = metricstools.build_metrics_handlers(object())["query_server_metrics"]  # type: ignore[arg-type]
