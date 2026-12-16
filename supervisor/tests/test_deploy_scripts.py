@@ -979,9 +979,11 @@ def test_a_dead_updater_does_not_leave_the_box_half_stopped() -> None:
     its worker, embedder and speech services until somebody happens to notice."""
     text = (DEPLOY / "update-inner.sh").read_text()
 
-    assert "trap unquiesce_stack EXIT" in text, (
+    assert "trap on_exit EXIT" in text, (
         "the un-quiesce must run on abnormal exit, not only on the happy path"
     )
+    on_exit = text[text.index("on_exit() {") : text.index("trap on_exit EXIT")]
+    assert "unquiesce_stack" in on_exit
 
 
 def _use_idx(lines: list[str], name: str) -> int | None:
@@ -1113,8 +1115,78 @@ def test_a_signal_trap_exits_instead_of_resuming() -> None:
 
     assert "trap on_signal INT TERM" in text, "signals need a handler that exits"
     start = text.index("on_signal() {")
-    handler = text[start : text.index("trap unquiesce_stack EXIT")]
+    handler = text[start : text.index("trap on_exit EXIT")]
     assert "exit" in handler, "the signal handler must exit, not fall through"
+
+
+def _run_update_traps(body: str) -> subprocess.CompletedProcess[str]:
+    """Run update-inner.sh's own trap functions under stubbed docker and engine helpers,
+    then `body`, so what a dying update brings back is observed rather than grepped."""
+    text = (DEPLOY / "update-inner.sh").read_text()
+    start = text.index("unquiesce_stack() {")
+    traps = text[start : text.index("trap on_signal INT TERM")]
+    traps = traps.replace("trap on_exit EXIT", "")
+    script = f"""
+set -eu
+QUIESCE_STATE=/dev/null
+ALL_PROFILES=
+QUIESCED=" worker"
+docker() {{ echo "docker $*"; }}
+drop_page_cache() {{ echo dropped; }}
+local_engine_read() {{ echo flash-next; }}
+local_engine_flash_next_installed() {{ echo 1; }}
+local_engine_start() {{ echo "engine-start $1 $2"; }}
+{traps}
+trap on_exit EXIT
+{body}
+"""
+    return subprocess.run(
+        ["sh", "-c", script], capture_output=True, text=True, check=False
+    )
+
+
+def test_a_failed_update_brings_the_removed_engine_back() -> None:
+    """2026-12-16: an Ubuntu mirror mid-sync failed the tts-stt build after the engines
+    were removed, and the EXIT trap restored every other service but not the engine, so
+    the box sat with Engine "not up" until the owner ran another update."""
+    result = _run_update_traps("ENGINE_REMOVED=1\nfalse")
+
+    assert result.returncode == 1, "the update must still read as failed"
+    assert "restoring quiesced services: worker" in result.stdout
+    assert "engine-start flash-next 1" in result.stdout, result.stdout + result.stderr
+
+
+def test_an_update_that_never_removed_the_engine_leaves_it_alone() -> None:
+    result = _run_update_traps("false")
+
+    assert "engine-start" not in result.stdout
+
+
+def test_the_normal_restart_disarms_the_engine_restore() -> None:
+    lines = _update_lines()
+    removed = _cmd_idx(lines, "ENGINE_REMOVED=1")
+    rm = _cmd_idx(lines, "rm -sf local-llm flash-next")
+    assert removed is not None and rm is not None and rm < removed
+    disarm = next(
+        (
+            i
+            for i, ln in enumerate(lines)
+            if i > rm and ln.strip() == 'ENGINE_REMOVED=""'
+        ),
+        None,
+    )
+    final = _cmd_idx(lines, 'local_engine_start "$SELECTED_ENGINE"')
+    assert disarm is not None and final is not None and disarm < final, (
+        "clear the flag where the normal path restarts the engine, or a late failure "
+        "would start it twice"
+    )
+
+
+def test_the_image_build_is_retried_once(tmp_path: Path) -> None:
+    """A mirror caught mid-sync fails a build that passes a minute later."""
+    calls, _ = _run_refresh(tmp_path, plain_build_fails=1)
+
+    assert [c for c in calls if c == "compose build"] == ["compose build"] * 2
 
 
 def test_the_quiesce_stops_services_one_at_a_time() -> None:
@@ -2616,7 +2688,9 @@ def test_the_update_brings_back_exactly_one_engine_after_the_sync() -> None:
     lines = _update_lines()
     sync = _cmd_idx(lines, "sh src/deploy/local-models-sync.sh")
     start = next(
-        i for i, ln in enumerate(lines) if ln.strip().startswith("local_engine_start ")
+        i
+        for i, ln in enumerate(lines)
+        if ln.strip().startswith('local_engine_start "$SELECTED_ENGINE"')
     )
     assert sync is not None and sync < start
     # The owner's selection, so weights that only landed in the sync still start now;
@@ -3007,12 +3081,16 @@ def test_base_refresh_has_no_env_switch() -> None:
 
 
 def _run_refresh(
-    tmp_path: Path, build_pull_rc: int = 0, toggle_rc: int = 0
+    tmp_path: Path,
+    build_pull_rc: int = 0,
+    toggle_rc: int = 0,
+    plain_build_fails: int = 0,
 ) -> tuple[list[str], int | None]:
     """Run the real refresh-and-build block with a fake `docker` that logs its argv."""
     text = (DEPLOY / "update-inner.sh").read_text()
     start = text.index('BASE_REFRESH_STATE="')
-    end = text.index("\n", text.index("$SDR_PROFILE build\n", text.index("# Always:")))
+    build = text.index("$SDR_PROFILE build; then", text.index("# Always:"))
+    end = text.index("\nfi\n", build) + 3
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     fake = bin_dir / "docker"
@@ -3023,16 +3101,22 @@ def _run_refresh(
         '  *"base-image-refresh"*) exit "$TOGGLE_RC" ;;\n'
         '  *"config --services"*) printf "api\\nworker\\ndb\\ntts-stt\\nproxy\\n" ;;\n'
         '  *"build --pull"*) exit "$BUILD_PULL_RC" ;;\n'
+        '  "compose build")\n'
+        '    n=$(cat "$DOCKER_LOG.fails" 2>/dev/null || echo 0)\n'
+        '    if [ "$n" -lt "$PLAIN_BUILD_FAILS" ]; then\n'
+        '      echo $((n + 1)) > "$DOCKER_LOG.fails"; exit 100\n'
+        "    fi ;;\n"
         "esac\n"
     )
     fake.chmod(0o755)
     log = tmp_path / "docker.log"
     log.unlink(missing_ok=True)
+    (tmp_path / "docker.log.fails").unlink(missing_ok=True)
     state = tmp_path / ".jbrain-base-refresh"
     state.unlink(missing_ok=True)
     script = (
         "set -eu\nJCODE_PROFILE= TUNNEL_PROFILE= SDR_PROFILE= JBRAIN_GIT_DESCRIBE=t\n"
-        "BASE_REFRESH_TIMEOUT_S=1 TOGGLE_TIMEOUT_S=1\n"
+        "BASE_REFRESH_TIMEOUT_S=1 TOGGLE_TIMEOUT_S=1 BUILD_RETRY_WAIT_S=0\n"
         'run_bounded() { shift; "$@"; }\n'
         f"{text[start:end]}\n"
     )
@@ -3042,6 +3126,7 @@ def _run_refresh(
         "DOCKER_LOG": str(log),
         "BUILD_PULL_RC": str(build_pull_rc),
         "TOGGLE_RC": str(toggle_rc),
+        "PLAIN_BUILD_FAILS": str(plain_build_fails),
     }
     run = subprocess.run(
         ["sh", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True

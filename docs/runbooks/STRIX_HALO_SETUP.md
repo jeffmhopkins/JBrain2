@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-15
+> **Status:** Living · **Last verified:** 2026-12-16
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1826,6 +1826,13 @@ quiesced set is also written to `.jbrain-quiesced` in the install dir before the
 and the **next update restores anything left in it before doing anything else**. That matters
 most for `comfyui` and the mqtt pair: no `up -d` in the update names them, so without the file
 nothing would ever bring them back.
+
+**A failed update brings the local engine back too.** The engines are removed before the
+build and started again only at the end, so the `EXIT` trap also restarts the engine you
+selected, from the images it had, when the update stops anywhere in between (2026-12-16: an
+Ubuntu mirror mid-sync failed the `tts-stt` build and left Engine "not up" until the next
+update). The image build itself is retried once after 90 s, since a mirror or registry blip
+clears in about that time; a broken Dockerfile still fails both tries.
 
 Two details matter more than they look. The **page-cache drop** comes immediately before
 the load because `MemAvailable` counts reclaimable cache as free — and reclaiming it under
