@@ -320,7 +320,7 @@ class ToolReviewRunner:
                 kind="Tool-use review",
                 # Quoted: a reviewed chat's title read bare as where the call came from, and
                 # a Coder chat's ("Coder: <repo>") passed for a Coder call (owner, 2026-12-16).
-                subject=f"“{conv.agent if sensitive else (conv.title or conv.agent)}”",
+                subject=_quoted(conv.agent if sensitive else (conv.title or conv.agent)),
                 ref=f"session:{conv.session_id}",
                 purpose="Reviewing the tool calls in this chat",
             ):
@@ -625,3 +625,11 @@ def report_handler(runner: ToolReviewRunner) -> Callable[..., Awaitable[object]]
 
 def tool_review_handlers(runner: ToolReviewRunner) -> dict[str, Callable[..., Awaitable[object]]]:
     return {REVIEW_ACTION: review_handler(runner), REPORT_ACTION: report_handler(runner)}
+
+
+def _quoted(name: str) -> str:
+    """A chat's name as a quotation, cut inside the quotes so the row's own 200-character cap
+    never eats the closing one; nothing for no name, so the outer scope's subject stands."""
+    if not name:
+        return ""
+    return f"“{name if len(name) <= 190 else name[:189] + '…'}”"
