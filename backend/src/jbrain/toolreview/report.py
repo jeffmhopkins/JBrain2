@@ -25,7 +25,7 @@ import structlog
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
 from jbrain.toolreview.judge import TASK
-from jbrain.toolreview.render import ARGS_CHARS, RESULT_CHARS, clip
+from jbrain.toolreview.render import ARGS_CHARS, RESULT_CHARS, clip, trim
 from jbrain.toolreview.repo import ReviewRow
 from jbrain.toolreview.rules import RULE_LABELS
 
@@ -35,9 +35,9 @@ WRITER_PROMPT = load_prompt(Path(__file__).parent / "prompts" / "tool_review_wri
 WRITER_MAX_TOKENS: Final = 6_000
 MAX_PATTERNS: Final = 12
 _TITLE_CHARS: Final = 80
-_LINE_CHARS: Final = 300
-_HEADLINE_CHARS: Final = 600
-_CAUSE_CHARS: Final = 400
+_LINE_CHARS: Final = 600
+_HEADLINE_CHARS: Final = 1_500
+_CAUSE_CHARS: Final = 900
 EXAMPLES_PER_PATTERN: Final = 3
 _SEVERITY_WEIGHT: Final = {"low": 1, "medium": 2, "high": 3}
 CATEGORY_LABELS: Final = {
@@ -229,12 +229,22 @@ def _prose(text: Any, scrub: Scrub, cap: int) -> str:
     return clip(_code(scrub(" ".join(str(text or "").split()))), cap)
 
 
+def _said(text: Any, scrub: Scrub, cap: int) -> str:
+    """A model's own sentences, masked like `_prose` but cut at a sentence end: unlike a
+    quoted result, its tail carries no error worth keeping."""
+    return trim(_code(scrub(" ".join(str(text or "").split()))), cap)
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
 def _example(e: Mapping[str, Any], scrub: Scrub) -> list[str]:
     title = _prose(e.get("title"), scrub, _TITLE_CHARS) or "untitled"
     lines = [
         f"- **{title}** (session `{e.get('session_id')}`, turn {e.get('turn')}, "
-        f"call #{e.get('call')}): {_prose(e.get('what_happened'), scrub, _LINE_CHARS)} "
-        f"*Should have:* {_prose(e.get('should_have'), scrub, _LINE_CHARS)}"
+        f"call #{e.get('call')}): {_said(e.get('what_happened'), scrub, _LINE_CHARS)} "
+        f"*Should have:* {_said(e.get('should_have'), scrub, _LINE_CHARS)}"
     ]
     # Masked before clipping, so a clip cannot cut an address or a number into a fragment
     # the patterns no longer match.
@@ -267,7 +277,7 @@ def render(
     this = week_stats(rows)
     last = week_stats(last_rows) if last_rows else None
     causes = {
-        str(p.get("id")): _prose(p.get("likely_cause"), scrub, _CAUSE_CHARS)
+        str(p.get("id")): _said(p.get("likely_cause"), scrub, _CAUSE_CHARS)
         for p in (prose or {}).get("patterns") or ()
         if isinstance(p, dict)
     }
@@ -285,7 +295,7 @@ def render(
         "masked and health, finance and location conversations are never quoted.",
         "",
     ]
-    headline = _prose((prose or {}).get("headline"), scrub, _HEADLINE_CHARS)
+    headline = _said((prose or {}).get("headline"), scrub, _HEADLINE_CHARS)
     if headline:
         out += ["## Headline", "", headline, ""]
     out += [
@@ -315,7 +325,8 @@ def render(
         out += [
             f"### {p.id}. {CATEGORY_LABELS.get(p.category, p.category)}: {tool}",
             "",
-            f"{p.count} times in {len(p.sessions)} conversations ({p.high} high severity). "
+            f"{_plural(p.count, 'time')} in {_plural(len(p.sessions), 'conversation')} "
+            f"({p.high} high severity). "
             f"Personas: {personas}.",
         ]
         if causes.get(p.id):
@@ -359,19 +370,30 @@ def render(
     if this.limits:
         out += ["", "Turns stopped on a guardrail: "]
         out[-1] += ", ".join(f"{reason} {n}" for reason, n in this.limits.most_common()) + "."
-    problem_rows = [r for r in rows if r.verdict == "problems"]
-    if problem_rows:
+    # A long chat is read in stretches, one row each: the list counts a conversation once.
+    flagged = {r.session_id for r in rows if r.verdict == "problems"}
+    by_session: dict[str, list[ReviewRow]] = defaultdict(list)
+    for row in rows:
+        if row.session_id in flagged:
+            by_session[row.session_id].append(row)
+    if by_session:
         sensitive = sensitive_sessions(rows)
         out += ["", "## Conversations with problems", ""]
-        for row in sorted(problem_rows, key=lambda r: -len(r.findings)):
+        totals = {
+            sid: (sum(len(r.findings) for r in group), sum(r.calls for r in group))
+            for sid, group in by_session.items()
+        }
+        for sid in sorted(by_session, key=lambda s: -totals[s][0]):
+            first = by_session[sid][0]
             title = (
                 "(health, finance or location)"
-                if row.session_id in sensitive
-                else _prose(row.title, scrub, _TITLE_CHARS)
+                if sid in sensitive
+                else _prose(first.title, scrub, _TITLE_CHARS)
             )
+            found, calls = totals[sid]
             out.append(
-                f"- `{row.session_id}` {title or 'untitled'}: {persona_label(row)}, "
-                f"{len(row.findings)} mistakes in {row.calls} calls"
+                f"- `{sid}` {title or 'untitled'}: {persona_label(first)}, "
+                f"{_plural(found, 'mistake')} in {_plural(calls, 'call')}"
             )
     out.append("")
     return "\n".join(out)

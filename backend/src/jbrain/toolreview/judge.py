@@ -18,6 +18,7 @@ import structlog
 
 from jbrain.llm import LlmRouter
 from jbrain.llm.promptfile import load_prompt
+from jbrain.toolreview.render import trim
 
 log = structlog.get_logger()
 
@@ -36,7 +37,7 @@ CATEGORIES: Final = frozenset(
 )
 SEVERITIES: Final = ("low", "medium", "high")
 VERDICTS: Final = ("clean", "minor", "problems")
-_TEXT_CHARS: Final = 300
+_TEXT_CHARS: Final = 600
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ def _list(value: Any) -> list[Any]:
 
 
 def _text(value: Any) -> str:
-    return " ".join(str(value or "").split())[:_TEXT_CHARS]
+    return trim(str(value or ""), _TEXT_CHARS)
 
 
 def parse_window(parsed: Any, call_tools: dict[int, str]) -> Judgment:

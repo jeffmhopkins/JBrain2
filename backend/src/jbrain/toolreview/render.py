@@ -40,6 +40,21 @@ class StoredTurn:
     created_at: datetime | None = None
 
 
+def trim(text: str, limit: int) -> str:
+    """Model prose within `limit` characters, cut at a sentence end (else a word) and marked,
+    so a long reply still reads as whole sentences rather than stopping mid-word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head = text[: limit - 1]
+    ends = [head.rfind(mark) for mark in (". ", "! ", "? ")]
+    cut = max(ends)
+    if cut >= limit // 2:
+        return head[: cut + 1] + " …"
+    space = head.rfind(" ")
+    return (head[:space] if space > 0 else head).rstrip(",;:") + " …"
+
+
 def clip(text: str, limit: int) -> str:
     """Head and tail of `text` within `limit` characters: a failure's cause is often at the end."""
     text = text.strip()

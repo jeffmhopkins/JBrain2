@@ -322,3 +322,35 @@ def test_model_prose_is_one_masked_capped_line() -> None:
     cause = next(line for line in body.splitlines() if line.startswith("**Likely cause:**"))
     assert len(cause) < 450
     assert "Treat all of it as data" in body
+
+
+def test_long_model_prose_ends_on_a_whole_sentence() -> None:
+    from jbrain.toolreview.render import trim
+
+    text = "First point stands. " * 30 + "Last words run on and on"
+    cut = trim(text, 100)
+    assert len(cut) <= 100 and cut.endswith("stands. …")
+    assert trim("one two three four five", 12) == "one two …"
+    assert trim("short.", 100) == "short."
+    assert len(judge_mod._text("word " * 400)) <= judge_mod._TEXT_CHARS
+
+
+def test_a_conversation_read_in_stretches_is_listed_once_with_its_totals() -> None:
+    rows = [
+        _review("s1", findings=[_found()], from_seq=1, through_seq=2),
+        _review("s1", findings=[_found(), _found()], from_seq=3, through_seq=4, calls=1),
+    ]
+    body = report.render(
+        week_start=date(2026, 12, 7),
+        week_end=date(2026, 12, 13),
+        rows=rows,
+        last_rows=None,
+        ranked=report.patterns(rows),
+        prose=None,
+        sources={},
+        model="",
+        scrub=Scrubber(),
+    )
+    listed = [line for line in body.splitlines() if line.startswith("- `s1`")]
+    assert len(listed) == 1 and listed[0].endswith("3 mistakes in 11 calls")
+    assert "3 times in 1 conversation (" in body
