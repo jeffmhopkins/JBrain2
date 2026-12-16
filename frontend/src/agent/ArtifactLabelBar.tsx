@@ -20,9 +20,18 @@ interface Props {
   onChange: (change: LabelChange) => void;
   /** `viewer` sits on the black full-screen viewer; `panel` on the panel's own surface. */
   tone: "viewer" | "panel";
+  /** Leave out the name line: a sheet already titled with it. */
+  bare?: boolean;
 }
 
-export function ArtifactLabelBar({ title, label, error, onChange, tone }: Props): ReactNode {
+export function ArtifactLabelBar({
+  title,
+  label,
+  error,
+  onChange,
+  tone,
+  bare = false,
+}: Props): ReactNode {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(label?.name ?? "");
   const [note, setNote] = useState(label?.note ?? "");
@@ -94,11 +103,13 @@ export function ArtifactLabelBar({ title, label, error, onChange, tone }: Props)
         </form>
       ) : (
         <>
-          <div className="art-label-head">
-            <span className={`art-label-name${named ? "" : " art-label-unnamed"}`}>
-              {label?.name || title}
-            </span>
-          </div>
+          {!bare && (
+            <div className="art-label-head">
+              <span className={`art-label-name${named ? "" : " art-label-unnamed"}`}>
+                {label?.name || title}
+              </span>
+            </div>
+          )}
           {label?.note && <p className="art-label-text">{label.note}</p>}
           <div className="art-label-pills">
             <button
