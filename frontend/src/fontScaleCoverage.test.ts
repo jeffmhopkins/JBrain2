@@ -64,12 +64,11 @@ const ABSOLUTE = new Set(["1px", "44px"]);
 
 /** Spacing whose job is to CLEAR an absolute tap target, keyed `selector|property`.
  *  It is tap-target geometry wearing a spacing property, so it is absolute for the same
- *  reason the 44px is: `.foot-icons`'s 24px is twice `.icon-btn`'s 8px bleed plus 8px of
- *  dead space between two 44px hit areas, and when this guard pushed it through the scale
- *  sweep the dead space is what paid — 2px at the shipped 75% default, and at 65% the
- *  paperclip's and send's hit areas OVERLAPPED by 0.4px, which is a near-miss on attach
- *  sending the note. Scaling one side of an arithmetic whose other side is absolute is
- *  not coverage; it is a regression this guard asked for. */
+ *  reason the 44px is: `.foot-icons`'s 16px is twice `.icon-btn`'s 8px bleed, so the two
+ *  44px hit areas meet edge to edge. When this guard pushed it through the scale sweep,
+ *  the paperclip's and send's hit areas OVERLAPPED at small text sizes, a near-miss on
+ *  attach sending the note. Scaling one side of an arithmetic whose other side is
+ *  absolute is not coverage; it is a regression this guard asked for. */
 const TAP_SPACING = new Set([".foot-icons|gap"]);
 
 const PX = /(?<![\w-])\d*\.?\d+px/g;
