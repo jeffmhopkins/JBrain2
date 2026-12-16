@@ -1074,12 +1074,14 @@ button.chip-ask {
   align-items: center;
 }
 
-/* The foot's own gap is only ~7.5px at the 75% default, which sat the paperclip hard
-   against the context meter's label (and let its 8px hit-area bleed overlap the meter's
-   tap area) while send stood 24px off on its other side. Topping the foot gap up to the
-   same 24px centers the paperclip between its neighbors and clears both tap areas. */
+/* The foot's own gap is only ~7.5px at the 75% default, which sat the first action icon
+   (the paperclip; send in the RPG composer) hard against the context meter's label, and
+   let its 8px hit-area bleed overlap the meter's tap area, while send stood 24px past the
+   paperclip. Topping the foot gap up centers the paperclip's glyph between its neighbors:
+   26px, not 24, because the glyph-to-glyph distance on the right also crosses the 2px
+   inset each `.icon-btn` layout box keeps around its 24px glyph. */
 .composer-foot > .foot-icons {
-  margin-left: calc(24px - 10px * var(--font-scale));
+  margin-left: calc(26px - 10px * var(--font-scale));
 }
 
 /* The per-conversation agent-model chip in the composer foot — a calm reminder that
