@@ -37,8 +37,13 @@ class _FakeLoop:
     seen_kwargs: dict = {}
     init_kwargs: dict = {}
 
+    sees_video: bool | None = None
+
     def __init__(self, *_a: object, **_k: object) -> None:
         _FakeLoop.init_kwargs = _k
+
+    def see_tool_videos(self, on: bool) -> None:
+        _FakeLoop.sees_video = on
 
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
@@ -80,8 +85,42 @@ async def _window(_key: str, slot_role: object = None) -> int:
     return 5000
 
 
-def _router() -> SimpleNamespace:
-    return SimpleNamespace(effective_reasoning_effort=_effort, context_window=_window)
+async def _sees(_key: str) -> bool:
+    return True
+
+
+async def _no_video(_key: str) -> bool:
+    return False
+
+
+def _router(video: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(
+        effective_reasoning_effort=_effort,
+        context_window=_window,
+        supports_vision=_sees,
+        supports_video=_sees if video else _no_video,
+    )
+
+
+@pytest.mark.parametrize("video", [False, True])
+async def test_a_turn_offers_watch_video_exactly_when_chat_would(
+    monkeypatch: pytest.MonkeyPatch, video: bool
+) -> None:
+    # The keeper primes the tools /chat offers that model: a plan step that hid watch_video on
+    # a video model (or showed it elsewhere) would diverge from the prime inside the tools.
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(video), registry=object())  # type: ignore[arg-type]
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=(),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=_FakeAcc(),  # type: ignore[arg-type]
+    )
+    assert _FakeLoop.sees_video is video
 
 
 @pytest.mark.asyncio
