@@ -1,6 +1,6 @@
 ---
 name: fetch_image
-version: 1
+version: 2
 permission: web
 cost_class: standard
 params:
@@ -21,9 +21,10 @@ one with web_search first if needed.
 
 Use this whenever you need to look at or compare against an image on the internet — a
 product photo, a diagram, a reference picture — since you can't see web images
-otherwise. It returns an image_id: hand that to analyze_image (with source_image_id)
-to inspect it, or to compare_images to compare it with another image (for example a
-still you grabbed from a video). If the URL isn't a real image, it says so — don't
+otherwise. It returns an image_id. When you can see pictures the image comes back
+attached, and view_images brings it (and others) back into view later; when you can't,
+hand the id to analyze_image (with source_image_id) to inspect it, or to compare_images
+to compare it with another image (for example a still you grabbed from a video). If the URL isn't a real image, it says so — don't
 invent what the picture shows; fetch it and look.
 
 By default the owner sees the fetched image as a card; pass show=false when it's only

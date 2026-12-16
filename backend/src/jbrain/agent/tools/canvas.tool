@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 13
+version: 14
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -178,4 +178,4 @@ numbers you already have, and say in your reply where they came from.
 
 **Not for painting.** This cannot paint a picture or change
 what a photo *shows* (`generate_image` / `edit_image` do that); to read an image, use
-`analyze_image` or `ocr`.
+`ocr` (or look at it yourself, zooming with `view_images`).

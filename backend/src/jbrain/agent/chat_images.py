@@ -301,8 +301,18 @@ def stitch_side_by_side(images: list[bytes], *, gap: int = 8) -> bytes:
 PICTURE_LIFETIME = (
     " The picture rides this result while this chat stays on this model, until it is compacted:"
     " put what matters about it in your reply, because then only these words remain (re-read"
-    " it with analyze_image)."
+    " it with view_images)."
 )
+
+
+def look_hint(image_id: object, *, can_see: bool) -> str:
+    """How a result tells the model to look at a kept image later, worded for the pair of
+    tools its turn actually holds (`toolregistry.vision_hidden`): a seeing model that is
+    pointed at analyze_image calls a tool it was never offered."""
+    if can_see:
+        return f'view_images with image_ids ["{image_id}"]'
+    return f"analyze_image with source_image_id {image_id}"
+
 
 # The long side a tool's picture is shown to a vision-capable turn model at: the encoder's
 # own ceiling. The Qwen-VL projector spends one token per 32x32 patch between a floor of 2048
