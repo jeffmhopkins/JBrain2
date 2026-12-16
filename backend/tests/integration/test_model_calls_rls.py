@@ -3,6 +3,7 @@ window read the vitals page polls holds: a call is listed while it runs, grouped
 a creature named by its persona, and a row a dead process left open reads as stale."""
 
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -327,6 +328,8 @@ async def test_speed_reads_medians_per_model_and_names_the_slowest(
     assert [p["at_ms"] for p in qwen["points"]] == sorted(p["at_ms"] for p in qwen["points"])
     # Each point spans its call, so the graph can draw it as a step across the time it ran.
     assert all(p["end_ms"] - p["at_ms"] == 10_000 for p in qwen["points"])
+    # And where it turned from reading to writing, so each line covers only its own phase.
+    assert all(p["first_token_ms"] - p["at_ms"] == 1000 for p in qwen["points"])
     assert len(found["slowest"]) == 5
 
 
@@ -364,6 +367,39 @@ async def test_speed_thins_a_busy_models_points_across_the_whole_window(
         wired, OWNER, seconds=600, buckets=6, now=now + timedelta(seconds=5)
     )
     assert set(p["at_ms"] for p in later["models"][0]["points"]) <= set(starts)
+
+
+async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
+    wired: async_sessionmaker,
+) -> None:
+    """A call that slowed as it wrote draws as a line that sinks, not one flat average."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, first_token_at, ended_at, caller,"
+                " model, local, status, input_tokens, cached_tokens, output_tokens, prompt_ms,"
+                " decode_ms, kind, token_trace) VALUES (:at, :ft, :end, 'assistant', 'slows',"
+                " true, 'ok', 5000, 0, 2100, 1000, 60000, 'Chat', CAST(:trace AS jsonb))"
+            ),
+            {
+                "at": now - timedelta(seconds=200),
+                "ft": now - timedelta(seconds=199),
+                "end": now - timedelta(seconds=139),
+                # 50 tokens a second for 30 s, then 20 a second for 30 s.
+                "trace": json.dumps([[1000, 0], [31000, 1500], [61000, 2100]]),
+            },
+        )
+    found = await model_calls.speed(wired, OWNER, seconds=600, buckets=60, now=now)
+    (slows,) = found["models"]
+    cols = [v for v in slows["decode_cols"] if v is not None]
+    assert found["step_ms"] == 10_000
+    assert found["grid_start_ms"] % 10_000 == 0
+    assert max(cols) == pytest.approx(50, abs=0.5)
+    assert min(cols) == pytest.approx(20, abs=0.5)
+    # Past six hours a call's own average says as much, and every trace is not read.
+    wide = await model_calls.speed(wired, OWNER, seconds=86_400, buckets=144, now=now)
+    assert wide["models"][0]["decode_cols"] is None
 
 
 async def test_a_call_keeps_its_output_over_time_for_its_speed_graph(

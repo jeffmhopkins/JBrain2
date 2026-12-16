@@ -2,6 +2,12 @@
 // docs/mocks/vitals-speed-lines/): per column of the graph, the speed of the calls that ran
 // in it, so the lines say how fast the box read and wrote while the bars say who held it.
 //
+// Each line covers only its own phase of a call: prefill from the call's start to its
+// first word, decode from there to its end. A call reads, then writes, never both at
+// once, so drawing both speeds across its whole span showed the box doing both at the
+// same moment (owner, 2026-12-16). On a wide range a column still holds both phases of
+// many calls; that is two averages over one stretch of time, not two things at once.
+//
 // Per column, not per call: a busy box runs a call every few seconds (a creature thinking
 // between chat turns), and a step per call drew a saw of spikes. Each column is the mean
 // of its calls weighted by how long each ran in it, on the graph's own anchored grid, so a
@@ -28,10 +34,6 @@ export interface SpeedLine {
  *  the tall band and decode the low one, so the two usually lie apart instead of crossing. */
 const BAND = { prefill: 92, decode: 55 } as const;
 
-/** Columns with no call between them, up to this many, are bridged; a longer quiet breaks
- *  the line, so an idle stretch reads as no speed rather than as a slope between calls. */
-const BRIDGE_COLUMNS = 2;
-
 interface Span {
   at: number;
   end: number;
@@ -39,23 +41,40 @@ interface Span {
   live: boolean;
 }
 
+/** Decode speed per column as the box read it from each call's output over time. */
+export interface DecodeColumns {
+  startMs: number;
+  stepMs: number;
+  values: (number | null)[];
+}
+
 export function buildSpeedLines(
   points: SpeedPoint[],
   running: ModelCall[],
   grid: { startMs: number; stepMs: number; n: number },
   boxNow: number,
+  decodeCols: DecodeColumns | null = null,
 ): { prefill: SpeedLine; decode: SpeedLine } {
+  // A read for another range (still in flight after a switch) is not drawn on this grid.
+  const traced =
+    decodeCols !== null && Math.abs(decodeCols.stepMs - grid.stepMs) < 1 ? decodeCols : null;
   const line = (kind: "prefill" | "decode"): SpeedLine => {
     const pick = (x: { prefill_tps: number | null; decode_tps: number | null }) =>
       kind === "prefill" ? x.prefill_tps : x.decode_tps;
     const spans: Span[] = [];
     for (const p of points) {
       const v = pick(p);
-      if (v !== null) spans.push({ at: p.at_ms, end: p.end_ms, v, live: false });
+      if (v === null) continue;
+      const [at, end] = phase(kind, p.at_ms, p.first_token_ms, p.end_ms);
+      spans.push({ at, end, v, live: false });
     }
     for (const c of running) {
       const v = pick(c);
-      if (v !== null) spans.push({ at: c.started_ms, end: boxNow, v, live: true });
+      if (v === null) continue;
+      // A running call has a prefill speed only once it has started writing, so its
+      // reading stretch is over: only its decode is still moving.
+      const [at, end] = phase(kind, c.started_ms, c.first_token_ms, boxNow);
+      spans.push({ at, end, v, live: kind === "decode" });
     }
     const weight = new Array<number>(grid.n).fill(0);
     const sum = new Array<number>(grid.n).fill(0);
@@ -80,9 +99,30 @@ export function buildSpeedLines(
       }
     }
     const cols: { i: number; v: number; live: boolean }[] = [];
-    weight.forEach((w, i) => {
-      if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
-    });
+    if (kind === "decode" && traced !== null) {
+      // The box's own reading of the writing, column by column: a call that slowed as its
+      // context grew sinks across its span instead of drawing one flat average.
+      // Where it has no reading (a call too short to time per column, a reply sent whole,
+      // a column newer than the last poll) the calls' own averages stand in, so no call
+      // drops off the line and a running call's tail never blinks out between polls.
+      const shift = Math.round((traced.startMs - grid.startMs) / grid.stepMs);
+      weight.forEach((w, i) => {
+        const v = traced.values[i - shift] ?? null;
+        if (v !== null) cols.push({ i, v, live: live[i] ?? false });
+        else if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
+      });
+      traced.values.forEach((v, j) => {
+        const i = j + shift;
+        if (v !== null && i >= 0 && i < grid.n && (weight[i] ?? 0) === 0) {
+          cols.push({ i, v, live: false });
+        }
+      });
+      cols.sort((a, b) => a.i - b.i);
+    } else {
+      weight.forEach((w, i) => {
+        if (w > 0) cols.push({ i, v: (sum[i] ?? 0) / w, live: live[i] ?? false });
+      });
+    }
     if (cols.length === 0) return { d: "", live: "", last: null, lastY: null };
 
     // Floored, so a window of zero speeds draws on the floor rather than as NaN.
@@ -91,21 +131,15 @@ export function buildSpeedLines(
     let d = "";
     let dashed = "";
     cols.forEach((c, k) => {
+      // Each column a flat step across its own width, like the bars beneath it, joined only
+      // to the column right before it: any column with no call breaks the line, so idle
+      // time never reads as a slope from one call to the next (owner, 2026-12-16).
       const prev = cols[k - 1];
-      const at = `${(c.i + 0.5).toFixed(2)},${y(c.v)}`;
-      if (prev === undefined || c.i - prev.i > BRIDGE_COLUMNS + 1) {
-        // A lone column still shows: a short level stroke across it.
-        const next = cols[k + 1];
-        if (next === undefined || next.i - c.i > BRIDGE_COLUMNS + 1) {
-          const flat = `M${c.i.toFixed(2)},${y(c.v)}L${(c.i + 1).toFixed(2)},${y(c.v)}`;
-          if (c.live) dashed += flat;
-          else d += flat;
-        }
-        return;
-      }
-      const from = `M${(prev.i + 0.5).toFixed(2)},${y(prev.v)}`;
-      if (c.live) dashed += `${from}L${at}`;
-      else d += `${from}L${at}`;
+      const yv = y(c.v);
+      const from = prev !== undefined && prev.i === c.i - 1 ? y(prev.v) : yv;
+      const step = `M${c.i},${from}L${c.i},${yv}L${c.i + 1},${yv}`;
+      if (c.live) dashed += step;
+      else d += step;
     });
     const newest = [...cols].reverse().find((c) => c.live) ?? cols[cols.length - 1] ?? null;
     // The chip reads the running call's own speed, not its column's blend with a finished one.
@@ -124,11 +158,36 @@ export function buildSpeedLines(
   return { prefill: line("prefill"), decode: line("decode") };
 }
 
-/** The newest call that ran during [t0, t1), for the graph's scrub tip. */
-export function speedDuring(points: SpeedPoint[], t0: number, t1: number): SpeedPoint | null {
-  for (let i = points.length - 1; i >= 0; i--) {
-    const p = points[i];
-    if (p !== undefined && p.at_ms < t1 && p.end_ms > t0) return p;
-  }
-  return null;
+/** The stretch of a call one speed covers: reading up to its first word, writing after.
+ *  A call with no first word (or a box that sent none) keeps its whole span for both. */
+function phase(
+  kind: "prefill" | "decode",
+  at: number,
+  firstToken: number | null,
+  end: number,
+): [number, number] {
+  if (firstToken === null || firstToken < at || firstToken > end) return [at, end];
+  return kind === "prefill" ? [at, firstToken] : [firstToken, end];
+}
+
+/** For the graph's scrub tip: the newest call reading in [t0, t1) and the newest writing
+ *  in it, each by its own phase, as the lines draw them. */
+export function speedDuring(
+  points: SpeedPoint[],
+  t0: number,
+  t1: number,
+): { prefill_tps: number | null; decode_tps: number | null } | null {
+  const newest = (kind: "prefill" | "decode"): number | null => {
+    for (let i = points.length - 1; i >= 0; i--) {
+      const p = points[i];
+      const v = p === undefined ? null : kind === "prefill" ? p.prefill_tps : p.decode_tps;
+      if (p === undefined || v === null) continue;
+      const [at, end] = phase(kind, p.at_ms, p.first_token_ms, p.end_ms);
+      if (at < t1 && end > t0) return v;
+    }
+    return null;
+  };
+  const prefill = newest("prefill");
+  const decode = newest("decode");
+  return prefill === null && decode === null ? null : { prefill_tps: prefill, decode_tps: decode };
 }

@@ -347,10 +347,15 @@ export interface ModelSpeed {
   output_tokens: number;
   /** The window's newest timeable calls, oldest first, each over its own span. */
   points: SpeedPoint[];
+  /** Decode speed per column from the calls' output over time (null past six hours; a null
+   *  column had no writing to time). */
+  decode_cols?: (number | null)[] | null;
 }
 
 export interface SpeedPoint {
   at_ms: number;
+  /** When it began writing: prefill ran before it, decode after (null if it never did). */
+  first_token_ms: number | null;
   end_ms: number;
   prefill_tps: number | null;
   decode_tps: number | null;
@@ -373,6 +378,9 @@ export interface CallTrace {
 /** Prefill and decode speed per model over a window (GET /api/ops/vitals/speed). */
 export interface CallSpeed {
   start_ms: number;
+  /** The column grid each model's `decode_cols` is cut on: whole steps of the box's clock. */
+  grid_start_ms: number;
+  step_ms: number;
   models: ModelSpeed[];
   /** The slowest on-box calls by decode speed, slowest first. */
   slowest: ModelCall[];
@@ -8822,8 +8830,8 @@ export const api = {
   },
 
   /** Prefill and decode speed per model across the window. */
-  async opsVitalsSpeed(seconds: number): Promise<CallSpeed> {
-    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}`);
+  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
+    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
     return (await response.json()) as CallSpeed;
   },
 
