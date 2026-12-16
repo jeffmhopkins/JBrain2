@@ -157,21 +157,33 @@ def build_compare_handlers(
     """`compare_images` and `view_images`, bound to the vision router + the shared image
     storage. Always wired when a router is configured — neither depends on ComfyUI."""
 
+    async def _resolve_one(
+        image_id: str, attachment_id: str, ctx: ToolContext
+    ) -> tuple[bytes, str] | str:
+        return await resolve_source(
+            image_id,
+            attachment_id,
+            session_ctx=ctx.session,
+            agent_session_id=ctx.agent_session_id,
+            blobs=blobs,
+            repo=repo,
+            attachments=attachments,
+            maker=maker,
+        )
+
     async def _resolve_all(sources: list[tuple[str, str]], ctx: ToolContext) -> list[bytes] | str:
         resolved: list[bytes] = []
         for image_id, attachment_id in sources:
-            source = await resolve_source(
-                image_id,
-                attachment_id,
-                session_ctx=ctx.session,
-                agent_session_id=ctx.agent_session_id,
-                blobs=blobs,
-                repo=repo,
-                attachments=attachments,
-                maker=maker,
-            )
+            source = await _resolve_one(image_id, attachment_id, ctx)
             if isinstance(source, str):
-                return source  # a clean miss — no spend
+                # An id under the other list is still the image it names: Qwen4 put the owner's
+                # photo in image_ids, and six zooms missed before it moved the id (2026-12-16).
+                # Both are uuids looked up under the chat's own scope, so trying the other kind
+                # cannot reach anything a correct call could not.
+                other = await _resolve_one(attachment_id, image_id, ctx)
+                if isinstance(other, str):
+                    return source  # a clean miss — no spend
+                source = other
             resolved.append(source[0])
         return resolved
 
@@ -191,7 +203,8 @@ def build_compare_handlers(
             return "region zooms into one image: pass exactly one id with it."
         resolved = await _resolve_all(sources, ctx)
         if isinstance(resolved, str):
-            return resolved
+            # Labelled, so a miss is not read on the step list as a plain look that worked.
+            return ToolOutput(resolved, result_brief="not found")
         if region is not None:
             zoomed = await asyncio.to_thread(zoom_view, resolved[0], region)
             if isinstance(zoomed, str):
