@@ -107,6 +107,7 @@ from jbrain.api import (
     debug_minecraft,
     debug_panel,
     debug_tokens,
+    debug_toolreview,
     debug_video,
     devices,
     external_llm,
@@ -346,6 +347,8 @@ from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
 from jbrain.tiles import FsTileCache, HttpTileFetcher, TileService, TileSet, tile_cache_namespace
+from jbrain.toolreview.nightly import ToolReviewRunner, run_tool_review_loop
+from jbrain.toolreview.repo import ToolReviewRepo
 from jbrain.transcribe import WhisperCppClient
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
@@ -2150,6 +2153,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task = asyncio.create_task(
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
+        # The nightly tool-use review (docs/reference/TOOL_USE_REVIEW.md): a local-model read
+        # of every agent conversation for tool-calling mistakes, owner-local small hours, and
+        # the weekly report it writes into a new chat each Monday.
+        app.state.tool_review = ToolReviewRunner(
+            maker=maker,
+            router=app.state.llm_router,
+            repo=ToolReviewRepo(maker),
+            settings_store=app.state.settings_store,
+            sessions=app.state.agent_sessions,
+            transcript=app.state.agent_transcript,
+            registry=app.state.agent_registry,
+            notify=app.state.notify_bus,
+        )
+        tool_review_task = asyncio.create_task(run_tool_review_loop(app.state.tool_review))
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2302,6 +2319,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         plan_continuation_task.cancel()
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
+        tool_review_task.cancel()
+        await app.state.tool_review.stop()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2430,6 +2449,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_image.router, prefix="/api")
         app.include_router(debug_video.router, prefix="/api")
         app.include_router(debug_jlaunch.router, prefix="/api")
+        app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")

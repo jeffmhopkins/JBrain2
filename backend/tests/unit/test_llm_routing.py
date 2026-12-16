@@ -23,6 +23,7 @@ EXPECTED_TASKS = {
     "music.lyrics",
     "agent.script_repair",
     "browse.step",
+    "agent.tool_review",
     "intake.materialize",
     "wiki.rewrite",
     "wiki.ground",

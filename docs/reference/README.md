@@ -1,6 +1,6 @@
 # Reference — how the system is
 
-> **Status:** Living · **Last verified:** 2026-09-23
+> **Status:** Living · **Last verified:** 2026-12-16
 
 Binding design references: the architecture, the standards, and the models that
 describe how JBrain2 *is* built. These are `Living` docs (per
@@ -9,6 +9,7 @@ describe how JBrain2 *is* built. These are `Living` docs (per
 | Doc | What it covers |
 |---|---|
 | `PROMPT_CACHE.md` | How the interactive agent's ~30k-token prefix is kept ready across restarts and evictions — the three layers (slot, WarmKeeper, disk store), the fingerprint that decides when a saved file is reusable, which models are eligible and why, the numbers measured on the box (a cold load processes **11** prompt tokens of 30,546; restore 94 ms warm against a 118 s prefill), and the no-terminal routes for reading and operating it. Written because the design lived only in a module docstring, and the feature had already shipped inert twice behind a store that looked identical whether it was working or dead. |
+| `TOOL_USE_REVIEW.md` | The nightly local-model read of every agent conversation for tool-calling mistakes and the weekly, PII-masked report it writes for Claude: the rule pass, the model read, the privacy rules, and the debug routes that operate it. |
 | `ARCHITECTURE.md` | System shape: containers, the one-database design, the knowledge pipeline, security model, operations. |
 | `SERVICES.md` | Concrete inventory of everything the box runs: every Docker container (core + opt-in), the on-box GPU model services, the PWA + JBrain360 Android app, and the functions baked in (agent, pipeline, workflow engine, wiki). |
 | `DEVELOPMENT.md` | Binding standards: the architectural constitution, comments, testing, git, releases, `dev-setup.sh`. |

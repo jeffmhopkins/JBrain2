@@ -280,6 +280,11 @@ async def whoami(principal: DebugDep) -> WhoamiOut:
             "jlaunch.archive",
             "jlaunch.refresh",
             "jlaunch.stop",
+            # The nightly tool-use review (`/tool-review/*`): its state and the weekly report
+            # as Markdown to hand to Claude, and its controls: run the pass now, write a
+            # week's report now, switch the nightly pass on or off. Listed for the same reason.
+            "tool_review.read",
+            "tool_review.run",
             # The Coder sandbox's runtime check and build-speed probe (`GET
             # /coder/runtime`, `POST /coder/probe`, a job): whether gVisor is on the box
             # and how much slower a real build runs under it; and the desktop probe (`POST
