@@ -1119,7 +1119,7 @@ def test_a_signal_trap_exits_instead_of_resuming() -> None:
     assert "exit" in handler, "the signal handler must exit, not fall through"
 
 
-def _run_update_traps(body: str) -> subprocess.CompletedProcess[str]:
+def _run_update_traps(tmp_path: Path, body: str) -> subprocess.CompletedProcess[str]:
     """Run update-inner.sh's own trap functions under stubbed docker and engine helpers,
     then `body`, so what a dying update brings back is observed rather than grepped."""
     text = (DEPLOY / "update-inner.sh").read_text()
@@ -1128,7 +1128,7 @@ def _run_update_traps(body: str) -> subprocess.CompletedProcess[str]:
     traps = traps.replace("trap on_exit EXIT", "")
     script = f"""
 set -eu
-QUIESCE_STATE=/dev/null
+QUIESCE_STATE={tmp_path / "quiesced"}
 ALL_PROFILES=
 QUIESCED=" worker"
 docker() {{ echo "docker $*"; }}
@@ -1145,19 +1145,21 @@ trap on_exit EXIT
     )
 
 
-def test_a_failed_update_brings_the_removed_engine_back() -> None:
+def test_a_failed_update_brings_the_removed_engine_back(tmp_path: Path) -> None:
     """2026-12-16: an Ubuntu mirror mid-sync failed the tts-stt build after the engines
     were removed, and the EXIT trap restored every other service but not the engine, so
     the box sat with Engine "not up" until the owner ran another update."""
-    result = _run_update_traps("ENGINE_REMOVED=1\nfalse")
+    result = _run_update_traps(tmp_path, "ENGINE_REMOVED=1\nfalse")
 
     assert result.returncode == 1, "the update must still read as failed"
     assert "restoring quiesced services: worker" in result.stdout
     assert "engine-start flash-next 1" in result.stdout, result.stdout + result.stderr
 
 
-def test_an_update_that_never_removed_the_engine_leaves_it_alone() -> None:
-    result = _run_update_traps("false")
+def test_an_update_that_never_removed_the_engine_leaves_it_alone(
+    tmp_path: Path,
+) -> None:
+    result = _run_update_traps(tmp_path, "false")
 
     assert "engine-start" not in result.stdout
 
