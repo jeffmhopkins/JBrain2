@@ -1,4 +1,5 @@
-"""Shared HTTP POST with bounded retries and exponential backoff.
+"""The one request path to a model: a streamed POST with bounded retries and exponential
+backoff. There is no whole-body POST (owner, 2026-12-16): every call streams.
 
 Retries cover 429, 5xx, and network errors only — auth failures and other
 4xx are deterministic, so retrying them just burns rate limit. Error logs
@@ -20,6 +21,7 @@ from jbrain.llm.errors import (
     LlmBadResponseError,
     LlmContextOverflowError,
     LlmRateLimitError,
+    LlmStreamInterruptedError,
     LlmTransientError,
 )
 
@@ -97,47 +99,6 @@ def _terminal_4xx(
     return LlmBadResponseError(f"{provider}: HTTP {status_code}")
 
 
-async def post_json(
-    url: str,
-    *,
-    headers: dict[str, str],
-    payload: dict[str, Any],
-    provider: str,
-    # Not an asyncio deadline — the httpx per-request timeout (ASYNC109-safe name).
-    request_timeout: float,
-    transport: httpx.AsyncBaseTransport | None = None,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> dict[str, Any]:
-    """POST and return the parsed JSON body, retrying retryable failures."""
-    last_error: Exception = LlmTransientError(f"{provider}: no attempt made")
-    for attempt in range(MAX_TRIES):
-        if attempt:
-            await sleep(BASE_DELAY_SECONDS * 2 ** (attempt - 1))
-        try:
-            async with httpx.AsyncClient(timeout=request_timeout, transport=transport) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-        except httpx.HTTPError as exc:
-            last_error = LlmTransientError(f"{provider}: network error: {type(exc).__name__}")
-            log.warning("llm.retry", provider=provider, reason="network", attempt=attempt + 1)
-            continue
-        if resp.status_code == 200:
-            try:
-                body: dict[str, Any] = resp.json()
-            except json.JSONDecodeError as exc:
-                raise LlmBadResponseError(f"{provider}: 200 with non-JSON body") from exc
-            return body
-        if resp.status_code in (401, 403):
-            raise LlmAuthError(f"{provider}: HTTP {resp.status_code}")
-        if resp.status_code == 429:
-            last_error = LlmRateLimitError(f"{provider}: HTTP 429")
-        elif resp.status_code >= 500:
-            last_error = LlmTransientError(f"{provider}: HTTP {resp.status_code}")
-        else:
-            raise _terminal_4xx(provider, resp.status_code, resp.text, url, payload)
-        log.warning("llm.retry", provider=provider, status=resp.status_code, attempt=attempt + 1)
-    raise last_error
-
-
 async def _iter_sse_data(resp: httpx.Response, provider: str) -> AsyncIterator[dict[str, Any]]:
     """Yield the parsed JSON of each SSE `data:` line. `[DONE]` ends the stream
     (OpenAI's sentinel); Anthropic carries the same shape on every event's data,
@@ -168,11 +129,11 @@ async def stream_sse(
 ) -> AsyncGenerator[dict[str, Any]]:
     """POST a streaming request and yield each parsed SSE event.
 
-    Retries the same failures `post_json` does — but only *until the response is
-    accepted* (a 200). Once accepted, the generation has begun server-side, so a
-    drop while reading the body fails hard rather than replaying: retrying would
-    re-bill a non-idempotent generation, and SSE has no resume. Same body-free
-    error logs (prompts are private)."""
+    Retries 429, 5xx and network failures, but only *until the response is accepted* (a
+    200). Once accepted, the generation has begun server-side, so a drop while reading the
+    body fails hard (`LlmStreamInterruptedError`) rather than replaying here: a stream that
+    has shown its reader text cannot be replayed, and only the caller knows whether it has.
+    Error logs are body-free (prompts are private)."""
     last_error: Exception = LlmTransientError(f"{provider}: no attempt made")
     for attempt in range(MAX_TRIES):
         if attempt:
@@ -212,7 +173,7 @@ async def stream_sse(
                     return
         except httpx.HTTPError as exc:
             if committed:
-                raise LlmTransientError(
+                raise LlmStreamInterruptedError(
                     f"{provider}: stream interrupted: {type(exc).__name__}"
                 ) from exc
             last_error = LlmTransientError(f"{provider}: network error: {type(exc).__name__}")

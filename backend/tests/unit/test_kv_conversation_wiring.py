@@ -13,6 +13,7 @@ from jbrain.api import llm_settings
 from jbrain.llm.openai_compat import OpenAiCompatClient
 from jbrain.llm.types import LlmTurn, UserMessage
 from tests.unit.fakes import FakeSettingsStore
+from tests.unit.streamed import whole_answer
 
 
 def _client(transport: httpx.MockTransport) -> OpenAiCompatClient:
@@ -30,7 +31,7 @@ async def test_a_turn_carries_the_servers_cached_prompt_tokens() -> None:
             "prompt_tokens_details": {"cached_tokens": 39_800},
         },
     }
-    client = _client(httpx.MockTransport(lambda _r: httpx.Response(200, json=body)))
+    client = _client(httpx.MockTransport(lambda _r: whole_answer(body)))
     turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
     assert (turn.usage.input_tokens, turn.usage.cached_tokens) == (40_000, 39_800)
     result = await client.complete(model="m", system="s", user_text="u")
@@ -87,7 +88,7 @@ async def test_llama_servers_own_timings_stand_in_when_usage_carries_no_cached_c
         "usage": {"prompt_tokens": 117_512, "completion_tokens": 3},
         "timings": timings,
     }
-    client = _client(httpx.MockTransport(lambda _r: httpx.Response(200, json=body)))
+    client = _client(httpx.MockTransport(lambda _r: whole_answer(body)))
     turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
     assert turn.usage.cached_tokens == 117_000
 

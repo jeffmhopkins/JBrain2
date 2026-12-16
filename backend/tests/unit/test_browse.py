@@ -40,6 +40,7 @@ from tests.unit.browse_fakes import (
     FakeBrowser,
     other_page,
 )
+from tests.unit.streamed import whole_answer
 
 _ACTIONS_DIR = Path(browse.__file__).parent / "browse_actions"
 
@@ -242,9 +243,8 @@ async def test_a_run_can_override_the_step_thinking_cap() -> None:
             message: dict[str, Any] = {"content": "", "tool_calls": [call]}
         else:
             message = {"content": "Dune: Part Three: 7:15 PM, 9:40 PM"}
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": message, "finish_reason": "stop"}], "usage": {}},
+        return whole_answer(
+            {"choices": [{"message": message, "finish_reason": "stop"}], "usage": {}},
         )
 
     local = OpenAiCompatClient(
@@ -276,9 +276,8 @@ async def test_the_extraction_runs_in_the_browse_slot_with_thinking_off_on_flash
             message: dict[str, Any] = {"content": "", "tool_calls": [call]}
         else:
             message = {"content": "Dune: Part Three: 7:15 PM, 9:40 PM"}
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": message, "finish_reason": "stop"}], "usage": {}},
+        return whole_answer(
+            {"choices": [{"message": message, "finish_reason": "stop"}], "usage": {}},
         )
 
     local = OpenAiCompatClient(

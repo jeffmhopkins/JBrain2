@@ -35,6 +35,7 @@ from jbrain.llm.types import (
     ToolResultMessage,
     UserMessage,
 )
+from tests.unit.streamed import whole_answer
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -231,9 +232,8 @@ async def test_build_router_wires_all_three_providers() -> None:
         hosts.append(request.url.host)
         if request.url.host == "api.anthropic.com":
             assert request.headers["x-api-key"] == "ant-key"
-            return httpx.Response(
-                200,
-                json={
+            return whole_answer(
+                {
                     "content": [{"type": "text", "text": "from-anthropic"}],
                     "usage": {"input_tokens": 1, "output_tokens": 1},
                 },
@@ -241,9 +241,7 @@ async def test_build_router_wires_all_three_providers() -> None:
         if request.url.host == "api.x.ai":
             assert request.headers["authorization"] == "Bearer xai-key"
         body = json.loads(request.content)
-        return httpx.Response(
-            200, json={"choices": [{"message": {"content": f"from-{body['model']}"}}]}
-        )
+        return whole_answer({"choices": [{"message": {"content": f"from-{body['model']}"}}]})
 
     settings = Settings(
         anthropic_api_key="ant-key",

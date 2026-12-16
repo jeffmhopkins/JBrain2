@@ -345,6 +345,7 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             written = live
     if outcome["live_tokens"] is not None and outcome["ended_at"] is not None:
         trace.add(outcome["ended_at"], outcome["live_tokens"], final=True)
+    _first_word_from_timings(outcome, row["started_at"])
     await _write(
         _SETTLE,
         {
@@ -353,6 +354,18 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             **{k: outcome[k] for k in _SETTLE_KEYS},
         },
     )
+
+
+def _first_word_from_timings(outcome: dict[str, Any], started: datetime) -> None:
+    """A call whose answer arrived whole (a proxied client that asked for no stream, the
+    GrowBot replay) never saw its first word. The engine says how long it wrote, so the
+    first word was that long before the end; without it the page counts the whole call as
+    reading the prompt. Timed back from the end rather than forward from the start, so a
+    cold load still counts as prefill, as it does on a streamed call; never before the
+    start, which summed re-asks or a skewed clock could otherwise put it."""
+    ended, decode_ms = outcome["ended_at"], outcome["decode_ms"]
+    if outcome["first_token_at"] is None and ended is not None and decode_ms is not None:
+        outcome["first_token_at"] = max(started, ended - timedelta(milliseconds=decode_ms))
 
 
 # A call that settles with no reported usage (a Stop, a proxy stream without it) keeps its
@@ -395,6 +408,11 @@ class Call:
     def failed(self, reason: str) -> None:
         self._outcome["status"] = "failed"
         self._outcome["error"] = _clip(reason)
+
+    def prompt_tokens(self) -> int | None:
+        """The prompt size the server reported, once it has."""
+        value = self._outcome.get("input_tokens")
+        return value if isinstance(value, int) else None
 
     def first_token(self) -> None:
         """The model started answering: everything before this was reading the prompt."""

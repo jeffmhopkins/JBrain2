@@ -22,6 +22,7 @@ from jbrain.llm import (
     ToolResultMessage,
     UserMessage,
 )
+from tests.unit.streamed import whole_answer
 
 pytestmark = pytest.mark.usefixtures("legacy_models")
 
@@ -106,7 +107,7 @@ async def test_converse_captures_reasoning_content() -> None:
         "http://localhost:11434/v1",
         "",
         provider="local",
-        transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=body)),
+        transport=httpx.MockTransport(lambda _req: whole_answer(body)),
     )
     turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
     assert turn.text == "the answer"
@@ -144,7 +145,7 @@ async def test_complete_captures_reasoning_content() -> None:
         "http://localhost:11434/v1",
         "",
         provider="local",
-        transport=httpx.MockTransport(lambda _req: httpx.Response(200, json=body)),
+        transport=httpx.MockTransport(lambda _req: whole_answer(body)),
     )
     res = await client.complete(model="qwen3.5-0.8b", system="s", user_text="u")
     assert res.text == "Giraffe Height Facts"
@@ -158,9 +159,8 @@ def _capturing_client(provider: str = "local") -> tuple[dict[str, Any], OpenAiCo
 
     def handler(req: httpx.Request) -> httpx.Response:
         captured["payload"] = json.loads(req.content)
-        return httpx.Response(
-            200,
-            json={"choices": [{"message": {"content": "t"}, "finish_reason": "stop"}], "usage": {}},
+        return whole_answer(
+            {"choices": [{"message": {"content": "t"}, "finish_reason": "stop"}], "usage": {}},
         )
 
     client = OpenAiCompatClient(

@@ -2,19 +2,22 @@
 TEI embed client set the transport-injection precedent for tests)."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+import contextlib
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from typing import Any
 
 import httpx
 import structlog
 
+from jbrain.llm import live
 from jbrain.llm.errors import (
     LlmBadResponseError,
+    LlmStreamInterruptedError,
     LlmStreamTruncatedError,
     LlmToolArgumentsError,
     LlmVideoUnsupportedError,
 )
-from jbrain.llm.retry import post_json, stream_sse
+from jbrain.llm.retry import stream_sse
 from jbrain.llm.types import (
     DEFAULT_MAX_TOKENS,
     AssistantMessage,
@@ -36,6 +39,11 @@ from jbrain.llm.types import (
 )
 
 log = structlog.get_logger()
+
+# How many times a whole-answer call is asked before a cut stream raises. Three because the
+# streamed local tool-call path once truncated in over half of rounds (2026-08, gpt-oss),
+# and the unstreamed retry that covered it is gone; `llm.whole_stream_retry` counts them.
+_WHOLE_ASKS = 3
 
 API_VERSION = "2023-06-01"
 DEFAULT_TIMEOUT = 120.0
@@ -165,25 +173,9 @@ class AnthropicClient:
         if json_schema is not None:
             payload["output_config"] = {"format": {"type": "json_schema", "schema": json_schema}}
         self._apply_sampling(payload, sampling)
-        data = await post_json(
-            f"{self._base_url}/v1/messages",
-            headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            text = "".join(b["text"] for b in data["content"] if b.get("type") == "text")
-            usage = LlmUsage(
-                input_tokens=int(data["usage"]["input_tokens"]),
-                output_tokens=int(data["usage"]["output_tokens"]),
-            )
-        except (KeyError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        parsed = parse_json_payload(text) if json_schema is not None else None
-        return LlmResult(text=text, parsed=parsed, usage=usage)
+        turn = await self._whole(payload, model)
+        parsed = parse_json_payload(turn.text) if json_schema is not None else None
+        return LlmResult(text=turn.text, parsed=parsed, usage=turn.usage)
 
     @staticmethod
     def _apply_sampling(payload: dict[str, Any], sampling: Sampling | None) -> None:
@@ -246,31 +238,34 @@ class AnthropicClient:
             max_tokens=max_tokens,
             sampling=sampling,
         )
-        data = await post_json(
-            f"{self._base_url}/v1/messages",
-            headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},
-            payload=payload,
-            provider=self.provider,
-            request_timeout=self._timeout,
-            transport=self._transport,
-            sleep=self._sleep,
-        )
-        try:
-            blocks = data["content"]
-            text = "".join(b["text"] for b in blocks if b.get("type") == "text")
-            tool_calls = tuple(
-                ToolCall(id=b["id"], name=b["name"], arguments=b.get("input") or {})
-                for b in blocks
-                if b.get("type") == "tool_use"
-            )
-            usage = LlmUsage(
-                input_tokens=int(data["usage"]["input_tokens"]),
-                output_tokens=int(data["usage"]["output_tokens"]),
-            )
-        except (KeyError, TypeError) as exc:
-            raise LlmBadResponseError(f"{self.provider}: unexpected response shape") from exc
-        stop = _ANTHROPIC_STOP.get(data.get("stop_reason", ""), "end_turn")
-        return LlmTurn(text=text, tool_calls=tool_calls, stop_reason=stop, usage=usage)
+        return await self._whole(payload, model)
+
+    async def _whole(self, payload: dict[str, Any], model: str) -> LlmTurn:
+        """One finished turn, over the same stream as every other call, so its parts reach
+        the narrator (`llm.live`) as they are written. There is no unstreamed path: the
+        owner closed it (2026-12-16) so the vitals page can never again lose a call's first
+        word to it.
+
+        A stream cut short is asked again, still streamed, up to `_WHOLE_ASKS` times in all.
+        Nothing here has shown a reader any of it, so nothing can repeat; and it keeps the
+        promise the unstreamed transport made a whole-answer call, that a dropped connection
+        is retried rather than failed. The last cut raises, for the caller's own handling."""
+        streamed = {**payload, "stream": True}
+        for attempt in range(_WHOLE_ASKS):
+            try:
+                parts = self._stream_turn(streamed, model)
+                async with contextlib.aclosing(parts):
+                    async for part in parts:
+                        if isinstance(part, LlmTurn):
+                            return part
+                        await live.heard(part)
+            except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
+                if attempt == _WHOLE_ASKS - 1:
+                    raise
+                log.warning(
+                    "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)
+                )
+        raise LlmBadResponseError(f"{self.provider}: stream ended without a turn")
 
     async def converse_stream(
         self,
@@ -297,6 +292,14 @@ class AnthropicClient:
             sampling=sampling,
         )
         payload["stream"] = True
+        parts = self._stream_turn(payload, model)
+        async with contextlib.aclosing(parts):
+            async for part in parts:
+                yield part
+
+    async def _stream_turn(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
+        """The parts of one streamed request, ending in its turn: the one reader of this
+        adapter's SSE, whichever entry point asked."""
         events = stream_sse(
             f"{self._base_url}/v1/messages",
             headers={"x-api-key": self._api_key, "anthropic-version": API_VERSION},
@@ -322,39 +325,43 @@ class AnthropicClient:
         # model chose to stop". For the note conversation that reads as `settled`, which
         # is the one state its whole-note sweep fires on.
         saw_stop = False
-        async for event in events:
-            kind = event.get("type")
-            if kind == "message_start":
-                input_tokens = int(event.get("message", {}).get("usage", {}).get("input_tokens", 0))
-            elif kind == "content_block_start" and event.get("index") is not None:
-                block = event.get("content_block", {})
-                if block.get("type") == "tool_use":
-                    tools_by_index[int(event["index"])] = {
-                        "id": block.get("id", ""),
-                        "name": block.get("name", ""),
-                        "json": "",
-                    }
-            elif kind == "content_block_delta":
-                delta = event.get("delta", {})
-                if delta.get("type") == "text_delta":
-                    chunk = delta.get("text", "")
-                    if chunk:
-                        text_parts.append(chunk)
-                        yield TextChunk(text=chunk)
-                elif delta.get("type") == "input_json_delta" and event.get("index") is not None:
-                    buf = tools_by_index.get(int(event["index"]))
-                    fragment = delta.get("partial_json", "")
-                    if buf is not None and fragment:
-                        buf["json"] += fragment
-                        yield ToolCallChunk(
-                            index=int(event["index"]), name=buf["name"], text=fragment
-                        )
-            elif kind == "message_delta":
-                reason = event.get("delta", {}).get("stop_reason")
-                if reason:
-                    saw_stop = True
-                    stop = _ANTHROPIC_STOP.get(reason, "end_turn")
-                output_tokens = int(event.get("usage", {}).get("output_tokens", output_tokens))
+        # Closed explicitly, so a whole-answer call abandoned mid-answer drops the
+        # request now instead of whenever the generator is collected.
+        async with contextlib.aclosing(events):
+            async for event in events:
+                kind = event.get("type")
+                if kind == "message_start":
+                    usage = event.get("message", {}).get("usage", {})
+                    input_tokens = int(usage.get("input_tokens", 0))
+                elif kind == "content_block_start" and event.get("index") is not None:
+                    block = event.get("content_block", {})
+                    if block.get("type") == "tool_use":
+                        tools_by_index[int(event["index"])] = {
+                            "id": block.get("id", ""),
+                            "name": block.get("name", ""),
+                            "json": "",
+                        }
+                elif kind == "content_block_delta":
+                    delta = event.get("delta", {})
+                    if delta.get("type") == "text_delta":
+                        chunk = delta.get("text", "")
+                        if chunk:
+                            text_parts.append(chunk)
+                            yield TextChunk(text=chunk)
+                    elif delta.get("type") == "input_json_delta" and event.get("index") is not None:
+                        buf = tools_by_index.get(int(event["index"]))
+                        fragment = delta.get("partial_json", "")
+                        if buf is not None and fragment:
+                            buf["json"] += fragment
+                            yield ToolCallChunk(
+                                index=int(event["index"]), name=buf["name"], text=fragment
+                            )
+                elif kind == "message_delta":
+                    reason = event.get("delta", {}).get("stop_reason")
+                    if reason:
+                        saw_stop = True
+                        stop = _ANTHROPIC_STOP.get(reason, "end_turn")
+                    output_tokens = int(event.get("usage", {}).get("output_tokens", output_tokens))
         if not saw_stop:
             # Body-free log, per retry.py's rule: the SHAPE of what survived is the
             # diagnostic, never its text. Refused rather than yielded, because the round

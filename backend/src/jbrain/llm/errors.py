@@ -36,9 +36,17 @@ class LlmStreamTruncatedError(LlmTransientError):
     finish/usage chunks never arrived, and nine of one agent's sixteen turns were recorded
     as successful empty turns instead of the tool calls they actually were.
 
-    A subclass of LlmTransientError because the round IS retryable — the same call
-    non-streaming succeeded 12/12 against the same model — so callers that can re-issue
-    should, and everyone else gets the existing transient handling instead of silence."""
+    A subclass of LlmTransientError because the round IS retryable, so callers that can
+    re-issue should, and everyone else gets the existing transient handling instead of
+    silence. Re-issued streamed: there is no unstreamed path any more (owner, 2026-12-16),
+    though in 2026-08 the same call unstreamed succeeded 12/12, which is why a whole-answer
+    call is asked up to three times (`OpenAiCompatClient._whole`)."""
+
+
+class LlmStreamInterruptedError(LlmTransientError):
+    """The connection dropped after the provider accepted a streamed request. Not retried by
+    the transport, because a stream that has shown its reader text cannot be replayed; a
+    caller whose reader saw nothing (a whole-answer `complete` or `converse`) re-issues it."""
 
 
 class LlmBadResponseError(LlmError):

@@ -34,7 +34,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import json
 import logging
 import time
 from collections.abc import Callable
@@ -387,12 +386,15 @@ async def _prime(
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": "."}],
         "max_tokens": 1,
-        "stream": False,
+        # Streamed like every model call (owner, 2026-12-16), and read by the same tap, so
+        # its row gets its first word, usage and engine timings the way a think's does.
+        "stream": True,
+        "stream_options": {"include_usage": True},
     }
     apply_level(body)
     tokens = fit_openai_request(model, body, GROWBOT_ROLE)
     client = client_factory()
-    raw = b""
+    prompt_tokens = 0
     try:
         async with (
             pinned_request(pool_guard, model, body, tokens, GROWBOT_ROLE, placer=placer),
@@ -403,13 +405,11 @@ async def _prime(
             if getattr(upstream, "status_code", 200) >= 400:
                 call.failed(f"gateway HTTP {upstream.status_code}")
                 return 0
+            tap = model_calls.Tap(call)
             async for chunk in upstream.aiter_raw():
-                raw += chunk
+                tap.feed(chunk)
+            tap.close()
+            prompt_tokens = call.prompt_tokens() or 0
     finally:
         await client.aclose()
-    try:
-        usage = json.loads(raw).get("usage") or {}
-    except (ValueError, AttributeError):
-        return 0
-    value = usage.get("prompt_tokens") if isinstance(usage, dict) else None
-    return value if type(value) is int else 0
+    return prompt_tokens
