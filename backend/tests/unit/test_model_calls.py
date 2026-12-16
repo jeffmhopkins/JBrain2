@@ -560,10 +560,11 @@ async def test_an_answer_that_arrived_whole_gets_its_first_word_from_the_engine(
     """A proxied client that asked for no stream sees no first word; the engine's own decode
     time puts it that long before the end, so the call is not all prefill on the page."""
     async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
-        call.report(input_tokens=900, output_tokens=40, prompt_ms=500.0, decode_ms=2000.0)
+        call.report(input_tokens=900, output_tokens=40, prompt_ms=10.0, decode_ms=20.0)
+        await asyncio.sleep(0.05)
     await _drain()
     settled = writes[-1][1]
-    assert settled["ended_at"] - settled["first_token_at"] == timedelta(milliseconds=2000)
+    assert settled["ended_at"] - settled["first_token_at"] == timedelta(milliseconds=20)
 
 
 async def test_a_call_with_no_engine_timings_keeps_no_first_word(writes: Writes) -> None:
@@ -571,3 +572,46 @@ async def test_a_call_with_no_engine_timings_keeps_no_first_word(writes: Writes)
         call.report(input_tokens=900, output_tokens=40)
     await _drain()
     assert writes[-1][1]["first_token_at"] is None
+
+
+async def test_a_first_word_from_timings_never_lands_before_the_call_began(
+    writes: Writes,
+) -> None:
+    async with model_calls.track(model_calls.EXTERNAL, "x", model="m") as call:
+        call.report(input_tokens=9, output_tokens=4, decode_ms=60_000.0)
+    await _drain()
+    settled = writes[-1][1]
+    assert settled["first_token_at"] == writes[0][1]["started_at"]
+
+
+async def test_only_a_watched_stream_opens_a_prefill_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The prefill row feeds the chat's status line; a background `complete` or `converse`
+    opening one would read "Reading your prompt…" over the owner's own turn."""
+    from jbrain import box_events
+
+    opened: list[str | None] = []
+
+    @contextlib.asynccontextmanager
+    async def fake_span(
+        _kind: str, _subject: str, *, detail: str | None = None
+    ) -> AsyncIterator[Any]:
+        opened.append(detail)
+
+        async def publish(_fraction: float, _rate: float | None = None) -> None: ...
+
+        async def done() -> None: ...
+
+        yield publish, done
+
+    monkeypatch.setattr(box_events, "lazy_span", fake_span)
+    router = LlmRouter({"xai": FakeLlmClient(["one"])}, {"agent.turn": ("xai", "grok-4.3")})
+    await router.complete("agent.turn", system="s", user_text="u")
+    await router.converse("agent.turn", system="s", messages=[UserMessage(text="hi")])
+    assert opened == []
+    async for _ in router.converse_stream(
+        "agent.turn", system="s", messages=[UserMessage(text="hi")]
+    ):
+        pass
+    assert opened == ["your prompt"]

@@ -108,12 +108,12 @@ async def test_anthropic_concatenates_text_blocks_and_rejects_bad_shape() -> Non
     result = await client.complete(model="m", system="s", user_text="u")
     assert result.text == "ab"
 
-    # A body that never says the answer ended is a cut stream, asked once more, then raised.
+    # A body that never says the answer ended is a cut stream, asked three times, then raised.
     asked: list[httpx.Request] = []
     broken = AnthropicClient("k", transport=capture_transport(asked, {"unexpected": True}))
     with pytest.raises(LlmStreamTruncatedError):
         await broken.complete(model="m", system="s", user_text="u")
-    assert len(asked) == 2
+    assert len(asked) == 3
 
 
 async def test_xai_request_shape() -> None:
@@ -204,7 +204,7 @@ async def test_openai_compat_rejects_bad_shape() -> None:
     )
     with pytest.raises(LlmStreamTruncatedError):
         await client.complete(model="m", system="s", user_text="u")
-    assert len(asked) == 2
+    assert len(asked) == 3
 
 
 # --- converse (tool-using turns) -------------------------------------------

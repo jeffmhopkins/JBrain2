@@ -482,6 +482,10 @@ def _report(call: model_calls.Call, usage: LlmUsage) -> None:
     )
 
 
+async def _nothing_to_settle() -> None:
+    """The prefill row a call with none closes."""
+
+
 class _Live:
     """One call's narration, fed by its parts whichever entry point asked for them: the
     vitals row's first word and running output, and the end of the box's prefill row.
@@ -1256,7 +1260,16 @@ class LlmRouter:
         `watch` publishes how far in it is while the gap runs and stops the moment anything
         streams. The row is opened by the first fraction that shows a wait, so a call that
         answers off a primed prefix, which is most of them, writes nothing at all. `detail`
-        names what is being read; None leaves it to the ambient reason."""
+        names what is being read.
+
+        `detail=None` is a call nobody is watching (`complete`, a whole-answer `converse`):
+        it gets its vitals row but no prefill row. That row feeds the chat's status line,
+        which would otherwise say "Reading your prompt…" over the owner's own turn for a
+        wiki rewrite the worker happened to be reading."""
+        if detail is None:
+            async with self._tracked(task, provider, model) as call:
+                yield _Live(call, _nothing_to_settle, lambda: None)
+            return
         probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
         async with (
             self._tracked(task, provider, model) as call,
@@ -1687,7 +1700,7 @@ class LlmRouter:
                 model,
                 id_slot=id_slot,
                 prompt_chars=chars,
-                detail=_reading(messages),
+                detail=None,
             ) as live,
         ):
             with live_parts.listening(live.part):

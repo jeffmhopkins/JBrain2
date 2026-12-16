@@ -49,6 +49,11 @@ from jbrain.llm.types import (
 
 log = structlog.get_logger()
 
+# How many times a whole-answer call is asked before a cut stream raises. Three because the
+# streamed local tool-call path once truncated in over half of rounds (2026-08, gpt-oss),
+# and the unstreamed retry that covered it is gone; `llm.whole_stream_retry` counts them.
+_WHOLE_ASKS = 3
+
 
 def _timings_cached(body: Any) -> int:
     """llama-server's own `timings.cache_n` (prompt tokens reused from the slot), for a build
@@ -433,12 +438,12 @@ class OpenAiCompatClient:
         owner closed it (2026-12-16) so the vitals page can never again lose a call's first
         word to it.
 
-        A stream cut short is asked again once, still streamed. Nothing here has shown a
-        reader any of it, so nothing can repeat; and it keeps the promise the unstreamed
-        transport made a whole-answer call, that a dropped connection is retried rather than
-        failed. A second cut raises, for the caller's own transient handling."""
+        A stream cut short is asked again, still streamed, up to `_WHOLE_ASKS` times in all.
+        Nothing here has shown a reader any of it, so nothing can repeat; and it keeps the
+        promise the unstreamed transport made a whole-answer call, that a dropped connection
+        is retried rather than failed. The last cut raises, for the caller's own handling."""
         streamed = {**payload, "stream": True, "stream_options": {"include_usage": True}}
-        for attempt in range(2):
+        for attempt in range(_WHOLE_ASKS):
             try:
                 parts = self._stream_turn(streamed, model)
                 async with contextlib.aclosing(parts):
@@ -447,7 +452,7 @@ class OpenAiCompatClient:
                             return part
                         await live.heard(part)
             except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
-                if attempt:
+                if attempt == _WHOLE_ASKS - 1:
                     raise
                 log.warning(
                     "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)

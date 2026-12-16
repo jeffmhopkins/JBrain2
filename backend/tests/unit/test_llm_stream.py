@@ -22,7 +22,7 @@ from jbrain.llm import (
     UserMessage,
     live,
 )
-from jbrain.llm.errors import LlmStreamTruncatedError
+from jbrain.llm.errors import LlmStreamInterruptedError, LlmStreamTruncatedError
 from jbrain.llm.retry import BASE_DELAY_SECONDS
 from jbrain.llm.types import LlmResult, StreamPart
 
@@ -284,7 +284,7 @@ async def test_stream_failure_after_first_byte_does_not_replay() -> None:
     sleep = SleepRecorder()
     client = AnthropicClient("k", transport=httpx.MockTransport(handle), sleep=sleep)
     seen: list[StreamPart] = []
-    with pytest.raises(Exception, match="stream interrupted"):
+    with pytest.raises(LlmStreamInterruptedError, match="stream interrupted"):
         async for part in client.converse_stream(
             model="m", system="s", messages=[UserMessage(text="hi")]
         ):
@@ -629,7 +629,7 @@ async def test_converse_streams_and_hands_its_parts_to_the_narrator() -> None:
 
 async def test_a_cut_whole_answer_is_asked_again_streamed_then_raised() -> None:
     """There is no unstreamed path to fall back on (owner, 2026-12-16): a stream cut short is
-    asked once more over the same stream, and a second cut is the caller's to handle."""
+    asked again over the same stream, and the third cut is the caller's to handle."""
     cut = sse('data: {"choices":[{"delta":{"content":"par"}}]}')
     seen: list[httpx.Request] = []
     client = OpenAiCompatClient(
@@ -637,7 +637,7 @@ async def test_a_cut_whole_answer_is_asked_again_streamed_then_raised() -> None:
     )
     with pytest.raises(LlmStreamTruncatedError):
         await client.complete(model="m", system="s", user_text="u")
-    assert len(seen) == 2
+    assert len(seen) == 3
     assert all(json.loads(r.content)["stream"] is True for r in seen)
 
 
@@ -671,3 +671,26 @@ async def test_anthropic_complete_streams_too() -> None:
     assert (result.usage.input_tokens, result.usage.output_tokens) == (5, 1)
     assert heard == [TextChunk(text="hi")]
     assert json.loads(seen[0].content)["stream"] is True
+
+
+async def test_a_dropped_whole_answer_is_asked_again() -> None:
+    """A connection lost after the server accepted the request is the stream's own error, and
+    a whole-answer call, which showed nobody anything, asks again rather than failing."""
+    asks = {"n": 0}
+
+    class _Drops(httpx.AsyncByteStream):
+        async def __aiter__(self):  # type: ignore[override]
+            yield b'data: {"choices":[{"delta":{"content":"par"}}]}\n\n'
+            raise httpx.ReadError("gone")
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        asks["n"] += 1
+        if asks["n"] == 1:
+            return httpx.Response(200, stream=_Drops())
+        return httpx.Response(200, content=_ANSWER, headers={"content-type": "text/event-stream"})
+
+    client = OpenAiCompatClient(
+        "http://gw/v1", "", provider="local", transport=httpx.MockTransport(handle)
+    )
+    turn = await client.converse(model="m", system="s", messages=[UserMessage(text="u")])
+    assert turn.text == '{"a": 1}' and asks["n"] == 2

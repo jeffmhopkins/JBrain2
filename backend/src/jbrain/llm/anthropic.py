@@ -40,6 +40,11 @@ from jbrain.llm.types import (
 
 log = structlog.get_logger()
 
+# How many times a whole-answer call is asked before a cut stream raises. Three because the
+# streamed local tool-call path once truncated in over half of rounds (2026-08, gpt-oss),
+# and the unstreamed retry that covered it is gone; `llm.whole_stream_retry` counts them.
+_WHOLE_ASKS = 3
+
 API_VERSION = "2023-06-01"
 DEFAULT_TIMEOUT = 120.0
 
@@ -241,12 +246,12 @@ class AnthropicClient:
         owner closed it (2026-12-16) so the vitals page can never again lose a call's first
         word to it.
 
-        A stream cut short is asked again once, still streamed. Nothing here has shown a
-        reader any of it, so nothing can repeat; and it keeps the promise the unstreamed
-        transport made a whole-answer call, that a dropped connection is retried rather than
-        failed. A second cut raises, for the caller's own transient handling."""
+        A stream cut short is asked again, still streamed, up to `_WHOLE_ASKS` times in all.
+        Nothing here has shown a reader any of it, so nothing can repeat; and it keeps the
+        promise the unstreamed transport made a whole-answer call, that a dropped connection
+        is retried rather than failed. The last cut raises, for the caller's own handling."""
         streamed = {**payload, "stream": True}
-        for attempt in range(2):
+        for attempt in range(_WHOLE_ASKS):
             try:
                 parts = self._stream_turn(streamed, model)
                 async with contextlib.aclosing(parts):
@@ -255,7 +260,7 @@ class AnthropicClient:
                             return part
                         await live.heard(part)
             except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
-                if attempt:
+                if attempt == _WHOLE_ASKS - 1:
                     raise
                 log.warning(
                     "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)
@@ -320,39 +325,43 @@ class AnthropicClient:
         # model chose to stop". For the note conversation that reads as `settled`, which
         # is the one state its whole-note sweep fires on.
         saw_stop = False
-        async for event in events:
-            kind = event.get("type")
-            if kind == "message_start":
-                input_tokens = int(event.get("message", {}).get("usage", {}).get("input_tokens", 0))
-            elif kind == "content_block_start" and event.get("index") is not None:
-                block = event.get("content_block", {})
-                if block.get("type") == "tool_use":
-                    tools_by_index[int(event["index"])] = {
-                        "id": block.get("id", ""),
-                        "name": block.get("name", ""),
-                        "json": "",
-                    }
-            elif kind == "content_block_delta":
-                delta = event.get("delta", {})
-                if delta.get("type") == "text_delta":
-                    chunk = delta.get("text", "")
-                    if chunk:
-                        text_parts.append(chunk)
-                        yield TextChunk(text=chunk)
-                elif delta.get("type") == "input_json_delta" and event.get("index") is not None:
-                    buf = tools_by_index.get(int(event["index"]))
-                    fragment = delta.get("partial_json", "")
-                    if buf is not None and fragment:
-                        buf["json"] += fragment
-                        yield ToolCallChunk(
-                            index=int(event["index"]), name=buf["name"], text=fragment
-                        )
-            elif kind == "message_delta":
-                reason = event.get("delta", {}).get("stop_reason")
-                if reason:
-                    saw_stop = True
-                    stop = _ANTHROPIC_STOP.get(reason, "end_turn")
-                output_tokens = int(event.get("usage", {}).get("output_tokens", output_tokens))
+        # Closed explicitly, so a whole-answer call abandoned mid-answer drops the
+        # request now instead of whenever the generator is collected.
+        async with contextlib.aclosing(events):
+            async for event in events:
+                kind = event.get("type")
+                if kind == "message_start":
+                    usage = event.get("message", {}).get("usage", {})
+                    input_tokens = int(usage.get("input_tokens", 0))
+                elif kind == "content_block_start" and event.get("index") is not None:
+                    block = event.get("content_block", {})
+                    if block.get("type") == "tool_use":
+                        tools_by_index[int(event["index"])] = {
+                            "id": block.get("id", ""),
+                            "name": block.get("name", ""),
+                            "json": "",
+                        }
+                elif kind == "content_block_delta":
+                    delta = event.get("delta", {})
+                    if delta.get("type") == "text_delta":
+                        chunk = delta.get("text", "")
+                        if chunk:
+                            text_parts.append(chunk)
+                            yield TextChunk(text=chunk)
+                    elif delta.get("type") == "input_json_delta" and event.get("index") is not None:
+                        buf = tools_by_index.get(int(event["index"]))
+                        fragment = delta.get("partial_json", "")
+                        if buf is not None and fragment:
+                            buf["json"] += fragment
+                            yield ToolCallChunk(
+                                index=int(event["index"]), name=buf["name"], text=fragment
+                            )
+                elif kind == "message_delta":
+                    reason = event.get("delta", {}).get("stop_reason")
+                    if reason:
+                        saw_stop = True
+                        stop = _ANTHROPIC_STOP.get(reason, "end_turn")
+                    output_tokens = int(event.get("usage", {}).get("output_tokens", output_tokens))
         if not saw_stop:
             # Body-free log, per retry.py's rule: the SHAPE of what survived is the
             # diagnostic, never its text. Refused rather than yielded, because the round
