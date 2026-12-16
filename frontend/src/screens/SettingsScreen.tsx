@@ -1404,31 +1404,29 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
             </>
           )}
           {category === "assistant" && (
-            <>
-              <section className="settings-card">
-                <h2 className="settings-label">Auto-approve plans</h2>
-                <p className="settings-meta">
-                  on, a plan the assistant writes is approved as it saves it and keeps going on its
-                  own, one task per turn, with no Approve tap. a change to the plan's tasks is
-                  approved the same way. the tap is what stops a web page from talking the assistant
-                  into new work, so leave it off unless you watch the plans it runs. off by default.
-                </p>
-                <div className="theme-picker" aria-label="Auto-approve plans">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={plansAutoApprove === on}
-                      className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
-                      disabled={plansAutoApprove === null}
-                      onClick={() => pickPlansAutoApprove(on)}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            </>
+            <section className="settings-card">
+              <h2 className="settings-label">Auto-approve plans</h2>
+              <p className="settings-meta">
+                on, a plan the assistant writes is approved as it saves it and keeps going on its
+                own, one task per turn, with no Approve tap. a change to the plan's tasks is
+                approved the same way. the tap is what stops a web page from talking the assistant
+                into new work, so leave it off unless you watch the plans it runs. off by default.
+              </p>
+              <div className="theme-picker" aria-label="Auto-approve plans">
+                {[true, false].map((on) => (
+                  <button
+                    key={on ? "on" : "off"}
+                    type="button"
+                    aria-pressed={plansAutoApprove === on}
+                    className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
+                    disabled={plansAutoApprove === null}
+                    onClick={() => pickPlansAutoApprove(on)}
+                  >
+                    {on ? "On" : "Off"}
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
           {category === "web" && (
             <>
