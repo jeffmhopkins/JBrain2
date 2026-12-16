@@ -1256,3 +1256,27 @@ def test_warm_reasoning_effort_mirrors_a_routed_turns_encoding() -> None:
     )
     # A non-reasoning model must never carry the field, whatever is stored.
     assert warm_reasoning_effort("agent.turn", "qwen3-vl-30b-a3b", "high") is None
+
+
+async def test_a_callers_argument_watch_drops_the_stream_as_a_loop() -> None:
+    """`stop_args` (the agent loop's task-list watch) stops a call whose arguments ran away,
+    on a route the router's own loop watch never runs on, with the prompt still counted."""
+    call = ToolCall("c1", "plan", {"tasks": [{"title": ""}]})
+    xai = FakeLlmClient(turns=[LlmTurn("", (call,), "tool_use", LlmUsage(10, 5), reasoning="hmm")])
+    router = LlmRouter({"xai": xai}, {"agent.turn": ("xai", "grok-4.3")})
+    seen: list[str] = []
+    parts = [
+        p
+        async for p in router.converse_stream(
+            "agent.turn",
+            system="s" * 400,
+            messages=[],
+            stop_args=lambda chunk: seen.append(chunk.name) is None,
+        )
+    ]
+    final = parts[-1]
+    assert isinstance(final, LlmTurn)
+    assert seen == ["plan"]
+    assert final.stop_reason == "repetition" and not final.tool_calls
+    assert final.usage.input_tokens > 0 and final.usage.output_tokens > 0
+    assert final.reasoning == "hmm"

@@ -1844,8 +1844,8 @@ class LlmRouter:
                         reasoned += len(part.text)
                         written += len(part.text)
                         call.progress(written // 4)
-                        if watch is not None:
-                            thought.append(part.text)
+                        # Kept even unwatched: a caller's `stop_args` can drop the stream too.
+                        thought.append(part.text)
                     elif isinstance(part, ToolCallChunk):
                         # Arguments are decoded tokens like any other: left out, a 30k-token
                         # argument read as 549 written and 0.7 t/s on the vitals page.
@@ -1860,6 +1860,7 @@ class LlmRouter:
                         and isinstance(part, ToolCallChunk)
                         and stop_args(part)
                     )
+                    caller_stop = looping
                     if watch is None and not looping:
                         continue
                     if watch is not None and not looping:
@@ -1875,16 +1876,24 @@ class LlmRouter:
                             await _aclose(upstream)
                         dropped = True
                         stop: StopReason = "repetition" if looping else "max_tokens"
-                        log.warning("llm.stream_stopped", task=task, model=model, stop=stop)
+                        log.warning(
+                            "llm.stream_stopped",
+                            task=task,
+                            model=model,
+                            stop=stop,
+                            by="caller" if caller_stop else "router",
+                        )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
                             text=text,
                             tool_calls=(),
                             stop_reason=stop,
                             # No usage arrives on a dropped stream: the prompt is the pin's
-                            # estimate and the output ~4 chars a token; neither calibrates.
+                            # estimate (or ~4 chars a token where no pool placed it) and the
+                            # output ~4 chars a token; neither calibrates.
                             usage=LlmUsage(
-                                pin.prompt_tokens, (len(text) + len(reasoning) + argued) // 4
+                                pin.prompt_tokens or prompt_chars // 4,
+                                (len(text) + reasoned + argued) // 4,
                             ),
                             reasoning=reasoning,
                             model=model,
