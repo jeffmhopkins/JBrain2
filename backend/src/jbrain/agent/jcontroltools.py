@@ -66,7 +66,7 @@ from jbrain.agent.proposals import (
     ProposalRow,
     ProposalSpec,
 )
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.ingest.imageprep import downscale_for_vision
 from jbrain.jcontrol.sidecar import JControlError, JControlSidecar
 from jbrain.llm import LlmImage
@@ -101,6 +101,10 @@ ACT_TOOLS = frozenset(
     }
 )
 _POINTER_TOOLS = frozenset({"mouse_move", "mouse_click", "mouse_drag", "scroll"})
+# The keyboard acts: they go to whatever has the focus, so no point on a shot is needed and,
+# left out, `shot` is the chat's newest one (a review caught Jerv pressing ctrl+s with no shot
+# after a run of acts that each returned one).
+_KEYBOARD_TOOLS = frozenset({"key_press", "type_text", "set_clipboard"})
 _TEXT_TOOLS = frozenset({"type_text", "set_clipboard"})
 # A click or a drag commits something on the PC (a button, a send, a file moved), so it asks
 # like text does (owner, 2026-12-09: "mouse clicks should also be through the approval
@@ -142,6 +146,9 @@ FRAME_SLACK = 16
 SETTLE_S = 0.6
 MAX_TYPE_CHARS = 2000
 MAX_RESULT_CHARS = 16_000
+# Failures of one tool in one turn before it is refused without asking the PC: a failing
+# type_text retried with only its spelling changed fails the same way (the review, Dec 7-13).
+MAX_FAILS_PER_TURN = 2
 MAX_LOG_LINES = 8
 # Pictures one call hands the model directly (one screenshot is one; JControl sends one).
 MAX_MODEL_IMAGES = 2
@@ -332,6 +339,16 @@ class _Shots:
             return None
         return shot
 
+    def newest(self, ctx: ToolContext) -> tuple[str, Shot] | None:
+        """This chat's most recent live screenshot, with its id."""
+        chat, now = ctx.agent_session_id or "", self._clock()
+        live = [
+            (shot_id, shot)
+            for (c, shot_id), shot in self._shots.items()
+            if c == chat and now - shot.at < SHOT_TTL_S
+        ]
+        return max(live, key=lambda kv: kv[1].at) if live else None
+
 
 _PLACE = re.compile(r"corner at \((-?\d+), (-?\d+)\) of monitor (\d+)")
 
@@ -382,15 +399,30 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
         out |= {"down": down, "right": right}
     elif tool == "key_press":
         keys = str(arguments.get("keys") or "").strip()
-        if not _KEYS_SHAPE.fullmatch(keys):
-            return 'key_press needs `keys`: key names joined by +, such as "ctrl+s" or "enter".'
+        if not keys and arguments.get("text"):
+            return (
+                "key_press presses keys and takes `keys`, not `text`. To enter text, use"
+                ' tool="type_text" with `text`.'
+            )
+        if not _KEYS_SHAPE.fullmatch(keys) or any(" " in k.strip() for k in keys.split("+")):
+            return (
+                'key_press needs `keys`: key names joined by +, such as "ctrl+s", "enter" or'
+                ' "alt+tab". It presses keys; it doesn\'t type words. To enter text such as an'
+                ' address or a sentence, use tool="type_text" with `text`, then key_press'
+                ' "enter" if it needs one.'
+            )
         if keys_denied(keys):
             return f"JBrain never presses {keys!r}: the security screen and Task Manager are out."
         out["keys"] = keys
     elif tool in _TEXT_TOOLS:
         text = arguments.get("text")
         if not isinstance(text, str) or not text or len(text) > MAX_TYPE_CHARS:
-            return f"{tool} needs `text`, at most {MAX_TYPE_CHARS} characters."
+            hint = (
+                ' For a key or a shortcut (enter, ctrl+v), use tool="key_press" with `keys`.'
+                if arguments.get("keys")
+                else ""
+            )
+            return f"{tool} needs `text`, at most {MAX_TYPE_CHARS} characters.{hint}"
         if hidden_characters(text):
             return (
                 f"{tool} text can't hold control or invisible characters (zero-width, bidi);"
@@ -398,6 +430,32 @@ def _act_arguments(tool: str, shot: Shot, arguments: Mapping[str, Any]) -> dict[
             )
         out["text"] = text
     return out
+
+
+def _missing_tool(arguments: Mapping[str, Any]) -> str:
+    """What an act with no (or an unknown) `tool` is told: which one its other arguments
+    look like, so the retry is right the first time."""
+    if arguments.get("to_x") is not None or arguments.get("to_y") is not None:
+        guess = "mouse_drag"
+    elif arguments.get("down") is not None or arguments.get("right") is not None:
+        guess = "scroll"
+    elif arguments.get("x") is not None or arguments.get("y") is not None:
+        guess = "mouse_click"
+    elif arguments.get("keys"):
+        guess = "key_press"
+    elif arguments.get("text"):
+        guess = "type_text"
+    elif arguments.get("window") is not None:
+        guess = "focus_window"
+    else:
+        guess = ""
+    said = f' Your other arguments look like tool="{guess}".' if guess else ""
+    return (
+        f"For act, `tool` must be one of {', '.join(sorted(ACT_TOOLS))}; every act names"
+        " it: mouse_click (x, y), mouse_drag (x, y, to_x, to_y), mouse_move (x, y), scroll"
+        " (x, y, down or right), key_press (keys), type_text (text), set_clipboard (text),"
+        f" focus_window (window).{said}"
+    )
 
 
 def _split(result: Mapping[str, Any]) -> tuple[str, list[bytes], int, bool]:
@@ -767,18 +825,37 @@ def build_jcontrol_handlers(
             )
         tool = str(arguments.get("tool") or "")
         if tool not in ACT_TOOLS:
-            return ToolOutput(
-                f"For act, `tool` must be one of {', '.join(sorted(ACT_TOOLS))}.",
-                result_brief="not an act",
-            )
+            return ToolOutput(_missing_tool(arguments), result_brief="not an act")
         if tool == "focus_window":
             return await focus(arguments, ctx)
         shot_id = str(arguments.get("shot") or "")
         shot = shots.get(ctx, shot_id) if shot_id else None
+        newest = shots.newest(ctx)
+        if not shot_id and tool in _KEYBOARD_TOOLS and newest is not None:
+            # Keys and text carry no point, so the newest shot of this chat frames them;
+            # an explicit `pc` that isn't the one it shows still needs its own screenshot.
+            wanted = str(arguments.get("pc") or "").strip().lower()
+            if not wanted or wanted == newest[1].pc.lower():
+                shot_id, shot = newest
         if shot is None:
+            if shot_id and newest is not None:
+                why = (
+                    f"{shot_id!r} isn't a screenshot of this chat from the last 30 minutes."
+                    f" Your newest is {newest[0]!r} ({newest[1].pc}): pass shot={newest[0]!r}."
+                )
+            elif newest is not None:
+                why = (
+                    f"Pass the id of the screenshot your x and y are on; your newest is"
+                    f" {newest[0]!r} ({newest[1].pc})."
+                )
+            else:
+                why = (
+                    'Take one first: action="look", tool="screenshot" with `monitor`, then'
+                    " pass its id as `shot`."
+                )
             return ToolOutput(
                 "act needs `shot`: the id of a screenshot you took of that PC in the last 30"
-                " minutes, so you act on what you have seen. Take one first.",
+                f" minutes, so you act on what you have seen. {why}",
                 result_brief="no screenshot",
             )
         args = _act_arguments(tool, shot, arguments)
@@ -884,6 +961,73 @@ def build_jcontrol_handlers(
         after.result_brief = f"{tool} · {pc}"
         return after
 
+    async def show_shot(arguments: dict, ctx: ToolContext) -> ToolOutput:
+        """Put a screenshot already taken in front of the owner, without capturing again."""
+        shot_id = str(arguments.get("shot") or "").strip()
+        if not shot_id:
+            return ToolOutput(
+                "show needs `shot`: the id of a screenshot you took. To capture and show one"
+                ' at once, pass show=true on action="look", tool="screenshot".',
+                result_brief="bad arguments",
+            )
+        if maker is None or images is None:
+            return ToolOutput(
+                "Screenshots aren't kept on this box, so one can't be shown later. Take a new"
+                " one with show=true.",
+                result_brief="not kept",
+            )
+        async with scoped_session(maker, ctx.session) as session:
+            row = await images.get(session, shot_id)
+        if row is None or row.provenance != PROVENANCE_JCONTROL:
+            return ToolOutput(
+                f"There is no kept JControl screenshot {shot_id!r}. Pass the id a screenshot's"
+                " result gave, or take a new one with show=true.",
+                result_brief="no such screenshot",
+            )
+        return ToolOutput(
+            f"Screenshot {shot_id} is now shown to the owner in the chat.",
+            view=chat_image_view(row),
+            result_brief="shown",
+        )
+
+    # Failures of a look or act tool this turn, per (chat, run, tool): past
+    # MAX_FAILS_PER_TURN the tool is refused here, without asking the PC again.
+    fails: dict[tuple[str, str, str], int] = {}
+
+    async def guarded(
+        action: str, arguments: dict, ctx: ToolContext, run: Callable[[], Awaitable[ToolOutput]]
+    ) -> ToolOutput:
+        tool = str(arguments.get("tool") or "")
+        key = (ctx.agent_session_id or "", ctx.run_id or "", tool)
+        if tool and fails.get(key, 0) >= MAX_FAILS_PER_TURN:
+            return ToolOutput(
+                f"Not run: {tool} has already failed {fails[key]} times this turn, and trying"
+                " it again with different words or a new screenshot fails the same way. Stop"
+                f" using {tool} for this; take a different route or tell the owner what you"
+                " tried and what JControl said.",
+                result_brief="stopped retrying",
+            )
+        try:
+            out = await run()
+        except JControlError as exc:
+            log.info("jcontrol.failed", action=action, status=exc.status, error=str(exc))
+            out = ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed")
+        except Exception as exc:  # noqa: BLE001 - the loop's generic error invites a retry
+            log.warning("jcontrol.tool_error", action=action, tool=tool, error=repr(exc))
+            out = ToolOutput(
+                f"Not done: {tool or action} failed inside JBrain, not on the PC, and nothing"
+                " ran. It will fail the same way if you try again: don't retry it; tell the"
+                " owner what you meant to do and that JControl's tool errored.",
+                result_brief="internal error",
+            )
+        if out.result_brief in ("JControl refused", "failed", "internal error"):
+            if len(fails) > 1000:
+                fails.clear()
+            fails[key] = fails.get(key, 0) + 1
+        elif out.result_brief not in ("bad arguments", "not an act", "no screenshot"):
+            fails.pop(key, None)
+        return out
+
     async def jcontrol_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         action = str(arguments.get("action") or "status")
         if enabled is not None and not await enabled(ctx.session):
@@ -929,14 +1073,16 @@ def build_jcontrol_handlers(
                     result_brief="owner only",
                 )
             if action == "look":
-                return await look(arguments, ctx)
+                return await guarded(action, arguments, ctx, lambda: look(arguments, ctx))
             if action == "act":
-                return await act(arguments, ctx)
+                return await guarded(action, arguments, ctx, lambda: act(arguments, ctx))
+            if action == "show":
+                return await show_shot(arguments, ctx)
         except JControlError as exc:
             log.info("jcontrol.failed", action=action, status=exc.status, error=str(exc))
             return ToolOutput(f"JControl didn't answer: {exc}", result_brief="failed")
         return ToolOutput(
-            '`action` must be "status", "find", "look" or "act".',
+            '`action` must be "status", "find", "look", "act" or "show".',
             result_brief="bad action",
         )
 

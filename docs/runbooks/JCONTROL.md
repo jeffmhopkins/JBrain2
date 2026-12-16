@@ -1,6 +1,6 @@
 # JControl — Jerv using the owner's PCs
 
-> **Status:** Living · **Last verified:** 2026-12-09
+> **Status:** Living · **Last verified:** 2026-12-16
 
 JControl (the owner's separate project, `jeffmhopkins/JControl`) lets an AI agent use his
 PCs over MCP. Since its ADR-0024 that agent may run on another machine on the LAN, which is
@@ -99,6 +99,16 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   that sends, deletes or can't be undone; that one is the model's judgment, so the hard
   limits are the switch, the PC's own banner, and moving the real mouse, which takes
   control back.
+- **Mistakes the tool corrects** (`jcontrol` v7, from the Dec 7-13 tool-use review). An act
+  left without `tool` is told which one its other arguments look like (x and y read as
+  `mouse_click`, `keys` as `key_press`, `text` as `type_text`). `key_press`, `type_text` and
+  `set_clipboard` left without `shot` use the chat's newest screenshot, since they carry no
+  point; a pointer act still names its own, and a missing or stale one is told the newest
+  id. Words or an address sent to `key_press` (`"gmail.com"`) are refused with a pointer to
+  `type_text`. A look or act tool that fails twice in one turn (JControl refuses it, or it
+  errors inside JBrain) is refused a third time without asking the PC, so a failing route
+  isn't retried with new spelling; the next turn may try again. An error inside the tool
+  comes back as "failed inside JBrain, don't retry" rather than the loop's generic one.
 - **On request only** (`backend/src/jbrain/agent/jcontroltools.py`). `jcontrol` is in
   `toolregistry.ON_REQUEST`: a chat turn reveals it only when the owner's own messages in
   that chat name JControl. Background runs and sub-agents never see it.
@@ -106,7 +116,9 @@ Other PCs JControl pairs with are reached through the paired one only if their o
   can see pictures (Qwen4 on the box, or a cloud vision model): no separate `analyze_image`
   call, which took over a minute. A text-only route gets the image id and uses
   `analyze_image`. They are also kept as chat images (provenance `jcontrol`), shown in the
-  expanded step, not the chat, unless Jerv passes `show=true`. A later turn's replay carries
+  expanded step, not the chat, unless Jerv passes `show=true`; `action="show"` with a
+  screenshot's `shot` puts one already taken in the chat, so Jerv never takes a second
+  screenshot just to show it. A later turn's replay carries
   the result's text, not the picture, so Jerv looks again for a fresh one.
   Everything from a PC, window titles and screen text included, is framed as data.
 

@@ -1870,11 +1870,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "223d3110360fe3bb7c15dd6bf41db12a4ebf880f5be2a69d718ecd634e7bddb4",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
-        # (agent/jcontroltools.py). v6: JControl 0.1.6's screenshot_window and focus_window.
+        # (agent/jcontroltools.py). v7: `tool` and `shot` spelled out per act, key_press vs
+        # type_text, action="show", examples, and no blind retries (tool-use review Dec 7-13).
         "jcontrol.tool": (
             "jcontrol",
-            6,
-            "3ad7ec37ebafb6761049576b8d844af86da652186a9791fe4ec1e8b048cdf3aa",
+            7,
+            "4a2ab32673d5f6c9dff8b7b9606b8b80843c4f0bc6c8b5cb580e302648615f23",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         "ask_owner.tool": (
