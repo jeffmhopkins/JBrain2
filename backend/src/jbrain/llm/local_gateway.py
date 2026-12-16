@@ -703,8 +703,9 @@ class LocalGatewayClient:
         Judged against the CALLER'S snapshot rather than a second `/running` read, and only a
         model that snapshot calls `ready` passes: `_require_resident` counts `starting` and
         `stopping` as resident, and reaching a stopping model through the passthrough makes
-        llama-swap relaunch it with no admission check. A 1 Hz poller would cross that window
-        every second the PWA is open, so it gets the strict rule. The caller bounds the wait:
+        llama-swap relaunch it with no admission check. A 1 Hz poller (it now runs for the
+        life of the process, keeping the vitals ring's prefill history) would cross that
+        window every second, so it gets the strict rule. The caller bounds the wait:
         llama-server answers `/slots` between batches, so during a big prefill a reply can
         take a whole batch."""
         if states.get(served_model) != STATE_READY:

@@ -205,6 +205,9 @@ export interface VitalsHistorySample {
   gpu: number | null;
   /** A downsampled point's peak; absent on one-second samples. */
   gpu_max?: number | null;
+  /** The box-wide prefill speed that second; null while nothing reads a prompt, and absent
+   *  on the host history's downsampled points. */
+  prefill?: number | null;
 }
 
 /** One thing the box DID that the GPU trace can be read against — a model load, the

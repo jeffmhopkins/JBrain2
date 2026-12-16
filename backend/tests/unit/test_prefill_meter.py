@@ -168,3 +168,33 @@ async def test_a_reading_from_a_stuck_sampler_is_no_reading() -> None:
     box.now = 60.0
     assert meter.reading() is None
     await meter.aclose()
+
+
+async def test_the_sampler_backs_off_while_the_engine_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Asked every second for the life of the process, the sampler must not knock on (and
+    log against) a gateway that is gone every second: after a few misses it slows down,
+    and one good read restores the pace."""
+    slept: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+        await real_sleep(0)
+
+    monkeypatch.setattr(prefill_meter.asyncio, "sleep", fake_sleep)
+    box = _Box()
+    box.states = None
+    meter = box.meter()
+    meter.reading()
+    while len(slept) < 5:
+        await real_sleep(0)
+    assert slept[:5] == [1.0, 1.0, 30.0, 30.0, 30.0]
+
+    box.states = {"qwen": "ready"}
+    seen = len(slept)
+    while len(slept) < seen + 2:
+        await real_sleep(0)
+    assert slept[-1] == 1.0
+    await meter.aclose()

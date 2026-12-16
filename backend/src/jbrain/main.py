@@ -1863,7 +1863,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # That is a genuine flake, not a hypothetical: it surfaced the moment the suite was
         # run under enough parallelism to make the window likely.
         vitals_sampler_task = (
-            asyncio.create_task(sample_loop(app.state.vitals_ring))
+            asyncio.create_task(
+                sample_loop(
+                    app.state.vitals_ring,
+                    prefill=getattr(getattr(app.state, "prefill_meter", None), "reading", None),
+                )
+            )
             if settings.vitals_sampler_enabled
             else None
         )

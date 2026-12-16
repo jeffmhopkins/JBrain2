@@ -244,3 +244,29 @@ async def test_sample_loop_holds_the_clock_rather_than_drifting() -> None:
     ticks = [cast(int, at) / (interval * 1000) for at in stamps]
     assert all(tick == pytest.approx(round(tick)) for tick in ticks), stamps
     assert len(set(ticks)) == len(ticks), "two samples landed on the same tick"
+
+
+async def test_sample_loop_keeps_the_prefill_speed_beside_each_reading() -> None:
+    """The prefill line's one-second past: the meter's reading rides each sample, a meter
+    that raises costs only its own value, and the GPU reading is kept either way."""
+    ring = VitalsRing()
+    gauge = iter([70.0, 80.0, 90.0])
+    meter = iter([None, 412.37])
+
+    def read() -> float | None:
+        value = next(gauge, None)
+        if value is None:
+            raise asyncio.CancelledError
+        return value
+
+    def prefill() -> float | None:
+        value = next(meter, "boom")
+        if value == "boom":
+            raise RuntimeError("engine went away")
+        return cast(float | None, value)
+
+    with pytest.raises(asyncio.CancelledError):
+        await sample_loop(ring, read=read, interval=0, prefill=prefill)
+
+    kept = [(s["gpu"], s["prefill"]) for s in ring.since(seconds=600)]
+    assert kept == [(70.0, None), (80.0, 412.4), (90.0, None)]
