@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from jbrain.agent.artifact_labels import Label
+from jbrain.agent.artifact_labels import Label, LabelConflict
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.db.session import SessionContext
 from jbrain.llm import UserMessage
@@ -38,6 +38,8 @@ class FakeLabelRepo:
         return [lb for (sid, _), lb in self.rows.items() if sid == session_id]
 
     async def set(self, ctx, session_id, key, *, domain_code, name=None, note=None, keeper=None):  # type: ignore[no-untyped-def]
+        if key == "img:taken":
+            raise LabelConflict(key)
         self.calls.append({"key": key, "name": name, "note": note, "keeper": keeper})
         cur = self.rows.get((session_id, key), Label(key, "", "", False))
         cur = replace(
@@ -105,6 +107,8 @@ def test_label_routes_404_a_chat_the_owner_cannot_see(
     assert client.get("/api/sessions/ghost/artifact-labels").status_code == 404
     put = client.put("/api/sessions/ghost/artifact-labels", json={"key": "img:a", "name": "x"})
     assert put.status_code == 404
+    taken = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:taken", "name": "x"})
+    assert taken.status_code == 409
     bad = client.put("/api/sessions/s1/artifact-labels", json={"key": "", "name": "x"})
     assert bad.status_code == 422
     assert labels.calls == []

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.attachments import AttachmentInfo
@@ -66,9 +67,19 @@ def _str(v: Any) -> str:
     return v if isinstance(v, str) else ""
 
 
+def _js_len(text: str) -> int:
+    """`text.length` as the panel's JavaScript counts it: UTF-16 code units, so a character
+    outside the BMP (an emoji) counts twice, as it does in the key the panel builds."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 def _first_line(text: str, limit: int = 80) -> str:
+    """The panel's `firstLine`, cut in UTF-16 units like `String.slice`."""
     line = (text.split("\n")[0] if text else "").strip()
-    return f"{line[: limit - 1]}…" if len(line) > limit else line
+    if _js_len(line) <= limit:
+        return line
+    cut = line.encode("utf-16-le")[: (limit - 1) * 2].decode("utf-16-le", errors="ignore")
+    return f"{cut}…"
 
 
 _IMAGE_ORIGIN = {
@@ -117,7 +128,7 @@ def _from_view(view: dict[str, Any]) -> ChatArtifact | None:
                 return None
             q = _first_line(_str(d.get("question")))
             return ChatArtifact(
-                f"report:{q}:{len(report)}", "report", q or "Research report", "made"
+                f"report:{q}:{_js_len(report)}", "report", q or "Research report", "made"
             )
         case "markdown_document":
             if not _str(d.get("markdown")):
@@ -184,6 +195,30 @@ def chat_artifacts(turns: Sequence[TurnRecord]) -> list[ChatArtifact]:
     ]
 
 
+_KEY_KIND = {
+    "img": "image",
+    "crops": "image",
+    "music": "audio",
+    "genvideo": "video",
+    "video": "video",
+    "report": "report",
+    "doc": "document",
+}
+
+
+def _kind(a: ChatArtifact | None, key: str) -> str:
+    """An artifact's kind, or for a label whose artifact isn't stored yet, its key's."""
+    if a is not None:
+        return a.kind
+    return _KEY_KIND.get(key.split(":", 1)[0], "file")
+
+
+def _one_line(text: str) -> str:
+    """Label text is the owner's or the model's (a note may echo a web page): kept to one
+    line, so it can't open a line of its own inside the DATA-framed block."""
+    return " ".join(text.split())
+
+
 def _key_id(key: str) -> str:
     """The id part of a key (`img:<id>` → `<id>`), lowercased for prefix matching."""
     return key.split(":", 1)[1].lower() if ":" in key else key.lower()
@@ -206,14 +241,18 @@ def match_artifact(ref: str, artifacts: Iterable[ChatArtifact]) -> list[ChatArti
     if prefix is None:
         return []
     hits = [a for a in items if a.key.startswith(kind) and _key_id(a.key).startswith(prefix)]
-    # A bare image-id prefix also starts its crop sets' keys; the image tools taught jerv
-    # that prefix as the image's, so the image wins.
-    images = [a for a in hits if a.key.startswith("img:")]
-    return images if not kind and len(hits) > 1 and len(images) == 1 else hits
+    # A crop set's key starts with its source's id (an image or an upload); a bare prefix
+    # names the source, which the image tools taught jerv to shorten, so the source wins.
+    sources = [a for a in hits if not a.key.startswith("crops:")]
+    return sources if not kind and len(hits) > 1 and len(sources) == 1 else hits
 
 
 def _clip(text: str, limit: int) -> str:
     return " ".join(text.split())[:limit]
+
+
+class LabelConflict(Exception):
+    """The key is labelled under a domain this chat can no longer see."""
 
 
 class ArtifactLabelRepo:
@@ -262,9 +301,39 @@ class ArtifactLabelRepo:
         keeper: bool | None = None,
     ) -> Label | None:
         """Change the fields given (None leaves one as it is) and return the label, or None
-        once it holds nothing: a label cleared of name, note and keeper is deleted, so an
-        unlabelled artifact never keeps an empty row. RLS-scoped — a chat that can't write
-        `domain_code` has its insert refused by the WITH CHECK clause (raises)."""
+        once it holds nothing. A create that loses a race to another (the panel and jerv on
+        one key) is retried once as the update it now is; a key still taken is a row this
+        context can't see (the chat was re-scoped since it was labelled): LabelConflict."""
+        for attempt in range(2):
+            try:
+                return await self._set(
+                    ctx,
+                    session_id,
+                    key,
+                    domain_code=domain_code,
+                    name=name,
+                    note=note,
+                    keeper=keeper,
+                )
+            except IntegrityError as exc:
+                if attempt:
+                    raise LabelConflict(key) from exc
+        raise AssertionError("unreachable")
+
+    async def _set(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        key: str,
+        *,
+        domain_code: str,
+        name: str | None = None,
+        note: str | None = None,
+        keeper: bool | None = None,
+    ) -> Label | None:
+        """A label cleared of name, note and keeper is deleted, so an unlabelled artifact
+        never keeps an empty row. RLS-scoped: a chat that can't write `domain_code` has its
+        insert refused by the WITH CHECK clause (raises)."""
         sid = uuid.UUID(session_id)
         async with scoped_session(self._maker, ctx) as session:
             row = (
@@ -280,7 +349,7 @@ class ArtifactLabelRepo:
             if name is not None:
                 row.name = _clip(name, MAX_NAME)
             if note is not None:
-                row.note = note.strip()[:MAX_NOTE]
+                row.note = _clip(note, MAX_NOTE)
             if keeper is not None:
                 row.keeper = keeper
             if not (row.name or row.note or row.keeper):
@@ -296,19 +365,18 @@ class ArtifactLabelRepo:
 
 def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
     """One line jerv reads: the handle to pass back, what it is, and its label."""
-    kind = a.kind if a else key.split(":", 1)[0]
-    parts = [f"- {key} · {kind}"]
+    parts = [f"- {_one_line(key)} · {_kind(a, key)}"]
     if label and label.keeper:
         parts.append("★ keeper")
     if label and label.name:
-        parts.append(f'named "{label.name}"')
+        parts.append(f'named "{_one_line(label.name)}"')
     if a and a.title and (not label or a.title != label.name):
-        parts.append(f"({a.title})")
+        parts.append(f"({_one_line(a.title)})")
     if a and a.origin == "upload":
         parts.append("· the owner attached it")
     line = " ".join(parts)
     if label and label.note:
-        line += f" — note: {label.note}"
+        line += f" — note: {_one_line(label.note)}"
     return line
 
 
@@ -328,6 +396,7 @@ def label_block(labels: Sequence[Label], artifacts: Sequence[ChatArtifact]) -> s
         " 'img:'. find_artifacts searches every artifact in the chat.)\n\nNamed artifacts:\n"
         + "\n".join(lines)
         + tail
+        + "\n(End of named artifacts.)"
     )
 
 
@@ -360,6 +429,13 @@ def image_finder(maker: async_sessionmaker[AsyncSession]) -> ImageFinder:
         return ChatArtifact(f"img:{row.id}", "image", _first_line(row.prompt) or "Image", "made")
 
     return find
+
+
+def _truthy(value: Any) -> bool:
+    """A model sometimes sends a boolean as the string "false"; `bool()` would keep it."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("true", "yes", "1")
+    return bool(value)
 
 
 def build_artifact_label_handlers(
@@ -401,15 +477,18 @@ def build_artifact_label_handlers(
                 f"No artifact {ref!r} in this chat. Call find_artifacts to list them with"
                 " their keys."
             )
-        label = await labels.set(
-            label_ctx,
-            ctx.agent_session_id or "",
-            target.key,
-            domain_code=domain,
-            name=None if name is None else str(name),
-            note=None if note is None else str(note),
-            keeper=None if keeper is None else bool(keeper),
-        )
+        try:
+            label = await labels.set(
+                label_ctx,
+                ctx.agent_session_id or "",
+                target.key,
+                domain_code=domain,
+                name=None if name is None else str(name),
+                note=None if note is None else str(note),
+                keeper=None if keeper is None else _truthy(keeper),
+            )
+        except LabelConflict:
+            return f"{target.key} has a label this chat can no longer read; it can't be changed."
         if label is None:
             return ToolOutput(f"Cleared the label on {target.key}.", result_brief="cleared")
         brief = f"named '{label.name}'" if label.name else "noted"
@@ -436,7 +515,7 @@ def build_artifact_label_handlers(
         hits = [
             (k, a)
             for k, a in shelf
-            if (not kind or (a.kind if a else k.split(":", 1)[0]) == kind)
+            if (not kind or _kind(a, k) == kind)
             and (not keepers_only or (k in by_key and by_key[k].keeper))
             and (not words or _matches(a, by_key.get(k), words))
         ]

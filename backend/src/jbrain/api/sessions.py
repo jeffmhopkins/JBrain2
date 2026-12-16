@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.agent import chat_shares, context_view
 from jbrain.agent.agents import DEFAULT_AGENT, OWNER_AGENTS, is_owner_agent
-from jbrain.agent.artifact_labels import MAX_NAME, MAX_NOTE, ArtifactLabelRepo
+from jbrain.agent.artifact_labels import MAX_NAME, MAX_NOTE, ArtifactLabelRepo, LabelConflict
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.api.deps import PrincipalDep, owner_only
@@ -318,15 +318,20 @@ async def set_artifact_label(
     if resolved is None:
         raise HTTPException(status_code=404, detail="no such chat")
     label_ctx, domain = resolved
-    label = await repo.set(
-        label_ctx,
-        session_id,
-        body.key,
-        domain_code=domain,
-        name=body.name,
-        note=body.note,
-        keeper=body.keeper,
-    )
+    try:
+        label = await repo.set(
+            label_ctx,
+            session_id,
+            body.key,
+            domain_code=domain,
+            name=body.name,
+            note=body.note,
+            keeper=body.keeper,
+        )
+    except LabelConflict as exc:
+        raise HTTPException(
+            status_code=409, detail="labelled under a scope this chat no longer has"
+        ) from exc
     if label is None:
         return ArtifactLabelOut(key=body.key, name="", note="", keeper=False)
     return ArtifactLabelOut(key=label.key, name=label.name, note=label.note, keeper=label.keeper)

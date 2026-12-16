@@ -1920,8 +1920,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     artifact_blocks: list[LlmMessage] = []
     with contextlib.suppress(Exception):
         artifact_blocks = await _tool_artifact_blocks(request, attachment_ctx, session)
-    with contextlib.suppress(Exception):
-        artifact_blocks += await _artifact_label_blocks(request, owner_ctx, session)
+    # Only an agent that can act on a label is shown them (jerv; the curator's wildcard).
+    if profile.tools is None or "find_artifacts" in profile.tools:
+        with contextlib.suppress(Exception):
+            artifact_blocks += await _artifact_label_blocks(request, owner_ctx, session)
     # The cross-turn pointer to research reports produced this chat, so a finished run
     # stays visible after the turn that produced it (jerv otherwise loses the tool result and
     # denies the run happened). Read under the owner's corpus scope; same volatile-suffix +

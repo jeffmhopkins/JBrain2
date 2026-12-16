@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from jbrain.agent.artifact_labels import ArtifactLabelRepo, Label, image_finder
+from jbrain.agent.artifact_labels import ArtifactLabelRepo, Label, LabelConflict, image_finder
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.images import GeneratedImageRepo
@@ -53,6 +53,7 @@ async def test_label_domain_firewall(
 
     assert await repo.list(health, session_id) == [Label("img:x", "scan", "", True)]
     assert await repo.list(read_context(pid, ("general",)), session_id) == []
+    assert await repo.list(read_context(pid, ("finance",)), session_id) == []
     assert await repo.list(UNSCOPED, session_id) == []
     assert len(await repo.list(owner, session_id)) == 1
 
@@ -157,3 +158,38 @@ async def test_image_finder_reads_a_fresh_render_by_prefix(
     assert await find(owner, f"img:{image_id}") == hit
     assert await find(owner, "latest") is None
     assert await find(UNSCOPED, image_id) is None
+
+
+async def test_a_multi_scope_chat_stamps_and_reads_general(
+    repo: ArtifactLabelRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health", "finance"))
+    resolved = await repo.session_context(owner, session_id)
+    assert resolved is not None
+    ctx, domain = resolved
+    assert domain == "general"
+    await repo.set(ctx, session_id, "img:m", domain_code=domain, name="both")
+    assert await repo.list(ctx, session_id) == [Label("img:m", "both", "", False)]
+    assert await repo.list(read_context(pid, ("health",)), session_id) == []
+
+
+async def test_a_rescoped_chat_cannot_overwrite_its_hidden_label(
+    repo: ArtifactLabelRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    health = read_context(pid, ("health",))
+    await repo.set(health, session_id, "img:h", domain_code="health", name="scan")
+    # The chat now reads general only: its health label is hidden, and a new label on the
+    # same key is refused as a conflict, never a 500 and never a write through the firewall.
+    general = read_context(pid, ("general",))
+    with pytest.raises(LabelConflict):
+        await repo.set(general, session_id, "img:h", domain_code="general", name="x")
+    assert await repo.list(health, session_id) == [Label("img:h", "scan", "", False)]
