@@ -476,20 +476,20 @@ async def test_no_owner_means_no_work(monkeypatch: pytest.MonkeyPatch) -> None:
     assert repo.saved == [] and repo.stored == {}
 
 
-async def test_the_handlers_run_the_actions_and_queue_one_continuation(
+async def test_the_handlers_run_the_actions_and_continue_through_the_run_log(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    enqueued: list[tuple[str, dict[str, Any]]] = []
+    continued: list[tuple[str, dict[str, Any]]] = []
 
-    async def fake_enqueue(maker: Any, ctx: Any, kind: str, payload: dict[str, Any]) -> str:
-        enqueued.append((kind, payload))
+    async def fake_continue(maker: Any, ctx: Any, kind: str, payload: dict[str, Any]) -> str:
+        continued.append((kind, payload))
         return "job"
 
-    waiting: list[Any] = [None]
+    switch: list[Any] = [True]
 
     class _Result:
-        def first(self) -> Any:
-            return waiting[0]
+        def scalar_one_or_none(self) -> Any:
+            return switch[0]
 
     class _Session:
         async def execute(self, *a: Any, **k: Any) -> _Result:
@@ -499,22 +499,26 @@ async def test_the_handlers_run_the_actions_and_queue_one_continuation(
     async def fake_scoped(maker: Any, ctx: Any):  # type: ignore[no-untyped-def]
         yield _Session()
 
-    monkeypatch.setattr(nightly.queue, "enqueue", fake_enqueue)
+    monkeypatch.setattr(nightly, "enqueue_continuation", fake_continue)
     monkeypatch.setattr(nightly, "scoped_session", fake_scoped)
+    held = FakeSettingsStore(values={"jmolt_night_hold_name": ["m"]})
     repo = _Repo(convs=[_conv()], week_rows=[_row(9)])
-    handlers = tool_review_handlers(
-        _runner(repo, _Router(), FakeSettingsStore(values={"jmolt_night_hold_name": ["m"]}))
-    )
+    handlers = tool_review_handlers(_runner(repo, _Router(), held))
     assert set(handlers) == {REVIEW_ACTION, REPORT_ACTION}
 
     async def progress(note: str) -> None:
         return None
 
     await handlers[REVIEW_ACTION]({}, progress=progress)
-    assert [k for k, _ in enqueued] == [REVIEW_ACTION]
-    waiting[0] = (1,)  # a continuation is already queued: no second chain
+    assert [k for k, _ in continued] == [REVIEW_ACTION]
+    # Switched off on Ops: the run ends at its next check, with no continuation and no report.
+    held.values.clear()
+    switch[0] = False
     await handlers[REVIEW_ACTION]({}, progress=progress)
-    assert len(enqueued) == 1
+    assert len(continued) == 1 and repo.saved == [] and repo.stored == {}
+    switch[0] = None  # no seeded trigger (a box before 0318): not a reason to stop
+    await handlers[REVIEW_ACTION]({}, progress=progress)
+    assert len(repo.saved) == 1
     await handlers[REPORT_ACTION]({"deliver": False})
     assert repo.stored
 
@@ -528,11 +532,11 @@ def test_a_long_stretch_is_cut_at_a_whole_turn() -> None:
         steps = [{**step, "args": {"u": "x" * 300}} for _ in range(30)]
         rows.append(StoredTurn(11 + 2 * i, "assistant", "done", steps, "", "end_turn", stamp))
     conv = _conv(from_seq=10, through_seq=21, turns=rows)
-    cut = cut_stretch(conv, limit=60_000)
+    cut = cut_stretch(conv, max_windows=1)
     assert cut.from_seq == 10 and 11 <= cut.through_seq < 21
     assert cut.turns[-1].role == "assistant" and cut.turns[-1].seq == cut.through_seq
     assert cut.activity_at == cut.turns[-1].created_at
-    assert cut_stretch(conv, limit=10).through_seq == 11  # always at least one turn
+    assert cut_stretch(conv, max_windows=0).through_seq == 11  # always at least one turn
     assert cut_stretch(_conv()) == _conv()
 
 

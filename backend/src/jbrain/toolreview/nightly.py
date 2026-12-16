@@ -51,11 +51,15 @@ from jbrain.toolreview.repo import REPORT_ORIGIN, Conversation, Report, ReviewRo
 from jbrain.toolreview.rules import Call, Turn, rule_flags
 from jbrain.toolreview.scrub import Scrubber
 from jbrain.workflow.registry import ActionSpec
+from jbrain.workflow.runlog import enqueue_continuation
 
 log = structlog.get_logger()
 
 REVIEW_ACTION: Final = "review_tool_use"
 REPORT_ACTION: Final = "write_tool_review_report"
+# The triggers migration 0318 seeds for the two actions.
+REVIEW_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000120002"
+REPORT_TRIGGER_ID: Final = "00000000-0000-0000-0000-000000120004"
 # Only the last week and a day is ever reviewed: the first run on a box with months of chats
 # would otherwise spend weeks on history no report will cover.
 LOOKBACK: Final = timedelta(days=8)
@@ -63,11 +67,11 @@ LOOKBACK: Final = timedelta(days=8)
 QUIET: Final = timedelta(minutes=30)
 # How long a run (its whole chain of jobs) may keep reviewing after it starts.
 RUN_BUDGET: Final = timedelta(hours=6)
-# One job's share: it starts no new stretch after this, and a stretch is cut to at most
-# `STRETCH_CHARS` of transcript (two of the judge's windows), so a job ends well inside the
-# queue's ten-minute stale-lock reclaim.
+# One job's share: it starts no new stretch after this, and a stretch is cut to at most two of
+# the judge's windows, so one job holds the worker (which runs one job at a time, note intake
+# included) for minutes, not the night. Only a single turn bigger than that runs longer.
 SLICE: Final = timedelta(minutes=4)
-STRETCH_CHARS: Final = 2 * WINDOW_CHARS
+STRETCH_WINDOWS: Final = 2
 _TOOL_LINE_CHARS: Final = 200
 _OFFERED_MAX: Final = 150
 _STORED_CHARS: Final = 2_000
@@ -109,8 +113,8 @@ Enqueue = Callable[[str, dict[str, Any]], Awaitable[object]]
 class PassResult:
     reviewed: int = 0
     failed: int = 0
-    # "done" (nothing left), "slice" (this job's share is spent), "deadline", "box_hold" or
-    # "not_local".
+    # "done" (nothing left), "slice" (this job's share is spent), "deadline", "box_hold",
+    # "disabled" (switched off on Ops) or "not_local".
     stopped: str = "done"
 
 
@@ -124,15 +128,22 @@ def last_full_week(local_today: date) -> tuple[date, date]:
     return this_monday - timedelta(days=7), this_monday - timedelta(days=1)
 
 
-def cut_stretch(conv: Conversation, limit: int = STRETCH_CHARS) -> Conversation:
-    """The stretch cut at the last whole turn that fits in `limit` characters of transcript
-    (always at least one turn). The turns after the cut stay unreviewed, so the queue hands
-    them back as the conversation's next stretch, with this one's summary as context."""
+def cut_stretch(conv: Conversation, max_windows: int = STRETCH_WINDOWS) -> Conversation:
+    """The stretch cut at the last whole turn whose transcript still packs into `max_windows`
+    of the judge's windows (always at least one turn, which may itself need more). The turns
+    after the cut stay unreviewed, so the queue hands them back as the conversation's next
+    stretch, with this one's summary as context."""
     turns = build_turns(conv.turns, first_call=conv.first_call)
-    size, keep = 0, 0
+    flags = rule_flags(turns)
+    # The same packing `render.windows` does, block by block, counting windows as it goes.
+    count, size, keep = 0, 0, 0
     for turn in turns:
-        size += sum(len(b) + 1 for b in turn_blocks([turn], ()))
-        if keep and size > limit:
+        for block in turn_blocks([turn], flags):
+            length = min(len(block), WINDOW_CHARS)
+            if count == 0 or size + length + 1 > WINDOW_CHARS:
+                count, size = count + 1, 0
+            size += length + 1
+        if keep and count > max_windows:
             break
         keep += 1
     if keep == len(turns):
@@ -170,7 +181,7 @@ class ToolDoc:
 
 # A tool's handler is bound in a name-to-callable dict (`"add_list_item": add_list_item_tool`);
 # a value that is another string literal is a label table, not a binding.
-_BINDING: Final = re.compile(r'"([a-z][a-z0-9_]*)"\s*:\s*[A-Za-z_]')
+_BINDING: Final = re.compile(r'"([a-z][a-z0-9_]*)":[ \t]*(?!await\b)[A-Za-z_][\w.]*[ \t]*[,(]')
 
 
 def load_tool_docs(root: Path = _SRC_ROOT) -> dict[str, ToolDoc]:
@@ -178,8 +189,14 @@ def load_tool_docs(root: Path = _SRC_ROOT) -> dict[str, ToolDoc]:
     has no chat tool registry (that lives in the web process with every handler's
     dependencies), and a description and a path are all the review needs."""
     bindings: dict[str, str] = {}
+    # The agent package only: elsewhere the same names key decoys (the crisis drill) and
+    # lookup tables, and a wrong pointer is worse than none.
     for module in sorted((root / "agent").glob("*.py")):
-        for name in _BINDING.findall(module.read_text(encoding="utf-8")):
+        try:
+            source = module.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        for name in _BINDING.findall(source):
             bindings.setdefault(name, f"{_REPO_PREFIX}/{module.relative_to(root).as_posix()}")
     docs: dict[str, ToolDoc] = {}
     for sidecar in sorted(root.rglob("*.tool")):
@@ -361,6 +378,7 @@ class ToolReviewRunner:
         before: datetime,
         deadline: datetime | None = None,
         slice_end: datetime | None = None,
+        enabled: Callable[[], Awaitable[bool]] | None = None,
     ) -> PassResult:
         """Review pending stretches written before `before`, oldest first, until none is
         left, `slice_end` passes (checked between stretches only, so a stretch in hand is
@@ -378,6 +396,8 @@ class ToolReviewRunner:
                 stop_reason = "deadline"
             elif await self._held(ctx):
                 stop_reason = "box_hold"
+            elif enabled is not None and not await enabled():
+                stop_reason = "disabled"
             elif await self.local_model() is None:
                 # The route left the box: every remaining read would fail and spend an attempt
                 # on an operator setting rather than on an unreadable conversation.
@@ -407,6 +427,7 @@ class ToolReviewRunner:
         enqueue: Enqueue,
         progress: ProgressFn | None = None,
         now: datetime | None = None,
+        enabled: Callable[[], Awaitable[bool]] | None = None,
     ) -> PassResult:
         """One job of a run: a slice of review, then either the run's next job or, at the
         chain's end, last week's report if it is still missing."""
@@ -416,7 +437,7 @@ class ToolReviewRunner:
             return PassResult(stopped="no_owner")
         deadline = _deadline(payload, now)
         result = await self.review_pass(
-            ctx, before=now - QUIET, deadline=deadline, slice_end=now + SLICE
+            ctx, before=now - QUIET, deadline=deadline, slice_end=now + SLICE, enabled=enabled
         )
         if progress is not None:
             await progress(f"{result.reviewed} reviewed, {result.failed} failed ({result.stopped})")
@@ -424,6 +445,8 @@ class ToolReviewRunner:
             # A held box claims no job, so the continuation waits in the queue until the hold
             # lifts and then finds the deadline it carries.
             await enqueue(REVIEW_ACTION, {"until": deadline.isoformat()})
+            return result
+        if result.stopped == "disabled":
             return result
         if result.stopped == "not_local":
             log.info("tool_review.skipped", reason=f"{TASK} does not resolve to a local model")
@@ -569,21 +592,22 @@ def review_handler(runner: ToolReviewRunner) -> Callable[..., Awaitable[object]]
     """The worker's `review_tool_use` handler."""
 
     async def enqueue(kind: str, payload: dict[str, Any]) -> object:
-        # A run-now during a night's run would otherwise start a second chain beside it; the
-        # two then share whichever continuation is already queued.
+        return await enqueue_continuation(runner.maker, queue.SYSTEM_CTX, kind, payload)
+
+    async def enabled() -> bool:
+        # The Automations card's switch: off stops a run already in flight at its next
+        # check, as well as the nightly fire.
         async with scoped_session(runner.maker, queue.SYSTEM_CTX) as session:
-            waiting = (
+            on = (
                 await session.execute(
-                    text("SELECT 1 FROM app.jobs WHERE kind = :k AND status = 'queued' LIMIT 1"),
-                    {"k": kind},
+                    text("SELECT enabled FROM app.triggers WHERE id = :id"),
+                    {"id": REVIEW_TRIGGER_ID},
                 )
-            ).first()
-        if waiting is not None:
-            return None
-        return await queue.enqueue(runner.maker, queue.SYSTEM_CTX, kind, payload)
+            ).scalar_one_or_none()
+        return on is not False
 
     async def handle(payload: dict[str, Any], *, progress: ProgressFn) -> None:
-        await runner.run_review(payload, enqueue=enqueue, progress=progress)
+        await runner.run_review(payload, enqueue=enqueue, progress=progress, enabled=enabled)
 
     return handle
 

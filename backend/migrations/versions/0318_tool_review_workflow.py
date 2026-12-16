@@ -6,8 +6,9 @@ docs/reference/TOOL_USE_REVIEW.md), so its schedule, on/off switch, run-now and 
 are the owner's on Ops -> Automations:
 
 - `nightly_tool_review` runs `review_tool_use` daily at 01:00 owner-local (the owner's display
-  timezone when one is set and valid; else 06:00 UTC, the small hours in US Eastern), enabled,
-  with a manual trigger for run-now.
+  timezone when one is set and valid; else 06:00 UTC, the small hours in US Eastern), with a
+  manual trigger for run-now. It starts enabled unless the owner had switched the review off
+  through 0317's debug switch (`tool_review_enabled`, which this retires).
 - `tool_review_report` runs `write_tool_review_report` on demand only (an `on_demand` schedule
   the tick never fires), so run-now on Ops rewrites last week's report.
 
@@ -76,10 +77,14 @@ def upgrade() -> None:
             tz text;
             at_time text;
             today timestamp;
+            on_ boolean;
         BEGIN
             SELECT s.value #>> '{{}}' INTO tz FROM app.settings s
              WHERE s.key = 'owner_timezone'
                AND EXISTS (SELECT 1 FROM pg_timezone_names z WHERE z.name = s.value #>> '{{}}');
+            -- 0317's debug switch, honored: an owner who turned the review off keeps it off.
+            SELECT coalesce(bool_and(s.value <> 'false'::jsonb), true) INTO on_ FROM app.settings s
+             WHERE s.key = 'tool_review_enabled';
             IF tz IS NULL THEN
                 tz := 'UTC';
                 at_time := '06:00';
@@ -95,15 +100,18 @@ def upgrade() -> None:
                 (today + at_time::interval
                    + CASE WHEN now() AT TIME ZONE tz >= today + at_time::interval
                           THEN interval '1 day' ELSE interval '0' END) AT TIME ZONE tz,
-                true
+                on_
             );
         END $$
         """
     )
+    # The trigger's switch follows the schedule's: the Automations card flips both together.
     op.execute(
-        "INSERT INTO app.triggers (id, on_schedule_id, pipeline, manual)"
-        f" VALUES ('{_REVIEW_TRIGGER}', '{_REVIEW_SCHEDULE}', 'nightly_tool_review', true)"
+        "INSERT INTO app.triggers (id, on_schedule_id, pipeline, manual, enabled)"
+        f" SELECT '{_REVIEW_TRIGGER}', '{_REVIEW_SCHEDULE}', 'nightly_tool_review', true, s.enabled"
+        f" FROM app.schedules s WHERE s.id = '{_REVIEW_SCHEDULE}'"
     )
+    op.execute("DELETE FROM app.settings WHERE key = 'tool_review_enabled'")
     # on_demand: no next_run_at, so the tick never fires it; only run-now does.
     op.execute(
         "INSERT INTO app.schedules (id, schedule_kind, interval_seconds, timezone,"

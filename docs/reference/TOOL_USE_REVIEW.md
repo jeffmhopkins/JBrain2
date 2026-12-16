@@ -25,18 +25,22 @@ actions, seeded as the `nightly_tool_review` and `tool_review_report` automation
 It runs as a workflow action in the worker (`nightly.py`), so it is on **Ops → Automations**
 like every other sweep: the `nightly_tool_review` card's switch turns it off, its schedule is
 editable (seeded daily at **01:00 owner-local**, from the owner's display timezone when one was
-set, else 06:00 UTC), run-now starts a run at once, and each run is in the run log. A run reads
+set, else 06:00 UTC; seeded off if the owner had switched the review off before), run-now starts a run at once, and each run is in the run log. A run reads
 turns older than half an hour from the last eight days, oldest conversation first, one at a
 time, saving each verdict as it lands.
 
-The worker runs one job at a time and reclaims a job whose lock is ten minutes old, so a run is
-a chain of short jobs: each reviews for about four minutes, then queues the next with the run's
-deadline (six hours from its start). A stretch longer than two read windows (about 120k
-characters) is cut at a whole turn, and the rest becomes the conversation's next stretch, read
-with this one's summary as context. A run stops when nothing is left, at its deadline, when the
-box is held (jcode or a jmolt night; its next job waits in the queue until the hold lifts), or
-when the route leaves the box, checked before every model call, and a read cut short stores
-nothing. A conversation whose read fails is stored as an `error` row and retried no sooner than
+The worker runs one job at a time, note intake included, so a run is a chain of short jobs:
+each reviews for about four minutes, then queues the next with the run's deadline (six hours
+from its start) as another step of the same run (`workflow/runlog.enqueue_continuation`), so
+Ops → Runs shows one run for the whole night with its live progress, open until the chain ends.
+A run-now during a night's run merges into it rather than starting a second chain. A stretch
+that would need more than two read windows is cut at a whole turn, and the rest becomes the
+conversation's next stretch, read with this one's summary as context. A run stops when nothing
+is left, at its deadline, when the box is held (jcode or a jmolt night; its next job waits in
+the queue until the hold lifts), when the automation is switched off on Ops, or when the route
+leaves the box, each checked before every model call, and a read cut short stores nothing. Like
+any enabled nightly schedule, it keeps engine switches out of the window around its start
+(`api/engine.py` quiet window). A conversation whose read fails is stored as an `error` row and retried no sooner than
 twelve hours later, three attempts in all.
 
 **Every caller is reviewed** (owner, 2026-12-16): jerv, curator, archivist, Coder, jmolt,
@@ -108,5 +112,5 @@ The report is written to be pasted into a cloud model, so:
 | An older week | `GET /api/debug/tool-review/reports`, then `GET /report?week=<Monday>` |
 | Turn it off or on, or change when it runs | Ops → Automations → "nightly_tool_review" |
 | See whether it ran | Ops → Runs, or `GET /api/debug/tool-review` (`pending_conversations`, `local_model`) |
-| Run it now | Run now on the automation, or `POST /api/debug/tool-review/run` |
+| Run it now | Run now on the automation, or `POST /api/debug/tool-review/run` (fires the same automation) |
 | Rewrite last week's report | Run now on "tool_review_report", or `POST /api/debug/tool-review/report?week=<Monday>` |

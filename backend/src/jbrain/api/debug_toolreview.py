@@ -3,9 +3,9 @@
 The point of the weekly report is handing it to Claude, and the owner has no terminal, so a
 token holder reads it here directly: the latest (or a given week's) report as Markdown, and the
 review's state. The review itself is a pair of workflow actions the worker runs; its schedule,
-on/off switch and run history live on Ops -> Automations. The two writes here only queue those
-actions' jobs (asked for when the review was built, 2026-12-16): review now, and rewrite a
-week's report.
+on/off switch and run history live on Ops -> Automations. The two writes here (asked for when
+the review was built, 2026-12-16) fire those automations as run-now does, or queue a custom
+report rewrite: review now, and rewrite a week's report.
 """
 
 from __future__ import annotations
@@ -21,8 +21,15 @@ from jbrain.api.deps import DebugDep
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
 from jbrain.toolreview.judge import TASK
-from jbrain.toolreview.nightly import LOOKBACK, QUIET, REPORT_ACTION, REVIEW_ACTION
+from jbrain.toolreview.nightly import (
+    LOOKBACK,
+    QUIET,
+    REPORT_ACTION,
+    REPORT_TRIGGER_ID,
+    REVIEW_TRIGGER_ID,
+)
 from jbrain.toolreview.repo import Report, ToolReviewRepo
+from jbrain.workflow import scheduler
 
 router = APIRouter(prefix="/debug/tool-review")
 
@@ -97,15 +104,30 @@ async def tool_review_report(
     return report.body_md
 
 
+async def _fire(request: Request, trigger_id: str) -> dict[str, Any]:
+    """Fire one of the review's seeded triggers, exactly as run-now on Ops does, so the run
+    shows on Ops -> Runs. 409 when the automation is switched off."""
+    try:
+        fired = await scheduler.fire_trigger(
+            request.app.state.session_maker,
+            request.app.state.action_registry,
+            trigger_id,
+            require_manual=True,
+        )
+    except scheduler.ScheduleResolutionError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    return {"job_ids": fired.job_ids}
+
+
 @router.post("/run", status_code=202)
 async def tool_review_run(request: Request, _p: DebugDep) -> dict[str, Any]:
-    """**Review now**: queue a review run (the same job the schedule fires), which reads
-    every unreviewed conversation of the last eight days on the local model and then writes
-    last week's report if it is still missing. Follow it on Ops -> Runs."""
+    """**Review now**: fire the `nightly_tool_review` automation (run-now on Ops), which
+    reads every unreviewed conversation of the last eight days on the local model and then
+    writes last week's report if it is still missing. Follow it on Ops -> Runs. 409 when the
+    automation is switched off."""
     request.state.debug_detail = "tool review run now"
     _repo(request)
-    job = await queue.enqueue(request.app.state.session_maker, queue.SYSTEM_CTX, REVIEW_ACTION, {})
-    return {"job_id": job}
+    return await _fire(request, REVIEW_TRIGGER_ID)
 
 
 @router.post("/report", status_code=202)
@@ -116,14 +138,16 @@ async def tool_review_build_report(
     deliver: bool = True,
 ) -> dict[str, Any]:
     """**Rewrite a week's report** from the reviews already stored (no new reads), replacing
-    that week's earlier report, and post it as a new chat unless `deliver=false`. Queued for
-    the worker; read the result from `GET /report`."""
+    that week's earlier report, and post it as a new chat unless `deliver=false`. Last week
+    delivered is the `tool_review_report` automation's run-now (on Ops -> Runs); another week
+    or `deliver=false` queues the job directly, outside any run. Read the result from
+    `GET /report`."""
     request.state.debug_detail = f"tool review build report {week or 'last week'}"
     _repo(request)
+    if week is None and deliver:
+        return await _fire(request, REPORT_TRIGGER_ID)
     payload: dict[str, Any] = {"deliver": deliver}
     if week is not None:
         payload["week"] = week.isoformat()
-    job = await queue.enqueue(
-        request.app.state.session_maker, queue.SYSTEM_CTX, REPORT_ACTION, payload
-    )
-    return {"job_id": job}
+    maker = request.app.state.session_maker
+    return {"job_ids": [await queue.enqueue(maker, queue.SYSTEM_CTX, REPORT_ACTION, payload)]}
