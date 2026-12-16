@@ -503,4 +503,69 @@ describe("ArtifactsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to chat" }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  describe("labels", () => {
+    const labelled = [
+      { key: "img:g1", name: "Fox hero", note: "the poster base", keeper: true },
+      { key: "att:a3", name: "", note: "kitchen memo", keeper: false },
+    ];
+
+    it("shows names and keepers, and filters by search and Keepers", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue(labelled);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      expect(await screen.findByText("Fox hero")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Fox hero · .* · keeper$/ })).toBeInTheDocument();
+
+      fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "kitchen" } });
+      expect(screen.getByRole("button", { name: /^memo\.m4a/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Fox hero/ })).toBeNull();
+
+      fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "★ Keepers" }));
+      expect(screen.getByRole("button", { name: /^Fox hero/ })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^memo\.m4a/ })).toBeNull();
+
+      fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "zebra" } });
+      expect(screen.getByText("Nothing matches.")).toBeInTheDocument();
+    });
+
+    it("keeps and names a still from the viewer", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const set = vi
+        .spyOn(api, "setArtifactLabel")
+        .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^a fox · / }));
+
+      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", keeper: true });
+      expect(await screen.findByRole("button", { name: "★ Keeper" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Fox hero " } });
+      fireEvent.change(screen.getByLabelText("Note"), { target: { value: "base" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", name: "Fox hero", note: "base" });
+      await waitFor(() => expect(screen.getAllByText("Fox hero").length).toBeGreaterThan(0));
+    });
+
+    it("labels a report on its card, and offers nothing without a saved chat", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const set = vi
+        .spyOn(api, "setArtifactLabel")
+        .mockImplementation(async (_sid, c) => ({ name: "", note: "", keeper: false, ...c }));
+      const { unmount } = render(
+        <ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
+      fireEvent.click(screen.getByRole("button", { name: "☆ Keep" }));
+      expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", keeper: true });
+      unmount();
+
+      render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+      expect(screen.queryByLabelText("Search artifacts")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
+      expect(screen.queryByRole("button", { name: "☆ Keep" })).toBeNull();
+    });
+  });
 });

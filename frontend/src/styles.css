@@ -17375,6 +17375,175 @@ button.small {
   width: 60%;
   height: 60%;
 }
+/* Names, notes and keepers (owner 2026-12-16, mock C "label where you look"): the shelf
+   shows them and filters by them; they are set where a thing is looked at. */
+.fb-shell .art-find {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  margin-bottom: calc(10px * var(--font-scale));
+}
+.fb-shell .art-find-in {
+  flex: 1;
+  min-width: 0;
+  height: calc(36px * var(--font-scale));
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+}
+.fb-shell .art-find-keep {
+  flex: none;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-head);
+}
+.fb-shell .art-find-keep.on {
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+/* A named picture's name over a scrim at its foot, as a video's title sits. */
+.fb-shell .art-tile-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: calc(14px * var(--font-scale)) calc(8px * var(--font-scale))
+    calc(6px * var(--font-scale));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent));
+  color: var(--text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Amber fill with dark ink, as every amber badge: the keeper reads at a glance. */
+.fb-shell .art-tile-star {
+  position: absolute;
+  right: calc(5px * var(--font-scale));
+  top: calc(5px * var(--font-scale));
+  display: grid;
+  place-items: center;
+  width: calc(20px * var(--font-scale));
+  height: calc(20px * var(--font-scale));
+  border-radius: 999px;
+  background: var(--amber);
+  color: #0e0f11;
+  font-size: calc(12px * var(--font-scale));
+  line-height: 1;
+}
+.fb-shell .art-tile-star.art-tile-star-video {
+  top: calc(28px * var(--font-scale));
+}
+.fb-shell .art-tile-star.art-tile-star-card {
+  top: auto;
+  bottom: calc(8px * var(--font-scale));
+}
+.art-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+.fb-shell .art-label-panel {
+  margin-bottom: calc(12px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.art-label-name {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.art-label-viewer .art-label-name {
+  color: #fff;
+}
+.art-label-name.art-label-unnamed {
+  font-weight: 400;
+  color: var(--text-2);
+}
+.art-label-viewer .art-label-name.art-label-unnamed {
+  color: #b9bcc2;
+}
+.art-label-text {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+.art-label-viewer .art-label-text {
+  color: #c9ccd1;
+}
+.art-label-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.art-label-pill {
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+.art-label-viewer .art-label-pill {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.art-label .art-label-pill.art-label-keep {
+  border-color: var(--amber);
+  background: var(--amber);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.art-label .art-label-pill.art-label-save {
+  border-color: var(--green);
+  background: var(--green);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.art-label-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.art-label-in {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-body);
+}
+.art-label-viewer .art-label-in {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.7);
+  color: #fff;
+}
+.art-label-in.art-label-note {
+  resize: vertical;
+  font-size: var(--fs-secondary);
+}
 .fb-shell .art-viewer audio,
 .fb-shell .art-viewer video {
   width: 100%;

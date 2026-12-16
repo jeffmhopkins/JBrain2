@@ -73,6 +73,14 @@ import type { SdrBands, SpectrumRange } from "../sdrBands";
 import type { SdrRadios } from "../sdrRadios";
 import type { SdrListening, SdrRecordingState, SdrState } from "../sdrSession";
 
+/** A name, note and keeper mark on one of a chat's artifacts (`agent/artifacts.ts` keys). */
+export interface ArtifactLabel {
+  key: string;
+  name: string;
+  note: string;
+  keeper: boolean;
+}
+
 export interface Principal {
   principal_id: string;
   kind: string;
@@ -9219,6 +9227,23 @@ export const api = {
       `/api/sessions/${encodeURIComponent(sessionId)}/context?disk=${opts.disk}`,
     );
     return (await response.json()) as SessionContextView;
+  },
+
+  /** The names, notes and keeper marks on this chat's artifacts, keyed as the shelf keys
+   * them (`agent/artifacts.ts`). Jerv sets them too (`name_artifact`). */
+  async listArtifactLabels(sessionId: string): Promise<ArtifactLabel[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
+    return (await (await request(path)).json()) as ArtifactLabel[];
+  },
+
+  /** Set the fields given on one artifact's label; the rest keep their value. A label
+   * cleared of everything comes back empty and is gone. */
+  async setArtifactLabel(
+    sessionId: string,
+    change: { key: string; name?: string; note?: string; keeper?: boolean },
+  ): Promise<ArtifactLabel> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
+    return (await (await request(path, jsonInit("PUT", change))).json()) as ArtifactLabel;
   },
 
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {

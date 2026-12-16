@@ -128,6 +128,27 @@ describe("Lightbox", () => {
       fireEvent.keyDown(window, { key: "ArrowLeft" });
       expect(img()).toHaveAttribute("src", "/b.png");
     });
+
+    it("shows the caller's footer for the still on screen, and typing in it never pages", () => {
+      const onClose = vi.fn();
+      const { getByLabelText, getByText } = render(
+        <Lightbox
+          src="/a.png"
+          alt="first"
+          items={items}
+          onClose={onClose}
+          footer={(i) => <input aria-label="Name" defaultValue={`still ${i}`} />}
+        />,
+      );
+      expect(getByLabelText("Name")).toHaveValue("still 0");
+      fireEvent.keyDown(getByLabelText("Name"), { key: "ArrowRight" });
+      fireEvent.keyDown(getByLabelText("Name"), { key: "Escape" });
+      expect(img()).toHaveAttribute("src", "/a.png");
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(window, { key: "ArrowRight" });
+      expect(img()).toHaveAttribute("src", "/b.png");
+      expect(getByText((_, el) => el?.getAttribute("aria-label") === "Name")).toBeTruthy();
+    });
   });
 
   it("closes on a swipe down, and not on a swipe up", () => {

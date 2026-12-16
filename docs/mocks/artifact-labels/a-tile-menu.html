@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset="utf-8"><title>A · Tile menu + label sheet</title><link rel="stylesheet" href="tokens.css"><style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+:root { --font-scale: 1; --fs-micro: 12px; }
+body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1330px; }
+.dir { color: #c9ccd1; font-size: 20px; font-weight: 600; margin: 0 0 4px 4px; }
+.dirsub { color: #8a8e96; font-size: 14px; margin: 0 0 18px 4px; max-width: 1260px; }
+.row { display: flex; gap: 26px; align-items: flex-start; }
+.cap { color: #8a8e96; font-size: 13px; margin: 0 0 8px 4px; width: 400px; min-height: 36px; }
+.phone { position: relative; width: 400px; height: 820px; background: var(--bg); border: 1px solid #23262b; border-radius: 28px; overflow: hidden; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 16px 14px 10px; }
+.back { font-size: 26px; color: var(--text-2); line-height: 1; width: 22px; }
+.ttl { font-size: 18px; font-weight: 600; }
+.sub { color: var(--text-3); font-size: 13px; }
+.grow { flex: 1; }
+.ibtn { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--text-2); border: 1px solid var(--border); background: var(--surface); font-size: 15px; }
+.ibtn.on { background: var(--steel); color: #0e0f11; border-color: var(--steel); }
+.body { padding: 4px 12px 12px; flex: 1; overflow: hidden; }
+.search { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; }
+.field { flex: 1; height: 36px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text-3); display: flex; align-items: center; padding: 0 12px; gap: 8px; font-size: 14px; }
+.field.typed { color: var(--text); }
+.chip { height: 30px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
+.chip.on { background: var(--amber-tint); color: var(--amber); border-color: color-mix(in srgb, var(--amber) 45%, transparent); }
+.chips { display: flex; gap: 6px; margin: 0 0 10px; }
+.grid { display: flex; flex-wrap: wrap; gap: 6px; --h: 118px; }
+.grid .end { flex-grow: 10; }
+.tile { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.pic { width: 100%; display: block; }
+.card { aspect-ratio: 1/1; display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.gl { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; }
+.gl.audio { background: var(--violet-tint); color: var(--violet); }
+.gl.doc { background: var(--green-tint); color: var(--green); }
+.ct { flex: 1; font-size: 12px; line-height: 1.35; color: var(--text); overflow: hidden; }
+.ck { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.tag { position: absolute; left: 5px; top: 5px; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: var(--scrim); color: var(--text); }
+.star { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; background: var(--amber); color: #0e0f11; }
+.star.off { background: var(--scrim); color: var(--text-2); border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
+.cardstar { right: 5px; top: 5px; }
+.name { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent)); font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.more { position: absolute; right: 5px; bottom: 5px; width: 24px; height: 24px; border-radius: 999px; background: var(--scrim); color: var(--text); display: grid; place-items: center; font-size: 14px; }
+.editing .tile { outline: 2px dashed color-mix(in srgb, var(--steel) 50%, transparent); outline-offset: -2px; }
+.sel { outline: 2px solid var(--steel) !important; }
+.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 18px 18px 0 0; padding: 10px 16px 22px; }
+.grab { width: 38px; height: 4px; border-radius: 4px; background: var(--border); margin: 0 auto 12px; }
+.sh { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.thumb { width: 56px; height: 56px; border-radius: 10px; flex: none; }
+.sht { font-size: 16px; font-weight: 600; }
+.shs { font-size: 12px; color: var(--text-3); }
+.lbl { font-size: 12px; color: var(--text-2); margin: 10px 0 6px; }
+.in { min-height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); padding: 10px 12px; font-size: 15px; color: var(--text); }
+.in.area { min-height: 64px; font-size: 14px; color: var(--text-2); }
+.krow { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--amber-tint); color: var(--amber); font-size: 14px; }
+.tog { margin-left: auto; width: 40px; height: 24px; border-radius: 999px; background: var(--amber); position: relative; }
+.tog::after { content: ""; position: absolute; right: 3px; top: 3px; width: 18px; height: 18px; border-radius: 999px; background: #0e0f11; }
+.btns { display: flex; gap: 8px; margin-top: 16px; }
+.btn { flex: 1; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 15px; border: 1px solid var(--border); color: var(--text-2); background: var(--surface-2); }
+.btn.pri { background: var(--green); color: #0e0f11; border-color: var(--green); font-weight: 600; }
+.lb { position: absolute; inset: 0; background: #000; display: flex; flex-direction: column; }
+.lbtop { display: flex; justify-content: space-between; padding: 16px; color: #ddd; font-size: 14px; }
+.lbpic { flex: 1; display: grid; place-items: center; padding: 0 8px; }
+.lbfoot { padding: 12px 14px 20px; background: linear-gradient(transparent, rgba(0,0,0,.9) 30%); }
+.lbrow { display: flex; gap: 10px; align-items: center; }
+.lbname { flex: 1; font-size: 16px; font-weight: 600; color: #fff; }
+.lbnote { font-size: 13px; color: #b9bcc2; margin-top: 4px; }
+.pill { height: 34px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; border: 1px solid rgba(255,255,255,.22); color: #e6e7e9; background: rgba(255,255,255,.06); }
+.pill.keep { background: var(--amber); color: #0e0f11; border-color: var(--amber); font-weight: 600; }
+.pillrow { display: flex; gap: 8px; margin-top: 12px; }
+.ai { margin-top: 10px; text-align: center; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.lrow { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.lrow .thumb { width: 52px; height: 52px; }
+.lt { flex: 1; min-width: 0; }
+.ln { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp { font-size: 12px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lk { color: var(--amber); font-size: 16px; }
+.hit { background: color-mix(in srgb, var(--amber) 30%, transparent); color: var(--text); border-radius: 3px; padding: 0 1px; }
+.empty { color: var(--text-3); font-size: 13px; text-align: center; padding: 14px 0 0; }
+</style></head><body><p class="dir">A · Tile menu + label sheet</p><p class="dirsub">Every tile carries a small ⋯ in its corner. Tapping the tile still opens it; tapping ⋯ opens a bottom sheet with Name, Note and a Keeper switch. A named tile shows its name over a scrim at the foot, and a keeper wears an amber star top-right. A search field and a ★ Keepers chip sit above the shelf and filter it in place.</p><div class="row"><div><p class="cap">Shelf: names on tiles, ★ on keepers, ⋯ on every tile</p><div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Artifacts</span><span class="sub">this chat · 8</span><span class="grow"></span></div><div class="body"><div class="search"><div class="field">⌕ Search names, notes, prompts</div><span class="chip">★ Keepers</span></div><div class="grid"><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(135deg,#d96f3b,#6b2c1d 60%,#1b1d2a)"></div><span class="star">★</span><span class="name">Fox hero</span><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(160deg,#284a73,#89b4d9 55%,#e9d9b0)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(1 * var(--h) + 2px)"><div class="card"><span class="gl audio">♪</span><span class="ct">calm piano under rain, 90 bpm</span><span class="ck">audio</span></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(120deg,#d96f3b,#8a3a20 50%,#20222c)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:0.75;flex-basis:calc(0.75 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:0.75;background:linear-gradient(200deg,#2f5d3a,#9cc28a 60%,#e8edd0)"></div><span class="star">★</span><span class="name">Poster v2</span><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(140deg,#e0a64a,#a1402a 55%,#24151a)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(1 * var(--h) + 2px)"><div class="card"><span class="gl doc">¶</span><span class="ct">Poster copy, draft 3</span><span class="ck">doc</span></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(170deg,#4b3b73,#c79ad9 60%,#f3e3f0)"></div><span class="name">Logo B</span><span class="more">⋯</span></div><span class="end"></span></div></div></div></div><div><p class="cap">⋯ opens the label sheet</p><div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Artifacts</span><span class="sub">this chat · 8</span><span class="grow"></span></div><div class="body"><div class="search"><div class="field">⌕ Search names, notes, prompts</div><span class="chip">★ Keepers</span></div><div class="grid"><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(135deg,#d96f3b,#6b2c1d 60%,#1b1d2a)"></div><span class="star">★</span><span class="name">Fox hero</span><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(160deg,#284a73,#89b4d9 55%,#e9d9b0)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(1 * var(--h) + 2px)"><div class="card"><span class="gl audio">♪</span><span class="ct">calm piano under rain, 90 bpm</span><span class="ck">audio</span></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(120deg,#d96f3b,#8a3a20 50%,#20222c)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:0.75;flex-basis:calc(0.75 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:0.75;background:linear-gradient(200deg,#2f5d3a,#9cc28a 60%,#e8edd0)"></div><span class="star">★</span><span class="name">Poster v2</span><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(140deg,#e0a64a,#a1402a 55%,#24151a)"></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(1 * var(--h) + 2px)"><div class="card"><span class="gl doc">¶</span><span class="ct">Poster copy, draft 3</span><span class="ck">doc</span></div><span class="more">⋯</span></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(170deg,#4b3b73,#c79ad9 60%,#f3e3f0)"></div><span class="name">Logo B</span><span class="more">⋯</span></div><span class="end"></span></div></div><div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="sh"><div class="thumb" style="background:linear-gradient(135deg,#d96f3b,#6b2c1d 60%,#1b1d2a)"></div><div><div class="sht">Label artifact</div><div class="shs">Image · a red fox in snow, golden hour</div></div></div><div class="lbl">Name</div><div class="in">Fox hero</div><div class="lbl">Note</div><div class="in area">The lighting Jeff liked. Base for the poster.</div><div class="krow">★ Keeper<span class="tog"></span></div><div class="btns"><span class="btn">Cancel</span><span class="btn pri">Save</span></div></div></div></div><div><p class="cap">Search “fox” with ★ Keepers on</p><div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Artifacts</span><span class="sub">this chat · 8</span><span class="grow"></span></div><div class="body"><div class="search"><div class="field typed">⌕ fox</div><span class="chip on">★ Keepers</span></div><div class="grid"><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(135deg,#d96f3b,#6b2c1d 60%,#1b1d2a)"></div><span class="star">★</span><span class="name">Fox hero</span><span class="more">⋯</span></div><span class="end"></span></div><div class="empty">1 of 3 matches is a keeper · clear the filter for all</div></div></div></div></div></body></html>

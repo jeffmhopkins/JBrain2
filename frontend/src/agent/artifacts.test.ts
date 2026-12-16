@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectArtifacts, isMine } from "./artifacts";
+import { collectArtifacts, isMine, shelfMatch } from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
 
@@ -147,5 +147,17 @@ describe("collectArtifacts", () => {
       ["img:page", "page"],
       ["img:base", undefined],
     ]);
+  });
+});
+
+describe("shelfMatch", () => {
+  const a = { key: "img:1", kind: "image", origin: "made", title: "a red fox" } as const;
+  it("needs every word in the title, name or note, and a keeper when asked", () => {
+    const label = { name: "Hero", note: "poster base", keeper: false };
+    expect(shelfMatch(a, label, "fox POSTER", false)).toBe(true);
+    expect(shelfMatch(a, label, "fox zebra", false)).toBe(false);
+    expect(shelfMatch(a, undefined, "", false)).toBe(true);
+    expect(shelfMatch(a, label, "", true)).toBe(false);
+    expect(shelfMatch(a, { ...label, keeper: true }, "hero", true)).toBe(true);
   });
 });
