@@ -46,7 +46,7 @@ _CAVEAT = (
 _TEXT_VERDICT = {
     "likely_ai": "Likely AI-written: the detector scored it above its 1%-false-alarm line.",
     "likely_not_ai": "Likely human-written: the detector scored it low.",
-    "uncertain": "Uncertain: the score is in the range where human and AI writing overlap.",
+    "uncertain": "Uncertain: the score alone can't call it (see below).",
 }
 _TEXT_CAVEAT = (
     "Treat this as evidence, not proof: the detector misses a third to a half of text from"
@@ -58,6 +58,9 @@ _TEXT_CAVEAT = (
 _MAX_TEXT_CHARS = 60_000
 _TEXT_MEDIA_TYPES = frozenset({"text/plain", "text/markdown", "text/csv", "application/json"})
 _PDF_MEDIA_TYPE = "application/pdf"
+# A PDF of thousands of empty pages would otherwise be walked to its end in a thread a
+# stopped turn can't interrupt.
+_MAX_PDF_PAGES = 200
 _NO_FILE = "No attached text file or PDF with that id is in this chat."
 
 
@@ -148,9 +151,11 @@ async def _attachment_text(
     if att_ctx is None:
         return None
     info = await attachments.get(att_ctx, attachment_id)
-    if info is None or not (
-        info.media_type in _TEXT_MEDIA_TYPES or info.media_type == _PDF_MEDIA_TYPE
-    ):
+    # A full id is looked up owner-wide (RLS scopes by domain, not chat), so the chat is
+    # checked here: another chat's file is not "in this chat", as in chat_images.
+    if info is None or (info.session_id is not None and info.session_id != ctx.agent_session_id):
+        return None
+    if not (info.media_type in _TEXT_MEDIA_TYPES or info.media_type == _PDF_MEDIA_TYPE):
         return None
     try:
         data = await blobs.get(info.sha256)
@@ -158,7 +163,9 @@ async def _attachment_text(
         return None
     if info.media_type == _PDF_MEDIA_TYPE:
         return await asyncio.to_thread(_pdf_text, data)
-    return data.decode("utf-8", errors="replace")
+    # Only what is sent is decoded (a UTF-8 character is at most 4 bytes), so a 100 MB file
+    # never becomes a 100 MB str here.
+    return data[: _MAX_TEXT_CHARS * 4].decode("utf-8", errors="replace")
 
 
 def _pdf_text(data: bytes) -> str:
@@ -167,7 +174,7 @@ def _pdf_text(data: bytes) -> str:
     size = 0
     try:
         with pymupdf.open(stream=data, filetype="pdf") as doc:
-            for page in doc:
+            for page in doc.pages(0, min(doc.page_count, _MAX_PDF_PAGES)):
                 page_text = str(page.get_text("text"))  # type: ignore[no-untyped-call]
                 parts.append(page_text)
                 size += len(page_text)

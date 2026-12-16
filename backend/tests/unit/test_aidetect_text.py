@@ -4,6 +4,7 @@ tool's source resolution. RLS is modeled by membership, as in the ocr tool's tes
 
 import importlib.util
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -102,6 +103,8 @@ def test_detect_text_route(monkeypatch: pytest.MonkeyPatch) -> None:
 
     short = client.post("/detect/text", json={"text": "too short to judge"}).json()
     assert short["verdict"] == "uncertain" and "short (4 words)" in short["caveats"][0]
+    # A high score on a short text is not shown as flagged beside an uncertain verdict.
+    assert short["models"][0]["flagged"] is False
 
 
 def test_detect_text_route_refuses_bad_input(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,6 +120,25 @@ def test_detect_text_route_refuses_bad_input(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(server, "_TEXT_DETECTOR", ("desklib", 1, broken, lambda m, t: {}))
     assert client.post("/detect/text", json={"text": "word " * 60}).status_code == 503
+
+    def bad_checkpoint() -> object:
+        raise ValueError("size mismatch for classifier.weight")
+
+    # A ValueError from inside the model is the detector failing, not a bad input.
+    monkeypatch.setattr(server, "_TEXT_DETECTOR", ("desklib", 1, bad_checkpoint, lambda m, t: {}))
+    assert client.post("/detect/text", json={"text": "word " * 60}).status_code == 503
+
+
+def test_a_failed_load_still_frees_the_heap(monkeypatch: pytest.MonkeyPatch) -> None:
+    freed: list[bool] = []
+    monkeypatch.setattr(server, "_release_heap", lambda: freed.append(True))
+
+    def broken() -> object:
+        raise RuntimeError("corrupt checkpoint")
+
+    with pytest.raises(RuntimeError):
+        server._score_once("desklib", 1, 0.15, broken, lambda m, t: {}, "text")
+    assert freed == [True]
 
 
 def test_detect_text_route_reports_memory(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -310,6 +332,15 @@ async def test_tool_scanned_or_corrupt_pdf_has_no_text() -> None:
     atts.add(ATT, media_type="application/pdf", sha="p")
     out = await _tool(detect, blobs, atts)({"source_attachment_id": ATT}, CTX)
     assert "no text to check" in out and detect.texts == []
+
+
+async def test_tool_refuses_another_chats_file() -> None:
+    blobs, atts, detect = FakeBlobs(), FakeAttachments(), FakeDetect()
+    blobs.data["s"] = b"Another chat's essay."
+    atts.add(ATT, media_type="text/plain", sha="s")
+    atts.rows[ATT] = replace(atts.rows[ATT], session_id="22222222-2222-2222-2222-222222222222")
+    out = await _tool(detect, blobs, atts)({"source_attachment_id": ATT}, CTX)
+    assert "No attached" in out and detect.texts == []
 
 
 async def test_tool_misses_are_clean() -> None:

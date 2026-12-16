@@ -313,8 +313,11 @@ def _score_once(
     in five still held the first model while the second loaded (a measured 4.9 GB peak
     instead of 3.2)."""
     admit(name, need, free_fraction)
-    model = loader()
+    model: Any = None
     try:
+        # Inside the try: a load that fails halfway (a bad checkpoint) still hands the
+        # weights it read back to the OS.
+        model = loader()
         return run(model, item)
     finally:
         del model
@@ -482,6 +485,8 @@ async def detect_text(text: str, free_fraction: float = _DEFAULT_FREE_FRACTION) 
     caveats: list[str] = []
     verdict = text_verdict(scored["probability"], words)
     if words < _SHORT_WORDS:
+        # Not flagged either, so a short text never reads "uncertain" beside "flagged".
+        scored["flagged"] = False
         caveats.append(
             f"The text is short ({words} words), so the score is not reliable enough for a verdict."
         )
@@ -515,14 +520,15 @@ def _free_fraction(request: Request) -> float:
     return min(0.5, max(0.05, value)) if math.isfinite(value) else _DEFAULT_FREE_FRACTION
 
 
-async def _capped_body(request: Request) -> bytes | None:
-    """The body, or None once it passes the cap: read in chunks, so an oversized upload is
-    never held whole."""
+async def _capped_body(request: Request, cap: int | None = None) -> bytes | None:
+    """The body, or None once it passes the cap (the image cap unless given): read in chunks,
+    so an oversized upload is never held whole."""
+    limit = _MAX_BYTES if cap is None else cap
     chunks: list[bytes] = []
     size = 0
     async for chunk in request.stream():
         size += len(chunk)
-        if size > _MAX_BYTES:
+        if size > limit:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
@@ -578,7 +584,9 @@ async def detect_image_route(request: Request) -> Response:
 
 @app.post("/detect/text")
 async def detect_text_route(request: Request) -> Response:
-    raw = await _capped_body(request)
+    # Bounded before JSON parsing: 6 bytes a character covers any UTF-8 or \uXXXX escape mix
+    # the api can send under the character cap, far under the image route's 40 MB.
+    raw = await _capped_body(request, _MAX_TEXT_CHARS * 6)
     if raw is None:
         return _error(413, "text too large")
     try:
@@ -594,8 +602,8 @@ async def detect_text_route(request: Request) -> Response:
         return _busy()
     try:
         result = await detect_text(text, _free_fraction(request))
-    except ValueError as exc:
-        return _error(400, str(exc))
+    # No ValueError branch: the input is already checked above, so one from here is the
+    # model's own failure (a 503), not a bad text.
     except NotEnoughMemory as exc:
         return _memory_error(exc)
     except Exception as exc:  # noqa: BLE001 - the one text model failing is a 503, not a 500

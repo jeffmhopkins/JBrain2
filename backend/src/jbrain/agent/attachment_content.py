@@ -136,8 +136,10 @@ def _pdf_block(info: AttachmentInfo, data: bytes, image_budget: int) -> _Convert
                 images.append(LlmImage(media_type="image/png", data=_b64(png)))
             page_text = page.get_text("text").strip()  # type: ignore[no-untyped-call]
             if page_text:
+                # The id rides the first label written, so a PDF whose first page is a
+                # scan or a cover still names it.
                 label = f"{info.filename}, page {number}" + (
-                    f", id {info.id}" if number == 1 else ""
+                    "" if text_blocks else f", id {info.id}"
                 )
                 text_blocks.append(f"[{label}]:\n{page_text}")
         if doc.page_count > page_cap:

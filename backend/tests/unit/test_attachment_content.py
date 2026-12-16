@@ -252,6 +252,17 @@ async def test_pdf_yields_page_images_and_extracted_text() -> None:
     assert "[report.pdf, page 2]:" in text and "page two text" in text
 
 
+async def test_pdf_id_rides_the_first_page_with_text() -> None:
+    doc = pymupdf.open()
+    doc.new_page()  # a cover with no text layer
+    doc.new_page().insert_text((72, 72), "body text")
+    repo, blobs = FakeRepo(), FakeBlobs()
+    blobs.put("sha-pdf2", doc.tobytes())
+    aid = repo.add("application/pdf", "sha-pdf2", filename="scan.pdf")
+    _images, text = await _build(repo, blobs, [aid])
+    assert f"[scan.pdf, page 2, id {aid}]:" in text
+
+
 async def test_text_file_becomes_a_labeled_text_block() -> None:
     repo, blobs = FakeRepo(), FakeBlobs()
     blobs.put("sha-txt", b"hello\nworld")
