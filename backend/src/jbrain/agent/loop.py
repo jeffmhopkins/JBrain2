@@ -58,6 +58,7 @@ from jbrain.agent.reflexion import (
     verify_computed_numbers,
     verify_grounding,
 )
+from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
 from jbrain.agent.toolregistry import ON_REQUEST, VIDEO_ONLY, ToolRegistry
 from jbrain.agent.transcript_accumulator import RoundRecord
@@ -1587,6 +1588,7 @@ class AgentLoop:
                 strength=SYSTEM_STRENGTH,
                 effort_override=self._effort_override,
                 spec_override=self._model_override,
+                stop_args=TaskListWatch().feed,
                 **self._slot_pin,
                 **self._conversation,
             ):

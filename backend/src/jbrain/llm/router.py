@@ -1650,6 +1650,7 @@ class LlmRouter:
         chat_key: str | None = None,
         exact_slot: int | None = None,
         fill_slot: bool = False,
+        stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
         is recorded once from the closing LlmTurn — the streamed text chunks
@@ -1657,7 +1658,9 @@ class LlmRouter:
         model's reasoning for this turn (gated to reasoning-capable models, like
         `converse`); `spec_override` steers the MODEL (the per-conversation pick),
         outranking the resolved route. `chat_key` and `exact_slot` choose the slot as in
-        `converse`."""
+        `converse`. `stop_args` is the caller's own watch on tool-call arguments: when it
+        returns True the stream is dropped as `repetition`, exactly as the router's own loop
+        watch drops one, whatever the budget."""
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
@@ -1686,6 +1689,7 @@ class LlmRouter:
             exact_slot=exact_slot,
             slot=slot,
             fill_slot=fill_slot,
+            stop_args=stop_args,
         )
         try:
             async with contextlib.aclosing(inner):
@@ -1713,6 +1717,7 @@ class LlmRouter:
         exact_slot: int | None = None,
         slot: int | None = None,
         fill_slot: bool = False,
+        stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
         final: LlmTurn | None = None
@@ -1839,8 +1844,8 @@ class LlmRouter:
                         reasoned += len(part.text)
                         written += len(part.text)
                         call.progress(written // 4)
-                        if watch is not None:
-                            thought.append(part.text)
+                        # Kept even unwatched: a caller's `stop_args` can drop the stream too.
+                        thought.append(part.text)
                     elif isinstance(part, ToolCallChunk):
                         # Arguments are decoded tokens like any other: left out, a 30k-token
                         # argument read as 549 written and 0.7 t/s on the vitals page.
@@ -1848,30 +1853,47 @@ class LlmRouter:
                         argued += len(part.text)
                         call.progress(written // 4)
                     yield part
-                    if watch is None or isinstance(part, LlmTurn):
+                    if isinstance(part, LlmTurn):
                         continue
                     looping = (
-                        args_watch.feed(part.text)
-                        if isinstance(part, ToolCallChunk) and args_watch is not None
-                        else watch.feed(part.text)
+                        stop_args is not None
+                        and isinstance(part, ToolCallChunk)
+                        and stop_args(part)
                     )
-                    if looping or pin.out_of_room():
+                    caller_stop = looping
+                    if watch is None and not looping:
+                        continue
+                    if watch is not None and not looping:
+                        looping = (
+                            args_watch.feed(part.text)
+                            if isinstance(part, ToolCallChunk) and args_watch is not None
+                            else watch.feed(part.text)
+                        )
+                    if looping or (watch is not None and pin.out_of_room()):
                         # Closing the stream drops the request, which frees the slot at once.
                         # A failed close must not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
                             await _aclose(upstream)
                         dropped = True
                         stop: StopReason = "repetition" if looping else "max_tokens"
-                        log.warning("llm.stream_stopped", task=task, model=model, stop=stop)
+                        log.warning(
+                            "llm.stream_stopped",
+                            task=task,
+                            model=model,
+                            stop=stop,
+                            by="caller" if caller_stop else "router",
+                        )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
                             text=text,
                             tool_calls=(),
                             stop_reason=stop,
                             # No usage arrives on a dropped stream: the prompt is the pin's
-                            # estimate and the output ~4 chars a token; neither calibrates.
+                            # estimate (or ~4 chars a token where no pool placed it) and the
+                            # output ~4 chars a token; neither calibrates.
                             usage=LlmUsage(
-                                pin.prompt_tokens, (len(text) + len(reasoning) + argued) // 4
+                                pin.prompt_tokens or prompt_chars // 4,
+                                (len(text) + reasoned + argued) // 4,
                             ),
                             reasoning=reasoning,
                             model=model,
