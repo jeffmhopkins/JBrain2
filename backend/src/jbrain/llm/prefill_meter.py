@@ -23,8 +23,10 @@ earlier read to vouch for it.
 SAMPLED IN THE BACKGROUND, never on the frame path. llama-server answers `/slots` between
 batches, so during a big model's prefill a read can take a whole batch (~2.4 s on the 120B) —
 exactly when there is something to show. The vitals frame takes the latest reading without
-waiting; the sampler runs while frames keep asking and stops a few seconds after they stop,
-so a box nobody is watching is not read at all. Models are read concurrently, so one slow
+waiting; the sampler runs while anyone keeps asking and stops a few seconds after they stop.
+The vitals ring asks every second for the life of the process, so the prefill has a
+one-second history like the GPU load; while the engine cannot be reached at all the sampler
+backs off to a read every half minute rather than knocking (and logging) every second. Models are read concurrently, so one slow
 model cannot hold the others back. Each slot's reading is timed at the moment its reply
 landed, which is right after the batch it reports finished.
 
@@ -62,6 +64,11 @@ _READ_TIMEOUT_S = 5.0
 # the life of the process (`vitals_ring.sample_loop`), so on a box with the ring it keeps the
 # prefill's one-second history whether or not a screen is open; the PWA's stream asks too.
 _IDLE_S = 5.0
+# Consecutive passes that could not reach the engine before the sampler slows to `_BACKOFF_S`
+# between reads: a gateway restarting or absent would otherwise be asked, and logged, every
+# second for as long as it is gone. One good read restores the pace.
+_BACKOFF_AFTER = 3
+_BACKOFF_S = 30.0
 # A reading older than this is no reading: the sampler died or is stuck, and an old number
 # would claim the box is still reading.
 _STALE_S = _READ_TIMEOUT_S + 2 * _PERIOD_S
@@ -88,6 +95,8 @@ class PrefillMeter:
         self._tracks: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
         # model -> when its slots were last read successfully
         self._last_read: dict[str, float] = {}
+        # Passes in a row that could not read `/running` at all.
+        self._misses = 0
 
     def reading(self) -> float | None:
         """Tokens/sec the box is prefilling at, summed over its slots, or None. Never waits:
@@ -114,7 +123,7 @@ class PrefillMeter:
                 log.info("llm.prefill_meter_unavailable", exc_info=True)
                 self._value = None
             self._value_at = self._clock()
-            await asyncio.sleep(_PERIOD_S)
+            await asyncio.sleep(_BACKOFF_S if self._misses >= _BACKOFF_AFTER else _PERIOD_S)
         # Nobody watching: what continuity there was is gone by the time anyone asks again.
         self._tracks.clear()
         self._last_read.clear()
@@ -125,9 +134,11 @@ class PrefillMeter:
         """One pass over every ready model. Public so a test can drive it step by step."""
         states = await self._states()
         if states is None:
+            self._misses += 1
             self._tracks.clear()
             self._last_read.clear()
             return None
+        self._misses = 0
         ready = sorted(name for name, state in states.items() if state == STATE_READY)
         results = await asyncio.gather(
             *(self._read_model(model, states) for model in ready), return_exceptions=True

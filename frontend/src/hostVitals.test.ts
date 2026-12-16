@@ -524,6 +524,17 @@ describe("useModelLoad", () => {
     expect(held.at(-2)?.prefill).toBe(512.5);
     expect(held.at(-1)?.prefill).toBeNull();
 
+    // A box that keeps no prefill per sample: the frame's own reading stands in.
+    FakeSource.open[0]?.frame(
+      JSON.stringify({
+        gpu_busy_percent: 93,
+        loading: null,
+        prefill_tps: 700,
+        samples: [{ at_ms: now, gpu: 93 }],
+      }),
+    );
+    expect(vitalsHistory(60).at(-1)?.prefill).toBe(700);
+
     // A seeded second from the box's ring carries it too.
     seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, prefill: 330 }]);
     expect(vitalsHistory(60).find((s) => s.gpu === 80)?.prefill).toBe(330);

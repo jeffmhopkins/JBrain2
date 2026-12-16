@@ -1353,7 +1353,15 @@ describe("prefillColumns", () => {
       { ...at(now - 23_000), prefill: null },
       { ...at(now - 2000), prefill: 300 },
     ];
-    const cols = prefillColumns(samples, now - 30_000, 10_000, 3, 2000);
+    // The 600 reading offered twice by a reconnect counts once.
+    const cols = prefillColumns(
+      [...samples.slice(0, 2), samples[1] as (typeof samples)[number], ...samples.slice(2)],
+      now - 30_000,
+      10_000,
+      3,
+      2000,
+      now,
+    );
     expect(cols.values).toEqual([500, null, 300]);
     expect(cols.now).toBe(300);
   });
@@ -1366,8 +1374,23 @@ describe("prefillColumns", () => {
       10_000,
       3,
       0,
+      now,
     );
     expect(cols.now).toBeNull();
+  });
+
+  it("draws a read still going in the newest column, though its last second fell before", () => {
+    const now = 1_800_000_030_500;
+    const cols = prefillColumns(
+      [{ at: now - 1000, gpu: 90, tps: null, prefill: 450 }],
+      1_800_000_000_000,
+      10_000,
+      4,
+      0,
+      now,
+    );
+    expect(cols.values).toEqual([null, null, 450, 450]);
+    expect(cols.now).toBe(450);
   });
 });
 

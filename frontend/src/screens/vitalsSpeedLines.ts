@@ -148,11 +148,14 @@ export function buildSpeedLines(
       .filter((s) => !s.live && s.end > grid.startMs)
       .sort((a, b) => b.end - a.end)[0];
     const last = (nowLive ? traced?.now : null) ?? liveCall?.v ?? lastFinished?.v ?? null;
+    // A read in progress sits at its own speed, not its column's average so far, so the
+    // chip's height matches its number.
+    const atY = nowLive && last !== null ? last : newest?.v;
     return {
       d,
       live: dashed,
       last,
-      lastY: newest === null ? null : Number(y(newest.v)),
+      lastY: atY === undefined ? null : Number(y(atY)),
     };
   };
   return { prefill: line("prefill"), decode: line("decode") };
