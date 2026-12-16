@@ -138,8 +138,6 @@ STEP_LABELS: dict[str, str] = {
     "fetch_image": "Fetched an image",
     "grab_frame": "Grabbed a video frame",
     "ocr": "Read text off an image",
-    "check_ai_image": "Checked an image for AI",
-    "check_ai_text": "Checked text for AI",
     "transcribe": "Transcribed audio",
     "sdr_listen": "Tuned the radio",
     "sdr_stop": "Released the radio",

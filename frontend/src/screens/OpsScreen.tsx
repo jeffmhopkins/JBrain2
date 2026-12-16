@@ -170,7 +170,7 @@ const SERVICE_GROUPS: { label: string; services: string[] }[] = [
   // Everything that runs a model on the box, opt-in ones included — they show as off.
   {
     label: "Models",
-    services: ["flash-next", "local-llm", "embed", "tts-stt", "rapidocr", "aidetect", "comfyui"],
+    services: ["flash-next", "local-llm", "embed", "tts-stt", "rapidocr", "comfyui"],
   },
   // What the assistant reaches for mid-answer.
   {
@@ -211,7 +211,6 @@ const SERVICE_WHAT: Record<string, string> = {
   embed: "search embeddings",
   "tts-stt": "speech in and out",
   rapidocr: "text from images",
-  aidetect: "AI-image checker",
   comfyui: "image generation",
   searxng: "web search",
   reader: "page reader",
@@ -1173,7 +1172,7 @@ type MemItem = { service: string; rss_bytes: number; command: string };
 
 const MEM_GROUPS: { services: string[]; cls: string }[] = [
   {
-    services: ["flash-next", "local-llm", "embed", "comfyui", "tts-stt", "rapidocr", "aidetect"],
+    services: ["flash-next", "local-llm", "embed", "comfyui", "tts-stt", "rapidocr"],
     cls: "ai",
   },
   { services: ["jcode"], cls: "code" },
