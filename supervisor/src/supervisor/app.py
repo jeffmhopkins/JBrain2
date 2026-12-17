@@ -555,12 +555,15 @@ class PerplexityRequest(BaseModel):
 
 
 class GufoProbeRequest(BaseModel):
-    """GUFO_ENGINE_PLAN G0. The job is fixed (deploy/gufo-probe-inner.sh); a caller says
-    only whether to keep the ~12 GB of scratch weights it fetched, for a rerun."""
+    """GUFO_ENGINE_PLAN G0 and G1. The job is fixed (deploy/gufo-probe-inner.sh); a
+    caller says only whether to keep the ~12 GB of scratch weights it fetched, for a
+    rerun, and which stage to run: g0 (stock Gufo) or g1 (our patched build, G1's exit
+    checks)."""
 
     model_config = ConfigDict(extra="forbid")
 
     keep_scratch: bool = False
+    stage: Literal["g0", "g1"] = "g0"
 
 
 # /models/<catalog id>/[<quant dir>/]<file>.gguf — every segment starts alphanumeric, so
@@ -1207,7 +1210,7 @@ def create_app(
             _refuse_while_switching()
             try:
                 return OneshotStartResponse(
-                    oneshot=gateway.start_gufo_probe(body.keep_scratch)
+                    oneshot=gateway.start_gufo_probe(body.keep_scratch, body.stage)
                 )
             except UpdateInProgressError:
                 raise HTTPException(

@@ -5606,6 +5606,9 @@ class GufoProbeIn(BaseModel):
     # The ~12 GB of shard 2 and the BF16 projector it fetches are deleted afterwards unless
     # kept for a rerun.
     keep_scratch: bool = False
+    # g0 measures stock Gufo; g1 builds our patched image from the box's checkout and runs
+    # G1's exit checks against it (GUFO_ENGINE_PLAN G1).
+    stage: Literal["g0", "g1"] = "g0"
 
 
 def parse_gufo_probe(log: str) -> dict[str, object]:
@@ -5639,18 +5642,31 @@ async def start_gufo_probe(
     send, streamed prefill progress, short-code decode with MTP, one request past 262,144
     tokens and a needle near 1M. Then it puts the engine back.
 
-    It needs `qwen4-35b-a3b-q8e` installed and took 17 minutes on the box (it ends itself
+    `stage: "g1"` runs G1's on-box exit instead: it builds our patched image and its GPU
+    tests from the box's checkout, runs those tests, and checks the patched build against
+    the stock one token for token, q8_0 against F16 (beside llama.cpp's own q8_0), the
+    loaded ROCm runtime, the 2M x 14 x 1M load and needles to 1M, an image against a full
+    pool, and the every-extension build. Its first build takes far longer than g0.
+
+    It needs `qwen4-35b-a3b-q8e` installed; g0 took 17 minutes on the box (it ends itself
     by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll
     `/llm/gufo-probe/status`. 409 while another one-shot or an engine switch is in flight,
     or when the supervisor predates the job (Ops → Update first)."""
     engine_api.refuse_while_switching(request, "run the Gufo probe")
-    request.state.debug_detail = f"gufo probe (keep scratch {body.keep_scratch})"
+    request.state.debug_detail = f"gufo probe {body.stage} (keep scratch {body.keep_scratch})"
     busy = await _oneshot_in_flight(request, settings)
     if busy is not None:
         raise HTTPException(status_code=409, detail=f"a supervisor one-shot ({busy}) is running")
     released = await _unload_resident(request, "the Gufo probe needs the box")
     resp = await _supervisor(request).post(
-        "/gufo-probe", json={"keep_scratch": body.keep_scratch}, headers=_sup_headers(settings)
+        "/gufo-probe",
+        # Fields left at their defaults are not sent, so a g0 run still reaches a supervisor
+        # that predates the stage field.
+        json={
+            "keep_scratch": body.keep_scratch,
+            **({"stage": body.stage} if body.stage != "g0" else {}),
+        },
+        headers=_sup_headers(settings),
     )
     if resp.status_code == 404:
         raise HTTPException(
@@ -5659,6 +5675,11 @@ async def start_gufo_probe(
         )
     if resp.status_code == 409:
         raise HTTPException(status_code=409, detail="another one-shot is running")
+    if resp.status_code == 422:
+        raise HTTPException(
+            status_code=409,
+            detail="the supervisor predates this probe stage; run Ops → Update first",
+        )
     resp.raise_for_status()
     return {**cast(dict[str, object], resp.json()), "unloaded": released}
 

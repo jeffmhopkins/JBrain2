@@ -412,7 +412,19 @@ patches. Where the build differs from §3:
   (`gufo:tests/families/qwen/qwen4exp/f16_projection_ops_test.cpp`), which G1's exit runs on the
   box beside the checks below.
 
-The on-box exit checks are still to come.
+**Built (G1, the on-box exit).** The exit runs as stage `g1` of the G0 one-shot
+(`POST /llm/gufo-probe` `{"stage": "g1"}`, `deploy/gufo-probe-g1.sh`). It builds `jbrain2-gufo:local`
+and a GPU-test image (`Dockerfile.gufo`'s `gputests` target: Gufo's own `checked` package with the
+`qwen4exp` CTest label for gfx1151, packed by Gufo's `linux_artifact.py` and run by its
+`ctest_bundle.py`, with no network). It then runs every check above in that order, each a `RESULT`
+line: `rocr` (the loaded `libhsa-runtime64` is the image's patched one), `restart` (the first and
+second load times and the weight digests cached), `equal_stock_patched`, `agree_gufo_q8` and
+`agree_llama_q8` (llama.cpp's own q8_0 vs F16, the same prompts, on shard 1 through the
+flash-next image), `bench_f16` and `bench_q8_0` at 32k, `full_q8_0` and `full_f16` (14 sessions at
+1M over a 2M pool with the Q8 engram and projector, the logged pool, needles at 128k, 512k and 1M
+on q8_0), `pool_image`, and the throwaway every-extension build when time allows. The YaRN steps do
+not apply: G0 measured the Q8 file's native context at 1,048,576, so no factor above 1 is used.
+The results are still to come.
 
 ### G2 — The engine, with slot work off ◐
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of

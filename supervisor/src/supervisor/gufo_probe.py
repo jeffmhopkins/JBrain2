@@ -17,6 +17,7 @@ Stdlib only: the image has no reason to carry an HTTP client for a one-shot."""
 
 from __future__ import annotations
 
+import base64
 import json
 import struct
 import sys
@@ -24,6 +25,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Callable
 from typing import IO, Any, cast
 
@@ -585,6 +587,228 @@ def serve_report(base: str) -> int:
     return 4 if failed else 0
 
 
+# --- G1: the patched build against the stock one, and q8_0 against F16 ----------------
+
+_FACTS = (
+    "The lighthouse keeper on the north cape is named Orrin Vale.",
+    "The evening ferry across the bay is called the Saltwren.",
+    "The harbor bell was cast in the year 1887.",
+)
+_LONG_QUESTION = (
+    "Above are three facts: one about a lighthouse keeper, one about a ferry and one "
+    "about a "
+    "bell. List them, one line each."
+)
+_RESTORE_QUESTION = (
+    "In the text above, what is the evening ferry called? Answer in one line."
+)
+_IMAGE_QUESTION = (
+    "The image is split into four quadrants. Name the colour of each: top-left, "
+    "top-right, "
+    "bottom-left, bottom-right."
+)
+_GREEDY = {
+    "temperature": 0,
+    "seed": 1,
+    "max_tokens": 128,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
+
+
+def _document(n_sentences: int = 1400) -> str:
+    """About 20k tokens: past several pooled-key blocks, with three facts spread through
+    it, so the answer depends on attention across the whole window."""
+    sentences = filler(n_sentences, seed=777)
+    for i, fact in enumerate(_FACTS):
+        sentences.insert((i + 1) * n_sentences // 4, fact)
+    return " ".join(sentences)
+
+
+def quadrant_png(size: int = 64) -> bytes:
+    """A PNG of four solid quadrants (red, green, blue, yellow), stdlib only."""
+    colours = ((220, 30, 30), (30, 160, 60), (30, 60, 220), (230, 200, 30))
+    rows = bytearray()
+    half = size // 2
+    for y in range(size):
+        rows.append(0)
+        for x in range(size):
+            rows.extend(colours[(y >= half) * 2 + (x >= half)])
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(rows)))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _image_message() -> list[dict[str, Any]]:
+    url = "data:image/png;base64," + base64.b64encode(quadrant_png()).decode()
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image_url", "image_url": {"url": url}},
+                {"type": "text", "text": _IMAGE_QUESTION},
+            ],
+        }
+    ]
+
+
+def _greedy_one(base: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    status, body = post(
+        base, "/v1/chat/completions", chat(messages, **_GREEDY), timeout=LONG_TIMEOUT_S
+    )
+    text = _content(body)
+    tokens: list[Any] = []
+    if status == 200 and text:
+        got, toks = post(base, "/tokenize", {"content": text})
+        if got == 200 and isinstance(toks, dict):
+            tokens = list(cast(list[Any], toks.get("tokens", [])))
+    return {
+        "status": status,
+        "text": text,
+        "tokens": tokens,
+        "error": None if status == 200 else body,
+    }
+
+
+def greedy_report(base: str, image: bool) -> dict[str, Any]:
+    """Greedy answers, in a fixed order both builds see alike: a long prompt, a short
+    one in between, then the long document again with a new question, which resumes
+    from the cached document (a restore on both builds, never restored against cold)."""
+    doc = _document()
+    out: dict[str, Any] = {}
+    out["long"] = _greedy_one(base, _user(doc + "\n\n" + _LONG_QUESTION))
+    out["code"] = _greedy_one(base, _user(_CODE_PROMPT))
+    out["restore"] = _greedy_one(base, _user(doc + "\n\n" + _RESTORE_QUESTION))
+    if image:
+        out["image"] = _greedy_one(base, _image_message())
+    return out
+
+
+def _last_result(path: str, prefix: str) -> dict[str, Any] | None:
+    found: dict[str, Any] | None = None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            at = line.find(f"{TAG} RESULT {prefix}")
+            if at < 0:
+                continue
+            _, _, rest = line[at:].partition(f"RESULT {prefix}")
+            _, _, payload = rest.partition(" ")
+            try:
+                value = json.loads(payload)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                found = cast(dict[str, Any], value)
+    return found
+
+
+def compare_report(path_a: str, path_b: str) -> dict[str, Any]:
+    """Token agreement of two greedy runs, prompt by prompt: identical text, the tokens
+    they share before the first difference, and that share of the longer answer."""
+    a = _last_result(path_a, "greedy_")
+    b = _last_result(path_b, "greedy_")
+    if a is None or b is None:
+        missing = [p for p, v in ((path_a, a), (path_b, b)) if v is None]
+        return {"error": f"no greedy result in {', '.join(missing)}"}
+    prompts: dict[str, Any] = {}
+    for name in sorted(set(a) & set(b)):
+        ra, rb = a[name], b[name]
+        if ra.get("status") != 200 or rb.get("status") != 200:
+            prompts[name] = {
+                "error": "a request failed",
+                "status": [ra.get("status"), rb.get("status")],
+            }
+            continue
+        ta, tb = list(ra.get("tokens") or []), list(rb.get("tokens") or [])
+        shared = 0
+        for x, y in zip(ta, tb, strict=False):
+            if x != y:
+                break
+            shared += 1
+        longest = max(len(ta), len(tb), 1)
+        prompts[name] = {
+            "identical": ra.get("text") == rb.get("text"),
+            "shared_tokens": shared,
+            "of": longest,
+            "share": round(shared / longest, 4),
+        }
+    scored = [p for p in prompts.values() if "share" in p]
+    return {
+        "prompts": prompts,
+        "identical": sum(1 for p in scored if p["identical"]),
+        "of": len(prompts),
+        "mean_share": round(sum(p["share"] for p in scored) / len(scored), 4)
+        if scored
+        else None,
+    }
+
+
+def full_report(base: str, tag: str, targets: list[int]) -> int:
+    """The 2M x 14 x 1M load: that it serves a request, its pool, then needles."""
+    ready_s = wait_ready(base)
+    if ready_s is None:
+        emit(f"full_{tag}", {"loaded": False})
+        return 3
+    failed = 0
+
+    def smoke() -> object:
+        return {
+            "loaded": True,
+            "decode": _one_decode(base, _OURS),
+            "metrics": _metrics(base),
+        }
+
+    failed += not _section(f"full_{tag}", smoke)
+    limit = _long_limit(base)
+    for target in targets:
+        n = min(target, limit)
+        failed += not _section(
+            f"needle_{tag}_{target // 1024}k", lambda n=n: long_report(base, n, 0.4)
+        )
+    return 4 if failed else 0
+
+
+def pool_image_report(
+    base: str, conversations: int = 3, tokens: int = 70_000
+) -> dict[str, Any]:
+    """An image against a pool already full of idle cached conversations: P2 charges
+    images to the pool, and a short pool must reclaim idle state before it refuses."""
+    filled: list[int] = []
+    for i in range(conversations):
+        text = f"Conversation {i}. " + build_haystack(base, tokens, 0.5)
+        status, _ = post(
+            base,
+            "/v1/chat/completions",
+            chat(_user(text + "\n\nReply with one word."), max_tokens=4, temperature=0),
+            timeout=LONG_TIMEOUT_S,
+        )
+        filled.append(status)
+    image = _greedy_one(base, _image_message())
+    return {
+        "filled": filled,
+        "image_status": image["status"],
+        "image_text": image["text"][:200],
+        "error": image["error"],
+        "metrics": _metrics(base),
+    }
+
+
+def _ready(base: str) -> bool:
+    status = get(base, "/ready", timeout=5)[0]
+    if status == 404:
+        # llama.cpp, measured beside Gufo in G1, has no /ready.
+        status = get(base, "/health", timeout=5)[0]
+    return status == 200
+
+
 def main(argv: list[str]) -> int:
     if len(argv) == 3 and argv[0] == "header":
         try:
@@ -595,13 +819,40 @@ def main(argv: list[str]) -> int:
         return 0
     if len(argv) == 2 and argv[0] == "ready":
         try:
-            return 0 if get(argv[1].rstrip("/"), "/ready", timeout=5)[0] == 200 else 1
+            return 0 if _ready(argv[1].rstrip("/")) else 1
         except OSError:
             return 1
     if len(argv) == 2 and argv[0] == "serve":
         return serve_report(argv[1].rstrip("/"))
+    if len(argv) in (3, 4) and argv[0] == "greedy" and argv[3:] in ([], ["--image"]):
+        base, tag = argv[1].rstrip("/"), argv[2]
+        if wait_ready(base, timeout_s=600) is None:
+            emit(f"greedy_{tag}", {"error": "not ready"})
+            return 3
+        ok = _section(
+            f"greedy_{tag}", lambda: greedy_report(base, argv[3:] == ["--image"])
+        )
+        return 0 if ok else 4
+    if len(argv) == 4 and argv[0] == "compare":
+        got: dict[str, Any]
+        try:
+            got = compare_report(argv[1], argv[2])
+        except OSError as exc:
+            got = {"error": str(exc)}
+        emit(argv[3], got)
+        same = "error" not in got and got["of"] > 0 and got["identical"] == got["of"]
+        return 0 if same else 1
+    if len(argv) == 4 and argv[0] == "full":
+        targets = [int(t) for t in argv[3].split(",") if t.strip()]
+        return full_report(argv[1].rstrip("/"), argv[2], targets)
+    if len(argv) == 2 and argv[0] == "poolimage":
+        base = argv[1].rstrip("/")
+        ok = _section("pool_image", lambda: pool_image_report(base))
+        return 0 if ok else 4
     print(
-        "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>",
+        "usage: gufo_probe header <shard1> <engram> | ready <url> | serve <url>"
+        " | greedy <url> <tag> [--image] | compare <a> <b> <name>"
+        " | full <url> <tag> <targets> | poolimage <url>",
         file=sys.stderr,
     )
     return 64

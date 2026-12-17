@@ -247,8 +247,9 @@ exit $rc
 
 # GUFO_ENGINE_PLAN G0: stock Gufo measured on the box, from the debug console. The
 # image is pinned by digest in docker-compose.yml (`gufo-probe`), never a tag; the job
-# itself is deploy/gufo-probe-inner.sh, a fixed script whose one input is whether to
-# keep the ~12 GB of scratch weights for a rerun.
+# itself is deploy/gufo-probe-inner.sh, a fixed script whose inputs are whether to keep
+# the ~12 GB of scratch weights for a rerun and which stage to run: g0 measures stock
+# Gufo, g1 builds our patched image from the box's checkout and runs G1's exit checks.
 GUFO_PROBE_SCRIPT = "src/deploy/gufo-probe-inner.sh"
 # Its model containers, by fixed name, so a killed run leaves something the next run and
 # the reaper can find and remove.
@@ -257,13 +258,20 @@ GUFO_PROBE_CONTAINERS = (
     "jbrain-gufo-probe-run",
     "jbrain-gufo-probe-download",
     "jbrain-gufo-probe-client",
+    "jbrain-gufo-probe-llama",
+    "jbrain-gufo-probe-gputests",
 )
+GUFO_PROBE_STAGES = ("g0", "g1")
 
 
-def _gufo_probe_command(project: str, keep_scratch: bool, restore: str) -> str:
+def _gufo_probe_command(
+    project: str, keep_scratch: bool, restore: str, stage: str = "g0"
+) -> str:
+    if stage not in GUFO_PROBE_STAGES:
+        raise ValueError(f"unknown gufo probe stage: {stage!r}")
     keep = "1" if keep_scratch else "0"
     body = f"""rc=0
-sh {shlex.quote(GUFO_PROBE_SCRIPT)} {keep} || rc=$?
+sh {shlex.quote(GUFO_PROBE_SCRIPT)} {keep} {stage} || rc=$?
 echo "[gufo-probe] exit $rc"
 exit $rc
 """
@@ -451,7 +459,7 @@ class DockerGateway(Protocol):
 
     def start_perplexity(self, model_path: str, chunks: int | None) -> str: ...
 
-    def start_gufo_probe(self, keep_scratch: bool) -> str: ...
+    def start_gufo_probe(self, keep_scratch: bool, stage: str = "g0") -> str: ...
 
     def running_oneshot(self) -> str | None: ...
 
@@ -627,12 +635,12 @@ class ComposeDockerGateway:
         ]
         return up[0] if len(up) == 1 else ""
 
-    def start_gufo_probe(self, keep_scratch: bool) -> str:
+    def start_gufo_probe(self, keep_scratch: bool, stage: str = "g0") -> str:
         restore = self._engine_to_restore()
         return self._run_oneshot(
             "jbrain-gufo-probe",
             {ONESHOT_LABEL: "gufo-probe", PERPLEXITY_RESTORE_LABEL: restore},
-            _gufo_probe_command(self._project, keep_scratch, restore),
+            _gufo_probe_command(self._project, keep_scratch, restore, stage),
         )
 
     def start_perplexity(self, model_path: str, chunks: int | None) -> str:

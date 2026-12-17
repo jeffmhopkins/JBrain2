@@ -141,8 +141,16 @@ def test_the_hold_stops_the_engine_runs_the_script_and_restores(
 
 
 def test_the_hold_keeps_scratch_only_when_asked() -> None:
-    assert "gufo-probe-inner.sh 1 ||" in gw._gufo_probe_command("jbrain", True, "")
-    assert "gufo-probe-inner.sh 0 ||" in gw._gufo_probe_command("jbrain", False, "")
+    assert "gufo-probe-inner.sh 1 g0 ||" in gw._gufo_probe_command("jbrain", True, "")
+    assert "gufo-probe-inner.sh 0 g0 ||" in gw._gufo_probe_command("jbrain", False, "")
+
+
+def test_the_hold_runs_only_a_known_stage() -> None:
+    assert "gufo-probe-inner.sh 0 g1 ||" in gw._gufo_probe_command(
+        "jbrain", False, "", "g1"
+    )
+    with pytest.raises(ValueError):
+        gw._gufo_probe_command("jbrain", False, "", "g1; rm -rf /")
 
 
 def test_the_hold_refuses_a_restore_that_is_not_an_engine() -> None:
@@ -228,9 +236,28 @@ def test_the_probe_network_has_no_gateway_and_no_other_member() -> None:
         for name, svc in doc["services"].items()
         if "gufo_probe" in (svc.get("networks") or [])
     }
-    assert members == {"gufo-probe", "gufo-probe-client"}
-    assert doc["services"]["gufo-probe"]["networks"] == ["gufo_probe"]
-    assert doc["services"]["gufo-probe-client"]["networks"] == ["gufo_probe"]
+    assert members == {"gufo-probe", "gufo-probe-client", "gufo-probe-patched"}
+    for name in members:
+        assert doc["services"][name]["networks"] == ["gufo_probe"]
+    # The GPU tests need no peer at all.
+    assert doc["services"]["gufo-gputests"]["network_mode"] == "none"
+
+
+def test_the_g1_services_are_locked_down_like_the_stock_one() -> None:
+    services = yaml.safe_load(COMPOSE.read_text())["services"]
+    for name in ("gufo-probe-patched", "gufo-gputests"):
+        svc = services[name]
+        assert svc["profiles"] == ["gufo-probe"]
+        assert "restart" not in svc
+        assert svc["cap_drop"] == ["ALL"]
+        assert "no-new-privileges:true" in svc["security_opt"]
+        assert svc["read_only"] is True
+        assert "privileged" not in svc and "ports" not in svc
+    patched = services["gufo-probe-patched"]
+    assert patched["image"] == services["gufo"]["image"]
+    assert "./local-models:/models:ro" in patched["volumes"]
+    assert services["gufo-gputests"]["build"]["target"] == "gputests"
+    assert "volumes" not in services["gufo-gputests"]
 
 
 # --- the inner script ---------------------------------------------------------
@@ -253,6 +280,23 @@ case "$*" in
     mkdir -p "$out/UD-Q4_K_XL"
     echo s2 > "$out/UD-Q4_K_XL/$S2"
     echo mm > "$out/mmproj-BF16.gguf" ;;
+  *"build gufo"*|*"build gufo-gputests"*|"build -f"*)
+    [ -n "${FAIL_BUILD:-}" ] && { echo 'nix: build failed'; exit 1; } ;;
+  *"/opt/gufo-rocr.txt"*) echo /nix/store/abc-rocr ;;
+  *"/opt/gufo-source.txt"*) echo "deadbeef patches" ;;
+  exec*) echo "7f00 r-xp 0 0 1 /nix/store/abc-rocr/lib/libhsa-runtime64.so.1.18" ;;
+  logs*) echo "event=load_completed kind=text elapsed_ms=9100 model=probe" ;;
+  *"/c:ro"*) echo "  3" ;;
+  *"gufo-gputests"*) echo "[qwen4exp.attention_ops] passed in 2.0 s" ;;
+  *"gufo-probe-client greedy"*)
+    tag=$(echo "$*" | sed 's/.*greedy [^ ]* \\([^ ]*\\).*/\\1/')
+    printf '[gufo-probe] RESULT greedy_%s {"code": {"status": 200}}\n' "$tag" ;;
+  *"gufo-probe-client compare"*)
+    name=$(echo "$*" | awk '{print $NF}')
+    printf '[gufo-probe] RESULT %s {"identical": 4, "of": 4}\n' "$name" ;;
+  *"gufo bench"*)
+    echo '| Qwen4 | 33.75 GiB | ROCm (HIP) | pp2048 @ d32768 | 3140.21 ± 26.76 |'
+    echo '| Qwen4 | 33.75 GiB | ROCm (HIP) | tg128 @ d32768 | 58.68 ± 1.00 |' ;;
 esac
 exit 0
 """
@@ -279,9 +323,11 @@ def _install_q8e(root: Path) -> None:
     (q8e / "engram" / "Qwen4-35B-A3B-engram-Q8_0.gguf_file").write_text("e")
 
 
-def _run_inner(tmp_path: Path, keep: str, **env: str) -> tuple[int, list[str], str]:
+def _run_inner(
+    tmp_path: Path, keep: str, *args: str, **env: str
+) -> tuple[int, list[str], str]:
     proc = subprocess.run(
-        ["sh", str(INNER), keep],
+        ["sh", str(INNER), keep, *args],
         env={**_inner_env(tmp_path), **env},
         capture_output=True,
         text=True,
@@ -363,6 +409,86 @@ def test_the_script_links_an_installed_shard_two_and_keeps_scratch_on_request(
 
 
 # --- the client's header reader -----------------------------------------------
+
+
+def _install_plain(root: Path) -> None:
+    plain = root / "local-models" / "qwen4-35b-a3b" / "UD-Q4_K_XL"
+    plain.mkdir(parents=True)
+    (plain / S1).write_text("p1")
+    (plain / S2).write_text("p2")
+
+
+def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+    _install_plain(tmp_path)
+
+    rc, calls, out = _run_inner(tmp_path, "0", "g1")
+
+    assert rc == 0, out
+    # Our image and its GPU tests are built from this checkout, then the tests run.
+    assert any(c.startswith("compose --profile gufo build gufo") for c in calls)
+    assert any("build gufo-gputests" in c for c in calls)
+    assert any("--name jbrain-gufo-probe-gputests gufo-gputests" in c for c in calls)
+    assert 'RESULT build {"engine_rc":0' in out
+    assert '"patched":true' in out
+    serves = [c for c in calls if "--name jbrain-gufo-probe-serve" in c]
+    stock = [c for c in serves if " gufo-probe gufo serve" in c]
+    patched = [c for c in serves if " gufo-probe-patched gufo serve" in c]
+    assert stock and patched
+    # P1-P3 against stock: F16, shard 2's own table read through --ngram-table.
+    assert any(
+        "--kv-type f16" in c
+        and f"--ngram-table /models/.gufo-probe/UD-Q4_K_XL/{S2}" in c
+        for c in patched
+    )
+    # The full load: 14 sessions at 1M over a 2M pool, q8_0, Q8 engram, projector.
+    full = [c for c in patched if "--sessions 14" in c and "--kv-type q8_0" in c]
+    assert full and "--shared-state-tokens 2097152" in full[0]
+    assert "--ngram-table /models/qwen4-35b-a3b-q8e/engram/" in full[0]
+    assert "--mmproj /models/.gufo-probe/mmproj/mmproj-BF16.gguf" in full[0]
+    assert any(
+        "full http://jbrain-gufo-probe-serve:8080 q8_0 131072,524288,1048576" in c
+        for c in calls
+    )
+    # llama.cpp's own q8_0 agreement, on its own image, joined to the probe network.
+    llama = [c for c in calls if "--name jbrain-gufo-probe-llama" in c]
+    assert any("-ctk q8_0 -ctv q8_0" in c for c in llama)
+    assert any(
+        c.startswith("network connect jbrain_gufo_probe jbrain-gufo-probe-llama")
+        for c in calls
+    )
+    for name in ("equal_stock_patched", "agree_gufo_q8", "agree_llama_q8"):
+        assert f"RESULT {name} " in out
+    assert 'RESULT bench_q8_0 {"pp_32k":3140.21,"tg_32k":58.68}' in out
+    assert (
+        'RESULT restart {"first_load_ms":9100,"second_load_ms":9100,"digests":3}' in out
+    )
+    assert any("poolimage" in c for c in calls)
+    assert any(
+        c.startswith(
+            "build -f src/deploy/Dockerfile.gufo --build-arg GUFO_EXTENSIONS=*"
+        )
+        for c in calls
+    )
+    assert 'RESULT g1 {"rc":0}' in out
+    assert any(c.startswith("volume rm jbrain_gufo_probe_cache") for c in calls)
+    assert not (tmp_path / "local-models" / ".gufo-probe").exists()
+
+
+def test_stage_g1_stops_when_our_image_does_not_build(tmp_path: Path) -> None:
+    _install_q8e(tmp_path)
+
+    rc, calls, out = _run_inner(tmp_path, "0", "g1", FAIL_BUILD="1")
+
+    assert rc == 6, out
+    assert "  | nix: build failed" in out
+    assert not any("gufo serve" in c for c in calls)
+
+
+def test_the_script_refuses_an_unknown_stage(tmp_path: Path) -> None:
+    rc, calls, _ = _run_inner(tmp_path, "0", "g9")
+    assert rc == 64
+    assert calls == []
 
 
 def test_a_failed_download_stops_the_run_and_cleans_up(tmp_path: Path) -> None:
@@ -541,3 +667,105 @@ def test_the_haystack_never_overshoots_its_target(
 
     assert gufo_probe.NEEDLE in text
     assert 0.97 * 200_000 < tokens("", text) <= 200_000
+
+
+# --- the client's G1 modes ----------------------------------------------------------
+
+
+def _fake_server() -> tuple[http.server.ThreadingHTTPServer, str]:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FakeGufo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def test_the_quadrant_image_is_a_valid_png() -> None:
+    import zlib
+
+    png = gufo_probe.quadrant_png(8)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    width, height = struct.unpack(">II", png[16:24])
+    assert (width, height) == (8, 8)
+    idat = png.index(b"IDAT")
+    (length,) = struct.unpack(">I", png[idat - 4 : idat])
+    rows = zlib.decompress(png[idat + 4 : idat + 4 + length])
+    # Top-left red, bottom-right yellow, each row led by its filter byte.
+    assert rows[1:4] == bytes((220, 30, 30))
+    assert rows[-3:] == bytes((230, 200, 30))
+
+
+def test_greedy_asks_both_builds_the_same_prompts_in_the_same_order() -> None:
+    server, base = _fake_server()
+    try:
+        got = gufo_probe.greedy_report(base, image=True)
+    finally:
+        server.shutdown()
+    assert list(got) == ["long", "code", "restore", "image"]
+    assert all(r["status"] == 200 and r["text"] == "ok" for r in got.values())
+
+
+def _greedy_log(path: Path, tag: str, answers: dict[str, list[int]]) -> str:
+    value = {
+        name: {"status": 200, "text": " ".join(map(str, toks)), "tokens": toks}
+        for name, toks in answers.items()
+    }
+    path.write_text(f"noise\n[gufo-probe] RESULT greedy_{tag} {json.dumps(value)}\n")
+    return str(path)
+
+
+def test_compare_scores_tokens_shared_before_the_first_difference(
+    tmp_path: Path,
+) -> None:
+    a = _greedy_log(tmp_path / "a.log", "a", {"code": [1, 2, 3, 4], "long": [5, 6]})
+    b = _greedy_log(tmp_path / "b.log", "b", {"code": [1, 2, 9, 4], "long": [5, 6]})
+
+    got = gufo_probe.compare_report(a, b)
+
+    assert got["prompts"]["code"] == {
+        "identical": False,
+        "shared_tokens": 2,
+        "of": 4,
+        "share": 0.5,
+    }
+    assert got["prompts"]["long"]["identical"] is True
+    assert (got["identical"], got["of"], got["mean_share"]) == (1, 2, 0.75)
+    assert gufo_probe.main(["compare", a, b, "agree"]) == 1
+    assert gufo_probe.main(["compare", a, a, "same"]) == 0
+
+
+def test_compare_reports_a_missing_run(tmp_path: Path) -> None:
+    a = _greedy_log(tmp_path / "a.log", "a", {"code": [1]})
+    (tmp_path / "empty.log").write_text("the server never came up\n")
+    got = gufo_probe.compare_report(a, str(tmp_path / "empty.log"))
+    assert "error" in got
+    assert gufo_probe.main(["compare", a, str(tmp_path / "gone.log"), "x"]) == 1
+
+
+def test_the_full_load_reports_its_pool_and_survives_a_failed_needle(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server, base = _fake_server()
+    try:
+        rc = gufo_probe.full_report(base, "q8_0", [131072])
+    finally:
+        server.shutdown()
+    out = capsys.readouterr().out
+    assert rc == 4  # the fake breaks /tokenize, so the needle fails
+    assert "RESULT full_q8_0 " in out and '"loaded": true' in out
+    assert "gufo_shared_state_bytes 1" in out
+    assert "RESULT needle_q8_0_128k " in out
+
+
+def test_ready_falls_back_to_health_for_llama_cpp() -> None:
+    class _Llama(_FakeGufo):
+        def do_GET(self) -> None:
+            self._json(404 if self.path == "/ready" else 200, {})
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Llama)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        assert (
+            gufo_probe.main(["ready", f"http://127.0.0.1:{server.server_address[1]}"])
+            == 0
+        )
+    finally:
+        server.shutdown()
