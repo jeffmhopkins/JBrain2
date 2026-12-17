@@ -1128,6 +1128,20 @@ describe("every model call", () => {
     expect(screen.getByText("Let me check the gateway logs")).toBeInTheDocument();
   });
 
+  it("lists the owner's calls and the debug token's for the same thing apart", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ calls: 3 }), group({ calls: 5, via: "debug token" })] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("debug token")).toBeInTheDocument();
+    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/same key/);
+    errors.mockRestore();
+  });
+
   it("shows no live line while a call is still reading its prompt", async () => {
     opsVitalsCalls.mockResolvedValue(
       calls({ running: [call({ live_text: "stale words", first_token_ms: null })] }),

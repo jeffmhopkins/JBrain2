@@ -172,6 +172,27 @@ async def test_prune_drops_rows_past_retention(wired: async_sessionmaker) -> Non
     assert await model_calls.prune(wired, OWNER) == 1
 
 
+async def test_prune_drops_live_text_a_settle_never_cleared(wired: async_sessionmaker) -> None:
+    """A settle whose write failed, or an open row a dead process left, keeps no words."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.model_calls (started_at, ended_at, caller, model, live_text)"
+                " VALUES (:now, :now, 'assistant', 'settled', 'a'),"
+                " (:dead, NULL, 'assistant', 'dead', 'b'),"
+                " (:now, NULL, 'assistant', 'running', 'c')"
+            ),
+            {"now": now, "dead": now - model_calls.STALE_AFTER - timedelta(minutes=1)},
+        )
+    await model_calls.prune(wired, OWNER)
+    async with scoped_session(wired, OWNER) as session:
+        kept = await session.execute(
+            text("SELECT model FROM app.model_calls WHERE live_text IS NOT NULL")
+        )
+        assert kept.scalars().all() == ["running"]
+
+
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:
     async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
         pass

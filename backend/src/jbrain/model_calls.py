@@ -692,12 +692,21 @@ async def prune(
     *,
     now: datetime | None = None,
 ) -> int:
-    """Delete rows past RETENTION. Returns the number removed."""
+    """Delete rows past RETENTION, and drop the live text any row still holds once it is no
+    longer running: a settle whose write failed, or a process that died and never came back,
+    would otherwise keep a call's words for the whole month. Returns the number removed."""
     moment = now or datetime.now(tz=UTC)
     async with scoped_session(maker, ctx) as session:
         result = await session.execute(
             text("DELETE FROM app.model_calls WHERE started_at < :cut"),
             {"cut": moment - RETENTION},
+        )
+        await session.execute(
+            text(
+                "UPDATE app.model_calls SET live_text = NULL WHERE live_text IS NOT NULL"
+                " AND (ended_at IS NOT NULL OR started_at < :stale)"
+            ),
+            {"stale": moment - STALE_AFTER},
         )
     return cast("Any", result).rowcount or 0
 

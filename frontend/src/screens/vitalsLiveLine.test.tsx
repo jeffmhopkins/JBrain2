@@ -32,6 +32,22 @@ describe("what a running call is writing", () => {
     expect(screen.getByText("Let me look at the logs")).toBeInTheDocument();
   });
 
+  it("keeps typing what is left when more arrives mid-line", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<LiveLine text="Let me look" />);
+    rerender(<LiveLine text="Let me look at the gateway" />);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    rerender(<LiveLine text="Let me look at the gateway logs now" />);
+    // Not the whole line at once: the earlier stretch is still being typed.
+    expect(screen.queryByText("Let me look at the gateway logs now")).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText("Let me look at the gateway logs now")).toBeInTheDocument();
+  });
+
   it("shows new writing at once when motion is reduced", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     const { rerender } = render(<LiveLine text="Let me look" />);

@@ -2,7 +2,7 @@
 // how fast it read and wrote (docs/mocks/vitals-v2/, mock A). The speeds over time are lines
 // on the graph itself (vitalsSpeedLines.ts); the range's slowest calls fold into this list.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   type CallTrace,
@@ -161,24 +161,35 @@ export function LiveLine({ text }: { text: string }) {
   // while it is on screen is typed out.
   const [pending, setPending] = useState(0);
   const last = useRef(flat);
-  useEffect(() => {
+  const left = useRef(0);
+  // Characters per tick, set when new writing arrives so its whole stretch takes TYPE_MS.
+  const step = useRef(1);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Before paint, so the new text never flashes whole and then shrinks back to be typed.
+  useLayoutEffect(() => {
     const added = addedSince(last.current, flat);
     last.current = flat;
-    if (added === 0 || reducedMotion()) {
-      setPending(0);
-      return;
+    // Writing that arrives mid-typing joins what is still to type rather than replacing it.
+    left.current = reducedMotion() ? 0 : Math.min(flat.length, left.current + added);
+    step.current = Math.max(1, Math.ceil(left.current / (TYPE_MS / TYPE_TICK_MS)));
+    setPending(left.current);
+    if (left.current > 0 && timer.current === null) {
+      timer.current = setInterval(() => {
+        left.current = Math.max(0, left.current - step.current);
+        setPending(left.current);
+        if (left.current === 0 && timer.current !== null) {
+          clearInterval(timer.current);
+          timer.current = null;
+        }
+      }, TYPE_TICK_MS);
     }
-    setPending(added);
-    const step = Math.max(1, Math.ceil(added / (TYPE_MS / TYPE_TICK_MS)));
-    const timer = setInterval(() => {
-      setPending((p) => {
-        const left = Math.max(0, p - step);
-        if (left === 0) clearInterval(timer);
-        return left;
-      });
-    }, TYPE_TICK_MS);
-    return () => clearInterval(timer);
   }, [flat]);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearInterval(timer.current);
+    },
+    [],
+  );
   return (
     <span className="vc-live" aria-label={`writing: ${flat}`}>
       <span>{flat.slice(0, flat.length - pending)}</span>
@@ -423,6 +434,7 @@ export function CallsSection({
                 g.who,
                 g.label,
                 g.model,
+                g.via,
               ])}
               group={g}
               calls={calls.calls}
