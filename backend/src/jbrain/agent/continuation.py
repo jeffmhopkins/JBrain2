@@ -428,6 +428,21 @@ class PlanContinuationRunner:
             except Exception as exc:  # noqa: BLE001 — a continuation failure is a recorded run
                 log.warning("plan.continuation_failed", session_id=sid, error=repr(exc))
             finally:
+                # A step that failed or was stopped keeps what it did, as an owner's /chat turn
+                # does: a step that errored after 35 minutes of research and code left nothing
+                # in the chat, so a reload showed none of it and a Continue redid it all
+                # (2026-12-17). A finished step recorded itself above.
+                if status != "done" and (acc.answer_text.strip() or acc.tool_steps()):
+                    with contextlib.suppress(Exception):
+                        await self.transcript.record_answer(
+                            owner_ctx,
+                            session_id=sid,
+                            run_id=run_id,
+                            assistant_text=acc.answer_text,
+                            tools=acc.tool_steps(),
+                            reasoning=acc.reasoning_text,
+                            continuation=continuation,
+                        )
                 # End every live subscriber (done or error) so a reattached client's stream
                 # closes cleanly instead of hanging on the heartbeat until the row is popped.
                 live.finish()

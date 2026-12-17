@@ -1411,7 +1411,8 @@ function Bubble({
   const loopNote =
     (message.loops ?? 0) > 0 || message.stopReason === "repetition" ? (
       <LoopNote
-        gaveUp={message.stopReason === "repetition"}
+        cutOff={message.loopCause === "cut_off"}
+        gaveUp={message.stopReason === "repetition" || message.loopGaveUp === true}
         retrying={message.streaming && message.stopReason === undefined}
       />
     ) : null;
@@ -2309,14 +2310,29 @@ function GeneralKnowledgeNote(): ReactNode {
   );
 }
 
-// A round the router stopped for repeating itself (`loop_stopped`). The amber warning
-// register (DESIGN.md: warning=amber): it is a failure on the turn, retried or final.
-function LoopNote({ gaveUp, retrying }: { gaveUp: boolean; retrying: boolean }): ReactNode {
-  const text = gaveUp
-    ? "Stopped: the model got stuck repeating itself again. Try asking again, or in smaller pieces."
-    : retrying
-      ? "The model got stuck repeating itself. Stopped it and trying that step again…"
-      : "The model got stuck repeating itself once; that step was stopped and redone.";
+// A round the router stopped for repeating itself, or one the output cap cut off inside a tool
+// call (`loop_stopped`). The amber warning register (DESIGN.md: warning=amber): it is a failure
+// on the turn, retried or final.
+function LoopNote({
+  cutOff,
+  gaveUp,
+  retrying,
+}: {
+  cutOff: boolean;
+  gaveUp: boolean;
+  retrying: boolean;
+}): ReactNode {
+  const text = cutOff
+    ? gaveUp
+      ? "Stopped: a tool call ran past the output limit again. Try asking for it in smaller pieces."
+      : retrying
+        ? "A tool call ran past the output limit. Trying that step again in smaller pieces…"
+        : "A tool call ran past the output limit once; that step was redone in smaller pieces."
+    : gaveUp
+      ? "Stopped: the model got stuck repeating itself again. Try asking again, or in smaller pieces."
+      : retrying
+        ? "The model got stuck repeating itself. Stopped it and trying that step again…"
+        : "The model got stuck repeating itself once; that step was stopped and redone.";
   return (
     <p className="fb-genknow fb-loopnote" role="note">
       <svg className="fb-genknow-ic" viewBox="0 0 24 24" aria-hidden="true">

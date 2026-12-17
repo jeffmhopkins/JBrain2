@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -67,11 +68,13 @@ from jbrain.llm import (
     LlmTurn,
     LlmUsage,
     LlmVideo,
+    TextChunk,
     ToolCall,
     ToolCallChunk,
     ToolResultMessage,
     UserMessage,
 )
+from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
 from jbrain.models.note_conversation import state_for_stop
 
@@ -3065,6 +3068,76 @@ async def test_a_streamed_chat_step_asks_to_fill_its_slot() -> None:
     router.converse_stream = spy  # type: ignore[method-assign]
     await collect(AgentLoop(router, registry_with()))
     assert seen == [True]
+
+
+class _CutArgsClient(FakeLlmClient):
+    """Streams the first `cuts` rounds as a tool call whose arguments never finish, raising as
+    the openai-compatible adapter does when the output cap lands inside them."""
+
+    def __init__(self, cuts: int, **kw: Any) -> None:
+        super().__init__(**kw)
+        self._cuts = cuts
+
+    async def converse_stream(self, **kw: Any) -> AsyncIterator[Any]:  # type: ignore[override]
+        if len(self.stream_calls) < self._cuts:
+            self.stream_calls.append(dict(kw))
+            yield TextChunk(text="writing it")
+            yield ToolCallChunk(index=0, name="run_python", text='{"code": "print(')
+            raise LlmToolArgumentsError("local: streamed tool_call arguments were not JSON")
+        async for part in super().converse_stream(**kw):
+            yield part
+
+
+def _cut_router(cuts: int, turns: list[LlmTurn]) -> tuple[LlmRouter, _CutArgsClient]:
+    fake = _CutArgsClient(cuts, turns=turns)
+    return LlmRouter({"xai": fake}, {"agent.turn": ("xai", "grok-4.3")}), fake
+
+
+async def test_a_round_cut_off_inside_a_tool_call_is_retried_with_a_note() -> None:
+    """Owner, 2026-12-17: a plan step's 35 minutes of work failed on one tool call the output
+    cap cut off mid-arguments. The round is tried again, told to write in smaller pieces."""
+    router, fake = _cut_router(1, [LlmTurn("made it", (), "end_turn", LlmUsage(10, 3))])
+    events = await collect(AgentLoop(router, registry_with()))
+    assert LoopStoppedEvent(retrying=True, cause="cut_off") in events
+    assert ReasoningReclassify(text="writing it") in events
+    assert DoneEvent(stop_reason="end_turn") in events
+    nudge = fake.stream_calls[1]["messages"][-1]
+    assert isinstance(nudge, UserMessage) and "smaller calls" in nudge.text
+    assert fake.stream_calls[1]["messages"][:-1] == fake.stream_calls[0]["messages"]
+    acc = TranscriptAccumulator()
+    for e in events:
+        acc.feed(e)
+    assert acc.answer_text == "made it"
+
+
+async def test_a_second_cut_off_round_ends_the_turn_with_the_error() -> None:
+    router, fake = _cut_router(2, [])
+    events: list[ChatEvent] = []
+    with pytest.raises(LlmToolArgumentsError):
+        async for e in AgentLoop(router, registry_with()).run_stream(
+            session=OWNER, scopes=("general",), conversation=[UserMessage(text="go")]
+        ):
+            events.append(e)
+    assert [e for e in events if isinstance(e, LoopStoppedEvent)] == [
+        LoopStoppedEvent(retrying=True, cause="cut_off"),
+        LoopStoppedEvent(retrying=False, cause="cut_off"),
+    ]
+    assert len(fake.stream_calls) == 2
+
+
+async def test_a_watched_background_turn_asks_for_the_chats_room() -> None:
+    router, _ = stream_router_with([LlmTurn("done", (), "end_turn", LlmUsage(1, 1))])
+    seen: list[object] = []
+    original = router.converse_stream
+
+    def spy(task: str, **kw: Any) -> Any:
+        seen.append(kw.get("owner_watching"))
+        return original(task, **kw)
+
+    router.converse_stream = spy  # type: ignore[method-assign]
+    await collect(AgentLoop(router, registry_with(), owner_watching=True))
+    await collect(AgentLoop(router, registry_with()))
+    assert seen == [True, False]
 
 
 def test_tool_argument_slices_are_batched_per_call() -> None:

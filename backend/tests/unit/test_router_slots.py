@@ -536,6 +536,23 @@ async def test_only_the_owners_chat_fills_its_slot() -> None:
     assert fake.stream_calls[0]["max_tokens"] == 16_384
 
 
+async def test_a_background_step_the_owner_watches_fills_its_slot_too() -> None:
+    # A plan step runs in the scheduled slot; with the owner watching it gets the chat's room
+    # (2026-12-17: the base cap cut one off inside a 16k-token tool call).
+    fake = FakeLlmClient()
+    async for _ in _router(fake, guard=_guard()).converse_stream(
+        "agent.turn",
+        system="s",
+        messages=[UserMessage("hi")],
+        max_tokens=16_384,
+        fill_slot=True,
+        owner_watching=True,
+        slot_role=SlotRole.SCHEDULED,
+    ):
+        pass
+    assert fake.stream_calls[0]["max_tokens"] == FILL_SLOT_MAX_TOKENS
+
+
 async def test_a_route_without_a_pool_keeps_the_base_budget() -> None:
     fake = FakeLlmClient()
     router = _router(fake)

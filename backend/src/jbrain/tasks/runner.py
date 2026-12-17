@@ -167,6 +167,7 @@ class LoopTurnExecutor:
             guardrails=guardrails,
             hidden_tools_provider=compose_hidden_tools(canvas_hidden),
             slot_role=self.slot_role,
+            owner_watching=supervised,
         )
         # The same tool set /chat offers this model, so a plan step or task extends the prefix
         # the keeper primed (watch_video only for a model that takes video), and the pictures

@@ -1305,6 +1305,7 @@ class LlmRouter:
         video_tokens: int = 0,
         slot: int | None = None,
         fill_slot: bool = False,
+        owner_watching: bool = False,
         watch: _PinWatch | None = None,
     ) -> AsyncIterator[tuple[int | None, int]]:
         """The slot to pin and the output budget to send, held for the duration of the call.
@@ -1314,7 +1315,8 @@ class LlmRouter:
         clamped — then the pool guard makes room for it and checks the live layout (unpinned
         on a mismatch, or when no slot was placed).
 
-        `fill_slot` lets a placed interactive call generate up to the room its role's cap leaves
+        `fill_slot` lets a placed interactive call (or any call the owner is watching,
+        `owner_watching`) generate up to the room its role's cap leaves
         beyond the prompt, at most `FILL_SLOT_MAX_TOKENS` and never below `max_tokens`; the pool
         guard books only a rolling
         `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
@@ -1329,9 +1331,15 @@ class LlmRouter:
         )
         base = max_tokens
         # The owner's chat alone may run to its slot's room: a background step has no one watching
-        # to press Stop, and a fixed cap only cut a long think off with no answer. Only through
+        # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
+        # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
+        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
         # the guard, which tends a placed call's room as it grows.
-        if fill_slot and role is SlotRole.INTERACTIVE and self._pool_guard is not None:
+        if (
+            fill_slot
+            and (role is SlotRole.INTERACTIVE or owner_watching)
+            and self._pool_guard is not None
+        ):
             max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
         if self._pool_guard is None:
             admission = slot_roles.admit(
@@ -1775,6 +1783,7 @@ class LlmRouter:
         chat_key: str | None = None,
         exact_slot: int | None = None,
         fill_slot: bool = False,
+        owner_watching: bool = False,
         stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncIterator[StreamPart]:
         """Stream a tool-aware turn for the agent loop (StreamPart events). Usage
@@ -1814,6 +1823,7 @@ class LlmRouter:
             exact_slot=exact_slot,
             slot=slot,
             fill_slot=fill_slot,
+            owner_watching=owner_watching,
             stop_args=stop_args,
         )
         try:
@@ -1842,6 +1852,7 @@ class LlmRouter:
         exact_slot: int | None = None,
         slot: int | None = None,
         fill_slot: bool = False,
+        owner_watching: bool = False,
         stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncGenerator[StreamPart]:
         """`converse_stream` once its route and slot are chosen."""
@@ -1891,6 +1902,7 @@ class LlmRouter:
                 video_tokens=video_tokens,
                 slot=slot,
                 fill_slot=fill_slot,
+                owner_watching=owner_watching,
                 watch=pin,
             ) as (id_slot, max_tokens),
             self._narrated(

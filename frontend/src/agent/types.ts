@@ -129,11 +129,13 @@ export interface ToolCallDelta {
   text: string;
   chars: number;
 }
-/** The router stopped a round that was repeating itself. `retrying`: the loop runs it again
- * once with a note to the model; otherwise the turn ends as `repetition` (a second loop). */
+/** The router stopped a round that was repeating itself, or (`cause` "cut_off") the output
+ * cap cut a round off inside a tool call's arguments. `retrying`: the loop runs it again once
+ * with a note to the model; otherwise the turn ends on it. */
 export interface LoopStoppedEvent {
   type: "loop_stopped";
   retrying: boolean;
+  cause?: "repetition" | "cut_off";
 }
 export interface ToolCallEvent {
   type: "tool_call";

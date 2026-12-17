@@ -74,6 +74,7 @@ from jbrain.llm import (
     LlmTurn,
     LlmVideo,
     ReasoningChunk,
+    StreamPart,
     TextChunk,
     ToolCall,
     ToolCallChunk,
@@ -82,7 +83,7 @@ from jbrain.llm import (
     UserMessage,
     local_catalog,
 )
-from jbrain.llm.errors import LlmStreamTruncatedError
+from jbrain.llm.errors import LlmStreamTruncatedError, LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import (
     ConversationPin,
@@ -139,6 +140,16 @@ _LOOP_NUDGE = (
     "repeating the same text and was stopped before anything ran. Do the step again and take "
     "a different path: do not repeat earlier lines, and write each tool call's arguments "
     "once, short and complete.)"
+)
+# A round cut off by its output cap partway through a tool call's arguments leaves them unreadable,
+# and the whole turn used to fail with them (owner, 2026-12-17: a plan step's 35 minutes of work
+# ended on a 16,384-token call writing one file). Tried again once, told why.
+_CUT_ARGS_RETRIES = 1
+_CUT_ARGS_NUDGE = (
+    "(A note from the app, not from the owner: your last tool call was cut off by the output "
+    "limit before its arguments were finished, so nothing ran. Do the step again with smaller "
+    "calls: split a long file or script into parts written by separate calls, and keep each "
+    "call's arguments well under ten thousand words.)"
 )
 _CHARS_PER_TOKEN = 4
 
@@ -912,6 +923,23 @@ class _ProseBreaks:
         return chunk
 
 
+class _CutArgs:
+    """Pass a round's stream through, ending it quietly where the adapter finds a tool call's
+    arguments unreadable (`LlmToolArgumentsError`), which is kept for the loop to retry on."""
+
+    def __init__(self) -> None:
+        self.error: LlmToolArgumentsError | None = None
+
+    async def watch(self, stream: AsyncIterator[StreamPart]) -> AsyncIterator[StreamPart]:
+        # Closed with this generator, so an owner's Stop still releases the router's slot pin.
+        async with contextlib.aclosing(stream):  # type: ignore[type-var]
+            try:
+                async for part in stream:
+                    yield part
+            except LlmToolArgumentsError as exc:
+                self.error = exc
+
+
 class AgentLoop:
     def __init__(
         self,
@@ -927,8 +955,12 @@ class AgentLoop:
         slot_role: SlotRole | None = None,
         conversation_key: str | None = None,
         chat_key: str | None = None,
+        owner_watching: bool = False,
     ):
         self._router = router
+        # A background turn the owner has open (a supervised plan step) may write as much per
+        # step as the owner's chat does, though it runs outside the interactive slot.
+        self._owner_watching = owner_watching
         self._registry = registry
         self._recorder = recorder
         self._g = guardrails or Guardrails()
@@ -1580,7 +1612,8 @@ class AgentLoop:
         tool_results: list[str] = []
         guard = await self._script_guard(conversation, tool_results)
         loop_retries = 0
-        nudge = False
+        cut_retries = 0
+        nudge: str | None = None
 
         for _step in range(self._g.max_steps):
             turn: LlmTurn | None = None
@@ -1608,8 +1641,8 @@ class AgentLoop:
             # In-process and bounded (agent/prompt_capture.py) — an assembled prompt is
             # a verbatim copy of everything the turn retrieved, so it is deliberately
             # not written to a table that backups would then carry.
-            sent = [*messages, UserMessage(text=_LOOP_NUDGE)] if nudge else messages
-            nudge = False
+            sent = [*messages, UserMessage(text=nudge)] if nudge else messages
+            nudge = None
             if context_window is not None and _step == 0 and last_real_input == 0:
                 # A new chat has no earlier fill, and a base of 0 left the meter reading only
                 # the tokens generated so far (780 of a 51k prompt) until the step ended. The
@@ -1629,19 +1662,23 @@ class AgentLoop:
                 messages=[_prompt_message(m) for m in sent],
                 tools=[t.name for t in tools],
             )
-            async for part in self._router.converse_stream(
-                self._task,
-                system=system_prompt,
-                messages=sent,
-                tools=tools,
-                max_tokens=TURN_MAX_TOKENS,
-                fill_slot=True,
-                strength=SYSTEM_STRENGTH,
-                effort_override=self._effort_override,
-                spec_override=self._model_override,
-                stop_args=TaskListWatch().feed,
-                **self._slot_pin,
-                **self._conversation,
+            cut = _CutArgs()
+            async for part in cut.watch(
+                self._router.converse_stream(
+                    self._task,
+                    system=system_prompt,
+                    messages=sent,
+                    tools=tools,
+                    max_tokens=TURN_MAX_TOKENS,
+                    fill_slot=True,
+                    owner_watching=self._owner_watching,
+                    strength=SYSTEM_STRENGTH,
+                    effort_override=self._effort_override,
+                    spec_override=self._model_override,
+                    stop_args=TaskListWatch().feed,
+                    **self._slot_pin,
+                    **self._conversation,
+                )
             ):
                 if isinstance(part, TextChunk):
                     # A stray wrong-language word is held back and repaired before it streams.
@@ -1697,6 +1734,30 @@ class AgentLoop:
             if tail := await guard.flush():
                 (round_text if hide_tool_round_text else answer_parts).append(tail)
                 yield TextDelta(text=tail)
+            if cut.error is not None:
+                # Its cost never arrived (the adapter raised before the closing turn), so the
+                # step is recorded as a failed call at zero rather than not at all.
+                await self._record(idx, "model", "converse", ok=False, cost_tokens=0)
+                idx += 1
+                retrying = (
+                    cut_retries < _CUT_ARGS_RETRIES
+                    and _step < self._g.max_steps - 1
+                    and cost < self._g.max_cost_tokens
+                    and not self._tree_exhausted(tree, depth)
+                )
+                # Like a looped round: none of it ran, so what it wrote is thinking, not answer.
+                unsent = "".join(answer_parts[round_parts:]) + "".join(round_text)
+                del answer_parts[round_parts:]
+                prose.written = round_written
+                if unsent:
+                    yield ReasoningReclassify(text=unsent)
+                yield LoopStoppedEvent(retrying=retrying, cause="cut_off")
+                log.warning("agent.cut_args_retry", task=self._task, run_id=run_id, retry=retrying)
+                if not retrying:
+                    raise cut.error
+                cut_retries += 1
+                nudge = _CUT_ARGS_NUDGE
+                continue
             if turn is not None and hide_tool_round_text and round_text:
                 # Classify this round now that its stop_reason is known. Its content already
                 # streamed live as TextDelta(s) into the answer bubble. A tool-call round's
@@ -1774,7 +1835,7 @@ class AgentLoop:
                     yield ReasoningReclassify(text=looped)
                 yield LoopStoppedEvent(retrying=True)
                 log.warning("agent.loop_retry", task=self._task, run_id=run_id)
-                nudge = True
+                nudge = _LOOP_NUDGE
                 continue
             if turn.stop_reason != "tool_use" or not turn.tool_calls:
                 if turn.stop_reason == "repetition":
