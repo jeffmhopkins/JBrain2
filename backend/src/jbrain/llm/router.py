@@ -696,7 +696,7 @@ class LlmRouter:
             return None
         role = slot_roles.role_for(task, slot_role)
         seq: int | None = None
-        pooled = local_catalog.pool_of(model) is not None
+        pooled = local_catalog.slot_pool_of(model) is not None
         if pooled and slot is None:
             return None  # unpinned: no slot to restore into
         if kv_prefix_mod.chat_role(model, role) is not None:
@@ -846,7 +846,7 @@ class LlmRouter:
         placement off it until `_release` when the call ends. `exact_slot` (the keeper priming
         a slot it claimed itself) skips placement. Anything else, or a placer that fails, runs
         unpinned. Every slot busy past the wait raises `KvPoolBusyError`."""
-        if provider != local_catalog.LOCAL_PROVIDER or local_catalog.pool_of(model) is None:
+        if provider != local_catalog.LOCAL_PROVIDER or local_catalog.slot_pool_of(model) is None:
             return None, False
         if exact_slot is not None:
             return exact_slot, False
@@ -1406,11 +1406,13 @@ class LlmRouter:
             and self._pool_guard is not None
         ):
             max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
-        if self._pool_guard is None:
+        if self._pool_guard is None or not local_catalog.pins_slots(model):
+            # No guard (a process without one), or an engine whose sessions float (Gufo): the
+            # role's cap still holds, but there is no slot to tend, erase or pin.
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
             )
-            yield slot, admission.max_tokens
+            yield (slot if local_catalog.pins_slots(model) else None), admission.max_tokens
             return
         # The owner is watching the interactive turn; it gives up on a full pool far sooner
         # than a background job, which the worker defers and retries anyway.

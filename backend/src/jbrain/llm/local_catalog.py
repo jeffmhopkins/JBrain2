@@ -1169,6 +1169,23 @@ def pool_of(served_model: str) -> slot_roles.KvPool | None:
     return model.kv_pool if model is not None else None
 
 
+def pins_slots(served_model: str) -> bool:
+    """Whether calls to `served_model` may name a slot (`id_slot`) and its slots may be saved,
+    restored or erased. False only for an entry that says so (Gufo, whose sessions float and
+    whose own cache restores prefixes); a name outside the catalog keeps llama-server's
+    behavior."""
+    model = _BY_SERVED.get(served_model)
+    return model.pins_slots if model is not None else True
+
+
+def slot_pool_of(served_model: str) -> slot_roles.KvPool | None:
+    """The pool whose SLOTS this process may pin, tend and save for `served_model`: its pool
+    when the engine pins slots, else None. Every slot-work path (placement, `id_slot`, the
+    keeper, the pool guard, slot save/restore/erase, the probes) reads this; the role caps,
+    the meter and pricing keep reading `pool_of`, which Gufo still has (GUFO_ENGINE_PLAN §4)."""
+    return pool_of(served_model) if pins_slots(served_model) else None
+
+
 def effective_pool(
     model: LocalModel, windows: Mapping[str, int] | None
 ) -> slot_roles.KvPool | None:

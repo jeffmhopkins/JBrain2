@@ -342,7 +342,12 @@ catalog entry with `weights_from`, `pins_slots=False` and its own `KvPool`, the 
 setting and its pricing (`local_catalog.kv_type`, `PUT /llm/local-models/{id}/kv-type`), the
 unsaved pool priced at `n_ctx` (`LocalModel.default_window`), the `render()` branch and its
 golden file, the gufo flag allowlist, the resolver and measured size for the linked layout,
-and the effort migration. Still to come: the pinning and slot-work gates, the weights sync
+and the effort migration. Then the pinning and slot-work gates: every slot-work path reads
+`local_catalog.slot_pool_of` (None on Gufo) while the caps keep `pool_of`, the gateway refuses a
+slot save, restore, erase or probe on an engine that does not pin, jcode's route admits a Gufo
+call on the jcode cap alone, and `openai_slot_fit.strip_client_overrides` drops a relayed
+request's speculation fields and a top-level `reasoning_effort` beside the template's own (the
+G3 shaping our own adapter already met). Still to come: the weights sync
 and layout, the compose service, supervisor and deploy scripts, the squid deny lists, page
 cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
 pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the

@@ -1283,3 +1283,31 @@ async def test_an_unreachable_supervisor_is_504() -> None:
     with pytest.raises(coder_sup.CoderSupervisorError) as info:
         await coder_sup.reencode(client, "t", SHOT)
     assert info.value.status == 504
+
+
+# --- an engine that floats sessions (Gufo, GUFO_ENGINE_PLAN G2) ------------------------------
+
+
+def _floating(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(llm_route.local_catalog, "pins_slots", lambda m: False)
+
+
+def test_a_floating_engine_is_sent_unpinned_with_no_guard_or_placer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _floating(monkeypatch)
+    app, _, up = _app(guard=False, placer=False)
+    r = _client(app).post(URL, json=_body(max_tokens=10**9, id_slot=3), headers=AUTH)
+    assert r.status_code == 200
+    sent = up.sent[0]
+    assert "id_slot" not in sent
+    assert sent["max_tokens"] <= 32_768
+    assert not app.state.jcode_llm_swap_lock.locked()
+
+
+def test_a_floating_engine_still_holds_the_jcode_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    _floating(monkeypatch)
+    app, _, up = _app(guard=False, placer=False, tokens=POOL.cap(JCODE_ROLE))
+    r = _client(app).post(URL, json=_body(), headers=AUTH)
+    assert r.status_code == 400 and r.json()["error"]["code"] == "context_length"
+    assert up.sent == []

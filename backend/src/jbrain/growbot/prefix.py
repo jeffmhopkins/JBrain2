@@ -133,7 +133,7 @@ def pooled(model: str) -> bool:
     """Only a model with a role pool gives the creature a slot of its own. Unpooled, the store
     keys its restore memo and its slot pick by model alone, so a creature restore would land in
     any idle slot and spend jerv's memo."""
-    return local_catalog.pool_of(model) is not None
+    return local_catalog.slot_pool_of(model) is not None
 
 
 async def restore(store: PrefixStore | None, model: str, system: str, level: str) -> bool:

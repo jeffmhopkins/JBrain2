@@ -658,7 +658,7 @@ class LocalGatewayClient:
         The same layout rule as the router's pool guard (`slot_roles.layout_matches`), read
         fresh each time and without the guard's last-good fallback: the probes and warms that
         ask are rare, and one sent unpinned costs a prefix, not a turn."""
-        pool = local_catalog.pool_of(served_model)
+        pool = local_catalog.slot_pool_of(served_model)
         if pool is None or self._slot_picker is None:
             return None
         try:
@@ -747,6 +747,7 @@ class LocalGatewayClient:
         --slot-save-path. The response's `n_saved` is the caller's verification hook —
         `jbrain.llm.kv_prefix` refuses to keep a file whose count does not exactly match
         the prime it believes it captured (the v1 failure was trusting this blindly)."""
+        _require_slot_engine(served_model, "save")
         body = await self._upstream_post(
             served_model, "slots-save", f"/slots/{slot_id}?action=save", {"filename": filename}
         )
@@ -755,6 +756,7 @@ class LocalGatewayClient:
     async def restore_slot(self, served_model: str, slot_id: int, filename: str) -> dict:
         """Restore a saved KV state into one slot; `n_restored` verifies it. ~2 s for the
         ~2 GiB jerv prefix off NVMe, against the ~60 s prefill it replaces."""
+        _require_slot_engine(served_model, "restore")
         body = await self._upstream_post(
             served_model,
             "slots-restore",
@@ -768,6 +770,7 @@ class LocalGatewayClient:
         own order (jbrain.llm.kv_pool_guard). False when the server cannot erase at all —
         llama-server answers 501 unless it was started with `--slot-save-path`, even though
         an erase writes nothing there."""
+        _require_slot_engine(served_model, "erase")
         await self._require_resident(served_model, "slots-erase")
         try:
             async with httpx.AsyncClient(
@@ -794,6 +797,7 @@ class LocalGatewayClient:
         on some role's prefix."""
         if not isinstance(body.get("id_slot"), int):
             raise LocalGatewayError("a probe completion must name its id_slot")
+        _require_slot_engine(served_model, "probe")
         got = await self._upstream_post(
             served_model, "completion", "/completion", body, read_timeout_s=read_timeout_s
         )
@@ -1996,3 +2000,10 @@ def _parse_running_states(payload: object) -> dict[str, str]:
                     )
                     out[name] = state
     return out
+
+
+def _require_slot_engine(served_model: str, action: str) -> None:
+    # The backstop under every caller's own pins_slots gate: Gufo has no slot API, and a slot
+    # action that reached it would 404 at best and land on another session's state at worst.
+    if not local_catalog.pins_slots(served_model):
+        raise LocalGatewayError(f"{served_model} has no slots to {action}")

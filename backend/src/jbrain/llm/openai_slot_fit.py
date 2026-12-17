@@ -39,9 +39,26 @@ _CLIENT_OVERRIDES: Final = ("id_slot", "slot_id", "n_predict", "n", "n_cmpl")
 DEFAULT_OUTPUT_TOKENS: Final = 32_768
 
 
+# Gufo sets speculation once for the whole server and refuses a request that tunes it.
+_GUFO_SPECULATION_PREFIXES: Final = ("speculative", "draft", "n_draft")
+
+
 def strip_client_overrides(payload: dict[str, Any]) -> None:
     for key in _CLIENT_OVERRIDES:
         payload.pop(key, None)
+    if not local_catalog.pins_slots(str(payload.get("model", ""))):
+        _shape_for_gufo(payload)
+
+
+def _shape_for_gufo(payload: dict[str, Any]) -> None:
+    """Drop what Gufo refuses outright: per-request speculation, and a top-level
+    `reasoning_effort` beside the template's own (Gufo 400s when the two disagree, and the
+    template's is the one the model reads)."""
+    for key in [k for k in payload if k.startswith(_GUFO_SPECULATION_PREFIXES)]:
+        del payload[key]
+    kwargs = payload.get("chat_template_kwargs")
+    if isinstance(kwargs, dict) and "reasoning_effort" in kwargs:
+        payload.pop("reasoning_effort", None)
 
 
 def _text_chars(content: object) -> tuple[int, int]:
@@ -287,7 +304,7 @@ async def pinned_request(
     and pin it there for as long as the caller streams it, yielding the slot; unpinned it lands
     wherever llama-server picks and may evict a warm prefix. A no-op off a pool, and unpinned
     with no placer or one that fails. Every slot busy past the wait raises `KvPoolBusyError`."""
-    pool = local_catalog.pool_of(model)
+    pool = local_catalog.slot_pool_of(model)
     if pool is None:
         yield None
         return
