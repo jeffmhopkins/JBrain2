@@ -5,6 +5,7 @@ before any sidecar."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import tempfile
 from collections.abc import AsyncIterator
@@ -405,3 +406,124 @@ async def test_a_data_shots_list_names_only_the_video_s_pictures(listed: str, sa
         await build_project(
             f"<div data-shots={listed}></div>", await _manifest(blobs, track=False), blobs
         )
+
+
+async def test_pictures_marked_for_depth_get_a_map_and_a_hidden_loader() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    manifest["pictures"].append({"name": "p2.png", "sha256": await blobs.put(b"png2")})
+    asked: list[bytes] = []
+
+    async def depth(data: bytes) -> bytes:
+        asked.append(data)
+        return b"\x89PNGmap:" + data
+
+    page = (
+        "<body><div id='s' data-depth data-shots='p1.jpg p2.png'></div>"
+        "<img src='assets/p1.jpg' data-depth=''><img src='assets/p2.png'></body>"
+    )
+    files = await build_project(page, manifest, blobs, depth=depth)
+    html = files["index.html"].decode()
+    # One map per picture however often it is marked, under a folder no asset name can reach.
+    assert len(asked) == 2
+    assert files["assets/_depth/p1.jpg.png"].startswith(b"\x89PNGmap:")
+    assert html.count('data-depth="assets/_depth/p1.jpg.png"') == 2
+    assert html.count('data-depth="assets/_depth/p2.png.png"') == 1
+    # The unmarked picture stays unmarked; the loaders sit at the end of the body.
+    assert "<img src='assets/p2.png'>" in html
+    assert html.endswith(
+        '<img data-depth-map="assets/_depth/p1.jpg.png" src="assets/_depth/p1.jpg.png" alt=""'
+        ' style="display:none"><img data-depth-map="assets/_depth/p2.png.png"'
+        ' src="assets/_depth/p2.png.png" alt="" style="display:none"></body>'
+    )
+
+
+async def test_a_depth_map_that_fails_leaves_its_picture_flat() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    manifest["pictures"].append({"name": "p2.png", "sha256": await blobs.put(b"png2")})
+
+    async def depth(data: bytes) -> bytes:
+        if data == b"png2":
+            raise RuntimeError("sidecar down")
+        return b"\x89PNG"
+
+    page = '<img src="assets/p1.jpg" data-depth><img src="assets/p2.png" data-depth>'
+    files = await build_project(page, manifest, blobs, depth=depth)
+    html = files["index.html"].decode()
+    assert '<img src="assets/p2.png" data-depth>' in html
+    assert "assets/_depth/p2.png.png" not in files
+    assert html.endswith('src="assets/_depth/p1.jpg.png" alt="" style="display:none">')
+    # With no depth maker at all, the page is left exactly as written.
+    flat = await build_project(page, manifest, blobs)
+    assert flat["index.html"].decode() == page
+    assert not [p for p in flat if p.startswith("assets/_depth/")]
+
+
+async def test_depth_maps_are_capped_per_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(render, "MAX_DEPTH_MAPS", 1)
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    manifest["pictures"].append({"name": "p2.png", "sha256": await blobs.put(b"png2")})
+
+    async def depth(data: bytes) -> bytes:
+        return b"\x89PNG"
+
+    page = '<img src="assets/p1.jpg" data-depth><img src="assets/p2.png" data-depth>'
+    files = await build_project(page, manifest, blobs, depth=depth)
+    assert [p for p in files if p.startswith("assets/_depth/")] == ["assets/_depth/p1.jpg.png"]
+
+
+async def test_depth_marks_are_read_as_attributes_and_only_on_pictures() -> None:
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    asked: list[bytes] = []
+
+    async def depth(data: bytes) -> bytes:
+        asked.append(data)
+        return b"\x89PNG"
+
+    narration = manifest["clips"][0]["name"]
+    page = (
+        '<img alt="a data-depth b" src="assets/p1.jpg">'
+        f"<img data-depth src='assets/{narration}'>"
+        '<img\nsrc="assets/p1.jpg"\ndata-depth=near>'
+    )
+    html = (await build_project(page, manifest, blobs, depth=depth))["index.html"].decode()
+    # The alt's words are not a mark, a clip is not a picture, and an unquoted mark counts.
+    assert len(asked) == 1
+    assert '<img alt="a data-depth b" src="assets/p1.jpg">' in html
+    assert f"<img data-depth src='assets/{narration}'>" in html
+    assert '<img\nsrc="assets/p1.jpg" data-depth="assets/_depth/p1.jpg.png">' in html
+
+
+async def test_a_stuck_depth_maker_stops_after_the_first_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(render, "DEPTH_DEADLINE_S", 0.05)
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+    manifest["pictures"].append({"name": "p2.png", "sha256": await blobs.put(b"png2")})
+    asked: list[bytes] = []
+
+    async def depth(data: bytes) -> bytes:
+        asked.append(data)
+        await asyncio.sleep(5)
+        return b"\x89PNG"
+
+    page = '<img src="assets/p1.jpg" data-depth><img src="assets/p2.png" data-depth>'
+    files = await build_project(page, manifest, blobs, depth=depth)
+    assert len(asked) == 1
+    assert files["index.html"].decode() == page
+
+
+async def test_an_oversized_picture_is_not_sent_for_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(render, "MAX_DEPTH_BYTES", 2)
+    blobs = MemBlobs()
+    manifest = await _manifest(blobs, track=False)
+
+    async def depth(data: bytes) -> bytes:
+        raise AssertionError("not asked")
+
+    page = '<img src="assets/p1.jpg" data-depth>'
+    assert (await build_project(page, manifest, blobs, depth=depth))["index.html"] == page.encode()

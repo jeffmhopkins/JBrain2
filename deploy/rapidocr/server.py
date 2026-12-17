@@ -1,7 +1,8 @@
 """RapidOCR sidecar — deterministic CPU OCR (PP-OCR via ONNX Runtime).
 
-Two routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, and POST
-/detect/faces -> {faces: [{box, score}]} via OpenCV's bundled YuNet.
+Three routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, POST
+/detect/faces -> {faces: [{box, score}]} via YuNet, and POST /depth -> a grayscale PNG
+depth map (nearer is brighter) via Depth Anything V2 Small.
 The engine LAZY-loads on the first call and UNLOADS after RAPIDOCR_IDLE_TTL_SECONDS of no
 calls (the JBrain residency idiom applied to a ~15 MB engine), so an idle box pays only the
 process baseline, not the loaded inference sessions. /healthz NEVER touches the engine, so a
@@ -14,7 +15,11 @@ no new container. It is worth having because the alternative is a vision model g
 and VLM grounding UNDERCOUNTS faces silently: six boxes returned for fourteen people looks
 exactly like a complete answer (docs/plans/AGENT_CANVAS_PLAN.md §6.5).
 
-docs/plans/RAPIDOCR_PLAN.md · docs/plans/AGENT_CANVAS_PLAN.md W5
+**Why depth lives here.** The video helpers' 2.5D parallax needs one depth map per
+picture, made once at build time. onnxruntime and OpenCV are already pinned in this image,
+so the ~99 MB model is the only cost, and it loads only when a video asks for depth.
+
+docs/plans/RAPIDOCR_PLAN.md · docs/plans/AGENT_CANVAS_PLAN.md W5 · docs/plans/HTML_VIDEO_PLAN.md
 """
 
 from __future__ import annotations
@@ -146,8 +151,78 @@ def _yunet_path() -> str:
     )
 
 
+_DEPTH_PATH = os.environ.get("DEPTH_MODEL_PATH", "/app/models/depth_anything_v2_small.onnx")
+_DEPTH_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+_DEPTH_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+# The model was trained at 518 px and its patch size is 14, so both sides must be multiples
+# of 14; 518 on the long side keeps the CPU pass near 0.3 s.
+_DEPTH_SIDE = 518
+_DEPTH_OUT = 768
+
+
+class _LazyDepth:
+    """Depth Anything V2 Small, loaded on first use and freed after the idle TTL."""
+
+    def __init__(self) -> None:
+        self._session: Any = None
+        self._last_used = 0.0
+        self._lock = asyncio.Lock()
+
+    async def run(self, data: bytes) -> bytes:
+        async with self._lock:
+            if self._session is None:
+                import pathlib
+
+                if not pathlib.Path(_DEPTH_PATH).is_file():
+                    raise ValueError(f"depth is unavailable on this box: no model at {_DEPTH_PATH}")
+                import onnxruntime
+
+                self._session = await asyncio.to_thread(
+                    onnxruntime.InferenceSession, _DEPTH_PATH, providers=["CPUExecutionProvider"]
+                )
+            self._last_used = time.monotonic()
+            png = await asyncio.to_thread(self._infer, data)
+            self._last_used = time.monotonic()
+            return png
+
+    def _infer(self, data: bytes) -> bytes:
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("not a decodable image")
+        h, w = image.shape[:2]
+        scale = _DEPTH_SIDE / max(h, w)
+        nh = max(14, round(h * scale / 14) * 14)
+        nw = max(14, round(w * scale / 14) * 14)
+        # Shrunk before the colour swap, so a big picture is never copied at full size.
+        small = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_AREA)
+        rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+        x = ((rgb.astype(np.float32) / 255.0 - _DEPTH_MEAN) / _DEPTH_STD).transpose(2, 0, 1)
+        depth = self._session.run(None, {"pixel_values": x[None]})[0][0]
+        # Relative inverse depth has no fixed scale; stretching the 1st-99th percentile to
+        # 0-255 lets the page's `focus` mean the same thing on every picture.
+        lo, hi = np.percentile(depth, [1, 99])
+        depth = np.clip((depth - lo) / max(float(hi - lo), 1e-6), 0.0, 1.0)
+        out = _DEPTH_OUT / max(h, w)
+        size = (max(1, round(w * out)), max(1, round(h * out)))
+        depth = cv2.resize(depth, size, interpolation=cv2.INTER_LINEAR)
+        # Grown a few pixels then softened, so when the camera moves it is the background
+        # behind a figure that stretches, not a torn fringe of the figure's own edge.
+        depth = cv2.dilate(depth, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        depth = cv2.GaussianBlur(depth, (0, 0), 1.5)
+        ok, png = cv2.imencode(".png", (depth * 255.0 + 0.5).astype(np.uint8))
+        if not ok:
+            raise ValueError("could not encode the depth map")
+        return png.tobytes()
+
+    async def reap(self, ttl: float) -> None:
+        async with self._lock:
+            if self._session is not None and time.monotonic() - self._last_used > ttl:
+                self._session = None
+
+
 engine = _LazyEngine()
 faces_engine = _LazyFaceDetector()
+depth_engine = _LazyDepth()
 
 
 @contextlib.asynccontextmanager
@@ -159,6 +234,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             # The face net idles out on the same schedule; an image the owner never
             # asked about again must not hold a loaded net resident.
             await faces_engine.reap(_IDLE_TTL)
+            # The depth net is the heaviest of the three (~99 MB of weights), so it is
+            # the one that most needs to leave once a video build is done with it.
+            await depth_engine.reap(_IDLE_TTL)
 
     task = asyncio.create_task(reaper())
     try:
@@ -216,6 +294,42 @@ async def detect_faces(request: Request) -> Response:
             media_type="application/json",
         )
     return Response(content=json.dumps(result), media_type="application/json")
+
+
+# The api sends pictures of at most 25 MB; refusing more before reading keeps several large
+# bodies from stacking up against the container's memory cap while one map runs.
+_DEPTH_MAX_BODY = 25 * 1024 * 1024
+
+
+@app.post("/depth")
+async def depth(request: Request) -> Response:
+    """A grayscale PNG depth map for one picture, nearer brighter, long side 768."""
+    try:
+        declared = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0
+    if declared > _DEPTH_MAX_BODY:
+        return Response(
+            content=json.dumps({"error": "picture too large"}),
+            status_code=413,
+            media_type="application/json",
+        )
+    data = await request.body()
+    if not data:
+        return Response(
+            content=json.dumps({"error": "empty body"}),
+            status_code=400,
+            media_type="application/json",
+        )
+    try:
+        png = await depth_engine.run(data)
+    except ValueError as exc:
+        return Response(
+            content=json.dumps({"error": str(exc)}),
+            status_code=400,
+            media_type="application/json",
+        )
+    return Response(content=png, media_type="image/png")
 
 
 @app.get("/healthz")

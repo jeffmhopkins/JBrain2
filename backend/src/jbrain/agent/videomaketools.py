@@ -649,7 +649,9 @@ def build_video_make_handlers(
                 " to change that."
             )
         try:
-            files = await build_project(page, manifest.manifest if manifest else None, blobs)
+            files = await build_project(
+                page, manifest.manifest if manifest else None, blobs, depth=service.depth
+            )
             packed = pack_project(files)
         except (VideoProjectError, VideoRenderError) as exc:
             return f"{head} It cannot become a video yet: {exc}."
