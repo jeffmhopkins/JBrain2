@@ -1301,6 +1301,9 @@ services:
       context: ./src
       dockerfile: deploy/Dockerfile.pysandbox
     restart: unless-stopped
+    # An init as pid 1 reaps what a run left behind once the pad sweep kills it; with the
+    # server itself as pid 1 the killed strays stayed as zombies, each holding a pid.
+    init: true
     read_only: true
     tmpfs:
       - /tmp:size=${PYSANDBOX_SCRATCH_SIZE:-256m},mode=1777

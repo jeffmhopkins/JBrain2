@@ -251,10 +251,11 @@ async def test_history_across_the_chat_is_trimmed_oldest_first(
     chat = await _chat(maker, owner)
     repo = PadRepo()
     size = 900_000
-    async with scoped_session(maker, owner) as s:
-        for f in range(5):
+    for f in range(5):
+        async with scoped_session(maker, owner) as s:
             for i in range(6):
                 await repo.put(s, chat, f"f{f}.txt", str(i) * size)
+    async with scoped_session(maker, owner) as s:
         kept = [await repo.history(s, chat, f"f{f}.txt") for f in range(5)]
         total = sum(e.size for history in kept for e in history)
         newest = [history[0].version for history in kept]

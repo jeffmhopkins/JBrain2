@@ -129,12 +129,35 @@ class PadRepo:
     ) -> str | None:
         """With `lock`, the row stays locked to the transaction's end: a read that a save in
         the same transaction builds on (an edit, an append) can't be overtaken in between."""
-        query = select(PadFile.content).where(
-            PadFile.agent_session_id == chat, PadFile.name == name
-        )
+        if lock:
+            await self._lock(session, chat)
         return (
-            await session.execute(query.with_for_update() if lock else query)
+            await session.execute(
+                select(PadFile.content).where(
+                    PadFile.agent_session_id == chat, PadFile.name == name
+                )
+            )
         ).scalar_one_or_none()
+
+    async def _lock(self, session: AsyncSession, chat: uuid.UUID) -> None:
+        """Every row of the chat's pad, in name order: every writer takes the same locks in
+        the same order, so two of them wait on each other rather than deadlock."""
+        await session.execute(
+            select(PadFile.name)
+            .where(PadFile.agent_session_id == chat)
+            .order_by(PadFile.name)
+            .with_for_update()
+        )
+
+    async def snapshot(self, session: AsyncSession, chat: uuid.UUID) -> dict[str, tuple[str, int]]:
+        """Each file's text with the version it is at, read together, so a save that lands
+        between two reads can't pair one version's number with another's text."""
+        rows = await session.execute(
+            select(PadFile.name, PadFile.content, PadFile.version).where(
+                PadFile.agent_session_id == chat
+            )
+        )
+        return {name: (content, version) for name, content, version in rows}
 
     async def get_version(
         self, session: AsyncSession, chat: uuid.UUID, name: str, version: int
@@ -185,12 +208,13 @@ class PadRepo:
         check_name(name)
         # Locked, so two saves to one file (a turn's edit, the owner's restore) can't both
         # read version N and both write N+1.
+        await self._lock(session, chat)
         sizes = {
             n: size
             for n, size in await session.execute(
-                select(PadFile.name, func.octet_length(PadFile.content))
-                .where(PadFile.agent_session_id == chat)
-                .with_for_update()
+                select(PadFile.name, func.octet_length(PadFile.content)).where(
+                    PadFile.agent_session_id == chat
+                )
             )
         }
         check_put(name, content, sizes)
@@ -225,7 +249,14 @@ class PadRepo:
         # A file made again after its versions were pruned can meet an old number: the newer
         # text wins it.
         ver = insert(PadVersion).values(
-            agent_session_id=chat, name=name, version=version, content=content, note=note[:200]
+            agent_session_id=chat,
+            name=name,
+            version=version,
+            content=content,
+            note=note[:200],
+            # The moment of this statement, not of the transaction: a run_python save writes
+            # several files in one, and the chat-wide trim goes oldest first by this.
+            created_at=func.clock_timestamp(),
         )
         await session.execute(
             ver.on_conflict_do_update(
@@ -233,7 +264,7 @@ class PadRepo:
                 set_={
                     "content": ver.excluded.content,
                     "note": ver.excluded.note,
-                    "created_at": func.now(),
+                    "created_at": func.clock_timestamp(),
                 },
             )
         )

@@ -227,10 +227,11 @@ def build_python_handlers(
             return "pad: true needs a chat with a pad; this one has none, so nothing ran."
         old: dict[str, str] = {}
         async with scoped_session(maker, ctx.session) as session:
-            files = await pads.all(session, chat)
             # The version each file was sent at: a save over one that moved on during the run
             # (the owner restored or deleted it) is refused, not laid over the change.
-            base = {e.name: e.version for e in await pads.list(session, chat)}
+            snap = await pads.snapshot(session, chat)
+            files = {name: text for name, (text, _) in snap.items()}
+            base = {name: version for name, (_, version) in snap.items()}
             for ref in wanted:
                 match = _VERSION_REF.fullmatch(ref)
                 text = (

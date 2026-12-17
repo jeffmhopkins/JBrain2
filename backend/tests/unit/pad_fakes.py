@@ -29,6 +29,12 @@ class FakePad:
     ) -> str | None:
         return self.files.get(chat, {}).get(name)
 
+    async def snapshot(self, _s: object, chat: uuid.UUID) -> dict[str, tuple[str, int]]:
+        return {
+            n: (t, max(self.versions.get((chat, n), {1: ""})))
+            for n, t in self.files.get(chat, {}).items()
+        }
+
     async def all(self, _s: object, chat: uuid.UUID) -> dict[str, str]:
         return dict(self.files.get(chat, {}))
 

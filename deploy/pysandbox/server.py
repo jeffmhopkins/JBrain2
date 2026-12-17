@@ -240,7 +240,11 @@ def _strays(proc: str, keep: set[int]) -> list[int]:
             status = Path(proc, entry, "status").read_text()
         except OSError:
             continue
-        line = next((ln for ln in status.splitlines() if ln.startswith("Uid:")), "")
+        lines = status.splitlines()
+        # A zombie runs nothing and reads nothing; it waits for pid 1 to reap it.
+        if any(ln.startswith("State:") and "Z" in ln.split()[1:2] for ln in lines):
+            continue
+        line = next((ln for ln in lines if ln.startswith("Uid:")), "")
         if uid in line.split()[1:2]:
             found.append(int(entry))
     return found
@@ -274,14 +278,12 @@ def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-
     return SWEEP_PASSES
 
 
-def _clear_tmp(keep: str) -> None:
-    """Everything else in the temp folder, before a pad run's files land: a folder an earlier
+def _clear_tmp() -> None:
+    """Everything in the temp folder, before a pad run makes its scratch: a folder an earlier
     run left there is a place to stash what it read for a later run to print."""
     root = tempfile.gettempdir()
     for entry in os.listdir(root):
         path = os.path.join(root, entry)
-        if path == keep:
-            continue
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path, ignore_errors=True)
         else:
@@ -357,10 +359,12 @@ async def _execute(
 ) -> RunResponse:
     started = time.monotonic()
     pad = files is not None or bool(versions)
-    scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
+    # Swept and cleared before the scratch exists: a stray still alive when it was made could
+    # plant a link in it, named like a pad file, for the files to be written through.
     if pad and SWEEP:
         sweep()
-        _clear_tmp(scratch)
+        _clear_tmp()
+    scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
     # Outside the scratch directory the child's filesystem guard confines the code to, so a
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"

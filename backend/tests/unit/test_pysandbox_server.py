@@ -512,6 +512,8 @@ def _proc_rig(
     _fake_proc(tmp_path, 700, 1, uid)  # a fork a run left behind
     _fake_proc(tmp_path, 701, 700, uid)
     _fake_proc(tmp_path, 800, 1, 0)  # another uid's: not ours to touch
+    _fake_proc(tmp_path, 801, 1, uid)  # a zombie, killed already, waiting to be reaped
+    (tmp_path / "801" / "status").write_text(f"Name:\tpython\nState:\tZ (zombie)\nUid:\t{uid}\n")
     (tmp_path / "self").mkdir()
     return me, uid
 
@@ -567,10 +569,8 @@ def test_a_pad_run_clears_what_earlier_runs_left_in_the_temp_folder(
     (tmp_path / "stash" / "loot.txt").write_text("someone else's pad")
     (tmp_path / "note.txt").write_text("x")
     (tmp_path / "link").symlink_to(tmp_path / "note.txt")
-    mine = tmp_path / "run-mine"
-    mine.mkdir()
-    server._clear_tmp(str(mine))
-    assert [p.name for p in tmp_path.iterdir()] == ["run-mine"]
+    server._clear_tmp()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_the_server_can_make_itself_undumpable() -> None:
