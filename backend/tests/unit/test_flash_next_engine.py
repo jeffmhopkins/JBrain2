@@ -1241,7 +1241,7 @@ def test_install_is_allowed_with_room_and_counts_other_queued_installs(
     assert c.post(f"/api/settings/llm/local-models/{FLASH_ID}/install").status_code == 200
     # The next queued download must fit beside the one already queued.
     resp = c.post("/api/settings/llm/local-models/llama-3.3-70b/install")
-    assert resp.status_code == 409 and "other queued installs" in resp.json()["detail"]
+    assert resp.status_code == 409 and "other pending downloads" in resp.json()["detail"]
 
 
 def test_a_resumed_install_counts_the_bytes_already_downloaded(
@@ -1317,4 +1317,4 @@ def test_a_linked_install_counts_its_base_when_the_base_is_not_installed(
     c, _ = _gufo_install_client(tmp_path, monkeypatch, need + 1, ["gpt-oss-120b"])
     url = f"/api/settings/llm/local-models/{local_catalog.GUFO_QWEN4_ID}/install"
     resp = c.post(url)
-    assert resp.status_code == 409 and "other queued installs" in resp.json()["detail"]
+    assert resp.status_code == 409 and "other pending downloads" in resp.json()["detail"]
