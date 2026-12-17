@@ -20,7 +20,7 @@ SERVICE="${1:?rebuild: missing service name}"
 # §4d, a freeze) — after a llama.cpp compile on a serving box. local_engine_rebuild builds it
 # with no engine running, recreates it stopped, and brings back only the engine that was up.
 case "$SERVICE" in
-  local-llm|flash-next)
+  local-llm|flash-next|gufo)
     . src/deploy/local-engine.sh
     echo "[rebuild] $SERVICE is an on-box engine: quiesced build, one engine back after"
     rc=0

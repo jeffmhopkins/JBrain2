@@ -408,8 +408,13 @@ and the effort migration. Then the pinning and slot-work gates: every slot-work 
 slot save, restore, erase or probe on an engine that does not pin, jcode's route admits a Gufo
 call on the jcode cap alone, and `openai_slot_fit.strip_client_overrides` drops a relayed
 request's speculation fields and a top-level `reasoning_effort` beside the template's own (the
-G3 shaping our own adapter already met). Still to come: the weights sync
-and layout, the compose service, supervisor and deploy scripts, the squid deny lists, page
+G3 shaping our own adapter already met). Then the service: the `gufo` compose service (its own
+profile, image and config, the `local-llm` alias, ROCm devices and memlock, every capability
+dropped, a `gufo_cache` volume), `deploy/local-engine.sh` taking three engines (every other
+engine released before one starts, each ready alternative created stopped, Gufo's image built
+and dropped by its own catalog answer), the update's engine removal, the model sync's
+`llama-swap.gufo.yaml` render and removal, the supervisor's `ENGINE_SERVICES` and Coder smoke
+targets, and both squid deny lists. Still to come: the weights sync and layout, page
 cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
 pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
 Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`

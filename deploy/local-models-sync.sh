@@ -201,9 +201,10 @@ incomplete_ids() {
 # Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
   case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
-  # By label, not `compose ps`: both engines sit behind profiles, which `ps` may not see. One
-  # query per service, because docker ANDs label filters.
-  for svc in local-llm flash-next; do
+  # By label, not `compose ps`: the engines sit behind profiles, which `ps` may not see. One
+  # query per service, because docker ANDs label filters. Gufo maps q8e's shard 1 through its
+  # link, so it counts too.
+  for svc in local-llm flash-next gufo; do
     if [ -n "$(docker ps -q --filter "label=com.docker.compose.service=$svc" 2>/dev/null)" ]; then
       say "$svc is running — MTP graft deferred to the next update"
       return 0
@@ -232,6 +233,7 @@ say "syncing models: ${ids:-<none>}"
 # Whether the final roster holds a Flash-Next model: yes / no / unknown (a failed catalog
 # read). Its config is rendered on yes and deleted only on a definite no.
 fn_answer="$(local_engine_flash_next_answer "$ids")"
+gufo_answer="$(local_engine_answer gufo "$ids")"
 
 if [ -n "$ids" ]; then
   # 4. Download ONLY the models whose required weights are incomplete. `hf download` re-hashes
@@ -326,6 +328,12 @@ print(int(sum(m.get("size_gb") or 0 for m in json.load(sys.stdin))) + 10)' 2>/de
       -e MANIFEST="$manifest" \
       api python -m jbrain.llm.llama_swap_config --engine flash-next /data/local-models
   fi
+  # 5b'. Gufo likewise renders its own (llama-swap.gufo.yaml), only with a Gufo model installed.
+  if [ "$gufo_answer" = yes ]; then
+    docker compose run --rm --no-deps -T --user 0 \
+      -e MANIFEST="$manifest" \
+      api python -m jbrain.llm.llama_swap_config --engine gufo /data/local-models
+  fi
 else
   # Empty roster: every served model was uninstalled. Skip download/swap (nothing to
   # fetch; `_manifest([])` would pull the whole catalog), but still apply the removal
@@ -338,6 +346,10 @@ fi
 if [ "$fn_answer" = no ] && [ -f "$PWD/local-models/llama-swap.flash-next.yaml" ]; then
   say "no Pooled-engine model remains — removing llama-swap.flash-next.yaml"
   rm -f -- "$PWD/local-models/llama-swap.flash-next.yaml"
+fi
+if [ "$gufo_answer" = no ] && [ -f "$PWD/local-models/llama-swap.gufo.yaml" ]; then
+  say "no Gufo-engine model remains — removing llama-swap.gufo.yaml"
+  rm -f -- "$PWD/local-models/llama-swap.gufo.yaml"
 fi
 
 own_kvslots
@@ -373,7 +385,7 @@ if [ -n "${JBRAIN_SKIP_GATEWAY_START:-}" ]; then
   docker compose up -d api
 else
   docker compose up -d
-  local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)"
+  local_engine_start "$(local_engine_read)" "$(local_engine_ready)"
 fi
 
 # 7b. Prune the weights for uninstalled models (DESTRUCTIVE — see prune-local-weights.sh
@@ -417,10 +429,12 @@ case " $ids " in *" $activate "*) : ;; *) activate='' ;; esac
 # Not a model of another engine: agent.turn would then name a model the serving gateway does
 # not list. Flash-Next is reached through the engine switch (and its remap), not by becoming
 # the standard engine's chat model.
-if [ -n "$activate" ] && local_engine_any_flash_next "$activate"; then
-  say "installed $activate — it serves through the Pooled engine, so the active chat model is left as it is"
-  activate=''
-fi
+for _alt in $LOCAL_ENGINE_ALTERNATIVES; do
+  if [ -n "$activate" ] && local_engine_any "$_alt" "$activate"; then
+    say "installed $activate — it serves through the $(local_engine_label "$_alt") engine, so the active chat model is left as it is"
+    activate=''
+  fi
+done
 if [ -n "$activate" ]; then
   say "activating just-installed model as the active chat model (agent.turn): $activate"
   docker compose run --rm -T api python -m jbrain.cli local-activate "$activate" || true

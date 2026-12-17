@@ -457,7 +457,7 @@ restore_removed_engine() {
   ENGINE_REMOVED=""
   echo "[update] the update stopped before the local engine came back — restarting it"
   drop_page_cache || true
-  local_engine_start "$(local_engine_read)" "$(local_engine_flash_next_installed)" \
+  local_engine_start "$(local_engine_read)" "$(local_engine_ready)" \
     || echo "[update] WARNING: the local engine did not restart — run Ops → Update again"
 }
 
@@ -654,9 +654,9 @@ fi
 # brought back deliberately, once, further down. Gated on hosting being enabled so a
 # stock cloud stack is untouched; best-effort so a stop hiccup never fails the update.
 #
-# "The gateway" is WHICHEVER ENGINE is up: the standard `local-llm` or the Flash-Next
-# container (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d). Both answer at the `local-llm` network
-# alias, so the unload below reaches the live one, and both are removed: a ~83 GiB Flash-Next
+# "The gateway" is WHICHEVER ENGINE is up: the standard `local-llm`, the Flash-Next container
+# (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d) or the Gufo one (GUFO_ENGINE_PLAN.md). All answer at
+# the `local-llm` network alias, so the unload below reaches the live one, and all are removed: a ~83 GiB Flash-Next
 # left up through the build is this same freeze, from the engine the old code never named.
 LOCAL_LLM_RUNNING=""
 # The one-engine helpers (local_engine_start and friends) — shared with the model sync so
@@ -689,8 +689,8 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    mid-update, reloading the weights we just released into the middle of the churn.
   #    Removing it means nothing restarts the gateway by accident: it has to be recreated
   #    deliberately, which this script does once, at the end.
-  echo "[update] stopping and removing the on-box engines (local-llm, flash-next)"
-  docker compose --profile local-llm --profile flash-next rm -sf local-llm flash-next || true
+  echo "[update] stopping and removing the on-box engines (local-llm, flash-next, gufo)"
+  docker compose --profile local-llm --profile flash-next --profile gufo rm -sf local-llm flash-next gufo || true
   ENGINE_REMOVED=1
 
   # 3. Do not proceed while it is still winding down. Allocating on top of a gateway that
@@ -699,7 +699,7 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    update must not hang forever on a wedged container.
   _waited=0
   while [ "$_waited" -lt 60 ]; do
-    if [ -z "$(docker compose --profile local-llm --profile flash-next ps -q local-llm flash-next 2>/dev/null)" ]; then
+    if [ -z "$(docker compose --profile local-llm --profile flash-next --profile gufo ps -q local-llm flash-next gufo 2>/dev/null)" ]; then
       break
     fi
     sleep 2
@@ -983,9 +983,10 @@ fi
 # parse as `standard`, the engine every box has.
 #
 # local_engine_select (deploy/local-engine.sh) decides it, and is the ONE place the
-# Flash-Next image is built — bounded, here in the quiesced window, and only when one of its
-# models is installed or queued. It sets SELECTED_ENGINE (the owner's setting), ENGINE (that,
-# or `standard` when Flash-Next is selected but not ready — logged) and FLASH_NEXT_READY.
+# Flash-Next and Gufo images are built — bounded, here in the quiesced window, and each only when
+# one of its models is installed or queued. It sets SELECTED_ENGINE (the owner's setting), ENGINE
+# (that, or `standard` when an alternative is selected but not ready — logged), FLASH_NEXT_READY
+# and GUFO_READY.
 ENGINE=standard
 SELECTED_ENGINE=standard
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
@@ -993,12 +994,12 @@ if [ -n "$LOCAL_LLM_RUNNING" ]; then
 fi
 
 # The standard gateway is rebuilt and smoke-tested only while it is the engine that will
-# serve. The smoke test has to START it, and starting `local-llm` with Flash-Next selected is
-# exactly the both-engines state §4d forbids on every path — so with Flash-Next selected the
+# serve. The smoke test has to START it, and starting `local-llm` with an alternative selected
+# is exactly the two-engines state §4d forbids on every path — so with one selected the
 # standard image is left as it is, last vetted, ready for a switch back.
-if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = flash-next ] \
+if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" != standard ] \
     && { [ -n "$AUTO_UPDATE_ON" ] || [ -n "$PATCH_ON" ]; }; then
-  echo "[update] Pooled is the selected engine — not rebuilding or smoke-testing the standard gateway this update"
+  echo "[update] $(local_engine_label "$ENGINE") is the selected engine — not rebuilding or smoke-testing the standard gateway this update"
 fi
 
 if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = standard ] \
@@ -1164,8 +1165,8 @@ sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (wil
 #
 # Exactly ONE engine comes back: the selected one, with the other created STOPPED so the
 # supervisor's /start can switch to it later (local_engine_start). Installed-ness is re-read
-# here because the model sync above may just have installed or removed Flash-Next, and it
-# counts only with an image to run. The OWNER'S selection is passed, not this update's
+# here because the model sync above may just have installed or removed an alternative engine's
+# model (Flash-Next, Gufo), and one counts only with an image to run. The OWNER'S selection is passed, not this update's
 # working engine: a Flash-Next whose weights only landed in the sync above starts now, not
 # one update later (local_engine_start falls back on its own if it cannot).
 #
@@ -1175,11 +1176,11 @@ sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (wil
 # stays refused, since nothing on an idle box reclaims that cache. Only the standard path's
 # smoke test dropped it before (2026-10-04: Flash-Next never came back after an update).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
-  _fn_final="$(local_engine_flash_next_installed)"
+  _ready_final="$(local_engine_ready)"
   drop_page_cache
   echo "[update] restarting the local engine ($SELECTED_ENGINE selected)"
   ENGINE_REMOVED=""
-  local_engine_start "$SELECTED_ENGINE" "$_fn_final" || true
+  local_engine_start "$SELECTED_ENGINE" "$_ready_final" || true
 fi
 
 # On-box image generation: sync its models with the catalog — prune what the catalog retired,
