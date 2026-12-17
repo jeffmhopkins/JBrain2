@@ -418,12 +418,14 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("local-provision-clear", help="empty the local-model install queue")
     sub.add_parser("local-remove-ids", help="print the local-model uninstall queue")
     sub.add_parser("local-remove-clear", help="empty the local-model uninstall queue")
-    sub.add_parser("local-engine", help="print the DESIRED on-box engine (standard|flash-next)")
+    sub.add_parser(
+        "local-engine", help="print the DESIRED on-box engine (standard|flash-next|gufo)"
+    )
     p_eff = sub.add_parser(
         "set-local-engine-effective",
         help="record the on-box engine actually started (the api routes by it)",
     )
-    p_eff.add_argument("engine", choices=["standard", "flash-next"])
+    p_eff.add_argument("engine", choices=list(llm_engine.ENGINES))
     p_eff.add_argument(
         "--reason", default=None, help="why this is not the desired engine (a fallback)"
     )
@@ -455,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_smoke.add_argument(
         "--engine",
-        choices=["standard", "flash-next"],
+        choices=list(llm_engine.ENGINES),
         default="standard",
         help="which engine's gateway to test (its config file and its models)",
     )

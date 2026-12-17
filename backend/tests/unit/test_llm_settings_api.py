@@ -1832,3 +1832,54 @@ def test_an_unreadable_config_does_not_take_down_the_load_it_describes() -> None
     assert llm_settings._changed_entries(None, "models: {}") == ["<absent>"]
     assert llm_settings._changed_entries("models:\n  a: [", "models: {}") == ["<unparseable>"]
     assert llm_settings._changed_entries("- a\n- b\n", "models: {}") == ["<unexpected-shape>"]
+
+
+def _gufo_settings() -> Settings:
+    return _cloud_settings(
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo"]
+    )
+
+
+def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> None:
+    from jbrain.llm import local_catalog
+
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gw = FakeLocalGateway(running={gufo})
+    c, store = _authed_client(_gufo_settings(), gw)
+    try:
+        info = next(m for m in c.get("/api/settings/llm").json()["local_models"] if m["id"] == gufo)
+        assert info["kv_type"] == "q8_0" and info["kv_types"] == ["f16", "q8_0"]
+        q8_kv = info["kv_gb"]
+
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "f16"})
+        assert resp.status_code == 200
+        info = next(m for m in resp.json()["local_models"] if m["id"] == gufo)
+        assert info["kv_type"] == "f16" and info["kv_gb"] > q8_kv
+        assert store.values["llm_local_kv_types"] == {gufo: "f16"}
+        # The pool's price moved, so the resident model reloads with the new type.
+        assert gw.unloaded == [gufo]
+
+        # The default clears the row rather than storing a redundant one.
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q8_0"})
+        assert resp.status_code == 200 and store.values["llm_local_kv_types"] == {}
+
+        bad = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q4_0"})
+        assert bad.status_code == 422
+        fixed = c.put(
+            "/api/settings/llm/local-models/qwen4-35b-a3b-q8e/kv-type", json={"kv_type": "f16"}
+        )
+        assert fixed.status_code == 422
+        # A fixed-type entry reports no choice.
+        q8e = next(
+            m
+            for m in c.get("/api/settings/llm").json()["local_models"]
+            if m["id"] == "qwen4-35b-a3b-q8e"
+        )
+        assert q8e["kv_type"] is None and q8e["kv_types"] == []
+    finally:
+        local_catalog.set_kv_type_selection({})
+
+
+def test_an_unselectable_engine_gets_no_reasoning_card() -> None:
+    c, _ = _authed_client(_gufo_settings())
+    assert "gufo" not in c.get("/api/settings/llm").json()["engine_efforts"]

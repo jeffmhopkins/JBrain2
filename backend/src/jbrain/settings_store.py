@@ -91,6 +91,10 @@ LLM_LOCAL_CONTEXT_WINDOWS_KEY = "llm_local_context_windows"
 # absence. Feeds the regenerated gateway `-np` and the residency KV budget.
 LLM_LOCAL_PARALLEL_SLOTS_KEY = "llm_local_parallel_slots"
 LLM_LOCAL_IMAGE_MIN_TOKENS_KEY = "llm_local_image_min_tokens"
+# Per-model K/V cache type (catalog id -> type, e.g. Gufo's "q8_0" or "f16"), for an entry whose
+# type is an owner setting (`LocalModel.kv_gb_per_128k_by_type`). Absent = the entry's default.
+# A costed setting rather than an extra arg: the pool's price follows it (GUFO_ENGINE_PLAN G2).
+LLM_LOCAL_KV_TYPES_KEY = "llm_local_kv_types"
 # Catalog ids the operator wants kept resident — the models the coordinator evicts LAST.
 #
 # Size cannot answer this and the coordinator used to try. It ranked victims biggest-first,
@@ -1820,6 +1824,39 @@ class SqlSettingsStore:
         await self.upsert(ctx, LLM_LOCAL_IMAGE_MIN_TOKENS_KEY, current)
         return current
 
+    async def llm_local_kv_types(self, ctx: SessionContext) -> dict[str, str]:
+        """Per-model K/V cache types, keyed by catalog id; anything that is not a type the
+        entry offers is dropped, so a stale or hand-written row reads as the default."""
+        raw = await self.get(ctx, LLM_LOCAL_KV_TYPES_KEY, {})
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for mid, kind in raw.items():
+            model = local_catalog.get(mid) if isinstance(mid, str) else None
+            if model is not None and isinstance(kind, str) and kind in model.kv_types:
+                out[mid] = kind
+        return out
+
+    async def set_llm_local_kv_type(
+        self, ctx: SessionContext, *, model_id: str, kv_type: str | None
+    ) -> dict[str, str]:
+        """Set or clear (None) one model's K/V type; returns the sanitized map. Refreshes this
+        process's pricing selection at once; others catch up on their next engine read."""
+        model = local_catalog.get(model_id)
+        if model is None or not model.kv_types:
+            raise ValueError(f"{model_id!r} has no K/V type setting")
+        if kv_type is not None and kv_type not in model.kv_types:
+            raise ValueError(f"{kv_type!r} is not one of {', '.join(model.kv_types)}")
+        current = await self.llm_local_kv_types(ctx)
+        if kv_type is None:
+            current.pop(model_id, None)
+        else:
+            current[model_id] = kv_type
+        await self.upsert(ctx, LLM_LOCAL_KV_TYPES_KEY, current)
+        local_catalog.set_kv_type_selection(current)
+        invalidate_engine_cache()
+        return current
+
     async def llm_local_extra_args(self, ctx: SessionContext) -> dict[str, list[str]]:
         """Per-model EXTRA llama-server launch flags, keyed by catalog id, sanitized.
 
@@ -1946,11 +1983,14 @@ class SqlSettingsStore:
         """The engine actually up, which every load, list and re-stamp keys off; absent or
         malformed reads as the default.
 
-        Refreshes this process's Flash-model selection on the way (`local_catalog
+        Refreshes this process's Flash-model selection and K/V types on the way (`local_catalog
         .set_flash_selection`): every reader of the effective engine — the `ActiveEngine`
         caches, the settings routes, the switch — then also routes by the model that engine
         serves, and the two facts can never be read apart."""
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
+        # The K/V types price the pool, so every reader that routes by the engine prices by
+        # the same types (`local_catalog.set_kv_type_selection`).
+        local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
         return parse_engine(await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None))
 
     async def set_llm_local_engine_effective(

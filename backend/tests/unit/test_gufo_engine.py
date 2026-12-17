@@ -1,0 +1,319 @@
+"""The Gufo engine's identity, catalog entry, K/V type pricing and launch line
+(docs/plans/GUFO_ENGINE_PLAN.md G2).
+
+Gufo is built before its image exists, so everything here is checked against the catalog and a
+laid-down weights folder: the render is pinned by a golden file, and each pricing function is
+checked to follow the owner's K/V type.
+"""
+
+import os
+from collections.abc import Iterator
+from dataclasses import asdict
+from pathlib import Path
+
+import pytest
+
+from jbrain.llm import engine as engines
+from jbrain.llm import launch_flags, llama_swap_config, local_catalog, local_weights, slot_roles
+
+_GOLDEN = Path(__file__).parent / "fixtures" / "llama_swap_gufo.golden.yaml"
+_SHARD = "Qwen4-35B-A3B-UD-Q4_K_XL-{n}-of-00002.gguf"
+_ENGRAM = "Qwen4-35B-A3B-engram-Q8_0.gguf_file"
+
+
+def _gufo() -> local_catalog.LocalModel:
+    model = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
+    assert model is not None
+    return model
+
+
+@pytest.fixture(autouse=True)
+def _no_saved_kv_types() -> Iterator[None]:
+    local_catalog.set_kv_type_selection({})
+    yield
+    local_catalog.set_kv_type_selection({})
+
+
+def _lay_down(root: Path, *, link: bool = True, engram: bool = True, shard2: bool = True) -> None:
+    """The box's layout: q8e's shard 1 and engram in its folder, and in Gufo's a relative link
+    to that shard 1, its own shard 2, and the projector in `mmproj/`."""
+    base = root / "qwen4-35b-a3b-q8e"
+    (base / "UD-Q4_K_XL").mkdir(parents=True)
+    (base / "UD-Q4_K_XL" / _SHARD.format(n="00001")).write_bytes(b"\0" * 3000)
+    if engram:
+        (base / "engram").mkdir()
+        (base / "engram" / _ENGRAM).write_bytes(b"\0" * 5000)
+    own = root / local_catalog.GUFO_QWEN4_ID
+    (own / "UD-Q4_K_XL").mkdir(parents=True)
+    if link:
+        os.symlink(
+            os.path.join("..", "..", "qwen4-35b-a3b-q8e", "UD-Q4_K_XL", _SHARD.format(n="00001")),
+            own / "UD-Q4_K_XL" / _SHARD.format(n="00001"),
+        )
+    if shard2:
+        (own / "UD-Q4_K_XL" / _SHARD.format(n="00002")).write_bytes(b"\0" * 2000)
+    (own / "mmproj").mkdir()
+    (own / "mmproj" / "mmproj-BF16.gguf").write_bytes(b"\0" * 1000)
+
+
+def _manifest() -> list[dict[str, object]]:
+    return [asdict(_gufo())]
+
+
+# --- identity -------------------------------------------------------------------------------
+
+
+def test_gufo_is_a_third_engine_with_its_own_service_and_config() -> None:
+    assert engines.ENGINES == (engines.STANDARD, engines.FLASH_NEXT, engines.GUFO)
+    assert engines.SERVICE[engines.GUFO] == "gufo"
+    assert engines.CONFIG_FILE[engines.GUFO] == "llama-swap.gufo.yaml"
+    assert engines.LABEL[engines.GUFO] == "Gufo"
+    assert engines.parse("gufo") == engines.GUFO
+    # Until its service and slot gates land, a switch onto it is refused.
+    assert engines.GUFO not in engines.SELECTABLE
+    assert engines.blocked_reason(engines.GUFO, engines.FLASH_NEXT) is not None
+
+
+def test_the_gufo_engine_serves_its_one_model_and_remaps_every_local_call_to_it() -> None:
+    gufo = _gufo()
+    assert local_catalog.engine_models(engines.GUFO) == (gufo,)
+    assert local_catalog.sole_model(engines.GUFO) == gufo
+    assert local_catalog.remap_for_engine("qwen4-35b-a3b-q8e", engines.GUFO) == gufo.served_model
+    assert local_catalog.remap_for_engine(gufo.served_model, engines.GUFO) == gufo.served_model
+    assert local_catalog.load_blocked_reason(gufo, engines.GUFO) is None
+    assert local_catalog.load_blocked_reason(gufo, engines.FLASH_NEXT) is not None
+    # The Pooled engine's own selection never names a Gufo entry.
+    assert gufo not in local_catalog.flash_models()
+
+
+# --- the catalog entry ----------------------------------------------------------------------
+
+
+def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> None:
+    gufo = _gufo()
+    assert gufo.engine == engines.GUFO
+    assert gufo.pins_slots is False
+    assert gufo.weights_from == "qwen4-35b-a3b-q8e"
+    # Nothing llama-server: no reasoning-format flag, no image floor, no checkpoints, no graft.
+    assert gufo.reasoning_format == ""
+    assert gufo.image_min_tokens is None
+    assert gufo.checkpoint_gb == 0.0 and gufo.served_ctx_checkpoints == 0
+    assert gufo.mtp_graft_from == "" and gufo.ple_include is None
+    assert not gufo.kv_slot_restorable and not gufo.kv_restore_needs_patch
+    assert gufo.supports_video is False and gufo.supports_vision is True
+    assert gufo.mmproj_include == "mmproj-BF16.gguf"
+    assert gufo.is_speculative and not gufo.is_mtp_speculative
+    assert gufo.kv_types == (local_catalog.GUFO_KV_F16, local_catalog.GUFO_KV_Q8_0)
+    assert gufo.default_kv_type == local_catalog.GUFO_KV_Q8_0
+    pool = gufo.kv_pool
+    assert pool is not None and pool is slot_roles.GUFO_QWEN4_POOL
+    assert pool.cell_choices == (1_048_576, 1_572_864, 2_097_152)
+    assert pool.n_ctx == 2_097_152 and pool.n_slots == 14
+    assert gufo.context_window == slot_roles.QWEN4_CTX_TRAIN
+
+
+def test_its_download_glob_never_matches_shard_one() -> None:
+    """`hf download` with a glob matching shard 1 would replace the link with a 24.7 GB copy."""
+    import fnmatch
+
+    gufo = _gufo()
+    assert not fnmatch.fnmatch(_SHARD.format(n="00001"), gufo.gguf_include)
+    assert fnmatch.fnmatch(_SHARD.format(n="00002"), gufo.gguf_include)
+
+
+def test_resident_weights_leave_out_shard_two_and_the_engram() -> None:
+    # Shard 1 with the MTP head (~23.0 GiB) and the projector (~0.84) stay; ~31 GiB is file read.
+    assert local_catalog.resident_weights_gb(_gufo(), None) == pytest.approx(23.86, abs=0.05)
+
+
+# --- pricing --------------------------------------------------------------------------------
+
+
+def test_an_unsaved_pool_is_priced_at_its_default_size_not_the_context_window() -> None:
+    gufo = _gufo()
+    assert gufo.default_window == 2_097_152
+    assert gufo.saved_window({}) == 2_097_152
+    assert gufo.saved_window({gufo.id: 1_048_576}) == 1_048_576
+    unsaved = local_catalog.footprint_gb(gufo, gufo.saved_window({}))
+    assert unsaved == local_catalog.footprint_gb(gufo, 2_097_152)
+    assert local_catalog.footprint_gb(gufo, 1_048_576) < unsaved
+
+
+@pytest.mark.parametrize(
+    ("kv_type", "pool_gb", "total_gb"),
+    [
+        # GUFO_ENGINE_PLAN §3: ~25 GiB of pool and ~69 GiB in all at q8_0; ~45 and ~89 at F16.
+        (local_catalog.GUFO_KV_Q8_0, 24.8, 68.7),
+        (local_catalog.GUFO_KV_F16, 45.4, 89.3),
+    ],
+)
+def test_every_pricing_function_follows_the_kv_type(
+    kv_type: str, pool_gb: float, total_gb: float
+) -> None:
+    gufo = _gufo()
+    local_catalog.set_kv_type_selection({gufo.id: kv_type})
+    assert local_catalog.kv_type(gufo) == kv_type
+    window = gufo.default_window
+    assert local_catalog._kv_gb(gufo, window, 14) == pytest.approx(pool_gb, abs=0.1)
+    assert local_catalog.footprint_gb(gufo, window) == pytest.approx(total_gb, abs=0.2)
+    host, device = local_catalog.declared_gb(gufo, window)
+    # The RAM prefix cache is host-only; everything else reaches the GPU.
+    assert host - device == pytest.approx(16.0, abs=0.01)
+    assert host == pytest.approx(total_gb, abs=0.2)
+    # A load books the device column: no llama.cpp vision warmup on Gufo.
+    assert local_catalog.load_footprint_gb(gufo, window) == pytest.approx(device, abs=0.01)
+
+
+def test_q8_0_is_the_default_and_an_unknown_saved_type_reads_as_it() -> None:
+    gufo = _gufo()
+    q8 = local_catalog.footprint_gb(gufo, gufo.default_window)
+    local_catalog.set_kv_type_selection({gufo.id: "q4_0"})
+    assert local_catalog.kv_type(gufo) == local_catalog.GUFO_KV_Q8_0
+    assert local_catalog.footprint_gb(gufo, gufo.default_window) == q8
+    # An explicit map wins over the process selection, for a caller pricing a choice.
+    assert local_catalog.kv_type(gufo, {gufo.id: "f16"}) == "f16"
+
+
+def test_a_fixed_type_entry_keeps_its_one_rate() -> None:
+    q8e = local_catalog.get("qwen4-35b-a3b-q8e")
+    assert q8e is not None
+    local_catalog.set_kv_type_selection({q8e.id: "f16"})
+    assert local_catalog.kv_type(q8e) == ""
+    assert local_catalog.kv_gb_per_128k(q8e) == q8e.kv_gb_per_128k
+
+
+# --- weights --------------------------------------------------------------------------------
+
+
+def test_the_link_and_shard_two_are_the_complete_split_set(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    assert llama_swap_config.unresolved_ids(str(tmp_path), _manifest()) == ()
+
+
+@pytest.mark.parametrize("missing", ["link", "engram", "shard2"])
+def test_any_missing_file_leaves_the_entry_unresolved(tmp_path: Path, missing: str) -> None:
+    _lay_down(tmp_path, **{missing: False})
+    assert llama_swap_config.unresolved_ids(str(tmp_path), _manifest()) == (
+        local_catalog.GUFO_QWEN4_ID,
+    )
+
+
+def test_the_measured_size_counts_the_linked_shard_and_the_base_engram(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lay_down(tmp_path)
+    monkeypatch.setattr(local_weights, "_BYTES_PER_GIB", 1)
+    # shard 1 through the link (3000) + shard 2 (2000) + projector (1000) + base engram (5000)
+    assert local_weights.weights_size_gb(str(tmp_path), local_catalog.GUFO_QWEN4_ID) == 11000
+
+
+# --- the launch line ------------------------------------------------------------------------
+
+
+def test_the_gufo_config_is_pinned_by_its_golden_file(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
+    assert text == _GOLDEN.read_text()
+
+
+def test_the_render_carries_the_owner_kv_type_and_pool_size(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    text = llama_swap_config.render(
+        _manifest(),
+        str(tmp_path),
+        engine=engines.GUFO,
+        windows={gufo.id: 1_572_864},
+        kv_types={gufo.id: "f16"},
+    )
+    assert "--kv-type f16" in text
+    assert "--shared-state-tokens 1572864" in text
+    # The per-request context stays the trained 1M whatever the pool.
+    assert "--context 1048576" in text
+    local_catalog.set_kv_type_selection({gufo.id: "f16"})
+    assert "--kv-type f16" in llama_swap_config.render(
+        _manifest(), str(tmp_path), engine=engines.GUFO
+    )
+
+
+def test_yarn_is_on_only_above_the_gguf_context(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    entry = _manifest()[0]
+    assert "--enable-yarn" in llama_swap_config.render([entry], str(tmp_path), engine=engines.GUFO)
+    entry["gguf_context_length"] = slot_roles.QWEN4_CTX_TRAIN
+    assert "--enable-yarn" not in llama_swap_config.render(
+        [entry], str(tmp_path), engine=engines.GUFO
+    )
+
+
+def test_operator_flags_are_gufo_flags_only(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    rejected: dict[str, str] = {}
+    text = llama_swap_config.render(
+        _manifest(),
+        str(tmp_path),
+        engine=engines.GUFO,
+        extra_args={gufo.id: ["--speculative", "none", "--max-pending", "64"]},
+        rejected=rejected,
+    )
+    assert rejected == {}
+    assert text.count("--speculative") == 1 and "--speculative none" in text
+    assert "--max-pending 64" in text
+    text = llama_swap_config.render(
+        _manifest(),
+        str(tmp_path),
+        engine=engines.GUFO,
+        extra_args={gufo.id: ["-ub", "512"]},
+        rejected=rejected,
+    )
+    assert "-ub" not in text and gufo.id in rejected
+
+
+def test_the_gufo_allowlist_bounds_its_values() -> None:
+    assert launch_flags.validate(["--speculative", "mtp"], gufo=True) == ["--speculative", "mtp"]
+    for bad in (
+        ["--speculative", "dflash2"],
+        ["--max-pending", "0"],
+        ["--cache-ram-bytes", "1"],
+        ["--kv-type", "f16"],
+        ["-ctk", "q8_0"],
+    ):
+        with pytest.raises(launch_flags.LaunchFlagError):
+            launch_flags.validate(bad, gufo=True)
+    # And Gufo's flags mean nothing to llama-server.
+    with pytest.raises(launch_flags.LaunchFlagError):
+        launch_flags.validate(["--speculative", "mtp"])
+
+
+def test_the_readers_parse_the_gufo_line(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    llama_swap_config.write(
+        str(tmp_path), _manifest(), engine=engines.GUFO, windows={gufo.id: 1_048_576}
+    )
+    assert llama_swap_config.served_shape_from_config(str(tmp_path), engines.GUFO) == {
+        gufo.served_model: (1_048_576, 14)
+    }
+    assert llama_swap_config.served_pool_cells_from_config(str(tmp_path), engines.GUFO) == {
+        gufo.served_model: 1_048_576
+    }
+    line = llama_swap_config.launch_line(str(tmp_path), gufo.served_model, engines.GUFO)
+    assert line is not None and line.startswith("gufo serve")
+    # No slot-save directory on an engine with no slot save/restore.
+    assert not (tmp_path / llama_swap_config.KVSLOT_DIR / gufo.id).exists()
+
+
+def test_other_engines_never_render_the_gufo_entry(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    for engine in (engines.STANDARD, engines.FLASH_NEXT):
+        text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engine)
+        assert local_catalog.GUFO_QWEN4_ID not in text
+
+
+def test_a_dangling_link_is_a_missing_shard(tmp_path: Path) -> None:
+    _lay_down(tmp_path)
+    (tmp_path / "qwen4-35b-a3b-q8e" / "UD-Q4_K_XL" / _SHARD.format(n="00001")).unlink()
+    assert llama_swap_config.unresolved_ids(str(tmp_path), _manifest()) == (
+        local_catalog.GUFO_QWEN4_ID,
+    )
