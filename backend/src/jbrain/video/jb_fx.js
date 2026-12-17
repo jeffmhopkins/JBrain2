@@ -1220,7 +1220,7 @@
         if (s.gl) {
           gl = true;
           tw(tl, e, FROM0, TO1, quick, c);
-          tw(tl, a, TO1, FROM0, quick, c + d, "none", false);
+          tw(tl, a, TO1, FROM0, quick, c + d - quick, "none", false);
           continue;
         }
         kind = s.kind = "crossfade";

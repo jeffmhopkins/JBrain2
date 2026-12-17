@@ -88,8 +88,9 @@ their own:
   "crossfade", "push", "wipe", "zoom", "flash", "dip" (through black, or `dipColor`), "morph"
   (a liquid warp from one shot into the next), "whip" (motion-blurred pan), "glitch" (slices
   and RGB split), "dissolve" (noise burn), "iris", or a list taking turns; a shot's own
-  `transition` brings it in), or a shader cut "gl:<Name>" (WebGL from the shots' pictures,
-  text stays above it; `params` on the shot or its cut tunes it; ms per 1080p frame in
+  `transition` brings it in), or a shader cut "gl:<Name>" (WebGL drawn from each shot's
+  picture only, so put text outside the shots, where it stays above the cut; `params` on the
+  shot or its cut tunes it, colours as "#ff8800" or [1, 0.5, 0]; ms per 1080p frame in
   brackets, so keep the slow ones for a few big moments): liquid and melt CrossWarp [40],
   Morph [54], LiquidFill [58], InkBleed [211], LuminanceMelt [57], WaterDrop [52], Ripple [40],
   HeatHaze [111], Refraction [259], Swirl [360]; burn and dissolve BurnThrough [54]

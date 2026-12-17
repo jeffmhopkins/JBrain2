@@ -991,7 +991,43 @@ console.log(JSON.stringify({kinds: p.map((s) => s.kind), same: first === again,
     # Two stills, each uploaded once however many frames draw them.
     assert got["uploads"] == 2
     # Under the canvas it is a hard cut: b on at its cut, a off once the shader is done.
-    assert got["vis"] == [["b", 1, 4], ["a", 0, 5]]
+    assert got["vis"] == [["b", 1, 4], ["a", 0, 4.999]]
+
+
+@needs_node
+def test_gl_cuts_on_one_canvas_each_draw_and_place_a_letterboxed_picture(tmp_path: Path) -> None:
+    # Two glCuts over one host share its canvas: each must draw in its own window, which a
+    # loop per cut broke (the later loop hid what the earlier had drawn). The second scene is
+    # square, its 16:9 picture contained, so the picture sits 140 px down inside its box.
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(10), a = shot("a"), b = shot("b"), c = shot("c");
+const sq = c.querySelector();
+sq.fit = "contain";
+sq.offsetHeight = 640;
+sq.getBoundingClientRect = () => rect(0, 0, 640, 640);
+c.getBoundingClientRect = () => rect(0, 0, 640, 640);
+JBFX.glCut(tl, a, b, {name: "CrossWarp", start: 2, duration: 1});
+JBFX.glCut(tl, b, c, {name: "BurnThrough", start: 6, duration: 1,
+  params: {burnColor: "#ff8800"}});
+const cv = host.children.filter((x) => x.tagName === "CANVAS");
+function at(t) { glLog.length = 0; tl.seek(t); return [cv[0].style.display, glLog.slice()]; }
+const first = at(2.5), second = at(6.5);
+const pick = (log, name) => log.filter((x) => x[1] === name).map((x) => x.slice(2));
+console.log(JSON.stringify({canvases: cv.length, shown: [first[0], second[0], at(4)[0]],
+  firstDrew: first[1].some((x) => x[0] === "drawArrays"), toBox: pick(second[1], "u_toBox"),
+  toClip: pick(second[1], "u_toClip"), burn: pick(second[1], "burnColor")}));
+""",
+        with_track=False,
+    )
+    assert got["canvases"] == 1
+    assert got["shown"] == ["block", "block", "none"]
+    assert got["firstDrew"]
+    assert got["toBox"] == [[[0, 140, 640, 360]]]
+    assert got["toClip"] == [[[0, 0, 640, 640]]]
+    assert got["burn"] == [[1, 0.533, 0]]
 
 
 def test_every_gl_transition_declares_what_it_reads() -> None:

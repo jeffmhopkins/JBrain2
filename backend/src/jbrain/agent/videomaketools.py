@@ -324,13 +324,15 @@ def jbfx_hint(page: str) -> str | None:
     )
 
 
-_GL_CUT = re.compile(r"""["'`]gl:([A-Za-z]\w*)""")
+# A "gl:Name" transition, or the name a glCut call is given (no prefix there).
+_GL_CUT = re.compile(r"""["'`]gl:([A-Za-z]\w*)|glCut\([^)]*?\bname:\s*["'`]([A-Za-z]\w*)""", re.I)
 
 
 def gl_cut_hint(page: str) -> str | None:
     """A line for a page naming a shader cut jb-gl.js lacks: it would quietly crossfade."""
     known = {name.lower(): name for name in gl_transitions()}
-    unknown = dict.fromkeys(m for m in _GL_CUT.findall(page) if m.lower() not in known)
+    named = (a or b for a, b in _GL_CUT.findall(page))
+    unknown = dict.fromkeys(m for m in named if m.lower() not in known)
     if not unknown:
         return None
     return (

@@ -40,7 +40,8 @@
   // Box is where the picture's pixels land this frame and clip what of it shows, in canvas
   // pixels, so object-fit, Ken Burns and a picture smaller than the frame all come out right.
   // A shader that reads past the frame's edge gets the edge, as gl-transitions' own clamped
-  // textures give it; inside the frame, outside the picture, is black.
+  // textures give it; inside the frame, outside the picture (a letterbox, an inset shot), is
+  // transparent, so the page behind shows through as it does around the shots themselves.
   var CUT_HEAD = [
     "precision highp float;",
     "varying vec2 v_uv;",
@@ -50,15 +51,19 @@
     "uniform float progress, ratio;",
     "vec4 u_pick(sampler2D s, vec4 box, vec4 clip, vec2 uv) {",
     "  vec2 p = vec2(clamp(uv.x, 0.0, 1.0), 1.0 - clamp(uv.y, 0.0, 1.0)) * u_size;",
-    "  if (p.x < clip.x || p.y < clip.y || p.x > clip.z || p.y > clip.w)",
-    "    return vec4(0.0, 0.0, 0.0, 1.0);",
-    "  return texture2D(s, clamp((p - box.xy) / box.zw, 0.0, 1.0));",
+    "  vec2 q = (p - box.xy) / box.zw;",
+    "  if (p.x < clip.x || p.y < clip.y || p.x > clip.z || p.y > clip.w ||",
+    "      q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) return vec4(0.0);",
+    "  return texture2D(s, q);",
     "}",
     "vec4 getFromColor(vec2 uv) { return u_pick(u_from, u_fromBox, u_fromClip, uv); }",
     "vec4 getToColor(vec2 uv) { return u_pick(u_to, u_toBox, u_toClip, uv); }",
     "",
   ].join("\n");
   var CUT_MAIN = "\nvoid main() { gl_FragColor = transition(v_uv); }";
+
+  // The old shot goes off just before the canvas does, so no frame shows both shots bare.
+  var QUICK = 0.001;
 
   function lookup(table, name) {
     var key = String(name || "").replace(/^gl:/i, "").toLowerCase();
@@ -67,30 +72,39 @@
   }
 
   // A WebGL canvas over the shots in `host`, one per host, hidden until a cut draws on it.
-  // Null where the browser has no WebGL (node, a GPU-less Chrome without SwiftShader).
+  // Null where the browser has no WebGL (node, a GPU-less Chrome without SwiftShader). It goes
+  // straight after the last shot at the shots' own z-index, so it covers them and nothing the
+  // page put above them. Straight alpha: some shaders un-premultiply what they return.
   function surface(host, above) {
     if (host.__jbglSurface !== undefined) return host.__jbglSurface;
     var doc = root.document, cv = doc.createElement("canvas"), gl = null;
     try {
-      gl = cv.getContext("webgl", { preserveDrawingBuffer: true, alpha: false, antialias: false });
+      gl = cv.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false,
+        antialias: false });
     } catch (e) {
       gl = null;
     }
     if (!gl || !root.WebGLRenderingContext || !(gl instanceof root.WebGLRenderingContext)) {
       return (host.__jbglSurface = null);
     }
-    var z = 0;
-    for (var i = 0; i < (above || []).length; i++) {
-      var zi = parseInt(root.getComputedStyle(above[i]).zIndex, 10);
-      if (zi > z) z = zi;
-    }
+    var z = null, last = null, kids = Array.prototype.slice.call(host.children || []);
+    (above || []).forEach(function (e) {
+      var zi = parseInt(root.getComputedStyle(e).zIndex, 10);
+      if (zi === zi && (z === null || zi > z)) z = zi;
+      if (kids.indexOf(e) > kids.indexOf(last)) last = e;
+    });
     cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
-      "pointer-events:none;display:none;z-index:" + (z + 1);
-    host.appendChild(cv);
+      "pointer-events:none;display:none;z-index:" + (z === null ? "auto" : z);
+    if (last && last.nextSibling !== undefined && host.insertBefore) {
+      host.insertBefore(cv, last.nextSibling);
+    } else {
+      host.appendChild(cv);
+    }
     var buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    return (host.__jbglSurface = { cv: cv, gl: gl, buf: buf, host: host, progs: {}, shown: false });
+    return (host.__jbglSurface = { cv: cv, gl: gl, buf: buf, host: host, progs: {}, shown: false,
+      tex: new WeakMap(), cuts: [], tls: [] });
   }
 
   function compile(sf, key, src) {
@@ -102,7 +116,8 @@
       gl.compileShader(sh);
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
         ok = false;
-        if (root.console) root.console.warn("[JBFX] shader " + key + ": " + gl.getShaderInfoLog(sh));
+        var log = gl.getShaderInfoLog(sh);
+        if (root.console) root.console.warn("[JBFX] shader " + key + ": " + log);
       }
       gl.attachShader(p, sh);
     });
@@ -118,22 +133,26 @@
 
   // Natural pixel size of a picture, or null while it has none to give.
   function natural(pic) {
-    if (pic.tagName === "IMG") return pic.complete && pic.naturalWidth ? [pic.naturalWidth, pic.naturalHeight] : null;
-    if (pic.tagName === "VIDEO") return pic.readyState >= 2 ? [pic.videoWidth, pic.videoHeight] : null;
+    if (pic.tagName === "IMG") {
+      return pic.complete && pic.naturalWidth ? [pic.naturalWidth, pic.naturalHeight] : null;
+    }
+    if (pic.tagName === "VIDEO") {
+      return pic.readyState >= 2 ? [pic.videoWidth, pic.videoHeight] : null;
+    }
     return pic.width && pic.height ? [pic.width, pic.height] : null;
   }
 
   // A still picture uploads once per surface; a video or a canvas changes, so it uploads on
   // every draw, which is what keeps the cut a function of t.
   function texture(sf, pic, unit) {
-    var gl = sf.gl, held = pic.__jbglTex && pic.__jbglTex.gl === gl ? pic.__jbglTex : null;
+    var gl = sf.gl, held = sf.tex.get(pic);
     gl.activeTexture(gl.TEXTURE0 + unit);
     if (held && !live(pic)) {
-      gl.bindTexture(gl.TEXTURE_2D, held.tex);
+      gl.bindTexture(gl.TEXTURE_2D, held);
       return true;
     }
     if (!natural(pic)) return false;
-    var tex = held ? held.tex : gl.createTexture();
+    var tex = held || gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -142,9 +161,12 @@
     try {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
     } catch (e) {
+      // A cross-origin picture taints: it never uploads, so nothing is kept for it.
+      gl.deleteTexture(tex);
+      sf.tex.delete(pic);
       return false;
     }
-    pic.__jbglTex = { gl: gl, tex: tex };
+    sf.tex.set(pic, tex);
     return true;
   }
 
@@ -175,7 +197,8 @@
       }
     }
     var pos = (cs.objectPosition || "50% 50%").split(/\s+/);
-    var ox = (lw - w) * percent(pos[0] || "50%", lw - w), oy = (lh - h) * percent(pos[1] || "50%", lh - h);
+    var ox = (lw - w) * percent(pos[0] || "50%", lw - w);
+    var oy = (lh - h) * percent(pos[1] || "50%", lh - h);
     var x = (r.left - cr.left) * kx, y = (r.top - cr.top) * ky;
     var clip = [x, y, x + r.width * kx, y + r.height * ky];
     if (shot && shot !== pic) {
@@ -186,11 +209,28 @@
     return { box: [x + ox * sx * kx, y + oy * sy * ky, w * sx * kx, h * sy * ky], clip: clip };
   }
 
+  // A colour param may be "#f80", "#ff8800" or "rgb(255, 136, 0)" as well as [1, 0.53, 0].
+  function numbers(v) {
+    if (typeof v !== "string") return [].concat(v).map(Number);
+    var h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim()), c = [];
+    if (h) {
+      var x = h[1].length === 3 ? h[1].replace(/(.)/g, "$1$1") : h[1];
+      for (var i = 0; i < 6; i += 2) c.push(parseInt(x.slice(i, i + 2), 16) / 255);
+      return c.concat([1]);
+    }
+    var m = v.match(/[\d.]+/g) || [];
+    if (/^rgba?\(/i.test(v.trim())) {
+      var rgb = m.map(function (n, i) { return i < 3 ? +n / 255 : +n; });
+      return rgb.concat(m.length < 4 ? [1] : []);
+    }
+    return [Number(v)];
+  }
+
   function uniforms(gl, prog, types, params) {
     for (var k in types) {
       var loc = gl.getUniformLocation(prog, k), v = params[k], ty = types[k];
       if (!loc || v === undefined) continue;
-      var a = [].concat(v).map(Number);
+      var a = numbers(v);
       if (ty === "float") gl.uniform1f(loc, a[0]);
       else if (ty === "int" || ty === "bool") gl.uniform1i(loc, a[0] | 0);
       else if (ty === "ivec2") gl.uniform2i(loc, a[0] | 0, a[1] | 0);
@@ -269,42 +309,49 @@
       params: Object.assign({}, t.params, params || {}) };
   }
 
-  // Frame by frame for a slides list: the shot whose GL cut t is inside draws it; anywhere
-  // else the canvas is hidden and the shots show as they are.
-  function runCuts(tl, list) {
-    var surfaces = [];
-    list.forEach(function (s) {
-      if (s.gl && surfaces.indexOf(s.gl.sf) < 0) surfaces.push(s.gl.sf);
-    });
-    return FX.drawLoop(tl, function (t) {
-      var drawn = null;
-      for (var j = 1; j < list.length; j++) {
-        var s = list[j], u = (t - s.start) / s.transition;
-        if (s.gl && u >= 0 && u < 1 && drawCut(s.gl, list[j - 1].el, s.el, u)) drawn = s.gl.sf;
+  // Every cut on a surface, from slides or glCut, goes on its list, and one loop per surface
+  // and timeline draws whichever holds t and hides the canvas otherwise: a loop per cut would
+  // hide what an earlier one had just drawn.
+  function addCut(tl, cut) {
+    var sf = cut.spec.sf;
+    cut.tl = tl;
+    sf.cuts.push(cut);
+    if (sf.tls.indexOf(tl) >= 0) return;
+    sf.tls.push(tl);
+    FX.drawLoop(tl, function (t) {
+      for (var i = 0; i < sf.cuts.length; i++) {
+        var c = sf.cuts[i], u = (t - c.start) / c.d;
+        if (c.tl === tl && u >= 0 && u < 1 && drawCut(c.spec, c.a, c.b, u)) return;
       }
-      for (var k = 0; k < surfaces.length; k++) if (surfaces[k] !== drawn) hide(surfaces[k]);
+      hide(sf);
     });
   }
 
+  function runCuts(tl, list) {
+    for (var j = 1; j < list.length; j++) {
+      var s = list[j];
+      if (!s.gl) continue;
+      addCut(tl, { spec: s.gl, a: list[j - 1].el, b: s.el, start: s.start, d: s.transition });
+    }
+  }
+
   // A GL cut between any two elements' pictures, for a page that does its own scenes: `to`
-  // shows from `start`, `from` hides once the cut ends, and the shader covers the overlap.
+  // shows from `start`, `from` hides as the cut ends, and the shader covers the overlap.
   // Returns false, with a crossfade in its place, when the cut cannot run.
   function glCut(tl, from, to, o) {
     var a = U.el(from), b = U.el(to), start = U.opt(o, "start", 0), d = U.opt(o, "duration", 1);
-    var host = b.parentNode, spec = prepare(U.opt(o, "name", "CrossWarp"), U.opt(o, "params", null),
-      host, [a, b]);
+    var spec = prepare(U.opt(o, "name", "CrossWarp"), U.opt(o, "params", null), b.parentNode,
+      [a, b]);
     if (!spec) {
       tl.fromTo(b, { autoAlpha: 0 }, { autoAlpha: 1, duration: d, ease: "power1.out" }, start);
-      tl.fromTo(a, { autoAlpha: 1 }, { autoAlpha: 0, duration: d, ease: "power2.in", immediateRender: false },
-        start);
+      tl.fromTo(a, { autoAlpha: 1 }, { autoAlpha: 0, duration: d, ease: "power2.in",
+        immediateRender: false }, start);
       return false;
     }
-    tl.fromTo(b, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.001 }, start);
-    tl.fromTo(a, { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.001, immediateRender: false }, start + d);
-    FX.drawLoop(tl, function (t) {
-      var u = (t - start) / d;
-      if (!(u >= 0 && u < 1 && drawCut(spec, a, b, u))) hide(spec.sf);
-    });
+    tl.fromTo(b, { autoAlpha: 0 }, { autoAlpha: 1, duration: QUICK }, start);
+    tl.fromTo(a, { autoAlpha: 1 }, { autoAlpha: 0, duration: QUICK, immediateRender: false },
+      start + d - QUICK);
+    addCut(tl, { spec: spec, a: a, b: b, start: start, d: d });
     return true;
   }
 
