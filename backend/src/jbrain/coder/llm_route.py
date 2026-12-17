@@ -26,7 +26,10 @@ slot role, the executor's engine effort — and differs where a hostile caller m
 - **The prompt is sized exactly** (llama-server `/apply-template` then `/tokenize`, 2 s, under
   the lock once the model is resident), never by the characters/3.7 guess a CJK or emoji
   prompt beats; a failed count is `busy`. The pool guard places with `wait_s=0` and a call it
-  cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix.
+  cannot pin is `busy`, never sent unpinned to land on jerv's slot by prefix. The exception
+  is an engine that pins no slots (Gufo): every call there floats and shares the engine's one
+  prefix cache with jerv's, so the sandbox could time a guessed prefix, an open risk recorded
+  in GUFO_ENGINE_PLAN G3.
 - **A session's images** (C6b's screenshots, the images the owner attaches) are
   re-encoded before any admission: each PNG goes to the supervisor's `coder.reencode`,
   which decodes it in a throwaway gVisor container and answers a PNG of its own, and only
@@ -91,7 +94,7 @@ from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import context_length_exceeded, strip_client_overrides
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.router import JCODE_EXECUTOR_TASK
-from jbrain.llm.slot_roles import JCODE_ROLE, SlotCapError
+from jbrain.llm.slot_roles import JCODE_ROLE, SlotCapError, admit
 
 if TYPE_CHECKING:
     from jbrain.coder.sessions import TokenRow
@@ -452,6 +455,9 @@ def _error(status: int, message: str, code: str) -> _Head:
     return _Head(status, "application/json", json.dumps(body).encode(), hold=code == "busy")
 
 
+_USAGE_KEYS = frozenset({"prompt_tokens", "completion_tokens", "total_tokens"})
+
+
 def scrub(chunk: dict[str, Any], usage_out: dict[str, Any]) -> None:
     """Strip what would let one session read another's prompt cache, keeping the numbers
     for this session's own report."""
@@ -460,12 +466,16 @@ def scrub(chunk: dict[str, Any], usage_out: dict[str, Any]) -> None:
         usage_out["cached_tokens"] = timings["cache_n"]
     usage = chunk.get("usage")
     if isinstance(usage, dict):
-        details = usage.pop("prompt_tokens_details", None)
+        details = usage.get("prompt_tokens_details")
         if isinstance(details, dict) and isinstance(details.get("cached_tokens"), int):
             usage_out["cached_tokens"] = details["cached_tokens"]
         for key in ("prompt_tokens", "completion_tokens"):
             if isinstance(usage.get(key), int):
                 usage_out[key] = usage[key]
+        # An allowlist, not a denylist: another engine (Gufo) may name its cache hits
+        # differently, and any field unknown here could carry them.
+        for key in [k for k in usage if k not in _USAGE_KEYS]:
+            del usage[key]
 
 
 def scrub_sse_line(line: bytes, usage_out: dict[str, Any]) -> bytes:
@@ -625,7 +635,10 @@ class CoderCompletion(Response):
             raise Refused(409, f"Coder needs a pooled engine; {model} is not one", code="engine")
         residency = getattr(self._state, "residency", None)
         guard = getattr(self._state, "kv_pool_guard", None)
-        if residency is None or guard is None:
+        # An engine whose sessions float (Gufo) takes the call unpinned: no slot to place, no
+        # guard to tend it, only the jcode role's cap.
+        pins = local_catalog.pins_slots(model)
+        if residency is None or (pins and guard is None):
             raise Busy("model admission is not wired")
         try:
             admitted = await residency.ensure_room(model)
@@ -657,6 +670,23 @@ class CoderCompletion(Response):
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
             raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
         prompt_tokens += images * local_catalog.VISION_MAX_IMAGE_TOKENS
+        if not pins:
+            try:
+                admission = admit(
+                    pool,
+                    JCODE_ROLE,
+                    prompt_tokens=prompt_tokens,
+                    max_tokens=int(payload["max_tokens"]),
+                )
+            except SlotCapError as exc:
+                raise Refused(
+                    400,
+                    str(context_length_exceeded(exc)["error"]["message"]),
+                    code="context_length",
+                ) from None
+            payload["max_tokens"] = admission.max_tokens
+            return await self._open(stack, payload, gateway_url, model)
+        assert guard is not None  # checked above for a pinning engine
         # The slot map is the only placer (WARM_SLOT_POOL_PLAN): keyed by session, so a
         # session's next turn finds its own conversation slot warm.
         placer = getattr(self._state, "kv_prefix", None)
@@ -692,6 +722,16 @@ class CoderCompletion(Response):
             raise Busy("the jcode slot cannot be pinned right now")
         payload["id_slot"] = placement.slot
         payload["max_tokens"] = placement.max_tokens
+        return await self._open(stack, payload, gateway_url, model)
+
+    async def _open(
+        self,
+        stack: contextlib.AsyncExitStack,
+        payload: dict[str, Any],
+        gateway_url: str,
+        model: str,
+    ) -> httpx.Response:
+        """Send the admitted request and track it as a Coder call."""
         factory = getattr(self._state, "jcode_llm_client_factory", None) or httpx.AsyncClient
         client = factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT)
         stack.push_async_callback(client.aclose)

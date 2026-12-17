@@ -5312,9 +5312,9 @@ async def slot_probe(
 
     **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
     Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
-    when the model serves fewer than two slots, or when the server runs without
-    `--slot-save-path` (llama-server refuses every slot action then). 400 for a bad slot pair
-    or neither/both of `prompt` and `synth_tokens`."""
+    when its engine pins no slots (Gufo), when the model serves fewer than two slots, or when
+    the server runs without `--slot-save-path` (llama-server refuses every slot action then).
+    400 for a bad slot pair or neither/both of `prompt` and `synth_tokens`."""
     if (body.prompt is None) == (body.synth_tokens is None):
         raise HTTPException(status_code=400, detail="give exactly one of prompt, synth_tokens")
     gateway = _gateway(request)
@@ -5340,6 +5340,12 @@ async def slot_probe(
             status_code=400, detail=f"several models resident ({', '.join(resident)}); name one"
         )
     request.state.debug_detail = f"slot probe {served} ({engine})"
+    if not local_catalog.pins_slots(served):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{served} has no slots to save or restore (its engine "
+            "floats sessions and keeps its own prefix cache)",
+        )
     try:
         n_slots = len(await gateway.slots(served))
     except LocalGatewayError as exc:

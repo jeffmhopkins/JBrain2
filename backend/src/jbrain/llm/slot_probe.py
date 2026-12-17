@@ -173,7 +173,7 @@ def default_slots(served: str, n_slots: int) -> tuple[int, int]:
     process keeps (the api's disk store): the two its map can spare — free slots, else the
     oldest idle conversations (`SlotMap.scratch_slots`), never a warm prefix. Anything else,
     or a server still on another layout: the last two."""
-    pool = local_catalog.pool_of(served)
+    pool = local_catalog.slot_pool_of(served)
     store = kv_prefix.process_store()
     # A trial count serves slots past the map's; the map still decides which two to spare.
     if pool is not None and layout_matches(pool, [{}] * n_slots) and store is not None:
@@ -359,7 +359,7 @@ class AutoGateProbe:
             return None
         if store.chat_quiet_s(served) < kv_prefix.PRIME_QUIET_S:
             return None
-        pool = local_catalog.pool_of(served)
+        pool = local_catalog.slot_pool_of(served)
         try:
             slots = [s for s in await self._gateway.slots(served) if isinstance(s, dict)]
         except LocalGatewayError:

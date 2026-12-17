@@ -399,7 +399,11 @@ class OpenAiCompatClient:
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
-        if id_slot is not None and self.provider == "local":
+        if (
+            id_slot is not None
+            and self.provider == "local"
+            and local_catalog.pins_slots(str(payload.get("model", "")))
+        ):
             payload["id_slot"] = id_slot
 
     def _auth_headers(self) -> dict[str, str]:

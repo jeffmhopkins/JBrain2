@@ -134,7 +134,7 @@ async def place_slot(body: SlotPlaceIn, request: Request, _auth: BrokerDep) -> S
     """Place one worker call (`KvPrefixStore.place_now`): one attempt, no wait — the worker
     polls, so a busy pool never holds a request open here."""
     store = _slot_store(request)
-    if store is None or local_catalog.pool_of(body.model) is None:
+    if store is None or local_catalog.slot_pool_of(body.model) is None:
         return SlotPlaceOut(slot=None, pooled=False)
     placed = store.place_brokered(body.model, body.role, body.key)
     view = store.slot_view(body.model)

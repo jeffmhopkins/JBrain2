@@ -696,7 +696,7 @@ class LlmRouter:
             return None
         role = slot_roles.role_for(task, slot_role)
         seq: int | None = None
-        pooled = local_catalog.pool_of(model) is not None
+        pooled = local_catalog.slot_pool_of(model) is not None
         if pooled and slot is None:
             return None  # unpinned: no slot to restore into
         if kv_prefix_mod.chat_role(model, role) is not None:
@@ -846,7 +846,7 @@ class LlmRouter:
         placement off it until `_release` when the call ends. `exact_slot` (the keeper priming
         a slot it claimed itself) skips placement. Anything else, or a placer that fails, runs
         unpinned. Every slot busy past the wait raises `KvPoolBusyError`."""
-        if provider != local_catalog.LOCAL_PROVIDER or local_catalog.pool_of(model) is None:
+        if provider != local_catalog.LOCAL_PROVIDER or local_catalog.slot_pool_of(model) is None:
             return None, False
         if exact_slot is not None:
             return exact_slot, False
@@ -1399,14 +1399,18 @@ class LlmRouter:
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
         # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). Only through
-        # the guard, which tends a placed call's room as it grows.
+        # the guard, which tends a placed call's room as it grows: an unpinned call (Gufo's
+        # are all unpinned) has no tender, so it keeps the base stop point.
         if (
             fill_slot
             and (role is SlotRole.INTERACTIVE or owner_watching)
             and self._pool_guard is not None
+            and local_catalog.pins_slots(model)
         ):
             max_tokens = max(max_tokens, min(pool.cap(role) - prompt_tokens, FILL_SLOT_MAX_TOKENS))
-        if self._pool_guard is None:
+        if self._pool_guard is None or not local_catalog.pins_slots(model):
+            # No guard (a process without one), or an engine whose sessions float (Gufo): the
+            # role's cap still holds, but there is no slot to tend, erase or pin.
             admission = slot_roles.admit(
                 pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
             )
