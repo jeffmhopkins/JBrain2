@@ -32,7 +32,7 @@ from jbrain.agent.loop import ToolContext
 from jbrain.agent.plantools import build_plan_handlers
 from jbrain.agent.run_bus import RunBus
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.api.agent import _plan_blocks
+from jbrain.api.agent import PLAN_NOT_IN_FORCE_BLOCK, _plan_blocks
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
@@ -796,8 +796,9 @@ async def test_plan_blocks_only_injects_a_sanctioned_plan(maker: async_sessionma
     req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(session_maker=maker)))
     jerv = SimpleNamespace(agent="jerv", id=sid)
 
-    # A draft is NOT injected.
-    assert await _plan_blocks(req, owner, jerv) == []  # type: ignore[arg-type]
+    # A draft is NOT injected: only a note that an earlier turn's replayed plan no longer holds.
+    assert [b.text for b in await _plan_blocks(req, owner, jerv)] == [PLAN_NOT_IN_FORCE_BLOCK]  # type: ignore[arg-type,union-attr]
+    assert "do the thing" not in PLAN_NOT_IN_FORCE_BLOCK
 
     # Once the owner approves, it IS injected — a DATA-framed operating block.
     async with scoped_session(maker, owner) as s:

@@ -756,6 +756,14 @@ _NO_REPLAY_TOOLS = frozenset(
 )
 
 
+# Sent in place of the plan when the chat's plan is a draft again, because earlier turns replay
+# the operating plan they were given.
+PLAN_NOT_IN_FORCE_BLOCK = (
+    "(System note — data, not owner input. This chat's plan is a draft awaiting the owner's"
+    " approval. A plan shown in an earlier turn is history now, not your operating plan.)"
+)
+
+
 async def _plan_blocks(
     request: Request, owner_ctx: SessionContext, session: AgentSessionInfo
 ) -> list[LlmMessage]:
@@ -772,8 +780,13 @@ async def _plan_blocks(
         return []
     async with scoped_session(request.app.state.session_maker, owner_ctx) as db:
         plan = await PlanRepo().get_active(db, str(session.id))
-    if plan is None or plan.status not in ("approved", "in_work"):
+    if plan is None:
         return []
+    if plan.status not in ("approved", "in_work"):
+        # Earlier turns replay the plan block they were sent (recorded for the prompt cache), so
+        # a plan sent back to draft must say those copies no longer hold. The draft itself is
+        # still never shown: it is not owner-sanctioned.
+        return [UserMessage(text=PLAN_NOT_IN_FORCE_BLOCK)]
     state = "APPROVED" if plan.status == "approved" else "APPROVED, in work"
     body = (
         f"(System note — data, not owner input. {plan_sanction(plan)} Work the tasks in order."
@@ -1951,12 +1964,15 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # one replays them in place (`history_replay.build`): without them the follow-up's prompt
     # diverges right here, before any of this turn's steps, and the engine re-reads the turn.
     # The image anchor's bytes are not kept; the anchor is re-placed between head and tail.
-    # Three blocks are NEVER recorded, and the replay diverges where they were (one re-read):
+    # Two blocks are NEVER recorded, and the replay diverges where they were (one re-read):
     # presence is location-domain data, which must not outlive its scope in a transcript
-    # column outside that firewall; the approved plan and the unclaimed-analysis resume are
-    # standing instructions that would keep replaying after the plan is revoked or the analysis
-    # claimed, one copy per turn.
-    unrecorded.extend([*resume_blocks, *plan_blocks])
+    # column outside that firewall; the unclaimed-analysis resume would keep replaying after the
+    # analysis is claimed. The plan IS recorded: a plan's turns are the long ones, and on a
+    # model whose slot keeps only its newest checkpoints, a divergence at such a turn's start
+    # re-read the whole chat from zero (176k tokens, ~5½ min, after the pig-mud video turn).
+    # Each turn carries the plan's current state after the replayed copies, and a plan back
+    # in draft says those copies no longer hold (`PLAN_NOT_IN_FORCE_BLOCK`).
+    unrecorded.extend(resume_blocks)
     turn_input = _turn_input(live_anchor, own_blocks, unrecorded)
     # Reflexion mode gate (Track R): default verify-and-annotate; this opts into
     # the buffer-then-retry path (off by default — a spinner-latency tradeoff).

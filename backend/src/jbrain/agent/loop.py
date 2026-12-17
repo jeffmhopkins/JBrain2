@@ -823,12 +823,16 @@ def _step_message(turn: LlmTurn, reasoning: str | None = None) -> AssistantMessa
 
 
 def _billable_tokens(turn: LlmTurn) -> int:
-    """A round's cost against the loop's guardrail and the tree budget: its usage less the
-    replayed reasoning, which the model re-reads every round but which is its own earlier
-    output (this turn's or an earlier turn's), already paid for once. Counting it would end a
-    long Flash-Next tool loop on `budget` well before the same work on a model that does not
-    replay."""
-    return max(turn.usage.input_tokens - turn.replayed_tokens, 0) + turn.usage.output_tokens
+    """A round's cost against the loop's guardrail and the tree budget: the prompt tokens the
+    server read fresh, plus what it wrote. The cached prefix is not counted: every round
+    re-sends the whole chat, so billing it charged a 175k-token chat ~175k a step for ~2k of
+    real work, and a good 58-step video turn ended on `budget` at 2M having read ~0.4M
+    (measured on the box, 2026-12-17). Replayed reasoning is left out too, cached or not: it
+    is the model's own earlier output, already paid for once, and counting it would end a long
+    Flash-Next tool loop well before the same work on a model that does not replay."""
+    usage = turn.usage
+    skipped = max(usage.cached_tokens, turn.replayed_tokens)
+    return max(usage.input_tokens - skipped, 0) + usage.output_tokens
 
 
 def _prompt_message(message: LlmMessage) -> dict[str, Any]:

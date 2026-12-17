@@ -4975,7 +4975,7 @@ def test_a_cloud_route_keeps_the_prose_replay_even_with_a_record(
     assert not any(getattr(m, "reasoning", "") for m in messages)
 
 
-def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
+def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -4983,8 +4983,9 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Presence is location-domain data: it must not outlive its scope in a transcript column
-    # outside that firewall. The plan and the resume are standing instructions that must not
-    # replay after the plan is revoked or the analysis claimed.
+    # outside that firewall. The resume is a standing instruction that must not replay after
+    # the analysis is claimed. The plan is recorded and replayed in place, so a long plan turn's
+    # follow-up extends the prompt instead of re-reading it from that turn's start.
     from jbrain.api import agent as agent_api
     from jbrain.llm import UserMessage
 
@@ -5009,11 +5010,12 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "where am I?"})
-    unrecorded = {"[PRESENCE: at home]", "[APPROVED PLAN]", "[UNCLAIMED ANALYSIS]"}
+    unrecorded = {"[PRESENCE: at home]", "[UNCLAIMED ANALYSIS]"}
     sent = {getattr(m, "text", "") for m in fake.stream_calls[0]["messages"]}
-    assert unrecorded <= sent
+    assert unrecorded | {"[APPROVED PLAN]"} <= sent
     tail = transcript.recorded[-1]["wire"]["input"]["tail"]
     assert not unrecorded & set(tail) and "where am I?" in tail[-1]
+    assert "[APPROVED PLAN]" in tail
 
     # The scope is gone (no presence now): nothing of the earlier turn's presence comes back.
     async def none(*_a, **_kw):  # type: ignore[no-untyped-def]
@@ -5027,8 +5029,12 @@ def test_presence_plan_and_resume_are_sent_but_never_recorded_or_replayed(
     monkeypatch.setattr(agent_api, "_pending_resume_blocks", no_blocks)
     transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
     client.post("/api/chat", json={"session_id": "sess-j", "message": "and now?"})
-    replayed = {getattr(m, "text", "") for m in fake.stream_calls[-1]["messages"]}
-    assert not unrecorded & replayed
+    replayed = [getattr(m, "text", "") for m in fake.stream_calls[-1]["messages"]]
+    assert not unrecorded & set(replayed)
+    # The earlier turn's plan block replays exactly where it was sent: before its question.
+    assert replayed.index("[APPROVED PLAN]") < next(
+        i for i, t in enumerate(replayed) if "where am I?" in t
+    )
 
 
 def _blob_request(blobs: Any = None) -> Any:
