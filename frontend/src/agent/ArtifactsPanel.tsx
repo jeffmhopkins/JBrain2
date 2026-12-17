@@ -527,7 +527,16 @@ export function ArtifactsPanel({
           <span className="sub">pad</span>
         </div>
         <div className="panel-body art-viewer">
-          <PadFileView sessionId={sessionId} name={padOpen} onChanged={rereadPad} />
+          <PadFileView
+            sessionId={sessionId}
+            name={padOpen}
+            stamp={messages.length}
+            onChanged={rereadPad}
+            onDeleted={() => {
+              setPadOpen(null);
+              rereadPad();
+            }}
+          />
         </div>
       </section>
     );

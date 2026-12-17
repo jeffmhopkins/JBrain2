@@ -854,6 +854,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "pad_read",
         "pad_write",
         "pad_edit",
+        "pad_delete",
         "web_search",
         "news_search",
         "science_search",
@@ -1395,6 +1396,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "pad_edit",
             1,
             "c5fbec2cbb9a360bb4addc9a31b0a920ccad423ad46677a30f32d7685a5ed007",
+        ),
+        "pad_delete.tool": (
+            "pad_delete",
+            1,
+            "e691bf4acddf00b74a4eaa1535b4ae53d36dc2a61049cb3cc42b46c2e4017b7b",
         ),
         "current_location.tool": (
             "current_location",

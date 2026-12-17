@@ -29,7 +29,8 @@ def upgrade() -> None:
         CREATE TABLE app.chat_pad_files (
             agent_session_id uuid NOT NULL
                 REFERENCES app.agent_sessions(id) ON DELETE CASCADE,
-            name text NOT NULL CHECK (name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
+            name text NOT NULL CHECK (name ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
+                AND name <> 'versions'),
             content text NOT NULL,
             version int NOT NULL DEFAULT 1 CHECK (version >= 1),
             updated_at timestamptz NOT NULL DEFAULT now(),
@@ -57,6 +58,13 @@ def upgrade() -> None:
         op.execute(
             f"CREATE POLICY {table}_owner ON app.{table}"
             " USING (app.is_owner()) WITH CHECK (app.is_owner())"
+        )
+        # jmolt runs as the owner (0178): without this its context could reach every chat's
+        # pad, and keep notes past its own scratchpad's guards and quota.
+        op.execute(
+            f"CREATE POLICY {table}_deny_jmolt ON app.{table} AS RESTRICTIVE"
+            " USING (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
+            " WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
         )
         op.execute(f"GRANT SELECT, INSERT, DELETE ON app.{table} TO jbrain_app")
     op.execute("GRANT UPDATE (content, version, updated_at) ON app.chat_pad_files TO jbrain_app")

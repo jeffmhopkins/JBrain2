@@ -27,6 +27,12 @@ MAX_FILE_BYTES = 1_000_000
 # Each save keeps the text it wrote as a numbered version, so an edit that went wrong is
 # undone by restoring one (owner 2026-12-17: "revisions control too"); the oldest past this go.
 MAX_VERSIONS = 20
+# What one chat's pad may hold in all, its files as they stand and each file's kept versions:
+# 24 files of 1 MB, each with 20 versions, would be half a gigabyte a chat.
+MAX_TOTAL_BYTES = 8_000_000
+MAX_HISTORY_BYTES = 6_000_000
+# The folder run_python puts earlier versions in (`versions/<name>@<n>`): never a file's name.
+RESERVED = frozenset({"versions"})
 # A plain file name: what run_python sees as a file in its working folder, so no folders,
 # and the `pad:<name>` reference reads it unambiguously.
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -37,7 +43,7 @@ class PadError(ValueError):
 
 
 def check_name(name: object) -> str:
-    if not isinstance(name, str) or not NAME.fullmatch(name):
+    if not isinstance(name, str) or not NAME.fullmatch(name) or name in RESERVED:
         raise PadError(
             "name must be a plain file name such as video.html or notes.md: letters, digits,"
             " dots, dashes and underscores, at most 64 characters, no folders."
@@ -45,17 +51,24 @@ def check_name(name: object) -> str:
     return name
 
 
-def check_put(name: str, content: str, names: set[str]) -> None:
-    """Refuse a write past the pad's limits, `names` being the files it already holds."""
-    if len(content.encode()) > MAX_FILE_BYTES:
+def check_put(name: str, content: str, sizes: dict[str, int]) -> None:
+    """Refuse a write past the pad's limits, `sizes` being the files it already holds and
+    their sizes in bytes."""
+    size = len(content.encode())
+    if size > MAX_FILE_BYTES:
         raise PadError(
             f"{name} would be over {MAX_FILE_BYTES // 1_000_000} MB; nothing was written."
             " Split it into smaller files."
         )
-    if name not in names and len(names) >= MAX_FILES:
+    if name not in sizes and len(sizes) >= MAX_FILES:
         raise PadError(
             f"The pad already holds {MAX_FILES} files, the most it may; nothing was written."
-            " Overwrite one you no longer need."
+            " pad_delete one you no longer need."
+        )
+    if sum(v for k, v in sizes.items() if k != name) + size > MAX_TOTAL_BYTES:
+        raise PadError(
+            f"The pad's files would be over {MAX_TOTAL_BYTES // 1_000_000} MB in all; nothing"
+            " was written. pad_delete what you no longer need."
         )
 
 
@@ -155,16 +168,24 @@ class PadRepo:
         """Create or replace one file, inside the pad's limits, and keep the text as its next
         version. The version it is now at; a save that changes nothing makes no new one."""
         check_name(name)
-        current = {
-            n: (text, version)
-            for n, text, version in await session.execute(
-                select(PadFile.name, PadFile.content, PadFile.version).where(
-                    PadFile.agent_session_id == chat
-                )
+        # Locked, so two saves to one file (a turn's edit, the owner's restore) can't both
+        # read version N and both write N+1.
+        sizes = {
+            n: size
+            for n, size in await session.execute(
+                select(PadFile.name, func.octet_length(PadFile.content))
+                .where(PadFile.agent_session_id == chat)
+                .with_for_update()
             )
         }
-        check_put(name, content, set(current))
-        old = current.get(name)
+        check_put(name, content, sizes)
+        old = (
+            await session.execute(
+                select(PadFile.content, PadFile.version).where(
+                    PadFile.agent_session_id == chat, PadFile.name == name
+                )
+            )
+        ).one_or_none()
         if old is not None and old[0] == content:
             return old[1]
         version = old[1] + 1 if old is not None else 1
@@ -203,4 +224,39 @@ class PadRepo:
                 PadVersion.version <= version - MAX_VERSIONS,
             )
         )
+        await self._trim_history(session, chat, name, version)
         return version
+
+    async def _trim_history(
+        self, session: AsyncSession, chat: uuid.UUID, name: str, newest: int
+    ) -> None:
+        """Past MAX_HISTORY_BYTES, the oldest versions go; the newest always stays."""
+        rows = await session.execute(
+            select(PadVersion.version, func.octet_length(PadVersion.content))
+            .where(PadVersion.agent_session_id == chat, PadVersion.name == name)
+            .order_by(PadVersion.version.desc())
+        )
+        total, cut = 0, None
+        for version, size in rows:
+            total += size
+            if total > MAX_HISTORY_BYTES and version != newest:
+                cut = version
+                break
+        if cut is not None:
+            await session.execute(
+                delete(PadVersion).where(
+                    PadVersion.agent_session_id == chat,
+                    PadVersion.name == name,
+                    PadVersion.version <= cut,
+                )
+            )
+
+    async def delete(self, session: AsyncSession, chat: uuid.UUID, name: str) -> bool:
+        """A file and its versions. Whether there was one."""
+        await session.execute(
+            delete(PadVersion).where(PadVersion.agent_session_id == chat, PadVersion.name == name)
+        )
+        result = await session.execute(
+            delete(PadFile).where(PadFile.agent_session_id == chat, PadFile.name == name)
+        )
+        return bool(getattr(result, "rowcount", 0))

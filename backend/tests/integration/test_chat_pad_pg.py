@@ -12,10 +12,11 @@ from sqlalchemy.exc import DBAPIError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from jbrain.agent.jmolt_night import jmolt_run_context
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.pad import MAX_FILES, MAX_VERSIONS, PadError, PadRepo
+from jbrain.models.pad import MAX_FILES, MAX_HISTORY_BYTES, MAX_VERSIONS, PadError, PadRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -177,3 +178,60 @@ async def test_each_save_is_a_numbered_version_and_only_the_last_are_kept(
         await s.execute(text("DELETE FROM app.agent_sessions WHERE id = :id"), {"id": chat})
     async with scoped_session(maker, owner) as s:
         assert (await s.execute(text("SELECT count(*) FROM app.chat_pad_versions"))).scalar() == 0
+
+
+async def test_jmolts_context_can_neither_read_nor_write_the_pad(maker: async_sessionmaker) -> None:
+    """jmolt runs as the owner (0178), so only the restrictive policy keeps its context off
+    every chat's pad, for the files and their versions both."""
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    async with scoped_session(maker, owner) as s:
+        await repo.put(s, chat, "a.md", "secret")
+    jmolt = jmolt_run_context(str(owner.principal_id))
+    async with scoped_session(maker, jmolt) as s:
+        for table in ("chat_pad_files", "chat_pad_versions"):
+            assert (await s.execute(text(f"SELECT count(*) FROM app.{table}"))).scalar() == 0
+    with pytest.raises(ProgrammingError):
+        async with scoped_session(maker, jmolt) as s:
+            await repo.put(s, chat, "b.md", "x")
+
+
+async def test_a_file_can_be_deleted_with_its_versions_and_versions_is_reserved(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    async with scoped_session(maker, owner) as s:
+        await repo.put(s, chat, "a.md", "one")
+        await repo.put(s, chat, "a.md", "two")
+    async with scoped_session(maker, owner) as s:
+        assert await repo.delete(s, chat, "a.md") is True
+        assert await repo.delete(s, chat, "a.md") is False
+        assert await repo.history(s, chat, "a.md") == []
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.chat_pad_files (agent_session_id, name, content)"
+                    " VALUES (:c, 'versions', 'x')"
+                ),
+                {"c": chat},
+            )
+
+
+async def test_history_is_trimmed_by_bytes_but_keeps_the_newest(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    chat = await _chat(maker, owner)
+    repo = PadRepo()
+    size = 900_000
+    async with scoped_session(maker, owner) as s:
+        for i in range(10):
+            await repo.put(s, chat, "big.txt", str(i) * size)
+        kept = await repo.history(s, chat, "big.txt")
+    assert kept[0].version == 10
+    assert sum(e.size for e in kept) <= MAX_HISTORY_BYTES
+    assert len(kept) == MAX_HISTORY_BYTES // size

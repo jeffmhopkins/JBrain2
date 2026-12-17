@@ -77,4 +77,24 @@ describe("the pad in the Artifacts panel", () => {
     fireEvent.click(screen.getByText("Changes"));
     expect(await screen.findByText("No changes from v1.")).toBeInTheDocument();
   });
+
+  it("deletes a file on a second tap, and reads again as the chat moves on", async () => {
+    const versions = vi.spyOn(api, "padVersions").mockResolvedValue([file(1)]);
+    vi.spyOn(api, "readPad").mockResolvedValue({ name: "video.html", version: 1, content: "x" });
+    const del = vi.spyOn(api, "deletePad").mockResolvedValue();
+    const deleted = vi.fn();
+    const { rerender } = render(
+      <PadFileView sessionId="s1" name="video.html" stamp={1} onDeleted={deleted} />,
+    );
+    await screen.findByText("x");
+    // One version: nothing to compare, so Changes stays off.
+    expect(screen.getByText("Changes")).toBeDisabled();
+    rerender(<PadFileView sessionId="s1" name="video.html" stamp={2} onDeleted={deleted} />);
+    await waitFor(() => expect(versions).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByText("Delete"));
+    expect(del).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Delete file?"));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("s1", "video.html"));
+    await waitFor(() => expect(deleted).toHaveBeenCalled());
+  });
 });

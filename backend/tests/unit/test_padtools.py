@@ -29,12 +29,18 @@ from jbrain.agent.readtools import TOOLS_DIR
 from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import load_registry
 from jbrain.db.session import SessionContext
-from jbrain.models.pad import MAX_FILE_BYTES, MAX_FILES, PadError, check_name
+from jbrain.models.pad import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_TOTAL_BYTES,
+    PadError,
+    check_name,
+)
 from jbrain.pysandbox import PySandboxClient
 from tests.unit.pad_fakes import FakePad
 
 CHAT = uuid.uuid4()
-PAD_TOOLS = ("pad_read", "pad_write", "pad_edit")
+PAD_TOOLS = ("pad_read", "pad_write", "pad_edit", "pad_delete")
 
 
 @asynccontextmanager
@@ -48,11 +54,14 @@ def _session(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pythontools, "scoped_session", _no_db)
 
 
-def _ctx(chat: uuid.UUID | None = CHAT) -> ToolContext:
+def _ctx(
+    chat: uuid.UUID | None = CHAT, tools: frozenset[str] = frozenset(PAD_TOOLS)
+) -> ToolContext:
     return ToolContext(
         session=SessionContext(principal_id="p", principal_kind="owner"),
         scopes=(),
         agent_session_id=str(chat) if chat else None,
+        agent_tools=tools,
     )
 
 
@@ -292,6 +301,7 @@ async def test_run_python_without_the_pad_sends_no_files() -> None:
     ("body", "said"),
     [
         ({"ok": True}, "older and returned no files"),
+        ({"ok": False, "error": "TimeoutError"}, "failed before its files came back"),
         ({"ok": True, "files": {}}, "no file was made or changed"),
         ({"ok": True, "files": {"x.md": "y" * (MAX_FILE_BYTES + 1)}}, "nothing was saved"),
     ],
@@ -307,6 +317,9 @@ async def test_run_python_with_the_pad_outside_a_chat_runs_nothing() -> None:
     seen: list[dict] = []
     run = build_python_handlers(_sandbox(seen, {"ok": True}), object(), FakePad())["run_python"]  # type: ignore[arg-type]
     assert "needs a chat with a pad" in str(await run({"code": "pass", "pad": True}, _ctx(None)))
+    # A persona without pad_read has no pad, though it holds run_python.
+    no_pad = _ctx(tools=frozenset({"run_python"}))
+    assert "needs a chat with a pad" in str(await run({"code": "pass", "pad": True}, no_pad))
     assert not seen
 
 
@@ -370,3 +383,62 @@ async def test_run_python_reads_earlier_versions_beside_the_pad() -> None:
     assert "no 'v.html@9'" in out and len(seen) == 1
     out = str(await run({"code": "pass", "versions": ["v.html"]}, _ctx()))
     assert "give name@N" in out and len(seen) == 1
+
+
+async def test_a_persona_without_the_pad_cannot_reach_it_through_a_reference() -> None:
+    pad = FakePad()
+    pad.files[CHAT] = {"secret.md": "kept"}
+
+    async def tool(arguments: dict, ctx: ToolContext) -> dict:
+        return arguments
+
+    wrapped = with_pad_refs("t", tool, None, pad)  # type: ignore[arg-type]
+    args = {"text": "pad:secret.md"}
+    assert await wrapped(args, _ctx(tools=frozenset({"t"}))) is args
+    assert await wrapped(args, _ctx()) == {"text": "kept"}
+
+
+def test_tools_whose_name_is_a_pad_file_are_never_expanded() -> None:
+    async def tool(arguments: dict, ctx: ToolContext) -> dict:
+        return arguments
+
+    for name in ("pad_read", "pad_edit", "pad_delete"):
+        assert with_pad_refs(name, tool, None, FakePad()) is tool  # type: ignore[arg-type]
+    assert with_pad_refs("pad_write", tool, None, FakePad()) is not tool  # type: ignore[arg-type]
+
+
+async def test_an_edit_that_changes_nothing_says_so() -> None:
+    pad = FakePad()
+    tools = _tools(pad)
+    await tools["pad_write"]({"name": "n.md", "content": "same"}, _ctx())
+    out = str(
+        await tools["pad_edit"](
+            {"name": "n.md", "edits": [{"find": "same", "replace": "same"}]}, _ctx()
+        )
+    )
+    assert out.startswith("n.md is unchanged (version 1)")
+
+
+async def test_delete_takes_the_file_and_its_versions() -> None:
+    pad = FakePad()
+    tools = _tools(pad)
+    await tools["pad_write"]({"name": "d.md", "content": "one"}, _ctx())
+    await tools["pad_write"]({"name": "d.md", "content": "two"}, _ctx())
+    assert await tools["pad_delete"]({"name": "d.md"}, _ctx()) == "Deleted d.md and its versions."
+    assert "d.md" not in pad.files[CHAT] and (CHAT, "d.md") not in pad.versions
+    assert "nothing was deleted" in await tools["pad_delete"]({"name": "d.md"}, _ctx())
+    assert "this turn has none" in await tools["pad_delete"]({"name": "d.md"}, _ctx(None))
+
+
+async def test_the_pad_has_a_budget_in_all_and_versions_is_not_a_name() -> None:
+    pad = FakePad()
+    tools = _tools(pad)
+    big = "x" * MAX_FILE_BYTES
+    for i in range(MAX_TOTAL_BYTES // MAX_FILE_BYTES):
+        await tools["pad_write"]({"name": f"f{i}", "content": big}, _ctx())
+    out = str(await tools["pad_write"]({"name": "one-more", "content": "y"}, _ctx()))
+    assert "over 8 MB in all" in out and "one-more" not in pad.files[CHAT]
+    # Rewriting a file counts its new size, not both.
+    assert "Wrote f0" in str(await tools["pad_write"]({"name": "f0", "content": big}, _ctx()))
+    with pytest.raises(PadError):
+        check_name("versions")

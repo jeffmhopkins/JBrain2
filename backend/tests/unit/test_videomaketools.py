@@ -171,6 +171,7 @@ class Rig:
             scopes=(),
             agent_session_id=str(chat) if chat else None,
             can_see_images=see,
+            agent_tools=frozenset({"pad_read"}),
             emit_progress=lambda d, t, _p, label: self.progress.append((d, t, label)),
         )
 
@@ -641,7 +642,11 @@ async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() ->
     assert f"Draft {draft.id}" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "2 scenes"
     # The page is not poured into the context, but it is in the pad to read and edit.
-    assert rig.pad.files[CHAT][f"video-{str(draft.id)[:8]}.html"] == PAGE
+    name = f"video-{str(row.id)[:8]}.html"
+    assert rig.pad.files[CHAT][name] == PAGE
+    # Reading it again is the same file, not another one filling the pad.
+    await rig.call("read_video", {"video_id": str(row.id)[:8]})
+    assert list(rig.pad.files[CHAT]) == [name]
 
 
 async def test_read_video_keeps_to_this_chat() -> None:

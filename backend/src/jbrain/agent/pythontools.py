@@ -30,7 +30,7 @@ import structlog
 
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import chat_of
+from jbrain.agent.padtools import chat_of, has_pad
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import PadError, PadRepo, line_count
 from jbrain.pysandbox import (
@@ -223,7 +223,7 @@ def build_python_handlers(
         ctx: ToolContext, wanted: list[str]
     ) -> tuple[uuid.UUID, dict[str, str], dict[str, str]] | str:
         chat = chat_of(ctx)
-        if maker is None or chat is None:
+        if maker is None or chat is None or not has_pad(ctx):
             return "pad: true needs a chat with a pad; this one has none, so nothing ran."
         old: dict[str, str] = {}
         async with scoped_session(maker, ctx.session) as session:
@@ -244,6 +244,8 @@ def build_python_handlers(
         return chat, files, old
 
     async def save_pad(ctx: ToolContext, chat: uuid.UUID, ran: Ran) -> str:
+        if ran.files is None and ran.error:
+            return "pad: the run failed before its files came back, so nothing was saved."
         if ran.files is None:
             return (
                 "pad: the sandbox on this box is older and returned no files, so nothing was"

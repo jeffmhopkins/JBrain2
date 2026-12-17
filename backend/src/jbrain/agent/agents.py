@@ -198,6 +198,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "pad_read",
         "pad_write",
         "pad_edit",
+        "pad_delete",
         # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",

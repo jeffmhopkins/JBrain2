@@ -146,6 +146,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "pad_read",
             "pad_write",
             "pad_edit",
+            "pad_delete",
             "grokipedia",
             "public_records",
             "portal_search",

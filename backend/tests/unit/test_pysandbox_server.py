@@ -441,6 +441,7 @@ def test_a_symlink_out_of_the_scratch_is_never_read_back(tmp_path: Path) -> None
         ({".env": "a"}, "not a plain file name"),
         ({"big.txt": "x" * 1_000_001}, "over 1 MB"),
         ({f"f{i}": "x" for i in range(25)}, "at most 24 files"),
+        ({"versions": "a"}, "not a plain file name"),
     ],
 )
 def test_bad_pad_files_are_refused_before_anything_runs(files: dict, said: str) -> None:
@@ -465,3 +466,69 @@ def test_earlier_versions_sit_in_a_folder_that_is_never_read_back(tmp_path: Path
     assert "not a file@version" in server._refuse_versions({"../x@1": "a"})
     assert "not a file@version" in server._refuse_versions({"v.html": "a"})
     assert server._refuse_versions(None) is None
+
+
+def test_a_hard_link_or_a_non_file_is_never_read_back(tmp_path: Path) -> None:
+    """A hard link to a file outside the scratch passes O_NOFOLLOW; its link count gives it
+    away."""
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not yours")
+    (scratch / "hard.txt").hardlink_to(secret)
+    (scratch / "dir").mkdir()
+    assert server._changed_files(str(scratch), {}) == {}
+
+
+def test_line_endings_round_trip_unchanged(tmp_path: Path) -> None:
+    server = _load_server()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    sent = {"crlf.txt": "a\r\nb\r\n"}
+    server._place(str(scratch), sent, None)
+    assert server._changed_files(str(scratch), sent) == {}
+    assert (scratch / "crlf.txt").read_bytes() == b"a\r\nb\r\n"
+
+
+def _fake_proc(root: Path, pid: int, ppid: int, uid: int) -> None:
+    folder = root / str(pid)
+    folder.mkdir()
+    (folder / "stat").write_text(f"{pid} (py thon) S {ppid} 0 0")
+    (folder / "status").write_text(f"Name:\tpython\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+
+
+def test_the_sweep_kills_this_uids_strays_but_never_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before a pad run's files land and after it ends, nothing else of the sandbox's uid may
+    be alive to read them: not a run still going, not a fork an earlier one left behind."""
+    server = _load_server()
+    me, uid = 500, 65534
+    monkeypatch.setattr(server.os, "getpid", lambda: me)
+    monkeypatch.setattr(server.os, "getuid", lambda: uid)
+    _fake_proc(tmp_path, 1, 0, uid)  # the server's parent (uvicorn as pid 1)
+    _fake_proc(tmp_path, me, 1, uid)
+    _fake_proc(tmp_path, 700, 1, uid)  # a fork a run left behind
+    _fake_proc(tmp_path, 701, 700, uid)
+    _fake_proc(tmp_path, 800, 1, 0)  # another uid's: not ours to touch
+    (tmp_path / "self").mkdir()
+    killed: list[int] = []
+    assert server.sweep(str(tmp_path), lambda pid, _sig: killed.append(pid)) == 2
+    assert sorted(killed) == [700, 701]
+
+
+async def test_a_pad_run_holds_every_slot_and_a_plain_run_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _load_server()
+    total = server.MAX_CONCURRENT
+    assert await server._take_slots(1) == 1
+    monkeypatch.setattr(server, "PAD_QUEUE_TIMEOUT_SECONDS", 0.05)
+    # One slot is out, so a pad run cannot hold the box alone: it waits, then gives back what
+    # it took rather than sitting on half the slots.
+    assert await server._take_slots(total) == 0
+    server._slots.release()
+    assert await server._take_slots(total) == total
+    for _ in range(total):
+        server._slots.release()

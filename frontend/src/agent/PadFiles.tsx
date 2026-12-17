@@ -4,7 +4,7 @@
 // script. They live in the database, not the transcript, so the panel reads them from the
 // pad routes, again whenever the chat moves on. A file opens as a numbered listing colored by
 // its extension, with its kept versions: pick one to read it, see what changed from the one
-// before, or restore it (a restore is a new version, so nothing is lost).
+// before, restore it (a restore is a new version, so nothing is lost), or delete the file.
 //
 // SAFETY: the text is the model's, so it reaches the DOM only as text, through the same
 // hast-to-React walk the chat's code blocks use (`codeBlock.tsx`), never innerHTML.
@@ -107,12 +107,18 @@ function Listing({ code, lang }: { code: string; lang: FenceLang }): ReactNode {
 export function PadFileView({
   sessionId,
   name,
+  stamp = 0,
   onChanged,
+  onDeleted,
 }: {
   sessionId: string;
   name: string;
+  /** Changes as the chat moves on, so a file the agent edits while open is read again. */
+  stamp?: number;
   /** A restore made a new version: the shelf's rows re-read. */
   onChanged?: (() => void) | undefined;
+  /** The file is gone: the panel goes back to the shelf. */
+  onDeleted?: (() => void) | undefined;
 }): ReactNode {
   const [versions, setVersions] = useState<PadFile[]>([]);
   // null: the file as it stands.
@@ -122,8 +128,10 @@ export function PadFileView({
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [copied, setCopied] = useState(false);
+  // Delete takes two taps: the first arms it, so a stray tap never loses a file.
+  const [armed, setArmed] = useState(false);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-reads after a restore
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick and stamp are re-read triggers
   useEffect(() => {
     let live = true;
     api.padVersions(sessionId, name).then(
@@ -137,18 +145,21 @@ export function PadFileView({
     return () => {
       live = false;
     };
-  }, [sessionId, name, tick]);
+  }, [sessionId, name, tick, stamp]);
 
   const newest = versions[0]?.version ?? null;
   const shown = version ?? newest;
   // The version before the one shown, among those kept: what "Changes" compares against.
   const before = versions.find((v) => shown !== null && v.version < shown)?.version ?? null;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-reads after a restore
+  // What "Changes" compares against, or none: with no earlier version there is nothing to
+  // diff, so the toggle reads as off rather than stuck on.
+  const diff = changes && before !== null ? before : undefined;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick and stamp are re-read triggers
   useEffect(() => {
     let live = true;
     setError("");
-    const diff = changes && before !== null ? before : undefined;
     api.readPad(sessionId, name, version ?? undefined, diff).then(
       (got) => {
         if (live) setText(got);
@@ -160,7 +171,7 @@ export function PadFileView({
     return () => {
       live = false;
     };
-  }, [sessionId, name, version, changes, before, tick]);
+  }, [sessionId, name, version, diff, tick, stamp]);
 
   const restore = () => {
     if (version === null) return;
@@ -172,6 +183,18 @@ export function PadFileView({
         onChanged?.();
       },
       () => setError("The version could not be restored."),
+    );
+  };
+
+  const remove = () => {
+    if (!armed) {
+      setArmed(true);
+      return;
+    }
+    setArmed(false);
+    api.deletePad(sessionId, name).then(
+      () => onDeleted?.(),
+      () => setError("The file could not be deleted."),
     );
   };
 
@@ -208,8 +231,8 @@ export function PadFileView({
         </select>
         <button
           type="button"
-          className={`art-find-keep${changes ? " on" : ""}`}
-          aria-pressed={changes}
+          className={`art-find-keep${diff !== undefined ? " on" : ""}`}
+          aria-pressed={diff !== undefined}
           disabled={before === null}
           onClick={() => setChanges((c) => !c)}
         >
@@ -225,6 +248,14 @@ export function PadFileView({
             Restore v{version}
           </button>
         )}
+        <button
+          type="button"
+          className="art-find-keep"
+          onClick={remove}
+          onBlur={() => setArmed(false)}
+        >
+          {armed ? "Delete file?" : "Delete"}
+        </button>
       </div>
       {error && <div className="panel-empty">{error}</div>}
       {!error && text && showingDiff && text.content === "" && (

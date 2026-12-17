@@ -33,7 +33,7 @@ import structlog
 
 from jbrain.agent.chat_images import model_view
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.padtools import EditError, apply_edits
+from jbrain.agent.padtools import EditError, apply_edits, has_pad
 from jbrain.db.session import scoped_session
 from jbrain.models.pad import PadError, PadRepo
 from jbrain.models.video import (
@@ -439,6 +439,8 @@ def build_video_make_handlers(
     async def to_pad(ctx: ToolContext, chat: uuid.UUID, key: uuid.UUID, page: str, by: str) -> str:
         """Put a page the model never wrote (or must now fix by hand) in the chat's pad, so it
         reads and edits the real text instead of recalling it; the sentence says where."""
+        if not has_pad(ctx):
+            return ""
         name = f"video-{str(key)[:8]}.html"
         try:
             async with scoped_session(maker, ctx.session) as session:
@@ -780,7 +782,9 @@ def build_video_make_handlers(
             f"Draft {draft.id} holds its page: revise it with check_video draft_id + edits (or"
             " html from the pad) and render it with make_video. The page itself is not shown"
             " here."
-            + await to_pad(ctx, chat, draft.id, page, f"read_video {str(row.id)[:8]}")
+            # Keyed by the video, so reading it again is a new version of one file, not
+            # another file filling the pad.
+            + await to_pad(ctx, chat, row.id, page, f"read_video {str(row.id)[:8]}")
             + (
                 f" For a {row.recipe} video, make_video recipe={row.recipe} with changed params"
                 " is simpler."

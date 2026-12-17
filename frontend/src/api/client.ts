@@ -9315,6 +9315,14 @@ export const api = {
     return (await (await request(path, jsonInit("POST", { version }))).json()) as PadFile;
   },
 
+  /** Delete a pad file and every kept version of it. */
+  async deletePad(sessionId: string, name: string): Promise<void> {
+    await request(
+      `/api/sessions/${encodeURIComponent(sessionId)}/pad/${encodeURIComponent(name)}`,
+      { method: "DELETE" },
+    );
+  },
+
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/transcript`);
     return (await response.json()) as TranscriptTurn[];

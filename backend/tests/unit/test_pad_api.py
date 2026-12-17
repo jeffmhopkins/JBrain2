@@ -48,6 +48,7 @@ def test_pad_routes_require_the_owner(client: TestClient, pad: FakePad) -> None:
     assert client.get(f"/api/sessions/{CHAT}/pad/video.html").status_code == 401
     restore = client.post(f"/api/sessions/{CHAT}/pad/video.html/restore", json={"version": 1})
     assert restore.status_code == 401
+    assert client.delete(f"/api/sessions/{CHAT}/pad/video.html").status_code == 401
     assert pad.files[CHAT]["video.html"] == "two\n"
 
 
@@ -91,3 +92,20 @@ def test_missing_things_are_404(
     gone = client.post(f"/api/sessions/{CHAT}/pad/video.html/restore", json={"version": 9})
     assert gone.status_code == 404
     assert client.get(f"/api/sessions/{uuid.uuid4()}/pad").json() == []
+
+
+def test_owner_deletes_a_pad_file(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    pad: FakePad,
+) -> None:
+    login(client, repo)
+    assert client.delete(f"/api/sessions/{CHAT}/pad/video.html").status_code == 204
+    assert client.get(f"/api/sessions/{CHAT}/pad").json() == []
+    assert client.delete(f"/api/sessions/{CHAT}/pad/video.html").status_code == 404
+
+
+def test_a_huge_diff_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sessions_api, "MAX_PAD_DIFF_CHARS", 100)
+    out = sessions_api._pad_diff("f", "a\n" * 200, "b\n" * 200, 1, 2)
+    assert len(out) < 200 and "more characters]" in out

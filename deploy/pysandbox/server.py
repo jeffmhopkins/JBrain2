@@ -39,6 +39,7 @@ import re
 import resource
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -85,6 +86,15 @@ PAD_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # Earlier versions the code asked for, as `versions/<name>@<n>`: there to read and copy from,
 # never read back, since only the top level of the scratch returns to the pad.
 VERSION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}@[0-9]{1,6}")
+# A run handed a chat's pad holds the box alone. The runner's own guards are a convenience,
+# not a wall (a snippet can fork past them and outlive its run), so a run with pad files
+# waits for every slot, and when the sweep is on (the image sets it) every other process
+# of this uid is killed before the files land and after the run ends: no other run, and
+# nothing an earlier one left behind, can read the files or rewrite them before they go
+# back. Off outside the container, where this uid is the developer's own.
+SWEEP = os.environ.get("PYSANDBOX_SWEEP") == "1"
+PAD_QUEUE_TIMEOUT_SECONDS = 30.0
+_pad_lock = asyncio.Lock()
 MAX_PAD_FILES = 24
 MAX_PAD_FILE_BYTES = 1_000_000
 
@@ -136,7 +146,9 @@ async def _kill_group(process: asyncio.subprocess.Process) -> None:
     interpreter — the exact case a timeout catches — cannot be relied on to run a handler,
     and a sandbox that asks nicely is one that leaks processes."""
     try:
-        os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        # The child is its group's leader (`setsid`), so its pid IS the group id, which holds
+        # after the child itself is reaped and `getpgid` would no longer find it.
+        os.killpg(process.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass  # already gone
     try:
@@ -156,14 +168,72 @@ async def run(request: RunRequest) -> RunResponse:
     if (refused := _refuse_files(request.files) or _refuse_versions(request.versions)) is not None:
         return RunResponse(error=refused)
     timeout = min(request.timeout_seconds, MAX_TIMEOUT_SECONDS)
-    try:
-        await asyncio.wait_for(_slots.acquire(), timeout=QUEUE_TIMEOUT_SECONDS)
-    except TimeoutError:
+    alone = request.files is not None or bool(request.versions)
+    held = await _take_slots(MAX_CONCURRENT if alone else 1)
+    if held == 0:
         return RunResponse(error="BusyError: the sandbox is busy — try again in a moment")
     try:
         return await _execute(request.code, timeout, request.files, request.versions)
     finally:
-        _slots.release()
+        for _ in range(held):
+            _slots.release()
+
+
+async def _take_slots(count: int) -> int:
+    """`count` slots, or none. All of them for a pad run, taken under one lock so two pad
+    runs never each hold half."""
+    if count == 1:
+        try:
+            await asyncio.wait_for(_slots.acquire(), timeout=QUEUE_TIMEOUT_SECONDS)
+        except TimeoutError:
+            return 0
+        return 1
+    held = 0
+    try:
+        async with asyncio.timeout(PAD_QUEUE_TIMEOUT_SECONDS), _pad_lock:
+            while held < count:
+                await _slots.acquire()
+                held += 1
+    except TimeoutError:
+        for _ in range(held):
+            _slots.release()
+        return 0
+    return held
+
+
+def _ancestors(pid: int, proc: str = "/proc") -> set[int]:
+    seen: set[int] = set()
+    while pid > 0 and pid not in seen:
+        seen.add(pid)
+        try:
+            stat = Path(proc, str(pid), "stat").read_text()
+        except OSError:
+            break
+        pid = int(stat.rsplit(")", 1)[1].split()[1])
+    return seen
+
+
+def sweep(proc: str = "/proc", kill=os.kill) -> int:  # type: ignore[no-untyped-def]
+    """SIGKILL every process of this uid but the server and its ancestors: what a run left
+    running, a healthcheck at worst (it is retried). How many it killed."""
+    keep = _ancestors(os.getpid(), proc)
+    uid = str(os.getuid())
+    killed = 0
+    for entry in os.listdir(proc):
+        if not entry.isdigit() or int(entry) in keep:
+            continue
+        try:
+            status = Path(proc, entry, "status").read_text()
+        except OSError:
+            continue
+        line = next((ln for ln in status.splitlines() if ln.startswith("Uid:")), "")
+        if uid in line.split()[1:2]:
+            try:
+                kill(int(entry), signal.SIGKILL)
+                killed += 1
+            except (ProcessLookupError, PermissionError):
+                pass
+    return killed
 
 
 def _refuse_files(files: dict[str, str] | None) -> str | None:
@@ -172,7 +242,7 @@ def _refuse_files(files: dict[str, str] | None) -> str | None:
     if len(files) > MAX_PAD_FILES:
         return f"ValueError: at most {MAX_PAD_FILES} files"
     for name, text in files.items():
-        if not PAD_NAME.fullmatch(name):
+        if not PAD_NAME.fullmatch(name) or name == "versions":
             return f"ValueError: {name!r} is not a plain file name"
         if len(text.encode("utf-8")) > MAX_PAD_FILE_BYTES:
             return f"ValueError: {name} is over {MAX_PAD_FILE_BYTES // 1_000_000} MB"
@@ -194,23 +264,36 @@ def _refuse_versions(versions: dict[str, str] | None) -> str | None:
 
 def _changed_files(scratch: str, sent: dict[str, str]) -> dict[str, str]:
     """The plain-named text files in the scratch directory that the code made or changed.
-    Anything else it left there (a folder, a binary, an oversized file) stays behind with the
-    scratch: the pad holds text."""
+    Anything else it left there (a folder, a link, a binary, an oversized file) stays behind
+    with the scratch: the pad holds text. Opened without following a link and checked on the
+    open descriptor, so nothing swapped in between the check and the read is read."""
     changed: dict[str, str] = {}
-    for entry in sorted(os.scandir(scratch), key=lambda e: e.name):
-        if not PAD_NAME.fullmatch(entry.name) or not entry.is_file(follow_symlinks=False):
+    for name in sorted(os.listdir(scratch)):
+        if not PAD_NAME.fullmatch(name):
             continue
-        if entry.stat(follow_symlinks=False).st_size > MAX_PAD_FILE_BYTES:
-            continue
-        try:
-            text = Path(entry.path).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        if sent.get(entry.name) != text:
-            changed[entry.name] = text
+        text = _read_plain(os.path.join(scratch, name))
+        if text is not None and sent.get(name) != text:
+            changed[name] = text
         if len(changed) >= MAX_PAD_FILES:
             break
     return changed
+
+
+def _read_plain(path: str) -> str | None:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_PAD_FILE_BYTES:
+        os.close(fd)
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        try:
+            # Bytes as written: a file's \r\n must not read back as \n and look changed.
+            return handle.read(MAX_PAD_FILE_BYTES + 1).decode("utf-8")
+        except UnicodeDecodeError:
+            return None
 
 
 async def _execute(
@@ -220,12 +303,15 @@ async def _execute(
     versions: dict[str, str] | None = None,
 ) -> RunResponse:
     started = time.monotonic()
+    pad = files is not None or bool(versions)
+    if pad and SWEEP:
+        sweep()
     scratch = tempfile.mkdtemp(prefix="run-", dir=tempfile.gettempdir())
-    _place(scratch, files, versions)
     # Outside the scratch directory the child's filesystem guard confines the code to, so a
     # snippet cannot overwrite the envelope that reports on it.
     result_path = f"{scratch}.json"
     try:
+        _place(scratch, files, versions)
         process = await asyncio.create_subprocess_exec(
             # -I: isolated mode — no user site-packages, no PYTHON* environment, no cwd on
             # sys.path. The last of those matters most: without it a file the snippet wrote
@@ -245,13 +331,19 @@ async def _execute(
         try:
             await asyncio.wait_for(process.communicate(code.encode("utf-8")), timeout=timeout)
         except TimeoutError:
-            await _kill_group(process)
-            return RunResponse(
+            response = RunResponse(
                 error=f"TimeoutError: the code ran longer than {timeout:g}s and was stopped",
                 duration_ms=_elapsed(started),
             )
-        response = _read_result(result_path, process.returncode, started)
+        else:
+            response = _read_result(result_path, process.returncode, started)
+        # Whatever the run started goes with it, on a clean exit too, before its files are
+        # read back: nothing it left running can change them after they are read.
+        await _kill_group(process)
+        if pad and SWEEP:
+            sweep()
         if files is not None:
+            # What it wrote before a timeout or an error is work too.
             response.files = _changed_files(scratch, files)
         return response
     finally:
@@ -261,11 +353,13 @@ async def _execute(
 
 def _place(scratch: str, files: dict[str, str] | None, versions: dict[str, str] | None) -> None:
     for name, text in (files or {}).items():
-        Path(scratch, name).write_text(text, encoding="utf-8")
+        Path(scratch, name).write_bytes(text.encode("utf-8"))
     if versions:
-        Path(scratch, "versions").mkdir()
+        # `versions` is not a name a pad file may take (jbrain.models.pad), so this folder
+        # never meets one.
+        Path(scratch, "versions").mkdir(exist_ok=True)
         for name, text in versions.items():
-            Path(scratch, "versions", name).write_text(text, encoding="utf-8")
+            Path(scratch, "versions", name).write_bytes(text.encode("utf-8"))
 
 
 def _read_result(result_path: str, returncode: int | None, started: float) -> RunResponse:

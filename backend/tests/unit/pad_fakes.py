@@ -48,7 +48,7 @@ class FakePad:
     ) -> int:
         check_name(name)
         mine = self.files.setdefault(chat, {})
-        check_put(name, content, set(mine))
+        check_put(name, content, {n: len(t.encode()) for n, t in mine.items()})
         kept = self.versions.setdefault((chat, name), {})
         latest = max(kept, default=0)
         if mine.get(name) == content:
@@ -59,3 +59,7 @@ class FakePad:
         for old in [v for v in kept if v <= latest + 1 - MAX_VERSIONS]:
             del kept[old]
         return latest + 1
+
+    async def delete(self, _s: object, chat: uuid.UUID, name: str) -> bool:
+        self.versions.pop((chat, name), None)
+        return self.files.get(chat, {}).pop(name, None) is not None

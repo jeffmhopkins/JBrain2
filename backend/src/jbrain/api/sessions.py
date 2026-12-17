@@ -7,6 +7,7 @@ runs as the full-scope owner — the narrowing applies to a session's tool reads
 not to the session list.
 """
 
+import asyncio
 import contextlib
 import difflib
 import uuid
@@ -35,7 +36,7 @@ from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_prefix, local_catalog, slot_roles
 from jbrain.llm.router import TASK_DEFAULTS, spec_on_engine
-from jbrain.models.pad import PadEntry, PadRepo
+from jbrain.models.pad import PadEntry, PadError, PadRepo
 
 log = structlog.get_logger()
 
@@ -402,6 +403,26 @@ class PadRestore(BaseModel):
     version: int = Field(ge=1)
 
 
+# What the panel's Changes view shows: past this the diff is cut, never sent whole.
+MAX_PAD_DIFF_CHARS = 400_000
+
+
+def _pad_diff(name: str, old: str, new: str, before: int, after: int) -> str:
+    changes = "".join(
+        difflib.unified_diff(
+            old.splitlines(keepends=True),
+            new.splitlines(keepends=True),
+            f"{name} version {before}",
+            f"{name} version {after}",
+            n=3,
+        )
+    )
+    if len(changes) <= MAX_PAD_DIFF_CHARS:
+        return changes
+    cut = changes[:MAX_PAD_DIFF_CHARS].rsplit("\n", 1)[0]
+    return cut + f"\n[the diff goes on for {len(changes) - len(cut)} more characters]\n"
+
+
 def _chat_key(session_id: str) -> uuid.UUID:
     try:
         return uuid.UUID(session_id)
@@ -455,16 +476,11 @@ async def read_pad(
         old = await repo.get_version(db, chat, name, diff) if diff is not None else None
     if text is None or (diff is not None and old is None):
         raise HTTPException(status_code=404, detail="no such file")
-    if old is None:
+    if old is None or diff is None:
         return PadTextOut(name=name, version=version, content=text)
-    changes = difflib.unified_diff(
-        old.splitlines(keepends=True),
-        text.splitlines(keepends=True),
-        f"{name} version {diff}",
-        f"{name} version {version}",
-        n=3,
-    )
-    return PadTextOut(name=name, version=version, content="".join(changes), diff_from=diff)
+    # Off the event loop: two 1 MB files can take difflib a while, and nothing else should wait.
+    changes = await asyncio.to_thread(_pad_diff, name, old, text, diff, version)
+    return PadTextOut(name=name, version=version, content=changes, diff_from=diff)
 
 
 @router.post("/{session_id}/pad/{name}/restore")
@@ -479,9 +495,22 @@ async def restore_pad(
         text = await repo.get_version(db, chat, name, body.version)
         if text is None:
             raise HTTPException(status_code=404, detail="no such version")
-        await repo.put(db, chat, name, text, f"restored v{body.version}")
+        try:
+            await repo.put(db, chat, name, text, f"restored v{body.version}")
+        except PadError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         entry = next(e for e in await repo.list(db, chat) if e.name == name)
     return PadFileOut.of(entry)
+
+
+@router.delete("/{session_id}/pad/{name}", status_code=204)
+async def delete_pad(request: Request, principal: PrincipalDep, session_id: str, name: str) -> None:
+    """Delete a pad file and its versions: the owner clearing what the agent no longer needs."""
+    chat = _chat_key(session_id)
+    async with scoped_session(request.app.state.session_maker, ctx_for(principal)) as db:
+        gone = await PadRepo().delete(db, chat, name)
+    if not gone:
+        raise HTTPException(status_code=404, detail="no such file")
 
 
 def turn_out(t: TurnRecord) -> TurnOut:
