@@ -61,6 +61,8 @@ _RETIRED = {
     "sdr_listen",
     "sdr_stop",
     "sdr_aprs_logging",
+    "read_plan",
+    "task_note",
 }
 
 
@@ -287,7 +289,6 @@ _AUTHORS_BRIEF = {
     "read_labs",
     "read_list",
     "read_lists",
-    "read_plan",
     "recall",
     "remember",
     "remove_external_video",
@@ -314,7 +315,6 @@ _AUTHORS_BRIEF = {
     "where_was_i",
     "plan",
     "update_task",
-    "task_note",
     "save_report",
     "write_document",
     "news_briefing",

@@ -922,10 +922,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "remove_research_report",
         # jerv's per-conversation planning tools are `web`-classed (jerv-only), over the
         # owner-only agent_session_plans table, never offered to the curator wildcard.
-        "read_plan",
         "plan",
         "update_task",
-        "task_note",
         "save_report",
         # write_document is `web`-classed (jerv-only): a Markdown document as a chat artifact.
         "write_document",
@@ -1780,28 +1778,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "929e5c7f2db8bd613c4a96825eaa3d7e23098c1f6d561f01195b0b39f0939543",
         ),
         # v2 and the two below are JERV_PLANS_AND_TASKS_PLAN.md P1: the plan as tasks.
-        "read_plan.tool": (
-            "read_plan",
-            2,
-            "4d5bc258625ce8d7c8c5650e73b7d6e4d07ddf4eb05b52c3bb4496dd50786750",
-        ),
         # v5: call it again as each task finishes, so the card keeps up with the work.
         "plan.tool": (
             "plan",
-            7,
-            "6b28d2cfb9c1479ca77508449b908254273055d2934304a66b7b93e33109ca31",
+            8,
+            "e54df86199652cc299cce8c0c39c8185e632c1d8e3882cd423225012aca601f6",
         ),
         # v1: one task moved without resending the list — status, a progress line, sub-tasks
-        # (owner, 2026-12-15: sub-tasks and statuses need no approval).
+        # (owner, 2026-12-15: sub-tasks and statuses need no approval). v2 takes `note` (T1
+        # folded task_note in), and plan v8 reads the plan back when given nothing to save.
         "update_task.tool": (
             "update_task",
-            1,
-            "49907e2b3db7362e90570906b396e9d112a2d7253919dddbeaaeb264908c31fa",
-        ),
-        "task_note.tool": (
-            "task_note",
-            1,
-            "584291701ccb4440c4653d16290fa302e986b489ea555f6d63e0f87ba079e307",
+            2,
+            "1b3545e55efd9e29c073742d18687a7e55b0e3df99bb72634a1fd6193e993773",
         ),
         "save_report.tool": (
             "save_report",

@@ -162,9 +162,6 @@ AUTHORED: dict[str, str] = {
         "Re-read a page you already fetched this chat, or keep reading a long one from where "
         "you stopped."
     ),
-    "read_plan": (
-        "Read this conversation's plan and which task you are on. Check it before working a task."
-    ),
     "remove_external_video": (
         "Ask the owner to confirm deleting one video from their library: 'delete that video'."
     ),

@@ -267,15 +267,14 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "panel_notify",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
-        # (status, a progress line, new sub-tasks), `task_note` appends a task's
-        # findings, `read_plan` reads it back. Jerv may never approve a plan (the owner's alone),
+        # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and
+        # `plan` with nothing to save reads it back (T1 folded read_plan and task_note in).
+        # Jerv may never approve a plan (the owner's alone),
         # and a rewrite that changes an approved plan's work sends it back for approval. The
         # approved plan and its notes are re-injected each turn, the notes as untrusted data.
         # `save_report` files a research plan's report once its citations check out (P3).
-        "read_plan",
         "plan",
         "update_task",
-        "task_note",
         "save_report",
         # A Markdown document as a chat artifact the owner can share or download.
         "write_document",

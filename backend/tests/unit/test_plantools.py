@@ -50,7 +50,7 @@ from jbrain.models.plan import (
 
 # A None sessionmaker is safe for the branches that return before any DB access.
 _HANDLERS = build_plan_handlers(None)  # type: ignore[arg-type]
-_PLAN_TOOLS = ("read_plan", "plan", "update_task", "task_note")
+_PLAN_TOOLS = ("plan", "update_task")
 
 
 def _ctx(session_id: str | None) -> ToolContext:
@@ -59,19 +59,29 @@ def _ctx(session_id: str | None) -> ToolContext:
     )
 
 
-@pytest.mark.parametrize("name", _PLAN_TOOLS)
-async def test_plan_tools_without_a_conversation_are_refused(name: str) -> None:
-    out = await _HANDLERS[name]({"tasks": [{"title": "x"}], "note": "x"}, _ctx(None))
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("plan", {"tasks": [{"title": "x"}]}),
+        # T1 folded read_plan into `plan` and task_note into `update_task`.
+        ("plan", {}),
+        ("update_task", {"task_id": "t1", "status": "done"}),
+        ("update_task", {"note": "x"}),
+        ("update_task", {"task_id": "t1", "note": "x", "status": "done"}),
+    ],
+)
+async def test_plan_tools_without_a_conversation_are_refused(name: str, args: dict) -> None:
+    out = await _HANDLERS[name](args, _ctx(None))
     assert "no conversation" in out
 
 
-async def test_task_note_needs_a_note() -> None:
-    out = await _HANDLERS["task_note"]({"task_id": "t1"}, _ctx("sess-1"))
-    assert "needs a `note`" in out
+async def test_an_update_with_nothing_in_it_saves_nothing() -> None:
+    out = await _HANDLERS["update_task"]({"task_id": "t1", "note": " "}, _ctx("sess-1"))
+    assert out.startswith("Nothing saved")
 
 
-async def test_task_note_rejects_an_oversized_note() -> None:
-    out = await _HANDLERS["task_note"]({"note": "x" * 20_001}, _ctx("sess-1"))
+async def test_a_note_rejects_an_oversized_note() -> None:
+    out = await _HANDLERS["update_task"]({"note": "x" * 20_001}, _ctx("sess-1"))
     assert "too long" in out
 
 
@@ -414,19 +424,19 @@ def test_an_older_plans_notes_are_capped_too() -> None:
 
 def test_the_fed_plan_keeps_its_tasks_and_the_newest_notes_that_fit() -> None:
     # The chat's plan block is recorded with its turn only while short, so it carries the
-    # newest notes that fit and points at read_plan for the rest.
+    # newest notes that fit and points at `plan`'s read for the rest.
     plan = _plan(title="T", tasks=normalize_tasks(["a", "b"]))
     plan.results = [{"note": f"n{i} " + "x" * 2_000} for i in range(10)]
     text = plan_feed_text(plan, 8_000)
     assert len(text) <= 8_000
     assert "[t1]" in text and "n9 " in text and "n0 " not in text
-    assert "read_plan shows them" in text
+    assert "`plan` with no tasks shows them" in text
     # A newest note that alone is past the room is left out too, with the tasks kept.
     plan.results = [{"note": "huge " + "x" * 20_000}]
     text = plan_feed_text(plan, 8_000)
     assert len(text) <= 8_000 and "[t2]" in text and "huge" not in text
     assert "1 earlier notes left out" in text
-    # read_plan's own text still keeps the newest note whatever its size.
+    # `plan`'s read still keeps the newest note whatever its size.
     assert "huge" in plan_text(plan)
     # Many short notes: the separators between them count against the room too.
     plan.results = [{"note": "done " * 6} for _ in range(200)]

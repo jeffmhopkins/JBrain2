@@ -124,7 +124,7 @@ async def test_jerv_drafts_and_works_a_plan_but_never_approves_it(
     # The draft can be reshaped but not worked: no status moves, no notes, no update_task.
     moved = {"tasks": [{"id": "t1", "title": "Find bags", "status": "active"}]}
     assert "can't be worked yet" in await handlers["plan"](moved, ctx)
-    assert "waiting for the owner's approval" in await handlers["task_note"]({"note": "x"}, ctx)
+    assert "waiting for the owner's approval" in await handlers["update_task"]({"note": "x"}, ctx)
     out = await handlers["update_task"]({"task_id": "t1", "status": "active"}, ctx)
     assert "waiting for the owner's approval" in out
     await handlers["plan"]({"tasks": [{"id": "t1", "title": "Find bags"}, "Compare"]}, ctx)
@@ -141,7 +141,7 @@ async def test_jerv_drafts_and_works_a_plan_but_never_approves_it(
     assert isinstance(out, ToolOutput) and out.halt is None
     plan = await _active(maker, owner, sid)
     assert plan.status == "in_work"
-    assert "[t1] (done) Find bags" in await handlers["read_plan"]({}, ctx)
+    assert "[t1] (done) Find bags" in await handlers["plan"]({}, ctx)
 
 
 async def test_a_new_plan_over_a_running_one_starts_a_fresh_plan(
@@ -157,7 +157,7 @@ async def test_a_new_plan_over_a_running_one_starts_a_fresh_plan(
 
     await handlers["plan"]({"tasks": ["a1", "a2"]}, ctx)
     a_id = await _approve(maker, owner, sid)
-    await handlers["task_note"]({"task_id": "t1", "note": "found A"}, ctx)
+    await handlers["update_task"]({"task_id": "t1", "note": "found A"}, ctx)
     async with scoped_session(maker, owner) as session:
         await repo.schedule_continuation(session, a_id, delay_s=60)
 
@@ -316,7 +316,7 @@ async def test_update_task_moves_one_task_and_breaks_it_down_without_reapproval(
     plan = await _active(maker, owner, sid)
     assert plan.tasks is not None and plan.tasks[0]["subtasks"][0]["status"] == "done"
     assert plan.tasks[0]["subtasks"][0]["result"] == "48 s"
-    assert "Mux the audio (your own sub-task" in await handlers["read_plan"]({}, ctx)
+    assert "Mux the audio (your own sub-task" in await handlers["plan"]({}, ctx)
 
     # A whole-list rewrite with `plan` keeps the progress lines.
     await handlers["plan"]({"tasks": plan.tasks}, ctx)
@@ -394,12 +394,12 @@ async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> Non
     handlers = build_plan_handlers(maker)
     ctx = _ctx(owner, sid)
 
-    assert "no plan" in await handlers["task_note"]({"note": "x"}, ctx)
+    assert "no plan" in await handlers["update_task"]({"note": "x"}, ctx)
     await handlers["plan"]({"tasks": ["a", {"title": "b", "subtasks": ["c"]}]}, ctx)
     await _approve(maker, owner, sid)
-    await handlers["task_note"]({"task_id": "t2.1", "note": "sub finding"}, ctx)
-    await handlers["task_note"]({"note": "plan-wide"}, ctx)
-    refused = await handlers["task_note"]({"task_id": "t9", "note": "x"}, ctx)
+    await handlers["update_task"]({"task_id": "t2.1", "note": "sub finding"}, ctx)
+    await handlers["update_task"]({"note": "plan-wide"}, ctx)
+    refused = await handlers["update_task"]({"task_id": "t9", "note": "x"}, ctx)
     assert "No task 't9'" in refused
     plan = await _active(maker, owner, sid)
     assert [(r.get("task_id"), r["note"]) for r in plan.results] == [
@@ -407,7 +407,7 @@ async def test_task_notes_attach_to_their_task(maker: async_sessionmaker) -> Non
         (None, "plan-wide"),
     ]
     assert all(t["status"] == "todo" for t in plan.tasks or [])  # a note moves no status
-    read = await handlers["read_plan"]({}, ctx)
+    read = await handlers["plan"]({}, ctx)
     assert "sub finding" in read and 'source="plan-notes"' in read
 
 
@@ -424,7 +424,7 @@ async def test_a_markdown_plan_from_before_tasks_still_finishes(
 
     async with scoped_session(maker, owner) as session:
         await repo.create(session, sid, body="- [ ] one\n- [ ] two", status="approved")
-    await handlers["task_note"]({"note": "found A"}, ctx)
+    await handlers["update_task"]({"note": "found A"}, ctx)
     plan = await _active(maker, owner, sid)
     assert plan.body == "- [x] one\n- [ ] two"
     assert plan.status == "in_work" and plan.tasks is None

@@ -20,6 +20,8 @@ RETIRED: dict[str, tuple[str, str]] = {
     "sdr_listen": ("radio", "`radio` with `action: listen`"),
     "sdr_stop": ("radio", "`radio` with `action: stop`"),
     "sdr_aprs_logging": ("radio", "`radio` with `action: aprs_on` or `aprs_off`"),
+    "read_plan": ("plan", "`plan` with no `tasks`"),
+    "task_note": ("update_task", "`update_task` with a `note`"),
 }
 
 

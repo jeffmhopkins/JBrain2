@@ -1,6 +1,6 @@
 ---
 name: plan
-version: 7
+version: 8
 permission: web
 side_effecting: true
 params:
@@ -34,7 +34,7 @@ params:
             type: string
             description: >-
               When the task is done, its outcome in one line, e.g. "5 candidates found". The
-              full findings go in task_note.
+              full findings go in an update_task note.
           subtasks:
             type: array
             description: Optional sub-tasks, one level deep, with the same fields.
@@ -75,10 +75,11 @@ examples:
       - {id: t2, title: Compare capacity, weight and warranty, status: todo}
       - {id: t3, title: Write the comparison, status: todo}
 ---
-Write the plan for THIS conversation as tasks. Use it for work with several real steps, so
+Write the plan for THIS conversation as tasks. Called with no `tasks` and no `template`, it
+saves nothing and shows the current plan: its tasks, notes and whether it is approved. Use it for work with several real steps, so
 the owner can see where you are. This writes the whole list; to move one task as you work
 (mark it `active` or `done`, add a progress line, break it into sub-tasks) use the cheaper
-`update_task`, and record a task's findings with `task_note`. Keep the card moving with the
+`update_task`, which also records a task's findings as a `note`. Keep the card moving with the
 work: close each task as it finishes (in one turn, beside the next task's first call; in an
 approved plan's one-task turn, as its last call). Rewrite the list with `plan` whenever you
 learn something that changes the top-level tasks. If the items are not known until an early

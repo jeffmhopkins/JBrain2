@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from jbrain.agent.loop import ToolContext
@@ -70,9 +71,17 @@ async def test_an_unknown_when_names_the_choices_rather_than_guessing() -> None:
 
 
 async def test_a_category_with_a_query_searches_when_the_feeds_are_off() -> None:
-    handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
+    asked: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params.get("q", ""))
+        return httpx.Response(200, json={"results": []})
+
+    searx = SearxngClient("http://searxng:8080", transport=httpx.MockTransport(answer))
+    handlers = build_web_handlers(searx, WebFetcher())  # no feeds wired
     out = str(await handlers["news"]({"category": "space", "query": "launch"}, CTX))
     assert "feeds are not configured" not in out
+    assert asked and set(asked) == {"launch"}
 
 
 def test_a_retired_tool_refusal_names_its_replacement_only_to_a_holder() -> None:

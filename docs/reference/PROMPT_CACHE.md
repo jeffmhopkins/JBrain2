@@ -502,7 +502,7 @@ now, which says it is the one in force) comes after those copies; a plan back in
 `PLAN_NOT_IN_FORCE_BLOCK` instead, saying the copies in earlier turns are history. Every copy rides each
 later turn, so the block is held to `PLAN_RECORD_MAX_CHARS` (8,000): it carries the task list
 and only the newest notes that fit (`plantools.plan_feed_text`), naming how many it left out
-for `read_plan`. Until 2026-12-17 it sent every note and left a block over the cap unrecorded;
+for `plan`'s read (the `read_plan` tool before T1). Until 2026-12-17 it sent every note and left a block over the cap unrecorded;
 in the Replicant video chat the notes ran to ~14k characters, so no turn's plan was recorded
 and each answer to a question card diverged at the start of the turn that asked it, re-reading
 24.8k of 95k tokens from the last checkpoint before it. A block still over the cap (a task list

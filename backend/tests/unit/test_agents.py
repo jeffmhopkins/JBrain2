@@ -152,10 +152,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "query_server_metrics",
             # A notice on the owner's desk panel (JPANEL_C6_PLAN.md §2), jerv-only.
             "panel_notify",
-            "read_plan",
             "plan",
             "update_task",
-            "task_note",
             "save_report",
             "write_document",
             "news_briefing",
@@ -791,8 +789,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v94",
-            "f3bb8ceeaa46ff24725fe1d69f0c6e15e8d1f39d079064c569bb304aa0cc2c37",
+            "agent-jerv-v95",
+            "4104d948b9f75c0648c56b931eba27f214070f80d450662b65db8657a9acd2c5",
         ),
         "archivist": (
             "agent-archivist-v16",
