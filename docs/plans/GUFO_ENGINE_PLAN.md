@@ -152,7 +152,9 @@ off). Fourteen of them claim about 125 GiB before any K/V, and the load is refus
   `kv_row * sizeof(__half)` in `executor.cpp` and `executor_passes.cpp`). P4 adds
   `--kv-type f16|q8_0` (F16 stays the default, so upstream behavior is unchanged): llama.cpp's
   Q8_0 block (32 values, one F16 scale, 34 bytes) for the main and MTP draft caches. It touches
-  the store kernels (`StoreKvKernel`, the fused store in `PrepareAttentionKernel`), every reader
+  the store kernels (`StoreKvKernel`, the fused store in `PrepareAttentionKernel`, and the fused
+  QKV GEMM epilogue `AttentionF16Gemm` in `kernels_gemm.hip.cpp`, which writes the cache directly
+  on wide prefills), every reader
   (`AttentionKernel` for decode and the WMMA prefill kernel, which dequantize a tile into LDS
   and keep their F16 math), `RerotateKeysKernel` (a YaRN factor change dequantizes, rotates and
   requantizes keys), the session-state declarations and `SessionBytes`, snapshot save and
@@ -358,8 +360,10 @@ Starts after G6, so the qualified F16 engine is the reference it is held to. P4 
 `deploy/patches/gufo/` with HIP-free tests for the size arithmetic and the layout identity, the
 image built with it, and the K/V type as its own owner setting that replaces the entry's default, the way
 `context_window` does, not a free-form extra arg (the cost model never parses `extra_server_args`,
-`local_catalog.py`): `render()` emits `--kv-type` from it, and the setting is resolved once into the effective
-`LocalModel` (its K/V figure), so every pricing path sees it without a new argument: `_kv_gb`,
+`local_catalog.py`): `render()` emits `--kv-type` from it, and the setting is pushed into the catalog's tables by a setter like
+`set_flash_selection` (rewriting `_BY_ID`, `_BY_SERVED` and `CATALOG`, with a test that `get`,
+`get_by_served`, `flash_models` and `sole_model` all return the resolved K/V figure), so every
+pricing path sees it without a new argument: `_kv_gb`,
 `footprint_gb`, `declared_gb` (residency and the gateway's load charge), `load_footprint_gb`
 (gateway and `api/engine.py`), `residency._footprint`, the smoke test, the settings meter, the
 ledger and the pool picker, with a test that each prices q8_0 (default F16 until
