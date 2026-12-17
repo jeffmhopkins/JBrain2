@@ -24,6 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import IO, Any, cast
 
 TAG = "[gufo-probe]"
@@ -37,6 +38,7 @@ NEEDLE_ANSWER = "violet-otter-4172"
 READY_TIMEOUT_S = 30 * 60
 LONG_TIMEOUT_S = 90 * 60
 SHORT_TIMEOUT_S = 300
+ROUTES = ("/health", "/ready", "/props", "/slots")
 
 
 def emit(name: str, value: object) -> None:
@@ -257,40 +259,75 @@ def sampler_report(base: str) -> dict[str, Any]:
     return out
 
 
-def stream_report(base: str) -> dict[str, Any]:
-    """Whether a stream carries `prompt_progress` (the vitals' prefill meter)."""
-    body = chat(
-        _user("Count from one to five."),
-        max_tokens=32,
-        stream=True,
-        return_progress=True,
-        stream_options={"include_usage": True},
-    )
+def stream_chat(base: str, body: dict[str, Any], timeout: float) -> dict[str, Any]:
+    """One streamed completion, read to the end. Streaming with `return_progress` keeps
+    bytes flowing through a long prefill, where a plain request sends nothing for longer
+    than any per-read socket timeout could sensibly allow."""
     req = urllib.request.Request(
         base + "/v1/chat/completions",
-        data=json.dumps(body).encode(),
+        data=json.dumps(
+            {
+                **body,
+                "stream": True,
+                "return_progress": True,
+                "stream_options": {"include_usage": True},
+            }
+        ).encode(),
         headers={"Content-Type": "application/json"},
     )
-    progress = usage = timings = False
-    chunks = 0
-    with urllib.request.urlopen(req, timeout=SHORT_TIMEOUT_S) as resp:
-        for raw in resp:
-            line = raw.decode("utf-8", errors="replace").strip()
-            if not line.startswith("data:") or line.endswith("[DONE]"):
-                continue
-            chunks += 1
-            try:
-                event = json.loads(line[5:])
-            except ValueError:
-                continue
-            progress = progress or "prompt_progress" in event
-            usage = usage or bool(event.get("usage"))
-            timings = timings or bool(event.get("timings"))
+    out: dict[str, Any] = {
+        "status": 200,
+        "chunks": 0,
+        "prompt_progress": False,
+        "usage": None,
+        "timings": None,
+        "content": "",
+        "error": None,
+    }
+    parts: list[str] = []
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", errors="replace").strip()
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                out["chunks"] += 1
+                try:
+                    event = json.loads(line[5:])
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                out["prompt_progress"] = (
+                    out["prompt_progress"] or "prompt_progress" in event
+                )
+                out["usage"] = event.get("usage") or out["usage"]
+                out["timings"] = event.get("timings") or out["timings"]
+                if "error" in event:
+                    out["error"] = event["error"]
+                for choice in event.get("choices") or []:
+                    delta = choice.get("delta") if isinstance(choice, dict) else None
+                    if isinstance(delta, dict) and delta.get("content"):
+                        parts.append(str(delta["content"]))
+    except urllib.error.HTTPError as exc:
+        out["status"] = exc.code
+        out["error"] = exc.read().decode("utf-8", errors="replace")[:2000]
+    out["content"] = "".join(parts)
+    return out
+
+
+def stream_report(base: str) -> dict[str, Any]:
+    """Whether a stream carries `prompt_progress` (the vitals' prefill meter)."""
+    got = stream_chat(
+        base, chat(_user("Count from one to five."), max_tokens=32), SHORT_TIMEOUT_S
+    )
     return {
-        "chunks": chunks,
-        "prompt_progress": progress,
-        "usage": usage,
-        "timings": timings,
+        "status": got["status"],
+        "chunks": got["chunks"],
+        "prompt_progress": got["prompt_progress"],
+        "usage": bool(got["usage"]),
+        "timings": bool(got["timings"]),
+        "error": got["error"],
     }
 
 
@@ -429,29 +466,62 @@ def long_report(base: str, target_tokens: int, needle_at: float) -> dict[str, An
         + "What is the vault code? Answer with the code only."
     )
     start = time.monotonic()
-    status, body = post(
+    got = stream_chat(
         base,
-        "/v1/chat/completions",
         chat(
             _user(question),
             max_tokens=64,
             temperature=0,
             chat_template_kwargs={"enable_thinking": False},
         ),
-        timeout=LONG_TIMEOUT_S,
+        LONG_TIMEOUT_S,
     )
     wall = time.monotonic() - start
-    answer = _content(body)
-    usage = body.get("usage", {}) if isinstance(body, dict) else {}
+    answer = got["content"]
+    usage = got["usage"] if isinstance(got["usage"], dict) else {}
     return {
-        "status": status,
+        "status": got["status"],
         "prompt_tokens": usage.get("prompt_tokens"),
         "wall_s": round(wall, 1),
+        "prompt_progress": got["prompt_progress"],
         "found": NEEDLE_ANSWER in answer.lower(),
         "answer": answer[:200],
-        "timings": body.get("timings") if isinstance(body, dict) else None,
-        "error": None if status == 200 else body,
+        "timings": got["timings"],
+        "error": got["error"],
     }
+
+
+def _section(name: str, run: Callable[[], object]) -> bool:
+    """Emit one section's result, or its error: a failed or timed-out request must not
+    cost the sections after it (the 1M needle is last and is the headline number)."""
+    try:
+        emit(name, run())
+    except Exception as exc:  # any failure is a finding, not a crash
+        emit(name, {"error": repr(exc)[:2000]})
+        return False
+    return True
+
+
+def _metrics(base: str) -> dict[str, Any]:
+    status, metrics = get(base, "/metrics")
+    lines = metrics.splitlines() if isinstance(metrics, str) else []
+    keep = [
+        ln
+        for ln in lines
+        if not ln.startswith("#") and ("shared_state" in ln or "session" in ln)
+    ]
+    return {"status": status, "lines": keep[:80]}
+
+
+def _long_limit(base: str) -> int:
+    props = get(base, "/props")[1]
+    cap = props.get("max_prompt_tokens") if isinstance(props, dict) else None
+    return int(cap) - 1024 if isinstance(cap, int) and cap > 0 else NEEDLE_TARGET_TOKENS
+
+
+def _sessions(base: str) -> int:
+    slots = get(base, "/slots")[1]
+    return len(slots) if isinstance(slots, list) else 1
 
 
 def serve_report(base: str) -> int:
@@ -459,32 +529,38 @@ def serve_report(base: str) -> int:
     emit("ready", {"seconds": None if ready_s is None else round(ready_s, 1)})
     if ready_s is None:
         return 3
-    for path in ("/health", "/ready", "/props", "/slots"):
-        status, body = get(base, path)
-        emit(f"route{path.replace('/', '_')}", {"status": status, "body": body})
-    status, body = post(base, "/apply-template", {"messages": _user("hello")})
-    emit("route_apply_template", {"status": status, "body": body})
-    status, metrics = get(base, "/metrics")
-    if isinstance(metrics, str):
-        keep = [
-            ln
-            for ln in metrics.splitlines()
-            if not ln.startswith("#") and ("shared_state" in ln or "session" in ln)
-        ]
-        emit("metrics", {"status": status, "lines": keep[:80]})
-    emit("stream", stream_report(base))
-    emit("samplers", sampler_report(base))
-    slots = get(base, "/slots")[1]
-    sessions = len(slots) if isinstance(slots, list) else 1
-    emit("decode", decode_report(base, sessions))
-    props = get(base, "/props")[1]
-    cap = props.get("max_prompt_tokens") if isinstance(props, dict) else None
-    limit = (
-        int(cap) - 1024 if isinstance(cap, int) and cap > 0 else NEEDLE_TARGET_TOKENS
-    )
-    emit("past_native", long_report(base, min(PAST_NATIVE_TOKENS, limit), 0.5))
-    emit("needle", long_report(base, min(NEEDLE_TARGET_TOKENS, limit), 0.4))
-    return 0
+
+    def route(path: str) -> Callable[[], object]:
+        def run() -> object:
+            status, body = get(base, path)
+            return {"status": status, "body": body}
+
+        return run
+
+    def template() -> object:
+        status, body = post(base, "/apply-template", {"messages": _user("hello")})
+        return {"status": status, "body": body}
+
+    sections: list[tuple[str, Callable[[], object]]] = [
+        *[(f"route{p.replace('/', '_')}", route(p)) for p in ROUTES],
+        ("route_apply_template", template),
+        ("metrics", lambda: _metrics(base)),
+        ("stream", lambda: stream_report(base)),
+        ("samplers", lambda: sampler_report(base)),
+        ("decode", lambda: decode_report(base, _sessions(base))),
+        (
+            "past_native",
+            lambda: long_report(base, min(PAST_NATIVE_TOKENS, _long_limit(base)), 0.5),
+        ),
+        (
+            "needle",
+            lambda: long_report(
+                base, min(NEEDLE_TARGET_TOKENS, _long_limit(base)), 0.4
+            ),
+        ),
+    ]
+    failed = [name for name, run in sections if not _section(name, run)]
+    return 4 if failed else 0
 
 
 def main(argv: list[str]) -> int:

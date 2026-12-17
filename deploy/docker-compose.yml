@@ -700,11 +700,13 @@ services:
 
   # GUFO_ENGINE_PLAN G0: stock Gufo (an MIT ROCm engine for Strix Halo) measured on this box
   # by the supervisor's `gufo-probe` one-shot, never started by `up` (its own profile, no
-  # restart). The image is the upstream runtime PINNED BY DIGEST (v0.43.0) — the first
-  # third-party image the supervisor pulls, so a tag can never move under it; a new digest
-  # is a reviewed PR. ROCm needs /dev/kfd as well as /dev/dri and unlimited locked memory.
-  # Weights are read-only; it sits alone with its client on `gufo_probe`, which has no
-  # gateway, so the probe's server can reach nothing and nothing but the client reaches it.
+  # restart). The upstream runtime is PINNED BY DIGEST (v0.43.0), so a tag can never move
+  # under it; a new digest is a reviewed PR. ROCm needs /dev/kfd as well as /dev/dri,
+  # unlimited locked memory and seccomp off; nothing else is granted. The image runs as its
+  # own uid 1000 with every capability dropped, no privilege gain, and a read-only root:
+  # only /tmp and its home (where ROCm keeps small kernel caches) are writable, both small
+  # tmpfs, and the weights are mounted read-only. It sits alone with its client on
+  # `gufo_probe`, an internal network with no route out, and publishes no port.
   gufo-probe:
     logging: *logbound
     profiles: [gufo-probe]
@@ -714,6 +716,12 @@ services:
       - /dev/dri:/dev/dri
     security_opt:
       - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs:
+      - /tmp:size=2g
+      - /home/gufo:size=2g,uid=1000,gid=1000,mode=0700
     group_add:
       - "${VIDEO_GID:-video}"
       - "${RENDER_GID:-render}"

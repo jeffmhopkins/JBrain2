@@ -251,7 +251,12 @@ exit $rc
 GUFO_PROBE_SCRIPT = "src/deploy/gufo-probe-inner.sh"
 # Its model containers, by fixed name, so a killed run leaves something the next run and
 # the reaper can find and remove.
-GUFO_PROBE_CONTAINERS = ("jbrain-gufo-probe-serve", "jbrain-gufo-probe-run")
+GUFO_PROBE_CONTAINERS = (
+    "jbrain-gufo-probe-serve",
+    "jbrain-gufo-probe-run",
+    "jbrain-gufo-probe-download",
+    "jbrain-gufo-probe-client",
+)
 
 
 def _gufo_probe_command(project: str, keep_scratch: bool, restore: str) -> str:

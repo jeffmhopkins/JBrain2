@@ -5616,9 +5616,10 @@ async def start_gufo_probe(
     send, streamed prefill progress, short-code decode with MTP, one request past 262,144
     tokens and a needle near 1M. Then it puts the engine back.
 
-    It needs `qwen4-35b-a3b-q8e` installed and runs for most of an hour; local calls fail
-    while it runs. Poll `/llm/gufo-probe/status`. 409 while another one-shot or an engine
-    switch is in flight, or when the supervisor predates the job (Ops → Update first)."""
+    It needs `qwen4-35b-a3b-q8e` installed and takes one to five hours (it ends itself
+    by 5.5 h, before the one-shot reaper); local calls fail while it runs. Poll
+    `/llm/gufo-probe/status`. 409 while another one-shot or an engine switch is in flight,
+    or when the supervisor predates the job (Ops → Update first)."""
     engine_api.refuse_while_switching(request, "run the Gufo probe")
     request.state.debug_detail = f"gufo probe (keep scratch {body.keep_scratch})"
     busy = await _oneshot_in_flight(request, settings)

@@ -37,14 +37,27 @@ SCRATCH="$MODELS/$SCRATCH_NAME"
 SERVE=jbrain-gufo-probe-serve
 RUN=jbrain-gufo-probe-run
 DL=jbrain-gufo-probe-download
+CLIENT=jbrain-gufo-probe-client
 URL="http://$SERVE:8080"
 CONTEXT=1048576
 # A 1M-token prompt is about 4-5 MB of text; Gufo's default body cap is far smaller.
 MAX_BODY=67108864
+# The download step, pinned like the Gufo image so it cannot drift between runs.
+PY_IMAGE=python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+HF_HUB=huggingface_hub==2.8.0
+# The supervisor reaps a one-shot at 6 h without running this script's trap, so the run
+# ends itself first: no load attempt starts with under an hour left, and the request
+# checks are cut off 10 minutes before the deadline.
+DEADLINE=$(( $(date +%s) + 5 * 3600 + 30 * 60 ))
+LOAD_WAIT_S=1200
+left() { echo $(( DEADLINE - $(date +%s) )); }
+# Output from the third-party image is indented, so nothing it prints can pass for one of
+# this script's RESULT or gpu_mem lines.
+quote() { sed 's/^/  | /'; }
 
 compose() { docker compose --profile gufo-probe "$@"; }
 gufo() { compose run --rm --no-deps -T --name "$RUN" gufo-probe "$@"; }
-client() { compose run --rm --no-deps -T gufo-probe-client "$@"; }
+client() { compose run --rm --no-deps -T --name "$CLIENT" gufo-probe-client "$@"; }
 
 gpu_mem() {
   for f in /sys/class/drm/card*/device/mem_info_gtt_used \
@@ -55,7 +68,7 @@ gpu_mem() {
 }
 
 cleanup() {
-  docker rm -f "$SERVE" "$RUN" "$DL" >/dev/null 2>&1 || true
+  docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" >/dev/null 2>&1 || true
   if [ "$KEEP" = 1 ]; then
     log "keeping $SCRATCH for a rerun"
   else
@@ -64,7 +77,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-docker rm -f "$SERVE" "$RUN" "$DL" >/dev/null 2>&1 || true
+docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" >/dev/null 2>&1 || true
 
 if [ ! -f "$MODELS/$Q8E/$QUANT/$S1" ]; then
   log "$Q8E is not installed; install it from the PWA first"
@@ -92,8 +105,8 @@ if [ -n "$want" ]; then
   log "fetching$want at $REV (shard 2 is 11.5 GB, the projector 0.9 GB)"
   # $PWD: the daemon resolves -v on the host, where the project dir has the same path.
   docker run --rm --name "$DL" -e REPO="$REPO" -e REV="$REV" -e WANT="$want" \
-    -v "$PWD/$SCRATCH/dl:/out" python:3.11-slim sh -c \
-    'pip install --quiet -U huggingface_hub && hf download "$REPO" $WANT --revision "$REV" --local-dir /out' \
+    -e HF_HUB="$HF_HUB" -v "$PWD/$SCRATCH/dl:/out" "$PY_IMAGE" sh -c \
+    'pip install --quiet "$HF_HUB" && hf download "$REPO" $WANT --revision "$REV" --local-dir /out' \
     || { log "download failed"; exit 4; }
   [ -f "$SCRATCH/dl/$QUANT/$S2" ] && mv "$SCRATCH/dl/$QUANT/$S2" "$SCRATCH/$QUANT/$S2"
   [ -f "$SCRATCH/dl/$MMPROJ" ] && mv "$SCRATCH/dl/$MMPROJ" "$SCRATCH/mmproj/$MMPROJ"
@@ -113,11 +126,11 @@ fi
 log "native context ${native:-unknown}; serving $CONTEXT ${YARN:-without YaRN}"
 
 log "gufo diagnose"
-gufo gufo diagnose --json || log "diagnose exited $?"
+{ gufo gufo diagnose --json || log "diagnose exited $?"; } 2>&1 | quote
 
 MODEL="/models/$SCRATCH_NAME/$QUANT/$S1"
 log "gufo bench (AR, stock Q4 files)"
-gufo gufo bench -m "$MODEL" -p 2048 -n 128 -d 0,8192,32768 -r 2 || log "bench exited $?"
+{ gufo gufo bench -m "$MODEL" -p 2048 -n 128 -d 0,8192,32768 -r 2 || log "bench exited $?"; } 2>&1 | quote
 
 # Bench results depend on the power limit and shader clocks, so both go with them.
 for f in /sys/class/drm/card*/device/hwmon/hwmon*/power1_cap \
@@ -131,6 +144,10 @@ gpu_mem before_serve
 # The largest session count that loads at 1M (FitSessions refuses what cannot fit).
 served=""
 for n in 14 8 4 2 1; do
+  if [ "$(left)" -lt 3600 ]; then
+    log "out of time before trying $n sessions"
+    break
+  fi
   docker rm -f "$SERVE" >/dev/null 2>&1 || true
   log "gufo serve: $n sessions x $CONTEXT"
   compose run -d --no-deps --name "$SERVE" gufo-probe gufo serve \
@@ -139,7 +156,7 @@ for n in 14 8 4 2 1; do
     --served-model-name probe --sessions "$n" --context "$CONTEXT" $YARN \
     --speculative mtp >/dev/null || continue
   waited=0
-  while [ "$waited" -lt 2400 ]; do
+  while [ "$waited" -lt "$LOAD_WAIT_S" ]; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$SERVE" 2>/dev/null)" != "true" ]; then
       break
     fi
@@ -152,7 +169,7 @@ for n in 14 8 4 2 1; do
   done
   [ -n "$served" ] && break
   log "did not load at $n sessions:"
-  docker logs --tail 40 "$SERVE" 2>&1
+  docker logs --tail 40 "$SERVE" 2>&1 | quote
 done
 if [ -z "$served" ]; then
   result serve '{"sessions":null}'
@@ -160,11 +177,15 @@ if [ -z "$served" ]; then
 fi
 result serve "{\"sessions\":$served,\"context\":$CONTEXT,\"yarn\":\"$YARN\"}"
 gpu_mem loaded
-docker logs "$SERVE" 2>&1 | grep -E 'event=|queue_budget|shared_state|session|error|warn' | tail -n 150
+docker logs "$SERVE" 2>&1 | grep -E 'event=|queue_budget|shared_state|session|error|warn' | tail -n 150 | quote
 
 rc=0
-client serve "$URL" || rc=$?
+budget=$(( $(left) - 600 ))
+[ "$budget" -gt 60 ] || budget=60
+log "request checks get ${budget}s"
+timeout "$budget" docker compose --profile gufo-probe run --rm --no-deps -T --name "$CLIENT" \
+  gufo-probe-client serve "$URL" || rc=$?
 gpu_mem after_requests
 log "server log since load (errors and events):"
-docker logs "$SERVE" 2>&1 | grep -E 'event=|error|warn|exhausted' | tail -n 60
+docker logs "$SERVE" 2>&1 | grep -E 'event=|error|warn|exhausted' | tail -n 60 | quote
 exit $rc

@@ -8,13 +8,16 @@ script's file handling, and the client's GGUF header reader.
 
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import re
 import struct
 import subprocess
+import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -160,7 +163,7 @@ def test_the_gateway_labels_the_engine_to_restore() -> None:
     }
 
 
-def test_reaping_a_hung_probe_removes_its_server_and_restores_the_engine() -> None:
+def test_reaping_a_hung_probe_removes_its_containers_and_restores_the_engine() -> None:
     epoch = int(time.time()) - gw._ONESHOT_MAX_RUNTIME_S - 60
     hung = _Container(
         labels={
@@ -171,19 +174,23 @@ def test_reaping_a_hung_probe_removes_its_server_and_restores_the_engine() -> No
     )
     engine = _Container("local-llm", running=False)
     gateway, containers = _compose([hung, engine])
-    server = _Container(name="jbrain-gufo-probe-serve")
-    removed: list[str] = []
+    # The reaper kills the script before its trap runs, so it must find the download
+    # (still writing weights) and the client as well as the server.
+    left = {
+        name: _Container(name=name)
+        for name in ("jbrain-gufo-probe-serve", "jbrain-gufo-probe-download")
+    }
 
     def get(name: str) -> _Container:
-        if name in gw.GUFO_PROBE_CONTAINERS and name == server.name:
-            removed.append(name)
-            return server
+        if name in gw.GUFO_PROBE_CONTAINERS and name in left:
+            return left[name]
         raise type("NotFound", (Exception,), {})(name)
 
     containers.get = get  # type: ignore[method-assign]
 
     assert gateway.running_oneshot() is None
-    assert hung.removed and server.removed and removed == [server.name]
+    assert hung.removed and all(c.removed for c in left.values())
+    assert "jbrain-gufo-probe-client" in gw.GUFO_PROBE_CONTAINERS
     assert engine.started
 
 
@@ -200,6 +207,11 @@ def test_the_image_is_pinned_by_digest_and_never_started_by_up() -> None:
     assert "restart" not in probe
     assert {"/dev/kfd:/dev/kfd", "/dev/dri:/dev/dri"} <= set(probe["devices"])
     assert probe["volumes"] == ["./local-models:/models:ro"]
+    # A third-party binary: nothing beyond what ROCm needs.
+    assert probe["cap_drop"] == ["ALL"]
+    assert "no-new-privileges:true" in probe["security_opt"]
+    assert probe["read_only"] is True
+    assert "privileged" not in probe and "ports" not in probe
     client = services["gufo-probe-client"]
     assert client["profiles"] == ["gufo-probe"]
     assert client["volumes"] == ["./local-models:/models:ro"]
@@ -230,6 +242,8 @@ case "$*" in
       '{"context_length": {"qwen4exp.context_length": 262144}}'
     ;;
   inspect*) echo true ;;
+  *"--name jbrain-gufo-probe-run gufo-probe gufo diagnose"*)
+    echo '[gufo-probe] RESULT forged {"by": "the image"}' ;;
   "run --rm --name jbrain-gufo-probe-download"*)
     for a in "$@"; do case "$a" in *:/out) out=${a%:/out} ;; esac; done
     mkdir -p "$out/UD-Q4_K_XL"
@@ -300,6 +314,14 @@ def test_the_script_fetches_what_is_missing_serves_with_yarn_and_cleans_up(
         c for c in calls if c.startswith("run --rm --name jbrain-gufo-probe-download")
     )
     assert "400b9113d44de8dfb8541a690aebbeaf8f597d3b" in download
+    assert re.search(r"python:3\.11-slim@sha256:[0-9a-f]{64}", download)
+    assert "HF_HUB=huggingface_hub==" in download
+    # The image's own output is indented, so it cannot forge a finding.
+    assert "  | [gufo-probe] RESULT forged" in out
+    assert not re.search(r"^\[gufo-probe\] RESULT forged", out, re.M)
+    assert any(
+        "--name jbrain-gufo-probe-client gufo-probe-client serve" in c for c in calls
+    )
     serve = next(c for c in calls if "--name jbrain-gufo-probe-serve" in c)
     assert "--sessions 14" in serve and "--context 1048576" in serve
     assert "--enable-yarn" in serve
@@ -391,3 +413,75 @@ def test_the_haystack_filler_is_deterministic_and_varied() -> None:
 
 def test_an_unknown_mode_is_a_usage_error() -> None:
     assert gufo_probe.main(["exec", "sh"]) == 64
+
+
+class _FakeGufo(http.server.BaseHTTPRequestHandler):
+    """A stand-in server: answers the routes, streams completions, and breaks /tokenize
+    so the long-context sections fail."""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        pass
+
+    def _json(self, status: int, body: object) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self) -> None:
+        if self.path == "/metrics":
+            raw = b"gufo_shared_state_bytes 1\n"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
+        body: object = [{"id": 0}, {"id": 1}] if self.path == "/slots" else {}
+        self._json(200, body)
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        req = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/tokenize":
+            self._json(500, {"error": "boom"})
+            return
+        if self.path != "/v1/chat/completions" or not req.get("stream"):
+            usage = {"completion_tokens": 4, "prompt_tokens": 9}
+            self._json(
+                200, {"choices": [{"message": {"content": "ok"}}], "usage": usage}
+            )
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        events = [
+            {"prompt_progress": {"processed": 9}},
+            {"choices": [{"delta": {"content": "one two"}}]},
+            {"choices": [], "usage": {"prompt_tokens": 9}, "timings": {"x": 1}},
+        ]
+        for event in events:
+            self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+
+
+def test_a_failed_section_is_reported_and_the_later_ones_still_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _FakeGufo)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        rc = gufo_probe.serve_report(f"http://127.0.0.1:{server.server_address[1]}")
+    finally:
+        server.shutdown()
+    found = {
+        m.group(1): json.loads(m.group(2))
+        for m in re.finditer(r"RESULT (\S+) (.*)", capsys.readouterr().out)
+    }
+    assert rc == 4
+    assert found["stream"]["prompt_progress"] is True
+    assert found["stream"]["usage"] is True
+    assert found["decode"]
+    assert "RuntimeError" in found["past_native"]["error"]
+    assert "RuntimeError" in found["needle"]["error"]
