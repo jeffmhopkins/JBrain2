@@ -608,3 +608,42 @@ for a name not listed, the cut is a crossfade, and `check_video` hints at the un
 612 ms a frame, so a 0.8 s cut adds 1 to 15 s of render; `check_video` lists each one's
 cost. Effects that keep state between frames (Milkdrop/Butterchurn feedback, particle sims)
 stay out, since frames render in parallel and in any order.
+
+**Shader looks (2026-12-17).** `JBFX.shaderLook(shots, tl, {look, on, at, band, amount})`
+redraws each shot's picture through one of our own fragment shaders on a WebGL canvas inside
+the shot, using the same picture placement as the shader cuts. The hit looks (shockwave,
+zoomBlur, rgbSplit, glitch, twist, bulge, pixelate) ride the beat grid, `at` times or a band
+of the track and hide the canvas between hits, so the plain picture shows. The style looks
+(halftone, crt, kaleido) hold at `amount`. Each costs 20 to 50 ms a 1080p frame (zoomBlur
+about 225), only while it draws.
+
+**Lyric presets (2026-12-17).** `kinetic` gains five lyric-video styles: stomp (words slammed
+down), slot (letters rolled in on a drum), drop (letters bounced in), flip (words turned like
+cards) and stretch (letters snapped back from a stretch). `on: "beat"` lands one word or letter
+per beat instead of a fixed stagger. `karaoke` gains `style: "sweep"`, each word's colour
+wiping across while it is sung, set from t. `captions` and `lyrics` take `kinetic` (and `on`),
+so the song's sung lines come in with a style. `jb_fx.js`'s size cap rose to 100 KB for these.
+
+**Beat-cut tricks (2026-12-17).** `zoomPunch` (a scale punch with a flash on each kick) and
+`stutter` (an element jumping between three seeded positions in whole steps for a moment, like
+frames caught repeating) go through `nudge` and `filt`, so they add to a shake, a grade or a
+react. `montage` lays copies of several pictures in a split, 3-column, 2x2 or 3x3 grid over the
+frame for a stretch such as a chorus, a cell popping in on each beat, while the shots underneath
+keep their own moves. Mirror, vertical mirror and quad join `shaderLook`'s style looks.
+
+**Depth parallax (2026-12-17).** A picture marked `data-depth` (or a `data-shots` element so
+marked, for all its shots) gets a depth map at build time: `build_project` sends it to the
+OCR sidecar's `/depth` route, which runs Depth Anything V2 Small (Apache-2.0, ~99 MB ONNX
+pinned by checksum in `Dockerfile.rapidocr`, lazy-loaded and idle-unloaded like the OCR and
+face nets, ~0.3-1 s a picture on CPU). The map lands at `assets/_depth/<name>.png`, a folder
+no manifest name can reach, with a hidden `<img>` at the end of the body so the renderer waits
+for it; the api caches maps by content so a check, a render and a full-quality re-render make
+each one once. At most 12 a page. `JBFX.depthParallax(shots, tl, {move, amount, focus})` then
+marches the depth map per pixel (parallax occlusion, 32 layers) so near things slide over far
+ones as a dolly, pan, rise or orbit moves the camera, overscaled by the path's largest shift so
+no edge shows. The sidecar grows the near side of each edge a few pixels and softens it, so
+the stretch lands on the background rather than tearing a figure's outline. Any failure on
+the way (no sidecar, no model, a non-image) leaves the picture flat rather than failing the
+render; the first failure stops the rest, and the whole step has a 90 s deadline, because the
+render holds the renderer while it waits. Only manifest pictures of at most 25 MB are sent, and
+the sidecar caps a decode at 50 MP.

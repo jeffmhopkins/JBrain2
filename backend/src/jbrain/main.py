@@ -356,6 +356,7 @@ from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
 from jbrain.vision import RapidOcrClient
+from jbrain.vision.rapidocr import depth_map
 from jbrain.vitals_ring import VitalsRing, sample_loop
 from jbrain.web import (
     BraveConfig,
@@ -1183,6 +1184,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.videorender,
             notify=app.state.notify_bus,
             videos=app.state.generated_video_repo,
+            # The parallax's depth maps come from the OCR sidecar, which already holds the
+            # onnxruntime they need; with no sidecar the pictures play flat.
+            depth=functools.partial(depth_map, app.state.rapidocr),
         )
         # A YouTube URL through web_fetch reads as a lightweight title+channel+description+
         # captions view (jbrain.web.youtube) — no media download or GPU, unlike analyze_video.

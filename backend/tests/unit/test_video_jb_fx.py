@@ -165,9 +165,10 @@ def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
 
 def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
-    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3: one file a
-    # page loads with one tag beats a family of them Jerv must remember to load.
-    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 90_000
+    # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
+    # 90 KB for the lyric presets: one file a page loads with one tag beats a family of them
+    # Jerv must remember to load.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 100_000
 
 
 DRAWERS = """
@@ -924,6 +925,7 @@ function shot(id) {
     offsetWidth: 640, offsetHeight: 360, fit: "cover", getBoundingClientRect: () => rect(0, 0, 640,
     360)};
   const s = makeEl("", id);
+  pic.parentNode = s;
   s.parentNode = host;
   host.children.push(s);
   Object.defineProperty(s, "nextSibling", {get: () => host.children[host.children.indexOf(s) + 1]
@@ -1072,4 +1074,262 @@ def test_the_gl_shaders_ship_inside_the_library() -> None:
     assert js.startswith((here / "jb_fx.js").read_bytes())
     assert js.endswith((here / "jb_gl.js").read_bytes())
     assert b"gl-transitions contributors" in js
-    assert len((here / "jb_gl.js").read_bytes()) < 80_000
+    # The shaders are source text; the cap is there so the catalog grows on purpose.
+    assert len((here / "jb_gl.js").read_bytes()) < 100_000
+
+
+@needs_node
+def test_a_shader_look_rides_its_hits_and_a_style_holds(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), b = shot("b");
+const hit = JBFX.shaderLook(a, tl, {look: "shockwave", at: [1, 3], decay: 0.5});
+const style = JBFX.shaderLook([b], tl, {look: "halftone", amount: 0.7});
+const none = JBFX.shaderLook(a, tl, {look: "noSuchLook"});
+const cv = (e) => e.children.find((x) => x.tagName === "CANVAS");
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const k = glLog.filter((x) => x[0] === "uniform1f" && x[1] === "u_k").map((x) => x[2]);
+  return JSON.stringify([cv(a).style.display, cv(b).style.display, k]);
+}
+const first = at(1.2);
+for (const t of [5, 0.4, 3.1, 1.19]) at(t);
+console.log(JSON.stringify({hit, style, none, same: first === at(1.2),
+  frames: [0.5, 1.2, 2, 3.25].map((t) => JSON.parse(at(t)))}));
+""",
+        with_track=False,
+    )
+    assert got["hit"] is True and got["style"] is True and got["none"] is False
+    assert got["same"]
+    # Between hits the shot shows bare; on one, the look at (1 - since/decay)^2; the style
+    # look draws every frame at its amount.
+    assert got["frames"] == [
+        ["none", "block", [0.7]],
+        ["block", "block", [0.36, 0.7]],
+        ["none", "block", [0.7]],
+        ["block", "block", [0.25, 0.7]],
+    ]
+
+
+@needs_node
+def test_shader_looks_leave_the_picture_alone_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify([JBFX.shaderLook(makeEl('', 'a'), makeTl(4), {}),"
+        " JBFX.shaderLooks]));",
+        with_track=False,
+    )
+    assert got[0] is False
+    assert set(got[1]) >= {"shockwave", "zoomBlur", "rgbSplit", "glitch", "halftone", "crt"}
+
+
+@needs_node
+def test_a_shader_look_skips_bare_pictures_and_hidden_shots(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), bare = a.querySelector();
+const onBare = JBFX.shaderLook(bare, tl, {look: "crt"});
+const viaList = JBFX.shaderLook([{el: a}], tl, {look: "crt", amount: 0.5});
+const cv = a.children.find((x) => x.tagName === "CANVAS");
+tl.seek(1);
+const shown = cv.style.display;
+a.style.visibility = "hidden";
+tl.seek(2);
+console.log(JSON.stringify({onBare, viaList, shown, hidden: cv.style.display,
+  hostCanvases: host.children.filter((x) => x.tagName === "CANVAS").length}));
+""",
+        with_track=False,
+    )
+    assert got == {
+        "onBare": False,
+        "viaList": True,
+        "shown": "block",
+        "hidden": "none",
+        "hostCanvases": 0,
+    }
+
+
+@needs_node
+def test_lyric_presets_land_words_on_beats_and_sweep_a_fill(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const kin = makeTl(12), title = makeEl("one two three", "t");
+const parts = JBFX.kinetic(title, kin, {style: "stomp", start: 1, on: "beat"});
+const flip = makeTl(12), card = makeEl("turn me", "c");
+JBFX.kinetic(card, flip, {style: "flip"});
+const lt = makeTl(12), ln = makeEl("far too many words for two beats here", "x");
+JBFX.kinetic(ln, lt, {style: "stomp", start: 1, on: "beat", until: 2.5});
+const kar = makeTl(8), lyric = makeEl("sing it", "l");
+const words = JBFX.karaoke(lyric, kar, {style: "sweep", times: [1, 2], last: 1});
+function fill(t) { kar.seek(t); return words.map((w) => w.style.backgroundImage); }
+const caps = makeTl(12), own = makeEl("", "own");
+const lines = JBFX.captions(caps, [{text: "hey now", start: 2, dur: 3}, {el: own, start: 6,
+  dur: 2}], {kinetic: "drop"});
+console.log(JSON.stringify({
+  stomp: kin.tweens.map((x) => [x[2], x[0].scale, x[1].scale]), n: parts.length,
+  flip: flip.tweens.map((x) => [x[0].rotationY, x[0].transformPerspective, x[1].stagger]),
+  long: lt.tweens.map((x) => [x[2], x[1].stagger]),
+  fills: [0.5, 1.5, 2.5, 9].map(fill), clip: words[0].style.backgroundClip,
+  caps: caps.tweens.filter((x) => x[0].yPercent !== undefined).map((x) => [x[2], x[0].yPercent]),
+}));
+""",
+        with_track=False,
+    )
+    # Without a track the beat grid is 120 BPM: one word on each half second from 1 s.
+    assert got["stomp"] == [[1, 2.6, 1], [1.5, 2.6, 1], [2, 2.6, 1]] and got["n"] == 3
+    assert got["flip"] == [[90, 700, 0.06]]
+    # Seven words cannot land a beat each before the line goes: they stagger in instead.
+    assert got["long"] == [[1, 0.12]]
+    g = "linear-gradient(90deg, #ffd84a {0}%, #ffffff {0}%)"
+    assert got["fills"] == [
+        [g.format("0.0"), g.format("0.0")],
+        [g.format("50.0"), g.format("0.0")],
+        [g.format("100.0"), g.format("50.0")],
+        [g.format("100.0"), g.format("100.0")],
+    ]
+    assert got["clip"] == "text"
+    assert got["caps"] == [[2, -160]]
+
+
+@needs_node
+def test_beat_cut_tricks_punch_stutter_and_montage(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(12), pic = makeEl("", "pic");
+JBFX.zoomPunch(pic, tl, {at: [2], decay: 0.5, amount: 0.1});
+JBFX.stutter(pic, tl, {at: [5], len: 0.4, rate: 10, seed: 3});
+function look(t) { tl.seek(t); return [pic.style.scale, pic.style.translate, pic.style.filter]; }
+const firstPunch = JSON.stringify(look(2.25)), firstStutter = JSON.stringify(look(5.15));
+for (const t of [9, 5.05, 2.1, 0]) look(t);
+const imgs = ["a.png", "b.png", "c.png"].map((src) => {
+  const box = makeEl("", src), im = makeEl("", "img");
+  im.tagName = "IMG";
+  im.src = src;
+  box.querySelector = () => im;
+  return box;
+});
+const mon = makeTl(12);
+const cells = JBFX.montage(mon, imgs, {layout: "2x2", start: 4, dur: 4});
+console.log(JSON.stringify({
+  punch: JSON.parse(firstPunch), stutter: JSON.parse(firstStutter),
+  same: firstPunch === JSON.stringify(look(2.25)) && firstStutter === JSON.stringify(look(5.15)),
+  rest: look(3), srcs: cells.map((c) => c.children[0].src),
+  pops: mon.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]),
+  frame: mon.tweens.filter((x) => x[1].duration === 0.001).map((x) => [x[2], x[1].autoAlpha]),
+}));
+""",
+        with_track=False,
+    )
+    # A quarter of a 0.5 s decay in: (1 - 0.5)^2 of the punch.
+    assert got["punch"][0] == "1.0250" and got["punch"][2].startswith("brightness(1.0")
+    assert got["stutter"][1] != "0.00px 0.00px" and got["same"]
+    assert got["rest"] == ["1.0000", "0.00px 0.00px", "none"]
+    assert got["srcs"] == ["a.png", "b.png", "c.png", "a.png"]
+    # Cells pop in on the 120 BPM beats from the montage's start.
+    assert got["pops"] == [4, 4.5, 5, 5.5]
+    assert got["frame"] == [[4, 1], [8, 0]]
+
+
+def test_the_mirror_looks_are_listed() -> None:
+    src = (Path(ad.__file__).parent / "jb_gl.js").read_text()
+    for name in ("mirror", "mirrorV", "quad"):
+        assert re.search(rf"^    {name}: \[\"style\"", src, re.M), name
+
+
+@needs_node
+def test_a_montage_with_more_cells_than_beats_fills_in_order(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const box = makeEl("", "p"), im = makeEl("", "img");
+im.tagName = "IMG";
+im.src = "a.png";
+box.querySelector = () => im;
+const pop = (tl) => tl.tweens.filter((x) => x[0].scale === 1.15).map((x) => x[2]);
+const bars = makeTl(12), flat = makeTl(12);
+JBFX.montage(bars, [box], {layout: "2x2", start: 0, dur: 4, on: "bar"});
+JBFX.montage(flat, [box], {layout: "split", start: 3, dur: 2, on: null});
+console.log(JSON.stringify({bars: pop(bars), flat: pop(flat)}));
+""",
+        with_track=False,
+    )
+    # Bars at 0 and 2 s (120 BPM): cells past the last bar come on with it, never before.
+    assert got == {"bars": [0, 2, 2, 2], "flat": [3, 3]}
+
+
+@needs_node
+def test_depth_parallax_moves_the_camera_from_t_and_plays_flat_without_a_map(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const map = {tagName: "IMG", complete: true, naturalWidth: 768, naturalHeight: 432,
+  getAttribute: () => "assets/_depth/p1.png.png"};
+document.querySelectorAll = (sel) => (sel === "img[data-depth-map]" ? [map] : []);
+const tl = makeTl(4), a = shot("a"), b = shot("b"), c = shot("c");
+a.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/p1.png.png" : null);
+b.querySelector().getAttribute = (k) => (k === "data-depth" ? "assets/_depth/gone.png" : null);
+c.querySelector().getAttribute = () => null;
+const pan = JBFX.depthParallax([{el: a, start: 1, dur: 1.2, transition: 0.5},
+  {el: b, start: 2.2, dur: 1.8, transition: 0.8}], tl, {move: "pan", amount: 0.05});
+const noMap = JBFX.depthParallax(b, tl, {});
+const unmarked = JBFX.depthParallax(c, tl, {});
+const odd = JBFX.depthParallax(a, tl, {move: "spin"});
+function at(t) {
+  glLog.length = 0;
+  tl.seek(t);
+  const off = glLog.find((x) => x[0] === "uniform2f" && x[1] === "u_off");
+  const zoom = glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_zoom");
+  return JSON.stringify([+off[2].toFixed(4), +zoom[2].toFixed(4)]);
+}
+const first = at(2);
+for (const t of [3.9, 0.2, 1.5]) at(t);
+// A dolly spreads the layers apart as it goes in: positive, so near things grow.
+function dolly() {
+  const d = shot("d"), tl2 = makeTl(2);
+  d.querySelector().getAttribute = a.querySelector().getAttribute;
+  JBFX.depthParallax(d, tl2, {move: "dolly", amount: 0.04});
+  glLog.length = 0;
+  tl2.seek(2);
+  return glLog.find((x) => x[0] === "uniform1f" && x[1] === "u_radial")[2];
+}
+console.log(JSON.stringify({pan, noMap, unmarked, odd, same: first === at(2),
+  path: [0, 1, 2, 3, 4].map((t) => JSON.parse(at(t))), moves: JBFX.depthMoves,
+  dolly: dolly()}));
+""",
+        with_track=False,
+    )
+    assert got["pan"] is True
+    assert [got["noMap"], got["unmarked"], got["odd"]] == [False, False, False]
+    assert got["same"]
+    # Held at the start before the shot's window, eased across its 2 s (its own 1.2 s and the
+    # next shot's 0.8 s cut), held at the end after; the zoom stays put so the frame never
+    # breathes, overscaled by 1 / (1 - 2 x 0.05 x 0.5) so no shift reaches an edge.
+    assert got["path"] == [
+        [-0.05, 1.053],
+        [-0.05, 1.053],
+        [0.0, 1.053],
+        [0.05, 1.053],
+        [0.05, 1.053],
+    ]
+    assert set(got["moves"]) == {"dolly", "pan", "rise", "orbit"}
+    assert got["dolly"] == 0.12
+
+
+@needs_node
+def test_depth_parallax_plays_flat_without_webgl(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        "console.log(JSON.stringify(JBFX.depthParallax(makeEl('', 'a'), makeTl(4), {})));",
+        with_track=False,
+    )
+    assert got is False

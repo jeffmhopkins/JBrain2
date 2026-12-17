@@ -1608,10 +1608,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v11: data-shots lists, per-shot transitions with dip and morph, fadeIn, endCard,
         # lyrics, and a kenBurns that lasts its shot. v12: "gl:<Name>" shader cuts and glCut.
+        # v13: shaderLook. v14: lyric presets (stomp, slot, drop, flip, stretch), on-beat parts,
+        # a sweep karaoke, kinetic captions and lyrics.
+        # v15: zoomPunch, stutter, montage, mirror looks. v16: data-depth and depthParallax.
         "check_video.tool": (
             "check_video",
-            12,
-            "82482ba5a8f0ee205e11eeefd596597bc1dc8f44ab62791948cff2f90293bc2f",
+            16,
+            "395fb4baa9c092dc26205d8c302855693ee31a9271f2748f73bf93d3f3838a52",
         ),
         "read_video.tool": (
             "read_video",

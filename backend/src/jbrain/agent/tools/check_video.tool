@@ -1,6 +1,6 @@
 ---
 name: check_video
-version: 12
+version: 16
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -115,16 +115,41 @@ their own:
   `bloom(el, {strength})`, `chromatic(el, tl, {on: "bar", at, amount})` (RGB split hits), and
   drawers `filmLook(ctx, t, {weave: el})` (grain, flicker, dust, scratches, gate weave),
   `lightLeak(ctx, t)`, `beatFlash(ctx, t, {on: "bar"})`, `grain`, `vignette`, `scanlines`;
+- beat-cut tricks: `zoomPunch(el, tl, {on: "beat", at, amount: 0.06, decay, flash})` (a scale
+  punch with a flash on each kick), `stutter(el, tl, {on: "bar", at, len: 0.35, rate: 12,
+  amount})` (a few frames caught repeating), `montage(tl, pictures, {layout: "split"|"3col"|
+  "2x2"|"3x3", start, dur, on: "beat"})` (pictures, or shots holding them, or a selector, in a
+  grid over the frame for a chorus, a cell popping in on each beat);
+- shader looks: `shaderLook(shots, tl, {look, on: "beat"|"bar", every, at, decay, band,
+  amount})` redraws each shot's picture through a WebGL look on its hits (beats by default,
+  `at` times, or riding `band: "bass"`) and leaves it bare between them: "shockwave" (a ring
+  racing out), "zoomBlur" (the punch of a kick), "rgbSplit", "glitch" (torn rows), "twist",
+  "bulge", "pixelate"; or held as a style at `amount` (0 to 1): "halftone", "crt", "kaleido",
+  "mirror" (left onto right), "mirrorV" (top onto bottom), "quad" (both).
+  `shots` is a shot holding a picture (not a bare img), a list or a selector ("#shots > *");
+  one look per shot; a hidden shot costs nothing; looks drop during a "gl:" cut;
+- 2.5D depth: mark a picture `<img src="assets/p1.png" data-depth>` (or the data-shots
+  element, for all of its shots) and the build makes it a depth map; then
+  `depthParallax(shots, tl, {move: "dolly"|"pan"|"rise"|"orbit", amount: 0.04, focus: 0.5,
+  start, dur})` moves a camera through it, near things sliding over far ones. `focus` (0 far
+  to 1 near) is the depth that stays still; a slides list item moves over its own time on
+  screen. Stills only, not clips; up to 12 pictures a video; a picture the build could not map
+  plays flat. It is the shot's one canvas look, so no shaderLook on the same shot;
 - audio-reactive: `react(el, tl, {prop: "scale"|"brightness"|"glow"|"opacity"|"blur", band:
   "bass"|"mid"|"high"|"level", amount})`, `spectrum(ctx, t, {style: "bars"|"ring"|"wave",
   colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,
   `graticule`, `onBeats`/`onBars(tl, (time, i) => gsap.to(...))` (return `gsap.to`, never
   `tl.to`), `pulse(el, tl, {on: "beat"})`, `band(t, "bass")`, `bands(t, n)`, `level(t)`;
-- text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn", start, dur})` (letters or
-  words, SplitText when loaded), `karaoke(el, tl, {times: [word starts]})` (a lyric lit word by
-  word), `captions(tl, [{text, start, dur}], {style: "box"|"shadow"})` (bottom-centred, built
-  for you), `lyrics(tl, {style, sections: ["chorus"]})` (the song's sung lines as captions,
-  timed from what the box heard: never type lyric times in), `titleCard(tl, el, {start, dur,
+- text: `kinetic(el, tl, {style: "pop"|"slide"|"wave"|"blur"|"typeOn"|"stomp"|"slot"|"drop"|
+  "flip"|"stretch", start, dur, on: "beat"|"bar"})` (letters or words, SplitText when loaded;
+  stomp slams words down, slot rolls letters in on a drum, drop bounces them, flip turns words
+  like cards, stretch snaps back; `on` lands one part per beat from start), `karaoke(el, tl,
+  {times: [word starts], style: "sweep"})` (a lyric lit word by word, or with "sweep" each
+  word's colour wiping across while it is sung), `captions(tl, [{text, start, dur}], {style:
+  "box"|"shadow", kinetic, on})` (bottom-centred, built for you; `kinetic` names a style each
+  line comes in with), `lyrics(tl, {style, sections: ["chorus"], kinetic: "stomp", on:
+  "beat"})` (the song's sung lines as captions, timed from what the box heard: never type
+  lyric times in), `titleCard(tl, el, {start, dur,
   style: "rise"|"fade"|"zoom"|"track"})`, `endCard(tl, el, {dur: 4, style})` (holds to the end),
   `lowerThird(tl, el, {start, dur})`, `countUp(tl, el, {from, to, start, dur, decimals,
   prefix})`, `scramble(tl, el, {start, dur})`, `typewriter(el, tl, {start, cps})`, `fitText(el)`;

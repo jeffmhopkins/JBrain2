@@ -10,6 +10,8 @@ service a dumb, stateless OCR box. docs/plans/RAPIDOCR_PLAN.md.
 
 from __future__ import annotations
 
+import hashlib
+from collections import OrderedDict
 from dataclasses import dataclass
 
 import httpx
@@ -148,3 +150,52 @@ def _detail(response: httpx.Response) -> str:
     if isinstance(body, dict) and isinstance(body.get("error"), str):
         return body["error"]
     return "face detection failed"
+
+
+class DepthUnavailable(OcrServiceError):
+    """No depth map: the sidecar is unconfigured, lacks the model, or failed. The video build
+    leaves the picture flat rather than failing the render."""
+
+
+# A draft is checked, then rendered, then often re-rendered at full quality, each a fresh
+# build of the same pictures; caching the maps by content spares the box repeat passes. A
+# map is ~100 KB, so 48 of them stay well under the api's memory budget.
+_DEPTH_CACHE: OrderedDict[str, bytes] = OrderedDict()
+_DEPTH_CACHE_MAX = 48
+# A cold sidecar loads the ~99 MB net first (a few seconds); far past that it is stuck.
+_DEPTH_TIMEOUT = httpx.Timeout(30.0)
+
+
+async def depth_map(client: RapidOcrClient, data: bytes) -> bytes:
+    """A grayscale PNG depth map for one picture (nearer brighter), from the sidecar's
+    Depth Anything V2 Small. Raises DepthUnavailable on any failure."""
+    key = hashlib.sha256(data).hexdigest()
+    if key in _DEPTH_CACHE:
+        _DEPTH_CACHE.move_to_end(key)
+        return _DEPTH_CACHE[key]
+    base = client._base_url  # noqa: SLF001 - same module, one pinned base URL
+    if not base:
+        raise DepthUnavailable("depth is not configured on this instance")
+    if not data:
+        raise DepthUnavailable("depth needs a non-empty image")
+    try:
+        async with httpx.AsyncClient(
+            timeout=_DEPTH_TIMEOUT,
+            transport=client._transport,  # noqa: SLF001
+        ) as http:
+            resp = await http.post(
+                f"{base}/depth",
+                content=data,
+                headers={"Content-Type": "application/octet-stream"},
+            )
+            resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        log.warning("rapidocr.depth_failed", error=repr(exc))
+        raise DepthUnavailable("the depth model is unavailable right now") from exc
+    png = resp.content
+    if not png.startswith(b"\x89PNG"):
+        raise DepthUnavailable("the depth model returned something other than a PNG")
+    _DEPTH_CACHE[key] = png
+    while len(_DEPTH_CACHE) > _DEPTH_CACHE_MAX:
+        _DEPTH_CACHE.popitem(last=False)
+    return png
