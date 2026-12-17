@@ -1362,15 +1362,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "1139d8705fe31c1738afc01d13487a27626339de11b370cbafea4a446f35e02c",
         ),
+        # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
             "calculate",
-            1,
-            "92460bb3b090a5689b5fca13cbf0489865095e3112cc2150bf80f45634a877d6",
+            2,
+            "94c87228079c565b83e2a755da6ea8f1edad7a91934384a96d30410e33976085",
         ),
+        # v2: checks are asserts, and a failed check means the numbers are not reported.
         "run_python.tool": (
             "run_python",
-            1,
-            "18f0c0e4d8f244b144ba7a90126954fa4fa41ab5c3f0afdf77005a0016d09a89",
+            2,
+            "6604daf1e1d7e5099fdc98951e4493252eee543f87579b06aab4ac2c17e52f61",
         ),
         "current_location.tool": (
             "current_location",
@@ -1568,10 +1570,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
+        # v5: look at the source before editing one part of it, and at the result before
+        # describing it (tool-use review 2026-12-07).
         "edit_image.tool": (
             "edit_image",
-            4,
-            "27105178c8784436d7c8cd59d651a25f77526a1c1e42e2d5fb14f8e767f33ed7",
+            5,
+            "ab62763e8afc68d5480e7aef3e056fea9c3a01a649dac93f8e670c62d8420031",
         ),
         "transcribe.tool": (
             "transcribe",
@@ -1871,11 +1875,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "223d3110360fe3bb7c15dd6bf41db12a4ebf880f5be2a69d718ecd634e7bddb4",
         ),
         # jerv's look at the owner's PCs through JControl, on request only
-        # (agent/jcontroltools.py). v6: JControl 0.1.6's screenshot_window and focus_window.
+        # (agent/jcontroltools.py). v7: `tool` and `shot` spelled out per act, key_press vs
+        # type_text, action="show", examples, and no blind retries (tool-use review Dec 7-13).
         "jcontrol.tool": (
             "jcontrol",
-            6,
-            "3ad7ec37ebafb6761049576b8d844af86da652186a9791fe4ec1e8b048cdf3aa",
+            7,
+            "4a2ab32673d5f6c9dff8b7b9606b8b80843c4f0bc6c8b5cb580e302648615f23",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         "ask_owner.tool": (
