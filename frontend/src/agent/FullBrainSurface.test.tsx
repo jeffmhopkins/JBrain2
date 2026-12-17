@@ -1695,10 +1695,28 @@ describe("FullBrainSurface", () => {
     fireEvent.click(screen.getByRole("button", { name: "send" }));
 
     const pending = await screen.findByText("Thinking…", { selector: ".fb-answer-pending" });
-    expect(pending.closest(".bubble.ai")).not.toBeNull();
+    const bubble = pending.closest(".bubble.ai");
+    expect(bubble).not.toBeNull();
+    // The strip under it keeps its rule: it no longer leads the bubble.
+    expect(bubble?.querySelector(".fb-act-foot")).not.toBeNull();
+    expect(bubble?.querySelector(".fb-act-foot.bare")).toBeNull();
 
     act(() => resolveAnswer());
     expect(await screen.findByText("the answer")).toBeInTheDocument();
+    expect(document.querySelector(".fb-answer-pending")).toBeNull();
+  });
+
+  it("drops the Thinking… placeholder when a turn settles with no answer", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "reasoning_delta", text: "only thoughts" };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "hm?" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByRole("button", { name: /Thought/ });
     expect(document.querySelector(".fb-answer-pending")).toBeNull();
   });
 
