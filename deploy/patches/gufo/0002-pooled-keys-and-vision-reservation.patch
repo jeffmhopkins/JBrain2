@@ -14,22 +14,23 @@ Only a model that opted in (--shared-state-tokens) charges images; without
 it, or under the automatic shared fit, they charge nothing, as before. An
 image larger than the whole cap is refused as permanent, not retryable.
 ---
- src/families/qwen/qwen4exp_engine/engine.cpp  | 12 ++-
- src/families/qwen/qwen4exp_engine/engine.hpp  |  5 ++
- .../qwen/qwen4exp_engine/rocm/executor.cpp    | 40 ++++++---
- src/families/qwen/qwen4exp_engine/runner.cpp  |  8 ++
- src/families/qwen/vision/CMakeLists.txt       |  1 +
- src/families/qwen/vision/device_input.hip     | 13 ++-
- src/families/qwen/vision/device_input.hpp     |  2 +
- src/families/qwen/vision/encoder.hip          | 21 ++++-
- src/families/qwen/vision/encoder.hpp          |  4 +
- src/runtime/mem/account.cpp                   | 50 +++++++++++
- src/runtime/mem/account.hpp                   | 33 +++++++
- src/runtime/mem/ledger.hpp                    | 12 +++
- .../text/text_generation_scheduler.cpp        | 10 +++
- src/serving/text/text_model_runner.cpp        | 31 +++++++
- tests/runtime/mem/shared_cap_test.cpp         | 88 +++++++++++++++++++
- 15 files changed, 310 insertions(+), 20 deletions(-)
+ src/families/qwen/qwen4exp_engine/engine.cpp  |  12 +-
+ src/families/qwen/qwen4exp_engine/engine.hpp  |   5 +
+ .../qwen/qwen4exp_engine/rocm/executor.cpp    |  40 +++++--
+ src/families/qwen/qwen4exp_engine/runner.cpp  |   8 ++
+ src/families/qwen/vision/CMakeLists.txt       |   1 +
+ src/families/qwen/vision/device_input.hip     |  13 ++-
+ src/families/qwen/vision/device_input.hpp     |   2 +
+ src/families/qwen/vision/encoder.hip          |  25 ++++-
+ src/families/qwen/vision/encoder.hpp          |   4 +
+ src/runtime/mem/account.cpp                   |  50 +++++++++
+ src/runtime/mem/account.hpp                   |  38 +++++++
+ src/runtime/mem/ledger.hpp                    |  12 ++
+ src/serving/text/component_text_cache.hpp     |   4 +-
+ .../text/text_generation_scheduler.cpp        |  10 ++
+ src/serving/text/text_model_runner.cpp        |  31 +++++
+ tests/runtime/mem/shared_cap_test.cpp         | 106 ++++++++++++++++++
+ 16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
 index 1c00a983..1c15cd80 100644
@@ -241,10 +242,10 @@ index 96485492..99474acc 100644
  };
  
 diff --git a/src/families/qwen/vision/encoder.hip b/src/families/qwen/vision/encoder.hip
-index c51814e3..876bfb47 100644
+index c51814e3..32088bc0 100644
 --- a/src/families/qwen/vision/encoder.hip
 +++ b/src/families/qwen/vision/encoder.hip
-@@ -659,6 +659,23 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
+@@ -659,6 +659,27 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
    const auto stream = impl_->stream;
    const unsigned count = (image.width / 16) * (image.height / 16);
    const unsigned merged = count / 4;
@@ -261,14 +262,18 @@ index c51814e3..876bfb47 100644
 +           std::max(kFfn, kPatchDim) * sizeof(Bf16) +
 +           3 * kHidden * sizeof(Bf16) + kHidden * sizeof(Bf16));
 +  // Both are held at once: an image whose sum exceeds the cap never fits.
++  // Encode runs only in prefill (DeviceInput::Inject), between the
++  // scheduler's work units with no row pins or session locks held, so it may
++  // reclaim idle sessions' state as ExtendState does.
++  const std::size_t image_bytes = embedding_bytes + scratch_bytes;
 +  auto embedding_reservation = mem::ReserveSharedBytes(
-+      embedding_bytes, "an image embedding", embedding_bytes + scratch_bytes);
++      embedding_bytes, "an image embedding", image_bytes, /*reclaim=*/true);
 +  const auto scratch_reservation = mem::ReserveSharedBytes(
-+      scratch_bytes, "vision encoder scratch", embedding_bytes + scratch_bytes);
++      scratch_bytes, "vision encoder scratch", image_bytes, /*reclaim=*/true);
    Allocation pixels(image.pixels.size());
    Allocation hidden(std::size_t{count} * kHidden * sizeof(float));
    Allocation work(std::size_t{count} * std::max(kFfn, 3 * kHidden) *
-@@ -749,8 +766,8 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
+@@ -749,8 +770,8 @@ std::shared_ptr<const Encoder::Embedding> Encoder::Encode(
    auto embedding = std::shared_ptr<Embedding>(new Embedding);
    embedding->rows_ = merged;
    embedding->width_ = impl_->output_width;
@@ -302,7 +307,7 @@ index 244e21ab..65dbe9b9 100644
  
    using Observer =
 diff --git a/src/runtime/mem/account.cpp b/src/runtime/mem/account.cpp
-index 1b3d9b18..5aca7ce8 100644
+index 1b3d9b18..c8292fae 100644
 --- a/src/runtime/mem/account.cpp
 +++ b/src/runtime/mem/account.cpp
 @@ -2,6 +2,9 @@
@@ -339,7 +344,7 @@ index 1b3d9b18..5aca7ce8 100644
 +}
 +
 +StateReservation ReserveSharedBytes(std::size_t bytes, const char* what,
-+                                    std::size_t request_bytes) {
++                                    std::size_t request_bytes, bool reclaim) {
 +  const auto& ledger = StateLedger::Process();
 +  const std::size_t cap = ledger.PromiseCap();
 +  if (bytes == 0 || cap == 0 || !ledger.RequestChargesEnabled())
@@ -348,14 +353,14 @@ index 1b3d9b18..5aca7ce8 100644
 +  if (reservation.ok())
 +    return reservation;
 +  const bool permanent = std::max(bytes, request_bytes) > cap;
-+  if (!permanent) {
++  if (!permanent && reclaim) {
 +    // Copied out so the reclaim, which can take a while, runs unlocked.
-+    SharedStateReclaimer reclaim;
++    SharedStateReclaimer reclaimer;
 +    {
 +      const std::lock_guard lock(ReclaimerMutex());
-+      reclaim = Reclaimer();
++      reclaimer = Reclaimer();
 +    }
-+    if (reclaim && reclaim(bytes)) {
++    if (reclaimer && reclaimer(bytes)) {
 +      reservation = StateReservation(bytes);
 +      if (reservation.ok())
 +        return reservation;
@@ -368,7 +373,7 @@ index 1b3d9b18..5aca7ce8 100644
 +
  }  // namespace gufo::mem
 diff --git a/src/runtime/mem/account.hpp b/src/runtime/mem/account.hpp
-index ff125a19..bf0c4a16 100644
+index ff125a19..2f599a98 100644
 --- a/src/runtime/mem/account.hpp
 +++ b/src/runtime/mem/account.hpp
 @@ -4,6 +4,7 @@
@@ -379,7 +384,7 @@ index ff125a19..bf0c4a16 100644
  #include <vector>
  
  namespace gufo::mem {
-@@ -202,6 +203,38 @@ private:
+@@ -202,6 +203,43 @@ private:
    bool ok_{false};
  };
  
@@ -409,11 +414,16 @@ index ff125a19..bf0c4a16 100644
 +/// shared state budget, while sessions share it (StateLedger::PromiseCap) and
 +/// the model opted in (StateLedger::EnableRequestCharges); otherwise it
 +/// charges nothing, as before, and always succeeds. When the budget is short
-+/// it reclaims idle state once (SetSharedStateReclaimer) and then throws
-+/// StateBudgetShort, naming `what`; permanent when `request_bytes` (the
-+/// request's whole charge of this kind, at least `bytes`) exceeds the cap.
++/// and `reclaim` is set it reclaims idle state once (SetSharedStateReclaimer),
++/// then throws StateBudgetShort, naming `what`; permanent when
++/// `request_bytes` (the request's whole charge of this kind, at least
++/// `bytes`) exceeds the cap. Set `reclaim` only where the caller holds no
++/// cache row pins or session locks: a reclaim reassigns idle slots and waits
++/// for their readers, so from a restore (which pins its source's rows) it
++/// would wait on itself.
 +[[nodiscard]] StateReservation ReserveSharedBytes(
-+    std::size_t bytes, const char* what, std::size_t request_bytes = 0);
++    std::size_t bytes, const char* what, std::size_t request_bytes = 0,
++    bool reclaim = false);
 +
  }  // namespace gufo::mem
  
@@ -448,6 +458,21 @@ index f85b6cab..e03cff8a 100644
  };
  
  /// `available` less the state the host has promised but not committed.
+diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
+index 13a5113b..e2b7b15d 100644
+--- a/src/serving/text/component_text_cache.hpp
++++ b/src/serving/text/component_text_cache.hpp
+@@ -216,7 +216,9 @@ public:
+   // lost), then the live frontiers of idle sessions, the cheapest to lose
+   // first, never the one `prompt` would continue. Unmapping waits for the
+   // device: call it where no model work is in flight (the scheduler, between
+-  // work units). Returns whether `bytes` can be charged now.
++  // work units), or from an image encode in prefill (mem::ReserveSharedBytes
++  // with reclaim), which only waits for that prefill's queued work and holds
++  // no row pins or session locks. Returns whether `bytes` can be charged now.
+   //
+   // A frontier that a disk write still reads in place goes last, and stays
+   // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
 index 71bc223c..1e5aea15 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
@@ -533,7 +558,7 @@ index 9febcb6a..40eef2d9 100644
    // older prompt snapshot. Decode/prefill work never holds this mutex.
    std::timed_mutex admission_mutex;
 diff --git a/tests/runtime/mem/shared_cap_test.cpp b/tests/runtime/mem/shared_cap_test.cpp
-index 09e47e7e..6bafce5e 100644
+index 09e47e7e..64459bb5 100644
 --- a/tests/runtime/mem/shared_cap_test.cpp
 +++ b/tests/runtime/mem/shared_cap_test.cpp
 @@ -3,6 +3,9 @@
@@ -546,7 +571,7 @@ index 09e47e7e..6bafce5e 100644
  
  #include "src/runtime/mem/account.hpp"
  #include "src/runtime/mem/ledger.hpp"
-@@ -84,6 +87,90 @@ void Refusals() {
+@@ -84,6 +87,108 @@ void Refusals() {
    assert(FitSharedCap(2, 10, 12, 100, 10).kind == Kind::kShared);
  }
  
@@ -616,14 +641,32 @@ index 09e47e7e..6bafce5e 100644
 +      idle->Release();
 +      return true;
 +    });
-+    auto image = ReserveSharedBytes(2 * kPageBytes, "an image");
++    // Only a caller that may reclaim (no pins or locks held) does.
++    bool refused = false;
++    try {
++      (void)ReserveSharedBytes(2 * kPageBytes, "a restored layout");
++    } catch (const StateBudgetShort&) {
++      refused = true;
++    }
++    assert(refused && asked == 0);
++    // Nor for a request no reclaim could ever fit.
++    try {
++      (void)ReserveSharedBytes(2 * kPageBytes, "a huge image", 5 * kPageBytes,
++                               /*reclaim=*/true);
++    } catch (const StateBudgetShort& e) {
++      assert(e.permanent());
++    }
++    assert(asked == 0);
++    auto image = ReserveSharedBytes(2 * kPageBytes, "an image", 0,
++                                    /*reclaim=*/true);
 +    assert(image.ok() && asked == 2 * kPageBytes);
 +    assert(ledger.ChargedBytes() == 2 * kPageBytes);
 +    // A reclaim that frees too little still ends in a retryable refusal.
 +    gufo::mem::SetSharedStateReclaimer([](std::size_t) { return false; });
 +    bool retryable = false;
 +    try {
-+      (void)ReserveSharedBytes(3 * kPageBytes, "another image");
++      (void)ReserveSharedBytes(3 * kPageBytes, "another image", 0,
++                               /*reclaim=*/true);
 +    } catch (const StateBudgetShort& e) {
 +      retryable = !e.permanent();
 +    }
@@ -637,7 +680,7 @@ index 09e47e7e..6bafce5e 100644
  }  // namespace
  
  int main() {
-@@ -91,6 +178,7 @@ int main() {
+@@ -91,6 +196,7 @@ int main() {
    Forced();
    BeyondFitSessions();
    Refusals();
