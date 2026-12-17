@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from jbrain.agent.loop import ToolContext
+from jbrain.agent.retired_tools import refusal
 from jbrain.agent.weathertools import build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.db.session import SessionContext
@@ -72,3 +73,12 @@ async def test_a_category_with_a_query_searches_when_the_feeds_are_off() -> None
     handlers = build_web_handlers(SearxngClient(""), WebFetcher())  # no feeds wired
     out = str(await handlers["news"]({"category": "space", "query": "launch"}, CTX))
     assert "feeds are not configured" not in out
+
+
+def test_a_retired_tool_refusal_names_its_replacement_only_to_a_holder() -> None:
+    assert refusal("hurricane", {"weather"}) == (
+        "tool not available: hurricane. It was folded into `weather` with `when: storm`; "
+        "call that instead."
+    )
+    assert refusal("news_feed", {"weather"}) == "tool not available: news_feed"
+    assert refusal("render_html", {"canvas"}) == "tool not available: render_html"
