@@ -235,9 +235,12 @@ describe("shelfMatch", () => {
     expect(shelfMatch(a, label, "fox POSTER")).toBe(true);
     expect(shelfMatch(a, label, "fox zebra")).toBe(false);
     expect(shelfMatch(a, undefined, "")).toBe(true);
-    expect(shelfMatch(a, label, "", "final")).toBe(false);
-    expect(shelfMatch(a, { ...label, role: "final" }, "hero", "final")).toBe(true);
-    expect(shelfMatch(a, { ...label, role: "final" }, "", "source")).toBe(false);
-    expect(shelfMatch(a, { ...label, role: "source" }, "", "source")).toBe(true);
+    expect(shelfMatch(a, label, "", ["final"])).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "final" }, "hero", ["final"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "final" }, "", ["source"])).toBe(false);
+    expect(shelfMatch(a, { ...label, role: "source" }, "", ["source"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "final" }, "", ["final", "source"])).toBe(true);
+    expect(shelfMatch(a, { ...label, role: "source" }, "", ["final", "source"])).toBe(true);
+    expect(shelfMatch(a, label, "", ["final", "source"])).toBe(false);
   });
 });

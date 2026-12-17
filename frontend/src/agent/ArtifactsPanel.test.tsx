@@ -628,6 +628,14 @@ describe("ArtifactsPanel", () => {
       expect(screen.getByText("Nothing matches.")).toBeInTheDocument();
     });
 
+    it("says when neither finals nor sources exist with both chips on", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "★ Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      expect(screen.getByText(/^No finals or sources yet\./)).toBeInTheDocument();
+    });
+
     it("marks final and names a still from the viewer", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
       const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
@@ -673,6 +681,14 @@ describe("ArtifactsPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
       expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Why foxes\?/ })).toBeNull();
+      // Finals on too shows both, the final with its source.
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^Why foxes\? · .* · final$/ }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
       fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
 
       // With one final in the chat, Source on a still links it there at once.
