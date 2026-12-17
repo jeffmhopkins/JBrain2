@@ -105,6 +105,7 @@ TASK_LABELS: dict[str, str] = {
     "vision.caption": "Vision caption",
     "video.summarize": "Video summary",
     "research.title": "Research report title",
+    "session.title": "Chat title",
     "music.title": "Song title",
     "music.lyrics": "Song lyric check",
     "agent.script_repair": "Wrong-language word fix",
@@ -126,8 +127,7 @@ TASK_LABELS: dict[str, str] = {
 # does nothing — and stops a stale pick from swapping in a second model just to name a report.
 # It stays in TASK_DEFAULTS (the router still routes it).
 #
-# The chat-title twin is gone: jerv names its own chat mid-turn via `name_session`, so there
-# is no second completion to route or to hide (jbrain.agent.sessiontools).
+# `session.title` follows agent.turn the same way (agent/chat_title.py).
 #
 # `music.title` follows agent.turn the same way (music/title.py).
 #
@@ -141,6 +141,7 @@ TASK_LABELS: dict[str, str] = {
 _HIDDEN_TASKS: frozenset[str] = frozenset(
     {
         "research.title",
+        "session.title",
         "music.title",
         "music.lyrics",
         "browse.step",

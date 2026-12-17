@@ -70,7 +70,6 @@ from jbrain.agent.reporttools import build_report_handlers
 from jbrain.agent.rpgtools import build_rpg_handlers
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
-from jbrain.agent.sessiontools import build_session_handlers
 from jbrain.agent.spawn import SpawnRef, SpawnService
 from jbrain.agent.toolregistry import ToolRegistry, load_registry
 from jbrain.agent.transcript_store import AgentTranscript
@@ -1270,9 +1269,6 @@ def build_registry(
             # exception to the no-code-execution refusal; it evaluates a closed expression
             # grammar, never code). `read`-class, so curator's wildcard holds it too.
             **build_math_handlers(),
-            # `name_session`: the chat names itself from inside its own turn, replacing the
-            # separate `session.title` completion that evicted the primed prefix to do it.
-            **build_session_handlers(AgentSessionRepo(maker)),
             **build_entity_handlers(entities),
             **build_list_handlers(lists),
             **build_appointment_handlers(appointments),

@@ -162,7 +162,6 @@ _UNTAGGED_OK = frozenset(
         "add_source_exclusion",
         # Nothing private on the step.
         "ask_owner",
-        "name_session",
         "request_rebuild",
         "remove_list_item",
         # A label on the chat's own artifact: nothing past the chat itself.

@@ -985,11 +985,6 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "time_at_place",
         "find_when_at",
         "save_place",
-        # `name_session` is `mutate`-classed and declares no domains, so it is offered to
-        # every scope INCLUDING the default knowledge agent — deliberately: any chat agent
-        # may name the chat it is in, and the handler refuses one that already has a name
-        # (jbrain.agent.sessiontools). Not in `web`: it touches no network.
-        "name_session",
         # The note persona's standing instructions (AGENT_INGEST_CONVERSATION_PLAN D15).
         # Registered — a handler must exist for the sidecar — but reachable by nobody:
         # both are in NEVER_DEFAULT and in no profile's allowlist, so registration here
@@ -1821,11 +1816,6 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "crop_regions",
             5,
             "a1135600b57db9fe19bb8425dedd0864683a88f8bda8475e80bf2ef78e8eec2b",
-        ),
-        "name_session.tool": (
-            "name_session",
-            1,
-            "adddc457294af91fcff49065a35c3dbad0eb9ed706bf5e2c4cc411240f566368",
         ),
         "prefs_read.tool": (
             "prefs_read",

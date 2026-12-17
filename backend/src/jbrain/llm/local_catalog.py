@@ -612,10 +612,10 @@ class LocalModel:
         got no signal saying so. A second slot is the only thing that stops a background task
         that FOLLOWS the interactive model (`research.title`, and anything a future feature
         routes the same way) from landing in the one slot and evicting a 32k primed prefix,
-        which costs a ~100 s cold prefill. The chat auto-titler was the worst offender and is
-        gone — jerv now names its chat in-turn via `name_session` — but the class of task
-        remains. Trading MTP's decode gain (~22 vs ~11-12 t/s measured) for that is a real
-        choice, and it is the operator's to make."""
+        which costs a ~100 s cold prefill. The chat titler (`session.title`) is one such task,
+        and runs in the small slot that a second slot keeps apart. Trading MTP's decode gain
+        (~22 vs ~11-12 t/s measured) for that is a real choice, and it is the operator's to
+        make."""
         if self.kv_pool is not None:
             return self.kv_pool.served_slots(requested)
         return max(1, requested)

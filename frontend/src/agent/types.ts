@@ -295,6 +295,12 @@ export interface GeneralKnowledgeEvent {
 export interface HistoryCompactedEvent {
   type: "history_compacted";
 }
+/** The server named this unnamed chat from its first message (agent/chat_title.py), beside
+ * the turn. The PWA re-reads its chat list so the title shows before the turn settles. */
+export interface SessionTitledEvent {
+  type: "session_titled";
+  title: string;
+}
 /** A web-sandboxed sub-agent child `jerv` launched inside a `spawn_subagent` fan
  * (docs/archive/SUBAGENT_SPAWNING_PLAN.md). `tool_call_id` anchors the row under the spawning
  * tool call; `child_id` keys it; `persona` is a neutral text tag (never a color).
@@ -387,6 +393,7 @@ export type ChatEvent =
   | VerdictEvent
   | GeneralKnowledgeEvent
   | HistoryCompactedEvent
+  | SessionTitledEvent
   | LoopStoppedEvent
   | SubagentSpawnedEvent
   | SubagentProgressEvent

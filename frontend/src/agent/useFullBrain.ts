@@ -1181,9 +1181,6 @@ export function useFullBrain(
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
     let researchPeak = -1;
-    // This turn's `name_session` calls, by id: their results carry no tool name, so the
-    // call is how a result is recognised as the chat naming itself.
-    const namingCalls = new Set<string>();
     const { controller } = turn;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
@@ -1239,12 +1236,8 @@ export function useFullBrain(
         // A Coder child is an OpenCode session in the sandbox, never in the list.
         if (event.type === "subagent_spawned" && mode !== "coder") reloadSessions();
         // The top bar reads the session list, which otherwise refreshes only at settle —
-        // minutes into a research turn. Re-read it so the server's cleaned title shows now.
-        if (event.type === "tool_call" && event.name === "name_session") {
-          namingCalls.add(event.id);
-        } else if (event.type === "tool_result" && namingCalls.delete(event.tool_call_id)) {
-          reloadSessions();
-        }
+        // minutes into a research turn. Re-read it so the server's new title shows now.
+        if (event.type === "session_titled") reloadSessions();
       }
     };
     // Reconnect to the still-running turn and resume folding its live events from where

@@ -378,7 +378,7 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(listSessions.mock.calls.length - before).toBeGreaterThanOrEqual(2);
   });
 
-  it("retitles the open chat the moment name_session returns, not when the turn settles", async () => {
+  it("retitles the open chat the moment the server names it, not when the turn settles", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
       release = r;
@@ -386,16 +386,9 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     let title = "";
     async function* chat(): AsyncGenerator<ChatEvent> {
       yield { type: "run", run_id: "r1" };
-      yield { type: "tool_call", id: "n1", name: "name_session", arguments: { name: "Flux" } };
-      // The server commits the rename before the result frame goes out.
+      // The server commits the rename before the event goes out.
       title = "FLUX Prompts";
-      yield {
-        type: "tool_result",
-        tool_call_id: "n1",
-        ok: true,
-        summary: "Named this chat",
-        result_brief: "FLUX Prompts",
-      };
+      yield { type: "session_titled", title: "FLUX Prompts" };
       // A long research turn: the rest of it is still running.
       await gate;
       yield { type: "done", stop_reason: "end_turn" };

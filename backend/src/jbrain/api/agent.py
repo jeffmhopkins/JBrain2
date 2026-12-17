@@ -59,10 +59,11 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
+from jbrain.agent.chat_title import start_title_job, title_chat
 from jbrain.agent.clock import now_block
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.continuation import maybe_schedule_continuation
-from jbrain.agent.contracts import HistoryCompactedEvent
+from jbrain.agent.contracts import HistoryCompactedEvent, SessionTitledEvent
 from jbrain.agent.identity import me_block
 from jbrain.agent.inline_video import (
     INLINE_VIDEO_BUDGET_TOKENS,
@@ -86,7 +87,6 @@ from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
-from jbrain.agent.sessiontools import UNNAMED_CHAT_BLOCK
 from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
 from jbrain.agent.toolregistry import ToolRegistry
@@ -171,6 +171,8 @@ OwnerDep = Annotated[PrincipalInfo, Depends(owner_only)]
 # running under this cap, and it was deriving its horizon from the note turn's cap alone.
 # Enforced here, spelled once there.
 _MAX_TURN_WALL_CLOCK_S = TURN_WALL_CLOCK.total_seconds()
+# How long a settled turn waits for its chat title before closing the stream (chat_title.py).
+_TITLE_WAIT_S = 8.0
 
 # A PROGRESS watchdog on the turn: force-end it after this long with NO streamed frame
 # (no token, tool step, or sub-agent return). Reset on every frame, so a steadily
@@ -1923,15 +1925,6 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     volatile.append(UserMessage(text=now_block(owner_tz)))
     if body.spoken:
         volatile.append(UserMessage(text=SPOKEN_TURN_BLOCK))
-    # Whether this chat still has no name. The `name_session` tool names it from inside the
-    # turn; this line is how the model knows it is needed. It lives in the VOLATILE suffix on
-    # purpose: it changes the moment the chat is named, and anything that varies per turn must
-    # stay out of the cache-stable prefix — which is the whole reason the separate
-    # `session.title` completion was removed (it evicted that prefix to name the chat).
-    # The desk panel's "Desk panel" placeholder counts as no name (`is_unnamed`), so a chat
-    # started at the panel is titled exactly as a PWA chat is.
-    if is_unnamed(session):
-        volatile.append(UserMessage(text=UNNAMED_CHAT_BLOCK))
     # Backstop the deferred auto-resume: fold in any finished-but-unclaimed analysis
     # (a headless Task run, or a chat whose card never mounted to claim it) as data-framed
     # context before the current turn, so a "read the transcript" answers from it. A
@@ -2053,6 +2046,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # owner Stops — or one a dropped connection cuts — never reaches `done`, so this
         # stays False and the `finally` persists whatever partial answer streamed.
         persisted = False
+        # An unnamed chat is named by the server from this message, beside the turn and in the
+        # small slot, so the reply never waits on it (agent/chat_title.py). The desk panel's
+        # "Desk panel" placeholder counts as no name (`is_unnamed`). A deferred outcome has no
+        # owner words to name the chat from.
+        title_job = None
+        if profile.names_chats and is_unnamed(session) and not body.deferred_outcome:
+            title_job = start_title_job(
+                title_chat(router, sessions, owner_ctx, str(session.id), body.message),
+                lambda title: live.emit(
+                    f"data: {SessionTitledEvent(title=title).model_dump_json()}\n\n".encode()
+                ),
+            )
         # The fullest context the turn reached (last usage event's prompt + output),
         # persisted on the session at settle so reopening the chat restores the meter.
         last_context_used: int | None = None
@@ -2240,6 +2245,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             slots=slot_tally.slots,
                         )
                 persisted = True
+                # A short turn can settle before its title lands: give the title a moment, so
+                # the PWA hears it on this stream instead of on the next reload. Never longer:
+                # the stream stays open until this returns.
+                if title_job is not None and not title_job.done():
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(asyncio.shield(title_job), _TITLE_WAIT_S)
                 # Plan auto-continuation (JERV_PLANNING_TOOL_PLAN.md): if this jerv turn
                 # left an owner-approved plan in-work with unchecked steps, arm the next
                 # step ~60s out (owner-interruptible). Best-effort; the settle helper
