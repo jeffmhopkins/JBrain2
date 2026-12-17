@@ -254,7 +254,7 @@ Paths are under `backend/src/jbrain` unless shown otherwise; `app.py`, `gateway.
 | `/slots` and template readers | The switch's drain (`engine_switch.py` reads `is_processing`), `prefill_meter.py` (`id_task`), router `_prompt_reader` (by `id_slot`), `slot_map` busy reads, `agent/context_view.py` slot fill, `api/ops.py` warmup, `api/llm_settings.py` speculation flag; jcode's `coder/llm_route.py` sizes every prompt with `/apply-template` first | G0 checks Gufo's `/slots` returns each field these read (the drain is the switch's safety check) and that Gufo's `POST /apply-template` answers as llama-server's does |
 | Vitals and meters | `llm/prefill.py` and the router's prompt reader find a call's slot by `id_slot`, else the first busy slot; `parse_spec_counters` reads `llamacpp:*` including `n_decode_total`; `api/engine.py` reads `llamacpp:predicted_tokens_seconds` | An unpinned call cannot know its session, so on gufo a streamed call asks for its own prefill progress (`return_progress: true`, new to our code: nothing parses `prompt_progress` today, and G0 confirms Gufo emits it), a non-streamed call shows no per-call progress, and the box-level meters read `/slots` as a whole, never "first busy" for one call; tokens per step from Gufo's speculative counters (it exports no `n_decode_total`); the `gufo_slot_*` per-session rates and `gufo_shared_state_*` gauges on the vitals and the pool sheet |
 | Model-id lists | `agent/readtools.py` `CANVAS_MODELS` and `agent/grounding.py` (allowlists); `growbot/server/serve.py` at the repo root (a stdlib-only preference order of box models) | The allowlists derived from the catalog's Qwen4 family; GrowBot's preference order gains the gufo id by hand |
-| Debug routes | `api/debug.py` engine, load, extra-args, context-window (`PUT /llm/local-models/{id}/context-window`, which sets a pooled model's pool size), slot-probe, kv-prefix, perplexity | The G0 one-shot route; an owner-token fault injection on the switch (`fail_smoke`) so rollback can be proven from the console; a count of outgoing gufo requests that carried `id_slot` or hit `/slots/{id}?action=` (expected zero); the G3 request probe. Perplexity stays on the llama.cpp image as the quality reference |
+| Debug routes | `api/debug.py` engine, load, extra-args, context-window (`PUT /llm/local-models/{id}/context-window`, which sets a pooled model's pool size), slot-probe, kv-prefix, perplexity | The G0 one-shot route; an owner-token fault injection on the switch (`fail_smoke`) so rollback can be proven from the console; a count of outgoing gufo requests that carried `id_slot` or hit `/slots/{id}?action=` (expected zero); the G3 request probe; from G7, `PUT /llm/local-models/{id}/kv-type` (beside context-window) and the matching control on the PWA's model sheet. Perplexity stays on the llama.cpp image as the quality reference |
 | PWA | `LocalEngineCard`, `FlashModelSheet`, `KvPoolSheet`, `EngineBanner`; `frontend/src/engineState.ts` `OTHER_ENGINE` is a two-way toggle bound to `docs/mocks/engine-switch/a-segmented-toggle.html` | A three-engine selector, mocked first per `docs/reference/DESIGN.md`; the pool size picker showing what each size leaves for ComfyUI; the cache budgets |
 | Docs | `docs/runbooks/DEBUG_ACCESS.md`, `docs/runbooks/STRIX_HALO_SETUP.md`, `docs/reference/SERVICES.md`, `docs/reference/PROMPT_CACHE.md` | The new owner-token routes in the first, in the wave that adds each; the gufo engine and its ROCm needs in the second; a gufo service row in the third; in the fourth, that the slot and keeper cache layers do not apply on gufo and Gufo's own cache does that job |
 
@@ -360,15 +360,16 @@ Starts after G6, so the qualified F16 engine is the reference it is held to. P4 
 `deploy/patches/gufo/` with HIP-free tests for the size arithmetic and the layout identity, the
 image built with it, and the K/V type as its own owner setting that replaces the entry's default, the way
 `context_window` does, not a free-form extra arg (the cost model never parses `extra_server_args`,
-`local_catalog.py`): `render()` emits `--kv-type` from it, and the setting is pushed into the catalog's tables by a setter like
-`set_flash_selection` (rewriting `_BY_ID`, `_BY_SERVED` and `CATALOG`, with a test that `get`,
-`get_by_served`, `flash_models` and `sole_model` all return the resolved K/V figure), so every
-pricing path sees it without a new argument: `_kv_gb`,
+`local_catalog.py`): `render()` emits `--kv-type` from it, and the catalog lookups (`get`, `get_by_served`, `flash_models`, `sole_model`) return the gufo
+entry with its K/V figure resolved from a module-level selection, set the way `set_flash_selection`
+is: on every effective-engine read (`settings_store.py`), before each render
+(`llama_swap_config.py`) and on save, so the worker and every API process agree (with a test
+that a second process picks up a change). Every pricing path then sees it without a new argument: `_kv_gb`,
 `footprint_gb`, `declared_gb` (residency and the gateway's load charge), `load_footprint_gb`
 (gateway and `api/engine.py`), `residency._footprint`, the smoke test, the settings meter, the
 ledger and the pool picker, with a test that each prices q8_0 (default F16 until
-this wave's exit, then q8_0). A debug one-shot runs the
-checks against the F16 build on the same box. The PR gets the security-only review agent too,
+this wave's exit, then q8_0). The type is flipped from the PWA's model sheet or `PUT /llm/local-models/{id}/kv-type` (§4
+Debug routes). A debug one-shot runs the checks against the F16 build on the same box. The PR gets the security-only review agent too,
 since it carries more patched native code. **Exit**, from the debug console and the PWA: greedy
 output on G6's fixed prompts agrees with F16 on at least the share llama.cpp's own q8_0 cache
 agrees with its F16 one (measured in the same one-shot), the needle found at 128k, 512k and 1M,
