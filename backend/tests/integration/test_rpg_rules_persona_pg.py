@@ -145,8 +145,9 @@ async def test_a_search_points_at_the_section_and_a_miss_names_the_loaded_book(
     miss = await tools["traveller_rules_search"]({"query": "psionics"}, _ctx())
     assert "but the book is loaded" in miss and "starwright" in miss and "3 sections" in miss
     # A negated word never widens into "any of these".
-    negated = await tools["traveller_rules_search"]({"query": "psionics -fold"}, _ctx())
-    assert "but the book is loaded" in negated
+    for query in ("psionics -fold", "psionics - fold", "psionics (-fold)"):
+        negated = await tools["traveller_rules_search"]({"query": query}, _ctx())
+        assert "but the book is loaded" in negated, query
 
 
 async def test_a_repeat_read_in_one_turn_says_so_and_a_write_clears_it(

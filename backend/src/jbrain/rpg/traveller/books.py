@@ -246,7 +246,8 @@ class SqlBooks:
         snippet. Only books of the visibilities given are searched. `any_words` matches a
         section holding any of the words rather than all of them, for the retry after a long
         query found nothing: a model writes "careers list Navy Scout Merchant term" and no
-        one section holds all six, though the careers chapter is there."""
+        one section holds all six, though the careers chapter is there. A query that negates a word
+        is left as it is: "drive -jump" widened would match nearly every section."""
         query = " ".join(query.split())[:QUERY_MAX]
         if not query:
             return []
@@ -254,7 +255,8 @@ class SqlBooks:
             got = await session.execute(
                 text(
                     "WITH w AS (SELECT websearch_to_tsquery('english', :q) AS q),"
-                    " q AS (SELECT CASE WHEN :any THEN replace(w.q::text, ' & ', ' | ')::tsquery"
+                    " q AS (SELECT CASE WHEN :any AND position('!' in w.q::text) = 0"
+                    " THEN replace(w.q::text, ' & ', ' | ')::tsquery"
                     " ELSE w.q END AS q FROM w)"
                     " SELECT s.book, s.section, s.pages, ts_rank(s.tsv, q.q) AS rank,"
                     " ts_headline('english', s.body, q.q, 'MaxFragments=2, MaxWords=30,"

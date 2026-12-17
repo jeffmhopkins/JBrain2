@@ -20,7 +20,7 @@ turn's own session context, so the owner-only RLS on the RPG tables is the gate.
 
 from __future__ import annotations
 
-import re
+import json
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
@@ -68,8 +68,6 @@ _REPEAT_HINT: Final = (
     "What it returned is already above in this chat: answer from it, or read something you"
     " have not read yet."
 )
-# A `-word` in a web-style query; any-words would turn "drive -jump" into "drive or not jump".
-_NEGATED: Final = re.compile(r"(?:^|\s)-\S")
 _BOOK_FENCE_END: Final = "[End of the rulebook text.]"
 
 
@@ -239,6 +237,11 @@ def _game_head(row: Any, state: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _quoted(name: str) -> str:
+    """A name as the reader's argument, quotes and all, so a title holding one copies whole."""
+    return json.dumps(name, ensure_ascii=False)
+
+
 def build_rpg_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     store = SqlRpg(maker)
     books = SqlBooks(maker)
@@ -363,15 +366,17 @@ def build_rpg_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, Too
             return 'Say what to look for, e.g. query="jump drive fuel".'
         hits = await books.search(ctx.session, query, visibility=PLAYER_VISIBLE, limit=10)
         some = ""
-        if not hits and len(query.split()) > 1 and not _NEGATED.search(query):
+        if not hits and len(query.split()) > 1:
             hits = await books.search(
                 ctx.session, query, visibility=PLAYER_VISIBLE, limit=10, any_words=True
             )
-            some = " No section holds every word; these hold some of them."
+            if hits:
+                some = " No section holds every word; these hold some of them."
         if not hits:
             return await _no_hits(query, ctx)
         rows = [
-            f'- book="{h.book}" section="{h.section}" (p. {h.pages}): {h.snippet}' for h in hits
+            f"- book={_quoted(h.book)} section={_quoted(h.section)} (p. {h.pages}): {h.snippet}"
+            for h in hits
         ]
         return ToolOutput(
             f"{_BOOK_FENCE}\n\nSections matching {query!r}, best first.{some} {_PREVIEW}\n"
@@ -479,7 +484,8 @@ def build_rpg_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, Too
             result_brief=f"{found.name}'s {DESCRIBE_FIELDS[field]} saved",
         )
 
-    # A game log is left out: a game still going adds lines while the turn runs.
+    # A game log is left out: a game still going adds lines while the turn runs. A seated
+    # character's sheet is kept: its live numbers are in the game, which the log reads.
     reads = {
         "rpg_characters": rpg_characters,
         "rpg_campaigns": rpg_campaigns,
