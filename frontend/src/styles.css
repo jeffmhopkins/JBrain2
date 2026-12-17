@@ -17157,9 +17157,24 @@ button.small {
   background: var(--rose-tint);
   color: var(--rose);
 }
+.fb-shell .art-plan .art-card-ic {
+  background: color-mix(in srgb, var(--teal) 14%, transparent);
+  color: var(--teal);
+}
 .fb-shell .art-image .art-card-ic {
   background: var(--steel-tint);
   color: var(--steel);
+}
+/* A plan's work, under the live plan in its viewer: the shelf's own grid, headed. */
+.fb-shell .art-plan-work {
+  margin-top: calc(14px * var(--font-scale));
+}
+.fb-shell .art-plan-work-head {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin-bottom: calc(8px * var(--font-scale));
 }
 .fb-shell .art-card-title {
   flex: 1;

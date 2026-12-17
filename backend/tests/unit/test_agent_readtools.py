@@ -1523,10 +1523,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "05269b8e06bfbe32dfceafaf90158c6fd7548dd26398507d774e080933777387",
         ),
+        # v2: a chat's plans are artifacts, and `plan` lists what one plan's steps made.
         "find_artifacts.tool": (
             "find_artifacts",
-            1,
-            "7420fc2f88775a78d48fd44a357ec720135ee01368cf40eff93921a4fdb47c28",
+            2,
+            "ae1512d71bc9a16c97043a1227ee61c924e74e860badc4e3b9127a27b900e5b3",
         ),
         "read_artifact.tool": (
             "read_artifact",

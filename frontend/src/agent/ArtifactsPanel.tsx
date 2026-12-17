@@ -29,6 +29,7 @@ import {
 } from "../api/client";
 import { Sheet } from "../components/Sheet";
 import {
+  CheckSquareIcon,
   FileIcon,
   ImageIcon,
   MusicIcon,
@@ -39,7 +40,14 @@ import {
   VideoIcon,
 } from "../components/icons";
 import { ArtifactLabelBar, type LabelChange } from "./ArtifactLabelBar";
-import { type Artifact, collectArtifacts, isMine, shelfMatch } from "./artifacts";
+import {
+  type Artifact,
+  collectArtifacts,
+  isMine,
+  planProgress,
+  planWork,
+  shelfMatch,
+} from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
@@ -56,6 +64,8 @@ interface Props {
    * when the panel closes (back gesture, swipe) the viewer is dropped with it rather
    * than left over the bare chat. */
   shown?: boolean;
+  /** A plan opened here was approved, stopped or edited: the chat's plan pill re-reads. */
+  onPlanChanged?: (() => void) | undefined;
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -179,6 +189,7 @@ function RowIcon({ a }: { a: Artifact }): ReactNode {
   if (a.kind === "video") return <VideoIcon size={18} />;
   if (a.kind === "report" || a.kind === "document") return <NoteIcon size={18} />;
   if (a.kind === "image") return <ImageIcon size={18} />;
+  if (a.kind === "plan") return <CheckSquareIcon size={18} />;
   return <FileIcon size={18} />;
 }
 
@@ -287,7 +298,13 @@ function useLabels(
   return [labels, errors, change];
 }
 
-export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: Props): ReactNode {
+export function ArtifactsPanel({
+  messages,
+  sessionId,
+  onClose,
+  shown = true,
+  onPlanChanged,
+}: Props): ReactNode {
   const everything = useMemo(() => collectArtifacts(messages), [messages]);
   const [labels, labelErrors, setLabel] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
@@ -297,7 +314,11 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
     [everything, labels, query, keepersOnly],
   );
   const labelled = Boolean(sessionId);
-  const [open, setOpen] = useState<Artifact | null>(null);
+  // What is open, as a trail: a plan opens over the shelf, and a thing its steps made opens
+  // over the plan, so Back from that thing returns to the plan rather than the shelf.
+  const [trail, setTrail] = useState<Artifact[]>([]);
+  const open = trail[trail.length - 1] ?? null;
+  const openOver = (a: Artifact) => setTrail((t) => [...t, a]);
   // The artifact whose tile was long-pressed: its Keep / Name / Open menu.
   const [menu, setMenu] = useState<Artifact | null>(null);
   // Uploads' shapes, learned as their pictures load (the payload carries none).
@@ -326,11 +347,93 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
     [stills, labels],
   );
 
-  const tap = (a: Artifact) => {
-    const at = gallery.findIndex((g) => g.key === a.key);
-    if (at >= 0) setLightbox({ items: gallery, at });
-    else setOpen(a);
+  const galleryOf = useCallback(
+    (items: readonly Artifact[]) =>
+      items.flatMap((a) => {
+        const src = a.kind === "image" ? stillSrc(a) : null;
+        return src
+          ? [{ key: a.key, src, alt: labels[a.key]?.name || a.title, title: a.title }]
+          : [];
+      }),
+    [labels],
+  );
+  // The open plan's work, from the whole shelf: a search that hides a picture from the
+  // shelf doesn't hide it from the plan that made it.
+  const work = useMemo(
+    () => (open?.kind === "plan" ? planWork(everything, open.key) : []),
+    [everything, open],
+  );
+
+  // A still pages through its own list: the shelf's, or the open plan's work.
+  const tap = (a: Artifact, among: typeof gallery = gallery) => {
+    const at = among.findIndex((g) => g.key === a.key);
+    if (at >= 0) setLightbox({ items: among, at });
+    else openOver(a);
   };
+
+  // The long-press menu and the full-screen viewer stand over the shelf and over an open
+  // plan alike: a picture a plan made opens and is labelled from inside the plan.
+  const overlays = (
+    <>
+      {menu &&
+        shown &&
+        // Out of the panel's stacking context, so the sheet covers the composer too.
+        createPortal(
+          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
+            <ArtifactLabelBar
+              tone="panel"
+              bare
+              title={menu.title}
+              label={labels[menu.key]}
+              error={labelErrors[menu.key]}
+              onChange={(c) => setLabel(menu.key, c)}
+            />
+            {!(menu.kind === "file" && !("view" in menu)) && (
+              <button
+                type="button"
+                className="sheet-action"
+                onClick={() => {
+                  setMenu(null);
+                  const inWork = work.some((w) => w.key === menu.key);
+                  tap(menu, inWork ? galleryOf(work) : gallery);
+                }}
+              >
+                Open
+              </button>
+            )}
+          </Sheet>,
+          document.body,
+        )}
+      {lightbox && shown && lightbox.items[lightbox.at] && (
+        <Lightbox
+          src={lightbox.items[lightbox.at]?.src ?? ""}
+          alt={lightbox.items[lightbox.at]?.alt ?? ""}
+          // The order is the snapshot's; the names are live, so a rename reads at once.
+          items={lightbox.items.map((it) => ({ ...it, alt: labels[it.key]?.name || it.title }))}
+          startIndex={lightbox.at}
+          onClose={() => setLightbox(null)}
+          footer={
+            labelled
+              ? (i) => {
+                  const item = lightbox.items[i];
+                  return item && canLabel(item.key) ? (
+                    <ArtifactLabelBar
+                      // One bar per still: a half-typed name never carries to the next.
+                      key={item.key}
+                      tone="viewer"
+                      title={item.title}
+                      label={labels[item.key]}
+                      error={labelErrors[item.key]}
+                      onChange={(c) => setLabel(item.key, c)}
+                    />
+                  ) : null;
+                }
+              : undefined
+          }
+        />
+      )}
+    </>
+  );
 
   if (open) {
     return (
@@ -339,8 +442,8 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
           <button
             type="button"
             className="back"
-            aria-label="Back to artifacts"
-            onClick={() => setOpen(null)}
+            aria-label={trail.length > 1 ? "Back to the plan" : "Back to artifacts"}
+            onClick={() => setTrail((t) => t.slice(0, -1))}
           >
             ‹
           </button>
@@ -358,6 +461,40 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
           )}
           {"view" in open && open.view.view === "markdown_document" ? (
             <DocumentCard data={open.view.data} full />
+          ) : "view" in open && open.kind === "plan" ? (
+            // The live plan: the card reads the plan itself and keeps reading it while it
+            // runs, so tasks, progress lines and notes move here as the plan works.
+            <>
+              <ToolView payload={open.view} onPlanChanged={onPlanChanged} />
+              <div className="art-plan-work">
+                <div className="art-plan-work-head">
+                  Made for this plan{work.length > 0 ? ` · ${work.length}` : ""}
+                </div>
+                {work.length === 0 ? (
+                  <div className="panel-empty">
+                    Nothing yet. Images, reports and documents its steps make collect here.
+                  </div>
+                ) : (
+                  <div className="art-grid">
+                    {work.map((a) => (
+                      <ArtifactTile
+                        key={a.key}
+                        a={a}
+                        label={labels[a.key]}
+                        ratio={ratios[a.key] ?? knownRatio(a)}
+                        onTap={(x) => tap(x, galleryOf(work))}
+                        onHold={labelled && canLabel(a.key) ? setMenu : undefined}
+                        onRatio={(r) =>
+                          setRatios((cur) => (cur[a.key] === r ? cur : { ...cur, [a.key]: r }))
+                        }
+                        inPlan
+                      />
+                    ))}
+                    <span className="art-grid-end" aria-hidden="true" />
+                  </div>
+                )}
+              </div>
+            </>
           ) : "view" in open ? (
             <ToolView payload={open.view} />
           ) : open.kind === "audio" ? (
@@ -368,6 +505,7 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
             <video controls autoPlay playsInline src={chatAttachmentUrl(open.attachmentId)} />
           ) : null}
         </div>
+        {overlays}
       </section>
     );
   }
@@ -413,8 +551,8 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
         )}
         {everything.length === 0 && (
           <div className="panel-empty">
-            Nothing here yet. Images, music, reports, documents and the files you attach in this
-            chat collect here.
+            Nothing here yet. Images, music, reports, documents, plans and the files you attach in
+            this chat collect here.
           </div>
         )}
         {artifacts.length > 0 && (
@@ -439,62 +577,7 @@ export function ArtifactsPanel({ messages, sessionId, onClose, shown = true }: P
           </div>
         )}
       </div>
-      {menu &&
-        shown &&
-        // Out of the panel's stacking context, so the sheet covers the composer too.
-        createPortal(
-          <Sheet title={labels[menu.key]?.name || menu.title} onClose={() => setMenu(null)}>
-            <ArtifactLabelBar
-              tone="panel"
-              bare
-              title={menu.title}
-              label={labels[menu.key]}
-              error={labelErrors[menu.key]}
-              onChange={(c) => setLabel(menu.key, c)}
-            />
-            {!(menu.kind === "file" && !("view" in menu)) && (
-              <button
-                type="button"
-                className="sheet-action"
-                onClick={() => {
-                  setMenu(null);
-                  tap(menu);
-                }}
-              >
-                Open
-              </button>
-            )}
-          </Sheet>,
-          document.body,
-        )}
-      {lightbox && shown && lightbox.items[lightbox.at] && (
-        <Lightbox
-          src={lightbox.items[lightbox.at]?.src ?? ""}
-          alt={lightbox.items[lightbox.at]?.alt ?? ""}
-          // The order is the snapshot's; the names are live, so a rename reads at once.
-          items={lightbox.items.map((it) => ({ ...it, alt: labels[it.key]?.name || it.title }))}
-          startIndex={lightbox.at}
-          onClose={() => setLightbox(null)}
-          footer={
-            labelled
-              ? (i) => {
-                  const item = lightbox.items[i];
-                  return item && canLabel(item.key) ? (
-                    <ArtifactLabelBar
-                      // One bar per still: a half-typed name never carries to the next.
-                      key={item.key}
-                      tone="viewer"
-                      title={item.title}
-                      label={labels[item.key]}
-                      error={labelErrors[item.key]}
-                      onChange={(c) => setLabel(item.key, c)}
-                    />
-                  ) : null;
-                }
-              : undefined
-          }
-        />
-      )}
+      {overlays}
     </section>
   );
 }
@@ -517,6 +600,7 @@ function ArtifactTile({
   onTap,
   onHold,
   onRatio,
+  inPlan = false,
 }: {
   a: Artifact;
   label?: ArtifactLabel | undefined;
@@ -525,6 +609,8 @@ function ArtifactTile({
   /** A long press (or right-click): the tile's Keep / Name menu. */
   onHold?: ((a: Artifact) => void) | undefined;
   onRatio: (ratio: number) => void;
+  /** Shown inside its plan, where a "plan" tag would only repeat the heading. */
+  inPlan?: boolean;
 }): ReactNode {
   const src = stillSrc(a);
   // A render's card is stored when the render starts, so its payload may say "rendering"
@@ -597,12 +683,21 @@ function ArtifactTile({
   const made = "made" in a && a.made ? a.made : "";
   const mine = isMine(a);
   // A card's kind is visible text the label would otherwise hide from a screen reader.
-  const kind = src ? made : KIND_LABEL[a.kind];
+  const progress = planProgress(a);
+  const kindText =
+    progress && progress.total > 0
+      ? `${KIND_LABEL[a.kind]} · ${progress.done}/${progress.total}`
+      : KIND_LABEL[a.kind];
+  // Made by a plan's step: the shelf says so, so a plan's work reads apart from the rest.
+  const fromPlan = "plan" in a && Boolean(a.plan) && !inPlan;
+  const tagText = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
+  const kind = src ? made : kindText;
   const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
   // A name the owner or jerv gave it stands in for the prompt or file name.
   const title = mark?.name || a.title;
   const keeper = mark?.keeper ? " · keeper" : "";
-  const label = `${title} · ${kind ? `${kind} · ` : ""}${origin(a)}${length}${keeper}`;
+  const planned = fromPlan ? " · made for a plan" : "";
+  const label = `${title} · ${kind ? `${kind} · ` : ""}${origin(a)}${planned}${length}${keeper}`;
   // Justified rows: a tile grows in proportion to its shape, so every tile in a row
   // shares one height and each keeps its own aspect ratio, uncropped.
   // The basis carries the 2px border too, so every picture's height comes out equal.
@@ -660,7 +755,7 @@ function ArtifactTile({
       </span>
       <span className={`art-card-title${peaks ? " art-card-title-short" : ""}`}>{title}</span>
       {peaks && <Waveform peaks={peaks} />}
-      <span className="art-card-kind">{KIND_LABEL[a.kind]}</span>
+      <span className="art-card-kind">{kindText}</span>
     </span>
   );
   // What the owner sent wears a person mark on every kind (owner, 2026-12-15: "a little
@@ -672,8 +767,8 @@ function ArtifactTile({
     <span className={`art-tile-tag art-tile-mark${end}`}>
       <PersonSolidIcon size={12} />
     </span>
-  ) : made ? (
-    <span className={`art-tile-tag${end}`}>{made}</span>
+  ) : tagText ? (
+    <span className={`art-tile-tag${end}`}>{tagText}</span>
   ) : null;
   // A keeper's star: top-right on a picture, under the length on a video, and at the foot
   // of a glyph card, whose top-right holds the person mark.
@@ -840,5 +935,6 @@ const KIND_LABEL: Record<Artifact["kind"], string> = {
   video: "video",
   report: "report",
   document: "doc",
+  plan: "plan",
   file: "file",
 };
