@@ -628,7 +628,15 @@ def build_video_make_handlers(
         if hint := jbfx_hint(page):
             parts.append(hint)
         images: list = []
-        if errors:
+        if errors and left <= 0:
+            # The renderer refuses a page with lint errors, so "render it as it is" would only
+            # fail: the model did exactly that with a draft its last edit broke (2026-12-17).
+            parts.append(
+                "The renderer refuses a page with lint errors and this draft has no revisions"
+                " left, so make_video cannot render it. Start a new draft with check_video html"
+                f' (the whole page, fixed), or use make_video recipe="{nearest_recipe(page)}".'
+            )
+        elif errors:
             parts.append("Fix them with check_video draft_id + edits before taking stills.")
         elif draft.id in snapped:
             parts.append("Its stills were already taken once; render it with make_video.")
@@ -660,11 +668,12 @@ def build_video_make_handlers(
                         f"Stills were taken at {taken} s, but this model cannot see pictures;"
                         " go by the lint findings."
                     )
-        parts.append(
-            "Next: make_video with this draft_id, or check_video with draft_id and edits."
-            if left > 0
-            else "No revisions are left: render it with make_video as it is."
-        )
+        if left > 0:
+            parts.append(
+                "Next: make_video with this draft_id, or check_video with draft_id and edits."
+            )
+        elif not errors:
+            parts.append("No revisions are left: render it with make_video as it is.")
         brief = f"{errors} errors" if errors else "lint clean"
         if images:
             brief += f" · {len(images)} stills"

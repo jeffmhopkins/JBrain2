@@ -61,8 +61,16 @@
     return ctx;
   }
 
+  // An ignored `dur` ran a 7.5 s Ken Burns for the whole 140 s video (2026-12-17), so a helper
+  // that reads `duration` takes `dur` too. Not the other way: where a helper reads `dur` it can
+  // mean something else (a title's time on screen), and `duration` there stays ignored.
+  var ALIAS = { duration: "dur" };
+
   function opt(o, k, d) {
-    return o && o[k] !== undefined && o[k] !== null ? o[k] : d;
+    if (!o) return d;
+    if (o[k] !== undefined && o[k] !== null) return o[k];
+    var a = ALIAS[k];
+    return a && o[a] !== undefined && o[a] !== null ? o[a] : d;
   }
 
   // ---- audio, real or synthetic
@@ -664,6 +672,11 @@
 
   function kenBurns(target, tl, o) {
     var e = el(target), fr = opt(o, "from", {}), to = opt(o, "to", {}), start = opt(o, "start", 0);
+    // `zoom` is the shorthand pages reach for: the end scale (1.09), or how much it grows (0.09).
+    var zoom = opt(o, "zoom", null);
+    if (zoom !== null && opt(to, "scale", null) === null) {
+      to = Object.assign({}, to, { scale: zoom >= 1 ? zoom : opt(fr, "scale", 1.04) + zoom });
+    }
     var dur = opt(o, "duration", Math.max(1, span(tl) - start));
     return tl.fromTo(e,
       { scale: opt(fr, "scale", 1.04), xPercent: opt(fr, "x", 0), yPercent: opt(fr, "y", 0),
@@ -1153,7 +1166,14 @@
         kenBurns(pic, tl, { from: i % 2 ? hi : lo, to: i % 2 ? lo : hi, start: s.start,
           duration: s.dur + nxt, ease: "none" });
       }
-      if (!prev) continue;
+      if (!prev) {
+        // The first shot is turned on as every later one is at its cut: a page that hides its
+        // shots in CSS for slides to bring in opened on 7.5 s of black (2026-12-17). From its
+        // start, or from frame 0 at once, since a tween at 0 still renders its from-state there.
+        if (s.start > 0) tw(tl, e, FROM0, TO1, 0.001, s.start);
+        else tw(tl, e, TO1, TO1, 0.001, 0);
+        continue;
+      }
       var c = s.start, a = prev.el, quick = 0.001;
       if (CUTFX[kind]) {
         live = true;
@@ -1275,12 +1295,24 @@
 
   // Captions bottom-centred with a readable backing, each fading up in and out. Lines are
   // {text, start, dur} (built here) or elements (or {el, start, dur}) the page made itself.
+  // Captions sit above a letterbox's bottom bar, whichever is placed first: at 8% up, a 2.39:1
+  // bar covered the lower half of every line (2026-12-17).
+  var autoCaps = [], barPx = 0;
+
+  function capBottom() {
+    var h = frameSize()[1];
+    return Math.max(0.08 * h, barPx > 0 ? barPx + 0.025 * h : 0).toFixed(1) + "px";
+  }
+
   function captions(tl, lines, o) {
     var d = root.document, fs = frameSize(), host = rootEl(), style = opt(o, "style", "box");
+    var mine = opt(o, "bottom", null) === null;
     var made = lines.map(function (ln) {
       if (!ln || ln.text === undefined) return ln;
       var wrap0 = d.createElement("div"), span0 = d.createElement("span");
-      wrap0.style.cssText = "position:absolute;left:0;right:0;bottom:" + opt(o, "bottom", "8%") +
+      if (mine) autoCaps.push(wrap0);
+      wrap0.style.cssText = "position:absolute;left:0;right:0;bottom:" +
+        (mine ? capBottom() : opt(o, "bottom", "8%")) +
         ";display:flex;justify-content:center;pointer-events:none;z-index:" + opt(o, "z", 60);
       span0.style.cssText = "max-width:78%;text-align:center;line-height:1.25;font-weight:600;color:" +
         opt(o, "color", "#ffffff") + ";font-size:" + opt(o, "size", Math.round(fs[1] * 0.044)) + "px;" +
@@ -1645,6 +1677,8 @@
       e.style.transformOrigin = i ? "50% 100%" : "50% 0%";
       return e;
     });
+    barPx = Math.max(barPx, h);
+    for (var c = 0; c < autoCaps.length; c++) autoCaps[c].style.bottom = capBottom();
     tw(tl, bars, { scaleY: 0 }, { scaleY: 1 }, dur, at, "power3.inOut");
     if (until > at) tw(tl, bars, { scaleY: 1 }, { scaleY: 0 }, dur, until, "power3.inOut", false);
     return bars;
@@ -1711,6 +1745,9 @@
   // in a little more, each scaled just enough that its edges never show.
   function parallax(layers, tl, o) {
     var fs = frameSize(), start = opt(o, "start", 0), z = opt(o, "zoom", 0.04);
+    // How much the nearest layer grows; a page that writes it as a scale (1.05) means 0.05, not
+    // the doubling it read as.
+    if (z >= 1) z -= 1;
     var dur = opt(o, "duration", Math.max(1, span(tl) - start));
     var dx = (fs[0] * opt(o, "x", 4)) / 100, dy = (fs[1] * opt(o, "y", 1.5)) / 100;
     return layers.map(function (L, i) {

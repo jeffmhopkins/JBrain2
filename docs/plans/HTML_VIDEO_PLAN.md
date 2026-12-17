@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-15 · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -556,3 +556,21 @@ the picture only: the renderer reads `<audio>` fades from the page's HTML before
 whip, glitch, dissolve and iris cuts in `slides` (or a list taking turns); `react` binding a
 property to a band of the track; and `kinetic` and `karaoke` text, where per-frame filters and
 moves on one element compose instead of overwriting each other.
+
+**V3 progress (2026-12-17).** The owner's 140 s, 25-shot music video, built free-form by hand,
+showed four ways a page's own use of `jb-fx.js` went wrong without any error:
+
+- `slides` turned shots 2-25 on at their cuts but never the first, and the page hid every shot
+  in CSS (`.clip{opacity:0}`), so it opened on 7.5 s of black. `slides` now shows the first
+  shot too, from frame 0 or from its start.
+- Half the helpers read `dur` and half `duration`, so a `kenBurns({start, dur: 7.5})` ran for
+  the whole video. A helper that reads `duration` now takes `dur` too (not the reverse, since
+  a `dur` elsewhere can mean time on screen), and `kenBurns` takes `zoom` as shorthand for
+  its end scale.
+- `parallax({zoom: 1.05})` doubled the layers' scale: zoom is how much they grow (0.04). A
+  zoom of 1 or more is now read as a scale.
+- `captions` sat at 8% up, under a 2.39:1 `letterbox`'s bottom bar. They now sit above the bar,
+  whichever is placed first.
+
+`check_video` spells out those options. On a draft's last revision with lint errors it now
+says to start a new draft, not "render it as it is", which the renderer refuses.

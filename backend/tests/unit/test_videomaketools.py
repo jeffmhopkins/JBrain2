@@ -482,6 +482,25 @@ async def test_a_draft_takes_three_revisions_then_points_at_a_recipe() -> None:
     assert draft.rounds == MAX_REVISIONS
 
 
+async def test_a_last_revision_that_fails_lint_asks_for_a_new_draft_not_a_render() -> None:
+    # Told "render it as it is" over a lint error, the model called make_video and the
+    # renderer refused the page (2026-12-17).
+    rig = _rig()
+    sha = await rig.blobs.put(PAGE.encode())
+    draft = rig.drafts.add(sha)
+    draft.rounds = MAX_REVISIONS - 1
+    rig.sidecar.findings = [
+        {"code": "gsap_animates_clip_element", "severity": "error", "message": "autoAlpha"}
+    ]
+    out = await rig.call(
+        "check_video",
+        {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">deux<"}]},
+    )
+    assert "make_video cannot render it" in out and "check_video html" in out
+    assert "render it with make_video as it is" not in out
+    assert "Fix them with check_video draft_id" not in out
+
+
 async def test_another_chats_draft_is_a_miss() -> None:
     rig = _rig()
     draft = rig.drafts.add(await rig.blobs.put(PAGE.encode()), chat=OTHER_CHAT)
