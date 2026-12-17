@@ -465,9 +465,9 @@ class ResidencyCoordinator:
         that is not running. Evicting for it would cost a resident model and then fail the load
         anyway, because the active gateway's config does not name it."""
         own = await self._off_engine(served_model)
-        if own is not None:
-            other: engines.Engine = next(e for e in engines.ENGINES if e != own)
-            raise ResidencyError(engines.blocked_reason(own, other))
+        active = await self._active_engine()
+        if own is not None and active is not None:
+            raise ResidencyError(engines.blocked_reason(own, active))
 
     def _prefix_lost(self, served_model: str) -> None:
         """Signal that `served_model`'s primed prefix is gone. Best-effort and synchronous —
@@ -631,7 +631,7 @@ class ResidencyCoordinator:
         model = local_catalog.get_by_served(served_model)
         if model is None:
             return 0.0
-        window = windows.get(model.id, model.context_window)
+        window = model.saved_window(windows)
         n_slots = model.served_slots(slots)
         disk = weights_size_gb(self._models_dir, model.id) if self._models_dir else None
         return local_catalog.footprint_gb(model, window, disk_gb=disk, slots=n_slots)
@@ -726,7 +726,7 @@ class ResidencyCoordinator:
             )
         windows = await self._windows()
         slots = await self._slots()
-        window = windows.get(model.id, model.context_window)
+        window = model.saved_window(windows)
         n_slots = model.served_slots(slots)
         # The exact declaration `LocalGatewayClient._reservation` will charge for this load.
         host_need, device_need = local_catalog.declared_gb(model, window, slots=n_slots)

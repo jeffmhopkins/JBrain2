@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0🟡 G1🟡 G2◻️ G3◻️ G4◻️ G5◻️ G6◻️
+> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** G0🟡 G1🟡 G2◐ G3◻️ G4◻️ G5◻️ G6◻️
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -359,7 +359,20 @@ patches. Where the build differs from §3:
   into the disk-cache fingerprint as planned.
 P4 (`0004-kv-q8.patch`) and the on-box exit checks are still to come.
 
-### G2 — The engine, with slot work off ◻️
+### G2 — The engine, with slot work off ◐
+*Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
+`engines.SELECTABLE`, so a switch onto it is a 409 until the rest of this wave lands), the
+catalog entry with `weights_from`, `pins_slots=False` and its own `KvPool`, the K/V type
+setting and its pricing (`local_catalog.kv_type`, `PUT /llm/local-models/{id}/kv-type`), the
+unsaved pool priced at `n_ctx` (`LocalModel.default_window`), the `render()` branch and its
+golden file, the gufo flag allowlist, the resolver and measured size for the linked layout,
+and the effort migration. Still to come: the pinning and slot-work gates, the weights sync
+and layout, the compose service, supervisor and deploy scripts, the squid deny lists, page
+cache keep rule, `/ready` load probe, the remaining two-engine readers, `fail_smoke`, the
+pinned-request count, the PWA selector and the docs it names. One deliberate narrowing: the
+Gufo engine has one entry, so it has no selected-model setting yet (`local_catalog.gufo_model`
+serves its first installed entry); G6's comparison sibling adds one.
+
 The compose service, the third engine everywhere §4 lists it (identity, two-engine
 assumptions, sole model and switch, deploy scripts, the effort migration), the `render()`
 branch and its golden file, the gufo flag allowlist, the K/V type as its own owner setting
