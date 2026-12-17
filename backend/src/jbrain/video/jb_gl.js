@@ -436,7 +436,7 @@
       "  vec2 o = vec2(0.014 * u_k, 0.0); vec4 c = pic(uv);",
       "  return vec4(pic(uv + o).r, c.g, pic(uv - o).b, c.a);",
       "}"]],
-    // Rows torn sideways by seeded amounts that change twice a beat, with a colour split.
+    // Rows torn sideways by seeded amounts that change 15 times a second, with a colour split.
     glitch: ["hit", [
       "vec4 look(vec2 uv) {",
       "  float row = floor(uv.y * 28.0), f = floor(u_t * 15.0);",
@@ -500,15 +500,19 @@
   };
   // GLSL ES 1.00 has no transpose(): halftone's rotation is orthonormal, so it is this.
   var LOOK_LIB = "mat2 transpose_(mat2 m) { return mat2(m[0][0], m[1][0], m[0][1], m[1][1]); }\n";
-  var LOOK_MAIN = "\nvoid main() { gl_FragColor = look(v_uv); }";
+  // Straight alpha, as for the cuts: a look that averages samples past the picture's edge
+  // (pic's empty vec4(0)) returns premultiplied colour, so it is divided back out.
+  var LOOK_MAIN = "\nvoid main() { vec4 c = look(v_uv);" +
+    " gl_FragColor = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0); }";
 
-  // How strong a look is at t: a hit look rides the latest beat or bar (or `at` times, or a
-  // `band` of the track), a style holds at `amount`, `react` adding a band on top.
+  // How strong a look is at t: a hit look rides the latest beat or bar (or `at` times), a style
+  // holds at `amount`, and with `band` either one follows that band of the track instead, its
+  // "since" cycling every 0.8 s so a shockwave's ring still travels.
   function strength(o, tl, hit) {
     var amt = U.opt(o, "amount", 1), name = U.opt(o, "band", null), dec = U.opt(o, "decay", 0.5);
     var times = hit && !name ? U.hitList(o, tl, "beat") : null;
     return function (t) {
-      if (name) return [amt * FX.band(t, name, U.opt(o, "smoothing", 0.6)), 0];
+      if (name) return [amt * FX.band(t, name, U.opt(o, "smoothing", 0.6)), t % 0.8];
       if (!hit) return [amt, t];
       var h = U.hitAt(times, t, dec);
       return h ? [amt * h[0], h[1]] : [0, 9];
@@ -516,24 +520,30 @@
   }
 
   // Redraws each target's picture through look `name` on a canvas over it, frame by frame.
-  // Targets are elements or a selector (every match); with nothing to draw (no WebGL, an
-  // unknown look, no picture) the picture shows as it is and this returns false.
+  // Targets are shots holding a picture: an element, a list (slides' own list too) or a
+  // selector (every match). A bare picture has no shot of its own to put the canvas in (it
+  // would land with the cuts' canvas over every shot), so it is skipped. With nothing to draw
+  // (no WebGL, an unknown look) the picture shows as it is and this returns false.
   function shaderLook(target, tl, o) {
     var name = U.opt(o, "look", "shockwave"), def = LOOKS[name];
-    var els = typeof target === "string" ? Array.prototype.slice.call(
-      root.document.querySelectorAll(target)) : [].concat(target).map(U.el);
+    var list = typeof target === "string" ? root.document.querySelectorAll(target) : target;
+    var els = (list && typeof list.length === "number" && !list.tagName
+      ? Array.prototype.slice.call(list) : [list]).map(function (x) {
+      return x && x.el ? x.el : U.el(x);
+    }).filter(Boolean);
     if (!def) return false;
     var src = LOOK_HEAD + LOOK_LIB + def[1].join("\n") + LOOK_MAIN, ok = false;
     els.forEach(function (e, i) {
       var p = pictureOf(e);
-      if (!drawable(e) || !p.parentNode) return;
+      if (!drawable(e) || p === e || !p.parentNode) return;
       var sf = surface(p.parentNode, [p]), prog = sf && compile(sf, "look:" + name, src);
       if (!prog) return;
       ok = true;
       var k = strength(o, tl, def[0] === "hit"), seed = U.opt(o, "seed", 1) + i * 17;
+      // A shot slides has hidden costs nothing: autoAlpha is already applied when this runs.
       FX.drawLoop(tl, function (t) {
-        var v = k(t);
-        if (!(v[0] > 0.002 && drawLook(sf, prog, p, v, t, seed))) hide(sf);
+        var v = k(t), off = e.style.visibility === "hidden" || e.style.opacity === "0";
+        if (off || !(v[0] > 0.002 && drawLook(sf, prog, p, v, t, seed))) hide(sf);
       });
     });
     return ok;

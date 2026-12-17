@@ -120,7 +120,8 @@ their own:
   `at` times, or riding `band: "bass"`) and leaves it bare between them: "shockwave" (a ring
   racing out), "zoomBlur" (the punch of a kick), "rgbSplit", "glitch" (torn rows), "twist",
   "bulge", "pixelate"; or held as a style at `amount` (0 to 1): "halftone", "crt", "kaleido".
-  `shots` is an element, a list or a selector ("#shots > *" for every shot); one look per shot;
+  `shots` is a shot holding a picture (not a bare img), a list or a selector ("#shots > *");
+  one look per shot; a hidden shot costs nothing; looks drop during a "gl:" cut;
 - audio-reactive: `react(el, tl, {prop: "scale"|"brightness"|"glow"|"opacity"|"blur", band:
   "bass"|"mid"|"high"|"level", amount})`, `spectrum(ctx, t, {style: "bars"|"ring"|"wave",
   colors, gain, floor})`, `oscilloscope` ("wave" or "lissajous"), `waveform`, `meter`,

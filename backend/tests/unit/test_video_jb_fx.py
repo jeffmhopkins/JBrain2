@@ -1123,3 +1123,31 @@ def test_shader_looks_leave_the_picture_alone_without_webgl(tmp_path: Path) -> N
     )
     assert got[0] is False
     assert set(got[1]) >= {"shockwave", "zoomBlur", "rgbSplit", "glitch", "halftone", "crt"}
+
+
+@needs_node
+def test_a_shader_look_skips_bare_pictures_and_hidden_shots(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), a = shot("a"), bare = a.querySelector();
+const onBare = JBFX.shaderLook(bare, tl, {look: "crt"});
+const viaList = JBFX.shaderLook([{el: a}], tl, {look: "crt", amount: 0.5});
+const cv = a.children.find((x) => x.tagName === "CANVAS");
+tl.seek(1);
+const shown = cv.style.display;
+a.style.visibility = "hidden";
+tl.seek(2);
+console.log(JSON.stringify({onBare, viaList, shown, hidden: cv.style.display,
+  hostCanvases: host.children.filter((x) => x.tagName === "CANVAS").length}));
+""",
+        with_track=False,
+    )
+    assert got == {
+        "onBare": False,
+        "viaList": True,
+        "shown": "block",
+        "hidden": "none",
+        "hostCanvases": 0,
+    }
