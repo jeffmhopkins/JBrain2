@@ -77,7 +77,9 @@ def resolve_weight(root: str, model_id: str, pattern: str, *, external_shards: i
     matches = sorted(
         m
         for m in glob.glob(os.path.join(base, "**", pattern), recursive=True)
-        if ".cache" not in os.path.relpath(m, base).split(os.sep)
+        # `exists` follows a link: a shard linked from a `weights_from` base whose target is
+        # gone is a missing shard, not a resolved one.
+        if ".cache" not in os.path.relpath(m, base).split(os.sep) and os.path.exists(m)
     )
     if not matches:
         raise FileNotFoundError(
@@ -100,6 +102,34 @@ def _external_shards(m: Mapping[str, object]) -> int:
     return 1 if m.get("ple_include") else 0
 
 
+def _base_of(m: Mapping[str, object]) -> local_catalog.LocalModel | None:
+    """The catalog entry whose files `m` serves too (`weights_from`), or None."""
+    base_id = m.get("weights_from")
+    return local_catalog.get(str(base_id)) if base_id else None
+
+
+def _required_files(m: Mapping[str, object]) -> list[tuple[str, str, int]]:
+    """Every (folder id, glob, external shard count) that must resolve for `m` to serve.
+
+    An entry with a `weights_from` base (GUFO_ENGINE_PLAN §2) holds, in its own folder, a link
+    to the base's first shard and its own remaining shard, which together are the complete split
+    set; its engram table is read from the base's folder."""
+    model_id = str(m["id"])
+    base = _base_of(m)
+    if base is None:
+        out = [(model_id, str(m["gguf_include"]), _external_shards(m))]
+        if m.get("ple_include"):
+            out.append((model_id, str(m["ple_include"]), _external_shards(m)))
+    else:
+        # The link is named like the base's shard 1, and this entry's own shard completes it.
+        out = [(model_id, base.gguf_include, 1), (model_id, str(m["gguf_include"]), 0)]
+        if base.ple_include:
+            out.append((base.id, base.ple_include, 0))
+    if m.get("mmproj_include"):
+        out.append((model_id, str(m["mmproj_include"]), 0))
+    return out
+
+
 def unresolved_ids(root: str, models: Sequence[Mapping[str, object]]) -> tuple[str, ...]:
     """Catalog ids whose REQUIRED weight files don't all resolve under `root`, in manifest
     order — the set a provisioning run still has to download.
@@ -116,17 +146,11 @@ def unresolved_ids(root: str, models: Sequence[Mapping[str, object]]) -> tuple[s
     will is the only check that cannot drift from what the config generator demands."""
     missing: list[str] = []
     for m in models:
-        model_id = str(m["id"])
-        globs = [str(m["gguf_include"])]
-        if m.get("mmproj_include"):
-            globs.append(str(m["mmproj_include"]))
-        if m.get("ple_include"):
-            globs.append(str(m["ple_include"]))
-        for pattern in globs:
+        for folder, pattern, external in _required_files(m):
             try:
-                resolve_weight(root, model_id, pattern, external_shards=_external_shards(m))
+                resolve_weight(root, folder, pattern, external_shards=external)
             except FileNotFoundError:
-                missing.append(model_id)
+                missing.append(str(m["id"]))
                 break
     return tuple(missing)
 
@@ -170,7 +194,9 @@ class UnsafeArgument(ValueError):
     """A command token that would break out of its place in the rendered config."""
 
 
-def _rejected_operator_args(model_id: str, args: Sequence[str]) -> str | None:
+def _rejected_operator_args(
+    model_id: str, args: Sequence[str], *, gufo: bool = False
+) -> str | None:
     """Why `model_id`'s STORED operator flags may not be served, or None when they may.
 
     The settings API's allowlist and value shapes, re-applied to what is stored (a row that
@@ -179,7 +205,7 @@ def _rejected_operator_args(model_id: str, args: Sequence[str]) -> str | None:
     The reason names the no-shell fix, because the owner reads it on the settings screen."""
     problem: str | None = None
     try:
-        launch_flags.validate(args)
+        launch_flags.validate(args, gufo=gufo)
     except launch_flags.LaunchFlagError as exc:
         problem = str(exc)
     else:
@@ -308,6 +334,7 @@ def render(
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
     flash_model: str | None = None,
+    kv_types: Mapping[str, str] | None = None,
 ) -> str:
     """The full llama-swap.yaml text for `models` (catalog manifest dicts). `root`
     is the host path to the weights (globbed to resolve filenames); `windows` maps
@@ -336,10 +363,22 @@ def render(
     The Pooled engine's file names ONE model — the selected one (`flash_model`, else this
     process's selection, `local_catalog.flash_model`) when it is installed, else the first
     installed flash-engine entry — because the engine holds one model at a time and the remap
-    sends every local call to it (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2)."""
+    sends every local call to it (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2). The Gufo engine's file
+    likewise names one model, with Gufo's own command (`_render_gufo`); `kv_types` (catalog id
+    -> K/V cache type) defaults to this process's selection (`local_catalog.kv_type`)."""
     models = engines.models_for(engine, models)
     if engine == engines.FLASH_NEXT:
         models = _flash_roster(models, flash_model)
+    if engine == engines.GUFO:
+        return _render_gufo(
+            models[:1],
+            root,
+            windows=windows or {},
+            slots=slots or {},
+            extra_args=extra_args or {},
+            rejected=rejected,
+            kv_types=kv_types,
+        )
     windows = windows or {}
     slots = slots or {}
     extra_args = extra_args or {}
@@ -666,6 +705,109 @@ def render(
     return "\n".join(lines) + "\n"
 
 
+# Gufo (GUFO_ENGINE_PLAN §4 "Launch line"). Its disk prefix cache goes under the image's
+# XDG_CACHE_HOME (the `gufo` user's owner-only cache, which also holds the weight digests that
+# spare a full re-hash at start), on the persistent volume the compose service mounts there;
+# the weights themselves are mounted read-only.
+GUFO_CACHE_DISK_DIR = "/home/gufo/.cache/prompt-cache"
+# The F4 conversation cache's default budget (settings_store.LLM_KV_PREFIX_BUDGET_GB_DEFAULT),
+# which G4 replaces with the owner's own setting.
+GUFO_CACHE_DISK_GB = 100
+# How long llama-swap waits for `/ready`. With the disk cache on, Gufo hashes every weight file
+# in full at its first start (~58 GB) before it loads, so the usual few minutes would give up on
+# a cold first start and the switch would roll back.
+GUFO_HEALTH_CHECK_TIMEOUT_S = 1800
+_GIB = 1024**3
+
+
+def _gufo_kv_type(m: Mapping[str, object], kv_types: Mapping[str, str] | None) -> str:
+    model = local_catalog.get(str(m["id"]))
+    if model is not None:
+        return local_catalog.kv_type(model, kv_types)
+    return str(m.get("default_kv_type") or local_catalog.GUFO_KV_F16)
+
+
+def _render_gufo(
+    models: Sequence[Mapping[str, object]],
+    root: str,
+    *,
+    windows: Mapping[str, int],
+    slots: Mapping[str, int],
+    extra_args: Mapping[str, Sequence[str]],
+    rejected: dict[str, str] | None,
+    kv_types: Mapping[str, str] | None,
+) -> str:
+    """The Gufo engine's llama-swap config: one model, launched as `gufo serve … llm`.
+
+    Its sessions are the pool's slots and its shared state cap is the pool's size (patch P1's
+    `--shared-state-tokens`), while `--context` stays the per-request window; the two are kept
+    apart (`LocalModel.default_window`). `--enable-yarn` only when the context is above the
+    GGUF's own (Gufo refuses either mismatch). Images by `--mmproj`, always passed explicitly so
+    Gufo's own lookup beside the shard never decides. Gufo answers `/health` while still
+    loading, so llama-swap checks `/ready`."""
+    lines = ["# Generated by jbrain.llm.llama_swap_config — do not edit by hand."]
+    lines.append(f"healthCheckTimeout: {GUFO_HEALTH_CHECK_TIMEOUT_S}")
+    lines.append("models:" if models else "models: {}")
+    for i, m in enumerate(models):
+        port = UPSTREAM_PORT_BASE + i
+        model_id = str(m["id"])
+        base = _base_of(m)
+        required = _required_files(m)
+        paths = [resolve_weight(root, f, p, external_shards=e) for f, p, e in required]
+        shard_one = f"/models/{model_id}/{paths[0]}"
+        pool = slot_roles.pool_shape(m, windows.get(model_id), slots.get(model_id))
+        context = int(cast(int, m["context_window"]))
+        cells, sessions = pool if pool is not None else (context, 1)
+        native = int(cast(int, m.get("gguf_context_length") or 0))
+        catalog_args = tuple(
+            str(a) for a in cast("Sequence[str]", m.get("extra_server_args") or ())
+        )
+        operator_args = tuple(str(a) for a in extra_args.get(model_id, ()))
+        reason = _rejected_operator_args(model_id, operator_args, gufo=True)
+        if reason is not None:
+            operator_args = ()
+            if rejected is not None:
+                rejected[model_id] = reason
+        cmd = ["gufo", "serve", "--host", "127.0.0.1", "--port", str(port), "llm"]
+        cmd += ["--model", shard_one]
+        if base is not None and base.ple_include:
+            engram = paths[[f for f, _, _ in required].index(base.id)]
+            cmd += ["--ngram-table", f"/models/{base.id}/{engram}"]
+        cmd += [
+            "--served-model-name",
+            str(m["served_model"]),
+            "--sessions",
+            str(sessions),
+            "--context",
+            str(context),
+        ]
+        if native and context > native:
+            cmd.append("--enable-yarn")
+        cmd += ["--shared-state-tokens", str(cells), "--kv-type", _gufo_kv_type(m, kv_types)]
+        if m.get("mmproj_include"):
+            cmd += ["--mmproj", f"/models/{model_id}/{paths[-1]}"]
+        cache_ram = float(cast(float, m.get("cache_ram_gb") or 0.0))
+        cmd += [
+            "--cache-ram-bytes",
+            str(int(cache_ram * _GIB)),
+            "--cache-disk",
+            f"{GUFO_CACHE_DISK_DIR}/{model_id}",
+            "--cache-disk-bytes",
+            str(GUFO_CACHE_DISK_GB * _GIB),
+        ]
+        cmd = _drop_operator_overridden(cmd, catalog_args)
+        cmd += catalog_args
+        cmd = _drop_operator_overridden(cmd, operator_args)
+        cmd += operator_args
+        _refuse_unsafe(model_id, [*cmd, str(m["served_model"])])
+        lines.append(f"  {m['served_model']}:")
+        lines.append(f"    proxy: http://127.0.0.1:{port}")
+        lines.append("    checkEndpoint: /ready")
+        lines.append("    cmd: >")
+        lines.append("      " + " ".join(cmd))
+    return "\n".join(lines) + "\n"
+
+
 def write(
     root: str,
     models: Sequence[Mapping[str, object]],
@@ -677,6 +819,7 @@ def write(
     engine: engines.Engine = engines.STANDARD,
     rejected: dict[str, str] | None = None,
     flash_model: str | None = None,
+    kv_types: Mapping[str, str] | None = None,
 ) -> str:
     """Render and atomically write `engine`'s config ({root}/llama-swap.yaml for the standard
     gateway; engine.CONFIG_FILE) — temp + rename so the gateway's --watch-config never sees a
@@ -716,6 +859,7 @@ def write(
         engine=engine,
         rejected=rejected,
         flash_model=flash_model,
+        kv_types=kv_types,
     )
     path = engines.config_path(root, engine)
     # llama-server does not create its --slot-save-path, and a save into a missing
@@ -723,6 +867,8 @@ def write(
     # nobody is watching. Best-effort: a read-only mount (the smoketest's) just skips.
     for m in engines.models_for(engine, models):
         static_args = tuple(str(a) for a in cast("Sequence[str]", m.get("extra_server_args") or ()))
+        if m.get("pins_slots") is False:
+            continue  # no slot files on an engine without slot save/restore (Gufo)
         if (
             m.get("kv_slot_restorable")
             or slot_roles.pool_shape(m) is not None
@@ -810,6 +956,12 @@ def served_shape_from_config(
     config file."""
     shapes: dict[str, tuple[int, int]] = {}
     for name, flags in _served_commands(root, engine).items():
+        if "--shared-state-tokens" in flags:
+            # Gufo: every session may grow to `--context` inside the shared cap.
+            context = _int_flag(flags, "--context")
+            if context is not None and context > 0:
+                shapes[str(name)] = (context, max(1, _int_flag(flags, "--sessions") or 1))
+            continue
         cells = _int_flag(flags, "-c")
         if cells is None or cells <= 0:
             continue
@@ -830,17 +982,34 @@ def served_shape_from_config(
 def served_pool_cells_from_config(
     root: str, engine: engines.Engine = engines.STANDARD
 ) -> dict[str, int]:
-    """The `-c` of every `--kv-unified` (pooled) model in `engine`'s rendered config, keyed by
+    """The `-c` of every `--kv-unified` (pooled) model in `engine`'s rendered config (Gufo's
+    `--shared-state-tokens`), keyed by
     served name — the pool size actually served, which `served_shape_from_config` cannot carry
     because a pooled model's per-sequence window is capped at its training length. For a
     caller with no database (the update smoketest) to size a pooled load at the pool the
     operator chose rather than the catalog default. Best-effort: unreadable -> empty."""
     cells: dict[str, int] = {}
     for name, flags in _served_commands(root, engine).items():
+        shared = _int_flag(flags, "--shared-state-tokens")
+        if shared is not None and shared > 0:
+            cells[name] = shared
+            continue
         c = _int_flag(flags, "-c")
         if "--kv-unified" in flags and c is not None and c > 0:
             cells[name] = c
     return cells
+
+
+def served_kv_types_from_config(root: str, engine: engines.Engine) -> dict[str, str]:
+    """The `--kv-type` each model in `engine`'s rendered config is served with, keyed by served
+    name — for a caller with no database (the update smoketest) to price the pool at the type
+    actually served rather than the catalog default, which at f16 is ~20 GiB light on Gufo's
+    2M pool. Best-effort: unreadable -> empty."""
+    out: dict[str, str] = {}
+    for name, flags in _served_commands(root, engine).items():
+        if "--kv-type" in flags and flags.index("--kv-type") + 1 < len(flags):
+            out[name] = flags[flags.index("--kv-type") + 1]
+    return out
 
 
 def _served_commands(root: str, engine: engines.Engine) -> dict[str, list[str]]:
@@ -928,8 +1097,10 @@ def _saved_overrides() -> tuple[
                 store = SqlSettingsStore(async_sessionmaker(engine, expire_on_commit=False))
                 # Sets this process's Flash-model selection too, so the render below names
                 # the model the engine serves (`render`'s default) — the deploy re-stamp would
-                # otherwise put Flash-Next back under a box serving Qwen4.
+                # otherwise put Flash-Next back under a box serving Qwen4. And the K/V types,
+                # which Gufo's command carries (`--kv-type`).
                 local_catalog.set_flash_selection(await store.llm_local_flash_model(SYSTEM_CTX))
+                local_catalog.set_kv_type_selection(await store.llm_local_kv_types(SYSTEM_CTX))
                 return (
                     await store.llm_local_context_windows(SYSTEM_CTX),
                     await store.llm_local_parallel_slots(SYSTEM_CTX),
@@ -954,7 +1125,7 @@ def _main(argv: list[str]) -> int:
     reads the same globs the write path will, so a model that needs a NEWLY-required file is
     re-downloaded rather than passing a `*.gguf` presence check and failing the re-stamp.
 
-    `--engine <standard|flash-next>` picks which engine's file is written (default standard,
+    `--engine <standard|flash-next|gufo>` picks which engine's file is written (default standard,
     so the long-standing no-flag call keeps writing `llama-swap.yaml` with standard models
     only). The deploy sync calls it once per engine it provisions."""
     engine: engines.Engine = engines.STANDARD

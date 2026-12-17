@@ -253,12 +253,41 @@ class LaunchFlagError(ValueError):
     """An operator launch flag, or its value, that is not allowed."""
 
 
-def validate(args: Sequence[str]) -> list[str]:
-    """`args` with blanks dropped, or LaunchFlagError on anything not on EXTRA_ARG_FLAGS. A value
-    is accepted positionally (a token following a flag that takes one) and must match its
-    flag's shape, so `--cache-reuse 256` passes while a bare `256` or an unknown `--foo` is
-    refused. `_EXTRA_ARG_BOUNDS` additionally range-checks the flags whose bad value takes the
-    host down rather than just failing to load."""
+# Gufo's flags an operator may set (GUFO_ENGINE_PLAN §4 "Operator flags"), a separate list
+# because none of llama-server's means anything to it and Gufo refuses an unknown flag the same
+# way. Each is a serving knob that costs no memory the budget does not book:
+#   --speculative       mtp (the model's own head) or none; DFlash2 needs its drafter file (G5)
+#   --reasoning-budget  the server-wide thinking-token cap
+#   --max-pending       queued requests before Gufo answers 429
+#   --stall-timeout-ms  how long a request may make no progress before it is failed
+# The cache sizes are left out: they are booked (`LocalModel.cache_ram_gb`), and G4 makes them
+# costed owner settings rather than free-form flags. The K/V type likewise (its own setting).
+GUFO_EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
+    {"--speculative", "--reasoning-budget", "--max-pending", "--stall-timeout-ms"}
+)
+_GUFO_EXTRA_ARG_VALUE: dict[str, re.Pattern[str]] = {
+    "--speculative": re.compile(r"^(mtp|none)$"),
+    "--reasoning-budget": _INT,
+    "--max-pending": _INT,
+    "--stall-timeout-ms": _INT,
+}
+_GUFO_EXTRA_ARG_BOUNDS: dict[str, tuple[int, int]] = {
+    "--reasoning-budget": (0, 1_048_576),
+    "--max-pending": (1, 1024),
+    "--stall-timeout-ms": (1_000, 3_600_000),
+}
+
+
+def validate(args: Sequence[str], *, gufo: bool = False) -> list[str]:
+    """`args` with blanks dropped, or LaunchFlagError on anything not on EXTRA_ARG_FLAGS (on
+    `GUFO_EXTRA_ARG_FLAGS` for a Gufo entry). A value is accepted positionally (a token
+    following a flag that takes one) and must match its flag's shape, so `--cache-reuse 256`
+    passes while a bare `256` or an unknown `--foo` is refused. `_EXTRA_ARG_BOUNDS` additionally
+    range-checks the flags whose bad value takes the host down rather than just failing to
+    load."""
+    allowed = GUFO_EXTRA_ARG_FLAGS if gufo else EXTRA_ARG_FLAGS
+    shapes = _GUFO_EXTRA_ARG_VALUE if gufo else _EXTRA_ARG_VALUE
+    limits = _GUFO_EXTRA_ARG_BOUNDS if gufo else _EXTRA_ARG_BOUNDS
     cleaned: list[str] = []
     expect_value = False
     flag = ""
@@ -267,9 +296,9 @@ def validate(args: Sequence[str]) -> list[str]:
         if not token:
             continue
         if expect_value and not token.startswith("-"):
-            if not _EXTRA_ARG_VALUE[flag].fullmatch(raw):
+            if not shapes[flag].fullmatch(raw):
                 raise LaunchFlagError(f"{flag} does not take the value {raw!r}")
-            bounds = _EXTRA_ARG_BOUNDS.get(flag)
+            bounds = limits.get(flag)
             if bounds is not None:
                 low, high = bounds
                 try:
@@ -284,11 +313,15 @@ def validate(args: Sequence[str]) -> list[str]:
             cleaned.append(token)
             expect_value = False
             continue
-        if token not in EXTRA_ARG_FLAGS:
-            raise LaunchFlagError(
-                f"flag {token!r} is not settable; allowed: {sorted(EXTRA_ARG_FLAGS)}"
-            )
+        if expect_value:
+            # A flag that takes a value followed by another flag: the engine would refuse the
+            # argv and the model would not start.
+            raise LaunchFlagError(f"{flag} needs a value")
+        if token not in allowed:
+            raise LaunchFlagError(f"flag {token!r} is not settable; allowed: {sorted(allowed)}")
         cleaned.append(token)
         flag = token
         expect_value = token != "--swa-full"  # the only boolean flag on the list
+    if expect_value:
+        raise LaunchFlagError(f"{flag} needs a value")
     return cleaned

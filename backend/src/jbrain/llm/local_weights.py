@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import functools
+import glob
 import os
 import platform
 import re
@@ -51,6 +52,7 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
         return None
     total = 0
     found = False
+    # `getsize` follows a link, so a shard linked from a `weights_from` base counts here.
     for dirpath, _dirs, files in os.walk(root):
         if ".cache" in os.path.relpath(dirpath, root).split(os.sep):
             continue
@@ -59,7 +61,27 @@ def weights_size_gb(models_dir: str, model_id: str) -> float | None:
                 with contextlib.suppress(OSError):
                     total += os.path.getsize(os.path.join(dirpath, name))
                     found = True
+    if found:
+        total += _base_engram_bytes(models_dir, model_id)
     return round(total / _BYTES_PER_GIB, 1) if found else None
+
+
+def _base_engram_bytes(models_dir: str, model_id: str) -> int:
+    """The engram file an entry reads from its `weights_from` base's folder (Gufo's
+    `--ngram-table`), which is not under its own folder. Without it the measured size, less the
+    entry's file-backed share, would book ~20 GiB less resident weight than it holds."""
+    model = local_catalog.get(model_id)
+    base = local_catalog.get(model.weights_from) if model is not None else None
+    if base is None or not base.ple_include:
+        return 0
+    base_root = os.path.join(models_dir, base.id)
+    total = 0
+    for path in glob.glob(os.path.join(base_root, "**", base.ple_include), recursive=True):
+        if ".cache" in os.path.relpath(path, base_root).split(os.sep):
+            continue
+        with contextlib.suppress(OSError):
+            total += os.path.getsize(path)
+    return total
 
 
 def free_gb(models_dir: str) -> float | None:

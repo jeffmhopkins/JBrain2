@@ -522,6 +522,10 @@ class LocalModelInfo(BaseModel):
     # The catalog's own floor, so the drawer can mark it "(default)" and store null for it
     # rather than persisting a redundant override row.
     image_min_tokens_default: int | None
+    # The K/V cache type it is served and priced at, and the types the owner may pick
+    # (GUFO_ENGINE_PLAN G2). None and empty where the type is fixed by its flags.
+    kv_type: str | None = None
+    kv_types: list[str] = []
 
 
 class LoadedModelsOut(BaseModel):
@@ -692,9 +696,12 @@ def _remap_note(pick: str, runs: str, engine: engines.Engine) -> str | None:
     """The owner's sentence for a pick the active engine remaps, or None when it runs as is."""
     if runs == pick:
         return None
-    if engine == engines.FLASH_NEXT:
+    if engine in local_catalog.SOLE_MODEL_ENGINES:
         return f"→ {engines.LABEL[engine]} (engine active)"
-    return f"→ task default ({engines.LABEL[engines.FLASH_NEXT]} is off)"
+    # The pick names a sole-model engine's model while a roster engine serves.
+    own = local_catalog.engine_of(pick.partition(":")[2] or pick)
+    off = own if own != engine else engines.FLASH_NEXT
+    return f"→ task default ({engines.LABEL[off]} is off)"
 
 
 def _effective(
@@ -847,7 +854,9 @@ async def _engine_efforts_info(
     out: dict[str, EngineEffortOut] = {}
     for engine in engines.ENGINES:
         levels = engine_effort.levels_for(engine)
-        if not levels:
+        # An engine that cannot be switched to yet gets no card: its levels would set nothing
+        # the owner can see run.
+        if not levels or (engine not in engines.SELECTABLE and engine != active):
             continue
         tiers = [
             EngineEffortTierOut(
@@ -1083,6 +1092,8 @@ def _local_model_info(
         # so the drawer renders no control rather than a dead one.
         image_min_tokens=image_floors.get(m.id) or m.image_min_tokens,
         image_min_tokens_default=m.image_min_tokens,
+        kv_type=local_catalog.kv_type(m) or None,
+        kv_types=list(m.kv_types),
     )
 
 
@@ -1354,6 +1365,8 @@ async def _unload_for_pool_resize(
     model: local_catalog.LocalModel,
     revert: Callable[[], Awaitable[object]],
     serving: str,
+    *,
+    because: str = "its memory pool was resized — it reloads at the new size",
 ) -> None:
     """Unload a resident pooled model whose saved pool shape just changed, or undo the change.
 
@@ -1371,7 +1384,7 @@ async def _unload_for_pool_resize(
             raise LocalGatewayError("the gateway's loaded-model list could not be read")
         if model.served_model not in states:
             return
-        with box_events.because("its memory pool was resized — it reloads at the new size"):
+        with box_events.because(because):
             await gateway.unload(model.served_model)
     except LocalGatewayError as exc:
         await revert()
@@ -1700,6 +1713,67 @@ async def set_local_context_window_value(
         raise HTTPException(status_code=422, detail=f"context window must be 1..{ceiling}")
     await store.set_llm_local_context_window(ctx, model_id=model_id, window=window)
     await _unload_if_loaded(settings, gateway, model)
+    return await _snapshot(settings, store, ctx, gateway)
+
+
+class KvTypeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # null clears the override (back to the entry's default type).
+    kv_type: str | None = None
+
+
+@router.put("/settings/llm/local-models/{model_id}/kv-type")
+async def set_local_kv_type(
+    model_id: str,
+    body: KvTypeIn,
+    principal: PrincipalDep,
+    settings: SettingsDep,
+    store: SettingsStoreDep,
+    gateway: LocalGatewayDep,
+) -> LlmSettingsOut:
+    """Set (or clear, with null) one model's K/V cache type, on an entry that offers a choice
+    (Gufo's q8_0 or f16). 409 when hosting is off, 404 for an unprovisioned id, 422 for an entry
+    with a fixed type or a type it does not offer. The pool's price follows it, so a resident
+    model is unloaded (or the change undone) exactly as a pool resize is."""
+    return await set_local_kv_type_value(
+        model_id, body.kv_type, settings, store, ctx_for(principal), gateway
+    )
+
+
+async def set_local_kv_type_value(
+    model_id: str,
+    kv_type: str | None,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The K/V type edit, shared by the owner screen and the debug console."""
+    model = _require_provisioned(settings, model_id)
+    if not model.kv_types:
+        raise HTTPException(status_code=422, detail=f"{model.label} has a fixed K/V cache type")
+    if kv_type is not None and kv_type not in model.kv_types:
+        raise HTTPException(
+            status_code=422, detail=f"K/V type must be one of {', '.join(model.kv_types)}"
+        )
+    stored = (await store.llm_local_kv_types(ctx)).get(model_id)
+    before = local_catalog.kv_type(model, {model_id: stored} if stored else {})
+    # Only a non-default type is stored, so null and the default both clear the row.
+    saved = None if kv_type in (None, model.default_kv_type) else kv_type
+    await store.set_llm_local_kv_type(ctx, model_id=model_id, kv_type=saved)
+    if before != local_catalog.kv_type(model, {model_id: saved} if saved else {}):
+
+        async def revert() -> None:
+            await store.set_llm_local_kv_type(ctx, model_id=model_id, kv_type=stored)
+
+        await _unload_for_pool_resize(
+            gateway,
+            model,
+            revert,
+            f"{before} K/V",
+            because="its K/V cache type changed — it reloads with the new type",
+        )
     return await _snapshot(settings, store, ctx, gateway)
 
 
@@ -2040,7 +2114,7 @@ async def plan_load_local_model(
         victim = local_catalog.get_by_served(served)
         if victim is None:
             continue  # a served name outside the catalog can't be sized/labelled — skip it
-        window = windows.get(victim.id, victim.context_window)
+        window = victim.saved_window(windows)
         gb = local_catalog.footprint_gb(victim, window, disk_gb=_disk_gb(settings, victim.id))
         victims.append(EvictionVictimOut(id=victim.id, label=victim.label, gb=round(gb, 1)))
     return LoadPlanOut(
@@ -2568,8 +2642,9 @@ def _validate_extra_args(
     config renderer also re-applies to what is stored). 422 rather than a silent drop — a
     caller that thinks it set a flag and did not would misread every measurement that
     follows."""
+    gufo = model is not None and model.engine == engines.GUFO
     try:
-        cleaned = launch_flags.validate(args)
+        cleaned = launch_flags.validate(args, gufo=gufo)
     except launch_flags.LaunchFlagError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _refuse_unbudgeted_vision(cleaned, model)

@@ -1,9 +1,10 @@
-"""Which on-box LLM engine serves local calls: the standard gateway or Flash-Next.
+"""Which on-box LLM engine serves local calls: the standard gateway, Flash-Next or Gufo.
 
-Two engines, never both up (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d): each runs in its own
-compose service behind its own llama-swap config, and on a 128 GB box their footprints added
-together are a freeze. Everything that starts, stops, renders or reads a gateway resolves the
-engine through here, so "which container, which config file" has exactly one answer.
+Three engines, never two up at once (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d,
+docs/plans/GUFO_ENGINE_PLAN.md §2): each runs in its own compose service behind its own
+llama-swap config, and on a 128 GB box any two footprints added together are a freeze.
+Everything that starts, stops, renders or reads a gateway resolves the engine through here, so
+"which container, which config file" has exactly one answer.
 
 Two settings, never an `.env` flag (the owner has no shell): the DESIRED engine
 (`settings_store.LLM_LOCAL_ENGINE_KEY`, the owner's choice, read by the update script through
@@ -20,22 +21,32 @@ import weakref
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Literal
 
-Engine = Literal["standard", "flash-next"]
+Engine = Literal["standard", "flash-next", "gufo"]
 
 STANDARD: Engine = "standard"
 FLASH_NEXT: Engine = "flash-next"
-ENGINES: tuple[Engine, ...] = (STANDARD, FLASH_NEXT)
+# Gufo (GUFO_ENGINE_PLAN): a C++/HIP server for Strix Halo that serves Qwen4 with its own
+# prefix cache and no slot pinning, so pinning and slot work are gated off for its entries
+# (`LocalModel.pins_slots`).
+GUFO: Engine = "gufo"
+ENGINES: tuple[Engine, ...] = (STANDARD, FLASH_NEXT, GUFO)
 DEFAULT_ENGINE: Engine = STANDARD
 
-# Compose service per engine. Both carry the `local-llm` network alias so a client never
+# The engines a switch may start. Gufo stays out until the rest of its wave lands (its compose
+# service, the slot-work gates and the weights sync, GUFO_ENGINE_PLAN G2): until then a switch
+# onto it could only drain the box, fail its smoke test and roll back.
+SELECTABLE: frozenset[Engine] = frozenset({STANDARD, FLASH_NEXT})
+
+# Compose service per engine. Each carries the `local-llm` network alias so a client never
 # needs to know which is up; the service NAME is what start/stop/logs address.
-SERVICE: Mapping[Engine, str] = {STANDARD: "local-llm", FLASH_NEXT: "flash-next"}
+SERVICE: Mapping[Engine, str] = {STANDARD: "local-llm", FLASH_NEXT: "flash-next", GUFO: "gufo"}
 
 # llama-swap config per engine, under the shared models root. Separate files so the standard
 # gateway never renders (and tries to load) a model its build cannot serve, and vice versa.
 CONFIG_FILE: Mapping[Engine, str] = {
     STANDARD: "llama-swap.yaml",
     FLASH_NEXT: "llama-swap.flash-next.yaml",
+    GUFO: "llama-swap.gufo.yaml",
 }
 
 
@@ -48,7 +59,7 @@ UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 
 # What the owner reads for each engine — one spelling for the snapshot, the 409s and the
 # switch's box events.
-LABEL: Mapping[Engine, str] = {STANDARD: "Standard", FLASH_NEXT: "Pooled"}
+LABEL: Mapping[Engine, str] = {STANDARD: "Standard", FLASH_NEXT: "Pooled", GUFO: "Gufo"}
 
 
 def blocked_reason(own: Engine, active: Engine) -> str | None:

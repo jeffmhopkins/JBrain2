@@ -383,6 +383,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
         "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
+        "qwen4-35b-a3b-q8e-gufo",
     }
     for model_id in mapped:
         model = local_catalog.get(model_id)
@@ -590,7 +591,8 @@ def test_the_device_column_is_the_host_column_minus_what_never_reaches_the_gpu(
         * local_catalog.ctx_checkpoints(model.checkpoint_gb, model.served_ctx_checkpoints)
         * model.effective_slots(model.default_slots)
     )
-    host_only = checkpoints + local_catalog.CACHE_RAM_GB
+    # Gufo's RAM prefix cache is per entry (`cache_ram_gb`), host memory like `-cram`.
+    host_only = checkpoints + local_catalog.CACHE_RAM_GB + model.cache_ram_gb
     assert device <= host
     assert host - device == pytest.approx(host_only, abs=0.011)
 

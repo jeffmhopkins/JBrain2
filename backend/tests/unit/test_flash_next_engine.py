@@ -273,13 +273,14 @@ async def test_residency_budgets_flash_next_at_its_default_slots() -> None:
 @pytest.mark.asyncio
 async def test_gateway_served_shape_defaults_to_the_catalog_slots() -> None:
     client = local_gateway.LocalGatewayClient("http://x/v1")
-    assert await client._served_shape(_flash()) == (262144, 11)
+    # A pooled model's "window" is its pool size, the figure its load is charged at.
+    assert await client._served_shape(_flash()) == (524288, 11)
 
     async def _none() -> dict[str, int]:
         return {}
 
     wired = local_gateway.LocalGatewayClient("http://x/v1", slots_loader=_none)
-    assert await wired._served_shape(_flash()) == (262144, 11)
+    assert await wired._served_shape(_flash()) == (524288, 11)
 
 
 class _SmokeGateway:

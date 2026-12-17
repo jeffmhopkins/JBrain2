@@ -1079,7 +1079,7 @@ class LocalGatewayClient:
         `default_slots`. Best-effort: a settings read that fails must not block a load, so it
         degrades to the catalog shape rather than raising, and the watchdog still covers the
         difference."""
-        window, slots = model.context_window, model.default_slots
+        window, slots = model.default_window, model.default_slots
         try:
             if self._windows_loader is not None:
                 window = (await self._windows_loader()).get(model.id, window)

@@ -316,6 +316,12 @@ class EngineSwitcher:
         force: bool,
         model: str | None = None,
     ) -> tuple[dict[str, Any], engines.Engine, list[engines.Engine]]:
+        if target not in engines.SELECTABLE:
+            raise SwitchRefused(
+                409,
+                f"the {engines.LABEL[target]} engine is not ready to switch to yet — its "
+                "service and slot handling are still being built. Nothing was changed.",
+            )
         if model is not None:
             chosen = local_catalog.flash_model(model)
             if target != engines.FLASH_NEXT or chosen is None or chosen.id != model:

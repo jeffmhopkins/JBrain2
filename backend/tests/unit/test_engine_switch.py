@@ -916,12 +916,26 @@ def _poll(client: TestClient, switch_id: str) -> dict[str, Any]:
     raise AssertionError("the switch never ended")
 
 
+def test_a_switch_onto_gufo_is_refused_until_its_wave_lands(
+    owner_box: tuple[TestClient, Any],
+) -> None:
+    """Gufo has no compose service or slot gates yet (GUFO_ENGINE_PLAN G2): a switch could only
+    drain the box and roll back, so it is refused before anything moves."""
+    client, app = owner_box
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
+    assert resp.status_code == 409 and "Gufo" in resp.json()["detail"]
+    sup = app.state.supervisor_client
+    assert sup.states == {"api": "running", "local-llm": "running", "flash-next": "exited"}
+    assert client.get("/api/settings/llm/engine").json()["effective"] == "standard"
+
+
 def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
     before = client.get("/api/settings/llm/engine").json()
     assert before["effective"] == "standard" and before["installed"] == {
         "standard": True,
         "flash-next": True,
+        "gufo": False,
     }
     assert before["switch"] is None and before["admission"]["closed"] is False
     assert before["memory"]["gtt_used_gb"] is None and before["guard"] is None

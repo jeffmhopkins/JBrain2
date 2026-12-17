@@ -148,7 +148,7 @@ def _resident_cost_gb(
     rendered `-c` of a `--kv-unified` entry) is the pool size actually served, so a 1M pool is
     gated as 1M rather than as the catalog's 512k default.
     """
-    window = (pool_cells or {}).get(model.id, model.context_window)
+    window = (pool_cells or {}).get(model.id, model.default_window)
     return local_catalog.footprint_gb(model, window)
 
 
@@ -247,7 +247,7 @@ async def run_smoketest(
         for m in local_catalog.selected(local_models)
         if m.supports_tools and engines.parse(m.engine) == engine
     ]
-    if served_ids or (served_ids is not None and engine == engines.FLASH_NEXT):
+    if served_ids or (served_ids is not None and engine in local_catalog.SOLE_MODEL_ENGINES):
         # On the Pooled engine authoritative even when empty: its config names one model, so
         # with the config unreadable "the smallest installed" could be one it does not carry.
         installed = [m for m in installed if m.id in served_ids]

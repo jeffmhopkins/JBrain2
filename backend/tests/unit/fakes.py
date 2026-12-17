@@ -1036,6 +1036,38 @@ class FakeSettingsStore:
         self.values["llm_local_image_min_tokens"] = current
         return current
 
+    async def llm_local_kv_types(self, ctx: object) -> dict[str, str]:
+        from jbrain.llm import local_catalog
+
+        raw = self.values.get("llm_local_kv_types", {})
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for mid, kind in raw.items():
+            model = local_catalog.get(mid) if isinstance(mid, str) else None
+            if model is not None and isinstance(kind, str) and kind in model.kv_types:
+                out[mid] = kind
+        return out
+
+    async def set_llm_local_kv_type(
+        self, ctx: object, *, model_id: str, kv_type: str | None
+    ) -> dict[str, str]:
+        from jbrain.llm import local_catalog
+
+        model = local_catalog.get(model_id)
+        if model is None or not model.kv_types:
+            raise ValueError(f"{model_id!r} has no K/V type setting")
+        if kv_type is not None and kv_type not in model.kv_types:
+            raise ValueError(f"{kv_type!r} is not one of {', '.join(model.kv_types)}")
+        current = await self.llm_local_kv_types(ctx)
+        if kv_type is None:
+            current.pop(model_id, None)
+        else:
+            current[model_id] = kv_type
+        self.values["llm_local_kv_types"] = current
+        local_catalog.set_kv_type_selection(current)
+        return current
+
     async def llm_local_extra_args(self, ctx: object) -> dict[str, list[str]]:
         raw = self.values.get("llm_local_extra_args", {})
         if not isinstance(raw, dict):
@@ -1165,6 +1197,7 @@ class FakeSettingsStore:
         # Mirrors the real store: every effective-engine read stamps the flash selection, which
         # is how a process that never wrote it (the worker) learns it.
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
+        local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
         return parse(self.values.get("llm_local_engine_effective"))
 
     async def set_llm_local_engine_effective(
