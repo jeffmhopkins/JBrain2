@@ -583,7 +583,8 @@ fast it read and wrote.
   trace, so a call that slowed as its context grew sinks across its span, and a model whose
   only call is still writing is followed too. For **decode on 15m and 1h** it is first the
   box's **decode meter**, the engine's own `n_decoded` per slot read with the prefill meter
-  and kept beside it in the ring, the mean over the streams writing that second; the calls'
+  and kept beside it in the ring per model, the followed model's mean over its streams
+  writing that second; the calls'
   traces fill only the columns the ring has no reading for. For **prefill on
   15m and 1h** it is the box's **prefill meter, kept once a second** in its in-memory ring
   beside the GPU reading (`vitals_ring`; the ring asks the meter every second, so the meter

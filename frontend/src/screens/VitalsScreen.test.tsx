@@ -1401,10 +1401,12 @@ describe("decodeColumns", () => {
     const start = 1_800_000_000_000;
     const cols = decodeColumns(
       [
-        { at: start + 21_000, gpu: 90, tps: null, decode: 20 },
-        { at: start + 22_000, gpu: 90, tps: null, decode: 24 },
-        { at: now - 500, gpu: 90, tps: null, decode: 30 },
+        // Another model's background job writing beside it is not this line's.
+        { at: start + 21_000, gpu: 90, tps: null, decode: { qwen: 20, small: 90 } },
+        { at: start + 22_000, gpu: 90, tps: null, decode: { qwen: 24 } },
+        { at: now - 500, gpu: 90, tps: null, decode: { qwen: 30 } },
       ],
+      "qwen",
       start,
       10_000,
       4,
@@ -1421,13 +1423,31 @@ describe("decodeColumns", () => {
   it("ignores the calls' columns when they were cut for another range", () => {
     const now = 1_800_000_030_500;
     const start = 1_800_000_000_000;
-    const cols = decodeColumns([], start, 10_000, 2, 0, now, {
+    const cols = decodeColumns([], "qwen", start, 10_000, 2, 0, now, {
       startMs: start,
       stepMs: 60_000,
       values: [40, 40],
     });
     expect(cols.values).toEqual([null, null]);
     expect(cols.now).toBeNull();
+  });
+
+  it("with no model to follow, counts only a second one model wrote", () => {
+    const start = 1_800_000_000_000;
+    const cols = decodeColumns(
+      [
+        { at: start + 1000, gpu: 90, tps: null, decode: { a: 20, b: 40 } },
+        { at: start + 11_000, gpu: 90, tps: null, decode: { a: 25 } },
+      ],
+      null,
+      start,
+      10_000,
+      2,
+      0,
+      start + 60_000,
+      null,
+    );
+    expect(cols.values).toEqual([null, 25]);
   });
 });
 

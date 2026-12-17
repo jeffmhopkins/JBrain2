@@ -366,6 +366,7 @@ function VitalsPlot({
       decode: range.live
         ? decodeColumns(
             samples,
+            lead?.model ?? null,
             startMs,
             stepMs,
             columns.length,
@@ -545,13 +546,15 @@ export function prefillColumns(
   return meterColumns(samples, (s) => s.prefill, startMs, stepMs, n, offsetMs, phoneNow);
 }
 
-/** The box's decode meter the same way: the engine's own count of what every slot wrote,
- *  read each second, so the decode line does not hang on which calls the box has finished
- *  or narrated (owner, 2026-12-17: a long answer drew a prefill line and no decode). A
- *  column the meter has no reading for (a ring from before a restart) takes the calls'
- *  per-column output, `traced`, when the box sent it. */
+/** The box's decode meter the same way: the engine's own count of what the followed model's
+ *  slots wrote, read each second, so the decode line does not hang on which calls the box
+ *  has finished or narrated (owner, 2026-12-17: a long answer drew a prefill line and no
+ *  decode). Per model, as the lines follow one: with no model to follow, only a second with
+ *  one model writing counts. A column the meter has no reading for (a ring from before a
+ *  restart) takes the calls' per-column output, `traced`, when the box sent it. */
 export function decodeColumns(
   samples: VitalsSample[],
+  model: string | null,
   startMs: number,
   stepMs: number,
   n: number,
@@ -559,7 +562,13 @@ export function decodeColumns(
   phoneNow: number,
   traced: { startMs: number; stepMs: number; values: (number | null)[] } | null,
 ): Columns {
-  const metered = meterColumns(samples, (s) => s.decode, startMs, stepMs, n, offsetMs, phoneNow);
+  const pick = (s: VitalsSample): number | null => {
+    if (s.decode == null) return null;
+    if (model !== null) return s.decode[model] ?? null;
+    const only = Object.values(s.decode);
+    return only.length === 1 ? (only[0] ?? null) : null;
+  };
+  const metered = meterColumns(samples, pick, startMs, stepMs, n, offsetMs, phoneNow);
   if (traced === null || Math.abs(traced.stepMs - stepMs) >= 1) return metered;
   const shift = Math.round((traced.startMs - startMs) / stepMs);
   return {

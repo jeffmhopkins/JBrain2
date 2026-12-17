@@ -276,7 +276,7 @@ async def test_sample_loop_keeps_the_decode_speed_beside_each_reading() -> None:
     """The decode line's one-second past, read off the engine the same way as prefill."""
     ring = VitalsRing()
     gauge = iter([70.0, 80.0])
-    meter = iter([21.66, None])
+    meter = iter([{"qwen": 21.66}, None])
 
     def read() -> float | None:
         value = next(gauge, None)
@@ -288,5 +288,5 @@ async def test_sample_loop_keeps_the_decode_speed_beside_each_reading() -> None:
         await sample_loop(ring, read=read, interval=0, decode=lambda: next(meter))
 
     kept = [(s["gpu"], s["prefill"], s["decode"]) for s in ring.since(seconds=600)]
-    assert kept == [(70.0, None, 21.7), (80.0, None, None)]
+    assert kept == [(70.0, None, {"qwen": 21.7}), (80.0, None, None)]
     assert ring.newer_than(None)[0]["decode"] is None

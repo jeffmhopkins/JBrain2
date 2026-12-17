@@ -338,7 +338,9 @@ async def _narrate(row: dict[str, Any], done: asyncio.Event, outcome: dict[str, 
             outcome.get("seen_cached"),
         )
         if not done.is_set() and live != written and live[0] is not None:
-            if live[1] is not None:
+            # A tick that only learned the prompt's size wrote nothing new: a repeated count
+            # would draw as a stall and then a burst.
+            if live[1] is not None and live[1] != written[1]:
                 trace.add(datetime.now(tz=UTC), live[1])
             await _write(
                 _LIVE,
@@ -1156,7 +1158,7 @@ async def speed(
                 await session.execute(
                     text(
                         """
-                        SELECT model, started_at, first_token_at, token_trace
+                        SELECT model, started_at, first_token_at, ended_at, token_trace
                         FROM app.model_calls
                         WHERE local AND token_trace IS NOT NULL
                           AND started_at < :grid_end
@@ -1201,6 +1203,7 @@ async def speed(
         )
     decode = _decode_columns(list(traced), grid_start, step, buckets)
     listed = {m.model for m in models}
+    open_now = {row.model for row in traced if row.ended_at is None}
     # A model whose only call in the window is still running has no finished row to rank it,
     # yet it is what the box is writing for: without it the graph had no model to follow and
     # drew no decode line over a long answer (owner, 2026-12-17). It joins last, so a model
@@ -1220,7 +1223,7 @@ async def speed(
             "decode_cols": cols,
         }
         for model, cols in sorted(decode.items())
-        if model not in listed
+        if model not in listed and model in open_now
     ]
     return {
         "start_ms": _ms(start),

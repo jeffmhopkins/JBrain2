@@ -82,7 +82,7 @@ def seconds_to_next_tick(interval: float, *, now: float | None = None) -> float:
 
 
 # (at, gpu, prefill, decode)
-_Row = tuple[float, float | None, float | None, float | None]
+_Row = tuple[float, float | None, float | None, dict[str, float] | None]
 
 
 class VitalsRing:
@@ -92,8 +92,8 @@ class VitalsRing:
     a GAP — never a zero, which would read as an idle box. Its `prefill` is the box-wide
     prefill speed that second (`llm.prefill_meter`), None while nothing reads a prompt: kept
     beside the load so the vitals graph's prefill line has a past at one-second detail, as
-    the load does, instead of one number per call. Its `decode` is the box's decode speed that
-    second, the mean over its writing streams, for the decode line the same way."""
+    the load does, instead of one number per call. Its `decode` is each writing model's decode
+    speed that second, the mean over its streams, for the decode line the same way."""
 
     def __init__(self, size: int = RING_SAMPLES) -> None:
         self._samples: deque[_Row] = deque(maxlen=size)
@@ -103,7 +103,7 @@ class VitalsRing:
         at: float,
         gpu: float | None,
         prefill: float | None = None,
-        decode: float | None = None,
+        decode: dict[str, float] | None = None,
     ) -> None:
         self._samples.append((at, gpu, prefill, decode))
 
@@ -158,22 +158,28 @@ def _sample(s: _Row) -> dict[str, object]:
     return {"at_ms": int(s[0] * 1000), "gpu": s[1], "prefill": s[2], "decode": s[3]}
 
 
-def _meter_now(read: Callable[[], float | None] | None) -> float | None:
+def _meter_now(read: Callable[[], object] | None) -> object:
     """A meter's reading, or None. An instrument may never cost the load its sample."""
     if read is None:
         return None
     try:
-        value = read()
+        return read()
     except Exception:  # noqa: BLE001
         log.warning("vitals.meter_failed", exc_info=True)
         return None
-    return None if value is None else round(value, 1)
 
 
 def _speeds(
-    prefill: Callable[[], float | None] | None, decode: Callable[[], float | None] | None
-) -> tuple[float | None, float | None]:
-    return _meter_now(prefill), _meter_now(decode)
+    prefill: Callable[[], float | None] | None,
+    decode: Callable[[], dict[str, float] | None] | None,
+) -> tuple[float | None, dict[str, float] | None]:
+    rate, speeds = _meter_now(prefill), _meter_now(decode)
+    return (
+        round(rate, 1) if isinstance(rate, int | float) else None,
+        {m: round(v, 1) for m, v in speeds.items()}
+        if isinstance(speeds, dict) and speeds
+        else None,
+    )
 
 
 async def sample_loop(
@@ -182,7 +188,7 @@ async def sample_loop(
     read: Callable[[], float | None] = read_gpu_busy_percent,
     interval: float = SAMPLE_SECONDS,
     prefill: Callable[[], float | None] | None = None,
-    decode: Callable[[], float | None] | None = None,
+    decode: Callable[[], dict[str, float] | None] | None = None,
 ) -> None:
     """Fill the ring once a second for the life of the process.
 

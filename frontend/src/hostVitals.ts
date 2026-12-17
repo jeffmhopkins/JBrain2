@@ -83,9 +83,9 @@ export interface VitalsSample {
    *  kept in its one-second ring, so a seeded second carries it too. Optional because an
    *  older box sent it only on the live stream. */
   prefill?: number | null;
-  /** Decode speed in tokens/sec while the box is writing, read off the engine's slots and
-   *  kept in the same ring; absent from an older box. */
-  decode?: number | null;
+  /** Decode speed in tokens/sec of each model writing that second, read off the engine's
+   *  slots and kept in the same ring; absent from an older box. */
+  decode?: Record<string, number> | null;
 }
 
 const history: VitalsSample[] = [];
@@ -144,8 +144,8 @@ interface BoxSample {
   /** The box-wide prefill speed that second, kept beside the reading by the box; absent
    *  from a box that does not keep it. */
   prefill?: number | null;
-  /** The box's decode speed that second; absent from a box that does not keep it. */
-  decode?: number | null;
+  /** Each writing model's decode speed that second; absent from a box that does not keep it. */
+  decode?: Record<string, number> | null;
 }
 
 /** The samples in a frame, or an empty list for anything that isn't one. A box that
@@ -165,7 +165,7 @@ function frameSamples(raw: unknown): BoxSample[] {
       sample.prefill = rate((entry as { prefill?: unknown }).prefill);
     }
     if (entry !== null && typeof entry === "object" && "decode" in entry) {
-      sample.decode = rate((entry as { decode?: unknown }).decode);
+      sample.decode = speeds((entry as { decode?: unknown }).decode);
     }
     return [sample];
   });
@@ -317,7 +317,12 @@ function append(sample: VitalsSample): void {
  *  is the authority for anything it has seen, and its samples carry the token rate,
  *  which the server never sees (that is measured in the browser off the chat stream). */
 export function seedVitalsHistory(
-  seeds: { at_ms: number; gpu: number | null; prefill?: number | null; decode?: number | null }[],
+  seeds: {
+    at_ms: number;
+    gpu: number | null;
+    prefill?: number | null;
+    decode?: Record<string, number> | null;
+  }[],
 ): void {
   const now = Date.now();
   // Seeds are stamped by the SERVER's clock and bucketed against the browser's, so they
@@ -452,6 +457,17 @@ function loadFromFrame(value: unknown): ModelLoad | null {
 }
 
 /** A tokens/sec figure, or null for anything that is not a positive finite number. */
+/** A model → speed map off the wire, keeping only real speeds; null when none is left. */
+function speeds(value: unknown): Record<string, number> | null {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const kept: Record<string, number> = {};
+  for (const [model, v] of Object.entries(value)) {
+    const r = rate(v);
+    if (r !== null) kept[model] = r;
+  }
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
 function rate(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null;
 }

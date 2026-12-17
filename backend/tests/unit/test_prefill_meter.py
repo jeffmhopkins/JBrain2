@@ -200,7 +200,7 @@ async def test_the_sampler_backs_off_while_the_engine_cannot_be_reached(
     await meter.aclose()
 
 
-async def test_writing_slots_are_timed_off_the_engines_count_as_a_mean_per_stream() -> None:
+async def test_writing_slots_are_timed_off_the_engines_count_per_model() -> None:
     # A long answer on a model with nothing else finished in the window drew no decode line
     # (owner, 2026-12-17): the engine's own count says it is writing whoever narrates it.
     box = _Box()
@@ -209,9 +209,19 @@ async def test_writing_slots_are_timed_off_the_engines_count_as_a_mean_per_strea
     meter = box.meter()
     await box.tick(meter)
     assert meter.decode_now() is None  # met mid-answer: the first read is only a baseline
-    box.slots = {"qwen": [_slot(0, 1, 9000, decoded=120)], "oss": [_slot(3, 5, 0, decoded=50)]}
+    box.slots = {
+        "qwen": [_slot(0, 1, 9000, decoded=120), _slot(1, 2, 0, decoded=5)],
+        "oss": [_slot(3, 5, 0, decoded=50)],
+    }
     assert await box.tick(meter) is None  # writing is not reading
-    assert meter.decode_now() == pytest.approx(30.0)  # (20 + 40) / 2 streams
+    # Kept apart, so the graph follows one model; the new stream has only a baseline yet.
+    assert meter.decode_now() == {"qwen": pytest.approx(20.0), "oss": pytest.approx(40.0)}
+    box.slots = {
+        "qwen": [_slot(0, 1, 9000, decoded=140), _slot(1, 2, 0, decoded=45)],
+        "oss": [],
+    }
+    await box.tick(meter)
+    assert meter.decode_now() == {"qwen": pytest.approx(30.0)}  # (20 + 40) / 2 streams
 
 
 async def test_a_new_answer_in_the_same_slot_is_timed_afresh_and_an_idle_one_drops_out() -> None:
@@ -221,7 +231,7 @@ async def test_a_new_answer_in_the_same_slot_is_timed_afresh_and_an_idle_one_dro
     await box.tick(meter)
     box.slots["qwen"] = [_slot(0, 1, 0, decoded=40)]
     await box.tick(meter)
-    assert meter.decode_now() == pytest.approx(30.0)
+    assert meter.decode_now() == {"qwen": pytest.approx(30.0)}
     box.slots["qwen"] = [_slot(0, 2, 0, decoded=500)]
     await box.tick(meter)
     assert meter.decode_now() is None
@@ -234,8 +244,8 @@ async def test_the_decode_reading_goes_stale_with_the_sampler() -> None:
     box = _Box()
     meter = box.meter()
     assert meter.decode_reading() is None
-    meter._decode = 25.0  # noqa: SLF001 - a sampler that has since stopped
+    meter._decode = {"qwen": 25.0}  # noqa: SLF001 - a sampler that has since stopped
     meter._value_at = box.now  # noqa: SLF001
-    assert meter.decode_reading() == 25.0
+    assert meter.decode_reading() == {"qwen": 25.0}
     box.now += 60.0
     assert meter.decode_reading() is None

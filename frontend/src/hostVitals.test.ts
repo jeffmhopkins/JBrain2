@@ -572,17 +572,17 @@ describe("useModelLoad", () => {
         loading: null,
         prefill_tps: null,
         samples: [
-          { at_ms: now - 2000, gpu: 94, prefill: null, decode: 22.5 },
+          { at_ms: now - 2000, gpu: 94, prefill: null, decode: { qwen: 22.5, bad: -1 } },
           { at_ms: now - 1000, gpu: 95, prefill: null, decode: null },
         ],
       }),
     );
     const held = vitalsHistory(60);
-    expect(held.at(-2)?.decode).toBe(22.5);
+    expect(held.at(-2)?.decode).toEqual({ qwen: 22.5 });
     expect(held.at(-1)?.decode).toBeNull();
 
-    seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, decode: 31 }]);
-    expect(vitalsHistory(60).find((s) => s.gpu === 80)?.decode).toBe(31);
+    seedVitalsHistory([{ at_ms: now - 30_000, gpu: 80, decode: { qwen: 31 } }]);
+    expect(vitalsHistory(60).find((s) => s.gpu === 80)?.decode).toEqual({ qwen: 31 });
   });
 
   it("carries the prefill speed, and drops a reading that is no speed at all", async () => {

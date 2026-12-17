@@ -208,23 +208,34 @@ def decoded_tokens(slot: dict[str, object]) -> int | None:
 
 
 def prompt_size(slots: Sequence[dict[str, object]], slot_id: int | None) -> tuple[int, int] | None:
-    """(prompt tokens, of them from the cache) of the slot that has just begun answering,
-    read once its prefill is over: `n_prompt_tokens` is then the true total (its moving
-    window is clamped there), and `n_prompt_tokens_cache` the reused prefix. Unpinned, it
-    answers only when one slot of the model is writing, since with two it cannot tell
-    which is this call's."""
+    """(prompt tokens, of them from the cache) of the slot that has just begun answering.
+    Its prefill is over, so `n_prompt_tokens_processed` is every fresh token and the prompt
+    is that plus `n_prompt_tokens_cache`, the reused prefix. `n_prompt_tokens` is the
+    fallback only: while busy it can read a batch past the work (the schema above).
+    Unpinned, it answers only when the model has one busy slot, since with two it cannot
+    tell which is this call's."""
+    busy = [s for s in slots if s.get("is_processing")]
+    if slot_id is None and len(busy) != 1:
+        return None
     writing = [
         s
-        for s in slots
+        for s in busy
         if decoded_tokens(s) is not None and (slot_id is None or s.get("id") == slot_id)
     ]
     if len(writing) != 1:
         return None
-    total = writing[0].get("n_prompt_tokens")
-    cached = writing[0].get("n_prompt_tokens_cache")
-    if not isinstance(total, int) or total <= 0:
+    slot = writing[0]
+    cached = slot.get("n_prompt_tokens_cache")
+    reused = cached if isinstance(cached, int) and cached > 0 else 0
+    processed = slot.get("n_prompt_tokens_processed")
+    window = slot.get("n_prompt_tokens")
+    if isinstance(processed, int) and processed > 0:
+        total = processed + reused
+    elif isinstance(window, int) and window > 0:
+        total = window
+    else:
         return None
-    return total, cached if isinstance(cached, int) and 0 <= cached <= total else 0
+    return total, min(reused, total)
 
 
 def _processed(slots: Sequence[dict[str, object]], slot_id: int | None) -> int | None:

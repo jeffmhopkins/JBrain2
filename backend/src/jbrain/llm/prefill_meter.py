@@ -36,9 +36,10 @@ graph's decode line came only from the calls' own rows, through each call's narr
 model with a finished call in the window, so a long chat answer on a model with nothing else
 finished in the last 15 minutes drew no decode line while the top bar showed it writing
 (owner, 2026-12-17). A busy slot that has decoded a token is writing; its `n_decoded` is the
-engine's exact count, timed between the reads it moved, as prefill is. The reading is the
-mean per stream, not the sum: it is the speed a call's own row reports, so the line and the
-call under it say the same number.
+engine's exact count, timed between the reads it moved, as prefill is. The reading is kept
+PER MODEL, since the graph follows one model and a small model's background job averaged in
+would read as the chat speeding up; within a model it is the mean over its streams, not the
+sum, which for one call is the speed its own row reports.
 
 Best-effort: a model that cannot be read is skipped, and a meter that cannot read anything
 reports no speed rather than raising into the stream that carries it."""
@@ -98,7 +99,7 @@ class PrefillMeter:
         self._read = read
         self._clock = clock
         self._value: float | None = None
-        self._decode: float | None = None
+        self._decode: dict[str, float] | None = None
         self._value_at: float | None = None
         self._asked_at = 0.0
         self._task: asyncio.Task[None] | None = None
@@ -106,8 +107,8 @@ class PrefillMeter:
         self._tracks: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
         # (model, slot id) -> (id_task, its decode rate)
         self._writing: dict[tuple[str, object], tuple[object, PrefillRate]] = {}
-        # The decode speeds of the latest pass, one per writing slot that has one.
-        self._streams: list[float] = []
+        # The decode speeds of the latest pass, per model, one per writing slot that has one.
+        self._streams: dict[str, list[float]] = {}
         # model -> when its slots were last read successfully
         self._last_read: dict[str, float] = {}
         # Passes in a row that could not read `/running` at all.
@@ -124,8 +125,8 @@ class PrefillMeter:
             return None
         return self._value
 
-    def decode_reading(self) -> float | None:
-        """Tokens/sec the box is writing at, the mean over its writing slots, or None. Asked
+    def decode_reading(self) -> dict[str, float] | None:
+        """Tokens/sec each model is writing at, the mean over its writing slots, or None. Asked
         beside `reading`, which keeps the sampler running, so it never starts one itself."""
         if self._value_at is None or self._clock() - self._value_at > _STALE_S:
             return None
@@ -159,7 +160,7 @@ class PrefillMeter:
     async def read_slots_once(self) -> float | None:
         """One pass over every ready model. Public so a test can drive it step by step. Returns
         the prefill speed; the same pass's decode speed is `decode_now` after it."""
-        self._streams = []
+        self._streams = {}
         states = await self._states()
         if states is None:
             self._misses += 1
@@ -185,9 +186,10 @@ class PrefillMeter:
             self._forget(model)
         return total if total > 0 else None
 
-    def decode_now(self) -> float | None:
-        """The latest pass's decode speed: the mean over the slots that had one."""
-        return sum(self._streams) / len(self._streams) if self._streams else None
+    def decode_now(self) -> dict[str, float] | None:
+        """The latest pass's decode speed per model: the mean over its slots that had one."""
+        speeds = {model: sum(v) / len(v) for model, v in self._streams.items() if v}
+        return speeds or None
 
     async def _read_model(
         self, model: str, states: Mapping[str, str]
@@ -253,4 +255,4 @@ class PrefillMeter:
             self._writing[key] = track
         reading = track[1].observe(decoded, at)
         if reading is not None:
-            self._streams.append(reading)
+            self._streams.setdefault(key[0], []).append(reading)
