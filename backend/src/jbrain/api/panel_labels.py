@@ -234,6 +234,7 @@ ING: dict[str, str] = {
     "Created": "Creating",
     "Cropped": "Cropping",
     "Decomposed": "Decomposing",
+    "Deleted": "Deleting",
     "Drew": "Drawing",
     "Edited": "Editing",
     "Excluded": "Excluding",
